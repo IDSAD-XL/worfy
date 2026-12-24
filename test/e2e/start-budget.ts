@@ -2,7 +2,7 @@
 // test/e2e/epic-frame.spec.ts. A pure function, so test/unit/e2e-start-budget.test.ts checks it
 // without a window.
 
-import { RUNNER_REFERENCE_START } from './runner-reference-start'
+import { RUNNER_PROBE, RUNNER_REFERENCE_START } from './runner-reference-start'
 
 /** The budget everywhere but on GitHub Actions: the start holds it on the owner's Mac (564 ms measured). */
 export const START_MS = 3_000
@@ -21,8 +21,8 @@ export const START_MS = 3_000
 export const START_RATIO = 5
 
 /**
- * The ceiling of the runner: no start on GitHub Actions passes over it, however slow the one-Ticket
- * reference. The slowest Auberge-sized start the runner measured is 4853 ms (3717–4853 ms over the
+ * The ceiling of a normal runner: no start on GitHub Actions passes over it, however slow the one-Ticket
+ * reference; only a runner slow by itself gets more (startLimits). The slowest Auberge-sized start the runner measured is 4853 ms (3717–4853 ms over the
  * runs of 2026-10-28); 4853 × 1.5 = 7280, rounded up to 7.3 s. The margin of 1.5 holds the runner's
  * spread between runs: its Auberge-sized start ranged from 1736 to 4853 ms. A check of its own
  * (overCeiling), not a Math.min inside startBudget, so its failure says it was the ceiling
@@ -31,13 +31,59 @@ export const START_RATIO = 5
 export const RUNNER_START_CAP_MS = 7_300
 
 /**
- * The slowest one-Ticket start (R) the start test accepts on GitHub Actions: the 90th percentile of R
+ * The slowest one-Ticket start (R) the start test accepts on a normal runner of GitHub Actions (startLimits has the others): the 90th percentile of R
  * over normal runs times the margin, both recorded in test/e2e/runner-reference-start.ts, rounded up
  * to 100 ms (1658 × 1.5 = 2487, 2.5 s).
  */
 export const REFERENCE_LIMIT_MS = Math.ceil((RUNNER_REFERENCE_START.p90Ms * RUNNER_REFERENCE_START.margin) / 100) * 100
 
 type Env = Readonly<Record<string, string | undefined>>
+
+/** The speed of the machine a start ran on, measured without worfy: the probe window of test/e2e/probe-start.ts. */
+export interface Machine {
+  /** The median probe start of this run. */
+  probeMs: number
+  /** That start against the usual one of the runner: 2 is a machine half as fast. */
+  times: number
+}
+
+/**
+ * The machine by its `probes`, or null when it cannot be judged: no probe, one that failed, or a `platform`
+ * without a recorded usual time (RUNNER_PROBE).
+ */
+export function machineOf(probes: readonly (number | null)[], platform: string): Machine | null {
+  const usualMs = RUNNER_PROBE.usualMs[platform]
+  const sorted = probes.filter((probe) => probe !== null).sort((a, b) => a - b)
+  if (usualMs === undefined || sorted.length === 0 || sorted.length < probes.length) return null
+  const probeMs = sorted[Math.floor(sorted.length / 2)]!
+  return { probeMs, times: probeMs / usualMs }
+}
+
+const isSlow = (times: number): boolean => times >= RUNNER_PROBE.slowFrom
+
+/**
+ * The limits of a start on `machine`. On a slow runner both grow with its slowness, so a slow machine
+ * alone passes and a slow worfy on it still fails. Between the usual speed and a slow one they stay as they
+ * are: a normal runner gets no more than before. On a faster runner the one-Ticket limit shrinks with
+ * it, or a worfy twice as slow would pass there (927 ms doubled is far below 2500); the ceiling, over a start
+ * that varies more, does not. A machine not measured keeps the plain limits.
+ */
+export function startLimits(machine: Machine | null): { referenceMs: number; ceilingMs: number } {
+  const times = machine?.times ?? 1
+  const slow = isSlow(times) ? times : 1
+  const reference = isSlow(times) ? times : Math.min(1, times)
+  return { referenceMs: Math.round(REFERENCE_LIMIT_MS * reference), ceilingMs: Math.round(RUNNER_START_CAP_MS * slow) }
+}
+
+const howFast = (machine: Machine): string => `the probe window, which has no worfy in it, took ${machine.probeMs} ms, ${machine.times.toFixed(2)} × its usual time on this runner`
+
+/** The line of the log that says how fast the runner was and what it did to the limits. */
+export function machineLine(probes: readonly (number | null)[], machine: Machine | null): string {
+  const starts = `probe window ${probes.map((probe) => (probe === null ? 'failed' : `${probe} ms`)).join(', ')}`
+  if (machine === null) return `runner speed: ${starts}; not judged, so the limits are the plain ones`
+  const { referenceMs, ceilingMs } = startLimits(machine)
+  return `runner speed: ${isSlow(machine.times) ? 'SLOW RUNNER, ' : ''}${starts}; ${howFast(machine)}; one-Ticket limit ${referenceMs} ms, ceiling ${ceilingMs} ms`
+}
 
 /**
  * The ratio budget of an Auberge-sized start, given the median one-Ticket start `referenceMs` on the
@@ -51,21 +97,30 @@ export function startBudget(referenceMs: number, env: Env): number {
 
 /**
  * Why the median one-Ticket start `referenceMs` is too slow, or null when it is not: only on GitHub
- * Actions, where the reference is measured, and only over REFERENCE_LIMIT_MS.
+ * Actions, where the reference is measured, and only over the limit of its `machine` (startLimits).
  */
-export function slowReference(referenceMs: number, env: Env): string | null {
-  if (env.GITHUB_ACTIONS !== 'true' || referenceMs <= REFERENCE_LIMIT_MS) return null
+export function slowReference(referenceMs: number, env: Env, machine: Machine | null = null): string | null {
+  const limit = startLimits(machine).referenceMs
+  if (env.GITHUB_ACTIONS !== 'true' || referenceMs <= limit) return null
+  if (machine !== null) {
+    return (
+      `a one-Ticket Project became interactive in ${referenceMs} ms (median of the reference starts), over ${limit} ms, the limit for a runner of this speed: ` +
+      `${howFast(machine)}. The speed of the runner does not explain it: the start of worfy got slower`
+    )
+  }
   return (
-    `a one-Ticket Project became interactive in ${referenceMs} ms (median of the reference starts), over ${REFERENCE_LIMIT_MS} ms: ` +
+    `a one-Ticket Project became interactive in ${referenceMs} ms (median of the reference starts), over ${limit} ms: ` +
     `${RUNNER_REFERENCE_START.margin} × the runner's 90th percentile of ${RUNNER_REFERENCE_START.p90Ms} ms on normal runs ` +
     `(test/e2e/runner-reference-start.ts; usually ${RUNNER_REFERENCE_START.typicalMs} ms). The start of a one-Ticket Project got slower, or the runner did`
   )
 }
 
-/** Why the Auberge-sized start `interactiveMs` is over the runner's ceiling, or null: only on GitHub Actions. */
-export function overCeiling(interactiveMs: number, env: Env): string | null {
-  if (env.GITHUB_ACTIONS !== 'true' || interactiveMs <= RUNNER_START_CAP_MS) return null
-  return `the Auberge-sized Project became interactive in ${interactiveMs} ms, over the runner's ceiling of ${RUNNER_START_CAP_MS} ms, whatever the one-Ticket start`
+/** Why the Auberge-sized start `interactiveMs` is over the ceiling of its `machine` (startLimits), or null: only on GitHub Actions. */
+export function overCeiling(interactiveMs: number, env: Env, machine: Machine | null = null): string | null {
+  const ceiling = startLimits(machine).ceilingMs
+  if (env.GITHUB_ACTIONS !== 'true' || interactiveMs <= ceiling) return null
+  const speed = machine === null ? '' : ` (${howFast(machine)})`
+  return `the Auberge-sized Project became interactive in ${interactiveMs} ms, over the runner's ceiling of ${ceiling} ms, whatever the one-Ticket start${speed}`
 }
 
 /** Why the Auberge-sized start `interactiveMs` is over its ratio budget (startBudget), or null. */
@@ -79,10 +134,11 @@ function overRatio(interactiveMs: number, referenceMs: number, env: Env): string
 /**
  * Every check of the Auberge-sized start test that failed, each with its own text: the one-Ticket
  * start (slowReference), the runner's ceiling (overCeiling), the ratio (startBudget). Empty when the
- * start passes all three.
+ * start passes all three. `machine` is the speed of the runner by itself (machineOf); null, the limits are
+ * those of a normal runner.
  */
-export function startFailures(interactiveMs: number, referenceMs: number, env: Env): string[] {
-  return [slowReference(referenceMs, env), overCeiling(interactiveMs, env), overRatio(interactiveMs, referenceMs, env)].filter((failure): failure is string => failure !== null)
+export function startFailures(interactiveMs: number, referenceMs: number, env: Env, machine: Machine | null = null): string[] {
+  return [slowReference(referenceMs, env, machine), overCeiling(interactiveMs, env, machine), overRatio(interactiveMs, referenceMs, env)].filter((failure): failure is string => failure !== null)
 }
 
 /**

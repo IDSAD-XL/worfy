@@ -15,9 +15,9 @@ import { evidenceItems } from '../../src/shared/workflow/evidence'
 import { epicStatusSchema, type Ticket } from '../../src/shared/workflow/types'
 import { readyWave, ticketLevels } from '../../src/shared/workflow/waves'
 import { canvasReady, expectSettledWithoutOverlaps, flowPositionsInOnePass, launchApp, oneBoxEachInOnePass, parkPointer, repoRoot, settledBoxes, settledRead, showSidebarSection, ticketCardCuts, type LaunchedApp } from './helpers'
-import { blankStart } from './blank-start'
+import { probeStart } from './probe-start'
 import { snapshotThemes } from './snapshots'
-import { measuresReference, RUNNER_START_CAP_MS, startBudget, startFailures } from './start-budget'
+import { machineLine, machineOf, measuresReference, startBudget, startFailures, startLimits } from './start-budget'
 import { settled } from './wait'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
@@ -1122,8 +1122,8 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
   // On GitHub Actions the budget is measured against the same start of a one-Ticket Project on the
   // runner (test/e2e/start-budget.ts); everywhere else it is 3 s and needs no reference.
   const starts: number[] = []
-  // The speed of the runner itself: a blank Electron window started right before each of them.
-  const blanks: (number | null)[] = []
+  // The speed of the runner itself, without worfy: the probe window, right before each of them.
+  const probes: (number | null)[] = []
   if (measuresReference(process.env)) {
     let small: { json: string; biggest: string } | undefined
     const repo = makeProject((dir) => {
@@ -1139,7 +1139,7 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
         mkdirSync(dataDir)
         listProject(repo)
       }
-      blanks.push(blankStart(join(scratch, `blank-${n}`)))
+      probes.push(probeStart(join(scratch, `probe-${n}`)))
       const reference = await launch()
       try {
         starts.push(await interactiveAfter(reference.window, small!.biggest))
@@ -1153,6 +1153,7 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
     mkdirSync(dataDir)
   }
   const referenceMs = starts.length > 0 ? [...starts].sort((a, b) => a - b)[Math.floor(starts.length / 2)]! : 0
+  const machine = machineOf(probes, process.platform)
 
   let generated: { json: string; biggest: string } | undefined
   makeProject((dir) => {
@@ -1220,20 +1221,23 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
     if (enforce) expect(hoverMs).toBeLessThanOrEqual(100)
 
     const ratioBudget = startBudget(referenceMs, process.env)
-    const budget = measuresReference(process.env) ? `ratio budget ${ratioBudget} ms, ceiling ${RUNNER_START_CAP_MS} ms` : `budget ${ratioBudget} ms`
+    const budget = measuresReference(process.env) ? `ratio budget ${ratioBudget} ms, ceiling ${startLimits(machine).ceilingMs} ms` : `budget ${ratioBudget} ms`
     const reference =
-      starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms; a blank Electron window ${blanks.join(', ')} ms` : 'no one-Ticket reference off GitHub Actions'
+      starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms` : 'no one-Ticket reference off GitHub Actions'
     console.log(
       `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; ${budget}); ` +
         `pan/zoom 5 s: ${frames.length} frames, median ${fps} fps, longest frame ${longest} ms; ${ticketsDrawn} Ticket Nodes in the DOM`,
     )
     test.info().annotations.push({
       type: 'perf',
-      description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh blankStarts=${blanks.join('/') || 'none'} medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
+      description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh probeStarts=${probes.join('/') || 'none'} medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
     })
+    // Why a slow start passed, or that the runner was not to blame: in the log of every run on GitHub Actions.
+    if (measuresReference(process.env)) console.log(machineLine(probes, machine))
     // Three checks, each failing with its own text: the one-Ticket start against the runner's known start,
     // the Auberge-sized start against the runner's ceiling, and against 5 × the one-Ticket start (3 s off GitHub Actions).
-    expect(startFailures(interactiveMs, referenceMs, process.env), `interactive in ${interactiveMs} ms against a one-Ticket Project's ${referenceMs} ms`).toEqual([])
+    // The first two go by the speed of the runner, measured without worfy (startLimits, worfy-polish ticket 399).
+    expect(startFailures(interactiveMs, referenceMs, process.env, machine), `interactive in ${interactiveMs} ms against a one-Ticket Project's ${referenceMs} ms`).toEqual([])
     // Frame rates depend on the machine: CI only prints them, WORFY_PERF=1 on the developer's Mac checks them.
     if (enforce) {
       expect(fps).toBeGreaterThanOrEqual(55)
