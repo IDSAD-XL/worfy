@@ -94,6 +94,10 @@ async function signInPastTheLink(): Promise<void> {
 
 it('a sign-in longer than the link waits: the row names the Machine and waits, one browser page opens, then it is Signed in', async () => {
   await openSection()
+  // A refusal shown between two questions and taken back by the next is one too.
+  const alerts: string[] = []
+  const watch = new MutationObserver(() => alerts.push(...within(row()).queryAllByRole('alert').map((each) => each.textContent ?? '')))
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true })
   await signInPastTheLink()
   expect(row().dataset.status).toBe('checking')
   expect(within(row()).getByRole('status').textContent).toBe('Finish signing in in your browser on beta')
@@ -102,6 +106,8 @@ it('a sign-in longer than the link waits: the row names the Machine and waits, o
   expect(machines.pages).toHaveLength(1)
   await machines.finish()
   await until(() => expect(row().dataset.status).toBe('signed-in'))
+  watch.disconnect()
+  expect(alerts).toEqual([])
   expect(machines.onBeta.signedIn()).toBe(true)
   expect(machines.onBeta.registrations()).toBe(1)
   await until(() => expect(within(row()).getByTestId('integration-cost').textContent).toContain('2 tools'))

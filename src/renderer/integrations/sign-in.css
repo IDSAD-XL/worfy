@@ -35,3 +35,7 @@
 .w-int__mrow > .w-signing {
   grid-column: 1 / -1;
 }
+/* In a row of the MCP popover, whose lines stand 2 px apart. */
+.w-mcp__row > .w-signing {
+  padding: var(--space-1) 0;
+}
