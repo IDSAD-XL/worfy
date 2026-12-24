@@ -30,15 +30,39 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
 
 ## Готово, когда
 
-- [ ] Test: Sign in и Re-sign in вызывают `via: 'browser'`; «Use a worfy window» во время входа закрывает listener и открывает окно; Cancel закрывает всё.
-- [ ] Test: ответ с чужим `state`, ответ после Cancel и второй ответ не меняют вход.
-- [ ] Test: отказ сервиса и адрес, который он не принял: строка возвращается к прежнему статусу с причиной.
-- [ ] Test: Linked machine: строка называет Machine.
+- [x] Test: Sign in и Re-sign in вызывают `via: 'browser'`; «Use a worfy window» во время входа закрывает listener и открывает окно; Cancel закрывает всё.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] Test: ответ с чужим `state`, ответ после Cancel и второй ответ не меняют вход.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] Test: отказ сервиса и адрес, который он не принял: строка возвращается к прежнему статусу с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] Test: Linked machine: строка называет Machine.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
 - [ ] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
-- [ ] Mutant-ы красные.
+- [x] Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0, exit 1 on each of 41 mutants (with worfy-polish/376) · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Вход в Jira через браузер по умолчанию с аккаунтом Google и passkey.
 
 ## Где в коде
 
 - `src/renderer/integrations/IntegrationsSection.tsx`, `src/main/integrations/auth/oauth.ts`, `src/main/ipc/integrations.ts`, `src/shared/ipc/integrations.ts`
+
+## Итог
+
+**Браузер по умолчанию.** Sign in и Re-sign in в разделе Project-а, в Settings → Integrations, в Add integration, в chip-е «MCP n/m» и на экране
+первого запуска открывают браузер по умолчанию на Machine Project-а. Строка говорит «Finish signing in in your browser» (на Linked machine — с её
+именем) и даёт «Open again», «Use a worfy window» и «Cancel». «Sign in in a worfy window» есть и в «…».
+
+**Один вход на Integration** (`src/main/integrations/auth/oauth.ts`). Тот же путь присоединяется к идущему входу. Другой путь, Cancel и Sign out
+завершают его и сразу закрывают listener; поздний, второй и чужой ответ ничего не меняет. Listener стоит на `127.0.0.1`, проверяет `state`, PKCE
+делает SDK. Страница возврата говорит словами worfy, без кода, token-а и текста сервиса. Открывается только `https://` (`http://` — на этом компьютере).
+
+**Адрес с портом.** worfy регистрирует у сервиса адрес listener-а вместе с портом и потом слушает тот же порт: сравнивают ли порт Atlassian и
+Linear, не проверено. Если порт занят или client зарегистрировало окно worfy, регистрируется ещё один client. Отказ в адресе при регистрации назван
+с кнопкой «Use a worfy window». Ошибку на самой странице сервиса worfy не видит, поэтому об окне worfy говорит подсказка в строке.
+
+**Решение** записано в Amendment к ADR-0111: оно меняет ответ Q4 (а) spec-а `worfy-integrations`.
+
+Mutant-ы: 41 на этот ticket и 376 вместе, все красные. e2e через браузер-заглушку и через окно написан, запускает его CI. gate fast и приложение
+локально не запускались, Windows не проверялась, настоящего входа в сервис не было. Снимки сделаны на вымышленных данных.

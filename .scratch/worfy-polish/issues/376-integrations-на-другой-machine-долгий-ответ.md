@@ -23,12 +23,29 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
 
 ## Готово, когда
 
-- [ ] Test на двух Machine: вход длится дольше срока связи — строка ждёт и становится «Signed in»; вход отменён или отклонён там — причина здесь.
-- [ ] Test: то же из chip-а MCP.
-- [ ] Test: долгие tools приходят; потерянный ответ не назван ответом сервиса; после возврата связи статус верный.
-- [ ] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
+- [x] Test на двух Machine: вход длится дольше срока связи — строка ждёт и становится «Signed in»; вход отменён или отклонён там — причина здесь.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] Test: то же из chip-а MCP.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] Test: долгие tools приходят; потерянный ответ не назван ответом сервиса; после возврата связи статус верный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+- [x] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
+  - evidence: commit pass · A long sign-in and a long answer over a link are not shown as a refusal (worfy-polish/376) · - - · 6b8918d98894d6c8bf56a07550805796a4249a0b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/integrations/IntegrationsSection.tsx`, `src/renderer/session/McpChip.tsx`, `src/main/ipc/integrations.ts`, `src/main/integrations/auth/oauth.ts`
+
+## Итог
+
+**Вход.** Когда связь не дождалась ответа, экран спрашивает `integrations.signInFollow`: main отдаёт итог идущего или последнего входа и нового не
+начинает. Так работают раздел Project-а и chip «MCP n/m». Вход, начатый на той Machine, раздел показывает и ведёт до конца. Если на другой Machine
+старая сборка без этого канала, строка говорит, что Machine не ответила вовремя и вход там может идти.
+
+**Tools.** Вопрос повторяется, пока не вышел срок самой проверки (`TOOLS_CHECK_MS`, 2 минуты); повтор присоединяется к списку, который уже читается
+(`serviceToolsOf` в `src/main/integrations/proxy.ts`). Потерянный ответ назван именем Machine, а не ответом сервиса.
+
+**Возврат связи.** Раздел перечитывает статусы сам, когда Machine снова online или связь поднята заново. Срок ответа связи не менялся.
+
+Проверено на двух концах настоящей связи в одном процессе с коротким сроком, не на двух компьютерах. Mutant-ы — вместе с ticket-ом 364.
