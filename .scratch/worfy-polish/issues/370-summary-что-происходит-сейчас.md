@@ -34,23 +34,18 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 ## Готово, когда
 
 - [x] Test: ответ человека при открытой вкладке: «Updating…» сразу, один запрос, в его сводке вопрос назван отвеченным, новый текст на экране.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · f9b67b89c05527e0ad454d946e8a572d5c389eea
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Test: пять изменений подряд дают один запрос; изменение во время запроса — ещё один; закрытая вкладка и неизменное состояние — ни одного.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx test/contract/assistant-summary.test.ts` exit 0 · mac - · f9b67b89c05527e0ad454d946e8a572d5c389eea
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx test/contract/assistant-summary.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Test: сбой и Limits: прежний текст с временем и причиной, повторов по кругу нет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-app.test.ts` exit 0 · mac - · f9b67b89c05527e0ad454d946e8a572d5c389eea
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx test/unit/assistant-summary-app.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Test: Masking в сводке; размер сводки ограничен; расход записан.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts test/unit/assistant-summary-request.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · f9b67b89c05527e0ad454d946e8a572d5c389eea
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts test/unit/assistant-summary-sessions.test.ts test/unit/assistant-summary-request.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Test: утро без пунктов не будит модель; настройки с Duty «Morning summary» читаются.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-wake-planner.test.ts test/unit/assistant-wake-loop.test.ts test/unit/assistant-duties.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-wake-planner.test.ts test/unit/assistant-wake-loop.test.ts test/unit/assistant-duties.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Снимки на обеих темах: готовый текст, «Updating…», не обновлено. Только свои компоненты. Нет данных владельца.
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 27 mutants red · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 62 mutants red · mac - · f9b67b89c05527e0ad454d946e8a572d5c389eea
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 66 mutants red · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: после ответа в Session текст Summary меняется и больше не просит этого решения.
   - needs: mac stable
@@ -88,6 +83,9 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 тоже не считается открытой. Ход, который агент начал сам (кончилась его фоновая работа), виден как работа и считается одним изменением, а не изменением на
 каждую фразу. Ответ человека стоит в записи своей Session, сразу после слов, на которые он ответил. У каждого вида записей своя доля сводки. Когда всё, о чём
 говорил текст, старше 16 часов, текст убран. Test-ы добавлены на каждое правило, чей mutant выжил в review.
+
+После review (круг 2): среди того, что ждёт, срочный пункт идёт в сводку первым, каким бы старым он ни был. Test-ами закрыты Masking последних слов
+прошлого хода и ответа человека в записи Session и то, что новое сообщение убирает прежний ответ из неё.
 
 Снимки в двух темах сделаны в Chromium с настоящими компонентами и выдуманными данными, без Electron. Настоящих запросов к модели не было: качество текста
 Haiku и цену запроса покажет ручная проверка. `harness/hooks/rules/assistant.md` ещё говорит «the morning summary»: папка у ticket-а 373.
