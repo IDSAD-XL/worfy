@@ -1286,7 +1286,8 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       const subjects = await ticketSubjects([{ name: 'gone', path: gone }, { name: 'torn', path: torn }], t07, git)
       expect(subjects.map(({ repo: name, error }) => [name, error])).toEqual([
         ['gone', `Project folder not found: ${gone}`],
-        ['torn', expect.stringMatching(/^git worktree failed: .*not a git repository/u)],
+        // Which words depends on the version of git: "not a git repository", or "gitfile does not point to a valid repository".
+        ['torn', expect.stringMatching(/^git worktree failed: fatal: .*repository/u)],
       ])
     })
 
