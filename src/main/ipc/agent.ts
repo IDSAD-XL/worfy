@@ -319,12 +319,27 @@ export function agentHandlers(
       const folder = insideProjects(event, cwd, projects, 'the folder')
       return { sessionId: registry().start(folder, resume, sink).id }
     }),
-    defineHandler(agentSend, ({ sessionId, text, attachments: attached, masking: choice }, { event }) => {
+    defineHandler(agentSend, ({ sessionId, text, attachments: attached, masking: choice, answerText }, { event }) => {
       const session = registry().get(sessionId)
       if (sideQuestionIn(text) !== null) throw new Error(SIDE_QUESTION_ELSEWHERE)
       // Send as is opens real values of the table, which stay on this Machine: a Linked machine's field has no shield.
       if (choice !== undefined && isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
       const masking = choice ?? {}
+      /** Sends the message; answers its text as the agent gets it when the caller asked for it. */
+      const give = (list: readonly Attachment[]): { text: string } | undefined => {
+        if (answerText !== true) {
+          session.send(text, list, masking)
+          return undefined
+        }
+        let sent = text
+        session.send(text, list, { ...masking, onText: (masked) => (sent = masked) })
+        try {
+          return { text: forCaller(event, session, sent, TEXT_SHAPE) }
+        } catch {
+          // Sent already: a text that could not be masked for a Linked machine is left out, and is no failure of the message.
+          return undefined
+        }
+      }
       // A message with attachments is no command: the files would have nowhere to go.
       const command = attached.length === 0 ? parseChatCommand(text) : null
       if (command !== null) {
@@ -339,8 +354,7 @@ export function agentHandlers(
             }))
             if (answer !== null) return { autopilot: answer }
             registry().noteInput(sessionId, 'sent a message')
-            session.send(text, [], masking)
-            return undefined
+            return give([])
           })
         lastSend.set(session, answered)
         return answered
@@ -361,10 +375,10 @@ export function agentHandlers(
             // command the message reaches the run that command starts, and that run journals it.
             registry().noteInput(sessionId, 'sent a message')
           }
-          session.send(text, list, masking)
+          return give(list)
         })
       lastSend.set(session, sent)
-      return sent.then(() => undefined)
+      return sent
     }),
     defineHandler(agentSideQuestion, ({ sessionId, id, question, masking: choice }, { event }) => {
       const session = registry().get(sessionId)

@@ -525,7 +525,7 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, run, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -535,6 +535,7 @@ export class Session {
     // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
     if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
     for (const notice of notices) this.notice(notice)
+    onText?.(text)
     // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
     const masking: CarriedMasking | undefined =
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }

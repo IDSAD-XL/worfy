@@ -67,6 +67,7 @@ import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
+import { quotesRenamed } from './quote-store'
 import { sideQuestionsRenamed } from './side-questions'
 import { toolsHiddenRenamed } from './transcript-view'
 
@@ -478,6 +479,10 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
     sideQuestionsRenamed(event.from, sessionId)
     // And the Masking choices of a message not sent yet (worfy-polish ticket 309).
     draftMaskingRenamed(event.from, sessionId)
+    // And its comments and the one being written, once a temporary id became the Session's own: every turn begins with an
+    // `init`, so an id whose log has none has had no conversation (worfy-polish ticket 359).
+    const before = useSessionLogs.getState().logs[event.from]
+    quotesRenamed(event.from, sessionId, before !== undefined && before.first === 0 && !before.events.some((each) => each.type === 'init'))
     useSessionLogs.setState(({ logs }) => {
       const from = logs[event.from]
       if (from === undefined) return { logs }

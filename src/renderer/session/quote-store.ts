@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { imageMediaTypeSchema } from '../../shared/agent/attachments'
 import { isArchived, type Layout } from '../../shared/layout/types'
-import { onMessages, type PendingRound, type QuoteComment, type SentQuote, type SentRound } from './quote-comments'
+import type { Popover } from './QuoteCommentParts'
+import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComment, type SentQuote, type SentRound } from './quote-comments'
 
 // The comments of a Session's agent messages (worfy-polish ticket 102, quote-comments.ts): the ones
 // not sent yet, which the tray above the input field holds; the rounds sent and waiting in the
@@ -30,6 +31,12 @@ import { onMessages, type PendingRound, type QuoteComment, type SentQuote, type 
 // - The comments of an entry, in the tray and in each waiting round, read one by one: a comment that
 //   does not read as one is dropped alone, and the rest of the entry stays. addDraft takes no comment
 //   on code the schema would drop at the next read, and puts the lines of one in order.
+// - A Session that gets another id (worfy-polish ticket 359). Its temporary id became the real one: everything kept under
+//   the first goes to the second (quotesRenamed). Another Session took its place on the Node («New Orchestrator
+//   Session»): the comments on code not sent go to it (bringCode), the ones on messages stay with the Session whose
+//   messages they are on.
+// - The popover open in a Session is kept here too, by the same key, in memory alone: another Session shown neither
+//   shows it nor loses it, and a restart does.
 
 const PREFIX = 'worfy.quotes:'
 
@@ -79,6 +86,14 @@ const sentSchema = z.object({ ...rangeFields, round: z.string(), images: z.numbe
 const VERSION = 3
 const entrySchema = z.object({ v: z.union([z.literal(2), z.literal(VERSION)]), at: z.number(), drafts: z.array(z.unknown()), pending: z.array(pendingSchema), rounds: z.array(roundSchema), sent: z.array(sentSchema) })
 
+/** The popover open in a Session, with what Save has not kept. */
+export interface OpenPopover extends Popover {
+  /** This opening: what an image read meanwhile is given to, whichever Session is on screen by then. */
+  opened: string
+  /** The comment of the edit was sent or deleted meanwhile, and Save has said so: the next Save adds the text as a new one. */
+  gone?: boolean
+}
+
 /** The comments of one Session. */
 export interface QuoteState {
   drafts: readonly QuoteComment[]
@@ -90,6 +105,9 @@ export interface QuoteState {
 }
 
 export const EMPTY_QUOTES: QuoteState = { drafts: [], pending: [], rounds: [], sent: [], at: 0 }
+
+/** Whether a live Session's id is a temporary one: worfy's own until its Vendor named the Session it resumes, or until its process started. */
+export const isTemporaryId = (sessionId: string): boolean => /^(?:pending|starting)-/u.test(sessionId)
 
 const isEmpty = (state: QuoteState): boolean => state.drafts.length === 0 && state.pending.length === 0 && state.sent.length === 0
 
@@ -105,6 +123,12 @@ const pending = new Set<string>()
 const listeners = new Set<() => void>()
 const errorListeners = new Set<(error: unknown) => void>()
 const imageData = new Map<string, string>()
+/** The popover open in each Session, by the key of its comments. */
+const popovers = new Map<string, OpenPopover>()
+/** The key the view of a live Session uses, by the live id: a resumed Session's is the id it resumes, not its temporary one. */
+const liveKeys = new Map<string, string>()
+/** How many times comments on code went to another Session of their Node. */
+let codeMoves = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 
 function known(): Map<string, QuoteState> {
@@ -219,10 +243,113 @@ export function removeDrafts(key: string, ids: readonly string[]): QuoteComment[
   return gone
 }
 
-/** The comments went in a message with the text `message`: they leave the tray and wait for its prompt. */
+/**
+ * The comments went in a message with the text `message`: they leave the tray and wait for its prompt. They leave the
+ * other Sessions of the Node too (the Session may have got another id while the message was on its way), and the storage
+ * is written at once: after a crash they must not be there to send again.
+ */
 export function markPending(key: string, round: PendingRound): void {
   const ids = new Set(round.comments.map((each) => each.id))
-  changeQuotes(key, (state) => ({ ...state, drafts: state.drafts.filter((each) => !ids.has(each.id)), pending: [...state.pending.filter((each) => each.id !== round.id), round] }))
+  const rest = (drafts: readonly QuoteComment[]) => drafts.filter((each) => !ids.has(each.id))
+  changeQuotes(key, (state) => ({ ...state, drafts: rest(state.drafts), pending: [...state.pending.filter((each) => each.id !== round.id), round] }))
+  for (const [name, state] of othersOfNode(key)) if (rest(state.drafts).length < state.drafts.length) changeQuotes(name, (now) => ({ ...now, drafts: rest(now.drafts) }), state.at)
+  flushQuotes()
+}
+
+/** The entries of the other Sessions of the Node of `key`. */
+const othersOfNode = (key: string): [string, QuoteState][] => [...known().entries()].filter(([name]) => name !== key && nodeOf(name) === nodeOf(key))
+
+/** The comments on code not sent yet that other Sessions of the Node of `key` hold. */
+export const codeElsewhere = (key: string): CodeComment[] => othersOfNode(key).flatMap(([, state]) => onCode(state.drafts))
+
+/**
+ * The Session of `key` is the one its Node runs now: the comments on code not sent yet that the Node's other Sessions
+ * hold go to it, in one write of the storage. Theirs on messages, and the rounds they sent, stay with them.
+ */
+export function bringCode(key: string): void {
+  const code = codeElsewhere(key)
+  if (code.length === 0) return
+  const others = othersOfNode(key).filter(([, state]) => onCode(state.drafts).length > 0)
+  const ids = new Set(code.map((each) => each.id))
+  codeMoves += 1
+  changeQuotes(key, (state) => ({ ...state, drafts: [...state.drafts.filter((each) => !ids.has(each.id)), ...code] }))
+  // At the time they were changed last: giving comments away makes no Session a newer one (SESSIONS_KEPT).
+  for (const [name, { at }] of others) changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
+}
+
+/** Grows each time comments on code went to another Session of their Node. */
+export function useCodeMoves(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => codeMoves,
+    () => 0,
+  )
+}
+
+/** The view of the live Session `sessionId` keeps its comments under `key`. */
+export function noteLiveQuotes(sessionId: string, key: string): void {
+  liveKeys.set(sessionId, key)
+}
+
+/** Everything kept under `from` goes under `to`, before what is there. */
+function moveQuotes(from: string, to: string): void {
+  const open = popovers.get(from)
+  if (open !== undefined && !popovers.has(to)) popovers.set(to, open)
+  popovers.delete(from)
+  const map = known()
+  const state = map.get(from)
+  if (state === undefined) {
+    tell()
+    return
+  }
+  map.delete(from)
+  changeQuotes(to, (now) => ({ at: now.at, drafts: [...state.drafts, ...now.drafts], pending: [...state.pending, ...now.pending], rounds: [...state.rounds, ...now.rounds], sent: [...state.sent, ...now.sent] }))
+  pending.add(from)
+}
+
+/**
+ * main renamed the live Session `from` to `to` (the `renamed` event). A temporary id became the one of the Vendor: what
+ * was kept for the Session, the popover open in it too, goes to its new id. `temporary` — `from` was one, though it does
+ * not look like it: a new Codex Session has a uuid of worfy's own until its thread has an id. Any other rename is
+ * another conversation (`/clear`): what was kept stays with the one it was written in.
+ */
+export function quotesRenamed(from: string, to: string, temporary: boolean): void {
+  const viewed = liveKeys.get(from)
+  liveKeys.delete(from)
+  if (!isTemporaryId(from) && !temporary) return
+  const own = [...new Set([...known().keys(), ...popovers.keys()])].filter((key) => key.endsWith(`/${from}`))
+  for (const key of new Set(viewed === undefined ? own : [...own, viewed])) {
+    const next = `${nodeOf(key)}${to}`
+    if (next !== key) moveQuotes(key, next)
+  }
+}
+
+/** The popover open in a Session; null without one. */
+export const quotePopover = (key: string | null): OpenPopover | null => (key === null ? null : (popovers.get(key) ?? null))
+
+/** Opens, changes or closes (null) the popover of a Session. */
+export function putQuotePopover(key: string, next: OpenPopover | null): void {
+  if (next === null) popovers.delete(key)
+  else popovers.set(key, next)
+  tell()
+}
+
+/** Where the popover of this opening is now, and what it holds; undefined once it is closed. */
+export const openedQuotePopover = (opened: string): [key: string, open: OpenPopover] | undefined => [...popovers.entries()].find(([, each]) => each.opened === opened)
+
+/** Changes the popover of this opening, in whichever Session it is by now. */
+export function changeQuotePopover(opened: string, change: (open: OpenPopover) => Partial<OpenPopover>): void {
+  const found = openedQuotePopover(opened)
+  if (found !== undefined) putQuotePopover(found[0], { ...found[1], ...change(found[1]) })
+}
+
+/** The popover open in a Session, kept up to date. */
+export function useQuotePopover(key: string | null): OpenPopover | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => quotePopover(key),
+    () => null,
+  )
 }
 
 /**
@@ -265,16 +392,17 @@ export function imageDataOf(ref: string): string | undefined {
  */
 export function dropGoneQuotes(projectId: string, before: Layout | undefined, after: Layout): void {
   const map = known()
-  if (map.size === 0) return
+  if (map.size === 0 && popovers.size === 0) return
   const now = new Map(after.nodes.map((node) => [node.id, node]))
   const had = new Set(before?.nodes.map((node) => node.id) ?? [])
   const prefix = `${projectId}/`
-  for (const key of [...map.keys()]) {
+  for (const key of new Set([...map.keys(), ...popovers.keys()])) {
     if (!key.startsWith(prefix)) continue
     const nodeId = key.slice(prefix.length).split('/')[0] ?? ''
     const node = now.get(nodeId)
     if (node === undefined ? had.has(nodeId) : isArchived(node)) {
       map.delete(key)
+      popovers.delete(key)
       store(key)
       tell()
     }
@@ -300,6 +428,8 @@ export function forgetQuotesInMemory(): void {
   flushQuotes()
   entries = null
   imageData.clear()
+  popovers.clear()
+  liveKeys.clear()
 }
 
 // A quit or a reload goes before the timer fires: the comments are written as the page goes.

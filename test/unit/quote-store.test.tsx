@@ -325,6 +325,35 @@ describe('the Sessions of a Node', () => {
   })
 })
 
+// worfy-polish ticket 359: another Session takes the place of one on its Node.
+describe('comments on code and the Sessions of a Node', () => {
+  it('go to the Session the Node runs now, each once; the ones on messages, the rounds sent and another Node’s stay', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const old = quotes.quoteKey('p1', 'n1', 's1')
+    const now = quotes.quoteKey('p1', 'n1', 's2')
+    const other = quotes.quoteKey('p1', 'n2', 's1')
+    for (const each of [comment('a'), onCode('k1'), onCode('k2')]) quotes.addDraft(old, each)
+    quotes.addDraft(other, onCode('k3'))
+    quotes.markPending(old, round('r1', [onCode('k2')]))
+    quotes.bringCode(now)
+    quotes.bringCode(now)
+    expect(quotes.readQuotes(now).drafts.map((each) => each.id)).toEqual(['k1'])
+    expect([quotes.readQuotes(old).drafts, quotes.readQuotes(old).pending[0]?.comments].map((list) => list?.map((each) => each.id))).toEqual([['a'], ['k2']])
+    expect(quotes.readQuotes(other).drafts.map((each) => each.id)).toEqual(['k3'])
+  })
+
+  it('one that went in a message leaves every Session of the Node, in the storage at once: a crash brings none back to send again', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const old = quotes.quoteKey('p1', 'n1', 's1')
+    const now = quotes.quoteKey('p1', 'n1', 's2')
+    quotes.addDraft(old, onCode('k'))
+    quotes.addDraft(old, comment('a'))
+    quotes.flushQuotes()
+    quotes.markPending(now, round('r1', [onCode('k')]))
+    expect(stored()).toMatchObject({ 'p1/n1/s1': { drafts: [{ id: 'a' }] }, 'p1/n1/s2': { drafts: [], pending: [{ id: 'r1' }] } })
+  })
+})
+
 describe('a Node that goes', () => {
   it('takes its comments along when it leaves the Layout or is archived; another Project and a Node absent from both stay', async () => {
     const quotes = await import('../../src/renderer/session/quote-store')

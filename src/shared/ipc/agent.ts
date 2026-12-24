@@ -101,7 +101,7 @@ export type ChatCommandAnswer = z.infer<typeof chatCommandAnswerSchema>
 /**
  * Sends a message the person typed. A message that is an Autopilot command (`/worfy:epic-wave …`,
  * src/shared/autopilot/chat-command.ts) does not reach the agent: it starts Autopilot, and the
- * answer says what became of it. Any other message answers nothing.
+ * answer says what became of it. Any other message answers nothing, unless the caller asks for its text.
  */
 export const agentSend = invokeChannel(
   'agent.send',
@@ -112,9 +112,15 @@ export const agentSend = invokeChannel(
       attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).default([]),
       /** The input field's Masking choices (ticket 06 of worfy-prompt-privacy); only a window of this Machine sends them. */
       masking: messageMaskingSchema.optional(),
+      /**
+       * Answer `text`: the message as the agent gets it, its values hidden by Masking as placeholders. The queue and the
+       * transcript show that text, and the sender of comments finds its message by it (worfy-polish ticket 359). Asked
+       * for, not always answered: a Linked machine on an older worfy refuses an answer with it. An older main answers nothing.
+       */
+      answerText: z.boolean().optional(),
     })
     .refine((message) => message.text.trim() !== '' || message.attachments.length > 0, 'the message is empty'),
-  z.object({ autopilot: chatCommandAnswerSchema }).optional(),
+  z.object({ autopilot: chatCommandAnswerSchema.optional(), text: z.string().optional() }).optional(),
   'project',
   'write',
 )

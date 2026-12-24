@@ -28,6 +28,8 @@ export interface SendOptions extends MessageMasking {
    * takes it out when it stops, and no Session after this one gets it (worfy-polish ticket 298).
    */
   run?: string
+  /** Hears the text as the queue and the `prompt` event have it, masked: what a sender finds its message by (worfy-polish ticket 359). */
+  onText?: (text: string) => void
 }
 
 /** One process of the agent and what belongs to it; replaced when a crashed Session is resumed. */

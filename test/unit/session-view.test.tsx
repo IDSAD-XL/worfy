@@ -307,7 +307,9 @@ beforeEach(() => {
       return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
-      handlers.set(channel, handler)
+      // Several listeners of one channel all hear it, as the real bridge has it.
+      const before = handlers.get(channel)
+      handlers.set(channel, (payload) => (before?.(payload), handler(payload)))
       return handlers.size
     },
     off: () => undefined,
@@ -892,6 +894,216 @@ describe('the field «Week» in the header (worfy-limits-ledger ticket 10)', () 
     await vi.waitFor(() => expect(screen.getByTestId('session-cost').parentElement!.title).toBe('This Session’s tokens\nNo response of this Session counted yet'))
     expect(screen.getByTestId('session-cost').textContent).toBe('—')
     expect(screen.getByTestId('session-cost').parentElement!.title).not.toMatch(/\$|of the week/u)
+  })
+})
+
+// worfy-polish ticket 359: the Session view draws every Session in one panel, so what is written belongs to a Session, not to the panel.
+describe('comments on the messages of a Session', () => {
+  const ANSWER = 'The build has two steps: the lint step is fast.'
+  const LIVE: Record<string, string> = { 'node-a': 'live-a', 'node-b': 'live-b' }
+  let mounted: typeof import('../../src/renderer/session/quote-store') | null = null
+
+  afterEach(() => {
+    cleanup()
+    // Its late write must not come after the storage is emptied for the next test.
+    mounted?.forgetQuotesInMemory()
+    mounted = null
+    localStorage.clear()
+  })
+
+  /** `resumes`: the Session the Node's Session was started again from, whose messages the view shows first. */
+  async function mountNode(nodeId: string, { sessionId = LIVE[nodeId]!, resumes }: { sessionId?: string; resumes?: string } = {}) {
+    answers['orchestrator.view'] = (input) => {
+      const asks = (input as { nodeId: string }).nodeId
+      return { view: view({ nodeId: asks, sessionId: asks === nodeId ? sessionId : LIVE[asks]! }) }
+    }
+    if (resumes !== undefined) {
+      const node = { id: nodeId, kind: 'orchestrator', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: resumes } }
+      answers['layout.get'] = () => ({ projectId: 'alpha', revision: 1, layout: { nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } } })
+      answers['projects.list'] = () => ({ projects: [{ id: 'alpha', name: 'alpha', path: '/projects/alpha', branch: 'main' }], activeId: 'alpha', revision: 1 })
+      answers['claudeHome.transcript'] = () => ({ found: true, events: [], reset: false, more: false, cursor: { offset: 0, fileId: 'f' } })
+    }
+    const guard = renderGuard()
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    const { ensureAgentEvents } = await import('../../src/renderer/session/store')
+    const store = await import('../../src/renderer/session/quote-store')
+    guard()
+    mounted = store
+    ensureAgentEvents()
+    const panel = (id: string) => <SessionPanel projectId="alpha" projectName="alpha" nodeId={id} blocks={[]} />
+    const { rerender } = render(panel(nodeId))
+    await screen.findByText('claude-opus-5-5')
+    emit(sessionId, text(ANSWER))
+    /** Shows another Session of the Project, as a click on its Node does. */
+    const show = async (id: string) => {
+      const before = asked.length
+      await act(async () => rerender(panel(id)))
+      await vi.waitFor(() => expect(asked.slice(before).some((each) => each.channel === 'orchestrator.view')).toBe(true))
+      await act(() => Promise.resolve())
+    }
+    return { store, show, draftsOf: (id: string, session = LIVE[id]!) => store.readQuotes(store.quoteKey('alpha', id, session)).drafts.map((each) => each.text) }
+  }
+
+  /** Selects words of the answer and opens the popover on them: a new comment, or the edit of the one already there. */
+  async function comment(words = 'the lint step') {
+    const row = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-quote-anchor]')
+      if (found === null) throw new Error('no answer drawn')
+      return found
+    })
+    const node = document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode() as Text
+    const range = document.createRange()
+    range.setStart(node, node.data.indexOf(words))
+    range.setEnd(node, node.data.indexOf(words) + words.length)
+    const chosen = document.getSelection()!
+    chosen.removeAllRanges()
+    chosen.addRange(range)
+    fireEvent.mouseDown(row, { button: 0 })
+    fireEvent.mouseUp(row)
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    await screen.findByTestId('quote-popover')
+  }
+  const field = () => screen.getByTestId('quote-popover-text') as HTMLTextAreaElement
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+  const save = () => act(async () => void fireEvent.click(screen.getByTestId('quote-popover-save')))
+  const sendField = async (value: string) => {
+    const message = screen.getByRole('textbox', { name: /^Message / })
+    if (value !== '') fireEvent.change(message, { target: { value } })
+    await act(async () => void fireEvent.keyDown(message, { key: 'Enter' }))
+  }
+
+  it('a new comment stays with its Session: not seen in another one, there again on the way back, saved into its own', async () => {
+    const { show, draftsOf } = await mountNode('node-a')
+    await comment()
+    type('Keep it.')
+    await show('node-b')
+    expect(screen.queryByTestId('quote-popover')).toBeNull()
+    expect(screen.queryByTestId('quote-tray')).toBeNull()
+    await show('node-a')
+    expect(field().value).toBe('Keep it.')
+    await save()
+    expect([draftsOf('node-a'), draftsOf('node-b')]).toEqual([['Keep it.'], []])
+  })
+
+  it('so does the edit of a comment', async () => {
+    const { show, draftsOf } = await mountNode('node-a')
+    await comment()
+    type('Keep it.')
+    await save()
+    await comment()
+    type('Keep it, and time it.')
+    await show('node-b')
+    expect(screen.queryByTestId('quote-popover')).toBeNull()
+    expect(screen.queryByTestId('quote-tray')).toBeNull()
+    await show('node-a')
+    expect(field().value).toBe('Keep it, and time it.')
+    await save()
+    expect([draftsOf('node-a'), draftsOf('node-b')]).toEqual([['Keep it, and time it.'], []])
+  })
+
+  it.each([
+    ['a Session started again', 'pending-1', 'sdk-9', 'sdk-9'],
+    ['a Session started again that goes on under another id', 'pending-1', 'sdk-10', 'sdk-9'],
+    ['a new Codex Session, whose first id looks like a real one', '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10', 'thread-9', undefined],
+  ])('%s got its real id while a comment was being written: the text is there, and Save writes into it', async (_name, temporary, real, resumes) => {
+    const { draftsOf } = await mountNode('node-a', { sessionId: temporary, ...(resumes === undefined ? {} : { resumes }) })
+    await comment('two steps')
+    type('Which ones?')
+    await save()
+    await comment()
+    type('Keep it.')
+    emit(real, { type: 'renamed', from: temporary })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: real, version: 2 })))
+    expect(field().value).toBe('Keep it.')
+    await save()
+    expect(draftsOf('node-a', real)).toEqual(['Which ones?', 'Keep it.'])
+    expect(draftsOf('node-a', temporary)).toEqual([])
+    expect(screen.getByTestId('quote-tray').textContent).toContain('2 comments')
+  })
+
+  it('/clear gives the Session another conversation: the comments and the popover stay with the messages they are on', async () => {
+    const { draftsOf } = await mountNode('node-a')
+    emit('live-a', { type: 'init', sdkSessionId: 'live-a', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    await comment()
+    type('Keep it.')
+    await save()
+    await comment('two steps')
+    type('Which ones?')
+    emit('cleared', { type: 'renamed', from: 'live-a' })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'cleared', version: 2 })))
+    expect(screen.queryByTestId('quote-popover')).toBeNull()
+    expect(screen.queryByTestId('quote-tray')).toBeNull()
+    expect(draftsOf('node-a')).toEqual(['Keep it.'])
+  })
+
+  describe('a value Masking hid in a comment', () => {
+    const MASKED = 'Rotate ‹WORD_1› first.'
+    /** Writes and sends a comment main masks on its way; answers the text main gave the agent. */
+    async function sendMasked() {
+      let given = ''
+      answers['agent.send'] = (input) => {
+        given = (input as { text: string }).text.replace('Zorblax', '‹WORD_1›')
+        return (input as { answerText?: boolean }).answerText === true ? { text: given } : undefined
+      }
+      const mounted = await mountNode('node-a')
+      await comment()
+      type('Rotate Zorblax first.')
+      await save()
+      await sendField('')
+      expect(screen.getByTestId('quote-waiting').textContent).toContain('1 comment')
+      return { ...mounted, given }
+    }
+
+    it('the round is sent once its prompt came: «Waiting to send» goes, and nothing is left to send again', async () => {
+      const { draftsOf, given } = await sendMasked()
+      expect(given).toContain(MASKED)
+      emit('live-a', { type: 'prompt', text: given })
+      emit('live-a', text('Done.', { messageId: 'm2' }))
+      emit('live-a', result())
+      expect(screen.queryByTestId('quote-waiting')).toBeNull()
+      expect(draftsOf('node-a')).toEqual([])
+    })
+
+    it('its message taken out of the queue: the comment is back in the tray, as it was written', async () => {
+      const { draftsOf, given } = await sendMasked()
+      answers['agent.queueRemove'] = () => ({ removed: true })
+      emit('live-a', { type: 'queue', items: [{ id: 'q1', text: given }], paused: false })
+      fireEvent.click(screen.getByTestId('queue-chip'))
+      await act(async () => void fireEvent.click(screen.getByTestId('queue-remove')))
+      await vi.waitFor(() => expect(draftsOf('node-a')).toEqual(['Rotate Zorblax first.']))
+      expect(screen.queryByTestId('quote-waiting')).toBeNull()
+      expect(screen.getByTestId('quote-tray').textContent).toContain('1 comment')
+    })
+  })
+
+  it('a main that does not say the text it gave (a Linked machine on an older worfy): the round is known by the text as composed', async () => {
+    const { draftsOf } = await mountNode('node-a')
+    await comment()
+    type('Keep it.')
+    await save()
+    await sendField('')
+    const sent = asked.find((each) => each.channel === 'agent.send')!.input as { text: string }
+    expect(screen.getByTestId('quote-waiting')).toBeTruthy()
+    emit('live-a', { type: 'prompt', text: sent.text })
+    expect(screen.queryByTestId('quote-waiting')).toBeNull()
+    expect(draftsOf('node-a')).toEqual([])
+  })
+
+  it('«New Orchestrator Session»: the comments on code not sent are in the tray of the new one, the ones on messages stay with the old one', async () => {
+    const { store, draftsOf } = await mountNode('node-a')
+    await comment()
+    type('Keep it.')
+    await save()
+    act(() =>
+      store.addDraft(store.quoteKey('alpha', 'node-a', 'live-a'), {
+        kind: 'code', id: 'c1', path: 'src/a.ts', repository: '/r', side: 'new', startLine: 3, endLine: 3, code: 'const MAX = 0.5', commit: null,
+        subject: { kind: 'ticket', epic: 'demo', number: '03' }, worktree: 'w', branch: 'demo/03', text: 'Why 0.5?', images: [], at: 1,
+      }),
+    )
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'live-2', version: 2 })))
+    await vi.waitFor(() => expect(draftsOf('node-a', 'live-2')).toEqual(['Why 0.5?']))
+    expect(draftsOf('node-a')).toEqual(['Keep it.'])
+    expect(screen.getByTestId('quote-tray').textContent).toContain('1 comment · 1 on code')
   })
 })
 
