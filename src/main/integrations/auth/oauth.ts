@@ -364,8 +364,11 @@ function providerOf(
     },
     invalidateCredentials: (scope) => {
       if (scope === 'verifier') verifier = undefined
-      else if (scope === 'tokens') store.replaceOrHoldSecrets(id, only(store, id, ['client']))
       else if (scope === 'discovery') return
+      else if (scope === 'tokens') {
+        // In a sign-in the service refused its code, and the tokens kept are of the sign-in before it.
+        if (signIn === undefined) store.replaceOrHoldSecrets(id, only(store, id, ['client']))
+      }
       // The service refused the client this sign-in registered: nothing of it was kept.
       else if (registered !== undefined) registered = undefined
       // The service refused the client: worfy's own registers anew at the next sign-in, one a person typed in stays.

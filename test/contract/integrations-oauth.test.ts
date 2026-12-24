@@ -58,7 +58,7 @@ let root: string
 let data: string
 let stub: OAuthStub
 let store: IntegrationStore
-/** The clock of the store: a refused write is tried again SECRETS_RETRY_MS after the last try. */
+/** The clock of the store, with no timer: a read tries a refused write again SECRETS_RETRY_MS after the last try. */
 let clock: number
 let proxy: IntegrationProxy
 let oauth: IntegrationOAuth
@@ -136,7 +136,7 @@ beforeEach(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-integrations-oauth-')))
   data = join(root, 'worfy-data')
   stub = await startOAuthStub()
-  store = new IntegrationStore(join(data, 'integrations'), undefined, () => clock)
+  store = new IntegrationStore(join(data, 'integrations'), undefined, { now: () => clock, after: () => () => undefined })
   windows = []
   destroyedWindows = []
   pageRefuses = false
@@ -750,6 +750,30 @@ describe('a new sign-in the disk refuses to keep', () => {
     await expect(oauth.signIn(id)).rejects.toThrow(/EPERM/u)
     disk.refuseList = false
     expect(secrets()).toEqual(before)
+    expect(await afterRestart(id)).toBe('dataset client-1')
+  })
+
+  it.each([false, true])('the service refuses its code: the sign-in before it answers on, after a restart too (it waits in memory: %s)', async (waits) => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    await whoami(client)
+    if (waits) {
+      stub.expireAccessTokens()
+      disk.refuse = 1
+      await whoami(client)
+    }
+    const before = [store.secret(id, 'access'), store.secret(id, 'refresh')]
+    const refused = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      scopes: () => [],
+      fetch: (input, init) => (String(input).endsWith('/token') ? Promise.resolve(Response.json({ error: 'invalid_grant' }, { status: 400 })) : fetch(input, init)),
+    })
+    await expect(refused.signIn(id)).rejects.toThrow(/^Acme: /u)
+    expect([store.secret(id, 'access'), store.secret(id, 'refresh')]).toEqual(before)
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
     expect(await afterRestart(id)).toBe('dataset client-1')
   })
 

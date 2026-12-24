@@ -179,7 +179,7 @@ describe('the whole set of secrets of one Integration', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     dir = join(root, 'integrations')
     clock = 0
-    store = new IntegrationStore(dir, undefined, () => clock)
+    store = new IntegrationStore(dir, undefined, { now: () => clock, after: () => () => undefined })
     id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
     other = store.add({ service: 'notion', label: 'Notion', auth: 'oauth' }).id
     store.setSecret(other, 'access', 'other-access')
@@ -274,6 +274,88 @@ describe('the whole set of secrets of one Integration', () => {
     expect(store.get(id)?.label).toBe('Linear')
     expect(store.secret(id, 'access')).toBe('old-access')
     expect(inFile()).toEqual({ ...others(), ...old })
+  })
+})
+
+// worfy-polish ticket 355: a quit soon after the refresh, with no read in between, must not leave the ended tokens.
+describe('the timer of a set of secrets held in memory', () => {
+  let store: IntegrationStore
+  let id: string
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    store = new IntegrationStore(join(root, 'integrations'))
+    id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
+    store.setSecret(id, 'access', 'old-access')
+    disk.writes = 0
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const inFile = (): string | undefined => (JSON.parse(readFileSync(join(root, 'integrations', 'secrets.json'), 'utf8')) as { secrets: Record<string, string> }).secrets[`${id}:access`]
+  const hold = (): void => {
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { access: 'new-access' })
+    expect(vi.getTimerCount()).toBe(1)
+  }
+
+  it('writes it a second later with no read, and does not keep worfy from quitting', () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    hold()
+    expect((timers.mock.results[0]?.value as NodeJS.Timeout).hasRef()).toBe(false)
+    vi.advanceTimersByTime(SECRETS_RETRY_MS - 1)
+    expect(inFile()).toBe('old-access')
+    vi.advanceTimersByTime(1)
+    expect(inFile()).toBe('new-access')
+    expect([disk.writes, vi.getTimerCount()]).toEqual([1, 0])
+  })
+
+  it('refused again it sets no other timer: a read a second after that writes it', () => {
+    hold()
+    disk.refuse = 1
+    vi.advanceTimersByTime(SECRETS_RETRY_MS)
+    expect([disk.refuse, vi.getTimerCount()]).toEqual([0, 0])
+    vi.advanceTimersByTime(SECRETS_RETRY_MS - 1)
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(inFile()).toBe('old-access')
+    vi.advanceTimersByTime(1)
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(inFile()).toBe('new-access')
+  })
+
+  it('a second refused refresh has one timer, for its own set', () => {
+    hold()
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { access: 'newer-access' })
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(SECRETS_RETRY_MS)
+    expect(inFile()).toBe('newer-access')
+    expect(disk.writes).toBe(1)
+  })
+
+  it.each([
+    ['Sign out', () => store.deleteSecrets(id), undefined],
+    ['Remove', () => store.remove(id), undefined],
+    ['a new sign-in', () => store.replaceSecrets(id, { access: 'signed-in-access' }), 'signed-in-access'],
+    ['a secret set', () => store.setSecret(id, 'access', 'set-access'), 'set-access'],
+  ])('is cleared by %s', (_name, act, kept) => {
+    hold()
+    act()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(2 * SECRETS_RETRY_MS)
+    expect([inFile(), store.secret(id, 'access')]).toEqual([kept, kept])
+  })
+
+  it('is cleared by Sign out even when the disk refuses that too', () => {
+    hold()
+    disk.refuse = 1
+    expect(() => store.deleteSecrets(id)).toThrow(/EPERM/u)
+    vi.advanceTimersByTime(2 * SECRETS_RETRY_MS)
+    expect(inFile()).toBe('old-access')
   })
 })
 

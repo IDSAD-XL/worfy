@@ -200,10 +200,10 @@ buttons still work on this Machine, and the sign-in window opens here.
   A service may refuse in words of its own, which reads the same every time: the text says to sign in again if it goes
   on, with Re-sign in on the row or Sign in in Settings.
 - Refreshed tokens the disk refuses to take — the secrets file held by an antivirus, a full disk — are used from memory:
-  tools go on working, and worfy tries the write again when it next reads them, at most once a second. Until a write goes
+  tools go on working, and worfy tries the write again a second later, then when it next reads them, at most once a second. Until a write goes
   through the file keeps the sign-in before the refresh whole, so quitting worfy before that may end in `Sign-in needed`.
   Sign out, Remove and a new sign-in take the tokens in memory away too.
-- A new sign-in is kept whole or not at all: when the disk refuses it, Sign in or Re-sign in ends with that error, and the
+- A new sign-in is kept whole or not at all: when the disk refuses it, or the service refuses its code, Sign in or Re-sign in ends with an error, and the
   sign-in before it, if there was one, goes on working.
 - In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in opens worfy's
   sign-in window, never Claude Code's or Codex's. An Integration the Project turned on after the Session started stands

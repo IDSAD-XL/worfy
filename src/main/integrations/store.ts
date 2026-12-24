@@ -40,8 +40,31 @@ import { mainServiceEntry } from './service-entry'
 
 export const INTEGRATIONS_FILE = 'integrations.json'
 export const INTEGRATION_SECRETS_FILE = 'secrets.json'
-/** How long a read of a held secret waits after a refused write before it tries again: every try blocks main. */
+/** How long after a refused write a held set is tried again, by a timer once and by reads from then on: every try blocks main. */
 export const SECRETS_RETRY_MS = 1000
+
+/** The time a store goes by: a clock that only goes forward, in milliseconds, and a timer; `after` answers how to clear it. */
+export interface StoreClock {
+  now(): number
+  after(ms: number, run: () => void): () => void
+}
+
+const systemClock: StoreClock = {
+  now: () => performance.now(),
+  after: (ms, run) => {
+    const timer = setTimeout(run, ms)
+    // A write that waits does not keep worfy from quitting.
+    timer.unref()
+    return () => clearTimeout(timer)
+  },
+}
+
+/** A set of secrets the disk refused: the change to write, the last try, and how to clear the timer of the next one. */
+interface HeldSecrets {
+  change: Readonly<Record<string, string | undefined>>
+  triedAt: number
+  clearTimer: () => void
+}
 
 const integrationsFileSchema = z.object({
   version: z.literal(1),
@@ -97,14 +120,14 @@ export type IntegrationSecrets = Readonly<Partial<Record<IntegrationSecretPart, 
 
 export class IntegrationStore {
   private readonly secrets: SecretStore
-  /** By Integration id: the change of the secret store that replaceOrHoldSecrets could not write, and the last try. */
-  private readonly unwritten = new Map<string, { change: Readonly<Record<string, string | undefined>>; triedAt: number }>()
+  /** By Integration id: what replaceOrHoldSecrets could not write, in memory only. */
+  private readonly unwritten = new Map<string, HeldSecrets>()
 
-  /** Does no I/O: the files are read on first use. `now` — milliseconds of a clock that only goes forward. */
+  /** Does no I/O: the files are read on first use. */
   constructor(
     private readonly dir: string,
     secrets?: SecretStore,
-    private readonly now: () => number = () => performance.now(),
+    private readonly clock: StoreClock = systemClock,
   ) {
     this.secrets = secrets ?? new FileSecretStore(join(dir, INTEGRATION_SECRETS_FILE))
   }
@@ -296,7 +319,7 @@ export class IntegrationStore {
     if (!this.parts(integration).includes(part)) throw new Error(`Integration ${id} has no secret ${part}`)
     // With what an earlier write left unwritten, so a later retry does not put an older value back.
     this.secrets.update({ ...this.unwritten.get(id)?.change, [secretKey(id, part)]: value })
-    this.unwritten.delete(id)
+    this.forget(id)
   }
 
   /** The change that makes `secrets` the whole set of `integration`: every other part it may have is removed. */
@@ -310,24 +333,46 @@ export class IntegrationStore {
    */
   replaceSecrets(id: string, secrets: IntegrationSecrets): void {
     this.secrets.update(this.wholeSet(this.existing(id), secrets))
-    this.unwritten.delete(id)
+    this.forget(id)
   }
 
   /**
    * replaceSecrets for a refresh and what the service refused: a refused write (the file held by an antivirus, a full
    * disk) does not throw. A service that rotates the refresh token has ended the old one by then, so the new set is
-   * answered from memory and written on a later read of a secret of `id` (worfy-polish ticket 355). It lives as long as
-   * this run of worfy.
+   * answered from memory and written a second later, or, refused then too, on a later read of a secret of `id`
+   * (worfy-polish ticket 355). It lives as long as this run of worfy.
    */
   replaceOrHoldSecrets(id: string, secrets: IntegrationSecrets): void {
     const change = this.wholeSet(this.existing(id), secrets)
     try {
       this.replaceSecrets(id, secrets)
     } catch (error) {
-      this.unwritten.set(id, { change, triedAt: this.now() })
+      this.forget(id)
+      const held: HeldSecrets = { change, triedAt: this.clock.now(), clearTimer: () => undefined }
+      held.clearTimer = this.clock.after(SECRETS_RETRY_MS, () => void this.writeHeld(id, held))
+      this.unwritten.set(id, held)
       // The error of the secret store names the file and the code, never a value.
       console.warn(`[integrations] ${id}: its sign-in is kept in memory until it can be written: ${error instanceof Error ? error.message : 'the write failed'}`)
     }
+  }
+
+  /** Forgets the set of Integration `id` held in memory, and its timer with it. */
+  private forget(id: string): void {
+    this.unwritten.get(id)?.clearTimer()
+    this.unwritten.delete(id)
+  }
+
+  /** Tries to write `held`, the set of Integration `id` in memory; false when the disk still refuses it. */
+  private writeHeld(id: string, held: HeldSecrets): boolean {
+    try {
+      this.secrets.update(held.change)
+    } catch {
+      // replaceOrHoldSecrets has said so in the log.
+      held.triedAt = this.clock.now()
+      return false
+    }
+    this.forget(id)
+    return true
   }
 
   /** Whether a secret of Integration `id` is kept; the value itself never leaves main through here. */
@@ -338,17 +383,7 @@ export class IntegrationStore {
   /** The secret itself, for the proxy and the sign-in in main (tickets 04–06); never for a channel. */
   secret(id: string, part: IntegrationSecretPart): string | undefined {
     const held = this.unwritten.get(id)
-    if (held !== undefined) {
-      if (this.now() - held.triedAt < SECRETS_RETRY_MS) return held.change[secretKey(id, part)]
-      try {
-        this.secrets.update(held.change)
-        this.unwritten.delete(id)
-      } catch {
-        // Still refused: replaceOrHoldSecrets has said so in the log.
-        held.triedAt = this.now()
-        return held.change[secretKey(id, part)]
-      }
-    }
+    if (held !== undefined && (this.clock.now() - held.triedAt < SECRETS_RETRY_MS || !this.writeHeld(id, held))) return held.change[secretKey(id, part)]
     return this.secrets.get(secretKey(id, part))
   }
 
@@ -364,7 +399,7 @@ export class IntegrationStore {
    */
   deleteSecrets(id: string): void {
     const integration = this.existing(id)
-    this.unwritten.delete(id)
+    this.forget(id)
     this.secrets.update(this.wholeSet(integration, {}))
   }
 
