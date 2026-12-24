@@ -197,7 +197,7 @@ export const scheduledRunSchema = z.object({
   branch: z.string().min(1).nullable(),
   /** The commit the run's branch started from (worfy-schedules ticket 06): a worktree is clean only on it. */
   base: z.string().min(1).max(100).optional(),
-  /** `git fetch` failed: the worktree started from the local default branch (the spec's table of failures). */
+  /** The server of origin could not be reached: the worktree started from the local default branch (the spec's table of failures). */
   offline: z.literal(true).optional(),
   /** Why the run went without the Project's private skills: their folder could not be read (worfy-polish ticket 369). */
   skillsMissing: reasonText.optional(),
@@ -208,8 +208,8 @@ export const scheduledRunSchema = z.object({
   /**
    * The repositories of a run over several (worfy-polish ticket 342); absent on a run in the Project's one. `worktree` is
    * then the run's folder above their worktrees while anything is left in it, `branch` the name they share while one of
-   * them is left, `offline` whether any fetch failed, `pr` the first one seen. `base` is absent: a build before the
-   * ticket, which knows the folder alone, then neither continues the run nor deletes a branch of it.
+   * them is left, `offline` whether the server of any could not be reached, `pr` the first one seen. `base` is absent:
+   * a build before the ticket, which knows the folder alone, then neither continues the run nor deletes a branch of it.
    */
   repositories: z.array(runRepositorySchema).min(1).optional(),
   /**

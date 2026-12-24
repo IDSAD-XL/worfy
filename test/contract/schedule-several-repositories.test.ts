@@ -249,6 +249,29 @@ describe('the worktrees of a run over several repositories', () => {
     expect(line.repositories?.[0]?.base).toBe(git(join(scratch, 'origin-api'), 'rev-parse', 'HEAD'))
   })
 
+  it('one whose default branch the server renamed starts from the new one, and none is offline', async () => {
+    const origin = join(scratch, 'origin-apps-web')
+    git(origin, 'branch', '-m', 'develop', 'trunk')
+    const newest = commit(origin, 'c.txt')
+    const { line } = await start()
+    expect(line.outcome).toBeNull()
+    expect(line.offline).toBeUndefined()
+    expect(line.repositories?.map(({ base, offline }) => ({ base, offline }))).toEqual([
+      { base: git(join(scratch, 'origin-api'), 'rev-parse', 'HEAD'), offline: undefined },
+      { base: newest, offline: undefined },
+    ])
+  })
+
+  it('one whose origin is there and does not say what it has: no run, the line names it and its branch, and nothing is left', async () => {
+    mkdirSync(join(scratch, 'empty'))
+    git(web, 'remote', 'set-url', 'origin', join(scratch, 'empty'))
+    const { line } = await start()
+    expect(line.outcome).toEqual({ kind: 'error', reason: expect.stringMatching(/^The worktrees could not be made: apps\/web: .*\bdevelop\b/u) as unknown })
+    expect(line).toMatchObject({ worktree: null, branch: null })
+    expect(starts).toEqual([])
+    nothingLeft(api)
+  })
+
   it('one without git: no run, the line names it, and nothing is left', async () => {
     renameSync(join(web, '.git'), join(scratch, 'moved-git'))
     const { line } = await start()

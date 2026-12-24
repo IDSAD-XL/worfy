@@ -151,7 +151,7 @@ is held by Work's window only. There is no cap on the runs of different Schedule
 The History of a card holds the last 50 runs of the Schedule, newest first. A line has the planned time, how it came
 ("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
 found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
-it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
+it), "offline" when the server could not be reached and the run started from the local default branch, and "worktree kept" with
 **Remove worktree** when the run left its worktree. "Without the project's skills: <reason>" says that the Project's
 [own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
 [PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
@@ -237,7 +237,15 @@ Then it fetches the default branch and makes a worktree on a new branch:
 
 - the branch `schedule/<slug>/<YYYY-MM-DD-HHmm>`, the date in the rule's time zone;
 - the folder `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, with `-2`, `-3` for a name already taken;
-- the base `origin/<default branch>`; without the network, the local default branch.
+- the base `origin/<default branch>`, the branch that `origin/HEAD` names in your clone. When the fetch of it fails, worfy asks
+  the server once more. A branch the server no longer has (`main` renamed to `trunk`) gives way to the server's default
+  branch now, and a branch it still has is fetched again; your `origin/HEAD` and the settings of the repository stay as they
+  are. When the server cannot be reached, and in a repository without an `origin`, the base is the local default branch and
+  the line says "offline". When the server is there but refuses, or the second fetch fails, the run is an Error that names
+  the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
+  behind a proxy, and one of a server whose ssh alias stands only in a config file that your own `core.sshCommand` names
+  (`ssh -F`). A run does not read the base
+  branch of the Profile (`worktree.base`).
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
@@ -503,14 +511,17 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
 | The worktree (of several repositories: any of them) or the Session failed to start | The worktrees already made go | Error (the reason) | — | Yes |
 | Three failures in a row | The Schedule pauses | — | Yes | Yes |
-| No network for `git fetch` | The worktree starts from the local default branch | The line says "offline" | — | — |
+| The server of `origin` cannot be reached | The worktree starts from the local default branch | The line says "offline" | — | — |
+| The default branch was renamed on the server | The worktree starts from the new one | — | — | — |
+| The server is there, but the default branch could not be fetched | No run | Error (the branch and git's reason) | — | Yes |
 
 Notes on the table:
 
 - **Model not available.** Only for Codex, and only while a Codex Session runs in worfy: its `model/list` is the list the
   id is checked against. Otherwise the id is taken as the Schedule holds it, and a model the Vendor refuses fails in the
   Session. The Model field is the exact id, typed, so a Schedule has no alias for worfy to resolve again before a run.
-- **No network.** The history line says "offline".
+- **The server cannot be reached.** No network, no such host, or nobody answers there: worfy opens a connection to see. The
+  history line says "offline".
 - **Attention items.** The Assistant's built-in duty Waits for you shows the items of the source `schedule`, each kind,
   with Open; Open goes to the Schedule's Project.
 - A notification names the Schedule (its title) and the Project, never the text of the prompt. It goes out with the
