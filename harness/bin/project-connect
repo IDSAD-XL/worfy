@@ -434,22 +434,21 @@ if (mode === "remove") {
 
     // --- qmd, after the commit: a failure here is reported and puts nothing back ---
     const collections = stored && isObject(stored.qmd) && Array.isArray(stored.qmd.collections) ? stored.qmd.collections.filter((c) => typeof c === "string" && c !== "") : []
-    const others = [] // the profiles that stay
-    const projectsDir = path.join(HARNESS_HOME, "projects")
-    for (const other of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
-        try {
-            const profile = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8"))
-            if (isObject(profile)) others.push({ name: other, profile: { ...profile, name: other } })
-        } catch {
-            /* not a profile folder, or an unreadable profile: it names nothing */
-        }
-    }
     if (noQmd) removed.qmd = { status: "skipped", reason: "skipped: --no-qmd", removed: [], kept: collections }
     else if (collections.length === 0) removed.qmd = { status: "skipped", reason: "the profile names no qmd collections", removed: [], kept: [] }
     else if (!qmdInstalled()) removed.qmd = { status: "skipped", reason: "qmd is not installed", removed: [], kept: collections }
     else {
         // A collection another profile names too (the qmd field of a profile may name shared ones) stays.
-        const elsewhere = new Set(others.flatMap(({ profile }) => (isObject(profile.qmd) && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []))
+        const elsewhere = new Set()
+        const projectsDir = path.join(HARNESS_HOME, "projects")
+        for (const other of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
+            try {
+                const theirs = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8")).qmd
+                for (const c of (isObject(theirs) && Array.isArray(theirs.collections) && theirs.collections) || []) elsewhere.add(c)
+            } catch {
+                /* not a profile folder, or an unreadable profile: it names nothing */
+            }
+        }
         const done = []
         const failed = []
         for (const c of collections.filter((c) => !elsewhere.has(c))) {
@@ -465,9 +464,9 @@ if (mode === "remove") {
     // The copy is not deleted: a person may have named the folder, and the same repository connected again uses it.
     try {
         const { copy } = copyOf({ ...stored, name })
-        if (fs.existsSync(path.join(copy, ".git")) && otherReaders(name, copy, [{ name, profile: { qmd: { collections } } }, ...others]).length === 0) removed.leftover.push(copy)
+        if (fs.existsSync(path.join(copy, ".git")) && otherReaders(name, copy, collections).length === 0) removed.leftover.push(copy)
     } catch (e) {
-        err(`the git copy of the project for qmd is not known: ${e.message}`)
+        err(`the git copy of the project for qmd is not named in leftover: ${e.message}`)
     }
     out({ name, removed })
     process.exit(0)

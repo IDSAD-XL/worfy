@@ -1,11 +1,15 @@
 // Whose documents the git copy of a project holds (bin/qmd-collections, bin/qmd-sync-main, and
 // bin/project-connect, which names the copy a removed project leaves). A copy lies at
 // ~/.cache/qmd/<project>-<branch> and outlives its project: another repository connected under the same name
-// finds it there. ownCopy compares the origin of the copy with the origin of the project's repositories, and
-// clones the copy anew when they are two repositories.
+// finds it there. ownCopy compares the origin of the copy with the origins of the project's repositories. When they
+// are two repositories, the project's own is cloned in its place, and the folder that was there is kept under
+// another name, <copy>.before-<UTC time>: nothing that was in it is deleted.
+//
+// Environment for tests: QMD_COPY_SSH, the ssh to ask about a host.
 "use strict"
 
 const fs = require("node:fs")
+const os = require("node:os")
 const path = require("node:path")
 const { fileURLToPath } = require("node:url")
 const { spawnSync } = require("node:child_process")
@@ -38,8 +42,9 @@ function within(inner, outer) {
 }
 
 // --- one repository, written in several ways ------------------------------------------------
-/** Text for a message: the URLs in it without the user, the password and the token. */
-const withoutUser = (text) => text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s'"]*@/gi, "$1").replace(/(^|[\s'"(])[^\s'"(@/:]+@(?=[\w.[-])/g, "$1")
+/** Text for a message: the URLs in it without the user, the password and the token, which may stand in the query too. */
+const withoutUser = (text) =>
+    text.replace(/([a-z][a-z0-9+.-]*:\/\/[^\s'"?#]*)[?#][^\s'"]*/gi, "$1").replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s'"]*@/gi, "$1").replace(/(^|[\s'"(])[^\s'"(@/:]+@(?=[\w.[-])/g, "$1")
 
 /** The folder a URL names on this machine, or null: git takes a URL without a colon before its first slash for a path. */
 function localPath(url) {
@@ -57,7 +62,7 @@ const DEFAULT_PORTS = ["80", "443", "22", "9418"]
 // GitHub, GitLab and Bitbucket serve ssh on port 443 under a host of their own.
 const SSH_OVER_443 = /^(?:alt)?ssh\.(?=(?:github\.com|gitlab\.com|bitbucket\.org)$)/
 
-/** What tells one repository from another: the folder, or the service, host, port and path. */
+/** What tells one repository from another: the folder, or the service, host, port and path. `named`: the host as the URL has it. */
 function identity(url) {
     const local = localPath(url)
     if (local !== null) {
@@ -70,8 +75,7 @@ function identity(url) {
     const short = full ? null : /^(?:[^/@]*@)?(\[[^\]]*\]|[^/:]*):(.*)$/.exec(url)
     if (!full && !short) return { service: "other", host: "", port: "", path: url }
     const scheme = full ? full[1].toLowerCase() : "ssh"
-    const host = (full ? full[2] : short[1]).toLowerCase()
-    const plain = host.replace(SSH_OVER_443, "")
+    const named = full ? full[2] : short[1]
     let at = full ? full[4] : short[2]
     try {
         at = decodeURIComponent(at)
@@ -80,18 +84,41 @@ function identity(url) {
     }
     return {
         service: SERVICES[scheme] || scheme,
-        host: plain,
-        port: !full || !full[3] || plain !== host || DEFAULT_PORTS.includes(full[3]) ? "" : full[3],
+        named,
+        ...server(named, (full && full[3]) || ""),
         // The hosting services take the path in any letter case.
         path: at.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "").toLowerCase(),
     }
 }
-/** Whether two URLs name one repository. The port tells servers apart only within one service: ssh and https of a server have two. */
+/** A host and port in one form for one server; a default port is "". */
+function server(named, port) {
+    const host = named.toLowerCase()
+    const plain = host.replace(SSH_OVER_443, "")
+    return { host: plain, port: plain !== host || DEFAULT_PORTS.includes(port) ? "" : port }
+}
+/**
+ * The server ssh connects to for the host of an ssh URL: a name there may be an entry of ~/.ssh/config
+ * (`Host github-work`). `ssh -G` prints the settings and connects to nothing. For another service, or when ssh does
+ * not answer, `id` as it is.
+ */
+function behindSsh(id) {
+    if (id.service !== "ssh" || id.named === "" || id.named.startsWith("-")) return id
+    const args = ["-G", "-o", "CanonicalizeHostname=no", id.named]
+    // In the home folder: Windows looks for a program in the current folder first, and that may be the copy.
+    const options = { cwd: q.home(), encoding: "utf8", windowsHide: true, timeout: 3000, stdio: ["ignore", "pipe", "ignore"] }
+    const run = process.env.QMD_COPY_SSH ? q.runScript(process.env.QMD_COPY_SSH, args, options) : spawnSync("ssh", args, options)
+    const setting = (key) => (new RegExp(`^${key} (\\S+)`, "m").exec(run.stdout || "") || ["", ""])[1]
+    if (run.status !== 0 || setting("hostname") === "") return id
+    return { ...id, ...server(setting("hostname"), id.port || setting("port")) }
+}
+// The port tells servers apart only within one service: ssh and https of a server have two.
+const sameServer = (a, b) => a.host === b.host && (a.service !== b.service || a.port === b.port)
+/** Whether two URLs name one repository. */
 function sameRepository(one, other) {
     if (one === other) return true
     const [a, b] = [identity(one), identity(other)]
-    if ((a.service === "file") !== (b.service === "file")) return false
-    return a.host === b.host && a.path === b.path && (a.service !== b.service || a.port === b.port)
+    if (a.path !== b.path || (a.service === "file") !== (b.service === "file")) return false
+    return sameServer(a, b) || ((a.service === "ssh" || b.service === "ssh") && sameServer(behindSsh(a), behindSsh(b)))
 }
 
 /** The origin URL of the repository in `dir`, a relative one made absolute; null when there is none. `root`: `dir` is a repository itself, git does not look above it. */
@@ -102,144 +129,171 @@ function originOf(dir, root = false) {
     return /^\.{1,2}[\\/]/.test(url) ? path.resolve(dir, url) : url
 }
 
-/** The origins when the copy is of another repository than all of the project's (`matches`), else null, also when an origin is not known. */
-function foreignCopy(copy, matches) {
+/** The names a replaced copy is kept under start with this. */
+const beforeOf = (copy) => `${copy}.before-`
+/** Whether the copy is gone while an earlier one is kept: a run was killed between the two renames of putClone. */
+function lost(copy) {
+    if (fs.existsSync(copy)) return false
+    try {
+        return fs.readdirSync(path.dirname(copy)).some((entry) => entry.startsWith(path.basename(beforeOf(copy))))
+    } catch {
+        return false
+    }
+}
+/**
+ * What is wrong with the copy of a project over the repositories `matches`: null (it is of one of them, or its own
+ * origin is not known), { unknown: <the repository without a known origin> }, whose copy it may be, or
+ * { theirs, ours }: the origin of the copy, null when the copy is lost, and the one to clone.
+ */
+function trouble(copy, matches) {
     const theirs = originOf(copy, true)
-    const ours = matches.map((match) => originOf(match)).filter((url) => url !== null)
-    if (theirs === null || ours.length === 0 || ours.some((url) => sameRepository(url, theirs))) return null
-    return { theirs, ours: ours[0] }
+    const ours = matches.map((match) => ({ match, url: originOf(match) }))
+    if (theirs !== null && ours.some(({ url }) => url !== null && sameRepository(url, theirs))) return null
+    const unknown = ours.find(({ url }) => url === null)
+    if (unknown) return { unknown: unknown.match }
+    return theirs !== null || lost(copy) ? { theirs, ours: ours[0].url } : null
 }
 
 // --- who else reads the folder ---------------------------------------------------------------
-/** The collections of qmd's index.yml: { name, path, update }. */
+/** The collections of qmd's index.yml: { name, path, update }. Throws on a line it does not understand: a collection there may read the copy. */
 function indexCollections() {
-    let text
-    try {
-        text = fs.readFileSync(q.indexYml(), "utf8")
-    } catch {
-        return []
-    }
+    const file = q.indexYml()
+    if (!fs.existsSync(file)) return []
     const found = []
     let inside = false
-    for (const line of text.split(/\r?\n/)) {
-        if (/^[^ #\s]/.test(line)) inside = /^collections:/.test(line)
+    let value = false // the line before is a path: or an update:, and a deeper line would go on with it
+    for (const [n, line] of fs.readFileSync(file, "utf8").split(/\r?\n/).entries()) {
+        const notUnderstood = () => new Error(`line ${n + 1} of ${file} is not in the form qmd writes, so who reads the folder is not known`)
+        if (/^\s*(?:#|$)/.test(line)) continue
+        if (/^\S/.test(line)) {
+            inside = /^collections:/.test(line)
+            if (inside && !/^collections:\s*(?:\{\s*\}\s*)?$/.test(line)) throw notUnderstood()
+            continue
+        }
         if (!inside) continue
         const key = /^ {2}([^ #][^:]*):\s*$/.exec(line)
-        const field = /^ {4}(path|update):(.*)$/.exec(line)
-        if (key) found.push({ name: key[1], path: "", update: "" })
-        else if (field && found.length > 0) found[found.length - 1][field[1]] = q.unquote(field[2])
+        // A value in whole quotes, or a plain one without a comment.
+        const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
+        if (key) found.push({ name: q.unquote(key[1]), path: "", update: "" })
+        else if (found.length === 0 || !/^ {4}/.test(line) || (value && /^ {5}/.test(line)) || (!field && /^ {4}["']?(?:path|update)\b/.test(line))) throw notUnderstood()
+        else if (field) found[found.length - 1][field[1]] = q.unquote(field[2])
+        value = field !== null
     }
     return found
 }
 /**
- * Who reads the folder `copy` besides the project `name`: another project whose copy it is or whose profile names a
- * collection in it, and a collection that is not of `name`. `profiles`: [{ name, profile }] of this machine.
+ * The profiles of this machine, in the folders bin/profile looks in: { name, copy, collections }. Read as files, not
+ * through bin/profile, which answers only when the repository is there. Throws with the name of one that cannot be
+ * read: it may name the copy.
  */
-function otherReaders(name, copy, profiles) {
+function readProfiles() {
+    const dirs = process.env.CLAUDE_PROFILES_DIR ? [process.env.CLAUDE_PROFILES_DIR] : [path.join(q.harnessHome(), "projects"), path.join(os.homedir(), ".claude", "profiles")]
+    const found = new Map()
+    for (const dir of dirs.filter((each) => fs.existsSync(each))) {
+        for (const name of fs.readdirSync(dir)) {
+            const file = path.join(dir, name, "profile.json")
+            // A link whose target is gone (a disk that is not connected) is a profile that cannot be read; a folder without the file is none.
+            if (found.has(name) || (!fs.existsSync(file) && ![path.join(dir, name), file].some(isLink))) continue
+            try {
+                const profile = JSON.parse(fs.readFileSync(file, "utf8"))
+                const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
+                found.set(name, { name, copy: copyOf({ ...profile, name }).copy, collections })
+            } catch (error) {
+                throw new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error })
+            }
+        }
+    }
+    return [...found.values()]
+}
+function isLink(file) {
+    try {
+        return fs.lstatSync(file).isSymbolicLink()
+    } catch {
+        return false
+    }
+}
+/**
+ * Who reads the folder `copy` besides the project `name`, whose profile names the collections `own`: another project
+ * whose copy it is or whose profile names a collection in it, and a collection that is not of `name`. Throws when
+ * that cannot be told.
+ */
+function otherReaders(name, copy, own) {
     const readers = []
-    const names = (each) => (each.profile.qmd && Array.isArray(each.profile.qmd.collections) && each.profile.qmd.collections) || []
-    const others = profiles.filter((each) => each.name !== name)
-    const own = new Set(profiles.filter((each) => each.name === name).flatMap(names))
-    for (const other of others) if (within(copyOf(other.profile).copy, copy)) readers.push(`the project ${other.name}`)
+    const others = readProfiles().filter((each) => each.name !== name)
+    for (const other of others) if (within(other.copy, copy)) readers.push(`the project ${other.name}`)
     for (const c of indexCollections()) {
         if (!c.path || !within(c.path.replace(/^~(?=[\\/]|$)/, q.home()), copy)) continue
-        const by = others.filter((other) => names(other).includes(c.name)).map((other) => other.name)
+        const by = others.filter((other) => other.collections.includes(c.name)).map((other) => other.name)
         if (by.length > 0) readers.push(`the project ${by.join(", ")} (collection ${c.name})`)
-        else if (q.syncProfile(c.update) !== name && !own.has(c.name)) readers.push(`the collection ${c.name}`)
+        else if (q.syncProfile(c.update) !== name && !own.includes(c.name)) readers.push(`the collection ${c.name}`)
     }
     return [...new Set(readers)]
 }
 
 // --- another repository: a copy of its own ----------------------------------------------------
-/** Deletes a folder. Node on Windows may refuse the read-only files git writes: they are made writable, and it tries again. */
-function removeTree(dir) {
-    try {
-        fs.rmSync(dir, { recursive: true, force: true })
-        return
-    } catch {
-        // Below.
-    }
-    const writable = (at) => {
-        const stat = fs.lstatSync(at)
-        if (stat.isSymbolicLink()) return
-        fs.chmodSync(at, stat.isDirectory() ? 0o700 : 0o600)
-        if (stat.isDirectory()) for (const entry of fs.readdirSync(at)) writable(path.join(at, entry))
-    }
-    writable(dir)
-    fs.rmSync(dir, { recursive: true, force: true })
-}
-
 /**
- * Clones `url` next to `copy` and puts the clone in its place; the old copy is deleted only after that. Throws with
- * the reason, and `copy` is then as it was. Returns a note about what could not be deleted, or null.
+ * Clones `url` next to `copy` and puts the clone in its place; what was there is renamed, never deleted. Returns its
+ * new folder, null when there was nothing. Throws with the reason, and `copy` is then as it was.
  */
-function replaceCopy(copy, url, branch, auth) {
-    const aside = fs.mkdtempSync(`${copy}.swap-`)
-    const [fresh, old] = [path.join(aside, "new"), path.join(aside, "old")]
+function putClone(copy, url, branch, auth) {
+    const fresh = fs.mkdtempSync(`${copy}.new-`)
+    let before = null
     try {
         const clone = git([...auth, "clone", "-q", "--depth", "1", "--branch", branch, "--", url, fresh])
         if (clone.status !== 0) throw new Error(`cloning ${url} (${branch}) failed: ${(clone.stderr || "").trim() || (clone.error ? clone.error.message : `exit ${clone.status}`)}`)
-        fs.renameSync(copy, old)
+        if (fs.existsSync(copy)) {
+            const name = `${beforeOf(copy)}${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`
+            for (let n = 1; before === null; n++) if (!fs.existsSync(n === 1 ? name : `${name}-${n}`)) before = n === 1 ? name : `${name}-${n}`
+            fs.renameSync(copy, before)
+        }
         try {
             fs.renameSync(fresh, copy)
         } catch (error) {
-            fs.renameSync(old, copy)
+            if (before !== null) fs.renameSync(before, copy)
             throw error
         }
+        return before
     } catch (error) {
-        if (!fs.existsSync(copy)) throw new Error(`${error.message}; the previous copy is in ${old}`, { cause: error })
         try {
-            removeTree(aside)
+            fs.rmSync(fresh, { recursive: true, force: true })
         } catch {
-            // An unfinished clone stays: the reason above is what matters.
+            // The unused clone stays: the reason above is what matters.
         }
+        if (before !== null && !fs.existsSync(copy)) throw new Error(`${error.message}; the previous copy is in ${before}`, { cause: error })
         throw error
-    }
-    try {
-        removeTree(aside)
-        return null
-    } catch (error) {
-        return `the previous copy is left in ${aside}: ${error.message}`
     }
 }
 
 /**
  * Makes sure the copy holds the project's own repository.
  *   name, copy, branch, named  the project and its copy, as copyOf gives them;
+ *   collections, connected     the collections its profile names; false while it is being connected;
  *   auth                       git arguments with the token of the profile's account;
  *   repos                      the entries of the gate registry;
- *   profileBin                 bin/profile, asked about every project when the copy is to be replaced;
  *   withLock(work)             runs `work` under the lock of the index update, or throws.
- * Returns null (the copy is the project's, or its origin cannot be told), { replaced: <text> } or { error: <text> }.
- * The texts are one line, without the user or token of a URL.
+ * Returns null (nothing to do, or for a connected project an origin that cannot be told), { replaced: <text> } or
+ * { error: <text> }. The texts are one line, without the user or token of a URL.
  */
-function ownCopy({ name, copy, branch, named, auth, repos, profileBin, withLock }) {
-    const registered = repos.filter((each) => each && each.profile && each.match)
-    const matches = registered.filter((each) => each.profile === name).map((each) => each.match)
-    const found = foreignCopy(copy, matches)
-    if (!found) return null
+function ownCopy({ name, copy, branch, named, collections, connected, auth, repos, withLock }) {
+    const matches = repos.filter((each) => each && each.profile === name && each.match).map((each) => each.match)
     const text = (s) => withoutUser(s).split(/\s*\r?\n\s*/).join(" ")
-    const what = `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
-    if (named) return { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
-    const profiles = []
-    for (const each of registered) {
-        if (profiles.some((one) => one.name === each.profile)) continue
-        try {
-            profiles.push({ name: each.profile, profile: JSON.parse(q.runScript(profileBin, ["-C", each.match, "--json"]).stdout) })
-        } catch {
-            // A broken profile names no copy and no collection.
-        }
-    }
-    const readers = otherReaders(name, copy, profiles)
-    if (readers.length > 0) return { error: text(`${what}; ${readers.join(" and ")} read${readers.length > 1 ? "" : "s"} the folder too, so it is left as it is; name another folder for ${name} in qmd.mirror.path of its profile`) }
+    const found = trouble(copy, matches)
+    if (!found) return null
+    // Whose the copy is cannot be told: the project goes on with the one it has, and does not start with a stranger's.
+    if (found.unknown) return connected ? null : { error: text(`${found.unknown} has no origin to clone the copy from`) }
+    const what = found.theirs === null ? `${copy} is missing` : `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
+    if (named) return found.theirs === null ? null : { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
     try {
+        const readers = otherReaders(name, copy, collections)
+        if (readers.length > 0) return { error: text(`${what}; ${readers.join(" and ")} read${readers.length > 1 ? "" : "s"} the folder too, so it is left as it is; name another folder for ${name} in qmd.mirror.path of its profile`) }
         // qmd runs an `update:` line in the folder of its collection, which lies in the copy.
         // shortcut: Windows renames no folder a process works in, redo when qmd runs `update:` lines in another folder.
         if (q.WINDOWS && within(process.cwd(), copy)) return { error: text(`${what}; Windows does not let go of the folder during qmd update: run qmd-collections ${name}`) }
         return withLock(() => {
-            if (!foreignCopy(copy, matches)) return null // another run was first
-            const left = replaceCopy(copy, found.ours, branch, auth)
-            return { replaced: text(`${copy} was a copy of ${found.theirs}: ${found.ours} is cloned in its place${left ? `; ${left}` : ""}`) }
+            const now = trouble(copy, matches)
+            if (!now || now.unknown) return null // another run was first, or an origin is gone
+            const before = putClone(copy, now.ours, branch, auth)
+            return { replaced: text(`${before === null ? `${copy} was missing` : `${copy} was a copy of ${now.theirs}, which is now in ${before}`}: ${now.ours} is cloned in its place`) }
         })
     } catch (error) {
         return { error: text(`${what}; the copy is not replaced: ${error.message}`) }
