@@ -21,10 +21,32 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 ## Готово, когда
 
 - [ ] Test-ы на undo и redo без одного Node-а и на отказ с toast-ом, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/history.test.ts --repeats 9` exit 0 · mac - · 6ce05c743c552f596080ca6b76561acec03822e8
 - [ ] Прежние test-ы Canvas зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <180 test files of the Canvas and the Layout>` exit 0, 10 mutants red, `pnpm lint` exit 0 · mac - · 6ce05c743c552f596080ca6b76561acec03822e8
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/canvas/history.ts`
 - `docs/features/canvas.md`
+
+## Итог
+
+- **Группа без исчезнувших Node-ов.** ⌘Z и ⇧⌘Z одного `moveMany` («Tidy up», «Arrange by Epic», перенос выделения) называют main только те Node-ы,
+  которые есть в Layout; остальные возвращаются на место. main проверяет группу так же строго, `store.ts` не менялся.
+- **Node исчез, пока main отвечал.** main отказывает всей группе и ничего не двигает. Тогда worfy читает Layout у самого main (а если его не прочитать,
+  берёт копию окна), убирает исчезнувшие и отправляет ещё раз. Если все на месте, отказ был по другой причине, и повтора нет.
+- **Не осталось ни одного Node-а.** Выбрано: сказать об этом. Шаг выбрасывается, main ничего не получает, toast «Undo did not finish: the Nodes it moved
+  are no longer on the Canvas»; следующее ⌘Z берёт шаг ниже. Молчаливый переход отменил бы другой шаг без объяснения.
+- **Отказ main виден.** Toast вида `error`: «Undo did not finish: <причина>» или «Redo did not finish: <причина>», один на Project. «Did not finish»,
+  потому что у жеста из нескольких операций остальные части к этому времени уже отменены.
+- **Node вернулся** (Restore из Trash), пока шаг в истории: шаг помнит всю группу, поэтому следующий ⇧⌘Z или ⌘Z двигает его вместе с остальными. Сам
+  по себе вернувшийся Node стоит там, где его вернул Restore. То же верно для redo после undo, прошедшего без него.
+
+Что стоит знать:
+
+- Node, который удалил другой экран, по-прежнему выбрасывает весь шаг с toast-ом «Not undone: this Node was changed on another screen» (ADR-0053).
+- Причина приходит словами main, в них бывает id Node-а, а не его название.
+
+10 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
