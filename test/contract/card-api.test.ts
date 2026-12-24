@@ -383,7 +383,7 @@ describe('a Card\'s data written (worfy-polish ticket 393)', () => {
   }
 
   it('every window hears which Card it was and which window wrote, without the value', async () => {
-    expect(await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 1 }, screen: 'window-a' })).toEqual({ bytes: 7 })
+    expect(await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 1 }, screen: 'window-a' })).toEqual({ bytes: 7, changed: true })
     const payload = { projectId: PROJECT, cardId: 'card-1', screen: 'window-a' }
     expect(sent).toEqual([1, 2].map((to) => ({ to, channel: 'worfy:cardApi.dataChanged', payload })))
 
@@ -391,6 +391,11 @@ describe('a Card\'s data written (worfy-polish ticket 393)', () => {
     sent.length = 0
     await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 2 } })
     expect(sent.map(({ payload: told }) => told)).toEqual([{ ...payload, screen: null }, { ...payload, screen: null }])
+
+    // The same value again: nobody's copy is older for it.
+    sent.length = 0
+    expect(await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 2 }, screen: 'window-a' })).toEqual({ bytes: 7, changed: false })
+    expect(sent).toEqual([])
   })
 
   it('a refused write tells no window', async () => {

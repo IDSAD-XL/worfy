@@ -185,17 +185,21 @@ the next `worfy.data.set` is held to the limit. Electron passes the window no mo
 
 **One Card open in several places.** The same Card can be open on the Canvas, in a tile of focus mode, as the Pinned Card
 and in another window, on a Linked machine too. Each copy is a page of its own, and `worfy.data.set` replaces the whole value.
-So a copy is stale once another copy has saved the data, or is saving it, after this one last read or saved it. A stale copy is reloaded when
-the person comes to it:
+So a copy is stale once another copy has changed the data, or is saving it, after this one last read or saved it. A save that
+leaves the data as it was makes no copy stale. A stale copy is reloaded when the person comes to it:
 
 - It becomes visible: its view is shown, focus mode over it closes, or its window is no longer hidden.
-- The pointer or the keyboard focus gets to it.
-- Its window gets the focus while the pointer or the keyboard focus is already on the copy.
+- The pointer gets to it. While the keyboard focus is still inside, this counts only when its window did not have the focus
+  or when the newer data comes from another window.
+- The keyboard focus gets to it while the pointer is not on it.
+- Its window gets the focus while the pointer or the keyboard focus is on the copy.
 
-What the page kept only in memory, such as typed and unsaved text, is lost in that reload. The copy the person is in is not
-reloaded, and neither is a copy whose page has not read or saved data. Two visible copies that both save by a timer do not
-reload each other, but each save still replaces what the other one saved. A page is told nothing of all this: `window.worfy`
-has no call or event for it.
+What the page kept only in memory, such as typed and unsaved text, is lost in that reload. So when a Card also saves by a
+timer in another window, text typed here can be lost as the pointer leaves the copy and comes back. A write of another copy
+while the pointer stays on this one does not reload it, and a copy whose page has not read or saved data is never reloaded.
+Coming to a copy while another one is saving reloads it even if that save then fails or changes nothing. Two visible copies
+that both save by a timer do not reload each other, but each save still replaces what the other one saved. A page is told
+nothing of all this: `window.worfy` has no call or event for it.
 
 A Card cannot change the workflow: the API has no such call. The snapshot lists the Epics and the Tickets. For each Ticket
 it gives the state, blockers, Wave, Gate outcome, PR and CI. Its `error` field says why the workflow could not be read.
@@ -247,13 +251,14 @@ and messages go to the main process over IPC. The window builds the workflow sna
 starts reading only after a Card first asks. A subscribed Card hears only of a real change. worfy does not own the workflow,
 so a Card only reads it ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)).
 
-**Who has the newest data.** The window's side of the messages counts the writes of each Card's data and keeps, for each
-frame, the count its page last read or wrote at. A write that is not answered yet makes the window's
-other copies stale already. After a write the main process sends `cardApi.dataChanged` to every window with the Card and the
-id of the window that wrote, without the value. A window skips the notice of its own writes, which it has counted already. The reload is a new iframe, as after a file change, and messages of the old page are dropped, so a save
-it makes while closing does not get through. Some ways a copy comes into sight send no event, so the window looks at its
-stale copies every 200 ms, and only while it has any. A Machine with an older worfy sends no notice: there, a write in
-another window makes no copy stale.
+**Who has the newest data.** The window's side of the messages counts the changes of each Card's data and keeps, for each
+frame, the count its page last read or wrote at. A write that is not answered yet makes the window's other copies stale
+already. After a write that changed the data the main process sends `cardApi.dataChanged` to every window with the Card and
+the id of the window that wrote, without the value. A window skips the notice of its own writes, which it has counted
+already. The reload is a new iframe, as after a file change, and messages of the old page are dropped, so a save it makes
+while closing does not get through. Some ways a copy comes into sight send no event, so the window looks at its stale copies
+every 200 ms, and only while it has any. A Machine with an older worfy sends no notice: there, a write in another window
+makes no copy stale.
 
 **The last editor comes from tool calls.** For a Session attached to a Project, the main process watches the `Write`, `Edit`,
 `MultiEdit` and `NotebookEdit` calls against the Cards folder of that Project. A call that names a file inside a Card's folder

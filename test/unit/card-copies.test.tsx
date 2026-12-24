@@ -32,6 +32,8 @@ const { default: CardBridgeOverlay } = await import('../../src/renderer/canvas/o
 
 /** The Card's data on the disk of the Project's Machine. */
 let stored: unknown
+/** The window main heard the last save from. */
+let savedBy: string | undefined
 let windowFocused: boolean
 const listeners = new Map<string, Set<(payload: unknown) => void>>()
 const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((each) => each(payload))
@@ -43,9 +45,12 @@ const answers: Record<string, (input: never) => unknown> = {
   'cards.get': () => ({ projectId: PROJECT, cardId: 'c1', url: 'worfy-card://c1.0a1b2c3d/index.html', exists: true, title: 'To-do', revision: 1 }),
   'cardApi.dataGet': () => ({ value: stored }),
   'cardApi.dataSet': ({ value, screen }: { value: unknown; screen: string }) => {
+    const same = JSON.stringify(stored) === JSON.stringify(value)
     stored = value
-    changed(screen)
-    return { bytes: 1 }
+    savedBy = screen
+    if (!same) changed(screen)
+    // An older worfy on the other Machine answers without `changed`.
+    return linked ? { bytes: 1 } : { bytes: 1, changed: !same }
   },
 }
 
@@ -153,11 +158,14 @@ async function add(page: Page, item: string): Promise<void> {
   await pass()
 }
 
+/** The pointer goes out of the window. */
+const pointAway = () => act(async () => void fireEvent.pointerOut(document.body, { relatedTarget: null }))
 const pointTo = (element: Element) => act(async () => void fireEvent.pointerOver(element))
 
 beforeEach(() => {
   vi.useFakeTimers()
   stored = null
+  savedBy = undefined
   windowFocused = true
   linked = false
   saveTakes = 0
@@ -332,7 +340,130 @@ describe('a copy another copy wrote after is loaded again before the person work
   })
 })
 
+describe('the person comes back to a copy the focus never left', () => {
+  it('from another window, by a click straight on the Card: it is loaded again before the click', async () => {
+    render(<Window />)
+    await pass()
+    await opened('canvas')
+    const old = frameIn('canvas')
+    await pointTo(holderIn('canvas'))
+    await act(async () => old.focus())
+    await pointAway()
+    windowFocused = false
+    await act(async () => addElsewhere('typed there'))
+    await pass(LOOK_MS)
+
+    // The pointer is on the Card and the click follows at once: no look in between.
+    await pointTo(holderIn('canvas'))
+    windowFocused = true
+    expect(frameIn('canvas')).not.toBe(old)
+    await add(await opened('canvas'), 'typed here')
+    expect(stored).toEqual(['typed there', 'typed here'])
+  })
+
+  it('in a window that was not in front, after a copy of the same window saved by a timer', async () => {
+    render(<Window pinned />)
+    await pass()
+    await opened('canvas')
+    const pinned = await opened('pinned')
+    const old = frameIn('canvas')
+    await act(async () => old.focus())
+    windowFocused = false
+    await add(pinned, 'saved by a timer')
+    await pointTo(holderIn('canvas'))
+    expect(frameIn('canvas')).not.toBe(old)
+  })
+
+  it('from another Machine: this window never lost its focus, and the pointer that comes back loads the copy again', async () => {
+    linked = true
+    window.history.replaceState(null, '', `/?machine=${MACHINE}`)
+    render(<Window />)
+    await pass()
+    await opened('canvas')
+    const old = frameIn('canvas')
+    await pointTo(holderIn('canvas'))
+    await act(async () => old.focus())
+    // A pointer that stays on the copy does not load it again.
+    await act(async () => addElsewhere('typed there'))
+    await pass(LOOK_MS * 5)
+    await pointTo(old)
+    expect(frameIn('canvas')).toBe(old)
+
+    await pointAway()
+    await pointTo(holderIn('canvas'))
+    expect(frameIn('canvas')).not.toBe(old)
+    await add(await opened('canvas'), 'typed here')
+    expect(stored).toEqual(['typed there', 'typed here'])
+  })
+})
+
+describe('a copy is loaded again', () => {
+  it('when a Linked machine with an older worfy does not say whether the save changed the data', async () => {
+    linked = true
+    window.history.replaceState(null, '', `/?machine=${MACHINE}`)
+    render(<Window pinned />)
+    await pass()
+    await opened('canvas')
+    const old = frameIn('canvas')
+    await add(await opened('pinned'), 'typed in the tab')
+    await pointTo(holderIn('canvas'))
+    expect(frameIn('canvas')).not.toBe(old)
+  })
+
+  it('when its window is no longer hidden', async () => {
+    const shown = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    render(<Window />)
+    await pass()
+    await opened('canvas')
+    const old = frameIn('canvas')
+    await act(async () => addElsewhere('typed there'))
+    await pass(LOOK_MS * 5)
+    expect(frameIn('canvas')).toBe(old)
+    shown.mockReturnValue('visible')
+    await pass(LOOK_MS)
+    expect(frameIn('canvas')).not.toBe(old)
+  })
+
+  it('when the pointer comes back to it from outside the window', async () => {
+    render(<Window pinned />)
+    await pass()
+    await opened('canvas')
+    const pinned = await opened('pinned')
+    const old = frameIn('canvas')
+    await pointTo(holderIn('canvas'))
+    await pointAway()
+    await add(pinned, 'saved by a timer')
+    await pointTo(holderIn('canvas'))
+    expect(frameIn('canvas')).not.toBe(old)
+  })
+})
+
+it('the looks at a stale copy end with the overlay', async () => {
+  const view = render(<Window pinned />)
+  await pass()
+  await opened('canvas')
+  await add(await opened('pinned'), 'typed in the tab')
+  expect(vi.getTimerCount()).toBe(1)
+  view.unmount()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 describe('a copy is not loaded again', () => {
+  it('by a page that saves at load what it read, however the pointer goes between the copies', async () => {
+    render(<Window pinned />)
+    await pass()
+    stored = ['one']
+    const places = ['canvas', 'pinned'] as const
+    const frames = places.map(frameIn)
+    for (const place of places) {
+      const page = await opened(place)
+      page.items = []
+      await add(page, 'one')
+    }
+    for (const place of places) await pointTo(holderIn(place))
+    expect(places.map(frameIn).map((frame, index) => frame === frames[index])).toEqual([true, true])
+  })
+
   it('while the person is in it: the focus in it, the pointer going out and back', async () => {
     render(<Window pinned />)
     await pass()
@@ -392,6 +523,7 @@ describe('a copy is not loaded again', () => {
     const canvas = await opened('canvas')
     const only = frameIn('canvas')
     await add(canvas, 'one')
+    expect(savedBy).toBe(screenId())
     changed(screenId())
     changed('another-window', 'beta-0000000b')
     await pointTo(holderIn('canvas'))

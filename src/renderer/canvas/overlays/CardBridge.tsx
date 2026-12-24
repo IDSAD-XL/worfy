@@ -116,7 +116,8 @@ export default function CardBridgeOverlay() {
         dataGet: async (cardId) => unwrap(await invoke('cardApi.dataGet', { projectId, cardId })).value,
         dataSet: async (cardId, value) => {
           refuseOnReadOnly()
-          unwrap(await invoke('cardApi.dataSet', { projectId, cardId, value, screen: screenId() }))
+          const { changed } = unwrap(await invoke('cardApi.dataSet', { projectId, cardId, value, screen: screenId() }))
+          return { changed: changed !== false }
         },
         ask: async (cardId, text) => {
           refuseOnReadOnly()
@@ -141,7 +142,7 @@ export default function CardBridgeOverlay() {
     })
     const copies = watchCardCopies({
       copies: cardFrames,
-      isStale: (copy) => current.isStale(copy),
+      staleness: (copy) => current.staleness(copy),
       reload: (copy) => {
         current.retire(copy.window)
         reloadCardFrame(copy.element)

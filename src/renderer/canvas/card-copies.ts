@@ -3,15 +3,18 @@
 // `data.set` replaces the whole value, so a page left old would undo what the person did in another copy. The bridge
 // (card-bridge.ts) knows which copies are stale; this module loads a stale one again as the person comes to it:
 // - it becomes visible: its view is shown, focus mode over it closes, its window is no longer hidden;
-// - the pointer or the keyboard focus gets to it, or this window gets the focus while either is on it already.
-// Nothing else reloads a copy. The one the person is in keeps its page whatever the others write, and two visible copies
-// that save by a timer do not reload each other. A reload loses what the page keeps only in memory.
+// - the pointer or the keyboard focus gets to it while the other one is not there yet;
+// - the pointer gets to it with the focus still inside, when this window has not got the focus back yet or the newer data
+//   comes from another window: the person may have been away, though the focus never left the frame;
+// - this window gets the focus while either is on it already.
+// Nothing else reloads a copy: not a pointer that stays on it, whatever the others write. Two visible copies that save by a
+// timer do not reload each other. A reload loses what the page keeps only in memory.
 //
 // The pointer comes to the holder of the frame (`data-card-id`) before it is on the page, so the reload is ahead of a click.
 // No event of this document tells of the other ways a copy comes into sight, nor of a window that gets the focus back with
 // the focus still inside a frame; so while some copy is stale, and only then, they are looked at every LOOK_MS.
 import { underFocusCover } from '../focus/cover'
-import type { CardFrame } from './card-bridge'
+import type { CardFrame, Staleness } from './card-bridge'
 
 /** How often the stale copies are looked at. */
 export const LOOK_MS = 200
@@ -25,7 +28,8 @@ export interface CardCopy extends CardFrame {
 
 export interface CardCopiesOptions {
   copies: () => readonly CardCopy[]
-  isStale: (copy: CardCopy) => boolean
+  /** The bridge's answer for the copy; null when it is not stale. */
+  staleness: (copy: CardCopy) => Staleness | null
   /** Replaces the copy's page with a new one. */
   reload: (copy: CardCopy) => void
 }
@@ -39,12 +43,22 @@ export interface CardCopies {
 /** Where the person was towards a stale copy at the last look. */
 interface Seen {
   visible: boolean
-  /** The pointer is over the copy or the keyboard focus is in it. */
-  at: boolean
+  /** The pointer is over the copy. */
+  pointer: boolean
+  /** The keyboard focus is in it. */
+  focus: boolean
   windowFocused: boolean
 }
 
 const cardOf = (target: EventTarget | null): Element | null => (target instanceof Element ? target.closest('[data-card-id]') : null)
+
+/** Whether the person has come to the copy between two looks at it. */
+function came(before: Seen, now: Seen, staleness: Staleness): boolean {
+  if (now.visible && !before.visible) return true
+  if (now.pointer && !before.pointer && (!before.focus || !before.windowFocused || staleness === 'elsewhere')) return true
+  if (now.focus && !before.focus && !before.pointer) return true
+  return (now.pointer || now.focus) && now.windowFocused && !before.windowFocused
+}
 
 export function watchCardCopies(options: CardCopiesOptions): CardCopies {
   let hovered: Element | null = null
@@ -54,22 +68,28 @@ export function watchCardCopies(options: CardCopiesOptions): CardCopies {
 
   const seenNow = ({ element, holder }: CardCopy): Seen => {
     const visible = document.visibilityState === 'visible' && !underFocusCover(element) && element.checkVisibility()
-    return { visible, at: visible && (hovered === holder || document.activeElement === element), windowFocused: document.hasFocus() }
+    return {
+      visible,
+      pointer: visible && hovered === holder,
+      focus: visible && document.activeElement === element,
+      windowFocused: document.hasFocus(),
+    }
   }
 
   const look = (): void => {
-    const stale = options.copies().filter(options.isStale)
-    for (const holder of [...seen.keys()]) if (!stale.some((copy) => copy.holder === holder)) seen.delete(holder)
-    for (const copy of stale) {
+    const holders = new Set<Element>()
+    for (const copy of options.copies()) {
+      const staleness = options.staleness(copy)
+      if (staleness === null) continue
+      holders.add(copy.holder)
       const before = seen.get(copy.holder)
       const now = seenNow(copy)
       seen.set(copy.holder, now)
-      if (before === undefined) continue
-      const came = (now.visible && !before.visible) || (now.at && (!before.at || (now.windowFocused && !before.windowFocused)))
-      if (!came) continue
-      seen.delete(copy.holder)
+      if (before === undefined || !came(before, now, staleness)) continue
+      holders.delete(copy.holder)
       options.reload(copy)
     }
+    for (const holder of [...seen.keys()]) if (!holders.has(holder)) seen.delete(holder)
     if (seen.size > 0) timer ??= setInterval(look, LOOK_MS)
     else {
       clearInterval(timer)

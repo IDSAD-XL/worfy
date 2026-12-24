@@ -11,7 +11,7 @@ Card на Canvas и та же Card в focus mode, во вкладке Pinned Car
 
 ## 2. Какая копия старая
 
-Code: `src/renderer/canvas/card-bridge.ts:134-152` · key lines: 136, 141, 149
+Code: `src/renderer/canvas/card-bridge.ts:141-159` · key lines: 143, 148, 152
 
 ```ts
       case 'data.get': {
@@ -24,11 +24,11 @@ Code: `src/renderer/canvas/card-bridge.ts:134-152` · key lines: 136, 141, 149
         saving.add(save)
         options.onMaybeStale?.()
         try {
-          await backend.dataSet(frame.cardId, request.args.value)
+          const { changed } = await backend.dataSet(frame.cardId, request.args.value)
+          if (changed) written(frame.cardId)
         } finally {
           saving.delete(save)
         }
-        written(frame.cardId)
         held.set(frame.window, writesOf(frame.cardId))
         options.onMaybeStale?.()
         return okResponse(requestId, null)
@@ -43,44 +43,32 @@ Code: `src/renderer/canvas/card-bridge.ts:134-152` · key lines: 136, 141, 149
 
 ## 3. Когда копия загружается заново
 
-Code: `src/renderer/canvas/card-copies.ts:60-78` · key lines: 64, 67, 68, 71
+Code: `src/renderer/canvas/card-copies.ts:55-61` · key lines: 57, 58, 59, 60
 
 ```ts
-  const look = (): void => {
-    const stale = options.copies().filter(options.isStale)
-    for (const holder of [...seen.keys()]) if (!stale.some((copy) => copy.holder === holder)) seen.delete(holder)
-    for (const copy of stale) {
-      const before = seen.get(copy.holder)
-      const now = seenNow(copy)
-      seen.set(copy.holder, now)
-      if (before === undefined) continue
-      const came = (now.visible && !before.visible) || (now.at && (!before.at || (now.windowFocused && !before.windowFocused)))
-      if (!came) continue
-      seen.delete(copy.holder)
-      options.reload(copy)
-    }
-    if (seen.size > 0) timer ??= setInterval(look, LOOK_MS)
-    else {
-      clearInterval(timer)
-      timer = undefined
-    }
-  }
+/** Whether the person has come to the copy between two looks at it. */
+function came(before: Seen, now: Seen, staleness: Staleness): boolean {
+  if (now.visible && !before.visible) return true
+  if (now.pointer && !before.pointer && (!before.focus || !before.windowFocused || staleness === 'elsewhere')) return true
+  if (now.focus && !before.focus && !before.pointer) return true
+  return (now.pointer || now.focus) && now.windowFocused && !before.windowFocused
+}
 ```
 
-- Что делает: только что устаревшую копию лишь запоминает. Загружает её заново, когда она стала видимой, когда к ней пришли указатель или фокус, или когда окно получило фокус, а человек уже на ней.
-- Почему здесь: ticket просит загрузить копию прежде, чем человек снова работает в ней, и не трогать ту, где он сейчас. Для этого сравниваются два взгляда, а не одно состояние.
+- Что делает: сравнивает два взгляда на старую копию и отвечает, пришёл ли к ней человек: она стала видимой, на неё пришёл указатель или фокус, или окно получило фокус, а человек уже на ней. Указатель при фокусе внутри считается, если окно было без фокуса или данные новее пришли из другого окна.
+- Почему здесь: ticket просит загрузить копию прежде, чем человек снова работает в ней, и не трогать ту, где он сейчас. Только что устаревшая копия лишь запоминается, сравнивать её ещё не с чем. Правило про фокус внутри — решение review.
 - Без него: либо старая копия стирает данные, либо две копии с таймером перезагружают друг друга по кругу.
 - Требование: [Что делаем](../issues/393-card-открытая-дважды-не-стирает-свои-данные.md#что-делаем)
 - Риски и пробелы test-ов: указатель, фокус и видимость в jsdom подставлены; в настоящем окне не проверено.
 
 ## 4. Второе окно и новый iframe
 
-Code: `src/renderer/canvas/overlays/CardBridge.tsx:142-152` · key lines: 146, 147, 151
+Code: `src/renderer/canvas/overlays/CardBridge.tsx:143-153` · key lines: 147, 148, 152
 
 ```ts
     const copies = watchCardCopies({
       copies: cardFrames,
-      isStale: (copy) => current.isStale(copy),
+      staleness: (copy) => current.staleness(copy),
       reload: (copy) => {
         current.retire(copy.window)
         reloadCardFrame(copy.element)
@@ -103,13 +91,13 @@ Code: `src/main/ipc/card-api.ts:100-104` · key lines: 101, 102
 
 ```ts
   defineHandler(cardApiDataSet, ({ projectId, cardId, value, screen }) => {
-    const bytes = cardDataStore().set(projectId, cardId, value)
-    toEveryWindow((client) => emit(client, cardApiDataChanged, { projectId, cardId, screen: screen ?? null }))
-    return { bytes }
+    const { bytes, changed } = cardDataStore().set(projectId, cardId, value)
+    if (changed) toEveryWindow((client) => emit(client, cardApiDataChanged, { projectId, cardId, screen: screen ?? null }))
+    return { bytes, changed }
   }),
 ```
 
-- Что делает: после удачной записи говорит всем окнам, какая Card записана и каким окном, без самого значения.
+- Что делает: после записи, которая изменила данные, говорит всем окнам, какая Card записана и каким окном, без самого значения.
 - Почему здесь: ticket называет второе окно, а записи всех окон проходят через этот обработчик. Id окна едет в данных вызова, как у `layout.apply`: несколько окон другой Machine делят одно соединение.
 - Без него: окно знало бы только о своих копиях.
 - Требование: [Что делаем](../issues/393-card-открытая-дважды-не-стирает-свои-данные.md#что-делаем)
@@ -146,19 +134,19 @@ export function cardThere(
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 100 файлах test-ов вокруг Cards, Canvas, focus mode, корзины и Project panel — exit 0; пять изменённых файлов с `--repeats 9` — exit 0.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 28 mutant-ов красные, среди них «не загружать заново» и «не проверять папку», то есть прежнее поведение.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 28 mutant-ов и ещё 33 после review красные, среди них «не загружать заново» и «не проверять папку», то есть прежнее поведение.
 - gate fast и Electron не запускались: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему только что устаревшая копия не загружается сразу?
 Ответ: человек может быть в ней, и он потерял бы набранное. А две копии с таймером перезагружали бы друг друга без конца.
-Строки: `src/renderer/canvas/card-copies.ts:64-69`
+Строки: `src/renderer/canvas/card-copies.ts:85-88`
 
 ### 2. Зачем считать запись, на которую main ещё не ответил?
 Ответ: на медленной связи человек успевает выйти из focus mode и начать работу в старой копии раньше ответа.
-Строки: `src/renderer/canvas/card-bridge.ts:139-147`
+Строки: `src/renderer/canvas/card-bridge.ts:146-154`
 
 ### 3. Что было бы, если не отключить старую страницу до замены iframe?
 Ответ: React меняет iframe не сразу. Таймер старой страницы успел бы записать старое значение, и новая страница прочла бы его.
-Строки: `src/renderer/canvas/overlays/CardBridge.tsx:145-148`
+Строки: `src/renderer/canvas/overlays/CardBridge.tsx:146-149`

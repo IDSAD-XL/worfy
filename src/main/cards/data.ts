@@ -6,7 +6,7 @@
 // build saved is never set aside for it (worfy-polish ticket 267).
 // A write needs the Card's folder: a page still open for a moment after its Card went to the trash
 // must not leave new data behind, or the Card could not be restored (worfy-polish ticket 393).
-import { lstatSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import * as nativePath from 'node:path'
 import { join } from 'node:path'
 import { cardDataSchema, jsonByteLength, newCardDataSchema, type CardData } from '../../shared/cards/bridge'
@@ -36,6 +36,15 @@ export function cardThere(
   return !leadsToRemoteSync(cards, [dataDir], links) && there(links.paths.join(cards, cardId))
 }
 
+/** The text of a data file, that of null when there is none; undefined when it cannot be read. */
+function textOf(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'null\n' : undefined
+  }
+}
+
 export class CardDataStore {
   /** `dataDirOf` throws for a Project that is not in the list. Does no I/O. */
   constructor(private readonly dataDirOf: (projectId: string) => string) {}
@@ -53,11 +62,12 @@ export class CardDataStore {
 
   /**
    * Replaces the Card's data. A value over a limit or not JSON, and a Card whose folder is gone, throw before anything is
-   * written. Returns the value's size.
+   * written. Returns the value's size, and whether it differs from the data there was: no data counts as null.
    */
-  set(projectId: string, cardId: string, value: CardData): number {
+  set(projectId: string, cardId: string, value: CardData): { bytes: number; changed: boolean } {
     const file = this.file(projectId, cardId)
     if (!cardThere(this.dataDirOf(projectId), cardId)) throw new Error(`Card ${cardId} was deleted: its data is not saved`)
+    const before = textOf(file)
     writeJsonFile(file, newCardDataSchema, value, { compact: true })
     for (const listener of [...dataListeners]) {
       try {
@@ -66,7 +76,7 @@ export class CardDataStore {
         console.error('[cards] a listener of Card data failed', error)
       }
     }
-    return jsonByteLength(value)
+    return { bytes: jsonByteLength(value), changed: before !== `${JSON.stringify(value)}\n` }
   }
 }
 

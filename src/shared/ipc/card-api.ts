@@ -14,17 +14,20 @@ const card = { projectId: z.string().min(1), cardId: cardIdSchema }
 /** The Card's data, or null when it has stored none. */
 export const cardApiDataGet = invokeChannel('cardApi.dataGet', z.object(card), z.object({ value: cardDataSchema }), 'project', 'read')
 
-/** Replaces the Card's data; `bytes` is the size of its compact JSON. `screen`: the window that writes, handed on in `cardApi.dataChanged`. */
+/**
+ * Replaces the Card's data; `bytes` is the size of its compact JSON, `changed` false when the same value was there already.
+ * An older worfy on a Linked machine does not send `changed`. `screen`: the window that writes, handed on in `cardApi.dataChanged`.
+ */
 export const cardApiDataSet = invokeChannel(
   'cardApi.dataSet',
   z.object({ ...card, value: cardDataSchema, screen: screenIdSchema.optional() }),
-  z.object({ bytes: z.number().int().nonnegative() }),
+  z.object({ bytes: z.number().int().nonnegative(), changed: z.boolean().optional() }),
   'project',
   'write',
 )
 
 /**
- * Sent to every window after a Card's data was written (worfy-polish ticket 393), without the value: a window that shows
+ * Sent to every window after a Card's data was written and changed (worfy-polish ticket 393), without the value: a window that shows
  * the same Card loads its copy again before the person works in it. `screen` is the window that wrote, null when it named none.
  */
 export const cardApiDataChanged = eventChannel('cardApi.dataChanged', z.object({ ...card, screen: screenIdSchema.nullable() }), 'project', 'read')

@@ -82,7 +82,7 @@ it('writes a deeply nested value in no more bytes than the limit counts', () => 
 
 it('writes a value of exactly the limit as its compact JSON and a newline', () => {
   const value = 'x'.repeat(CARD_DATA_LIMIT_BYTES - 2)
-  expect(store.set(PROJECT, CARD, value)).toBe(CARD_DATA_LIMIT_BYTES)
+  expect(store.set(PROJECT, CARD, value).bytes).toBe(CARD_DATA_LIMIT_BYTES)
   expect(statSync(store.file(PROJECT, CARD)).size).toBe(CARD_DATA_LIMIT_BYTES + 1)
   expect(store.get(PROJECT, CARD) === value).toBe(true)
 })
@@ -128,6 +128,11 @@ it('reads a file an older build wrote deeper than the limit, sets nothing aside,
   expect(readFileSync(file, 'utf8')).toBe(`${text}\n`)
   store.set(PROJECT, CARD, nested(CARD_DATA_LIMIT_LEVELS, 2))
   expect(JSON.stringify(store.get(PROJECT, CARD))).toBe(JSON.stringify(nested(CARD_DATA_LIMIT_LEVELS, 2)))
+})
+
+it('tells a write that changed the data from one that did not; no data counts as null', () => {
+  const changed = (value: CardData) => store.set(PROJECT, CARD, value).changed
+  expect([changed(null), changed({ n: 1 }), changed({ n: 1 }), changed({ n: 2 }), changed(null)]).toEqual([false, true, false, true, true])
 })
 
 it('on Windows a Cards folder that leads to a share is not looked at: its Card counts as deleted', () => {

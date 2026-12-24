@@ -88,7 +88,7 @@ function setup(backendOver: Partial<CardBridgeBackend> = {}) {
     },
     dataSet: (cardId, value) => {
       calls.push(['dataSet', cardId, value])
-      return Promise.resolve()
+      return Promise.resolve({ changed: true })
     },
     ask: (cardId, text) => {
       calls.push(['ask', cardId, text])
@@ -453,7 +453,11 @@ describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393
       onMaybeStale: maybeStale,
       backend: {
         dataGet: (cardId) => Promise.resolve((stored.get(cardId) ?? null) as never),
-        dataSet: (cardId, value) => Promise.resolve(void stored.set(cardId, value)),
+        dataSet: (cardId, value) => {
+          const changed = JSON.stringify(stored.get(cardId) ?? null) !== JSON.stringify(value)
+          stored.set(cardId, value)
+          return Promise.resolve({ changed })
+        },
         ask: () => Promise.resolve({ sent: false }),
         workflow: () => Promise.resolve(SNAPSHOT),
         ...backendOver,
@@ -464,7 +468,7 @@ describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393
       await tick()
       return taken
     }
-    return { bridge, stored, maybeStale, windows, frames, send, stale: () => (['a', 'b', 'other'] as const).filter((each) => bridge.isStale(frames[each])) }
+    return { bridge, stored, maybeStale, windows, frames, send, stale: () => (['a', 'b', 'other'] as const).filter((each) => bridge.staleness(frames[each]) !== null) }
   }
 
   it('a write makes the other copies that read the data stale, until they read or write it themselves', async () => {
@@ -484,6 +488,32 @@ describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393
     expect(stale()).toEqual(['b'])
   })
 
+  it('a write that changes nothing makes no copy stale, and its page holds the newest data', async () => {
+    const { send, stale } = copies()
+    for (const each of ['a', 'b'] as const) await send(each, 'data.get')
+    await send('a', 'data.set', { value: null })
+    expect(stale()).toEqual([])
+    await send('a', 'data.set', { value: 1 })
+    expect(stale()).toEqual(['b'])
+    await send('b', 'data.set', { value: 1 })
+    expect(stale()).toEqual([])
+  })
+
+  it('tells newer data of another window from that of this one, until the copy reads it', async () => {
+    const { bridge, send, frames } = copies()
+    for (const each of ['a', 'b'] as const) await send(each, 'data.get')
+    await send('a', 'data.set', { value: 1 })
+    expect(bridge.staleness(frames.b)).toBe('here')
+    bridge.dataWrittenElsewhere('c1')
+    expect([bridge.staleness(frames.a), bridge.staleness(frames.b)]).toEqual(['elsewhere', 'elsewhere'])
+    // A later write here takes nothing from it: this copy still has not seen the other window's data.
+    await send('a', 'data.set', { value: 2 })
+    expect([bridge.staleness(frames.a), bridge.staleness(frames.b)]).toEqual([null, 'elsewhere'])
+    await send('b', 'data.get')
+    await send('a', 'data.set', { value: 3 })
+    expect(bridge.staleness(frames.b)).toBe('here')
+  })
+
   it('a write of another window makes every copy here stale', async () => {
     const { bridge, send, stale, maybeStale } = copies()
     for (const each of ['a', 'b', 'other'] as const) await send(each, 'data.get')
@@ -493,7 +523,7 @@ describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393
   })
 
   it('a write on its way makes the other copies stale already; refused, it leaves them as they were', async () => {
-    let answer: { resolve: () => void; reject: (error: Error) => void } | undefined
+    let answer: { resolve: (done: { changed: boolean }) => void; reject: (error: Error) => void } | undefined
     const { send, stale, maybeStale } = copies({ dataSet: () => new Promise((resolve, reject) => (answer = { resolve, reject })) })
     for (const each of ['a', 'b', 'other'] as const) await send(each, 'data.get')
     await send('a', 'data.set', { value: 1 })
@@ -504,7 +534,7 @@ describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393
     expect(stale()).toEqual([])
 
     await send('a', 'data.set', { value: 2 })
-    answer?.resolve()
+    answer?.resolve({ changed: true })
     await tick()
     expect(stale()).toEqual(['b'])
   })
@@ -591,7 +621,7 @@ describe('card data in the Project data folder', () => {
 
   it('keeps each Card its own JSON in <Project data folder>/card-data/<id>.json, and a new store reads it back', () => {
     expect(store().get(PROJECT, 'c1')).toBeNull()
-    expect(store().set(PROJECT, 'c1', { count: 2, list: ['ж'] })).toBe(Buffer.byteLength(JSON.stringify({ count: 2, list: ['ж'] })))
+    expect(store().set(PROJECT, 'c1', { count: 2, list: ['ж'] })).toEqual({ bytes: Buffer.byteLength(JSON.stringify({ count: 2, list: ['ж'] })), changed: true })
     store().set(PROJECT, 'c2', 'other')
     expect(readdirSync(join(dataDir(), PROJECT, CARD_DATA_DIR)).sort()).toEqual(['c1.json', 'c2.json'])
     expect(store().get(PROJECT, 'c1')).toEqual({ count: 2, list: ['ж'] })

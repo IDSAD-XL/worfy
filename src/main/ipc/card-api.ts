@@ -98,9 +98,9 @@ function cardAsk(): CardAsk {
 export default [
   defineHandler(cardApiDataGet, ({ projectId, cardId }) => ({ value: cardDataStore().get(projectId, cardId) })),
   defineHandler(cardApiDataSet, ({ projectId, cardId, value, screen }) => {
-    const bytes = cardDataStore().set(projectId, cardId, value)
-    toEveryWindow((client) => emit(client, cardApiDataChanged, { projectId, cardId, screen: screen ?? null }))
-    return { bytes }
+    const { bytes, changed } = cardDataStore().set(projectId, cardId, value)
+    if (changed) toEveryWindow((client) => emit(client, cardApiDataChanged, { projectId, cardId, screen: screen ?? null }))
+    return { bytes, changed }
   }),
   defineHandler(cardApiAskPrepare, ({ projectId, cardId, text }, { event }) => cardAsk().prepare(projectId, cardId, text, clientOf(event))),
   // `local`: only a window of this Machine calls it, so the sender is a window's webContents.

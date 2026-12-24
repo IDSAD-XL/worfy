@@ -11,7 +11,7 @@
 //
 // One Card may be open in several copies: on the Canvas, in a tile of focus mode, as the Pinned Card, in another window.
 // `data.set` replaces the whole value, so a page that still holds an older one would undo what another copy saved. The
-// bridge therefore knows which copies are stale (`isStale`): another copy has written, or is writing, since this one last
+// bridge therefore knows which copies are stale (`staleness`): another copy has changed it, or is writing, since this one last
 // read or wrote.
 // It reloads nothing itself: card-copies.ts loads a stale copy again as the person comes to it (worfy-polish ticket 393).
 //
@@ -55,7 +55,8 @@ export interface BridgeMessage {
 /** What answers a Card's requests. Each call names the Card; a rejection becomes an error answer. */
 export interface CardBridgeBackend {
   dataGet(cardId: string): Promise<CardData>
-  dataSet(cardId: string, value: CardData): Promise<void>
+  /** `changed: false` when the same value was there already: no copy is older for it. */
+  dataSet(cardId: string, value: CardData): Promise<{ changed: boolean }>
   /** `sent: false` when the user said no in the confirmation dialog. */
   ask(cardId: string, text: string): Promise<{ sent: boolean }>
   workflow(): Promise<WorkflowSnapshot>
@@ -71,6 +72,9 @@ export interface CardBridgeOptions {
   textTimeoutMs?: number
 }
 
+/** Where the data newer than a copy's comes from: only this window, or another one too. */
+export type Staleness = 'here' | 'elsewhere'
+
 export interface CardBridge {
   /** Takes one `message` event of the window; true when it came from a Card frame and was taken. */
   receive(message: BridgeMessage): boolean
@@ -81,10 +85,11 @@ export interface CardBridge {
   /** Another window wrote the Card's data (`cardApi.dataChanged`). */
   dataWrittenElsewhere(cardId: string): void
   /**
-   * Whether another copy of the Card has written its data since this frame last read or wrote it, or is writing it now. A
-   * frame that has done neither holds no data and is never stale.
+   * Whether another copy of the Card has changed its data since this frame last read or wrote it, or is writing it now:
+   * null when none has, 'elsewhere' when one in another window has, else 'here'. A frame that has done neither holds no
+   * data and is never stale.
    */
-  isStale(frame: CardFrame): boolean
+  staleness(frame: CardFrame): Staleness | null
   /** Takes no more messages from this window: its page is being replaced, and what it still sends — a save as it closes — is old. */
   retire(target: MessageTarget): void
   /** Forgets subscriptions and gives up waiting for answers. */
@@ -99,8 +104,10 @@ export function createCardBridge(options: CardBridgeOptions): CardBridge {
   const { backend } = options
   /** Frames whose Card subscribed to the workflow, by their window. */
   const subscribed = new Set<MessageTarget>()
-  /** How many times each Card's data was written, as far as this window has heard. */
+  /** How many times each Card's data was changed, as far as this window has heard. */
   const writes = new Map<string, number>()
+  /** The count of `writes` at the last change made in another window. */
+  const elsewhere = new Map<string, number>()
   /** The count of `writes` whose value a frame's page holds: at its last answered data.get or data.set. */
   const held = new WeakMap<MessageTarget, number>()
   /** The writes main has not answered yet: over a link the person can be at another copy before the answer. */
@@ -141,11 +148,11 @@ export function createCardBridge(options: CardBridgeOptions): CardBridge {
         saving.add(save)
         options.onMaybeStale?.()
         try {
-          await backend.dataSet(frame.cardId, request.args.value)
+          const { changed } = await backend.dataSet(frame.cardId, request.args.value)
+          if (changed) written(frame.cardId)
         } finally {
           saving.delete(save)
         }
-        written(frame.cardId)
         held.set(frame.window, writesOf(frame.cardId))
         options.onMaybeStale?.()
         return okResponse(requestId, null)
@@ -230,13 +237,15 @@ export function createCardBridge(options: CardBridgeOptions): CardBridge {
 
     dataWrittenElsewhere(cardId) {
       written(cardId)
+      elsewhere.set(cardId, writesOf(cardId))
       options.onMaybeStale?.()
     },
 
-    isStale(frame) {
+    staleness(frame) {
       const count = held.get(frame.window)
-      if (count === undefined) return false
-      return count < writesOf(frame.cardId) || [...saving].some((save) => save.cardId === frame.cardId && save.window !== frame.window)
+      if (count === undefined) return null
+      if (count < (elsewhere.get(frame.cardId) ?? 0)) return 'elsewhere'
+      return count < writesOf(frame.cardId) || [...saving].some((save) => save.cardId === frame.cardId && save.window !== frame.window) ? 'here' : null
     },
 
     retire(target) {
