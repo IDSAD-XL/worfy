@@ -856,6 +856,8 @@ describe('the compaction of a pause', () => {
     off.sessions.stop()
     await pass(CHAT_CACHE_MS)
     expect(off.compactions()).toHaveLength(0)
+    // Nor is one counted against the daily limit.
+    expect(off.wakes).toEqual([])
     // Nor after an answer the stop closed.
     const cut = world()
     await cut.say('First')
@@ -865,6 +867,7 @@ describe('the compaction of a pause', () => {
     cut.sessions.stop()
     await pass(CHAT_CACHE_MS)
     expect(cut.compactions()).toHaveLength(0)
+    expect(cut.wakes).toEqual([])
   })
 })
 
