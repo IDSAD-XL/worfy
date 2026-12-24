@@ -10,7 +10,7 @@ const STOP = join(CLAUDE, 'hooks', 'stop.sh')
 
 const MINE = join(HOME, 'bin', 'mine.sh')
 /** A command that runs `target` and nothing else. */
-const only = (target: string | null, sure = true) => ({ steps: [{ target, sure, idle: false }], substitutes: false })
+const only = (target: string | null, sure = true) => ({ steps: [{ target, sure, loads: false, idle: false }], substitutes: false })
 
 describe('hookRun', () => {
   it.each([
@@ -38,14 +38,14 @@ describe('hookRun', () => {
   })
 
   it.each(['node -r ~/preload.cjs ~/.claude/hooks/stop.sh', 'node --import=./preload.mjs ~/.claude/hooks/stop.sh'])('%s: runs the file, and loads another', (command) => {
-    expect(hookRun(command, HOME)).toEqual(only(STOP, false))
+    expect(hookRun(command, HOME)).toEqual({ steps: [{ target: STOP, sure: false, loads: true, idle: false }], substitutes: false })
   })
 
-  const stop = { target: STOP, sure: true, idle: false }
-  const mine = { target: MINE, sure: true, idle: false }
-  const nothing = { target: null, sure: true, idle: true }
-  const check = { target: null, sure: false, idle: true }
-  const unread = { target: null, sure: false, idle: false }
+  const stop = { target: STOP, sure: true, loads: false, idle: false }
+  const mine = { target: MINE, sure: true, loads: false, idle: false }
+  const nothing = { target: null, sure: true, loads: false, idle: true }
+  const check = { target: null, sure: false, loads: false, idle: true }
+  const unread = { target: null, sure: false, loads: false, idle: false }
   it.each([
     ['bash ~/.claude/hooks/stop.sh && ~/bin/mine.sh', [stop, mine]],
     ['bash ~/.claude/hooks/stop.sh;~/bin/mine.sh', [stop, mine]],
@@ -55,13 +55,20 @@ describe('hookRun', () => {
     ['~/bin/mine.sh || "$HOME/.claude/hooks/stop.sh"', [mine, stop]],
     ['~/.claude/hooks/stop.sh\n~/bin/mine.sh\n', [stop, mine]],
     ['~/.claude/hooks/stop.sh | tee ~/hook.log', [stop, unread]],
+    // An apostrophe in a comment opens no quote; `#` inside a word, quotes or after a backslash starts no comment.
+    ["~/.claude/hooks/stop.sh # don't wait\n~/bin/mine.sh # it's mine", [stop, mine]],
+    ["# don't wait\n~/.claude/hooks/stop.sh;# it's\n~/bin/mine.sh", [stop, mine]],
+    ["~/.claude/hooks/stop.sh \\\n# don't\n~/bin/mine.sh # it's", [stop, mine]],
+    ['~/.claude/hooks/stop.sh a#b; ~/bin/mine.sh', [stop, mine]],
+    ['~/.claude/hooks/stop.sh "# a" \\ #b; ~/bin/mine.sh', [stop, mine]],
+    ['~/.claude/hooks/stop.sh # $(date) `date`', [stop]],
     ['bash ~/.claude/hooks/stop.sh || true', [stop, nothing]],
     ['bash ~/.claude/hooks/stop.sh;exit 0', [stop, nothing]],
     ['~/.claude/hooks/stop.sh; :; false;', [stop, nothing, nothing]],
     ['[ -x ~/.claude/hooks/stop.sh ] && ~/.claude/hooks/stop.sh', [check, stop]],
     ['[[ -x ~/.claude/hooks/stop.sh ]] && bash ~/.claude/hooks/stop.sh', [check, stop]],
     ['test -f ~/.claude/hooks/stop.sh && ~/bin/mine.sh', [check, mine]],
-    ['cd ~/.claude && bash hooks/stop.sh', [unread, { target: null, sure: true, idle: false }]],
+    ['cd ~/.claude && bash hooks/stop.sh', [unread, { target: null, sure: true, loads: false, idle: false }]],
   ])('%j: one step for each command', (command, steps) => {
     expect(hookRun(command, HOME)).toEqual({ steps, substitutes: false })
   })
@@ -91,6 +98,9 @@ describe('hookRun', () => {
     'bash "$DIR"/run.sh ~/.claude/hooks/stop.sh',
     'env bash ~/.claude/hooks/stop.sh',
     'FAST=1 ~/.claude/hooks/stop.sh',
+    'bash \\\n  ~/.claude/hooks/stop.sh',
+    'bash -e \\\n~/.claude/hooks/stop.sh',
+    "~/.claude/hooks/stop.sh $'don\\'t; ' && ~/bin/mine.sh",
   ])('%s: not read for certain', (command) => {
     expect(hookRun(command, HOME)).toEqual(only(null, false))
   })

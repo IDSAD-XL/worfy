@@ -59,7 +59,7 @@ describe("a hook that runs a command of the person's own next to a Harness file"
   /** What Move sends when the person changes nothing in the form, but for `pick`. */
   const untouched = (view: MigrationPlan, pick: Record<string, 'remove' | 'keep'> = {}) => selection(view, (id) => pick[id] ?? view.rows.find((row) => row.id === id)?.defaultChoice)
 
-  it.each([`bash ${STOP} && ~/bin/mine.sh`, `${STOP};~/bin/mine.sh`, `${STOP} | ~/bin/mine.sh`, `~/bin/mine.sh; bash ${STOP}`, `${STOP} && $HOME/.claude/bin/notify-mcp`, `${STOP} "$(~/bin/mine.sh)"`])(
+  it.each([`bash ${STOP} && ~/bin/mine.sh`, `${STOP};~/bin/mine.sh`, `${STOP} | ~/bin/mine.sh`, `~/bin/mine.sh; bash ${STOP}`, `${STOP} && $HOME/.claude/bin/notify-mcp`, `${STOP} "$(~/bin/mine.sh)"`, `node --import ~/bin/mine.mjs ${STOP}`, `node -r ~/bin/mine.cjs ${STOP}`, `${STOP} # don't wait\n~/bin/mine.sh`])(
     '%s: starts at Keep and says what Remove takes; Move refuses until the person chooses',
     async (command) => {
       hook(command)
@@ -116,7 +116,7 @@ describe("a hook that runs a command of the person's own next to a Harness file"
 })
 
 describe('a hook command that cannot be read for certain', () => {
-  it.each([`bash -c '${STOP}'`, `env bash ${STOP}`, `~/.bun/bin/bun ${STOP}`, `test -f ${STOP} && ~/bin/mine.sh`, 'cd ~/.claude && bash hooks/stop.sh'])('%s: the form says so, and the move is refused while the file goes', async (command) => {
+  it.each([`bash -c '${STOP}'`, `env bash ${STOP}`, `~/.bun/bin/bun ${STOP}`, `test -f ${STOP} && ~/bin/mine.sh`, `~/bin/mine.sh "$(${STOP})"`, `${STOP} $'don\\'t' && ~/bin/mine.sh`, `bash \\\n  ${STOP}`, 'cd ~/.claude && bash hooks/stop.sh'])('%s: the form says so, and the move is refused while the file goes', async (command) => {
     hook(command)
     const view = plan()
     expect(rowOf(view, command)).toMatchObject({ choices: ['keep'], defaultChoice: 'keep' })

@@ -61,6 +61,8 @@ export interface HookStep {
    * for `bash -c`, for RUNNERS and for any program outside the home folder.
    */
   sure: boolean
+  /** Whether the interpreter loads one more file before `target` (`node --import`). */
+  loads: boolean
   /** Whether it does nothing of its own: `true`, `exit 0`, a check such as `[ -x … ]`. */
   idle: boolean
 }
@@ -75,14 +77,22 @@ export interface HookRun {
 const RUNNERS =
   /^(?:env|g?timeout|nohup|nice|time|stdbuf|setsid|sudo|xargs|caffeinate|direnv|mise|bunx?|deno|uvx?|npx|npm|pnpm|yarn|tsx|ts-node|ruby|perl|php|pwsh|fish|ksh)(?:\.exe|\.cmd)?$/i
 
-const QUOTED = String.raw`\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"`
-/** Quoted text, a redirect (its `&` and `|` end no command), or what ends a command. */
-const PARTS = new RegExp(String.raw`(${QUOTED})|((?:(?<!\S)\d+)?[<>]+[&|]?|&>>?)|[;&|\n]`, 'g')
+const QUOTED = String.raw`\\\n|\\[^\n]#*|'[^']*'|"(?:\\[\s\S]|[^"\\])*"`
+/** A comment: `#` at the start of a word, up to the end of the line. An apostrophe in it opens no quote. */
+const COMMENT = String.raw`(?<![^\s;&|()])#[^\n]*`
+/** Quoted text, a redirect (its `&` and `|` end no command), or what ends a command; a comment ends one too. */
+const PARTS = new RegExp(String.raw`(${QUOTED})|((?:(?<!\S)\d+)?[<>]+[&|]?|&>>?)|${COMMENT}|[;&|\n]`, 'g')
 const programOf = (path: string): string => path.split(/[\\/]/).at(-1) ?? ''
 
 /** What a hook command runs; see HookStep. */
 export function hookRun(command: string, userHome: string): HookRun {
-  const bare = command.replace(new RegExp(QUOTED, 'g'), (part) => (part.startsWith('"') && /`|\$\(/.test(part) ? '`' : ''))
+  let ansi = false
+  const bare = command.replace(new RegExp(String.raw`${QUOTED}|${COMMENT}|\$'`, 'g'), (part) => {
+    if (part === "$'") ansi = true
+    return part.startsWith('"') && /`|\$\(/.test(part) ? '`' : ''
+  })
+  // `$'…'` has escapes of its own: where it ends is not known here, so nothing of the command is read.
+  if (ansi) return { steps: [{ target: null, sure: false, loads: false, idle: false }], substitutes: false }
   const steps = command
     .replace(PARTS, (_part, quoted?: string, redirect?: string) => quoted ?? (redirect === undefined ? '\0' : ` ${redirect}`))
     .split('\0')
@@ -93,27 +103,27 @@ export function hookRun(command: string, userHome: string): HookRun {
 
 function stepOf(text: string, userHome: string): HookStep {
   const first = splitCommand(text)
-  if (/^(?:true|false|:|exit)$/.test(first.head)) return { target: null, sure: true, idle: true }
+  if (/^(?:true|false|:|exit)$/.test(first.head)) return { target: null, sure: true, loads: false, idle: true }
   // A check names a file without running it, but what follows depends on that file.
-  if (/^(?:test|\[\[?)$/.test(first.head)) return { target: null, sure: false, idle: true }
+  if (/^(?:test|\[\[?)$/.test(first.head)) return { target: null, sure: false, loads: false, idle: true }
   const program = programOf(first.head)
   const interpreter = INTERPRETERS.find((each) => each.name.test(program))
   if (interpreter === undefined) {
     const target = pathTarget(first.head, userHome)
-    return { target, sure: target !== null && inside(userHome, target) !== null && !RUNNERS.test(program), idle: false }
+    return { target, sure: target !== null && inside(userHome, target) !== null && !RUNNERS.test(program), loads: false, idle: false }
   }
-  let sure = true
+  let loads = false
   let word = splitCommand(first.rest)
   while (/^[-+]/.test(word.head) && word.head !== '--') {
-    if (interpreter.loads?.test(word.head)) sure = false
+    if (interpreter.loads?.test(word.head)) loads = true
     if (interpreter.value.test(word.head)) word = splitCommand(word.rest)
-    else if (!interpreter.flag.test(word.head)) return { target: null, sure: false, idle: false }
+    else if (!interpreter.flag.test(word.head)) return { target: null, sure: false, loads, idle: false }
     word = splitCommand(word.rest)
   }
   if (word.head === '--') word = splitCommand(word.rest)
   const target = pathTarget(word.head, userHome)
-  // No file at all, a redirect or a variable in its place: not read.
-  return { target, sure: sure && (target !== null || !/^$|^\d*[&<>]|\$/.test(word.head)), idle: false }
+  // No file at all, a line that goes on, a redirect or a variable in its place: not read.
+  return { target, sure: !loads && (target !== null || !/^$|^\s|^\d*[&<>]|\$/.test(word.head)), loads, idle: false }
 }
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

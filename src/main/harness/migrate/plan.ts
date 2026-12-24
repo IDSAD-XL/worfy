@@ -400,7 +400,7 @@ export function buildPlan(options: PlanOptions): BuiltPlan {
     const isQmd = (rel: string): boolean => QMD_BINS.some((name) => rel === join('bin', name))
     const harness = entries.filter((rel) => removable.includes(rel) || isQmd(rel))
     // What the command does besides running Harness files leaves settings.json with them.
-    const own = substitutes || harness.length < entries.length
+    const own = substitutes || harness.length < entries.length || steps.some((step) => step.loads)
     if (!own && harness.length > 0 && harness.every(isQmd)) {
       qmdHooks.push(hook)
       continue
