@@ -30,8 +30,11 @@ Source: review 400 (2026-12-24): остатки доработки и наход
 
 ## Готово, когда
 
-- [ ] Test-ы на шесть пунктов, красные без исправления.
-- [ ] Прежние test-ы этих окон зелёные, mutant-ы красные; e2e, которые закрывают Add project или «Link a machine…», прочитаны и поправлены. `docs/features/projects.md` и `link.md` говорят то же, что код.
+- [x] Test-ы на шесть пунктов, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-windows.test.tsx test/unit/add-project-machine.test.tsx test/unit/connect-project.test.tsx test/unit/project-settings-masking.test.tsx test/unit/project-settings-shell.test.tsx test/unit/settings-health.test.tsx --repeats 9` exit 0; без исправления 30 красных · mac - · 0f0de13b112b8b6ae2f5e726eb2ed7045c1ef311
+- [x] Прежние test-ы этих окон зелёные, mutant-ы красные; e2e, которые закрывают Add project или «Link a machine…», прочитаны и поправлены. `docs/features/projects.md` и `link.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 453 соседних файлах exit 0; 44 mutant-а из 45 красные · mac - · 0f0de13b112b8b6ae2f5e726eb2ed7045c1ef311
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 0f0de13b112b8b6ae2f5e726eb2ed7045c1ef311
 - [ ] Screenshot нового вопроса и toast-а проверен Orchestrator-ом (светлая и тёмная тема).
 - [ ] CI PR-а зелёный.
 
@@ -42,3 +45,30 @@ Source: review 400 (2026-12-24): остатки доработки и наход
 - `src/renderer/shell/ProjectSettings.tsx`
 - `src/renderer/projects/ConnectProject.tsx`
 - `src/renderer/machines/LinkMachineDialog.tsx`
+- Добавлено Implementer-ом, всё в папках этого ticket-а: `src/renderer/machines/MachineDialogs.tsx`, `machine-dialogs.ts`, `src/renderer/shell/AppShell.tsx`,
+  `FirstRunChecks.tsx`, `sidebar-visibility.ts`, `src/renderer/projects/DiscardQuestion.tsx`, `useDiscardQuestion.ts`. `LinkMachineDialog.tsx` менять не пришлось
+- `docs/features/projects.md`, `link.md`, `human-review.md` — свои абзацы
+- Test-ы в `test/unit/`: `project-windows`, `add-project-machine`, `connect-project`, `project-settings-masking`, `project-settings-shell`, `settings-health`
+
+## Итог
+
+Все шесть пунктов подтвердились: без исправления новые test-ы красные (30 штук).
+
+1. **Поздний ответ.** Закрытие, новый Add project и выбор Machine берут новый номер; ответ с прежним номером окно не открывает, не меняет и ничего не сообщает.
+   Project, который main всё же добавил, появляется в списке. Другая папка всегда начинает форму с первого шага.
+2. **«Link a machine…»** рисует shell, в том же месте, что «Remove» и «Change address…» привязанной Machine. ⌘B оставляет окно с набранным. Его же открывают First run и
+   Settings → Health. Focus возвращается на кнопку, а если её уже нет — на окно под ним или на «Show sidebar».
+3. **Слова Masking** после принятого Save больше не считаются правкой; отказанные — считаются.
+4. **Папка не подошла, а секции Projects не видно** (Sidebar скрыт или в нём другая секция): причину говорит toast. Следующий Add project его убирает.
+5. **Team reviewer.** Если к ответу открыта вкладка Integrations, окно остаётся, toast говорит, что Session началась или почему нет, и та же строка стоит на General.
+   Раньше окно без правок закрывалось и с Integrations.
+6. **Add project.** Над нетронутым черновиком вопрос «Close without connecting? The draft Claude wrote will be lost.» с «Keep draft» и «Discard draft». «Choose another
+   folder…» и «First-run checks…» спрашивают так же и после «Discard» ведут туда, куда нажали.
+
+Что стоит знать:
+
+- Черновик, который Session ещё пишет, по Esc закрывается сразу, если ответы не меняли: ticket говорит о написанном.
+- Прочие сообщения секции («Project добавлен») при скрытом Sidebar по-прежнему ждут его возврата.
+- Пока медленная Machine отвечает о папке, на экране ничего нет, как и раньше.
+- e2e, которые закрывают эти окна, прочитаны: нового вопроса ни один не вызывает, менять нечего. Локально e2e не запускались.
+- 45 mutant-ов, 44 красных. Живой — `migrating || linking` в `FirstRunChecks.tsx`, строка прежняя: Esc под верхним окном не пускает и само окно из kit.
