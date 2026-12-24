@@ -1,7 +1,8 @@
 # 373 — Schedules: run на Codex тоже ждёт Allow перед любой записью на GitHub
 
 Type: task
-Status: claimed 2026-12-24T02:04Z
+Status: done 2026-12-24T03:46Z
+PR: #3369
 Branch: worfy-polish/373
 Blocked by: 369
 Source: отчёт агента и review тикета 369, 2026-12-24
@@ -33,6 +34,7 @@ Source: отчёт агента и review тикета 369, 2026-12-24
 - [x] `docs/features/schedules.md` говорит то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4c315597b650074d01479dd2fdbb46672e520092
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3363 · - - · 0f9788cb65153df5a8fb77cd63b34c537ee5ca09
 
 ## Где в коде
 
