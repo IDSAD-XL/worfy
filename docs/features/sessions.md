@@ -349,6 +349,15 @@ Machine follow, each Project under its name. A click on one opens its Project fi
 desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has. The title is the last
 custom title, then the AI title, then the first prompt.
 
+**Where a Session was started.** The history and the read-only view of a Session ([Transcripts](transcripts-and-usage.md))
+go by one rule. A Session worfy runs or has a Node of is worfy's. So is a finished one the Agent SDK wrote that no Node
+names, such as an earlier conversation of the Orchestrator. Any other is of Claude desktop or a terminal, as its
+transcript records. Where the transcript names no place, or only the Agent SDK, the read-only Node says it, else the
+live process. In the read-only view the Orchestrator's current conversation has
+Open, which leads to the Orchestrator; another Session of worfy that does not run has Resume. A Session of worfy that a
+process outside worfy runs now, such as `claude --resume` in a terminal, says "Still running in terminal" or "Still
+running in Claude desktop", and Resume comes back when that process ends.
+
 **Codex Sessions of the Project.** The Codex threads whose folder is the Project root, one of its worktrees or a folder inside
 one of them are in the history too, as `terminal · Codex` or `worfy · Codex`. On Windows the folder is compared with either
 separator and in any case. Codex keeps no list of its running Sessions, so while the Project is open worfy asks Codex again

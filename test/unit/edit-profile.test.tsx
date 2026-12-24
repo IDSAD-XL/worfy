@@ -8,7 +8,8 @@
 // it was asked is recorded; the check answers as bin/profile-set --check does. Beside the MCP servers list
 // stands the status of each name in the newest Session of the Project on this Machine (worfy-mcp-live
 // ticket 04): the rows of the `mcp` events this window got. The model and effort of each Harness agent role
-// are fields of the form (ticket 182).
+// are fields of the form (ticket 182). Unsaved edits are not lost by a press beside the form, Escape or Cancel, and the
+// MCP servers list of a Profile without one shows the default servers (ticket 374).
 import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -462,6 +463,8 @@ describe('Edit profile', () => {
     expect(calls('profileEdit.write')).toHaveLength(1)
     expect(input(form, 'Title').disabled).toBe(true)
     fireEvent.keyDown(input(form, 'Title'), { key: 'Escape' })
+    // Neither closed nor asked: the edits are being written.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     fireEvent.mouseDown(input(form, 'Title'))
     fireEvent.mouseDown(form.parentElement as HTMLElement)
     expect(screen.getByTestId('edit-profile')).toBe(form)
@@ -478,6 +481,197 @@ describe('Edit profile', () => {
     expect(screen.getByTestId('edit-profile')).toBe(form)
     fireEvent.mouseDown(form.parentElement as HTMLElement)
     expect(screen.queryByTestId('edit-profile')).toBeNull()
+  })
+
+  // worfy-polish ticket 374: what the person typed is not lost by a press or a key.
+  describe('closing with unsaved edits', () => {
+    const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
+    async function openEdited(): Promise<HTMLElement> {
+      const form = await openForm()
+      input(form, 'verify').focus()
+      fireEvent.change(input(form, 'verify'), { target: { value: 'pnpm verify --all' } })
+      await checked(form)
+      return form
+    }
+
+    it('a press on the backdrop neither closes the form nor asks', async () => {
+      const form = await openEdited()
+      fireEvent.mouseDown(form.parentElement as HTMLElement)
+      expect(screen.getByTestId('edit-profile')).toBe(form)
+      expect(question()).toBeNull()
+      expect(input(form, 'verify').value).toBe('pnpm verify --all')
+      // The edit taken back: nothing to lose, so the press closes it again.
+      fireEvent.change(input(form, 'verify'), { target: { value: 'make check' } })
+      await checked(form)
+      fireEvent.mouseDown(form.parentElement as HTMLElement)
+      expect(screen.queryByTestId('edit-profile')).toBeNull()
+    })
+
+    it('Escape asks once; "Keep editing", and Escape at the question, go back to the field with the edits', async () => {
+      const form = await openEdited()
+      for (const back of [() => fireEvent.click(within(form).getByRole('button', { name: 'Keep editing' })), () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })]) {
+        fireEvent.keyDown(input(form, 'verify'), { key: 'Escape' })
+        expect(question()).not.toBeNull()
+        expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Keep editing' }))
+        back()
+        expect(question()).toBeNull()
+        expect(screen.getByTestId('edit-profile')).toBe(form)
+        expect(input(form, 'verify').value).toBe('pnpm verify --all')
+        expect(document.activeElement).toBe(input(form, 'verify'))
+      }
+      expect(save(form).disabled).toBe(false)
+    })
+
+    it('Cancel asks too, and only "Discard edits" closes the form, with nothing written', async () => {
+      const form = await openEdited()
+      const cancel = within(form).getByRole('button', { name: 'Cancel' })
+      cancel.focus()
+      fireEvent.click(cancel)
+      expect(question()).not.toBeNull()
+      fireEvent.click(within(form).getByRole('button', { name: 'Keep editing' }))
+      // The button that asked was drawn again: the focus is on it, not lost to the page.
+      expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(form).getByRole('button', { name: 'Discard edits' }))
+      expect(screen.queryByTestId('edit-profile')).toBeNull()
+      expect(calls('profileEdit.write')).toEqual([])
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit profile…' }))
+    })
+
+    it('asked with the focus fallen to the page, "Keep editing" leaves the focus on Cancel, in the window', async () => {
+      const form = await openEdited()
+      act(() => (document.activeElement as HTMLElement).blur())
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      fireEvent.click(within(form).getByRole('button', { name: 'Keep editing' }))
+      expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Cancel' }))
+    })
+
+    it('an edit made while the question stands is an answer: the form goes on', async () => {
+      const form = await openEdited()
+      fireEvent.keyDown(input(form, 'verify'), { key: 'Escape' })
+      act(() => input(form, 'Title').focus())
+      fireEvent.change(input(form, 'Title'), { target: { value: 'Shop' } })
+      expect(question()).toBeNull()
+      expect(document.activeElement).toBe(input(form, 'Title'))
+      await checked(form)
+      expect(save(form).disabled).toBe(false)
+    })
+
+    it('without edits Cancel closes at once', async () => {
+      const form = await openForm()
+      fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByTestId('edit-profile')).toBeNull()
+    })
+  })
+
+  // The answer of "Build" comes after the press: Project settings must not close with the form opened meanwhile.
+  it('"Build" of the team reviewer that answers while the form is open leaves both windows and the edits', async () => {
+    const build = later()
+    main.answers['projects.reviewer.build'] = build.answer
+    const onClose = vi.fn()
+    render(<ProjectSettings project={PROJECT} onClose={onClose} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile…' }))
+    const form = await vi.waitFor(() => screen.getByTestId('edit-profile'))
+    await vi.waitFor(() => within(form).getByLabelText('Title'))
+    fireEvent.change(input(form, 'Title'), { target: { value: 'Shop 2' } })
+    await act(async () => {
+      build.settle({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(input(form, 'Title').value).toBe('Shop 2')
+    expect(screen.getByTestId('team-reviewer').textContent).toContain('The Session has started on the Canvas.')
+  })
+
+  // worfy-polish ticket 374: a Profile without `mcp.allowed` gives its Sessions the default servers, and the field says so.
+  describe('MCP servers and the default list', () => {
+    const DEFAULTS = 'plugin_worfy_qmd, worfy-canvas'
+    const withServers = (servers: unknown): void => {
+      main.answers['profileEdit.read'] = { ok: true, value: { ...READ, values: { ...VALUES, 'mcp.allowed': servers } } }
+    }
+    const missing = (): HTMLElement | null => screen.queryByTestId('edit-profile-missing-servers')
+    const written = (): unknown => (calls('profileEdit.write').at(-1) as { values: Record<string, unknown> }).values['mcp.allowed']
+    async function saved(form: HTMLElement): Promise<void> {
+      await act(async () => {
+        fireEvent.click(save(form))
+      })
+    }
+
+    it('a Profile with no list shows the default servers; a name typed after them is saved with them', async () => {
+      withServers(null)
+      const form = await openForm()
+      const field = input(form, 'MCP servers')
+      expect(field.value).toBe(DEFAULTS)
+      expect(missing()).toBeNull()
+      expect(form.textContent).toContain('No changes yet.')
+      fireEvent.change(field, { target: { value: `${field.value}, claude.ai Slack` } })
+      await checked(form)
+      await saved(form)
+      expect(written()).toEqual(['plugin_worfy_qmd', 'worfy-canvas', 'claude.ai Slack'])
+    })
+
+    it('Save of another field leaves an absent list absent, also after the field was typed in and put back', async () => {
+      withServers(null)
+      const form = await openForm()
+      fireEvent.change(input(form, 'MCP servers'), { target: { value: `${DEFAULTS}, x` } })
+      fireEvent.change(input(form, 'MCP servers'), { target: { value: DEFAULTS } })
+      await checked(form)
+      expect(form.textContent).toContain('No changes yet.')
+      fireEvent.change(input(form, 'Title'), { target: { value: 'Shop' } })
+      await checked(form)
+      await saved(form)
+      expect(calls('profileEdit.write')).toEqual([{ root: '/repos/shop', values: { ...VALUES, 'mcp.allowed': null, title: 'Shop' }, expected: FP }])
+    })
+
+    it('the default servers cleared from the field are "none", not the default again', async () => {
+      withServers(null)
+      const form = await openForm()
+      fireEvent.change(input(form, 'MCP servers'), { target: { value: '' } })
+      await checked(form)
+      expect(lastCheck()['mcp.allowed']).toEqual([])
+      expect(missing()).not.toBeNull()
+    })
+
+    it('a saved list without the default servers says what the Sessions lack, and the button puts them into the field only', async () => {
+      withServers(['claude.ai Slack'])
+      const form = await openForm()
+      expect(missing()?.textContent).toContain('Without plugin_worfy_qmd and worfy-canvas new Sessions of this Project have no search of ADRs, lessons and Tickets and no Canvas tools.')
+      expect(form.textContent).toContain('No changes yet.')
+      const add = within(missing() as HTMLElement).getByRole('button', { name: 'Add to the list' })
+      add.focus()
+      fireEvent.click(add)
+      expect(input(form, 'MCP servers').value).toBe('claude.ai Slack, plugin_worfy_qmd, worfy-canvas')
+      expect(document.activeElement).toBe(input(form, 'MCP servers'))
+      expect(missing()).toBeNull()
+      expect(calls('profileEdit.write')).toEqual([])
+      await checked(form)
+      await saved(form)
+      expect(written()).toEqual(['claude.ai Slack', 'plugin_worfy_qmd', 'worfy-canvas'])
+    })
+
+    it('names only the server that is missing; a list with both has no such line', async () => {
+      withServers(['worfy-canvas', 'claude.ai Slack'])
+      const form = await openForm()
+      expect(missing()?.textContent).toContain('Without plugin_worfy_qmd new Sessions of this Project have no search of ADRs, lessons and Tickets.')
+      expect(missing()?.textContent).not.toContain('Canvas')
+      fireEvent.change(input(form, 'MCP servers'), { target: { value: 'claude.ai Slack, worfy-canvas, plugin_worfy_qmd' } })
+      await checked(form)
+      expect(missing()).toBeNull()
+      cleanup()
+      withServers(['claude.ai Slack', 'worfy-canvas', 'plugin_worfy_qmd'])
+      vi.useRealTimers()
+      await openForm()
+      expect(missing()).toBeNull()
+    })
+
+    it('a form without Save says what is missing and has no button', async () => {
+      main.readOnly = 'Shared read-only'
+      withServers(['worfy-canvas'])
+      await openForm()
+      expect(missing()?.textContent).toContain('Without plugin_worfy_qmd')
+      expect(within(missing() as HTMLElement).queryByRole('button')).toBeNull()
+    })
   })
 
   it('a Project shared read-only shows the form without Save, and its fields cannot be changed', async () => {
@@ -600,6 +794,12 @@ describe('Edit profile', () => {
     })
     expect(screen.getByText('Moving the workflow files…')).toBeTruthy()
     expect((within(form).getByRole('button', { name: 'Moving…' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(form, { key: 'Escape' })
+    // The last Cancel is the form's own; the one before it is the move's.
+    fireEvent.click(within(form).getAllByRole('button', { name: 'Cancel' }).at(-1)!)
+    fireEvent.mouseDown(form.parentElement as HTMLElement)
+    expect(screen.queryByTestId('edit-profile')).toBe(form)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     await act(async () => {
       answer.settle({ ok: true, value: { status: 'conflict' } })
     })

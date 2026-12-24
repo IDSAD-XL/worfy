@@ -175,7 +175,8 @@ A Codex Session has the same chip and popover, with these differences:
 
 Edit profile shows, under the field "MCP servers", each name of the list with its status in the Session of the Project
 on this Machine, its Orchestrator or a Session Node, whose rows reached this window last. A name that Session does not
-have shows without a status; with no Session, nothing shows. The form is on [Projects](projects.md).
+have shows without a status; with no Session, nothing shows. A Profile without a list shows the default one there, and a
+list without a default server says what new Sessions lack. The form is on [Projects](projects.md).
 
 #### Integrations
 
