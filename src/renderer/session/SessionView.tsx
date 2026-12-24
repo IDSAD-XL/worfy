@@ -34,7 +34,7 @@ import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './Product
 import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
-import { bringCode, isTemporaryId, quoteKey } from './quote-store'
+import { bringCode, followQuotes, isTemporaryId, quoteKey } from './quote-store'
 import { transcriptRecords, useFork, withRecords } from './fork'
 import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
@@ -375,11 +375,12 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error
     const { text, attachments } = composed.message
+    const follow = quotesKey === null ? null : followQuotes(sessionId, quotesKey)
     // The field's Masking choices (worfy-prompt-privacy ticket 06) go with the message as the field gave them.
-    const result = await invoke('agent.send', { sessionId, text, ...(attachments.length > 0 ? { attachments } : {}), ...(outgoing.masking === undefined ? {} : { masking: outgoing.masking }), ...(composed.round.length > 0 ? { answerText: true } : {}) })
+    const result = await invoke('agent.send', { sessionId, text, ...(attachments.length > 0 ? { attachments } : {}), ...(outgoing.masking === undefined ? {} : { masking: outgoing.masking }), ...(composed.round.length > 0 ? { answerText: true } : {}) }).finally(() => follow?.stop())
     if (!result.ok) return result.error
     // The round waits for the text the agent got, with the values Masking hid as placeholders; an older main does not say it.
-    quotes.sent(composed.round, result.value?.text ?? text)
+    quotes.sent(composed.round, result.value?.text ?? text, follow?.key())
     // An Autopilot command started Autopilot, or was refused, instead of reaching the agent (worfy-flight-recorder ticket 22).
     if (result.value?.autopilot) showToast(chatCommandToast(result.value.autopilot))
     return null

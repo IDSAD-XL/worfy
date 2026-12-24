@@ -127,6 +127,12 @@ const imageData = new Map<string, string>()
 const popovers = new Map<string, OpenPopover>()
 /** The key the view of a live Session uses, by the live id: a resumed Session's is the id it resumes, not its temporary one. */
 const liveKeys = new Map<string, string>()
+/** The messages on their way with comments: the Session each was sent to and the key of its comments, as of now (followQuotes). */
+const onTheirWay = new Set<{ sessionId: string; key: string }>()
+/** An entry whose comments went to another one, and that other one: it is written once that one is kept. */
+const writtenAfter = new Map<string, string>()
+/** The entries whose last write the storage refused. */
+const refused = new Set<string>()
 /** How many times comments on code went to another Session of their Node. */
 let codeMoves = 0
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -161,15 +167,21 @@ const tell = (): void => {
   for (const listener of [...listeners]) listener()
 }
 
-function store(key: string): void {
+/** Writes one entry; answers whether the storage took it. */
+function store(key: string): boolean {
   pending.delete(key)
+  writtenAfter.delete(key)
   const state = known().get(key)
   try {
     if (state === undefined || isEmpty(state)) globalThis.localStorage.removeItem(PREFIX + key)
     else globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ ...state, v: VERSION }))
+    refused.delete(key)
+    return true
   } catch (error) {
+    refused.add(key)
     console.error('[quotes] could not keep the comments of a Session', error)
     for (const listener of [...errorListeners]) listener(error)
+    return false
   }
 }
 
@@ -179,11 +191,32 @@ export function onQuoteStoreError(listener: (error: unknown) => void): () => voi
   return () => errorListeners.delete(listener)
 }
 
-/** Writes every entry that changed since its last write, now. */
+/**
+ * Writes every entry that changed since its last write, now. One that gave comments away goes after the one that got
+ * them, and waits for the next time while the storage refuses that one: after a restart they are in either, never in none.
+ */
 export function flushQuotes(): void {
   if (timer !== null) clearTimeout(timer)
   timer = null
-  for (const key of [...pending]) store(key)
+  const written = new Map<string, boolean>()
+  const write = (key: string): boolean => {
+    const before = written.get(key)
+    if (before !== undefined) return before
+    written.set(key, false)
+    const first = writtenAfter.get(key)
+    if (first !== undefined && (pending.has(first) || refused.has(first)) && !write(first)) return false
+    const kept = store(key)
+    written.set(key, kept)
+    return kept
+  }
+  for (const key of [...pending]) write(key)
+}
+
+/** The comments of `from` are in the entry of `to` now, in memory: the storage takes `to` first. */
+function wentTo(from: string, to: string): void {
+  writtenAfter.set(from, to)
+  // What `to` gave away before is written with it.
+  writtenAfter.delete(to)
 }
 
 /** The comments of a Session; none when it has none. */
@@ -264,7 +297,7 @@ export const codeElsewhere = (key: string): CodeComment[] => othersOfNode(key).f
 
 /**
  * The Session of `key` is the one its Node runs now: the comments on code not sent yet that the Node's other Sessions
- * hold go to it, in one write of the storage. Theirs on messages, and the rounds they sent, stay with them.
+ * hold go to it. Theirs on messages, and the rounds they sent, stay with them.
  */
 export function bringCode(key: string): void {
   const code = codeElsewhere(key)
@@ -274,7 +307,10 @@ export function bringCode(key: string): void {
   codeMoves += 1
   changeQuotes(key, (state) => ({ ...state, drafts: [...state.drafts.filter((each) => !ids.has(each.id)), ...code] }))
   // At the time they were changed last: giving comments away makes no Session a newer one (SESSIONS_KEPT).
-  for (const [name, { at }] of others) changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
+  for (const [name, { at }] of others) {
+    changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
+    wentTo(name, key)
+  }
 }
 
 /** Grows each time comments on code went to another Session of their Node. */
@@ -305,18 +341,35 @@ function moveQuotes(from: string, to: string): void {
   map.delete(from)
   changeQuotes(to, (now) => ({ at: now.at, drafts: [...state.drafts, ...now.drafts], pending: [...state.pending, ...now.pending], rounds: [...state.rounds, ...now.rounds], sent: [...state.sent, ...now.sent] }))
   pending.add(from)
+  wentTo(from, to)
 }
 
 /**
- * main renamed the live Session `from` to `to` (the `renamed` event). A temporary id became the one of the Vendor: what
- * was kept for the Session, the popover open in it too, goes to its new id. `temporary` — `from` was one, though it does
- * not look like it: a new Codex Session has a uuid of worfy's own until its thread has an id. Any other rename is
- * another conversation (`/clear`): what was kept stays with the one it was written in.
+ * A message with comments of `key` is being sent to the live Session `sessionId`. `key()` is where its round goes once
+ * main answered: the Session may have got another id by then, and its queue and its prompt come under that one. `stop`
+ * ends it.
  */
-export function quotesRenamed(from: string, to: string, temporary: boolean): void {
+export function followQuotes(sessionId: string, key: string): { key: () => string; stop: () => void } {
+  const message = { sessionId, key }
+  onTheirWay.add(message)
+  return { key: () => message.key, stop: () => void onTheirWay.delete(message) }
+}
+
+/**
+ * main renamed the live Session `from` to `to` (the `renamed` event). `sameConversation`: a temporary id became the one of
+ * the Vendor (a new Codex Session has a uuid of worfy's own until its thread has an id), and what was kept for the
+ * Session, the popover open in it too, goes to its new id. Otherwise another conversation began (`/clear`): what was kept
+ * stays with the one it was written in. A message on its way goes to the Session either way.
+ */
+export function quotesRenamed(from: string, to: string, sameConversation: boolean): void {
   const viewed = liveKeys.get(from)
   liveKeys.delete(from)
-  if (!isTemporaryId(from) && !temporary) return
+  for (const message of onTheirWay) {
+    if (message.sessionId !== from) continue
+    message.sessionId = to
+    message.key = `${nodeOf(message.key)}${to}`
+  }
+  if (!sameConversation) return
   const own = [...new Set([...known().keys(), ...popovers.keys()])].filter((key) => key.endsWith(`/${from}`))
   for (const key of new Set(viewed === undefined ? own : [...own, viewed])) {
     const next = `${nodeOf(key)}${to}`
@@ -430,6 +483,9 @@ export function forgetQuotesInMemory(): void {
   imageData.clear()
   popovers.clear()
   liveKeys.clear()
+  onTheirWay.clear()
+  writtenAfter.clear()
+  refused.clear()
 }
 
 // A quit or a reload goes before the timer fires: the comments are written as the page goes.

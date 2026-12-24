@@ -1352,7 +1352,8 @@ export class Session {
       const from = this.current
       this.current = randomUUID()
       this.onRenamed(from, this.current)
-      this.emit({ type: 'renamed', from })
+      // No Vendor session to resume: no conversation has begun.
+      this.emit({ type: 'renamed', from, newConversation: false })
     }
     this.processes += 1
     return this.current
@@ -1462,7 +1463,9 @@ export class Session {
         this.mcpEvents += 1
         this.takeMcp(event.servers)
         return
-      case 'init':
+      case 'init': {
+        /** The conversation the Session had, also one it was to resume and had only a temporary id for. */
+        const conversation = this.sdkSessionId
         this.sdkSessionId = event.sdkSessionId
         this.masker?.rekey(event.sdkSessionId)
         this.initModel = event.model
@@ -1470,12 +1473,13 @@ export class Session {
           const from = this.current
           this.current = event.sdkSessionId
           this.onRenamed(from, this.current)
-          this.emit({ type: 'renamed', from })
+          this.emit({ type: 'renamed', from, newConversation: conversation !== null && conversation !== event.sdkSessionId })
         }
         this.emit(event)
         // A turn the user queued while the previous one ran starts with its own init.
         if (this.stateValue === 'idle' || this.stateValue === 'starting') this.setState('busy')
         return
+      }
       case 'result':
         // A failed turn after agent.interrupt counts as interrupted even when the Vendor gives no
         // abort reason; a turn that finished normally despite the request does not.

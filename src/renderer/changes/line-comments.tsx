@@ -11,7 +11,7 @@ import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke } from '../ipc'
 import { readCommentImage } from '../session/comment-image'
 import { anchorLines, composeRound, imageRefusal, inTextOrder, LINE_CHANGED, NOT_WAITING, type CodeComment, type CommentImage } from '../session/quote-comments'
-import { addDraft, bringCode, codeElsewhere, editDraft, imageDataOf, isTemporaryId, keepImageData, markPending, quoteKey, readQuotes, removeDrafts, useCodeMoves, useQuotes } from '../session/quote-store'
+import { addDraft, bringCode, codeElsewhere, editDraft, followQuotes, imageDataOf, isTemporaryId, keepImageData, markPending, quoteKey, readQuotes, removeDrafts, useCodeMoves, useQuotes } from '../session/quote-store'
 import { label as shortcutLabel } from '../shortcuts/match'
 import { ContextMenu } from '../theme/kit/ContextMenu'
 import { MenuItem } from '../theme/kit/Menu'
@@ -542,14 +542,15 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       }
       const { text, attachments } = composed.message
       if (text.trim() === '' && attachments.length === 0) return
-      const result = await invoke('agent.send', { sessionId: live.id, text, ...(attachments.length > 0 ? { attachments } : {}), ...(composed.round.length > 0 ? { answerText: true } : {}) })
+      const follow = followQuotes(live.id, key)
+      const result = await invoke('agent.send', { sessionId: live.id, text, ...(attachments.length > 0 ? { attachments } : {}), ...(composed.round.length > 0 ? { answerText: true } : {}) }).finally(follow.stop)
       if (!result.ok) {
         // The comments and the text stay, also when the link lost the answer and the message may have been sent.
         setError(sendProblem(result.error))
         return
       }
       const round = composed.round
-      if (round.length > 0) markPending(key, { id: newId(), message: result.value?.text ?? text, at: Date.now(), comments: [...round] })
+      if (round.length > 0) markPending(follow.key(), { id: newId(), message: result.value?.text ?? text, at: Date.now(), comments: [...round] })
       addSentLines(
         sentKey,
         round.filter(isMine).map((each): SentLine => ({ id: each.id, repository: each.repository, path: each.path, side: each.side, startLine: each.startLine, endLine: each.endLine, text: each.text, images: each.images.length, to: to.title, at: Date.now() })),

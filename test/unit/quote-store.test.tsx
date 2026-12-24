@@ -16,6 +16,8 @@ const STORED = 'worfy.quotes:'
 class Storage {
   items = new Map<string, string>()
   full = false
+  /** The one entry whose write fails, as the larger of two does near the quota. */
+  refuses: string | null = null
   get length() {
     return this.items.size
   }
@@ -26,7 +28,7 @@ class Storage {
     return this.items.get(name) ?? null
   }
   setItem(name: string, value: string) {
-    if (this.full) throw new Error('QuotaExceededError')
+    if (this.full || name === this.refuses) throw new Error('QuotaExceededError')
     this.items.set(name, value)
   }
   removeItem(name: string) {
@@ -340,6 +342,41 @@ describe('comments on code and the Sessions of a Node', () => {
     expect(quotes.readQuotes(now).drafts.map((each) => each.id)).toEqual(['k1'])
     expect([quotes.readQuotes(old).drafts, quotes.readQuotes(old).pending[0]?.comments].map((list) => list?.map((each) => each.id))).toEqual([['a'], ['k2']])
     expect(quotes.readQuotes(other).drafts.map((each) => each.id)).toEqual(['k3'])
+  })
+
+  // The entry they come from changed first, so it would be written first.
+  it.each([
+    ['another Session on the Node', false],
+    ['the real id of the Session', true],
+  ])('%s: the storage loses none when it refuses the entry they go to, and is right once it takes it', async (_name, renamed) => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const [old, now] = ['s1', 's2'].map((id) => quotes.quoteKey('p1', 'n1', id)) as [string, string]
+    quotes.addDraft(old, onCode('k'))
+    quotes.flushQuotes()
+    quotes.addDraft(old, comment('a'))
+    if (renamed) quotes.quotesRenamed('s1', 's2', true)
+    else quotes.bringCode(now)
+    storage.refuses = STORED + now
+    quotes.flushQuotes()
+    quotes.flushQuotes()
+    expect(quotes.readQuotes(now).drafts.map((each) => each.id)).toContain('k')
+    expect(stored()).toMatchObject({ [old]: { drafts: [{ id: 'k' }] } })
+    expect(stored()[now]).toBeUndefined()
+    storage.refuses = null
+    quotes.flushQuotes()
+    const kept = Object.fromEntries(Object.entries(stored()).map(([key, value]) => [key, (value as { drafts: { id: string }[] }).drafts.map((each) => each.id)]))
+    expect(kept).toEqual(renamed ? { [now]: ['k', 'a'] } : { [old]: ['a'], [now]: ['k'] })
+  })
+
+  it('comments that came back to the Session they were taken from are written there', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const [old, now] = ['s1', 's2'].map((id) => quotes.quoteKey('p1', 'n1', id)) as [string, string]
+    quotes.addDraft(old, onCode('k'))
+    quotes.bringCode(now)
+    quotes.bringCode(old)
+    quotes.flushQuotes()
+    expect(Object.keys(stored())).toEqual([old])
   })
 
   it('one that went in a message leaves every Session of the Node, in the storage at once: a crash brings none back to send again', async () => {

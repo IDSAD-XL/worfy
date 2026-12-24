@@ -1002,17 +1002,18 @@ describe('comments on the messages of a Session', () => {
   })
 
   it.each([
-    ['a Session started again', 'pending-1', 'sdk-9', 'sdk-9'],
-    ['a Session started again that goes on under another id', 'pending-1', 'sdk-10', 'sdk-9'],
-    ['a new Codex Session, whose first id looks like a real one', '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10', 'thread-9', undefined],
-  ])('%s got its real id while a comment was being written: the text is there, and Save writes into it', async (_name, temporary, real, resumes) => {
+    ['a Session started again', 'pending-1', 'sdk-9', 'sdk-9', false],
+    ['a new Codex Session, whose first id looks like a real one', '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10', 'thread-9', undefined, false],
+    ['a Session started again on an older main', 'pending-1', 'sdk-9', 'sdk-9', undefined],
+    ['a new Codex Session on an older main', '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10', 'thread-9', undefined, undefined],
+  ])('%s got its real id while a comment was being written: the text is there, and Save writes into it', async (_name, temporary, real, resumes, newConversation) => {
     const { draftsOf } = await mountNode('node-a', { sessionId: temporary, ...(resumes === undefined ? {} : { resumes }) })
     await comment('two steps')
     type('Which ones?')
     await save()
     await comment()
     type('Keep it.')
-    emit(real, { type: 'renamed', from: temporary })
+    emit(real, { type: 'renamed', from: temporary, ...(newConversation === undefined ? {} : { newConversation }) })
     act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: real, version: 2 })))
     expect(field().value).toBe('Keep it.')
     await save()
@@ -1034,6 +1035,61 @@ describe('comments on the messages of a Session', () => {
     expect(screen.queryByTestId('quote-popover')).toBeNull()
     expect(screen.queryByTestId('quote-tray')).toBeNull()
     expect(draftsOf('node-a')).toEqual(['Keep it.'])
+  })
+
+  // The log of the window has no `init` in either scene, so only main can tell that the conversation is another one.
+  it.each([
+    ['the window was loaded again', 'live-a', undefined, 'live-a'],
+    ['worfy was started again', 'pending-1', 'sdk-9', 'sdk-9'],
+  ])('%s, and /clear is the first message: comments, rounds and the popover stay with the conversation before it', async (_name, sessionId, resumes, conversation) => {
+    const { store, draftsOf } = await mountNode('node-a', { sessionId, ...(resumes === undefined ? {} : { resumes }) })
+    const key = store.quoteKey('alpha', 'node-a', conversation)
+    await comment()
+    type('Went.')
+    await save()
+    act(() => store.markPending(key, { id: 'r1', message: 'went', at: 1, comments: [...store.readQuotes(key).drafts] }))
+    await comment('The build')
+    type('Keep it.')
+    await save()
+    await comment('two steps')
+    type('Which ones?')
+    emit('cleared', { type: 'renamed', from: sessionId, newConversation: true })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'cleared', version: 2 })))
+    expect(screen.queryByTestId('quote-popover')).toBeNull()
+    expect(screen.queryByTestId('quote-tray')).toBeNull()
+    expect(screen.queryByTestId('quote-waiting')).toBeNull()
+    expect(draftsOf('node-a', conversation)).toEqual(['Keep it.'])
+    expect(store.readQuotes(key).pending.map((each) => each.id)).toEqual(['r1'])
+    expect(store.quotePopover(key)?.text).toBe('Which ones?')
+    expect(store.readQuotes(store.quoteKey('alpha', 'node-a', 'cleared'))).toBe(store.EMPTY_QUOTES)
+  })
+
+  it.each([
+    ['its real one', false],
+    ['the one of another conversation', true],
+  ])('the Session got another id, %s, before main answered the message: the round waits in it, and comes back from its queue', async (_name, newConversation) => {
+    const temporary = '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10'
+    let answer = (_value: unknown): void => undefined
+    const { store, draftsOf } = await mountNode('node-a', { sessionId: temporary })
+    answers['agent.send'] = () => undefined
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke as (channel: string, input: unknown) => Promise<unknown>
+    bridge.invoke = ((channel: string, input: unknown) => (channel === 'agent.send' ? new Promise<unknown>((done) => (answer = done)) : invoke(channel, input))) as typeof bridge.invoke
+    await comment()
+    type('Keep it.')
+    await save()
+    await sendField('')
+    emit('thread-9', { type: 'renamed', from: temporary, newConversation })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'thread-9', version: 2 })))
+    await act(async () => answer({ ok: true, value: { text: 'as main has it' } }))
+    expect(screen.getByTestId('quote-waiting').textContent).toContain('1 comment')
+    expect([draftsOf('node-a', temporary), draftsOf('node-a', 'thread-9')]).toEqual([[], []])
+    expect(store.readQuotes(store.quoteKey('alpha', 'node-a', temporary)).pending).toEqual([])
+    answers['agent.queueRemove'] = () => ({ removed: true })
+    emit('thread-9', { type: 'queue', items: [{ id: 'q1', text: 'as main has it' }], paused: false })
+    fireEvent.click(screen.getByTestId('queue-chip'))
+    await act(async () => void fireEvent.click(screen.getByTestId('queue-remove')))
+    await vi.waitFor(() => expect(draftsOf('node-a', 'thread-9')).toEqual(['Keep it.']))
   })
 
   describe('a value Masking hid in a comment', () => {
@@ -1104,6 +1160,22 @@ describe('comments on the messages of a Session', () => {
     await vi.waitFor(() => expect(draftsOf('node-a', 'live-2')).toEqual(['Why 0.5?']))
     expect(draftsOf('node-a')).toEqual(['Keep it.'])
     expect(screen.getByTestId('quote-tray').textContent).toContain('1 comment · 1 on code')
+  })
+
+  it('a read-only screen, which has no tray to show them in, takes no comments on code', async () => {
+    vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<typeof import('../../src/renderer/projects/useProjects')>()), useReadOnly: () => 'Mini gives this Machine read-only access' }))
+    try {
+      const store = await import('../../src/renderer/session/quote-store')
+      store.addDraft(store.quoteKey('alpha', 'node-a', 'before'), {
+        kind: 'code', id: 'c1', path: 'src/a.ts', repository: '/r', side: 'new', startLine: 3, endLine: 3, code: 'const MAX = 0.5', commit: null,
+        subject: { kind: 'ticket', epic: 'demo', number: '03' }, worktree: 'w', branch: 'demo/03', text: 'Why 0.5?', images: [], at: 1,
+      })
+      const { draftsOf } = await mountNode('node-a')
+      await act(() => Promise.resolve())
+      expect([draftsOf('node-a', 'before'), draftsOf('node-a')]).toEqual([['Why 0.5?'], []])
+    } finally {
+      vi.doUnmock('../../src/renderer/projects/useProjects')
+    }
   })
 })
 

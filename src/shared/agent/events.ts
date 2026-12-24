@@ -282,8 +282,13 @@ export const agentEvent = z.discriminatedUnion('type', [
     /** Claude Code's load-time errors of those plugins, with `plugins`; `plugin` is `<name>@<marketplace>`, of an inline plugin `<folder>@inline`. */
     pluginErrors: z.array(z.object({ plugin: z.string(), type: z.string(), message: z.string() })).optional(),
   }),
-  /** The Session's temporary id was replaced by the id Claude Code gave it; `from` is the old one. */
-  timed({ type: z.literal('renamed'), from: z.string() }),
+  /**
+   * The Session got another id; `from` is the old one. `newConversation`: false — its temporary id was replaced by the
+   * Vendor's, the conversation is the same; true — another conversation began in the Session (`/clear`, also as the first
+   * message after a restart). What was written on the messages of the old one stays with it (worfy-polish ticket 359).
+   * Absent: an older main, which does not say.
+   */
+  timed({ type: z.literal('renamed'), from: z.string(), newConversation: z.boolean().optional() }),
   /** Login of Claude Code, from accountInfo() (ADR-0009). */
   timed({
     type: z.literal('account'),

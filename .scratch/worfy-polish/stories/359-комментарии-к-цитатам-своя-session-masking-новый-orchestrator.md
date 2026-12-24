@@ -25,13 +25,18 @@ Code: `src/renderer/session/QuoteComments.tsx:149-149` · key lines: 149
 
 ## 3. Временный id стал настоящим
 
-Code: `src/renderer/session/quote-store.ts:316-325` · key lines: 319, 320, 322, 323
+Code: `src/renderer/session/quote-store.ts:364-378` · key lines: 367, 370, 372, 375, 376
 
 ```ts
-export function quotesRenamed(from: string, to: string, temporary: boolean): void {
+export function quotesRenamed(from: string, to: string, sameConversation: boolean): void {
   const viewed = liveKeys.get(from)
   liveKeys.delete(from)
-  if (!isTemporaryId(from) && !temporary) return
+  for (const message of onTheirWay) {
+    if (message.sessionId !== from) continue
+    message.sessionId = to
+    message.key = `${nodeOf(message.key)}${to}`
+  }
+  if (!sameConversation) return
   const own = [...new Set([...known().keys(), ...popovers.keys()])].filter((key) => key.endsWith(`/${from}`))
   for (const key of new Set(viewed === undefined ? own : [...own, viewed])) {
     const next = `${nodeOf(key)}${to}`
@@ -40,13 +45,37 @@ export function quotesRenamed(from: string, to: string, temporary: boolean): voi
 }
 ```
 
-- Что делает: переносит комментарии, раунды и popover с временного id на настоящий; ключ, под которым их держит Session view, он узнаёт из `liveKeys`.
+- Что делает: переносит комментарии, раунды и popover с временного id на настоящий, а сообщение в пути ведёт за Session при любой смене id; ключ, под которым их держит Session view, он узнаёт из `liveKeys`.
 - Почему здесь: ключи знает только `quote-store.ts`; о смене id говорит событие `renamed` в `session/store.ts`.
 - Без него: popover и комментарии новой Session Codex остались бы под uuid, которого больше нет.
 - Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
-- Риски и пробелы test-ов: временный uuid узнаётся по log-у без события `init`. Окно, открытое позже этой Session, log-а не видело и ничего не перенесёт.
+- Риски и пробелы test-ов: раунд, чьё сообщение ждёт в очереди за `/clear`, остаётся у прежней беседы и сам не закрывается.
 
-## 4. main называет текст, который получил агент
+## 4. main говорит, другая ли это беседа
+
+Code: `src/main/agent/session.ts:1467-1477` · key lines: 1468, 1476
+
+```ts
+        /** The conversation the Session had, also one it was to resume and had only a temporary id for. */
+        const conversation = this.sdkSessionId
+        this.sdkSessionId = event.sdkSessionId
+        this.masker?.rekey(event.sdkSessionId)
+        this.initModel = event.model
+        if (event.sdkSessionId !== this.current) {
+          const from = this.current
+          this.current = event.sdkSessionId
+          this.onRenamed(from, this.current)
+          this.emit({ type: 'renamed', from, newConversation: conversation !== null && conversation !== event.sdkSessionId })
+        }
+```
+
+- Что делает: сравнивает беседу, которая была у Session до `init`, с той, что назвал Vendor: другая — значит, был `/clear`.
+- Почему здесь: прежнюю беседу знает только main: окно после загрузки и Session после restart-а не видели ни одного `init`.
+- Без него: `/clear` первым сообщением после restart-а уносил бы комментарии и popover в новую беседу.
+- Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
+- Риски и пробелы test-ов: main старой версии поля не посылает, и окно решает по своему log-у; такой `/clear` там по-прежнему ошибка.
+
+## 5. main называет текст, который получил агент
 
 Code: `src/main/ipc/agent.ts:329-342` · key lines: 330, 335, 337, 340
 
@@ -73,9 +102,9 @@ Code: `src/main/ipc/agent.ts:329-342` · key lines: 330, 335, 337, 340
 - Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
 - Риски и пробелы test-ов: main старой версии текста не называет: там раунд со скрытым значением ждёт, как раньше.
 
-## 5. Раунд ушёл — его комментариев больше нет нигде
+## 6. Раунд ушёл — его комментариев больше нет нигде
 
-Code: `src/renderer/session/quote-store.ts:251-257` · key lines: 255, 257
+Code: `src/renderer/session/quote-store.ts:284-290` · key lines: 288, 290
 
 ```ts
 export function markPending(key: string, round: PendingRound): void {
@@ -93,9 +122,9 @@ export function markPending(key: string, round: PendingRound): void {
 - Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
 - Риски и пробелы test-ов: другое окно с тем же Project-ом держит свою копию в памяти и об отправке не узнаёт, как и раньше.
 
-## 6. Комментарии к коду идут за новой Session
+## 7. Комментарии к коду идут за новой Session
 
-Code: `src/renderer/session/quote-store.ts:269-279` · key lines: 270, 275, 277
+Code: `src/renderer/session/quote-store.ts:302-315` · key lines: 303, 308, 312, 313
 
 ```ts
 export function bringCode(key: string): void {
@@ -106,7 +135,10 @@ export function bringCode(key: string): void {
   codeMoves += 1
   changeQuotes(key, (state) => ({ ...state, drafts: [...state.drafts.filter((each) => !ids.has(each.id)), ...code] }))
   // At the time they were changed last: giving comments away makes no Session a newer one (SESSIONS_KEPT).
-  for (const [name, { at }] of others) changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
+  for (const [name, { at }] of others) {
+    changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
+    wentTo(name, key)
+  }
 }
 
 ```
@@ -117,7 +149,7 @@ export function bringCode(key: string): void {
 - Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
 - Риски и пробелы test-ов: переносятся комментарии всех Ticket-ов этого Node, не только открытого.
 
-## 7. Send смотрит, какая Session работает на самом деле
+## 8. Send смотрит, какая Session работает на самом деле
 
 Code: `src/renderer/changes/line-comments.tsx:512-515` · key lines: 512, 513, 515
 
@@ -134,15 +166,15 @@ Code: `src/renderer/changes/line-comments.tsx:512-515` · key lines: 512, 513, 5
 - Требование: [Что делаем](../issues/359-комментарии-к-цитатам-своя-session-masking-новый-orchestrator.md#что-делаем)
 - Риски и пробелы test-ов: настоящий Claude Code и Codex в test-ах не запускались.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Раунды в «Waiting to send» остаются у Session, которая их отправила: перенос мог бы отправить их дважды.
 - Формат записи в localStorage прежний: старая и новая версия читают одно и то же.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Новые test-ы на старом коде красные (20), на новом зелёные; изменённые файлы с `--repeats 9` — exit 0.
-- 12 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 24 mutant-а, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
@@ -151,9 +183,9 @@ Code: `src/renderer/changes/line-comments.tsx:512-515` · key lines: 512, 513, 5
 Строки: `src/main/ipc/agent.ts:329-342`
 
 ### 2. Человек набрал `/clear` с открытым popover-ом. Куда он денется?
-Ответ: останется у прежней беседы: её id не временный, и `quotesRenamed` ничего не переносит.
-Строки: `src/renderer/session/quote-store.ts:316-325`
+Ответ: останется у прежней беседы: main называет другую беседу, и `quotesRenamed` ничего не переносит.
+Строки: `src/main/agent/session.ts:1467-1477`
 
 ### 3. Почему отправленный раунд пишется в localStorage сразу?
 Ответ: иначе сбой окна вернул бы комментарии в tray, хотя агент их уже получил.
-Строки: `src/renderer/session/quote-store.ts:251-257`
+Строки: `src/renderer/session/quote-store.ts:284-290`

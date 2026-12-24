@@ -365,6 +365,8 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     expect(said).toEqual([`deploy with ${MASKED_KEY}`, 'for ‹WORD_1›'])
     const prompts = h.events.flatMap((event) => (event.type === 'prompt' ? [typedText(event.text)] : []))
     expect(prompts).toEqual(said)
+    // A new Session's first turn is no other conversation: Codex names its thread, Claude Code keeps the id it was given.
+    expect(h.events.flatMap((event) => (event.type === 'renamed' ? [event.newConversation] : []))).toEqual(vendor === 'codex' ? [false] : [])
     const queued = h.events.flatMap((event) => (event.type === 'queue' ? event.items.map((item) => item.text) : []))
     expect(queued).toContain(said[1])
   })

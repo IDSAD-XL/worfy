@@ -284,7 +284,7 @@ describe('restart before the first turn', () => {
     expect(h.starts[0]?.sessionId).toBe(before)
     expect(h.starts[1]?.sessionId).toBe(h.session.id)
     expect(h.session.id).not.toBe(before)
-    expect(h.ofType('renamed')).toEqual([{ type: 'renamed', from: before }])
+    expect(h.ofType('renamed')).toEqual([{ type: 'renamed', from: before, newConversation: false }])
     expect(h.registry.get(h.session.id)).toBe(h.session)
     await h.turn('one')
     expect(h.ofType('init').at(-1)?.sdkSessionId).toBe(h.session.id)

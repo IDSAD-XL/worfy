@@ -54,8 +54,11 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
 его не показывает, restart закрывает. Картинка, которую читали при уходе в другую Session, попадает в свой popover. Если комментарий правки
 за это время ушёл или удалён, Save говорит об этом, а следующий Save кладёт текст новым комментарием, как в Changes.
 
-**Временный id.** Временный id — это `pending-…`, `starting-…` или собственный uuid worfy у новой Session Codex: в её log-е ещё нет события `init`.
-Когда main называет настоящий id, к нему переходят комментарии, ожидающие раунды и popover. `/clear` — другая беседа, там ничего не переносится.
+**Временный id.** Временный id — это `pending-…`, `starting-…` или собственный uuid worfy у новой Session Codex. Когда main называет настоящий id,
+к нему переходят комментарии, ожидающие раунды и popover. `/clear` — другая беседа, там ничего не переносится. Причину называет main: поле
+`newConversation` события `renamed`, true — когда у Session уже была беседа, в том числе только взятая для resume, а `init` пришёл с другой. Main
+старой версии поля не посылает, и окно решает по своему log-у, как в первом раунде review: там `/clear` первым сообщением после restart-а
+принимается за конец временного id. Сообщение, отправленное до смены id, ждёт под тем id, который у Session к моменту ответа main.
 
 **Отправленный раунд.** Окно просит у `agent.send` поле `text` флагом `answerText` и ждёт этот текст в transcript-е и в очереди. Поле приходит
 только по просьбе: старая версия worfy на Linked machine проверяет ответ своей схемой и отклонила бы его, а человек отправил бы сообщение второй
@@ -64,7 +67,9 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
 
 **Новый Orchestrator.** Неотправленные комментарии к коду переходят к Session, которая сейчас на Node, всех Ticket-ов сразу. Это делает то окно
 просмотра, которое узнало о ней первым: Session view, Changes после Refresh или сам Send. Комментарии к сообщениям и ожидающие раунды остаются
-у прежней Session. Отправленный раунд записывается в localStorage сразу: после сбоя окна он не вернётся в tray.
+у прежней Session. Отправленный раунд записывается в localStorage сразу: после сбоя окна он не вернётся в tray. Запись, из которой комментарии
+ушли, меняется только после записи, в которую они пришли: если localStorage её отклонил, после restart-а комментарии остаются на старом месте.
 
 Кроме файлов из «Где в коде» изменены `src/main/agent/session.ts` и `src/main/agent/session/run.ts` (текст после Masking известен только там),
-`src/renderer/session/quote-store.ts`, `src/renderer/session/quote-comments.ts` и `src/renderer/session/store.ts` (событие `renamed`).
+`src/renderer/session/quote-store.ts`, `src/renderer/session/quote-comments.ts`, `src/renderer/session/store.ts` и `src/shared/agent/events.ts`
+(событие `renamed`).

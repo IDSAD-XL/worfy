@@ -18,7 +18,7 @@ import { addSeenHeads, forgetSeenHeadsInMemory, seenHead, seenHeadsKey } from '.
 import { addSentLines, forgetSentLinesInMemory, readSentLines, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
 import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
-import { addDraft, bringCode, forgetQuotesInMemory, quoteKey, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
+import { addDraft, bringCode, forgetQuotesInMemory, quoteKey, quotesRenamed, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
 import { toasts } from '../../src/renderer/toast/toasts'
 import type { AttachmentSource } from '../../src/shared/agent/attachments'
 import type { ChangedFile, DiffLine, FileDiff } from '../../src/shared/changes/types'
@@ -1457,6 +1457,18 @@ describe('the round of a Send', () => {
     await settle()
     expect(calls.find((call) => call.channel === 'agent.send')?.input.answerText).toBe(true)
     expect(readQuotes(KEY_A).pending.map((each) => each.message)).toEqual([sentTexts()[0]!.replace('Zorblax', '‹WORD_1›')])
+  })
+
+  it('waits in the Session under the id it has once main answered', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    const release = hold('agent.send')
+    await press2('changes-tray-send')
+    act(() => quotesRenamed('sdk-a', 'thread-9', false))
+    await release()
+    const now = quoteKey(PROJECT, 'session:a', 'thread-9')
+    expect([readQuotes(KEY_A).pending, readQuotes(now).pending].map((each) => each.length)).toEqual([0, 1])
+    expect([drafts(KEY_A), drafts(now)]).toEqual([[], []])
   })
 
   it('waits for the text as composed when main does not say it (an older worfy)', async () => {

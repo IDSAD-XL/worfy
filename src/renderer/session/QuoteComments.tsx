@@ -123,8 +123,8 @@ export interface QuoteCommentsLayer {
   count: number
   /** The message as it goes with the round's comments, its images read back from main, or why it cannot go. */
   compose: (message: OutgoingMessage) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
-  /** The round went in a message with this text: it leaves the tray and waits for its prompt. */
-  sent: (round: readonly QuoteComment[], text: string) => void
+  /** The round went in a message with this text: it leaves the tray and waits for its prompt, under `key` (followQuotes). */
+  sent: (round: readonly QuoteComment[], text: string, key?: string | null) => void
   /** For the Transcript: the row to bring into view, and what to do once it is there. */
   jump: TranscriptJump | null
   onJump: (row: HTMLElement, jump: TranscriptJump) => void
@@ -650,9 +650,9 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   )
 
   const markRoundSent = useCallback(
-    (round: readonly QuoteComment[], text: string) => {
-      if (storeKey === null || round.length === 0) return
-      markPending(storeKey, { id: newId(), message: text, at: Date.now(), comments: [...round] })
+    (round: readonly QuoteComment[], text: string, key: string | null = storeKey) => {
+      if (key === null || round.length === 0) return
+      markPending(key, { id: newId(), message: text, at: Date.now(), comments: [...round] })
       say(`Sent with ${plural(round.length, 'quote')}.`)
     },
     [storeKey, say],

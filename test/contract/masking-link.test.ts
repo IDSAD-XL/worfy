@@ -456,7 +456,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       { type: 'question_resolved', requestId: 'q1', outcome: 'answered', answers: {} },
       { type: 'refused_dialog', dialog: 'permission_request', subject: 'x', message: 'x' },
       { type: 'auto_approval', mode: 'on', outcome: 'hard-deny', rule: 'outside', tool: 'x', targets: [], command: null, answer: 'allow' },
-      { type: 'renamed', from: 'pending-1' },
+      { type: 'renamed', from: 'pending-1', newConversation: true },
       { type: 'limit_reached', vendor: 'user', windowId: 'window', resetsAt: null, reason: 'window' },
     ]
     for (const event of events) b.sink()(SESSION.id, event)

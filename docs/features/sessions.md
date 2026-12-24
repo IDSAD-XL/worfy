@@ -567,7 +567,8 @@ the text as a new comment.
   comment on code leaves no dim light in the transcript. Comments kept before comments on code read as they were. A kept
   comment that no longer reads back is dropped alone: the other comments of the tray and of a waiting round stay. When
   another Session takes the place of one on its Node ("New Orchestrator Session"), the comments on code not sent yet go to
-  the new one; the comments on messages stay with the Session whose messages they are on.
+  the new one; the comments on messages stay with the Session whose messages they are on. So they do after `/clear`, also
+  when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
