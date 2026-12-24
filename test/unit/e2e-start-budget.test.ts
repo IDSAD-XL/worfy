@@ -1,4 +1,6 @@
 // The budget of the Auberge-sized start in test/e2e/epic-frame.spec.ts: test/e2e/start-budget.ts.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RUNNER_PROBE, RUNNER_REFERENCE_START } from '../e2e/runner-reference-start'
 import {
@@ -239,6 +241,21 @@ describe('a slow runner against a slow worfy (machineOf, startLimits; worfy-poli
   it('judges the machine by the median probe against the usual one of its system', () => {
     expect(RUNNER_PROBE.usualMs.win32).toBe(616)
     expect(machineOf([2_000, 616, 500], 'win32')).toEqual({ probeMs: 616, times: 1 })
+  })
+
+  it('names the speed of the runner when a start is over the ceiling', () => {
+    expect(overCeiling(7_301, CI, windows(616))).toMatch(/ceiling of 7300 ms.*the probe window.*took 616 ms, 1\.00 × its usual time/)
+    expect(overCeiling(14_222, CI, windows(1200))).toMatch(/ceiling of 14221 ms.*took 1200 ms, 1\.95 × its usual time/)
+    expect(overCeiling(7_301, CI)).not.toMatch(/probe window/)
+  })
+
+  it('has its usual time from the Electron worfy runs on', () => {
+    const { devDependencies } = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { devDependencies: { electron: string } }
+    expect(
+      Number.parseInt(devDependencies.electron, 10),
+      'package.json has another major Electron than RUNNER_PROBE was measured on. Measure the usual probe time again: take the "runner speed:" lines of ' +
+        'the windows-e2e jobs that run test/e2e/epic-frame.spec.ts, and write usualMs, source and electronMajor into test/e2e/runner-reference-start.ts',
+    ).toBe(RUNNER_PROBE.electronMajor)
   })
 
   it('keeps the plain limits when the machine is not measured: a failed probe, no probe, a system without a usual time', () => {

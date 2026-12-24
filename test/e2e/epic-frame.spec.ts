@@ -1139,7 +1139,8 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
         mkdirSync(dataDir)
         listProject(repo)
       }
-      probes.push(probeStart(join(scratch, `probe-${n}`)))
+      // One failed probe leaves the machine unmeasured, so no more of them: a hung one takes its whole time limit.
+      if (!probes.includes(null)) probes.push(probeStart(join(scratch, `probe-${n}`)))
       const reference = await launch()
       try {
         starts.push(await interactiveAfter(reference.window, small!.biggest))
@@ -1154,6 +1155,8 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
   }
   const referenceMs = starts.length > 0 ? [...starts].sort((a, b) => a - b)[Math.floor(starts.length / 2)]! : 0
   const machine = machineOf(probes, process.platform)
+  // Before the Auberge-sized start: the log of every run on GitHub Actions says how fast the runner was, also when the test fails below.
+  if (measuresReference(process.env)) console.log(machineLine(probes, machine))
 
   let generated: { json: string; biggest: string } | undefined
   makeProject((dir) => {
@@ -1232,8 +1235,6 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
       type: 'perf',
       description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh probeStarts=${probes.join('/') || 'none'} medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
     })
-    // Why a slow start passed, or that the runner was not to blame: in the log of every run on GitHub Actions.
-    if (measuresReference(process.env)) console.log(machineLine(probes, machine))
     // Three checks, each failing with its own text: the one-Ticket start against the runner's known start,
     // the Auberge-sized start against the runner's ceiling, and against 5 × the one-Ticket start (3 s off GitHub Actions).
     // The first two go by the speed of the runner, measured without worfy (startLimits, worfy-polish ticket 399).

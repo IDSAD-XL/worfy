@@ -21,7 +21,7 @@ export const RUNNER_REFERENCE_START = {
 /**
  * The usual time of the probe window (test/e2e/probe-start.ts) on the GitHub runner of each system: what
  * machineOf in test/e2e/start-budget.ts holds the probe starts of a run against. A recorded measurement
- * too, of this probe on Electron 44: a new major Electron or a change of the probe needs new runs.
+ * too, of this probe on one major Electron: another one, or a change of the probe, needs new runs.
  */
 export const RUNNER_PROBE = {
   /**
@@ -31,6 +31,8 @@ export const RUNNER_PROBE = {
    */
   usualMs: { win32: 616 } as Readonly<Record<string, number>>,
   source: 'the 8 windows-e2e jobs of run 51634986195, 2026-12-24, worfy-polish ticket 399',
+  /** The major version of Electron it was measured on; test/unit/e2e-start-budget.test.ts holds it against package.json. */
+  electronMajor: 44,
   /** From this many times the usual on, the runner is slow. The slowest of 11 normal Windows jobs 2026-12-05..24 was at 1.4, the slow one of 2026-12-24 at 2. */
   slowFrom: 1.5,
 } as const

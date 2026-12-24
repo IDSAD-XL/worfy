@@ -71,7 +71,7 @@ export function startLimits(machine: Machine | null): { referenceMs: number; cei
 
 ## 5. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` — exit 0; 14 mutant-ов правила красные.
+- `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` — exit 0; 16 mutant-ов правила красные.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Обычное время измерено на 8 runner-ах Windows.
 
 ## 6. Что сознательно не меняли
