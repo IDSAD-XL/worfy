@@ -277,6 +277,8 @@ export class Session {
   private halted = false
   /** Set while stopWork() waits for the turn's end: what is sent meanwhile goes after the stop, maybe into the next process. */
   private stopping = false
+  /** The stopWork() under way, which another call waits for; null: none. */
+  private stopUnderWay: Promise<void> | null = null
   /** Set by hold() while worfy quits: nothing more goes into the process; the queue stays as it is. */
   private holding = false
   /** Told when the running turn ends: the Session leaves `busy` and `needs_permission`. */
@@ -704,11 +706,18 @@ export class Session {
 
   /**
    * Stop and Take over of an Agent review (worfy-polish ticket 409): what the Session does ends as with halt(), but a
-   * person goes on in it. Their next message reaches the agent; what was in the queue waits for "Send queued". A live
-   * background task, or a turn that outlives `timeoutMs`, would let the agent go on by itself: its process is replaced then,
-   * with the same conversation. Settles once the work is stopped and that process has started.
+   * person goes on in it. Their next message reaches the agent; what was in the queue waits for "Send queued". A turn that
+   * outlives `timeoutMs`, or a background task this process ever had, would let the agent go on by itself: its process is
+   * replaced then, with the same conversation. An ended task counts too: its notification waits in Claude Code's own
+   * queue, an interrupt leaves it there, and it starts a turn. Settles once the work is stopped and that process has
+   * started; a call meanwhile is the same stop.
    */
-  async stopWork(timeoutMs = HALT_TURN_MS): Promise<void> {
+  stopWork(timeoutMs = HALT_TURN_MS): Promise<void> {
+    this.stopUnderWay ??= this.stopNow(timeoutMs).finally(() => (this.stopUnderWay = null))
+    return this.stopUnderWay
+  }
+
+  private async stopNow(timeoutMs: number): Promise<void> {
     if (this.closing || this.halted) return
     this.takeBack(this.run?.waiting.splice(0) ?? [], true)
     this.queue.pause()
@@ -729,7 +738,7 @@ export class Session {
     }
     // Closed, or its process replaced meanwhile. After a halt (worfy quits) neither line below does anything.
     if (this.run !== run) return
-    if (inTurn(this.stateValue) || this.liveTaskList.length > 0) await this.restartProcess({ atOnce: true })
+    if (inTurn(this.stateValue) || run.hadTasks) await this.restartProcess({ atOnce: true })
     else if (this.stateValue === 'idle') this.next()
   }
 
@@ -1312,7 +1321,7 @@ export class Session {
     // fail() emptied it when the process before this one died. The new process reports its own
     // only when they change.
     const settings = this.settings
-    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings }
+    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings, hadTasks: false }
     this.run = run
     this.interrupted = false
     const resume = this.sdkSessionId ?? undefined
@@ -1555,6 +1564,7 @@ export class Session {
     const live = liveTasks(fold)
     if (sameTasks(live, this.liveTaskList)) return
     this.liveTaskList = live
+    if (live.length > 0 && this.run !== null) this.run.hadTasks = true
     this.emit({ type: 'background_tasks', tasks: live.map((task) => ({ ...task })) })
   }
 

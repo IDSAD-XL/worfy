@@ -797,11 +797,12 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
       return factory(request)
     })
     registries.push(registry)
-    const session = registry.start(cwd, undefined, () => undefined, settings)
+    const taskCounts: number[] = []
+    const session = registry.start(cwd, undefined, (_id, event) => void (event.type === 'background_tasks' && taskCounts.push(event.tasks.length)), settings)
     if (!held) await vi.waitFor(() => expect(session.state).toBe('idle'))
     const messages = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
     const starts = () => calls.filter((call) => call.kind === 'start').length
-    return { session, calls, releases, messages, starts, start: () => start() }
+    return { session, calls, releases, messages, starts, taskCounts, start: () => start() }
   }
 
   it('in a turn: the same process goes on; a message sent during the stop goes after it', async () => {
@@ -854,6 +855,62 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     const order = calls.flatMap((call) => (call.kind === 'start' || call.kind === 'message' || call.kind === 'close' ? [call.kind] : []))
     expect(order).toEqual(['start', 'message', 'close', 'start', 'message'])
     expect(session.queued()).toEqual({ items: [], paused: false })
+  })
+
+  // The notification of an ended task stays in Claude Code's own queue, also over an interrupt, and starts a turn.
+  it('a background task that ended in the interrupted turn: its notification starts no turn after the stop', async () => {
+    const { session, messages, starts, taskCounts } = await working('pr-review-agent-task-ended')
+    session.send('review')
+    await vi.waitFor(() => expect(taskCounts).toEqual([1, 0]))
+    expect(session.state).toBe('busy')
+    await session.stopWork()
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    expect(starts()).toBe(2)
+    expect(session.send('why is this a bug?')).toBe('sent')
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+  })
+
+  it('a background task that ended after the turn: the turn it is about to start does not come after the stop', async () => {
+    const { session, releases, messages, starts } = await working('pr-review-agent-tasks')
+    session.send('review')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    releases.release('end')
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    releases.release('task')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toEqual([]))
+    await session.stopWork()
+    releases.release('notified')
+    await new Promise((done) => setTimeout(done, 50))
+    expect(session.state).toBe('idle')
+    expect(starts()).toBe(2)
+    expect(session.send('why is this a bug?')).toBe('sent')
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+  })
+
+  it('the process that replaced one with a background task had none: the next stop keeps it', async () => {
+    const { session, messages, starts } = await working('pr-review-agent-tasks')
+    session.send('review')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    await session.stopWork(100)
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    await session.stopWork()
+    expect(starts()).toBe(2)
+    expect(messages()).toEqual(['review'])
+  })
+
+  it('two stops at once are one: the message sent meanwhile reaches the agent and is not taken back', async () => {
+    const { session, messages, starts } = await working('interrupt')
+    session.send('review')
+    const first = session.stopWork()
+    session.send('why is this a bug?')
+    await Promise.all([first, session.stopWork()])
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+    expect(starts()).toBe(1)
+    expect(session.state).toBe('busy')
+    expect(session.queued()).toEqual({ items: [], paused: false })
+    // The next stop is one of its own.
+    await session.stopWork()
+    expect(session.state).toBe('idle')
   })
 
   it('an open permission request is refused, also when the agent does not cancel it itself', async () => {
