@@ -162,7 +162,7 @@ save". While Autopilot runs the Orchestrator, nothing is sent and `product_save`
 | State | Chip status | Meaning |
 | ----- | ----------- | ------- |
 | `starting` | working | The process started. It becomes `idle` when the agent answers its start check: Claude Code about the account, Codex with its thread |
-| `idle` | ready | Waits for a message |
+| `idle` | ready | Waits for a message. A Subagent in the background may still work, or wait for an answer |
 | `busy` | working | A turn runs |
 | `needs_permission` | blocked | A turn waits for an answer to a permission request |
 | `error` | blocked | The process died or failed. The tooltip shows the end of its stderr |
@@ -482,6 +482,15 @@ shows a Session that is not closed, in any other state too, since a background t
 Session itself is idle. The Node's badge then
 tells a question ("Waits for answer") from a permission request ("Needs permission") as before. Should main have no open
 request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it.
+
+**A request of a Subagent in the background.** The end of a turn cancels the requests of that turn only. A permission
+request or a question of a Subagent that works on in the background keeps its card, and the answer goes to that
+Subagent. The Session is `idle` meanwhile and takes messages; its Node shows "Needs permission" or "Waits for answer",
+"Needs you" lists the request, and "Restart when idle" waits. A turn that starts meanwhile is at `needs_permission`
+until the answer. The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
+background ends and no turn runs, on Interrupt of a later turn, on `/clear`, and when the Session closes, restarts or
+crashes. A request worfy cannot match to a Subagent waits as long as any of them lives. Codex does not list its
+Subagents: a request of one waits until its own turn or thread ends, or Codex withdraws it.
 
 **Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
 takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
@@ -990,7 +999,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/contract/agent-session.test.ts`, `test/contract/agent-controls.test.ts`, `test/contract/agent-attachments.test.ts`: a
   Session over the fake agent.
 - `test/contract/orchestrator.test.ts`, `test/contract/orchestrator-relaunch.test.ts`, `test/contract/node-sessions.test.ts`,
-  `test/contract/permissions.test.ts`.
+  `test/contract/permissions.test.ts`, `test/contract/permissions-background.test.ts` (the requests of background Subagents).
 - `test/contract/project-of-folder.test.ts`, `test/contract/project-of-folder-places.test.ts`: the Project of a worktree
   outside the root, removed or replaced by another repository, and each place that asks for it.
 - `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks.

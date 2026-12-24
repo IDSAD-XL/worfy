@@ -285,7 +285,7 @@ describe('RunWatch: the events of the Session make the outcome', () => {
   })
 
   it("a Subagent's request in park when the turn ends with live tasks: the run goes on, and ends as Needs you with the true reason", () => {
-    // The Session withdraws the requests right after the `result` (Session.onEvent).
+    // The Subagent was stopped after the `result`: its request goes, another task lives on.
     const open = (): RunWatch => {
       const watch = new RunWatch('Claude Code', () => PLANNED)
       for (const event of [tasks('t1'), parked('r1'), state('needs_permission')]) watch.take(event)
@@ -299,6 +299,32 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     const next = open()
     next.take(state('busy'))
     expect(next.take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+  })
+
+  it("a Subagent's request that waits on after the turn: answered, the run goes on; a run a person took over names no request that still waits (worfy-polish ticket 408)", () => {
+    const open = (): RunWatch => {
+      const watch = new RunWatch('Claude Code', () => PLANNED)
+      for (const event of [tasks('t1'), parked('r1'), state('needs_permission')]) watch.take(event)
+      return watch
+    }
+    const answered = open()
+    for (const event of [result(), state('idle')]) expect(answered.take(event)).toEqual([])
+    expect(answered.take(resolved('r1', 'allow'))).toEqual([{ kind: 'answered' }])
+    for (const event of [tasks(), state('busy')]) expect(answered.take(event)).toEqual([])
+    expect(answered.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+
+    const written = open()
+    written.take(queue('And the docs?'))
+    expect(written.take(result())).toEqual(needsYou('you wrote in its Session'))
+  })
+
+  it('a turn that starts while the request waits is a new turn: its own end is judged', () => {
+    const watch = new RunWatch('Claude Code', () => PLANNED)
+    for (const event of [tasks('t1', 't2'), parked('r1'), state('needs_permission'), result(), state('idle'), tasks('t1')]) watch.take(event)
+    for (const event of [state('busy'), state('needs_permission'), resolved('r1', 'allow'), state('busy'), tasks()]) watch.take(event)
+    expect(watch.turnDue).toBe(false)
+    expect(watch.take(result({ isError: true, error: 'API Error: 500' }))).toEqual([])
+    expect(watch.noTurnCame()).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 500' } }])
   })
 
   it('a request still in park at the clean end of a turn is Needs you; at a failure the failure stands, at an Interrupt the Interrupt', () => {
@@ -484,7 +510,10 @@ describe('scheduleLaunch and the push hook: the owner is asked in Off, Shadow an
       })
       expect(await guard('Bash', push.input, WORKTREE, call)).toEqual({ allow: true, asked: true })
       expect(asked).toHaveLength(1)
-      expect(asked[0]).toMatchObject({ toolName: 'Bash', rule: 'git-push' })
+      expect(asked[0]).toMatchObject({ toolName: 'Bash', rule: 'git-push', agent: null })
+      // A Subagent's push waits as the Subagent's (worfy-polish ticket 408).
+      await guard('Bash', push.input, WORKTREE, { ...call, agent: 'a1b2' })
+      expect(asked[1]).toMatchObject({ agent: 'a1b2' })
     })
   }
 

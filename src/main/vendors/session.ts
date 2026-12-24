@@ -81,8 +81,10 @@ type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }
  * no answer remembered before answers the request either (ticket 256). It never goes out with the event.
  * `server`: for a tool of an MCP server, the one its name leads to in the process that asks (AskServer); an answer
  * remembered for another one under the same name does not answer the request. It never goes out with the event either.
+ * `agent`: the Subagent that asks, by the Vendor's id (Claude: agentID, the id of its task; Codex: its thread); absent or
+ * null — the main thread, whose request ends with its turn. It does not go out with the event.
  */
-export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer }
+export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer; agent?: string | null }
 
 /** The MCP server a tool's name leads to: the same name may lead to another one after a Restart (worfy-polish ticket 334). */
 export interface AskServer {
@@ -99,6 +101,8 @@ export interface QuestionAsk {
   toolUseId: string | null
   questions: Question[]
   signal: AbortSignal
+  /** The Subagent that asks, as PermissionAsk.agent. */
+  agent?: string | null
 }
 
 /** What became of questions: answered (question text → the answer), declined by the user, or cancelled. */
@@ -117,7 +121,7 @@ export interface RefusalDetails {
 export interface PermissionAsker {
   /**
    * Asks the user; answers the id of the option picked, or null when the request was cancelled
-   * (Interrupt, the close, a crash, or the Vendor's own signal). An option of kind `allow_always`
+   * (Interrupt, /clear, the close, a crash, the end of the turn or the Subagent that asked, or the Vendor's own signal). An option of kind `allow_always`
    * picked once answers every later request of the same `remember` key (or subject) in this Session at once,
    * never one whose `remember` is null, nor one whose name leads to another `server` by then: that name's answers are
    * forgotten, and the user is told why it is asked again.

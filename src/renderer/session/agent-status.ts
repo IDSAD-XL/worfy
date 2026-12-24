@@ -286,6 +286,17 @@ function ending(status: AgentStatus, subagents: ReadonlyMap<string, Thread>, kee
   return { subagents: left, ended: new Set([...status.ended, ...[...subagents.keys()].filter((key) => !keep(key))]) }
 }
 
+/**
+ * What still waits once the turn ended: not what the main thread or a foreground Subagent asked, but a request of a
+ * Subagent in the background (worfy-polish ticket 408). One of a call this list does not know stays, too: the steps of a
+ * Subagent are kept apart (store.ts), and main resolves what it takes off by itself.
+ */
+function waitingOn(status: AgentStatus): readonly Waiting[] {
+  const over = new Set(callsOf(status.main))
+  for (const [key, thread] of status.subagents) if (!status.background.has(key)) for (const call of callsOf(thread)) over.add(call)
+  return status.waiting.filter((each) => each.toolUseId !== null && !over.has(each.toolUseId))
+}
+
 /** The status after one more event of the Session; `index` is the event's place in the Session's list of events. */
 export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: number): AgentStatus {
   switch (event.type) {
@@ -312,7 +323,7 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
       // background, since nothing of theirs comes any more.
       if (event.state !== 'idle' && event.state !== 'error' && event.state !== 'closed') return status
       const main = status.main === null ? null : advance(status.main, event, 'end', index)
-      if (event.state === 'idle') return { ...status, main, ...ending(status, status.subagents, (key) => status.background.has(key)), waiting: [] }
+      if (event.state === 'idle') return { ...status, main, ...ending(status, status.subagents, (key) => status.background.has(key)), waiting: waitingOn(status) }
       return { main, ...ending(status, status.subagents, () => false), waiting: [], background: new Set() }
     }
   }
@@ -331,8 +342,8 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
   } else if (event.type === 'tool_result' && subagents.has(event.toolUseId) && !status.background.has(event.toolUseId)) {
     return { ...status, main, ...ending(status, subagents, (key) => key !== event.toolUseId) }
   } else if (step === 'end') {
-    // The turn ended: its foreground Subagents ended with it, and nothing it asked waits any longer.
-    return { ...status, main, ...ending(status, subagents, (key) => status.background.has(key)), waiting: [] }
+    // The turn ended: its foreground Subagents ended with it, and nothing they or it asked waits any longer.
+    return { ...status, main, ...ending(status, subagents, (key) => status.background.has(key)), waiting: waitingOn(status) }
   }
   return { ...status, main, subagents }
 }

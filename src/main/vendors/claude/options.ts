@@ -485,9 +485,13 @@ export function waveInstructions(epic: string): string {
  */
 export const SCHEDULED_RUN_INSTRUCTIONS = `This Session is a run of a worfy Schedule: worfy started it, and nobody answers in it while the run goes on. What it writes to GitHub waits for the user's Allow. If you draft something for GitHub and do not post it (a review, a comment, an issue), your last message must hold the full text of all of it: for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text. This holds when a skill tells you to name a file with the draft instead: when the run ends by itself, its temporary files and a worktree without changes are removed, and this Session cannot be continued. Only a review you wrote into worfy's Review mode needs no copy in the last message. When the run ends because it needs the user, or because they stepped in, they go on with you in this Session and its worktree: from then on they answer, and you start no more reviews in Review mode.`
 
-/** The tool call a guard decides on, besides its tool, input and folder: its id, and the signal Claude Code aborts when it gives up on the call. */
+/**
+ * The tool call a guard decides on, besides its tool, input and folder: its id, the Subagent that makes it (absent or
+ * null: the main thread), and the signal Claude Code aborts when it gives up on the call.
+ */
 export interface ToolUseCall {
   toolUseId: string | null
+  agent?: string | null
   signal: AbortSignal
 }
 
@@ -537,7 +541,7 @@ export function toolUseHooks(observe?: ((use: ToolUseFacts) => void) | undefined
             if (guard === undefined) return {}
             let decision: ProductToolDecision
             try {
-              decision = await guard(String(fields['tool_name']), fields['tool_input'], text(fields['cwd']), { toolUseId, signal })
+              decision = await guard(String(fields['tool_name']), fields['tool_input'], text(fields['cwd']), { toolUseId, agent: text(fields['agent_id']), signal })
             } catch (error) {
               decision = { allow: false, reason: `The tool call is refused: its check failed (${error instanceof Error ? error.message : String(error)}).` }
             }
@@ -666,7 +670,7 @@ export function productGuard(productFolder: string | null, cwd: string, platform
     const decision = productToolDecision(tool, input, place, platform)
     if (decision.allow || decision.ask === undefined) return decision
     const target = decision.ask
-    const answer = writes?.ask === undefined ? 'unattended' : await writes.ask({ toolName: tool, toolUseId: call.toolUseId, input, target, alwaysOffered: list !== null, signal: call.signal })
+    const answer = writes?.ask === undefined ? 'unattended' : await writes.ask({ toolName: tool, toolUseId: call.toolUseId, input, target, alwaysOffered: list !== null, agent: call.agent ?? null, signal: call.signal })
     switch (answer) {
       case 'always':
         // The person allowed this write whether or not the list could be saved: a list that failed asks next time.
@@ -681,7 +685,7 @@ export function productGuard(productFolder: string | null, cwd: string, platform
       case 'deny':
         return { allow: false, reason: productWriteDeniedMessage(target.path) }
       case 'cancelled':
-        return { allow: false, reason: `The question about writing ${target.path} was cancelled: the user interrupted the turn or closed the Session.` }
+        return { allow: false, reason: `The question about writing ${target.path} was cancelled: the user interrupted the turn, cleared the conversation or closed the Session.` }
       case 'unattended':
         return { allow: false, reason: `${decision.reason} No one is at this Session to allow a write outside it, so it is refused.` }
     }

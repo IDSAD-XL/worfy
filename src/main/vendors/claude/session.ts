@@ -85,8 +85,11 @@ import { askSideQuestion } from './side-question'
 
 /** What the model reads when the user pressed "Deny". */
 export const DENIED_MESSAGE = 'The user denied this tool call in worfy.'
-/** What the model reads when the request was dropped: the turn was interrupted or the Session closed. */
-export const CANCELLED_MESSAGE = 'The permission request was cancelled: the user interrupted the turn or closed the Session.'
+/**
+ * What the model reads when the request was dropped: the turn was interrupted, the conversation cleared or the Session
+ * closed. No one reads it after the other ends of a request: its turn or its Subagent is over by then (worfy-polish ticket 408).
+ */
+export const CANCELLED_MESSAGE = 'The permission request was cancelled: the user interrupted the turn, cleared the conversation or closed the Session.'
 /** What the model reads when the user pressed "Decline" on a question. */
 export const QUESTION_DECLINED_MESSAGE = 'The user declined to answer the questions in worfy.'
 /** What the model reads when an unattended Session was asked for a permission. */
@@ -280,7 +283,7 @@ export function claudeCanUseTool(asker: PermissionAsker, integrations: () => Int
     const questions = toolName === ASK_USER_QUESTION ? parseQuestions(input) : null
     if (questions !== null) {
       // The picks become the `answers` of the tool's input: the only way the model learns them.
-      const reply = await asker.askQuestions({ toolUseId: text(options.toolUseID), questions, signal: options.signal })
+      const reply = await asker.askQuestions({ toolUseId: text(options.toolUseID), questions, agent: text(options.agentID), signal: options.signal })
       if (reply.outcome === 'answered') return { behavior: 'allow', updatedInput: { ...input, answers: reply.answers } }
       return reply.outcome === 'declined' ? { behavior: 'deny', message: QUESTION_DECLINED_MESSAGE } : CANCELLED
     }
@@ -299,6 +302,7 @@ export function claudeCanUseTool(asker: PermissionAsker, integrations: () => Int
       blockedPath: text(options.blockedPath),
       suggestions: suggestionSummaries(options.suggestions),
       options: offered,
+      agent: text(options.agentID),
       signal: options.signal,
     })
     if (picked === null) return CANCELLED
@@ -395,6 +399,7 @@ export function unattendedCanUseTool(
         rule: decision.rule,
         targets: decision.targets,
         options: CLAUDE_PERMISSION_OPTIONS,
+        agent,
         signal: options.signal,
         waits: () => approval.parks?.() ?? true,
       })
@@ -491,6 +496,7 @@ export function claudeProductWriteAsker(opts: Pick<SessionStart, 'permissions' |
       suggestions: [],
       options: productWriteOptions(folder, question.alwaysOffered),
       productWrite: { path, folder },
+      agent: question.agent ?? null,
       signal: question.signal,
     })
     if (picked === null) return 'cancelled'

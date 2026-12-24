@@ -64,8 +64,9 @@
 //
 // Outside bypassPermissions the agent asks before tools (ticket 21): the Session's own
 // PermissionGate (permissions.ts) waits for the user's pick of the options the Vendor offers, and
-// the Session is `needs_permission` while a request is open. Interrupt, close and a crash cancel
-// open requests.
+// the Session is `needs_permission` while a request is open during a turn. Interrupt, /clear, close and a crash
+// cancel open requests; the end of a turn cancels its own, not one of a Subagent in the background (worfy-polish
+// ticket 408), which waits on while the Session is `idle` or in its next turn, until its Subagent is over (takeTasks).
 //
 // A Session launched unattended (Autopilot, worfy-daily ticket 02, session-settings.ts) never waits
 // for a person: it runs in bypassPermissions, refuses a change of mode, and its driver answers every
@@ -1146,7 +1147,7 @@ export class Session {
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
-    this.setState('busy')
+    this.turnBegins()
   }
 
   /** Gives `message` to the process of `run`; it stays in Run.given until its turn begins. */
@@ -1423,6 +1424,34 @@ export class Session {
     this.permissions.cancelAll()
   }
 
+  /** A turn runs: `needs_permission` at once while a background Subagent's request still waits. */
+  private turnBegins(): void {
+    this.setState('busy')
+    this.permissionsChanged(this.permissions.pending)
+  }
+
+  /**
+   * Whether a Subagent in the background may still ask or read an answer: a live task that is no shell. An agent that
+   * never listed its tasks (Codex; Claude Code before the first) leaves it open: a card too many, not lost work.
+   */
+  private subagentsMayLive(): boolean {
+    return this.taskFold.level === null || this.liveTaskList.some((task) => task.taskType !== 'local_bash')
+  }
+
+  /**
+   * Takes in an event about the tasks; the requests of a Subagent it ends are cancelled, as is every Subagent's once
+   * none is left and no turn runs (a Subagent inside another one is no task of the list by its own id).
+   */
+  private takeTasks(event: AgentEvent): void {
+    const over = new Set(this.liveTaskList.map((task) => task.taskId))
+    this.trackTasks(foldTaskEvent(this.taskFold, event))
+    if (event.type === 'subagent' && event.phase === 'finished') over.add(event.taskId)
+    // One still listed was resumed under its id: its request is a new one.
+    for (const { taskId } of this.liveTaskList) over.delete(taskId)
+    const none = !inTurn(this.stateValue) && !this.subagentsMayLive()
+    this.permissions.cancelOf((agent) => agent !== null && (none || over.has(agent)))
+  }
+
   /** `needs_permission` while a request is open during a turn, `busy` again once none is. */
   private permissionsChanged(pending: number): void {
     if (this.closing) return
@@ -1477,9 +1506,11 @@ export class Session {
           this.onRenamed(from, this.current)
           this.emit({ type: 'renamed', from, newConversation: conversation !== null && conversation !== event.sdkSessionId })
         }
+        // /clear: what the conversation before it asked waits no longer.
+        if (conversation !== null && conversation !== event.sdkSessionId) this.permissions.cancelAll()
         this.emit(event)
         // A turn the user queued while the previous one ran starts with its own init.
-        if (this.stateValue === 'idle' || this.stateValue === 'starting') this.setState('busy')
+        if (this.stateValue === 'idle' || this.stateValue === 'starting') this.turnBegins()
         return
       }
       case 'result':
@@ -1487,14 +1518,14 @@ export class Session {
         // abort reason; a turn that finished normally despite the request does not.
         this.emit({ ...event, interrupted: event.interrupted || (this.interrupted && event.isError) })
         this.interrupted = false
-        // A turn that ended leaves no request to answer.
-        this.permissions.cancelAll()
+        // A turn that ended leaves no request of its own to answer; a Subagent in the background still waits for its answer.
+        this.permissions.cancelOf((agent) => agent === null || !this.subagentsMayLive())
         this.setState('idle')
         this.next()
         return
       default:
         this.emit(event)
-        if (isTaskEvent(event)) this.trackTasks(foldTaskEvent(this.taskFold, event))
+        if (isTaskEvent(event)) this.takeTasks(event)
     }
   }
 

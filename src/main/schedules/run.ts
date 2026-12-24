@@ -578,7 +578,7 @@ export class RunWatch {
         return []
       }
       case 'state':
-        // `busy` after a request is no new turn: the end of a turn withdraws its requests, and `busy` comes after its `result`.
+        // `busy` after a request is no new turn: a turn ends with `idle`, also with a background Subagent's request open.
         if (event.state === 'busy' && !this.asking) {
           this.taskEnded = false
           this.kept = null
@@ -608,8 +608,9 @@ export class RunWatch {
 
   private end(outcome: RunOutcome): RunSignal[] {
     this.ended = true
-    // A request still in park ends with the run, unanswered: the Session withdraws it right after the `result`.
-    for (const { tool } of this.parked.values()) this.withdrawn ??= tool
+    // A request still in park with no task left ends with the run, unanswered: the Session withdraws it right after the
+    // `result`. That of a live task waits on, for the person the Session goes to (worfy-polish ticket 408).
+    if (this.tasks === 0) for (const { tool } of this.parked.values()) this.withdrawn ??= tool
     // A message still in the queue would close with the Session; the failure it waits behind stays in the history.
     if (!this.needsPerson(outcome) && this.queued > 0) this.needs = outcome.kind === 'error' ? `${WROTE}, and its turn failed: ${outcome.reason}` : WROTE
     return [{ kind: 'end', outcome: this.needs === null ? outcome : { kind: 'needs-you', reason: this.needs } }]

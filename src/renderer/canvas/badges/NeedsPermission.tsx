@@ -9,6 +9,8 @@ import './needs-permission.css'
 // a permission request (ticket 21; the request itself is a card in the transcript,
 // session/PermissionCard.tsx). A click opens the Session, where the card is. While every open
 // request is a question (worfy-ui ticket 17), "Waits for answer" (WaitsForAnswer.tsx) stands instead.
+// A Subagent in the background waits while the Session itself is `idle` (worfy-polish ticket 408): its open
+// request alone shows the badge then.
 export const order = 5
 
 export default function NeedsPermission({ subject }: SlotProps) {
@@ -16,8 +18,8 @@ export default function NeedsPermission({ subject }: SlotProps) {
   const view = useSessionNodeViewOf(subject.kind === 'session' ? subject.projectId : undefined, sessionId)
   // A window that reloaded after the request went out asks main for it (worfy-product-session ticket 30).
   const open = useWaitingRequests(view?.sessionId ?? null, view?.state ?? null)
-  if (subject.kind !== 'session' || view?.state !== 'needs_permission') return null
-  if (open.permissions === 0 && open.questions.length > 0) return null
+  if (subject.kind !== 'session' || view === undefined) return null
+  if (open.permissions === 0 && (view.state !== 'needs_permission' || open.questions.length > 0)) return null
   return (
     <button
       type="button"

@@ -78,7 +78,7 @@ the Orchestrator's stay `orch`.
 
 **A Codex Session's chat.** It works as a Claude Code Session does ([Sessions](sessions.md)). A message sent during a turn
 waits in the Session's queue and goes after the turn's result. Interrupt cancels the open approval requests and stops the
-turn. Closing, a crash and Resume behave as for Claude Code; Resume continues the same Codex thread. Codex's
+turn. The end of a turn leaves the approval of a Subagent's thread open: it ends with that thread's own turn. Closing, a crash and Resume behave as for Claude Code; Resume continues the same Codex thread. Codex's
 thinking shows as the summary Codex gives of it. A turn ends when Codex says it completed, in any status, or reports
 an error it does not retry; the Session is then idle. A turn waits for Codex's Stop hooks after the
 answer, and under Codex the Harness's Stop hook runs the gate, which may take minutes: while a Stop hook runs, the

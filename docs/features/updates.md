@@ -169,7 +169,7 @@ again by itself: the next new commit of `main` is built as usual, and "Update wo
 **The restart.** A built Update is installed by a press of "Restart now" or "Restart when idle", in the toast, the
 version popover, Settings or the Command palette, or at a Wave boundary when that switch is on (above). "Restart now" is always offered; while something works, "Restart when idle"
 stands next to it. Nothing works when no Session is in a turn (busy or waiting for a permission), no Session has a
-background task, no scheduled run is under way and no Autopilot run is at work. A scheduled run
+background task or a request that waits for the person, no scheduled run is under way and no Autopilot run is at work. A scheduled run
 ([Schedules](schedules.md)) is under way from its date to its end, also while no Session of it is in a turn: its worktree
 is made (a slow `git fetch` takes up to 2 minutes), its Session starts or closes, its worktree is put away. Each of these
 steps has its limit and the run its 2 hours, so the wait ends; a run that ended Needs you is over, and its Session counts

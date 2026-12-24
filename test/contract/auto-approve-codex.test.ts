@@ -584,6 +584,20 @@ describe('Auto-approval of an unattended Codex Session (worfy-auto-approve ticke
       expect(on.answers()).toEqual([])
     })
 
+    it('a parked request of a Subagent names its thread, and comes off the gate when the turn of that thread is over (worfy-polish ticket 408)', async () => {
+      const steps = command('cmd_outside', zshLc(`rm -rf '${join(outside, 'build')}'`), worktree, { threadId: 'thr_sub_1', turnId: 'turn_sub_1' })
+      const over = `${JSON.stringify({ method: 'turn/completed', params: { threadId: 'thr_sub_1', turn: { id: 'turn_sub_1', items: [], status: 'completed', startedAt: 1793000000, completedAt: 1793000003, durationMs: 3000 } } })}\n`
+      const on = await codexRun({ mode: 'on', steps, pick: unanswered, hold: Promise.resolve(), inject: over })
+      await eventually(() => on.asked.length === 1, 'the request parked on the gate')
+      expect(on.asked[0]?.agent).toBe('thr_sub_1')
+      on.inject()
+      await eventually(() => on.decided.length === 2, 'the park to end')
+      expect(on.decided.map((each) => each.outcome)).toEqual(['park', 'park-expired'])
+      on.handle.close()
+      await eventually(() => children.every(hasExited), 'the app-server exited')
+      expect(on.answers()).toEqual([])
+    })
+
     it('a file change with a grantRoot: the card has no Accept, and an Accept the gate passes on anyway is declined', async () => {
       const steps = change('patch_grant_outside', [update(join(worktree, 'README.md'))], outside)
       const on = await codexRun({ mode: 'on', steps, pick: () => Promise.resolve('accept') })
