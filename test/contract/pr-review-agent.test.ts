@@ -398,6 +398,8 @@ describe('the watch of an Agent review', () => {
     // The draft was read, and its mark failed.
     await vi.waitFor(() => expect(s.warned).toHaveLength(1), { timeout: ms(10_000) })
     s.failLooks(END_LOOKS - 1)
+    // A read under way when they were set has failed its mark too by the time a look fails.
+    await vi.waitFor(() => expect(s.failing()).toBeLessThan(END_LOOKS - 1), { timeout: ms(10_000), interval: 5 })
     s.failMarks(0)
     await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
     expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'stopped' })
