@@ -186,9 +186,9 @@ stands, inside a word too; a shorter one only as a whole word, with no letter, d
 `ab123` is not. A password, a key or a token from an example, such as the `b` of `curl -u a:b`, is not looked for in
 the rest of the chat when it is shorter than four characters, or reads as a word: letters, hyphens and apostrophes only,
 fewer than 16 characters, and no capital after the first unless all letters are capitals (`password`, `PASSWORD`). A
-closing backtick, comma, full stop or bracket behind such a value does not count. The detectors still hide it where it
+closing backtick, comma, full stop, bracket or similar mark behind such a value does not count. The detectors still hide it where it
 stands as a secret. What was hidden by hand is looked for whatever it is, and so is a value after `--secret` or
-`--api-key` or in `API_KEY=` and other `*_KEY=`: a word given there is hidden in the rest of the chat too, as a whole word
+`--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like: a word given there is hidden in the rest of the chat too, as a whole word
 when it is shorter than eight characters.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
