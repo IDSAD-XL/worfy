@@ -29,7 +29,7 @@ Source: сообщение владельца со снимком экрана, 
 
 ## Готово, когда
 
-- [ ] В `src/renderer/integrations/` и в Settings → Integrations нет системных `<select>`, checkbox и radio; test-ы и e2e проходят с прежними test id.
+- [x] В `src/renderer/integrations/` и в Settings → Integrations нет системных `<select>`, checkbox и radio; test-ы и e2e проходят с прежними test id.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
 - [x] Test: Accounts скрыты при одном аккаунте без ограничения, видны при двух и при ограничении.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
@@ -37,7 +37,8 @@ Source: сообщение владельца со снимком экрана, 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kit-checkbox.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
 - [x] Test: lint-правило красное на системном поле в новом файле, зелёное в перечисленных.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/own-fields-rule.test.ts --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
-- [ ] Снимки строки, Add integration и диалогов на обеих темах, широкое и узкое окно, приложены к PR. На них нет слипшихся подписей и данных владельца.
+- [x] Снимки строки, Add integration и диалогов на обеих темах, широкое и узкое окно, приложены к PR. На них нет слипшихся подписей и данных владельца.
+  - evidence: screenshot pass · agent check of 9 sheets (row, one account, Add integration http, stdio and GitHub, Choose tools, sign-in, Settings, Settings with an error), dark and light, wide and narrow, kept outside the repo; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 6ab893d323a21707f1d014d2607dbb78203fdff4
 - [x] `docs/features/integrations.md` обновлён. Mutant-ы красные.
   - evidence: commit pass · Integrations use worfy's own Select, Checkbox and radios; a lint rule keeps native fields out (worfy-polish/363) · - - · 7c6e25b74
 - [ ] CI PR-а зелёный.
