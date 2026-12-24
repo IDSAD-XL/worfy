@@ -35,7 +35,7 @@ export function overMain(main: MainFile | null, edit: StoredEdit | null, readOnl
 
 ## 3. Discard edit
 
-Code: `src/main/ipc/epic-edit.ts:171-183` · key lines: 175, 179
+Code: `src/main/ipc/epic-edit.ts:178-190` · key lines: 182, 186
 
 ```ts
 async function discardFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target, git: RefGitRunner | undefined): Promise<EpicFile> {
@@ -61,30 +61,28 @@ async function discardFull(reading: Reading & { ref: MainRef }, dataDir: string,
 
 ## 4. Правка поверх чужой правки
 
-Code: `src/main/ipc/epic-edit.ts:127-136` · key lines: 131, 134, 135
+Code: `src/main/ipc/epic-edit.ts:136-143` · key lines: 140, 141, 142
 
 ```ts
   if (sawAnother(version, current) || (current !== null && version.blob !== current.base)) {
     // Another window kept, undid or discarded an edit since this one read the file. The edit goes over the text of now
     // only while its section is still the one that was read there.
     const now = current === null ? main : { text: current.text, blob: current.base }
-    const seen = [main?.text, ...state.kept.map((each) => (each.mode === 'full' && each.path === path ? each.edit?.text : undefined))]
-    const read = version.edit == null ? await blobText(reading.ref, version.blob, git) : seen.find((text) => text !== undefined && editMark({ text }) === version.edit)
-    const section = read == null ? null : sectionText(read, target.heading)
-    if (now === null || section === null || section !== sectionText(now.text, target.heading)) throw changedEdit(target.path)
+    const section = now === null ? null : sectionText(now.text, target.heading)
+    if (now === null || section === null || target.was === undefined || lf(section) !== lf(target.was)) throw changedEdit(target.path)
     base = now
   } else if (current !== null) base = { text: current.text, blob: current.base }
 ```
 
-- Что делает: находит текст, который окно видело, и сравнивает в нём раздел с тем, что лежит сейчас. Раздел тот же — правка ложится поверх нового текста; другой — отказ, и ничего не записано.
+- Что делает: окно присылает раздел таким, каким его прочитало (`was`), и он сравнивается с тем, что лежит сейчас. Раздел тот же — правка ложится поверх нового текста; другой — отказ, и ничего не записано.
 - Почему здесь: файл и строка сравнения названы в ticket-е; там же — «версия раздела».
 - Без него: второе окно стирало бы текст первого. А отказ по всему файлу запретил бы двум окнам править разные разделы, что раньше работало.
 - Требование: [Что делаем](../issues/410-правка-обзора-epic-а-не-пропадает-и-не-застревает.md#что-делаем)
-- Риски и пробелы test-ов: если текст, который видело окно, уже забыт (больше десяти версий назад), будет отказ, даже когда раздел не менялся.
+- Риски и пробелы test-ов: без `was` (вызов не из этого окна) правка поверх чужой получает отказ. В Silent mode версия по-прежнему одна на весь файл.
 
 ## 5. Undo той же правки, что на экране
 
-Code: `src/main/ipc/epic-edit.ts:154-168` · key lines: 158, 159
+Code: `src/main/ipc/epic-edit.ts:161-175` · key lines: 165, 166
 
 ```ts
 async function undoFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target, git: RefGitRunner | undefined): Promise<EpicFile> {
@@ -160,7 +158,7 @@ export function GoneEdits({ edits }: { edits: EpicRead['edits'] }) {
 
 ## 7. Отказ не теряет набранного
 
-Code: `src/renderer/epic-overview/SectionEditor.tsx:155-165` · key lines: 160, 161
+Code: `src/renderer/epic-overview/SectionEditor.tsx:160-170` · key lines: 165, 166
 
 ```tsx
     if (isStale(reason)) {
@@ -168,7 +166,7 @@ Code: `src/renderer/epic-overview/SectionEditor.tsx:155-165` · key lines: 160, 
       busy.current = false
       if (now.ok) {
         keep(now.value)
-        setClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
+        addClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
         closeSection(file.path)
         target.onEdited()
         return
@@ -182,27 +180,52 @@ Code: `src/renderer/epic-overview/SectionEditor.tsx:155-165` · key lines: 160, 
 - Требование: [Что делаем](../issues/410-правка-обзора-epic-а-не-пропадает-и-не-застревает.md#что-делаем)
 - Риски и пробелы test-ов: если файл исчез и правки уже нет, редактор остаётся открытым с текстом и причиной.
 
-## 8. Что сознательно не меняли
+## 8. Файл прочитан заново, а раздел ещё открыт
+
+Code: `src/renderer/epic-overview/edits-store.ts:182-192` · key lines: 185, 188, 189
+
+```ts
+export function fileRead(path: string, file: EpicFile): void {
+  useEditedSections.setState(({ open, clashes }) => {
+    const section = open[path]
+    const same = section !== undefined && file.version !== null && lf(sectionText(file.text, section.heading) ?? '') === section.base
+    const refused = clashes[path]
+    return {
+      open: same ? { ...open, [path]: { ...section, version: file.version! } } : open,
+      clashes: refused === undefined ? clashes : { ...clashes, [path]: refused.map((each) => ({ ...each, disk: file })) },
+    }
+  })
+}
+```
+
+- Что делает: после своего Done или Undo ставит рядом с каждым отказанным текстом новый файл, а открытому разделу даёт новую версию, если его собственный текст не менялся.
+- Почему здесь: добавлено после review; файла в списке ticket-а нет.
+- Без него: Undo одного раздела вёл бы к отказу на Done другого, хотя спорить там не о чем.
+- Требование: [Что делаем](../issues/410-правка-обзора-epic-а-не-пропадает-и-не-застревает.md#что-делаем)
+- Риски и пробелы test-ов: перечитывание обзора само версию открытого раздела не меняет: тогда Done решает main.
+
+## 9. Что сознательно не меняли
 
 - `epic-edits.json` остался прежним: hash считается при чтении, поэтому правки прежней версии worfy читаются.
 - Правка не переезжает к новому имени файла сама: этого не просит ticket.
-- Число на «Save» считает и такие правки, пока их не убрали.
+- «Save» остаётся рабочей, когда main изменил файлы после правок: она убирает правку, которую main уже влил. Неактивна она, только если у всех правок нет файла.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Без исправления в `src/main/ipc` и в окне красных новых test-ов 21, с ним зелёные; изменённые файлы с `--repeats 9` — exit 0.
-- 34 соседних файла test-ов — exit 0; `gate fast` (lint, typecheck, unit test-ы) — exit 0.
-- 43 mutant-а, все красные; один сначала жил, test дополнен.
+- 34 соседних файла test-ов — exit 0; `gate fast` (lint, typecheck, unit test-ы) до review — exit 0.
+- 43 mutant-а до review и 17 после, все красные.
+- После review: `epic-edit`, `epic-read`, `epic-save`, `epic-overview-edit`, `link-access` с `--repeats 9`, все test-ы обзора, `pnpm typecheck`, `pnpm lint` — exit 0.
 
 ## Проверить себя
 
 ### 1. Почему Done второго окна иногда проходит, хотя правка файла уже другая?
 Ответ: сравнивается раздел, а не файл. Если первое окно правило другой раздел, терять нечего, и новый текст ложится рядом.
-Строки: `src/main/ipc/epic-edit.ts:127-136`
+Строки: `src/main/ipc/epic-edit.ts:136-143`
 
 ### 2. Зачем Discard кладёт убранный текст в прежние версии?
 Ответ: чтобы Undo мог его вернуть. Файла на main нет, другой копии текста тоже.
-Строки: `src/main/ipc/epic-edit.ts:171-183`
+Строки: `src/main/ipc/epic-edit.ts:178-190`
 
 ### 3. Что увидит человек, если файл исчез, а правки не было?
 Ответ: ничего нового. Чтение откажет, как раньше: пометка `gone` есть только у правки.

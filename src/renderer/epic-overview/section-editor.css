@@ -61,8 +61,11 @@
   text-align: center;
 }
 
-.w-eo-ed__save {
+.w-button.w-eo-ed__save {
+  --button-height: var(--button-height-m);
   margin-left: var(--space-2);
+  padding: 0 8px;
+  font-size: var(--text-12);
 }
 
 .w-eo-ed__mark {

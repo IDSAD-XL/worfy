@@ -121,28 +121,32 @@ the text as `Your text`. It is kept in the window only, not across a restart of 
 
 - **Full mode.** **Done** keeps the edit in worfy's data folder; the repository and its checkout are not written. The
   section shows `not in main yet`, the file `<name> has an unsaved edit`, and the header has **Save** with the number of
-  unsaved edits of the Project. **Save** hands them to the Orchestrator, which commits them to a branch from main and
+  unsaved edits of the Project it would send. **Save** hands them to the Orchestrator, which commits them to a branch from main and
   opens a docs PR, and a line says what was sent: `Sent N files to the Orchestrator for a docs PR`, `These edits were
   sent to the Orchestrator already`, or `Autopilot runs the Orchestrator: nothing was sent`. When main changed the file
   after the edit, the sections that differ are shown side by side, `Your edit, not in main yet` and `main now`, nothing
-  is overwritten, and **Save** does not send that file. When main no longer has the file (a Ticket renamed or deleted
+  is overwritten, and **Save** does not send or count that file; it takes the edit away when main had its text meanwhile. When
+  main no longer has the file (a Ticket renamed or deleted
   before **Save**), no tab shows it, so the edit stands over the tabs of every Epic's overview of the Project: which file
   it was, **Show text**, **Copy text** and **Discard edit**. worfy neither moves such an edit to the new name nor drops it
-  by itself, and **Save** does not send it. After **Discard edit** the same place offers **Undo** until the overview is
+  by itself, and **Save** does not send or count it, and is inactive when only such edits are left. After **Discard edit** the same place offers **Undo** until the overview is
   closed. A section typed while main dropped its file is kept the same way on **Done**.
 - **Two windows, Full mode.** When another window (or a Linked machine) kept or took away an unsaved edit of the same
   section since this one read it, **Done** keeps nothing: the section is shown as `Your text` and `The unsaved edit now`
   (`main now` when that edit is gone), with **Edit again over that version** and **Discard your text**. An edit of
-  another section of the file goes in beside the first one. **Undo** of an edit another window changed is refused too, and
+  another section of the file goes in beside the first one: a section is replaced only while its text is the one the
+  window read, whatever was edited, undone or discarded around it. **Undo** of an edit another window changed is refused too, and
   the newer edit is shown. A worfy of an older version on a Linked machine does not say which edit it saw: its **Done** and
   **Undo** work as before.
 - **Silent mode.** **Done** writes the section to the file in the Workflow folder; there is no mark and no **Save**, and
   no repository is written. When the file changed on disk since it was read (an agent, `bin/ticket`), nothing is
   written: the section is shown as `Your text` and `On disk now`, with **Edit again over the version on disk**, which
   opens the editor with the typed text over the new version, and **Discard your text**. The section has no plain
-  **Edit** until the typed text is discarded. Both versions stay while another section is edited.
+  **Edit** until the typed text is discarded. Both versions stay while another section is edited
+  or refused too: each refused section of a file, in both modes, keeps its typed text until its own choice.
 - **Undo** puts back the version before the last edit of the file, in both modes, up to ten edits back. A refused write
-  stays: its `On disk now` side shows the file as **Undo** left it.
+  stays: its other side shows the file as **Undo** left it. A section open in the editor meanwhile is edited over that
+  file when its own text did not change.
 
 **What stays read only.** No **Edit** on:
 
@@ -192,7 +196,8 @@ refused, and from a commit a symbolic link is not a file. `ADR-NNNN` is found as
 - **Full mode.** worfy writes nothing into the repository ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)): an
   unsaved edit is its own state, kept in the Project's data folder with the blob of main it was made on and the new text
   of the whole file, and shown over main with the mark. The version a window gives back with an edit, an Undo or a
-  Discard is that blob and the SHA-256 of the unsaved edit it was shown. **Save** sends every unsaved edit of the Project to the
+  Discard is that blob and the SHA-256 of the unsaved edit it was shown; an edit also carries the section's text as
+  it was read. **Save** sends every unsaved edit of the Project to the
   Orchestrator in one message, the same way as Save of a Product Session ([Product Session](product-session.md)), and
   the Orchestrator makes the commit and the docs PR. An edit main already carries leaves the data folder.
 - **Silent mode.** The edit is the write of the file in the Workflow folder, the one exception ADR-0123 adds to

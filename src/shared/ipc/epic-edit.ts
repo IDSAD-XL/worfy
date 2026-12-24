@@ -75,10 +75,12 @@ const target = {
  * next heading of the same or a higher level, or the end of the file. `text` is the new section, its heading line
  * included. The header of a Ticket (the `Key:` lines above its first `## ` heading) is never changed: an edit that
  * would change it is refused, and so is a file of product code. Line endings, the BOM and the encoding are kept.
+ * `was` is the section as the window read it (Full mode): when another edit of the file was kept or taken away since, the
+ * section is replaced only while it still has this text.
  */
 export const epicEdit = invokeChannel(
   'epic.edit',
-  z.object({ ...target, heading: z.string().min(1).max(1000), text: z.string().max(1024 * 1024) }),
+  z.object({ ...target, heading: z.string().min(1).max(1000), text: z.string().max(1024 * 1024), was: z.string().max(1024 * 1024).optional() }),
   epicFileSchema,
   'project',
   'write',

@@ -45,6 +45,15 @@ interface Target {
   version: EditVersion
 }
 
+/** What an edit is asked: the section `heading`, its new `text`, and the text it had when the window read it. */
+interface SectionTarget extends Target {
+  heading: string
+  text: string
+  was?: string | undefined
+}
+
+const lf = (text: string): string => text.replace(/\r\n?/gu, '\n')
+
 const REFUSALS: Record<SectionEditRefusal, string> = {
   'no-section': 'the file has no section with that heading',
   ambiguous: 'the file has more than one section with that heading',
@@ -118,7 +127,7 @@ function fullAnswer(path: string, main: MainFile | null, edit: StoredEdit | null
   return { path, ...overMain(main, edit, null), undo: state.kept.some((each) => each.mode === 'full' && each.path === path) }
 }
 
-async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target & { heading: string; text: string }, git: RefGitRunner | undefined): Promise<EpicFile> {
+async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, target: SectionTarget, git: RefGitRunner | undefined): Promise<EpicFile> {
   const { path, ticket } = await editable(reading, target)
   const version = mainVersion(target)
   const state = readEpicEdits(dataDir)
@@ -128,10 +137,8 @@ async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
     // Another window kept, undid or discarded an edit since this one read the file. The edit goes over the text of now
     // only while its section is still the one that was read there.
     const now = current === null ? main : { text: current.text, blob: current.base }
-    const seen = [main?.text, ...state.kept.map((each) => (each.mode === 'full' && each.path === path ? each.edit?.text : undefined))]
-    const read = version.edit == null ? await blobText(reading.ref, version.blob, git) : seen.find((text) => text !== undefined && editMark({ text }) === version.edit)
-    const section = read == null ? null : sectionText(read, target.heading)
-    if (now === null || section === null || section !== sectionText(now.text, target.heading)) throw changedEdit(target.path)
+    const section = now === null ? null : sectionText(now.text, target.heading)
+    if (now === null || section === null || target.was === undefined || lf(section) !== lf(target.was)) throw changedEdit(target.path)
     base = now
   } else if (current !== null) base = { text: current.text, blob: current.base }
   else if (version.blob === main?.blob) base = main
@@ -257,7 +264,7 @@ async function silentAnswer(path: string, state: EpicEdits): Promise<EpicFile> {
   return { path, text: bytes.toString('utf8'), version: diskVersion(bytes, info.mtimeMs), readOnly: null, pending: null, undo: silentUndo(state.kept, path, bytes) !== null }
 }
 
-async function editSilent(reading: Reading, dataDir: string, target: Target & { heading: string; text: string }): Promise<EpicFile> {
+async function editSilent(reading: Reading, dataDir: string, target: SectionTarget): Promise<EpicFile> {
   const { path, ticket } = await editable(reading, target)
   const { bytes, mode } = await checked(path, target.version, target.path)
   const decoded = decodeText(bytes)

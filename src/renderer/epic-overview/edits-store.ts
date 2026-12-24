@@ -8,6 +8,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
+import { sectionText } from '../../shared/workflow/section-edit'
 import { invoke } from '../ipc'
 
 /** What every editable document of one overview shares: where it edits, the mode, and how to read the overview again. */
@@ -50,6 +51,9 @@ export const fileName = (path: string): string => path.slice(Math.max(path.lastI
 
 /** The file or its unsaved edit changed since the window read it: main's two refusals of a stale version (src/main/ipc/epic-edit.ts). */
 export const isStale = (reason: string): boolean => reason.includes('since it was read')
+
+/** The text with LF line endings, as the editor has it. */
+export const lf = (text: string): string => text.replace(/\r\n?/gu, '\n')
 
 /** One part of a markdown document as the view draws it. */
 export interface DocSegment {
@@ -115,8 +119,8 @@ interface EditedSections {
   byPath: Readonly<Record<string, readonly string[]>>
   /** The section open in the editor, at most one per file, by path. */
   open: Readonly<Record<string, OpenSection>>
-  /** The refused write shown in both versions, by path. */
-  clashes: Readonly<Record<string, Clash>>
+  /** The refused writes shown in both versions, by path: at most one per section. */
+  clashes: Readonly<Record<string, readonly Clash[]>>
 }
 
 export const useEditedSections = create<EditedSections>(() => ({ byPath: {}, open: {}, clashes: {} }))
@@ -143,10 +147,16 @@ const without = <T>(record: Readonly<Record<string, T>>, path: string): Readonly
   return rest
 }
 
+/** The refusals but the one of `heading` in `path`; the others of the file stay (their typed text is nowhere else). */
+function withoutClash(clashes: EditedSections['clashes'], path: string, heading: string): EditedSections['clashes'] {
+  const rest = (clashes[path] ?? []).filter((each) => each.heading !== heading)
+  return rest.length === 0 ? without(clashes, path) : { ...clashes, [path]: rest }
+}
+
 /** Opens `section` of `path` in the editor with `text`; a refused write of the same section is put away. */
 export function openSection(path: string, section: OpenSection, text: string): void {
   drafts.set(path, text)
-  useEditedSections.setState(({ open, clashes }) => ({ open: { ...open, [path]: section }, clashes: clashes[path]?.heading === section.heading ? without(clashes, path) : clashes }))
+  useEditedSections.setState(({ open, clashes }) => ({ open: { ...open, [path]: section }, clashes: withoutClash(clashes, path, section.heading) }))
 }
 
 /** Closes the open section of `path`; what was typed goes with it. */
@@ -155,9 +165,30 @@ export function closeSection(path: string): void {
   useEditedSections.setState(({ open }) => ({ open: without(open, path) }))
 }
 
-/** Shows the refused write of `path` in both versions; null puts it away. */
-export function setClash(path: string, clash: Clash | null): void {
-  useEditedSections.setState(({ clashes }) => ({ clashes: clash === null ? without(clashes, path) : { ...clashes, [path]: clash } }))
+/** Shows the refused write of a section of `path` in both versions, beside those of its other sections. */
+export function addClash(path: string, clash: Clash): void {
+  useEditedSections.setState(({ clashes }) => ({ clashes: { ...clashes, [path]: [...(clashes[path] ?? []).filter((each) => each.heading !== clash.heading), clash] } }))
+}
+
+/** Puts the refused write of `heading` in `path` away, and only that one. */
+export function dropClash(path: string, heading: string): void {
+  useEditedSections.setState(({ clashes }) => ({ clashes: withoutClash(clashes, path, heading) }))
+}
+
+/**
+ * This window has `file` anew after its own edit or Undo: each refused text now stands beside it, and the open section is
+ * edited over it when its own text is the one that was opened. Otherwise the section keeps its version, and «Done» is refused.
+ */
+export function fileRead(path: string, file: EpicFile): void {
+  useEditedSections.setState(({ open, clashes }) => {
+    const section = open[path]
+    const same = section !== undefined && file.version !== null && lf(sectionText(file.text, section.heading) ?? '') === section.base
+    const refused = clashes[path]
+    return {
+      open: same ? { ...open, [path]: { ...section, version: file.version! } } : open,
+      clashes: refused === undefined ? clashes : { ...clashes, [path]: refused.map((each) => ({ ...each, disk: file })) },
+    }
+  })
 }
 
 /** Forgets every open section, draft, refusal and mark: for tests. */
