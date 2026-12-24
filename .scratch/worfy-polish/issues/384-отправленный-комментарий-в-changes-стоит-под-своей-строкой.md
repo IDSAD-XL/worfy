@@ -31,12 +31,16 @@ Source: чтение кода 2026-12-24
 
 - [x] Test: после Refresh со сдвигом на две строки отправленный комментарий стоит под своей строкой; строки удалены — его нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx` exit 0 · mac - · 37325663ae550bc5cb63a9d8cdea79ccae8ed9a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes- test/unit/quote test/unit/masking-quote test/contract/agent-quote test/contract/changes-` exit 0 · mac - · 0679849f6f34e4810f5f5514cbef40d58121c704
 - [x] Test: в scope Commit под тем же номером нет ни отправленного, ни неотправленного комментария к другому commit-у; в tray неотправленный есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx` exit 0 · mac - · 37325663ae550bc5cb63a9d8cdea79ccae8ed9a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes- test/unit/quote test/unit/masking-quote test/contract/agent-quote test/contract/changes-` exit 0 · mac - · 0679849f6f34e4810f5f5514cbef40d58121c704
 - [x] Test: запись без commit-а из хранилища прежней версии читается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx` exit 0 · mac - · 37325663ae550bc5cb63a9d8cdea79ccae8ed9a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes- test/unit/quote test/unit/masking-quote test/contract/agent-quote test/contract/changes-` exit 0 · mac - · 0679849f6f34e4810f5f5514cbef40d58121c704
 - [x] Прежние test-ы Changes зелёные, mutant-ы красные. Страница фичи Changes говорит то же, что код.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 37325663ae550bc5cb63a9d8cdea79ccae8ed9a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes- test/unit/quote test/unit/masking-quote test/contract/agent-quote test/contract/changes-` exit 0 · mac - · 0679849f6f34e4810f5f5514cbef40d58121c704
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
