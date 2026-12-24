@@ -356,7 +356,7 @@ if (named.length > 0) {
     } else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
     if (MODE === "full") {
         const facts = copyFacts()
-        const read = named.map((n) => index.collections.get(n)).some((c) => q.syncProfile(c.update) === NAME || (c.path && within(expandHome(c.path), facts.copy)))
+        const read = named.map((n) => index.collections.get(n)).some((c) => c.path && within(expandHome(c.path), facts.copy))
         if (!facts.there && read ? restoreCopy(facts) : checkCopy(facts)) {
             // Without this file the next check of qmd-refresh updates, though the main branch has not moved.
             fs.rmSync(q.indexedFile(), { force: true })

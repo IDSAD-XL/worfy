@@ -499,14 +499,14 @@ export interface MissingFolder {
 
 /**
  * `<binDir>/qmd-collections --missing`: the collections of the index whose folder is gone. The script only reads.
- * None when the script does not answer that: one of an older Harness ends with a usage error, and the rows of the
- * Harness say what else is wrong with it.
+ * None when the script does not answer with JSON: one of an older Harness ends with a usage error, and the rows of
+ * the Harness say what else is wrong with it.
  */
 export async function missingFolders(options: QmdOptions & { binDir: string; timeoutMs?: number }): Promise<MissingFolder[]> {
   const env = await loginEnv(options)
   try {
     const run = await runHarnessScript(join(options.binDir, 'qmd-collections'), ['--missing'], { ...env, HARNESS_HOME: options.harnessHome }, { timeoutMs: options.timeoutMs ?? 15_000 })
-    return run.code === 0 ? (JSON.parse(run.stdout) as MissingFolder[]) : []
+    return JSON.parse(run.stdout) as MissingFolder[]
   } catch {
     return []
   }

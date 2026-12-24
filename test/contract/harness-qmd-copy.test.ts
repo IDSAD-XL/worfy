@@ -564,7 +564,10 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     const log = join(dirname(copy), 'refresh.log')
     writeFileSync(join(copy, 'work'), 'a file in the place of the folder\n')
     expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
-    expect(readFileSync(log, 'utf8')).toMatch(/update rc=1\n/)
+    // Windows answers for a folder below a file as for one that is not there, and qmd goes on.
+    expect(readFileSync(log, 'utf8')).toContain(WINDOWS ? 'update rc=0\n' : 'update rc=1\n')
+    // The copy is there: to clone it again would change nothing.
+    expect(readFileSync(log, 'utf8')).toContain('remove the collection with: qmd collection remove site-tickets')
     writeFileSync(index, `collections:\n  mine: { path: /x, pattern: "**/*.md" }\n  notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n`)
     expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
     expect(readFileSync(log, 'utf8')).toMatch(/update rc=0\n/)
@@ -641,13 +644,49 @@ describe('a collection whose folder is not there at all', () => {
     ['the clone fails', (work: string) => git(work, 'remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone.git')).href), 'failed: '],
     ['the repository has no origin', (work: string) => git(work, 'remote', 'remove', 'origin'), 'has no origin to clone the copy from'],
     ['files of a person are in the place of the copy', () => (mkdirSync(copy), writeFileSync(join(copy, 'mine.txt'), 'mine')), 'is not a git copy'],
-    ['a file is in the place of the copy', () => writeFileSync(copy, 'mine'), 'ENOTDIR'],
+    ['a file is in the place of the copy', () => writeFileSync(copy, 'mine'), 'cannot be made: '],
   ])('it cannot be cloned again: exit 1 with the reason, the lock let go (%s)', async (_name, spoil, reason) => {
     const { work } = await withoutCopy()
     spoil(work)
     const run = await script('qmd-collections', 'site')
     expect([run.code, run.stderr]).toEqual([1, expect.stringContaining(reason)])
     expect(run.stderr).not.toContain('    at ')
+    expect(existsSync(join(dirname(copy), 'refresh.lock'))).toBe(false)
+  })
+
+  it('the copy that another run makes while this one waits for the end of an index update stays', async () => {
+    await withoutCopy()
+    const lock = join(dirname(copy), 'refresh.lock')
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'pid'), String(process.pid))
+    let ended = false
+    const waiting = script('qmd-collections', 'site').finally(() => (ended = true))
+    // A script that does not wait has cloned long before this.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect([ended, existsSync(copy)]).toEqual([false, false])
+    clone(join(root, 'client-a.git'), copy)
+    writeFileSync(join(copy, 'mine.txt'), 'mine')
+    removeTestTree(lock)
+    const run = await waiting
+    expect([run.code, run.stdout.includes('cloned the copy'), existsSync(join(copy, 'mine.txt'))]).toEqual([0, false, true])
+  })
+
+  it('the command clones the copy only where that brings the folder back', async () => {
+    await withoutCopy()
+    const [cloning, removing] = [expect.stringContaining('qmd-collections') as string, 'qmd collection remove site-docs']
+    expect((await gone())[0]!.command).toEqual(cloning)
+    amend('site', { mode: 'silent' }) // it reads the Workflow folder now
+    expect((await gone())[0]!.command).toBe(removing)
+    amend('site', { mode: 'full' })
+    writeFileSync(index, readFileSync(index, 'utf8').replaceAll('site-main', 'an-older-folder'))
+    expect((await gone())[0]!.command).toBe(removing)
+  })
+
+  it('the copy of index.yml cannot be written: the log says so, qmd stops as it would have, the lock is let go', async () => {
+    await withoutCopy()
+    writeFileSync(join(dirname(copy), 'update-config'), 'a file in the place of the folder')
+    await script(UPDATE_JOB, ...updateJob())
+    expect(readFileSync(join(dirname(copy), 'refresh.log'), 'utf8')).toMatch(/cannot be written, so qmd stops[^]*update rc=1\n/)
     expect(existsSync(join(dirname(copy), 'refresh.lock'))).toBe(false)
   })
 
