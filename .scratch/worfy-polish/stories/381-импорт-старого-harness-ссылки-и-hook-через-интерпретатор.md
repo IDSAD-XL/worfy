@@ -43,62 +43,72 @@ Code: `src/main/harness/migrate/apply.ts:363-365` · key lines: 365
 
 ## 4. Что запускает команда hook-а
 
-Code: `src/main/harness/migrate/hook-command.ts:79-97` · key lines: 84, 91, 96
+Code: `src/main/harness/migrate/hook-command.ts:84-92` · key lines: 87, 90, 91
 
 ```ts
 export function hookRun(command: string, userHome: string): HookRun {
-  const first = splitCommand(command)
-  const interpreter = INTERPRETERS.find((each) => each.name.test(first.head.split(/[\\/]/).at(-1) ?? ''))
-  if (interpreter === undefined) {
-    const target = pathTarget(first.head, userHome)
-    return { target, sure: target !== null && inside(userHome, target) !== null && !compound(command) }
-  }
-  let sure = !compound(command)
-  let word = splitCommand(first.rest)
-  while (/^[-+]/.test(word.head) && word.head !== '--') {
-    if (interpreter.loads?.test(word.head)) sure = false
-    if (interpreter.value.test(word.head)) word = splitCommand(word.rest)
-    else if (!interpreter.flag.test(word.head)) return { target: null, sure: false }
-    word = splitCommand(word.rest)
-  }
-  if (word.head === '--') word = splitCommand(word.rest)
-  const target = pathTarget(word.head, userHome)
-  return { target, sure: sure && word.head !== '' && (target !== null || !word.head.includes('$')) }
+  const bare = command.replace(new RegExp(QUOTED, 'g'), (part) => (part.startsWith('"') && /`|\$\(/.test(part) ? '`' : ''))
+  const steps = command
+    .replace(PARTS, (_part, quoted?: string, redirect?: string) => quoted ?? (redirect === undefined ? '\0' : ` ${redirect}`))
+    .split('\0')
+    .filter((text) => text.trim() !== '')
+    .map((text) => stepOf(text, userHome))
+  return { steps, substitutes: /`|[$<>]\(/.test(bare) }
 }
 ```
 
-- Что делает: находит файл за интерпретатором и его ключами и говорит, всё ли это, что запускает команда. Незнакомый ключ, `-c`, список команд или программа вне домашней папки — «не уверен».
+- Что делает: делит команду на отдельные по `;`, `|`, `&` и концу строки вне кавычек; `stepOf` находит в каждой файл за интерпретатором и его ключами. Незнакомый ключ, `-c`, `env`, `bun` или программа вне домашней папки — «не уверен».
 - Почему здесь: файл новый; он отделяет чтение команды от строк формы в `plan.ts`.
 - Без него: `bash $HOME/.claude/hooks/session-start.sh` оставался в `settings.json` и падал при каждом срабатывании.
 - Требование: [Что делаем](../issues/381-импорт-старого-harness-ссылки-и-hook-через-интерпретатор.md#что-делаем)
 - Риски и пробелы test-ов: script человека, который сам запускает файл из аргумента, считается только упомянувшим его.
 
-## 5. Неразобранная команда не остаётся без файла
+## 5. Команда человека не исчезает молча
 
-Code: `src/main/harness/migrate/plan.ts:401-403` · key lines: 402
+Code: `src/main/harness/migrate/plan.ts:402-407` · key lines: 403, 404
+
+```ts
+    // What the command does besides running Harness files leaves settings.json with them.
+    const own = substitutes || harness.length < entries.length
+    if (!own && harness.length > 0 && harness.every(isQmd)) {
+      qmdHooks.push(hook)
+      continue
+    }
+```
+
+- Что делает: смотрит, запускает ли hook что-то кроме файлов Harness. Тогда строка начинается с «Keep», а hook qmd получает свою строку вместо части строки qmd.
+- Почему здесь: Remove убирает запись целиком, поэтому решать надо до выбора по умолчанию.
+- Без него: `bash …/stop.sh && ~/bin/mine.sh` уходил целиком, и перенос говорил, что закончен.
+- Требование: [Раунд 1 review](../issues/381-импорт-старого-harness-ссылки-и-hook-через-интерпретатор.md#раунд-1-review)
+- Риски и пробелы test-ов: `| tee ~/hook.log` тоже считается командой человека; это осторожный выбор.
+
+## 6. Неразобранная команда не остаётся без файла
+
+Code: `src/main/harness/migrate/plan.ts:408-411` · key lines: 409
 
 ```ts
     // What else the command may run: only a file the move can take matters.
-    const named = sure ? [] : removable.filter((rel) => rel !== entry && namesFile(hook.command, rel, claudeHomes, userHome))
-    if (file === undefined && named.length === 0) continue
+    const named = substitutes || steps.some((step) => !step.sure) ? removable.filter((rel) => namesFile(hook.command, rel, claudeHomes, userHome)) : []
+    const stays = entries.map((rel) => fileRows.get(rel)).find((file) => file !== undefined)
+    if (harness.length === 0 && stays === undefined && named.length === 0) continue
 ```
 
-- Что делает: для команды, в которой нет уверенности, ищет в тексте файлы, которые перенос может удалить. Такая строка предлагает только «Keep».
+- Что делает: для команды, в которой нет уверенности, ищет в тексте файлы, которые перенос может удалить. Если сам файл Harness не найден среди команд, строка предлагает только «Keep».
 - Почему здесь: `plan.ts` назван в «Где в коде»; отказ в `apply.ts` уже был и читает эти же файлы.
 - Без него: `env bash <файл>` молча терял бы свой файл.
 - Требование: [Что делаем](../issues/381-импорт-старого-harness-ссылки-и-hook-через-интерпретатор.md#что-делаем)
 - Риски и пробелы test-ов: имя, собранное из переменных самой команды, в тексте не найти.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - `under`, `within` и `refuseLinks`: защита от записи за две папки та же.
 - Формат `manifest.json`: в старом backup-е лежит свой `restore.mjs`.
 - Gate registry, которая сама относительная ссылка, переезжает той же строкой и на новом месте никуда не ведёт; это вне тикета и названо в «Итог».
 
-## 7. Как проверено
+## 8. Как проверено
 
 - Три новых файла test-ов с `--repeats 9` — exit 0; 22 test-а красные на прежнем коде. Все test-ы переноса и их соседи — exit 0.
-- 35 mutant-ов красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 55 mutant-ов после раунда 1 красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
@@ -107,8 +117,8 @@ Code: `src/main/harness/migrate/plan.ts:401-403` · key lines: 402
 Строки: `src/main/harness/migrate/restore.ts:356-359`
 
 ### 2. Команда `~/bin/mine.sh ~/.claude/hooks/stop.sh`: что с ней станет?
-Ответ: ничего. Это один script человека без списка команд, поэтому путь считается его аргументом, и отказа нет.
-Строки: `src/main/harness/migrate/hook-command.ts:79-97`
+Ответ: ничего. Все её команды прочитаны, и это один script человека; путь — его аргумент, поэтому файл в тексте не ищут и отказа нет.
+Строки: `src/main/harness/migrate/plan.ts:408-411`
 
 ### 3. Почему план строится по пути из настроек, а не по настоящему?
 Ответ: `settings.json` называет `~/.claude`, и только так строки совпадают со строками формы; записи идут по настоящей папке.

@@ -34,10 +34,13 @@ Source: чтение кода 2026-12-24 (области, до которых н
 
 - [x] Test на каждый из трёх пунктов, красный без исправления; для ссылок — перенос с откатом и упавший перенос.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-migrate-hook-command.test.ts test/contract/harness-migrate-links.test.ts test/contract/harness-migrate-interpreter.test.ts --repeats 9` exit 0; 22 test-а красные на прежнем коде · mac - · bef433f1ce50f1108840c5062a983f0f5701e1c5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-migrate-hook-command.test.ts test/contract/harness-migrate-links.test.ts test/contract/harness-migrate-interpreter.test.ts --repeats 9` exit 0 · mac - · 94d3030432b68b6cae60063ccad74840264d0454
 - [x] Прежние test-ы переноса и отката зелёные, абсолютная ссылка среди них.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate test/unit/harness-migrate test/unit/remove-tree-copies.test.ts` exit 0 · mac - · bef433f1ce50f1108840c5062a983f0f5701e1c5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate test/unit/harness-migrat test/unit/remove-tree-copies.test.ts` exit 0 · mac - · 94d3030432b68b6cae60063ccad74840264d0454
 - [x] Mutant-ы красные. Документы, где поведение описано, говорят то же.
   - evidence: test-run pass · 35 mutant-ов, все красные; `node scripts/check-feature-docs.mjs` exit 0 · mac - · bef433f1ce50f1108840c5062a983f0f5701e1c5
+  - evidence: test-run pass · 55 mutant-ов, все красные; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 94d3030432b68b6cae60063ccad74840264d0454
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
