@@ -441,9 +441,12 @@ export class LayoutStore {
     this.schedule(projectId, entry)
 
     const state = { projectId, layout: entry.layout, revision: entry.revision }
+    // The texts a Note's new one could replace were for the check alone.
+    const done = { ...parsed.data }
+    if (done.op === 'patchData') delete done.textOver
     for (const listener of this.listeners) {
       try {
-        listener({ ...state, op: parsed.data, screen, sessionsLeft })
+        listener({ ...state, op: done, screen, sessionsLeft })
       } catch (error) {
         console.error('[layout] a change listener threw', error)
       }

@@ -22,6 +22,9 @@ export const minimapColor = 'var(--border-strong)'
 /** How long typing must pause before the text is sent to main. */
 export const NOTE_SEND_DELAY_MS = 200
 
+/** With this many sends unanswered the next one waits for an answer: each names the texts of those before it. */
+const UNANSWERED_MAX = 2
+
 /** The line of a note whose text someone else changed while the one typed here was not saved. */
 function Elsewhere({ readOnly, keepBoth }: { readOnly: string | null; keepBoth: () => void }) {
   return (
@@ -46,8 +49,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // Sends main has not answered yet. An answer to an earlier send can arrive after newer typing
   // went out, and its text is older than what the textarea shows.
   const inFlight = useRef(0)
-  // Bumped when the last send in flight is answered, so text from main that was held back while
-  // sends were on their way is taken then.
+  // Bumped when a send is answered: what waited for an answer goes then, and after the last one the
+  // text from main that was held back while sends were on their way is taken.
   const [settled, setSettled] = useState(0)
   // The text main did not take (note-unsaved.ts): it stays in the textarea in place of main's.
   const projectId = ops.projectId ?? ''
@@ -59,7 +62,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // The text main last told of, also while the textarea keeps what is typed.
   const told = useRef(text)
 
-  const send = useCallback(() => {
+  const send = useCallback((leaving = false) => {
     clearTimeout(timer.current)
     timer.current = undefined
     const value = unsent.current
@@ -71,6 +74,10 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)] })
       return
     }
+    if (inFlight.current >= UNANSWERED_MAX && !leaving) {
+      unsent.current = value
+      return
+    }
     const textOver = [...known.current]
     known.current = [...textOver, value]
     inFlight.current += 1
@@ -80,10 +87,19 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       .then((refusal) => {
         inFlight.current -= 1
         if (typeof refusal === 'string') keepUnsaved(key, { text: last.current, known: [...known.current], reason: refusal })
-        else noteSaved(key, value)
-        if (inFlight.current === 0) setSettled((count) => count + 1)
+        else {
+          // What main had before it is gone. Of a text sent twice the answer may be to the first.
+          known.current = known.current.slice(Math.max(0, known.current.indexOf(value)))
+          noteSaved(key, value)
+        }
+        setSettled((count) => count + 1)
       })
   }, [ops, id, key])
+
+  // Typing that is still in its pause has a timer of its own.
+  useEffect(() => {
+    if (timer.current === undefined) send()
+  }, [settled, send])
 
   // A change that arrives from main replaces the text, unless the user has typed something that
   // is not sent yet or a send is still unanswered; then it waits until the last send is answered.
@@ -110,7 +126,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // with the focus still in the note fires no blur, and main saves only what it has received.
   useEffect(() => {
     const leave = () => {
-      send()
+      send(true)
       // Nobody would be left to hear a refusal: the link may be broken without worfy knowing yet, or someone else changed
       // the note while this was typed.
       if (inFlight.current > 0 && (windowMachine() !== null || !known.current.includes(told.current))) keepUnsaved(key, { text: last.current, known: [...known.current] })
@@ -120,7 +136,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     return () => {
       window.removeEventListener('beforeunload', leave)
       window.removeEventListener('pagehide', leave)
-      send()
+      send(true)
     }
   }, [send, key])
 
@@ -164,7 +180,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
           clearTimeout(timer.current)
           timer.current = setTimeout(send, NOTE_SEND_DELAY_MS)
         }}
-        onBlur={send}
+        onBlur={() => send()}
       />
     </div>
   )

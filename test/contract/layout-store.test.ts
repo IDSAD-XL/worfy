@@ -240,6 +240,8 @@ describe('layout store: operations', () => {
     expect(electron.sent).toEqual([])
     // Over a text the writer knows, over the same text, and over an empty one, which has nothing to lose.
     expect(await write('mine', ['seen', 'theirs'])).toMatchObject({ ok: true })
+    // The other windows hear of the write without the texts it could replace.
+    expect(electron.sent.map((message) => (message.payload as { op?: unknown }).op)).toStrictEqual([{ op: 'patchData', id: 'n1', data: { text: 'mine' } }])
     expect(await write('mine', [])).toMatchObject({ ok: true })
     expect(await write('', ['mine'])).toMatchObject({ ok: true })
     expect(await write('again', ['seen'])).toMatchObject({ ok: true })

@@ -791,6 +791,46 @@ describe('a note of this Machine', () => {
     expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
   })
 
+  it('the same text sent twice: the answer to the first does not make the text between them of someone else', async () => {
+    await load()
+    main.held = []
+    await type('one')
+    await type('two')
+    fireEvent.change(field(), { target: { value: 'one' } })
+    // The page asks to stay, and the window goes on.
+    fireEvent(window, new Event('beforeunload'))
+    const answers = main.held
+    main.held = null
+    answers[0]!()
+    await pass(0)
+    answers[1]!()
+    await pass(0)
+    // The repeat then finds 'two' in main.
+    main.refusesNext = 'busy'
+    answers[2]!()
+    await pass(0)
+    expect(main.written).toEqual(['one', 'two', 'one'])
+    expect(main.text).toBe('one')
+    expect(mark()).toBeNull()
+  })
+
+  it('a refused text that waited for an answer is kept with the rest', async () => {
+    await load()
+    main.held = []
+    await type('one')
+    await type('two')
+    await type('three')
+    main.refusesWrites = 'the disk is full'
+    main.release()
+    await pass(0)
+    expect(main.written).toEqual([])
+    expect(storedText()).toBe('three')
+    main.refusesWrites = null
+    await pass(RESEND_MS)
+    expect(main.written).toEqual(['three'])
+    expect(mark()).toBeNull()
+  })
+
   it('does not take the texts of a Linked machine for its own', async () => {
     window.history.replaceState(null, '', `/?machine=${M}&project=${PROJECT}`)
     await load()

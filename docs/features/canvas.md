@@ -247,7 +247,8 @@ keeps the highest revision. A refused operation puts the Nodes back at main's pl
 text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
 (`layout.get`) and writes only over one of those texts or an empty one, the rule of `textVersion` for agents
 ([Cards](cards.md)). Every write of a Note's text names them in `textOver`, and `LayoutStore.apply` refuses it over any
-other text, so nothing fits between the comparison and the write. The text is forgotten when main answers that it is
+other text, so nothing fits between the comparison and the write; `layout.changed` goes out without them. While two
+writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten when main answers that it is
 written, when `layout.get` shows it, or when `layout.changed` brings the text sent last; the window's own copy, which may
 be older than a write whose answer was lost, proves nothing. While a Linked machine is known to be away, and from its return until the window loads again, typing
 goes this way from the start, because a call may wait for the link and run after someone else's change.
