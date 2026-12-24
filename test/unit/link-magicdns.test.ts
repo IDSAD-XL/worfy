@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import type { NetworkInterfaceInfo } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { allowedHostNames, isAllowedHost, isAllowedHostName, isTailscaleAddress, type HostNames } from '../../src/main/link/checks'
+import { allowedHostNames, isAllowedHost, isAllowedHostName, isAllowedPeer, isLinkAddress, isTailscaleAddress, type HostNames } from '../../src/main/link/checks'
 import { appLinkEnvironment, linkAddresses } from '../../src/main/link/service'
 import { parseSelfDnsName, readSelfDnsName, TAILSCALE_TIMEOUT_MS, TailnetSelfName } from '../../src/main/link/tailscale'
 import { isTailscaleHost, parseLinkAddress } from '../../src/shared/ipc/link'
@@ -129,12 +129,21 @@ describe('the Tailscale address in "Link a machine"', () => {
     utun4: [info('100.64.0.3'), info('fd7a:115c:a1e0::1'), info('fe80::abcd')],
   }
 
-  it('lists the Tailscale addresses first while the setting is on', () => {
-    expect(linkAddresses(interfaces, 52000, true)).toEqual(['100.64.0.3:52000', '[fd7a:115c:a1e0::1]:52000', '192.168.1.20:52000', '[2a02:2378::5]:52000'])
+  it('lists the Tailscale addresses first while the setting is on, and no public address', () => {
+    expect(linkAddresses(interfaces, 52000, true)).toEqual(['100.64.0.3:52000', '[fd7a:115c:a1e0::1]:52000', '192.168.1.20:52000'])
   })
 
-  it('keeps the order of the interfaces while the setting is off: IPv4, then IPv6', () => {
-    expect(linkAddresses(interfaces, 52000, false)).toEqual(['192.168.1.20:52000', '100.64.0.3:52000', '[2a02:2378::5]:52000', '[fd7a:115c:a1e0::1]:52000'])
+  it('lists the local ones only while the setting is off, IPv4, then IPv6: the server drops a peer over any other', () => {
+    expect(linkAddresses(interfaces, 52000, false)).toEqual(['192.168.1.20:52000'])
+    expect(linkAddresses({ en0: [info('2a02:2378::5'), info('fd12:3456::7'), info('203.0.113.9'), info('10.0.0.7')] }, 52000, false)).toEqual(['10.0.0.7:52000', '[fd12:3456::7]:52000'])
+  })
+
+  it('lists an address when the server takes a neighbour at it, by the same rule', () => {
+    for (const { address } of Object.values(interfaces).flat()) {
+      for (const tailscale of [true, false]) {
+        expect(isLinkAddress(address, tailscale), `${address}, ${tailscale}`).toBe(isAllowedPeer({ remote: address, local: address }, { tailscale, interfaces }))
+      }
+    }
   })
 })
 

@@ -90,6 +90,11 @@ Both windows then say `Linked with <name>`, and each Machine lists the other und
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
 
+**The addresses.** The window shows the addresses at which the server takes a neighbour: the local-network ones, and
+the Tailscale ones while "Link through Tailscale" is on. A public address, IPv6 or IPv4, is not shown: the server drops
+a peer that comes over it. A name typed instead of an address may resolve to several. worfy dials those of them the link
+goes over, one after another, until one answers, and all of them when it has no such address.
+
 **The list.** Bonjour searches while the window is open and shows the worfy it finds on the local network, without
 this Machine; the Machines already linked get their own "Already linked" rows. It keeps at most 64 announcements. An
 announcement is a claim and not a proof. "Two addresses" marks two announcements that claim one Machine id at
@@ -127,7 +132,9 @@ with another certificate, with a text that asks to remove it first; a worfy of a
 names both versions.
 
 **Closing the window.** Close, Esc or a click outside closes the window. Linking stays open while any window of this
-Machine has it open. When the last one closes, an attempt in flight is cut off and stores nothing.
+Machine has it open. When the last one closes, an attempt in flight is cut off and stores nothing, on the side that
+shows the code and on the side that types it, also while the address is still dialled. When the side with the code has
+stored the link by then and the typing side has not, the first one drops it again. A link both sides have stored stays.
 
 #### States of a Linked machine
 
@@ -192,7 +199,9 @@ and linked again.
 **In Health check.** The group Linked machines has one "Linked machine" row, failed and non-critical, while a Linked
 machine is "Certificate changed" or while the secrets file was set aside as unreadable. The row names the Machine, or
 the file it was set aside as (`secrets.json.unreadable-<time>`), and never a token. Its step is to link again by code,
-and "Link a machine…" opens that dialog over Health check. A connection that opens to the Machine, linking it again or
+and "Link a machine…" opens that dialog over Health check. After a lost secrets file this Machine has a new certificate,
+so the step starts on the other one: remove this Machine there, under Machines. Until then it refuses to link with the
+text for a wrong code, and each try counts as a failed attempt. A connection that opens to the Machine, linking it again or
 removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or
 connected. The row never opens First run by itself. Settings → Health is of this Machine in a window on a Linked machine
 too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
@@ -404,11 +413,15 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   in the middle makes the transcripts differ, and the key confirmation fails on both sides. A captured exchange cannot
   be checked against other codes offline. Each side introduces itself only after the other's confirmation held. The
   side that shows the code stores the link once the typing side has accepted it, and the typing side stores it after
-  that, so it never dials with a token the other does not know.
+  that, so it never dials with a token the other does not know. Then the typing side closes the socket. The side with
+  the code waits for that close, 15 seconds at most, before it says "Linked with" and dials. A close with code 4001 or
+  4002 says that the typing side kept nothing, and the link is dropped.
 - **Tokens.** Each side issues the other 32 random bytes. It keeps only the SHA-256 hash of the token it issued, and
   the token it presents goes to the secrets file. Entering needs both the token and the certificate of one Linked
   machine. A 401 from a Machine whose certificate checked out means it has forgotten this one, so this side forgets it
-  too.
+  too. The one exception is a link just stored whose socket broke, or stayed open past the 15 seconds: after its first
+  401 worfy dials once more a second later, and the second 401 counts. A 401 to the token of an earlier link does not
+  touch the link made since.
 - **An address is only a hint.** A Bonjour announcement or an address typed by hand proves nothing until the
   remembered certificate answers there. An incoming connection that passed the checks updates the remembered address
   too. The `.local` name is learnt only from an announcement at the address of an open connection.
@@ -515,7 +528,9 @@ for all of them: the close goes to M only when the last window lets go.
 
 **Tests.**
 
-- Contract: `test/contract/link-pairing.test.ts` (RFC 9382 vectors, pairing), `test/contract/link-server.test.ts` (the
+- Contract: `test/contract/link-pairing.test.ts` (RFC 9382 vectors, pairing), `test/contract/link-pairing-end.test.ts`
+  (a late last message, a link not confirmed, the window closed on the typing side), `test/contract/link-by-name.test.ts`
+  (names, also with several addresses), `test/contract/link-server.test.ts` (the
   certificate, the checks before the handshake, revoke, the heartbeat, size limits),
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the

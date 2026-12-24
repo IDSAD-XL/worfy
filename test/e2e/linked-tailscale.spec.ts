@@ -1,6 +1,6 @@
 // "Link a machine" and Tailscale on a built worfy (worfy-link ticket 29; ADR-0070, point 5): the
-// window marks this Machine's Tailscale addresses, lists them first while "Link through Tailscale"
-// is on, and says under the address field where the port comes from and that a MagicDNS name goes
+// window lists this Machine's Tailscale addresses first, marked, while "Link through Tailscale" is on
+// (worfy-polish ticket 382: only then), and says under the address field where the port comes from and that a MagicDNS name goes
 // there. The machine's interfaces are given by WORFY_LINK_INTERFACES: the run needs no tailnet, and
 // the server still listens on 127.0.0.1 only (launchApp).
 import { expect, test, type Page } from '@playwright/test'
@@ -31,7 +31,7 @@ const shownAddresses = (window: Page): Promise<string[]> =>
       }),
     )
 
-test('"Link a machine" marks the Tailscale address, lists it first with "Link through Tailscale" on, and tells where the port comes from', async () => {
+test('"Link a machine" lists the Tailscale address first and marked with "Link through Tailscale" on, not at all with it off, and tells where the port comes from', async () => {
   const launched = await launchApp({ env: { WORFY_LINK_INTERFACES: JSON.stringify(INTERFACES) } })
   try {
     const { window } = launched
@@ -41,13 +41,13 @@ test('"Link a machine" marks the Tailscale address, lists it first with "Link th
     const port = /:(\d+)$/.exec(first)?.[1] ?? ''
     expect(port).toMatch(/^\d+$/)
 
-    // Off (a fresh Machine): the interfaces' order, the Tailscale addresses marked all the same.
-    await expect.poll(() => shownAddresses(window)).toEqual([`192.168.1.20:${port}`, `100.64.0.3:${port} Tailscale`, `[fd7a:115c:a1e0::1]:${port} Tailscale`])
-    await expect(window.getByTestId('link-tailscale-mark').first()).toBeVisible()
+    // Off (a fresh Machine): the server takes nobody over Tailscale, so those addresses are not shown.
+    await expect.poll(() => shownAddresses(window)).toEqual([`192.168.1.20:${port}`])
     await expect(window.getByTestId('link-address-hint')).toHaveText('The address and its port are under the code in Link a machine on the other worfy.')
 
     await setTailscale(window, true)
     await expect.poll(() => shownAddresses(window)).toEqual([`100.64.0.3:${port} Tailscale`, `[fd7a:115c:a1e0::1]:${port} Tailscale`, `192.168.1.20:${port}`])
+    await expect(window.getByTestId('link-tailscale-mark').first()).toBeVisible()
     await expect(window.getByTestId('link-address-hint')).toHaveText(
       'The address and its port are under the code in Link a machine on the other worfy. Through Tailscale, type its MagicDNS name or Tailscale address with that port, like pc:52000.',
     )
@@ -61,7 +61,7 @@ test('"Link a machine" marks the Tailscale address, lists it first with "Link th
     await window.getByRole('button', { name: 'Back' }).click()
 
     await setTailscale(window, false)
-    await expect.poll(() => shownAddresses(window)).toEqual([`192.168.1.20:${port}`, `100.64.0.3:${port} Tailscale`, `[fd7a:115c:a1e0::1]:${port} Tailscale`])
+    await expect.poll(() => shownAddresses(window)).toEqual([`192.168.1.20:${port}`])
     await snapshotThemes(window, '29-link-a-machine-tailscale-off')
   } finally {
     await launched.close()

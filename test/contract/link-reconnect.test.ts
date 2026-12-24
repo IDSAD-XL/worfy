@@ -29,6 +29,7 @@ import {
 } from '../../src/main/link/discovery'
 import { LinkConnection } from '../../src/main/link/connection'
 import { LinkLogFile, teeLinkConsole } from '../../src/main/link/log-file'
+import { PAIRING_FAILED } from '../../src/main/link/pairing'
 import { LinkService, stopLink, wireAppLink, type AppLink, type LinkServiceOptions } from '../../src/main/link/service'
 import { TailnetSelfName } from '../../src/main/link/tailscale'
 import { accessOf } from '../../src/shared/ipc/channels'
@@ -658,7 +659,12 @@ describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', 
     await restartWith(a, { health: reports })
 
     const [row] = rows(reports)
-    expect(row).toMatchObject({ status: 'fail', severity: 'non-critical', actions: [{ id: 'link-machine', label: 'Link a machine…' }] })
+    expect(row).toMatchObject({
+      status: 'fail',
+      severity: 'non-critical',
+      hint: 'On each Linked machine first remove this one: Machines in its sidebar, the row of this Machine, Remove. Then link it again by code: open Link a machine… on both computers',
+      actions: [{ id: 'link-machine', label: 'Link a machine…' }],
+    })
     expect(row?.detail).toMatch(/^the link secrets file could not be read and was set aside as secrets\.json\.unreadable-[0-9TZ-]+: the tokens of the Linked machines are gone$/)
     expect(JSON.stringify(reports.current())).not.toContain(secret)
 
@@ -666,6 +672,30 @@ describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', 
     const c = await bench.machine('c')
     await bench.link(a, c)
     expect(rows(reports)).toEqual([])
+  })
+
+  it('the step after a lost secrets file links the two again, to the letter; without its first part B refuses', async () => {
+    const reports = new HealthReports()
+    const a = await bench.machine('a')
+    const b = await bench.machine('b')
+    await bench.link(a, b)
+    await a.service.stop()
+    writeFileSync(join(a.dataDir, 'link', 'secrets.json'), '{"version":1,')
+    await restartWith(a, { health: reports })
+    const pair = async (): Promise<string> =>
+      a.service.pair({ host: '127.0.0.1', port: bench.portOf(b), code: await bench.codeOf(b) }).then(
+        ({ name }) => `linked with ${name}`,
+        (error: unknown) => (error as Error).message,
+      )
+
+    // A stranger with the right code who claims a known id is told nothing of why.
+    expect(await pair()).toBe(PAIRING_FAILED)
+    expect(rows(reports)).toHaveLength(1)
+    b.service.revoke(a.service.machine.id)
+    expect(await pair()).toBe('linked with b')
+    expect(rows(reports)).toEqual([])
+    await b.service.connect(a.service.machine.id)
+    expect(online(b, a)).toBe(true)
   })
 })
 
