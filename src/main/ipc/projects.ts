@@ -30,6 +30,7 @@ import {
   projectsRemove,
   projectsRemoveProject,
   projectsReviewerBuild,
+  projectsReviewerBuilding,
   projectsReviewerDelete,
   projectsReviewerGet,
   projectsReviewerLater,
@@ -600,7 +601,10 @@ export default [
 
   defineHandler(projectsReviewerBuild, async ({ id, refresh }) => {
     const { sharedLauncher } = await import('./actions')
-    const { nodeId, sessionId } = sharedLauncher().buildTeamReviewer(store.get(id).id, { refresh: refresh === true })
+    const projectId = store.get(id).id
+    const { nodeId, sessionId } = sharedLauncher().buildTeamReviewer(projectId, { refresh: refresh === true })
+    // The offer still on screen in a window would start a second Session (worfy-polish ticket 360).
+    toEveryWindow((client) => emit(client, projectsReviewerBuilding, { projectId }))
     return { nodeId, sessionId }
   }),
 

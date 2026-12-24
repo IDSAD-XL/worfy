@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reviewOfferKey, showReviewOffer } from '../../src/renderer/projects/review-offer'
 import { ProjectSettings } from '../../src/renderer/shell/ProjectSettings'
+import { isToastShown, resetToasts } from '../../src/renderer/toast/toasts'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
 
 // The shell of a Project's Terminals in "Project settings…" (worfy-windows ticket 10). The field is
@@ -27,6 +29,8 @@ vi.mock('../../src/renderer/ipc', () => ({
   invoke: (channel: string, input?: unknown) => answer(undefined, channel, input),
   invokeOn: (machine: string | null, channel: string, input?: unknown) => answer(machine, channel, input),
   windowMachine: () => null,
+  subscribe: () => () => undefined,
+  showSubscribeError: () => undefined,
   hasPreloadBridge: () => (globalThis as { worfy?: unknown }).worfy !== undefined,
 }))
 vi.mock('../../src/renderer/projects/useProjects', () => ({
@@ -74,6 +78,7 @@ const chooseShell = (label: string): void => {
 }
 
 beforeEach(() => {
+  resetToasts()
   main.calls.length = 0
   main.shells = undefined
   main.readOnly = {}
@@ -336,6 +341,45 @@ describe('Team reviewer in Project settings', () => {
     await press('Build')
     expect(refused.onClose).not.toHaveBeenCalled()
     expect(within(section()).getByRole('alert').textContent).toBe('The Project is not in the list')
+  })
+
+  // worfy-polish ticket 360: the toast's own "Build" would start a second Session.
+  describe('with the offer to build it on screen', () => {
+    const offered = (): boolean => isToastShown(reviewOfferKey(PROJECT.id))
+
+    it.each([
+      ['as the sidebar names this Machine', { machine: null }],
+      ['with no Machine named', {}],
+    ])('"Build" closes the offer: one Session, and no "Later" recorded (%s)', async (_name, props) => {
+      main.answers['projects.reviewer.build'] = { ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } }
+      showReviewOffer(PROJECT.id)
+      showReviewOffer('other-2')
+      await open(props)
+      expect(offered()).toBe(true)
+      await press('Build')
+      expect(offered()).toBe(false)
+      expect(isToastShown(reviewOfferKey('other-2'))).toBe(true)
+      expect(asked('projects.reviewer.build')).toHaveLength(1)
+      expect(asked('projects.reviewer.later')).toEqual([])
+    })
+
+    it('a refused "Build" leaves the offer', async () => {
+      main.answers['projects.reviewer.build'] = { ok: false, error: 'The Project is not in the list' }
+      showReviewOffer(PROJECT.id)
+      await open()
+      await press('Build')
+      expect(within(section()).getByRole('alert').textContent).toBe('The Project is not in the list')
+      expect(offered()).toBe(true)
+      expect(asked('projects.reviewer.later')).toEqual([])
+    })
+
+    it('"Build" of the same Project id on another Machine leaves the offer of this one', async () => {
+      main.answers['projects.reviewer.build'] = { ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } }
+      showReviewOffer(PROJECT.id)
+      await open({ machine: 'mini-machine' })
+      await press('Build')
+      expect(offered()).toBe(true)
+    })
   })
 
   it('"Update" of a built reviewer starts the generator with refresh and closes the window (worfy-human-review ticket 10)', async () => {

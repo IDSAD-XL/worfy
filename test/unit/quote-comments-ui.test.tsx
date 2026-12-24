@@ -395,10 +395,11 @@ describe('a popover whose Session is out of sight (worfy-polish ticket 359)', ()
     fireEvent.click(await screen.findByTestId('quote-button'))
     const popover = await screen.findByTestId('quote-popover')
     fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: 'Like this' } })
-    const answer = globalThis.worfy!.invoke
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const answer = bridge.invoke as (channel: string, input: unknown) => Promise<unknown>
     let release = () => {}
     const held = new Promise<void>((done) => (release = done))
-    globalThis.worfy!.invoke = ((channel: string, input: unknown) => held.then(() => (answer as (channel: string, input: unknown) => Promise<unknown>)(channel, input))) as typeof answer
+    bridge.invoke = ((channel: string, input: unknown) => held.then(() => answer(channel, input))) as typeof bridge.invoke
     fireEvent.paste(within(popover).getByTestId('quote-popover-text'), { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })], items: [], getData: () => '' } })
     storeKey = `${own}-other`
     rerender(<Harness />)
