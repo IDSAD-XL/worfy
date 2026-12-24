@@ -486,15 +486,23 @@ describe('a write goes through a temporary file and a rename', () => {
         closeSync(openSync(lock, 'w'))
         disk.lock = 'EPERM'
         disk.tries = 0
-        const change = s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: 'b10b' } }))
-        // More tries than a folder's refusal gets; then the lock goes, one more is refused, and the next is taken.
-        await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(12), { timeout: ms(5_000) })
-        await rm(lock)
-        const at = disk.tries
-        while (disk.tries === at) await new Promise((done) => setImmediate(done))
-        disk.lock = null
-        expect((await change).problem).toBeNull()
-        expect(s.onDisk()?.viewed).toEqual({ a: 'b10b' })
+        const from = Date.now()
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(from)
+        try {
+          const change = s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: 'b10b' } }))
+          // Longer than a folder's refusal gets; then the lock goes, one more is refused, and the next is taken.
+          await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(2), { timeout: ms(5_000) })
+          clock.mockReturnValue(from + 2 * REFUSED_MS)
+          await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(12), { timeout: ms(5_000) })
+          await rm(lock)
+          const at = disk.tries
+          while (disk.tries === at) await new Promise((done) => setImmediate(done))
+          disk.lock = null
+          expect((await change).problem).toBeNull()
+          expect(s.onDisk()?.viewed).toEqual({ a: 'b10b' })
+        } finally {
+          clock.mockRestore()
+        }
       })
     })
 
