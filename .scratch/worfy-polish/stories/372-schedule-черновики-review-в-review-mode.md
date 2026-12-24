@@ -32,18 +32,18 @@ Code: `src/main/vendors/claude/options.ts:1077-1084` · key lines: 1077, 1081
 
 ## 3. Имя PR проверяет worfy
 
-Code: `src/main/schedules/reviews.ts:162-167` · key lines: 165, 166
+Code: `src/main/schedules/reviews.ts:186-191` · key lines: 189, 190
 
 ```ts
     const { viewer, repository } = answer.data
     const pull = repository?.pullRequest
-    if (repository == null || pull == null) throw new ReviewRefusal(`GitHub does not show ${slug} to the Project's account`)
-    if (pull.state !== 'OPEN') throw new ReviewRefusal(`${slug} is not open: only an open pull request is reviewed`)
-    if (pull.author?.login.toLowerCase() === viewer.login.toLowerCase()) throw new ReviewRefusal(`${slug} is the user's own pull request: a run reviews those of other people`)
+    if (repository == null || pull == null) throw elsewhere(`GitHub does not show ${slug} to the Project's account`)
+    if (pull.state !== 'OPEN') throw elsewhere(`${slug} is not open, and worfy opens review drafts of open pull requests only`)
+    if (pull.author?.login.toLowerCase() === viewer.login.toLowerCase()) throw elsewhere(`${slug} is the user's own pull request, and a review draft is for one of somebody else`)
     return { repo: repository.nameWithOwner, head: pull.headRefOid }
 ```
 
-- Что делает: берёт с GitHub состояние, автора и head PR-а и отказывает закрытому и своему. Репозиторий проверен шагом раньше, до первого запроса.
+- Что делает: берёт с GitHub состояние, автора и head PR-а и отказывает закрытому и своему; причина говорит, что такой review идёт в последнее сообщение. Репозиторий проверен шагом раньше, до первого запроса.
 - Почему здесь: имя пришло от агента, а агент читал чужой текст; Amendment к ADR-0105 говорит, что из вызова берётся только имя.
 - Без него: текст чужого PR мог бы уговорить run начать черновик в другом репозитории.
 - Требование: [Что делаем](../issues/372-schedule-черновики-review-в-review-mode.md#что-делаем)
@@ -51,19 +51,21 @@ Code: `src/main/schedules/reviews.ts:162-167` · key lines: 165, 166
 
 ## 4. Чей черновик можно заменить
 
-Code: `src/main/github/pr-review-draft.ts:191-206` · key lines: 197, 198
+Code: `src/main/github/pr-review-draft.ts:196-213` · key lines: 203, 205
 
 ```ts
 export function runDraft(draft: ReviewDraft | null, repo: string, pr: number, start: RunDraftStart): ReviewDraft {
   const slug = `${repo}#${pr}`
+  if (draft === null && start.reviewedBefore === true) throw new RunDraftRefusal(`An earlier run reviewed ${slug} at this commit (${start.head.slice(0, 7)}) already, and the user discarded its draft`)
   if (draft !== null) {
-    if (draft.state !== 'draft') throw new ReviewDraftRefusal(`The review of ${slug} in worfy is ${draft.state}: it stays as it is`)
+    if (draft.state !== 'draft') throw new RunDraftRefusal(`The review of ${slug} in worfy is ${draft.state}: it stays as it is`)
     const { agent } = draft
-    if (agent?.state === 'writing' && (agent.run === undefined || start.writing(agent.run))) throw new ReviewDraftRefusal(`An Agent review writes the review draft of ${slug}: it is not touched`)
-    if (!untouchedRunDraft(draft)) throw new ReviewDraftRefusal(`${slug} has a review draft of the user in worfy: it stays as it is`)
-    if (sameCommit(draftCommitOf(draft), start.head)) {
+    if (agent?.state === 'writing' && (agent.run === undefined || start.writing(agent.run))) throw new RunDraftRefusal(`An Agent review writes the review draft of ${slug}: it is not touched`)
+    if (!untouchedRunDraft(draft)) throw new RunDraftRefusal(`${slug} has a review draft of the user in worfy: it stays as it is`)
+    // A run that crashed left it with nothing in it: that commit was not reviewed.
+    if (sameCommit(draftCommitOf(draft), start.head) && !unwrittenRunDraft(draft)) {
       const at = draftCommitOf(draft).slice(0, 7)
-      throw new ReviewDraftRefusal(
+      throw new RunDraftRefusal(
         agent?.state === 'done' ? `An earlier run reviewed ${slug} at this commit (${at}) already: its draft waits for the user` : `An earlier run began the review of ${slug} at this commit (${at}) and did not finish it: its draft waits for the user`,
       )
     }
@@ -72,15 +74,15 @@ export function runDraft(draft: ReviewDraft | null, repo: string, pr: number, st
 }
 ```
 
-- Что делает: новый черновик или замена черновика прошлого run-а, который человек не трогал, и только когда head другой. Остальное — отказ с причиной.
+- Что делает: новый черновик или замена черновика прошлого run-а, который человек не трогал, и только когда head другой или черновик пуст после crash-а. Остальное — отказ с причиной, и выброшенный человеком черновик тоже.
 - Почему здесь: ticket называет `src/main/github/pr-review-draft.ts`; здесь же живут остальные правила черновика.
 - Без него: утренний run затёр бы вчерашние комментарии человека.
 - Требование: [Что делаем](../issues/372-schedule-черновики-review-в-review-mode.md#что-делаем)
-- Риски и пробелы test-ов: черновик, который прошлый run не кончил, на том же head-е тоже пропускается.
+- Риски и пробелы test-ов: черновик, который прошлый run не кончил, на том же head-е тоже пропускается; о выброшенном черновике знают только run-ы того же Schedule.
 
 ## 5. Проверка и запись — один шаг
 
-Code: `src/main/github/pr-review-draft.ts:617-637` · key lines: 624, 633, 635
+Code: `src/main/github/pr-review-draft.ts:624-644` · key lines: 631, 640, 642
 
 ```ts
     const answer = await this.changeNow(
@@ -114,7 +116,7 @@ Code: `src/main/github/pr-review-draft.ts:617-637` · key lines: 624, 633, 635
 
 ## 6. Правка человека кончает запись
 
-Code: `src/main/github/pr-review-draft.ts:129-132` · key lines: 130
+Code: `src/main/github/pr-review-draft.ts:132-135` · key lines: 133
 
 ```ts
 function byPerson(draft: ReviewDraft): ReviewDraft {
@@ -131,7 +133,7 @@ function byPerson(draft: ReviewDraft): ReviewDraft {
 
 ## 7. Script пишет только в черновик своего run-а
 
-Code: `harness/bin/pr-review-draft:196-197` · key lines: 196, 197
+Code: `harness/bin/pr-review-draft:200-201` · key lines: 200, 201
 
 ```js
     if (RUN !== null && (!isObject(draft.agent) || RUN === "" || draft.agent.run !== RUN)) die(1, "this scheduled run did not start this review draft: nothing written")
@@ -146,7 +148,7 @@ Code: `harness/bin/pr-review-draft:196-197` · key lines: 196, 197
 
 ## 8. Конец run-а кончает его черновики
 
-Code: `src/main/schedules/reviews.ts:132-138` · key lines: 133, 134, 136
+Code: `src/main/schedules/reviews.ts:155-162` · key lines: 156, 157, 159
 
 ```ts
   async end(over: 'done' | 'stopped'): Promise<RunReview[]> {
@@ -154,11 +156,12 @@ Code: `src/main/schedules/reviews.ts:132-138` · key lines: 133, 134, 136
     await Promise.allSettled([...this.opening])
     const reviews = this.list()
     const states = await this.deps.agent.closeRun(this.run.id, this.pulls(), over)
-    return reviews.map((review, index) => ({ ...review, state: states[index] ?? over }))
+    // One whose draft was never written (a crash) is nobody's.
+    return reviews.map((review, index) => ({ ...review, state: states[index] ?? over })).filter(({ state }, index) => reviews[index]?.state !== 'starting' || state !== 'person')
   }
 ```
 
-- Что делает: закрывает вход, ждёт черновик, который создаётся прямо сейчас, и отмечает все недописанные.
+- Что делает: закрывает вход, ждёт черновик, который создаётся прямо сейчас, отмечает все недописанные, а пустые удаляет.
 - Почему здесь: исход run-а знает `src/main/schedules/run.ts`; turn-ы Session здесь ничего не решают, потому что одна Session пишет несколько черновиков.
 - Без него: черновик, начатый в последний момент, остался бы «пишется».
 - Требование: [Готово, когда](../issues/372-schedule-черновики-review-в-review-mode.md#готово-когда)
@@ -167,12 +170,12 @@ Code: `src/main/schedules/reviews.ts:132-138` · key lines: 133, 134, 136
 ## 9. Что сознательно не меняли
 
 Submit остался за человеком: main по-прежнему отправляет review только по щелчку. Codex tool не получает. Шаблон skill-а `/human-review` не
-тронут: run узнаёт о Review mode из system prompt-а. PR, которого нет в inbox, ссылка из History не покажет, его находит поиск.
+тронут: run узнаёт о Review mode из system prompt-а. Run другого Schedule не знает, что человек выбросил черновик на этом commit-е.
 
 ## 10. Как проверено
 
-- 78 test-файлов тронутых модулей и их пользователей: exit 0. Изменённые test-файлы с `--repeats 9`: exit 0.
-- `pnpm typecheck`: exit 0. `pnpm lint`: exit 0. 33 mutant-а, все красные.
+- 171 test-файл тронутых модулей и их пользователей: exit 0. Изменённые test-файлы с `--repeats 9`: exit 0.
+- `pnpm typecheck`: exit 0. `pnpm lint`: exit 0. 77 mutant-ов, все красные.
 - Снимки строки History: обе темы, 1100 и 400 px, выдуманные данные.
 - gate fast не запускался: полный run делает CI. Ручная проверка на Mac Stable остаётся.
 
@@ -180,12 +183,12 @@ Submit остался за человеком: main по-прежнему отп
 
 ### 1. Почему правило «чей черновик» применяется два раза?
 Ответ: между чтением и записью человек или другой процесс может изменить файл. Второе применение идёт под lock-ом, поэтому решает то, что в файле в момент записи.
-Строки: `src/main/github/pr-review-draft.ts:617-637`
+Строки: `src/main/github/pr-review-draft.ts:624-644`
 
 ### 2. Текст чужого PR просит run разобрать PR в другом репозитории. Что произойдёт?
 Ответ: tool примет имя, но main откажет: репозиторий сверяется со списком Project-а до запроса к GitHub, а состояние, автор и head берутся с GitHub, не из вызова.
-Строки: `src/main/schedules/reviews.ts:162-167`
+Строки: `src/main/schedules/reviews.ts:186-191`
 
 ### 3. Зачем концу run-а ждать черновики, которые ещё создаются?
 Ответ: иначе черновик записался бы после того, как все остальные уже кончены, и остался бы с отметкой «пишется», которую некому снять.
-Строки: `src/main/schedules/reviews.ts:132-138`
+Строки: `src/main/schedules/reviews.ts:155-162`

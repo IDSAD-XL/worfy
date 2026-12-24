@@ -33,16 +33,23 @@ Source: сообщение владельца, 2026-12-24 («ежедневно�
 - [x] Test: run начинает черновик, пишет комментарий и done; черновик открыт в Review mode; на GitHub ничего не ушло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/harness-pr-review-draft.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/schedule-review-drafts.test.ts test/contract/schedule-review-tool.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/harness-pr-review-draft.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/schedule-review-drafts.test.ts test/contract/schedule-review-tool.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [x] Test: черновик человека и идущий Agent review не изменены; свой PR, чужой репозиторий и закрытый PR — отказ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [x] Test: повторный run на том же head-е пропускает PR, на новом заменяет только черновик без правок человека.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [x] Test: остановка, сбой и перезапуск worfy не оставляют «пишется».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/schedule-run-handover.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-drafts.test.ts test/contract/schedule-run-handover.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [x] Test: способ начать черновик есть только у run-а по расписанию.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-tool.test.ts test/unit/agent-options.test.ts` exit 0 · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-review-tool.test.ts test/unit/agent-options.test.ts` exit 0 · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [x] Снимок строки History на обеих темах. Документы и Amendment. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 33 mutant-а, все красные · mac - · de319ab0a7f77cf80e44665474f92c0e0f4e2270
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 77 mutant-ов, все красные · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: расписание с `/human-review`, Run now; черновики видны в PR inbox.
   - needs: mac stable
@@ -62,18 +69,28 @@ PR (репозиторий Project-а, открыт, чужой), создаёт
 - **Правка человека.** Комментарий, Stop, Take over или Discard кончают запись этого черновика, run идёт к следующему PR. Комментарий в
   черновике run-а пишется на диск сразу, а не через 500 ms: иначе script успевал дописать поверх.
 - **Конец.** Done — черновики `done`; сбой, 2 часа, Needs you, непродолженный перезапуск — `stopped`; продолженный run пишет дальше.
+  Пустой черновик без `done` — не review: worfy его удаляет, не считает, и следующий run начинает его снова.
 - **Предел** — 10 PR за run (`RUN_REVIEWS_MAX`): run длится 2 часа, review занимает около десяти минут.
-- **History**: «Reviewed 4 pull requests» и ссылка на каждый PR в Pull requests; «not finished» и «handled by you» рядом с такими.
-- **Уведомление** — одно на run. Done с черновиками теперь уведомляет (дополняет пункт 9 ADR-0118), без них молчит, как раньше.
+- **History**: «Reviewed 4 pull requests» и ссылка на каждый PR в Pull requests; «not finished», «handled by you» и «not reviewed» рядом
+  с такими. PR-а нет в inbox — ссылка открывает поиск `owner/name#41`, он показывает этот PR и chip Review draft.
+- **Уведомление** — одно на run, щелчок ведёт к первому черновику. Done с черновиками теперь уведомляет (дополняет пункт 9 ADR-0118), без них молчит, как раньше.
 
 Что стоит знать:
 
-- PR, который не в inbox (ревью у человека не просили и он в PR не участвует), ссылка из History не покажет: view скажет, что PR не в
-  inbox. Его находит поиск, там же виден chip Review draft.
+- Когда Review mode не может взять review (свой PR, GitHub Enterprise, GitHub не ответил, у Project-а нет Profile), а prompt его просит,
+  весь текст идёт в последнее сообщение. Когда review уже чей-то, run не пишет его нигде.
+- Выброшенный человеком черновик runs того же Schedule на том же commit-е не начинают снова; run другого Schedule об этом не знает.
 - Черновик, который прошлый run не успел кончить, на том же head-е тоже пропускается: он ждёт человека.
 - Даже пустой черновик человека и отправленный review (worfy хранит его 30 дней) закрывают PR для run-а. Это самый осторожный выбор.
 - Codex tool не получает: его черновики по-прежнему в последнем сообщении.
 - Script узнаёт run по переменным окружения Session. Агент, который их сотрёт, пишет по прежним правилам Agent review и может дописать
   свой комментарий в черновик человека; тексты человека script не меняет никогда. Это сила самого Bash: тот же файл он может и открыть.
 
-33 mutant-а, все красные. gate fast не запускался: полный run делает CI. Windows и настоящий Claude Code здесь не проверялись.
+77 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows и настоящий Claude Code здесь не проверялись.
+
+### Раунд 1 review
+
+Четыре med и все low из списка исправлены. Кроме названного выше: `git show` в `harness/bin/pr-review-draft` читает строки до lock-а, а перед
+rename script проверяет, что lock ещё его; `takeUpRun` не берёт черновик с неподтверждённым Submit; crash между строкой run-а и черновиком
+не выдаётся за «handled by you» и не мешает начать этот PR снова; отправленный за время run-а review не считается ждущим; в баре
+Review mode у черновика run-а свой текст. По дороге найдено и исправлено: `PendingOpens` терял поле заметки, по которому view ищет PR.
