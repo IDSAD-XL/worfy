@@ -21,6 +21,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
 const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDialog')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { ASSISTANT_DRAFT, clearDraft } = await import('../../src/renderer/session/drafts')
 
 const NOW = Date.UTC(2026, 10, 25, 9, 0)
 
@@ -78,6 +79,7 @@ const view = (over: Partial<AssistantView> = {}): AssistantView => ({
 const card = (id: string): HTMLElement => screen.getAllByTestId('assistant-item').find((each) => each.getAttribute('data-item-id') === id)!
 
 beforeEach(() => {
+  clearDraft(ASSISTANT_DRAFT)
   ipc.invoke.mockReset()
   ipc.invoke.mockResolvedValue({ ok: true, value: {} })
   useAssistant.setState({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null })
@@ -534,6 +536,57 @@ describe('the box to write and the Journal filters (mutation-2026-12-13-r14 tick
     await act(async () => undefined)
     expect(box().value).toBe('hello')
     expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('what is typed and not sent is there after the panel closed and opened again, several lines whole (worfy-polish ticket 367)', () => {
+    const { unmount } = render(<AssistantPanel view={view()} />)
+    fireEvent.change(box(), { target: { value: 'one\ntwo' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal' }))
+    expect(box().value).toBe('one\ntwo')
+    unmount()
+    render(<AssistantPanel view={view()} />)
+    expect(box().value).toBe('one\ntwo')
+  })
+
+  it('and after a restart of worfy; a send takes it out of the storage at once', async () => {
+    const { unmount } = render(<AssistantPanel view={view()} />)
+    fireEvent.change(box(), { target: { value: 'not sent yet' } })
+    unmount()
+    window.dispatchEvent(new Event('pagehide'))
+    vi.resetModules()
+    const again = await import('../../src/renderer/assistant/AssistantPanel')
+    render(<again.AssistantPanel view={view()} />)
+    expect(box().value).toBe('not sent yet')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(box().value).toBe('')
+    expect(Object.keys(localStorage)).toEqual([])
+    await waitFor(() => expect(sends()).toEqual([['assistant.send', { text: 'not sent yet' }]]))
+  })
+
+  it('a message main did not take leaves alone what is written by then', async () => {
+    let answer: (result: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation((channel: string) => (channel === 'assistant.send' ? new Promise((done) => (answer = done)) : Promise.resolve({ ok: true, value: {} })))
+    render(<AssistantPanel view={view()} />)
+    fireEvent.change(box(), { target: { value: 'the first' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.change(box(), { target: { value: 'the next' } })
+    await act(async () => answer({ ok: false, error: 'busy' }))
+    expect(box().value).toBe('the next')
+  })
+
+  it('is as tall as its text, to the limit of a Session’s field, and one line again after a send', () => {
+    vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLTextAreaElement) {
+      return 8 + 18 * this.value.split('\n').length
+    })
+    render(<AssistantPanel view={view()} />)
+    const heights = [1, 4, 40].map((lines) => {
+      fireEvent.change(box(), { target: { value: Array.from({ length: lines }, () => 'line').join('\n') } })
+      return box().style.height
+    })
+    expect(heights).toEqual(['26px', '80px', '200px'])
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(box().style.height).toBe('26px')
+    vi.restoreAllMocks()
   })
 
   it('Shift+Enter starts a new line and sends nothing; Enter sends the message once', async () => {

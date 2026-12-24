@@ -12,7 +12,8 @@ import { isArchived, type Layout } from '../../shared/layout/types'
 //   Codex alike, the Orchestrator and a Product Session — MessageInput.tsx) and the field of a Session
 //   Node on the Canvas (`node`: canvas/nodes/SessionNode.tsx) each keep their own. The Node, not the
 //   Session, is the key: the Session view's field is made again per Node (SessionView.tsx), and a
-//   Node keeps its field whichever Session runs on it.
+//   Node keeps its field whichever Session runs on it. The box to write to the Assistant has one
+//   draft too (ASSISTANT_DRAFT, worfy-polish ticket 367).
 // - The draft in memory is the one copy of the text: every field mounted under a key shows it and
 //   changes it (useDraft). Focus mode draws a Node in a tile while the Canvas keeps its own copy
 //   mounted (focus/FocusMode.tsx); both fields show what either one types, and a send from either
@@ -61,6 +62,9 @@ const FIELDS: readonly DraftField[] = ['chat', 'node']
 export function draftKey(field: DraftField, projectId: string, nodeId: string): string {
   return `${field}:${projectId}/${nodeId}`
 }
+
+/** The key of the draft of the box to write to the Assistant (assistant/AssistantPanel.tsx): of the Machine, not of a Node. */
+export const ASSISTANT_DRAFT = 'assistant'
 
 /** A Session by its id of then, and by its conversation (the SDK session id), which outlives the id over a restart. */
 const draftSessionSchema = z.object({ sessionId: z.string().min(1), conversation: z.string().min(1) })

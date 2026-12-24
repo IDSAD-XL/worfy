@@ -20,6 +20,7 @@ import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from './drafts'
+import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
@@ -27,7 +28,7 @@ import { PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS } from './product-session'
 import { useSlashMenu } from './SlashMenu'
 
 // The input field of a Session: Return sends, Shift+Return starts a new line, ↑ and ↓ in an empty
-// field step through the prompts sent before, and the field grows with its text. While the
+// field step through the prompts sent before, and the field grows with its text (growing-field.ts). While the
 // Session runs a turn, Return still sends: main puts the message in the Session's queue and sends
 // it after the turn (ticket 19); "Interrupt" (or Escape) stops the turn. Items of the bottom bar
 // come from composer/ (composer/index.ts): the model, effort and permission pickers and the queue
@@ -126,9 +127,6 @@ export interface MessageInputHandle {
   /** Files dropped on the chat: attached, or the reason they are not when the field is off. */
   drop(files: readonly File[]): void
 }
-
-/** The tallest the field grows before it scrolls, in px. */
-const MAX_HEIGHT = 200
 
 /** The items of the bar's two lines (composer/index.ts): the hint line's, and the controls line's. */
 const hintItems = composerItems.filter((item) => item.line === 'hint')
@@ -332,13 +330,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   // A long paste the review sheet holds (MaskingSheet.tsx): nothing of it is in the field yet.
   const [held, setHeld] = useState<HeldPaste | null>(null)
 
-  // Grows with the text up to MAX_HEIGHT.
-  useLayoutEffect(() => {
-    const element = field.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`
-  }, [text])
+  useGrowingField(field, text)
 
   /** Reads the selection from the field: after a click, a key or a selection change moved it. */
   const readCaret = (element: HTMLTextAreaElement | null = field.current) => {

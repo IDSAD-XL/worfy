@@ -6,6 +6,8 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import type { AssistantView, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
+import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft } from '../session/drafts'
+import { useGrowingField } from '../session/growing-field'
 import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
@@ -449,15 +451,23 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
   )
 }
 
+/**
+ * The box to write to the Assistant. It grows with its text as a Session's field does (session/growing-field.ts), and what
+ * is typed and not sent is its draft (session/drafts.ts; worfy-polish ticket 367): there again after another section, a
+ * closed panel or a restart. A send empties it at once; a message main did not take comes back, unless another one is
+ * being written by then.
+ */
 function Composer({ on }: { on: boolean }): ReactElement {
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
+  const field = useRef<HTMLTextAreaElement>(null)
+  useGrowingField(field, draft)
   const send = () => {
     const text = draft.trim()
     if (text === '' || !on) return
+    clearDraft(ASSISTANT_DRAFT)
     void sendMessage(text).then((taken) => {
-      if (!taken) return
-      setDraft('')
-      useAssistant.setState({ tab: 'chat' })
+      if (taken) useAssistant.setState({ tab: 'chat' })
+      else if (readDraft(ASSISTANT_DRAFT) === '') keepDraft(ASSISTANT_DRAFT, draft)
     })
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -469,6 +479,7 @@ function Composer({ on }: { on: boolean }): ReactElement {
   return (
     <div className="w-asst-composer">
       <textarea
+        ref={field}
         rows={1}
         aria-label="Message to Assistant"
         placeholder={on ? 'Ask Assistant, or tell it what to change…' : 'Assistant is off on this machine'}
