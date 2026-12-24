@@ -55,6 +55,10 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 - `qmd-common.cjs` — what `bin/qmd-mcp`, `bin/qmd-refresh`, `bin/qmd-sync-main` and `bin/qmd-collections`
   share: the folders of qmd, the node qmd runs on, which qmd to start, the lock of an index update and the
   update itself. `node qmd-common.cjs --update-job` is that update as a background process.
+- `qmd-copy.cjs` — the git copy of a project's main branch that qmd reads: where it lies, whether it holds the
+  project's repository or another one (one repository written as https and as ssh is the same), who else reads
+  the folder, and the clone that takes the place of a copy of another repository, which is kept under another
+  name. `bin/qmd-collections`, `bin/qmd-sync-main` and `bin/project-connect` use it.
 - `input-words.json` — words of the languages people write tickets and texts in, other than English. This
   is data about the input of projects, not a protocol of the Harness: the Harness itself writes and
   prints only English words, and these lists let its scripts read what people wrote in their own

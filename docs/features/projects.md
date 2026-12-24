@@ -587,7 +587,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   Profile, which the dialog and the notice after the removal say. A listed Project inside the folder that has a Profile
 of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
-  Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
+  Profile names them) are named in that notice, and so is the git copy of the main branch that qmd read (`~/.cache/qmd/<profile>-<branch>`,
+  or the folder in `qmd.mirror.path`), which the Harness does not delete; a copy that another Project reads is not named, nor one whose readers cannot be told. Moving a Project between Full and Silent mode is not part of it.
 - "Remove project…" also works when the Project's folder is not there: moved, deleted, or on a disk that is not connected.
   `bin/profile` cannot open such a folder, so worfy looks for its path in the gate registry of this Machine, by the rules
   `bin/profile` has: the nearest entry of the folder or above it, else the Profile over several repositories whose common

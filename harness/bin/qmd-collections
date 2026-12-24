@@ -13,7 +13,10 @@
 //   Full mode    the git copy of the main branch, the one qmd-sync-main pulls
 //                (`qmd-sync-main --describe`: ~/.cache/qmd/<project>-<branch>, or qmd.mirror.path).
 //                No copy — it is cloned here from the project's origin, with the token of
-//                github.account when there is one, the global gh account untouched. The
+//                github.account when there is one, the global gh account untouched. A copy that is there and
+//                holds another repository (a removed project had the same name) is renamed to
+//                <copy>.before-<UTC time>, and a clone of the project's own takes its place; one in qmd.mirror.path, or one another project reads, is a refusal
+//                (lib/qmd-copy.cjs). The
 //                collections get `update: node "<plugin>/bin/qmd-sync-main" <project>`: qmd runs that
 //                line as `bash -c <line>`, on Windows too, so the path has `/` and the quotes of bash.
 //   Silent mode  the Workflow folder (the profile's workflow.folder, by default
@@ -50,6 +53,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
+const { copyOf, ownCopy, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -97,9 +101,9 @@ function registryMatch() {
     }
     const hit = repos.find((r) => r && r.profile === NAME && r.match)
     if (!hit) die(1, `profile ${NAME} is not in the registry ${cfg}`)
-    return hit.match
+    return [repos, hit.match]
 }
-const MATCH = registryMatch()
+const [REPOS, MATCH] = registryMatch()
 
 const run = (cmd, argv, opts = {}) => spawnSync(cmd, argv, { encoding: "utf8", windowsHide: true, ...opts })
 const runScript = q.runScript
@@ -225,6 +229,81 @@ const writeProfile = (raw, before) => {
     return true
 }
 
+// --- the lock of an index update ------------------------------------------------------------
+// The lock shared with qmd-mcp and qmd-refresh: `qmd update` checks out the shared copies.
+const LOCK = q.lockDir()
+// An abandoned lock (q.abandoned): worfy kills this script with its process group (at a time limit, on
+// quit), and the lock it held stays; qmd-mcp drops such a lock only when it starts.
+const abandoned = q.abandoned
+// Waits for the lock and takes it, with this process's pid in it; ends the script with `then` when it stays held.
+function takeLock(then) {
+    fs.mkdirSync(CACHE, { recursive: true })
+    const deadline = Date.now() + LOCK_WAIT_MS
+    let locked = false
+    while (!locked) {
+        try {
+            fs.mkdirSync(LOCK)
+            locked = true
+        } catch {
+            if (abandoned(LOCK)) {
+                // Moved aside under a name of its own before it is deleted: another waiter may have taken the lock
+                // between the check and here, and a plain delete would take its lock away. The rename is atomic,
+                // the check is repeated on what was moved, and a live lock is put back.
+                const aside = `${LOCK}.abandoned-${process.pid}-${Date.now()}`
+                try {
+                    fs.renameSync(LOCK, aside)
+                } catch {
+                    continue // gone already, or moved aside by another waiter: the next mkdir decides
+                }
+                if (abandoned(aside)) say(`${LOCK} was left by a holder that is gone: taken`)
+                else {
+                    // shortcut: a third process may mkdir the lock while the live one is aside, and then both hold
+                    // it; three runs within milliseconds of each other is the only way there, redo with a lock file
+                    // held by the OS (flock) once the Harness has a helper for one.
+                    try {
+                        fs.renameSync(aside, LOCK)
+                        continue
+                    } catch {}
+                }
+                fs.rmSync(aside, { recursive: true, force: true })
+                continue
+            }
+            if (Date.now() > deadline) die(1, `${LOCK} is held for over ${LOCK_WAIT_MS / 1000} s — ${then}`)
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+        }
+    }
+    q.writeLockPid(process.pid)
+}
+
+// --- the git copy of a Full mode project ------------------------------------------------------
+const copyFacts = () => {
+    const d = runScript(SYNC_BIN, ["--describe", NAME])
+    if (d.status !== 0) die(1, `qmd-sync-main --describe ${NAME}: ${failure(d)}: ${(d.stderr || d.stdout || "").trim()}`)
+    const [copy, branch, account] = d.stdout.replace(/\n$/, "").split("\t")
+    if (!copy || !branch) die(1, `qmd-sync-main --describe ${NAME} printed no copy and branch: ${d.stdout.trim()}`)
+    // The token of the profile's account, as qmd-sync-main takes it; the active gh account stays as it is.
+    const auth = account
+        ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`]
+        : []
+    return { copy, branch, auth, there: fs.existsSync(path.join(copy, ".git")) }
+}
+// A copy that holds another repository (a removed project had the same name) is cloned anew, or refused: exit 1.
+// Whether it was cloned anew.
+function checkCopy({ copy, branch, auth }) {
+    const withLock = (work) => {
+        takeLock("nothing changed, run qmd-collections again later")
+        try {
+            return work()
+        } finally {
+            q.dropLock()
+        }
+    }
+    const own = ownCopy({ name: NAME, copy, branch, named: copyOf(P).named, collections: named, connected: named.length > 0, auth, repos: REPOS, withLock })
+    if (own && own.error) die(1, own.error)
+    if (own) say(own.replaced)
+    return own !== null
+}
+
 // --- the profile already names its collections: only the update: paths and the memory folder ---
 const index = readIndex()
 const named = (P.qmd && Array.isArray(P.qmd.collections) && P.qmd.collections) || []
@@ -245,31 +324,30 @@ if (named.length > 0) {
             if (writeProfile(raw, before)) say(`qmd.covers of ${PROFILE_FILE} names ${memoryPath}`)
         }
     } else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
+    if (MODE === "full") {
+        const facts = copyFacts()
+        if (checkCopy(facts)) say("qmd indexes the new copy on its next update")
+    }
     process.exit(0)
 }
 
 // --- where the documents are read from ---------------------------------------------------
 let source // the folder the docs and tickets collections are read from
 let update = null // the update: of those collections
+let facts = null // the git copy of a Full mode project, as copyFacts gives it
 if (MODE === "full") {
-    const d = runScript(SYNC_BIN, ["--describe", NAME])
-    if (d.status !== 0) die(1, `qmd-sync-main --describe ${NAME}: ${failure(d)}: ${(d.stderr || d.stdout || "").trim()}`)
-    const [copy, branch, account] = d.stdout.replace(/\n$/, "").split("\t")
-    if (!copy || !branch) die(1, `qmd-sync-main --describe ${NAME} printed no copy and branch: ${d.stdout.trim()}`)
+    facts = copyFacts()
+    const { copy, branch, auth } = facts
     source = copy
     update = updateLine(NAME)
-    if (!fs.existsSync(path.join(copy, ".git"))) {
+    if (!facts.there) {
         if (fs.existsSync(copy) && fs.readdirSync(copy).length > 0)
             die(1, `${copy} exists and is not a git copy — not cloning into it`)
         const origin = run("git", ["-C", MATCH, "remote", "get-url", "origin"])
         if (origin.status !== 0 || !origin.stdout.trim()) die(1, `${MATCH} has no origin to clone the copy from`)
-        // The token of the profile's account, as qmd-sync-main takes it; the active gh account stays as it is.
-        const auth = account
-            ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`]
-            : []
         fs.mkdirSync(path.dirname(copy), { recursive: true })
         const clone = run("git", [...auth, "clone", "-q", "--depth", "1", "--branch", branch, origin.stdout.trim(), copy])
-        if (clone.status !== 0) die(1, `cloning ${origin.stdout.trim()} (${branch}) into ${copy} failed: ${(clone.stderr || "").trim()}`)
+        if (clone.status !== 0) die(1, withoutUser(`cloning ${origin.stdout.trim()} (${branch}) into ${copy} failed: ${(clone.stderr || "").trim()}`))
         say(`cloned the copy of ${branch}: ${copy}`)
     }
 } else if (MODE === "silent") {
@@ -324,6 +402,8 @@ const foreign = wanted.filter((w) => {
 if (foreign.length > 0)
     die(1, foreign.map((w) => `collection ${w.name} in ${INDEX_YML} reads ${index.collections.get(w.name).path}, not ${w.path}`).join("; ") + " — someone else's, nothing changed")
 
+const replaced = facts !== null && facts.there && checkCopy(facts) // the copy held another repository
+
 // --- index.yml ---------------------------------------------------------------------------
 const lines = index.lines.slice()
 const block = (w) => [
@@ -367,7 +447,7 @@ raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
 raw.qmd.collections = names
 raw.qmd.covers = covers
 if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
-if (!indexChanged) {
+if (!indexChanged && !replaced) {
     say("index.yml already had these collections — nothing else to do")
     process.exit(0)
 }
@@ -383,50 +463,11 @@ if (!qmd) {
     process.stderr.write(`qmd-collections: qmd not found: the collections are recorded, qmd indexes them on its next update; until then ${q.GREP_FALLBACK}\n`)
     process.exit(0)
 }
-// The lock shared with qmd-mcp and qmd-refresh: `qmd update` checks out the shared copies.
-const LOCK = q.lockDir()
-fs.mkdirSync(CACHE, { recursive: true })
-// An abandoned lock (q.abandoned): worfy kills this script with its process group (at a time limit, on
-// quit), and the lock it held stays; qmd-mcp drops such a lock only when it starts.
-const abandoned = q.abandoned
-const deadline = Date.now() + LOCK_WAIT_MS
-let locked = false
-while (!locked) {
-    try {
-        fs.mkdirSync(LOCK)
-        locked = true
-    } catch {
-        if (abandoned(LOCK)) {
-            // Moved aside under a name of its own before it is deleted: another waiter may have taken the lock
-            // between the check and here, and a plain delete would take its lock away. The rename is atomic,
-            // the check is repeated on what was moved, and a live lock is put back.
-            const aside = `${LOCK}.abandoned-${process.pid}-${Date.now()}`
-            try {
-                fs.renameSync(LOCK, aside)
-            } catch {
-                continue // gone already, or moved aside by another waiter: the next mkdir decides
-            }
-            if (abandoned(aside)) say(`${LOCK} was left by a holder that is gone: taken`)
-            else {
-                // shortcut: a third process may mkdir the lock while the live one is aside, and then both hold
-                // it; three runs within milliseconds of each other is the only way there, redo with a lock file
-                // held by the OS (flock) once the Harness has a helper for one.
-                try {
-                    fs.renameSync(aside, LOCK)
-                    continue
-                } catch {}
-            }
-            fs.rmSync(aside, { recursive: true, force: true })
-            continue
-        }
-        if (Date.now() > deadline) die(1, `${LOCK} is held for over ${LOCK_WAIT_MS / 1000} s — the collections are recorded, run \`qmd update\` later`)
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
-    }
-}
+takeLock("the collections are recorded, run `qmd update` later")
 // The first qmd command on a machine writes the models it resolves into index.yml (`models:`), and
 // from then on they win over the environment: so every qmd command of the Harness runs with the
 // models of qmd-mcp, never with qmd's defaults.
-const qmdEnv = q.qmdEnv({ QMD_EMBED_MODEL: q.EMBED_MODEL })
+const qmdEnv = q.qmdEnv({ QMD_EMBED_MODEL: q.EMBED_MODEL, [q.LOCK_HOLDER]: String(process.pid) })
 if (P.language && P.language.docs === "ru") qmdEnv.QMD_GENERATE_MODEL = q.RU_GENERATE_MODEL
 // worfy ends a running script on its exit with SIGTERM to the script's process group; a terminal sends INT or
 // HUP to it. With a listener node does not die at once: `qmd update` in the same group ends, spawnSync returns
@@ -441,7 +482,6 @@ const release = (signal) => {
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, release)
 let updated
 try {
-    fs.writeFileSync(path.join(LOCK, "pid"), String(process.pid))
     updated = run(...q.qmdCommand(qmd, ["update"]), { cwd: HOME, stdio: "inherit", env: qmdEnv })
 } finally {
     fs.rmSync(LOCK, { recursive: true, force: true })
