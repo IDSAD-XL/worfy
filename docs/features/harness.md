@@ -658,7 +658,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `loop-log` | The loops the call log saw: each case of an agent that repeated a call a fourth time, and the count of cases |
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
-| `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads |
+| `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads. A copy of another repository is not pulled but replaced, as `qmd-collections` does it |
 | `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
 | `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
@@ -666,6 +666,15 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 it stops with one line that says why, and agents search with grep over the Profile's `qmd.fallback_grep`. One index serves all Projects, and it may lag behind: agents
 check what it finds against the working tree. Installing qmd and its models is an action of [First run](onboarding.md), and without the app
 the script `qmd-install` does it after the same question.
+In Full mode the documents are read from a git copy of the main branch, `~/.cache/qmd/<project>-<branch>`, which stays when the
+Project is removed. When a Project finds a copy there of another repository (a removed Project had the same name, or its origin
+changed), `qmd-collections` and `qmd-sync-main` clone its own repository next to the copy, under the lock of the index update,
+and put the clone in its place; the old copy is deleted only then. The same repository written another way (https or ssh, with or
+without `.git`, a user in the URL) is not another one. The copy stays as it is, and the scripts name the folder and both origins
+without user or token, when the clone fails, when `qmd.mirror.path` of the Profile names the folder, and when another Project or
+a collection that is not the Project's reads it. `qmd-collections` then exits 1, and `qmd-sync-main` leaves the reason in
+`~/.cache/qmd/sync-failed-<project>`: until it is settled, collections that already read the copy still answer from it. On Windows a copy cannot be
+replaced from inside `qmd update`, and that reason names the command to run: `qmd-collections <project>`.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 
@@ -752,6 +761,7 @@ Main tests: `harness/bin/tests/` and `harness/hooks/tests/` are shell tests, whi
 `test/contract/harness-scripts-1.test.ts` to `test/contract/harness-scripts-4.test.ts`.
 `harness/bin/tests/plugin-neutral.test.sh` is the test of the text above. `test/contract/harness-plugin.test.ts` pins
 the manifest and keeps out of `harness/` what is not the Harness. Also `test/contract/harness-qmd.test.ts`,
+`test/contract/harness-qmd-copy.test.ts` (whose repository the copy of qmd holds),
 `test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts`,
 `test/unit/agent-options.test.ts`, `test/unit/claude-init-plugins.test.ts` and `test/unit/claude-harness-hooks.test.ts`
 (the copy that did not load), and `test/e2e/harness-did-not-load.spec.ts` (its notice). The guarantees:

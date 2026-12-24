@@ -223,7 +223,7 @@ the way the project really runs them.
 | `code_stories.exempt_paths` | strings \| null | folders from the root of the repository, each written `<folder>/` and compared as written (no glob). `bin/land` merges a PR of a ticket without a Code story when the PR, from its fork point, only adds or changes plain files in them. A deleted or moved file, a symbolic link, a submodule, a path with `..` or a backslash, no change at all or a diff that cannot be read — the story is required; a story the PR does have is checked all the same. Absent, `null` or a list with any other entry (one line in the log of `land`) — no exemption. Written by `bin/profile-set --field code_stories.exempt_paths` | `land` (the merge guard), `profile-set` |
 | `qmd.collections` | strings | `qmd` collections where an answer about the project is expected. A hint, not a filter: agents search the whole index and do not pass this list into the `collections` parameter. Filled by the Harness, not by hand: `bin/qmd-collections <name>` adds `<name>-docs`, `<name>-tickets` and `<name>-memory` to the qmd index and writes their names here; a profile that already names collections present in the index keeps them, and only their `update:` is pointed at the plugin's `qmd-sync-main` | all agents; written by qmd-collections |
 | `qmd.covers` | string | what lies in them; written by `bin/qmd-collections` together with `qmd.collections` | all agents |
-| `qmd.mirror.path` | path \| absent | the git copy of the main branch that the qmd collections of a Full mode project are read from; absent — `~/.cache/qmd/<name>-<branch>`. `~/` is expanded | qmd-sync-main, qmd-collections, qmd-refresh |
+| `qmd.mirror.path` | path \| absent | the git copy of the main branch that the qmd collections of a Full mode project are read from; absent — `~/.cache/qmd/<name>-<branch>`. `~/` is expanded. A folder named here is never replaced: when it holds a copy of another repository, `qmd-collections` and `qmd-sync-main` refuse and name both origins | qmd-sync-main, qmd-collections, qmd-refresh |
 | `qmd.mirror.branch` | string \| absent | the branch of that copy; absent — `worktree.base` without `origin/`, and without it `main` | qmd-sync-main, qmd-collections, qmd-refresh |
 | `qmd.fallback_grep` | strings | where to search with `grep` if `qmd` is silent | scout |
 | `review.lenses` | strings | the project's review lenses; the orchestrator gives each reviewer one. What a lens looks for is described in `agents/reviewer.md`, section "Lens descriptions"; a description applies to the lens of the same name, and a lens that has no description there is read by its name | orchestrator |
@@ -371,7 +371,8 @@ server of `.mcp.json` (only after the user agreed to the models: `$HARNESS_HOME/
 with `downloaded`), `qmd-refresh` is the Stop hook that updates the index when a main branch moved,
 `qmd-sync-main <name>` pulls the copy of `qmd.mirror`, and `qmd-collections <name>` adds a project's
 collections. `qmd-collections` reads the documents from that copy in Full mode (it clones the copy
-when there is none, with the token of `github.account`) and from the Workflow folder in Silent mode
+when there is none, with the token of `github.account`, and clones it anew when it holds another
+repository, left by a removed project of the same name) and from the Workflow folder in Silent mode
 (`workflow.folder`, by default `$HARNESS_HOME/projects/<name>/workflow`); it writes `index.yml` (a
 dated copy of the old one next to it), the `qmd` field of `profile.json` and nothing in the project's
 repository.

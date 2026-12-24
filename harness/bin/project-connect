@@ -36,7 +36,9 @@
 //                  history) — exit 1, nothing removed: the user moves it out first. A rollback that
 //                  cannot put everything back keeps the staging folder ($HARNESS_HOME/.remove-*) and
 //                  names it; staging folders left by an earlier run are named in stderr and in
-//                  `leftover`, never deleted.
+//                  `leftover`, never deleted. The git copy qmd read the project's documents from
+//                  (~/.cache/qmd/<name>-<branch> or qmd.mirror.path) stays too and is named in `leftover`,
+//                  unless another project reads it.
 //   --check        only the checks; writes nothing.
 //   --schema-only  only the schema of profiles/draft.schema.json; writes nothing.
 //   --facts <dir>  only reads: what a draft needs that only a command could tell (owner decision
@@ -59,7 +61,7 @@
 // (with --check: { ok: true, name, gateKeys, workflowFolder }; with --remove: { name, removed: { profileDir,
 // gateKeys, runs, qmd: { status, reason, removed, kept }, leftover } }, runs null when there was none, status
 // "removed", "skipped" or "failed", leftover the staging folders still in the Harness home — earlier ones and
-// this run's when it could not be deleted after the commit); on exit 1 { ok: false, errors: [{ path, kind, message }] }, kind is
+// this run's when it could not be deleted after the commit — and the project's git copy of qmd); on exit 1 { ok: false, errors: [{ path, kind, message }] }, kind is
 // "schema", "conflict", "value" or "write".
 // Environment: HARNESS_HOME (default ~/.claude/worfy-harness). Tests only: PROJECT_CONNECT_FAIL_AT
 // (profile | workflow | gate | exclude | commit — fail as that step starts; --remove: profile | gate |
@@ -76,6 +78,7 @@ const HOME = process.env.HOME || require("node:os").homedir()
 const HARNESS_HOME = path.resolve(process.env.HARNESS_HOME || path.join(HOME, ".claude", "worfy-harness"))
 const BIN = path.dirname(fs.realpathSync(__filename))
 const { SCHEMA_FILE, loadDraftSchema, validate } = require("../lib/draft-schema.cjs")
+const { copyOf, otherReaders } = require("../lib/qmd-copy.cjs")
 const QMD_COLLECTIONS = process.env.PROJECT_CONNECT_QMD_BIN || path.join(BIN, "qmd-collections")
 const QMD = process.env.PROJECT_CONNECT_QMD || "qmd"
 // A Node script (bin/qmd-collections) is started with the node running this one: Windows does not
@@ -431,21 +434,22 @@ if (mode === "remove") {
 
     // --- qmd, after the commit: a failure here is reported and puts nothing back ---
     const collections = stored && isObject(stored.qmd) && Array.isArray(stored.qmd.collections) ? stored.qmd.collections.filter((c) => typeof c === "string" && c !== "") : []
+    const others = [] // the profiles that stay
+    const projectsDir = path.join(HARNESS_HOME, "projects")
+    for (const other of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
+        try {
+            const profile = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8"))
+            if (isObject(profile)) others.push({ name: other, profile: { ...profile, name: other } })
+        } catch {
+            /* not a profile folder, or an unreadable profile: it names nothing */
+        }
+    }
     if (noQmd) removed.qmd = { status: "skipped", reason: "skipped: --no-qmd", removed: [], kept: collections }
     else if (collections.length === 0) removed.qmd = { status: "skipped", reason: "the profile names no qmd collections", removed: [], kept: [] }
     else if (!qmdInstalled()) removed.qmd = { status: "skipped", reason: "qmd is not installed", removed: [], kept: collections }
     else {
         // A collection another profile names too (the qmd field of a profile may name shared ones) stays.
-        const elsewhere = new Set()
-        const projectsDir = path.join(HARNESS_HOME, "projects")
-        for (const other of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
-            try {
-                const theirs = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8")).qmd
-                for (const c of (isObject(theirs) && Array.isArray(theirs.collections) && theirs.collections) || []) elsewhere.add(c)
-            } catch {
-                /* not a profile folder, or an unreadable profile: it names nothing */
-            }
-        }
+        const elsewhere = new Set(others.flatMap(({ profile }) => (isObject(profile.qmd) && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []))
         const done = []
         const failed = []
         for (const c of collections.filter((c) => !elsewhere.has(c))) {
@@ -457,6 +461,13 @@ if (mode === "remove") {
         const reasons = [...failed]
         if (kept.length > 0) reasons.push(`kept, another profile names them: ${kept.join(", ")}`)
         removed.qmd = { status: failed.length > 0 ? "failed" : done.length > 0 ? "removed" : "skipped", reason: reasons.join("; ") || null, removed: done, kept }
+    }
+    // The copy is not deleted: a person may have named the folder, and the same repository connected again uses it.
+    try {
+        const { copy } = copyOf({ ...stored, name })
+        if (fs.existsSync(path.join(copy, ".git")) && otherReaders(name, copy, [{ name, profile: { qmd: { collections } } }, ...others]).length === 0) removed.leftover.push(copy)
+    } catch (e) {
+        err(`the git copy of the project for qmd is not known: ${e.message}`)
     }
     out({ name, removed })
     process.exit(0)

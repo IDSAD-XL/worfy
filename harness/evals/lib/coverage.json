@@ -163,6 +163,7 @@
     "lib/profile-rules.cjs": ["bin/profile"],
     "lib/protected-areas.cjs": ["hooks/guard.mjs"],
     "lib/qmd-common.cjs": ["bin/qmd-refresh"],
+    "lib/qmd-copy.cjs": ["bin/qmd-sync-main"],
     "lib/scheduled-run-command.mjs": ["hooks/guard.mjs"],
     "lib/tickets-place.cjs": ["bin/land"],
     "lib/verdict.cjs": ["reviewer-verdict", "bin/land", "bin/verdict"],
