@@ -58,10 +58,10 @@ export function hunkHeight(hunk: DiffHunk, layout: DiffLayout): number {
   return HUNK_HEADER_HEIGHT + rows * LINE_HEIGHT
 }
 
-/** The height of a file's patch before it is read: its lines added and deleted, and some context. */
+/** The height of a file's patch before it is read: its lines added and deleted, and some context; a note's without counts. */
 export function unreadHeight(file: Pick<ChangedFile, 'additions' | 'deletions' | 'binary' | 'fold'>): number {
-  if (file.binary || file.fold !== null) return NOTE_HEIGHT
-  const lines = (file.additions ?? 0) + (file.deletions ?? 0)
+  if (file.binary || file.fold !== null || file.additions === null || file.deletions === null) return NOTE_HEIGHT
+  const lines = file.additions + file.deletions
   return HUNK_HEADER_HEIGHT + Math.max(1, lines + 6) * LINE_HEIGHT
 }
 
