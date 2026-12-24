@@ -23,12 +23,37 @@ Source: проверка кода на дефекты, 2026-12-24 (scan install,
 
 ## Готово, когда
 
-- [ ] Test: нажатие мимо, Esc и Cancel с правками и без них.
-- [ ] Test: вписанный Slack сохраняется вместе с серверами по умолчанию; Save другой правки не пишет `mcp.allowed`.
-- [ ] Test: строка о недостающих серверах и кнопка; список, где они есть, без строки.
-- [ ] Снимок поля на обеих темах. Документы, где это описано. Mutant-ы красные.
+- [x] Test: нажатие мимо, Esc и Cancel с правками и без них.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
+- [x] Test: вписанный Slack сохраняется вместе с серверами по умолчанию; Save другой правки не пишет `mcp.allowed`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
+- [x] Test: строка о недостающих серверах и кнопка; список, где они есть, без строки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
+- [x] Снимок поля на обеих темах. Документы, где это описано. Mutant-ы красные.
+  - evidence: commit pass · worfy-polish/374: Edit profile keeps unsaved edits and shows the default MCP servers · - - · 08fa06298dce4860048dc08e6d4ca58aad954203
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/projects/EditProfile.tsx`, `src/shared/workflow/mcp-servers.ts`
+
+## Итог
+
+**Правки не теряются.** С несохранёнными правками нажатие мимо окна ничего не делает. Esc и Cancel спрашивают внизу окна «Close without saving your
+edits?». «Discard edits» закрывает окно, «Keep editing», ещё один Esc или новая правка возвращают к форме, фокус встаёт туда, где был. Второй Esc
+не закрывает окно намеренно: два быстрых нажатия снова потеряли бы набранное. Правка, возвращённая к прежнему значению, правкой не считается.
+
+**MCP servers.** Поле без значения в Profile показывает `plugin_worfy_qmd, worfy-canvas`. Save другой правки оставляет `mcp.allowed` без значения,
+вписанное имя сохраняется вместе с ними. Очищенное поле теперь значит «ни одного сервера» (`[]`): раньше у Profile-а без списка пустое поле значило
+«не задано», но теперь человек стирает видимый список. Возвращённый руками список по умолчанию снова «не задано».
+
+**Список без нужного сервера.** Под полем строка, чего лишены новые Session-ы, и «Add to the list»: имена встают в поле, пишет их только Save.
+В форме без Save (Linked machine, read-only) строка есть, кнопки нет.
+
+**Остальные списки окна.** Того же дефекта нет: у «Review lenses» и «Ticket lenses» нет значения по умолчанию, а под «Skills allowed» уже написано,
+что незаданное поле значит все.
+
+Test-ы: `test/unit/edit-profile.test.tsx`. 14 mutant-ов, все красные. Поле на обеих темах, со списком
+по умолчанию и без нужных серверов, снято и просмотрено на статической странице с кодом worfy и выдуманными данными в headless Chromium; там же проверен
+путь фокуса. Снимки не из приложения, поэтому в репозиторий не положены. Приложение и e2e не запускались, gate fast
+не запускался: полный run делает CI. Windows не проверялась.
