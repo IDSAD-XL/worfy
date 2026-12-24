@@ -76,6 +76,8 @@ export class SessionLane {
     let model: string = ASSISTANT_SESSION_MODEL
     const ended = (end: PlayEnd, result: Played['result'] = null): Played => ({ end, model, result })
     await this.leaving
+    // Stopped while the one before it ended: a second try of the Chat waits here, inside its turn in the lane.
+    if (this.closed) return ended('stopped')
     let query: AssistantQuery
     try {
       query = await start()

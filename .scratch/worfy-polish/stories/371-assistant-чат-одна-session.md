@@ -10,29 +10,36 @@ Kind: pr · Epic: worfy-polish · Ticket: 371 · PR: - · Language: ru
 
 ## 2. Сообщение продолжает разговор или начинает новый
 
-Code: `src/main/assistant/session/chat.ts:194-202` · key lines: 197, 198, 199
+Code: `src/main/assistant/session/chat.ts:216-231` · key lines: 217, 220, 222, 225, 227, 229
 
 ```ts
-  private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
-    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null }
-    const before = talk.conversation
-    const first = await this.turn(talk, wake, text, before === null ? 'new' : null, onNew)
-    const refused = before !== null && !first.began && (first.played.end === 'result' || first.played.end === 'no-result' || first.played.end === 'broke')
-    const last = refused ? await this.lost(talk, wake, text, onNew) : first
+    const resumed = talk.conversation !== null
+    const until = this.options.now() + this.options.timeLimitMs
+    const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
+    let last = await turn(resumed ? null : 'new')
+    if (resumed && this.untaken(last) && !isGone(last)) {
+      this.options.log(`[assistant] Claude Code did not take the message (${reasonOf(last) ?? last.played.end}): the conversation is resumed once more`)
+      last = await turn(null)
+    }
+    // A Claude Code worfy could not start says nothing of the conversation: it stays for the next message.
+    if (resumed && this.untaken(last) && last.played.end !== 'not-started') {
+      this.options.log('[assistant] the conversation of the chat could not be continued: a new Session starts')
+      last = await turn('lost')
+    }
     if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
     return { sessionId: last.sessionId, played: last.played }
   }
 ```
 
-- Что делает: пробует продолжить прежнюю Session. Если Claude Code кончился сам и сообщения не принял, то же сообщение получает новая Session. Прерванный запуск (Stop, предел времени) не повторяется.
-- Почему здесь: ticket требует, чтобы сообщение не терялось и не уходило дважды; решение принято в одном месте, до записи расхода.
-- Без него: удалённый transcript оставил бы чат без ответа навсегда, а повтор после любой ошибки посылал бы сообщение дважды.
+- Что делает: пробует продолжить прежнюю Session. Нет transcript-а — сообщение сразу получает новая Session. Claude Code кончился по другой причине и сообщения не принял — тот же `resume` ещё раз, и только потом новая Session. Прерванный запуск (Stop, предел времени) не повторяется; срок у всех попыток общий, расход записан один раз.
+- Почему здесь: ticket требует, чтобы сообщение не терялось и не уходило дважды. Второй `resume` добавлен после review: сбой запуска ничего не говорит о разговоре, который цел на диске.
+- Без него: один неудачный запуск стоил бы всего разговора, а повтор после любой ошибки посылал бы сообщение дважды.
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
-- Риски и пробелы test-ов: удалённый transcript проверен с настоящим binary; смена аккаунта — нет.
+- Риски и пробелы test-ов: удалённый transcript проверен с настоящим binary; смена аккаунта — нет. Паузы между попытками нет: сбой, который длится дольше секунды, обе попытки встретят одинаково.
 
 ## 3. Когда сообщение считается принятым
 
-Code: `src/main/assistant/session/chat.ts:238-245` · key lines: 239, 240, 242, 244
+Code: `src/main/assistant/session/chat.ts:268-275` · key lines: 269, 270, 272, 274
 
 ```ts
         onMessage: (message) => {
@@ -53,7 +60,7 @@ Code: `src/main/assistant/session/chat.ts:238-245` · key lines: 239, 240, 242, 
 
 ## 4. Чем Session чата отличается от Session пробуждения
 
-Code: `src/main/vendors/claude/assistant-session.ts:94-97` · key lines: 95, 96
+Code: `src/main/vendors/claude/assistant-session.ts:97-100` · key lines: 98, 99
 
 ```ts
 function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options, 'sessionId' | 'resume' | 'persistSession' | 'settings'> {
@@ -68,9 +75,24 @@ function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options,
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: test сравнивает опции чата и пробуждения целиком. Системный prompt чата идёт с `snapshot: false`; что правила новой версии действуют, проверено с настоящим binary.
 
-## 5. Чужой текст остаётся данными во всём разговоре
+## 5. `@путь` в чужом тексте
 
-Code: `src/main/assistant/session/prompt.ts:147-159` · key lines: 151, 154, 156
+Code: `src/main/vendors/claude/attachments.ts:15-16` · key lines: 16
+
+```ts
+/** The variables of a Claude Code that takes `@path` of its prompt as plain text. */
+export const PLAIN_PROMPT_ENV: Readonly<Record<string, string>> = Object.freeze({ CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
+```
+
+- Что делает: даёт Claude Code переменную, с которой `@путь` в prompt-е остаётся текстом. Она стоит у чата, у пробуждений и у одиночных запросов worfy: черновик профиля, Code story, Habit, Summary, narrator, Terminal AI, проверки Slack и Jira.
+- Почему здесь: найдено на review: Claude Code сам читает названный файл в сообщение, без tool-а и мимо Masking. Одиночные запросы читают файлы своими tools, где путь проверяет `read-guard.ts`.
+- Без него: название чужого PR с `@` и путём отправило бы модели локальный файл, и он остался бы в разговоре.
+- Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
+- Риски и пробелы test-ов: чат, пробуждение, одиночный запрос и Summary проверены с настоящим binary; Terminal AI и проверки источников — только по опциям.
+
+## 6. Чужой текст остаётся данными во всём разговоре
+
+Code: `src/main/assistant/session/prompt.ts:149-161` · key lines: 153, 156, 158
 
 ```ts
   return [
@@ -94,9 +116,9 @@ Code: `src/main/assistant/session/prompt.ts:147-159` · key lines: 151, 154, 156
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: test-ы проверяют текст prompt-а, а не то, как модель его слушается.
 
-## 6. Срок сжатия
+## 7. Срок сжатия
 
-Code: `src/main/assistant/session/chat.ts:283-291` · key lines: 285, 287, 289, 290
+Code: `src/main/assistant/session/chat.ts:313-321` · key lines: 315, 317, 319, 320
 
 ```ts
   private due(): { now: true } | { now: false; wait: number | null } {
@@ -116,9 +138,9 @@ Code: `src/main/assistant/session/chat.ts:283-291` · key lines: 285, 287, 289, 
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: час жизни cache взят из документации и типов SDK; на настоящем сервисе не измерен.
 
-## 7. Одно сжатие на паузу
+## 8. Одно сжатие на паузу
 
-Code: `src/main/assistant/session/chat.ts:311-318` · key lines: 314, 317, 318
+Code: `src/main/assistant/session/chat.ts:341-348` · key lines: 344, 347, 348
 
 ```ts
   private async compact(): Promise<void> {
@@ -137,9 +159,9 @@ Code: `src/main/assistant/session/chat.ts:311-318` · key lines: 314, 317, 318
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: неудачное сжатие в эту паузу не повторяется; разговор идёт как есть.
 
-## 8. Расход — разница итогов
+## 9. Расход — разница итогов
 
-Code: `src/main/assistant/session/chat.ts:266-274` · key lines: 269, 270, 271, 273
+Code: `src/main/assistant/session/chat.ts:296-304` · key lines: 299, 300, 301, 303
 
 ```ts
     const spent = began ? talk.conversation?.spent : undefined
@@ -159,9 +181,9 @@ Code: `src/main/assistant/session/chat.ts:266-274` · key lines: 269, 270, 271, 
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: ход, прерванный без `result`, попадает в расход со следующим; если следующего нет, он не учтён.
 
-## 9. Следующий процесс ждёт конца прежнего
+## 10. Следующий процесс ждёт конца прежнего
 
-Code: `src/main/assistant/session/lane.ts:136-147` · key lines: 138, 143, 146
+Code: `src/main/assistant/session/lane.ts:138-149` · key lines: 140, 145, 148
 
 ```ts
   private async leave(query: AssistantQuery, messages: AsyncIterator<unknown>, exitMs: number): Promise<void> {
@@ -184,7 +206,7 @@ Code: `src/main/assistant/session/lane.ts:136-147` · key lines: 138, 143, 146
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: пять секунд выбраны исполнителем. На медленном диске процесс может быть закрыт раньше, чем допишет.
 
-## 10. Session Assistant-а не видна в Project-ах
+## 11. Session Assistant-а не видна в Project-ах
 
 Code: `src/main/claude-home/registry.ts:76-77` · key lines: 77
 
@@ -199,28 +221,28 @@ const inProject = (cwd: string, roots: readonly string[]): boolean => inside(cwd
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: закрыты названные списки; новый список Session-ов должен сам спросить `ownSessionFolders`.
 
-## 11. Что сознательно не меняли
+## 12. Что сознательно не меняли
 
 - Права: те же tools, запреты и `dontAsk`. Автоматические пробуждения идут по-прежнему, каждое в своей Session без transcript-а.
 - Модель Assistant-а — константа, выбора в Settings нет и не появилось.
 - Начатый и прерванный ответ worfy не запрашивает снова.
 
-## 12. Как проверено
+## 13. Как проверено
 
-- Test-ы модуля и его прямых пользователей: 103 файла, exit 0. Test-ы пунктов «Готово, когда» — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 38 mutant-ов красные.
-- `resume`, отказ `resume` и `/compact` — с настоящим binary Claude Code против stand-in-а Messages API, во временной папке, без сети и входа.
+- Test-ы модуля и его прямых пользователей: 147 файлов, exit 0. Изменённые test-ы — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 64 mutant-а красные.
+- `resume`, отказ `resume`, `/compact` и `@путь` — с настоящим binary Claude Code против stand-in-а Messages API, во временной папке, без сети и входа.
 - gate fast не запускался: полный run — CI. Запросов к настоящей модели не было, поэтому срок prompt cache и цена сжатия взяты из документации.
 
 ## Проверить себя
 
 ### 1. Предел времени закрыл ответ на второй минуте молчания, `init` уже был. Получит ли то же сообщение новая Session?
-Ответ: нет. Новая Session берёт сообщение, только когда Claude Code кончился сам и без `init`; иначе оно могло бы уйти дважды.
-Строки: `src/main/assistant/session/chat.ts:194-202`
+Ответ: нет. Сообщение идёт ещё раз, только когда Claude Code кончился сам и без `init`; иначе оно могло бы уйти дважды.
+Строки: `src/main/assistant/session/chat.ts:216-231`
 
 ### 2. Mac уснул через 40 минут после сообщения и проснулся через два часа. Что станет с разговором?
 Ответ: сжатия не будет, час прошёл. Разговор остаётся целым, и следующее сообщение продолжит его.
-Строки: `src/main/assistant/session/chat.ts:283-291`
+Строки: `src/main/assistant/session/chat.ts:313-321`
 
 ### 3. Почему в ledger нельзя записать `total_cost_usd` из `result` как есть?
 Ответ: это итог всего разговора, и он переживает `resume`. Каждое сообщение стоит разницу с прошлым итогом.
-Строки: `src/main/assistant/session/chat.ts:266-274`
+Строки: `src/main/assistant/session/chat.ts:296-304`

@@ -232,7 +232,7 @@ export class AssistantChat {
 
   /** Whether Claude Code ended by itself before it took the message, so the message may go again. */
   private untaken({ began, played }: Turn): boolean {
-    return !began && !this.options.lane.stopped && ENDED_BY_ITSELF.has(played.end)
+    return !began && ENDED_BY_ITSELF.has(played.end)
   }
 
   /** One Claude Code with the person's message: `start` says a new Session's, null the conversation's own. */

@@ -33,7 +33,7 @@ afterEach(() => {
 })
 
 /** What one Claude Code does in place of an answer. */
-type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact'
+type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'refused-no-exit' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact'
 
 interface Start {
   spec: AssistantSessionSpec
@@ -99,8 +99,9 @@ function world(options: { context?: number; dir?: string } = {}) {
         throw new Error('spawn failed')
       }
       // Not for the conversation's sake, whatever its text says.
-      if (act === 'refused') {
+      if (act === 'refused' || act === 'refused-no-exit') {
         yield { type: 'result', subtype: 'error_during_execution', is_error: true, startup_failure_reason: 'managed_settings_invalid', errors: ['No conversation found with session ID'], total_cost_usd: 0, usage: {}, modelUsage: {} }
+        if (act === 'refused-no-exit') await closed
         return
       }
       if (act === 'hang-before-init') return void (await closed)
@@ -289,6 +290,8 @@ describe('a message is neither lost nor sent twice', () => {
     expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'answered', text: 'Answer to Second' })
     expect(onNew.mock.calls).toEqual([[{ lost: true }]])
     expect(sent(w, 'Second')).toBe(1)
+    // At once: the reason Claude Code gives says there is nothing to resume.
+    expect(w.chats().map(([mode]) => mode)).toEqual(['new', 'resume', 'new'])
     expect(w.started.at(-1)!.prompt).toMatch(/could not be continued/u)
     // Its cost is noted once: the refused start asked the model nothing.
     expect(w.calls).toHaveLength(2)
@@ -393,6 +396,16 @@ describe('a message is neither lost nor sent twice', () => {
     expect((await cut).outcome).toBe('stopped')
     await pass(30 * MIN)
     expect(late.started).toHaveLength(2)
+
+    // Between the two tries, while the first one's process ends.
+    const between = world()
+    await between.say('First')
+    between.acts = ['refused-no-exit']
+    const none = between.say('Second')
+    await pass(1)
+    between.sessions.stop()
+    expect((await none).outcome).toBe('stopped')
+    expect(between.started).toHaveLength(2)
   })
 
   it('New chat during the second try: the message ends in the conversation it was written in, the next one begins another', async () => {
@@ -446,8 +459,9 @@ describe('a message is neither lost nor sent twice', () => {
     expect([(await second).outcome, (await third).outcome]).toEqual(['stopped', 'stopped'])
     expect(w.started.at(-1)!.closed).toBe(true)
     expect(sent(w, 'Third')).toBe(0)
-    // Nor was a Claude Code started for it, to be closed at once.
+    // Nor was a Claude Code started for it, to be closed at once, or a call noted.
     expect(w.started).toHaveLength(2)
+    expect(w.calls).toHaveLength(2)
     w.restart()
     await w.say('Fourth')
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
