@@ -264,4 +264,11 @@ describe('the language of the text', () => {
     expect(languageName('ru')).toBe('Russian')
     expect(summaryInstructions(languageName('ru'))).toContain('In Russian.')
   })
+
+  it('the instructions settle what was answered, and forbid the greeting of the owner’s case', () => {
+    const text = summaryInstructions('Russian')
+    expect(text).toContain('«question the person has already answered» is settled: never ask for that decision again')
+    expect(text).toContain('one that «works now» waits for nothing')
+    expect(text).toContain('No greeting, no time of day')
+  })
 })

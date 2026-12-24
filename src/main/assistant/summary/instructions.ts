@@ -19,7 +19,7 @@ export function summaryInstructions(language: string): string {
     '',
     'What is already decided:',
     '- A record \u00abquestion the person has already answered\u00bb is settled: never ask for that decision again. You may say that the answer was given and what follows from it.',
-    '- In a session, `then_the_agent_was_told` comes after `agent_said_before`: whatever the agent asked before it has its answer. Only a session that \u00abwaits for the person\u00bb, or whose `then_the_agent_said` asks something, waits.',
+    '- In a session, `then_the_agent_was_told` comes after `agent_said_before`: whatever the agent asked before it has its answer. Only a session that \u00abwaits for the person\u00bb, or that ended its turn and whose `then_the_agent_said` asks something, waits; one that \u00abworks now\u00bb waits for nothing.',
     '- A session that ended its turn is not finished work by itself: say what the agent reported.',
     '',
     'How to write:',
