@@ -1,7 +1,8 @@
 # 386 — Поиск qmd нового Project не читает документы прежнего Project с тем же именем
 
 Type: task
-Status: claimed 2026-12-24T09:56Z
+Status: done 2026-12-24T15:52Z
+PR: #3392
 Branch: worfy-polish/386
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красным test-ом (scan First run и qmd, блок C)
@@ -37,6 +38,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` exit 0 · mac - · c98af5e45be3ba55bd32ac9fe4c5a6c3981df93e
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` exit 0 · mac - · 434fad441543034b26616994d0268a628847a0ae
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3389 · - - · d3d19bd3c013f7d812de8560566f6d4815e43fce
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 392 — Changes: изменённый файл, который нельзя прочитать, не прячет весь список
 
 Type: task
-Status: claimed 2026-12-24T15:12Z
+Status: done 2026-12-24T15:52Z
+PR: #3392
 Branch: worfy-polish/392
 Blocked by: 390
 Source: review 390 (2026-12-24), повторено Orchestrator-ом настоящим git
@@ -28,6 +29,7 @@ Source: review 390 (2026-12-24), повторено Orchestrator-ом насто
 - [x] Прежние test-ы Changes зелёные, mutant-ы красные. `docs/features/changes.md` говорит то же, что код; в ADR-0110 есть Amendment.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes test/unit/changes` и три test-а исходников, 15 файлов, exit 0; 18 mutant-ов красные · mac - · ca0437cfccca7c9ab8add064420a9ede4aa61732
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3391 · - - · d3d19bd3c013f7d812de8560566f6d4815e43fce
 
 ## Где в коде
 
