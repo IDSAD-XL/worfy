@@ -3,8 +3,10 @@
 // The secret is made up. A placeholder of Masking reads as [redacted] here.
 import { describe, expect, it } from 'vitest'
 import { maskText } from '../../src/shared/masking/engine'
+import { CURL_PROXY_PASSWORD, JSON_VALUES } from '../../src/shared/masking/command-forms'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { REDACTED, redactSecrets } from '../../src/shared/terminal-ai/redact'
+import { ms } from '../time-scale'
 
 const mask = (text: string): string => maskText(text, { level: 'secrets' }, new PlaceholderTable()).text.replace(/\u2039[A-Z_]+_\d+\u203a/g, REDACTED)
 
@@ -500,9 +502,240 @@ describe('the forms of a secret in a command line', () => {
     }
   })
 
+  // worfy-polish ticket 379. Each secret holds SECRET; both sides show the text around it as it was.
+  const SECRET = 'hunter2madeup'
+  /** `value` as JSON put into a string of other JSON `times` times. */
+  const nested = (value: unknown, times: number): string => escaped(JSON.stringify(value), times)
+  const escaped = (json: string, times: number): string => {
+    let text = json
+    for (let i = 0; i < times; i++) text = JSON.stringify(text).slice(1, -1)
+    return text
+  }
+  /** `text` with `secret` hidden by both sides and nothing else changed. */
+  const expectHidden = (text: string, secret = SECRET): void => {
+    expect(text).toContain(secret)
+    expect(redactSecrets(text)).toBe(text.replaceAll(secret, REDACTED))
+    expect(mask(text)).toBe(text.replaceAll(secret, REDACTED))
+  }
+  const expectShown = (text: string): void => {
+    expect(redactSecrets(text)).toBe(text)
+    expect(mask(text)).toBe(text)
+  }
+
+  it.each([
+    [`curl -U bob:${SECRET} https://x.dev`],
+    [`curl -x p.example.com:3128 --proxy-user bob:${SECRET} https://x.dev`],
+    [`curl --proxy-user=bob:${SECRET} https://x.dev`],
+    [`curl -Ubob:${SECRET} https://x.dev`],
+    [`curl -sSU bob:${SECRET} https://x.dev`],
+    [`curl -U 'bob:${SECRET}' https://x.dev`],
+    [`curl -U bob:"${SECRET}" https://x.dev`],
+    [`curl -u ann:${SECRET} -U bob:${SECRET} https://x.dev`],
+    [`curl --proxy-user bob:${SECRET} --user ann:${SECRET} https://x.dev`],
+    [`curl -H "Accept: a; b" -U bob:${SECRET} https://x.dev`],
+    [`{"command":"curl -U \\"bob:${SECRET}\\" https://x.dev"}`],
+    [`sudo /usr/bin/curl -U bob:${SECRET} https://x.dev`],
+  ])('hides the proxy password in %s', (text) => {
+    expectHidden(text)
+  })
+
+  it('hides a quoted proxy password of two words', () => {
+    expectHidden(`curl --proxy-user "bob:two ${SECRET}" https://x.dev`, `two ${SECRET}`)
+    expectHidden(`curl -U 'bob:two ${SECRET}' https://x.dev`, `two ${SECRET}`)
+  })
+
+  it.each([
+    'curl -U bob https://x.dev',
+    'curl -x p.example.com:3128 -U bob https://x.dev:8443/a',
+    'wget -U agent:1.0 https://x.dev',
+    'curl -H "x -U a:b" https://x.dev',
+    'curl https://x.dev; tool -U a:b',
+    'curl https://x.dev | tool --proxy-user a:b',
+    'my-curl -U a:b',
+    'tar -U a:b',
+    'curl -U and --proxy-user: the proxy',
+  ])('leaves %s as it is', (text) => {
+    expectShown(text)
+  })
+
+  it('leaves a reference after curl -U to Masking as it is', () => {
+    expect(mask('curl -U bob:$PROXY_PASSWORD https://x.dev')).toBe('curl -U bob:$PROXY_PASSWORD https://x.dev')
+    expect(mask('curl -U bob:<password> https://x.dev')).toBe('curl -U bob:<password> https://x.dev')
+  })
+
+  it.each([
+    [`+curl -u bob:${SECRET} https://x.dev`],
+    [`-curl -u bob:${SECRET} https://x.dev`],
+    [`++curl -u bob:${SECRET} https://x.dev`],
+    [`@@ -1 +1 @@\n-curl https://x.dev\n+curl -su bob:${SECRET} https://x.dev`],
+    [`+curl -U bob:${SECRET} https://x.dev`],
+    [`-/usr/bin/curl --user bob:${SECRET} https://x.dev`],
+    [`+/usr/bin/curl --user bob:${SECRET} https://x.dev`],
+    [`+wget --user bob:${SECRET} https://x.dev`],
+    [`-http -a bob:${SECRET} x.dev`],
+    [`    +curl -u bob:${SECRET} https://x.dev`],
+    [`{"lines":["+curl -u bob:${SECRET} https://x.dev"]}`],
+  ])('hides the password in the line of a diff %s', (text) => {
+    expectHidden(text)
+  })
+
+  it.each([
+    '+docker run -u 1000:1000 img',
+    '-sort -u a:b',
+    '+my-curl -u a:b',
+    'my-curl -u a:b',
+    'c++curl -u a:b',
+    'docker run --curl -u 1000:1000 img',
+    'a+curl -u a:b',
+    '+curl https://x.dev:8443/a',
+    '-  token: string',
+    '-token: string',
+    '-password = os.environ["DB"]',
+  ])('leaves the line %s as it is', (text) => {
+    expectShown(text)
+  })
+
+  it('hides the value of a name right after the - of a removed line, and only there', () => {
+    expectHidden(`+a\n-DB_PASSWORD=${SECRET}\n b`)
+    expect(mask(`-password: ${SECRET}`)).toBe(`-password: ${REDACTED}`)
+    const text = `run -token=${SECRET} here`
+    expect(mask(text)).toBe(text)
+  })
+
+  it.each([0, 1, 2, 3])('hides the value of a secret name in JSON escaped %i times', (times) => {
+    expectHidden(nested({ token: SECRET, note: 'x', id: 4 }, times))
+    expectHidden(nested({ a: { db_password: SECRET, clientSecret: SECRET } }, times))
+    expectHidden(nested({ token: SECRET }, times).replaceAll(':', ' : '))
+    // A value goes on over its own quotes and backslashes, and ends where the JSON ends it.
+    for (const value of [`a"${SECRET}`, `${SECRET}\\`, `${SECRET}"`, `a\\"b\\\\${SECRET}\t"`.replace('\t', '')]) {
+      expectHidden(nested({ token: value, note: 'x' }, times), nested(value, times).slice(2 ** times, -(2 ** times)))
+    }
+    // An escape JSON.stringify does not write, as PHP and Go do.
+    for (const value of [String.raw`${SECRET}\/b9`, String.raw`${SECRET}\u0026b9`]) {
+      expectHidden(escaped(`{"token":"${value}","note":"x"}`, times), escaped(value, times))
+    }
+    const long = `${SECRET}${'x'.repeat(3000)}`
+    expectHidden(nested({ token: long }, times), long)
+  })
+
+  it.each([0, 1, 2, 3])('leaves the other values of JSON escaped %i times alone', (times) => {
+    for (const value of [{ name: SECRET, note: 'the token x' }, { tokens: 4, tokenizer: 'cl100k' }, { password: '' }, { token: null, key: SECRET }]) {
+      expectShown(nested(value, times))
+    }
+    // What Masking takes for no secret in plain JSON either.
+    for (const value of [{ token: 'string' }, { token: '$API_TOKEN' }, { password: 'password' }, { pwd: '/srv/app' }, { passwordHint: 'At least 12 characters' }, { token: 'tok' }]) {
+      const text = nested(value, times)
+      expect(mask(text)).toBe(text)
+    }
+    // A secret as the name of a variable, not as a name in JSON.
+    const text = nested({ cache_key: SECRET }, times)
+    expect(mask(text)).toBe(text)
+  })
+
+  it('reads a value of nested JSON between quotes of one depth only', () => {
+    expectShown(String.raw`{\"token\\\":\"${SECRET}\"}`)
+    expectShown(String.raw`{\"token\":\\\"${SECRET}\"}`)
+    expectShown(String.raw`{\\\"token\":\"${SECRET}\"}`)
+    expectShown(String.raw`{\\\"token\\\":\\\"${SECRET} with no end`)
+  })
+
+  /** What stands right after a password, with the text of the command in inline code or bare. */
+  const bare = (text: string): string => maskText(text, { level: 'secrets' }, new PlaceholderTable()).found.map((found) => found.value).join(' ')
+
+  it.each(['', ',', '.', '|', '}', '>', '\u2026', '/', '/`wget`', '**', ' x'])('ends a password at the backtick that closes its inline code, with %j after it', (after) => {
+    for (const command of ['curl -u bob:', 'curl -ubob:', 'curl -U bob:', 'wget --user bob:', 'mysql -p', 'tool --password ', 'tool --token ']) {
+      for (const [open, close] of [['`', '`'], ['``', '``'], ['\\`', '\\`']]) {
+        const text = `run ${open}${command}${SECRET}${close}${after}`
+        expect(bare(text)).toBe(SECRET)
+        expect(mask(text)).toBe(text.replace(SECRET, REDACTED))
+        const empty = `run ${open}${command.trimEnd()}${close}${after}`
+        expect(mask(empty)).toBe(empty)
+      }
+    }
+  })
+
+  it('leaves a reference at the end of inline code alone', () => {
+    for (const text of ['`curl -u bob:$PW`', '`curl -U bob:$PW`, x', '`tool --password $PW`|', '`mysql -p$PW`/', 'curl -u bob:$PW|']) expect(mask(text)).toBe(text)
+  })
+
+  it.each(['|', '}', '>', '\u2026', '/', '}|', '/\u2026'])('ends a bare password before %s at its end', (after) => {
+    for (const command of ['curl -u bob:', 'curl -su bob:', 'curl --proxy-user bob:', 'tool --password ', 'tool --api-key ']) {
+      expect(bare(`${command}${SECRET}${after}`)).toBe(SECRET)
+      expect(bare(`${command}${SECRET}${after} https://x.dev`)).toBe(SECRET)
+    }
+    expect(bare(`DB_PASSWORD=${SECRET}\u2026`)).toBe(SECRET)
+    expect(bare(`Authorization: ApiKey ${SECRET}${after}`)).toBe(SECRET)
+    expect(bare(`authorization: ${SECRET}${after}`)).toBe(SECRET)
+    // Marks alone are no password.
+    expect(bare(`curl -u bob:${after}`)).toBe('')
+  })
+
+  it.each([
+    ['a quoted value', `curl -u "bob:${SECRET}/" x`, `${SECRET}/`],
+    ['a quoted value of -su', `curl -su 'bob:${SECRET}}' x`, `${SECRET}}`],
+    ['a quoted password', `curl -u bob:"${SECRET}>" x`, `${SECRET}>`],
+    ['a quoted option', `tool --password "${SECRET}/"`, `${SECRET}/`],
+    ['a quoted value of --user in inline code', `\`curl --user "bob:a\`${SECRET}" x\``, `a\`${SECRET}`],
+    ['a quoted value of -su in inline code', `\`curl -su "bob:a\`${SECRET}" x\``, `a\`${SECRET}`],
+    ['a quoted password in inline code', `\`curl -su bob:"a\`${SECRET}" x\``, `a\`${SECRET}`],
+    ['a quote after its command', `bash -c "curl -u bob:${SECRET}/"`, `${SECRET}/`],
+    ['a mark inside inline code', `\`curl -u bob:${SECRET}/\``, `${SECRET}/`],
+    ['marks in the middle', `curl -u bob:a|b}c>d/${SECRET} x`, `a|b}c>d/${SECRET}`],
+    ['a brace of its own', `curl -u bob:a{${SECRET}} x`, `a{${SECRET}}`],
+    ['a backtick with no inline code open', `curl -u bob:a\`${SECRET} x`, `a\`${SECRET}`],
+    ['a backtick of the line before', `a \` b\ncurl -u bob:a\`${SECRET} x`, `a\`${SECRET}`],
+    ['another run of backticks', `\`curl -u bob:a\`\`${SECRET} x\``, `a\`\`${SECRET}`],
+    ['an escaped backtick', `\`curl -u bob:a\\\`${SECRET} x\``, `a\\\`${SECRET}`],
+    ['inline code closed before the command', `\`x\` curl -u bob:a\`${SECRET} x`, `a\`${SECRET}`],
+  ])('keeps the whole password with %s', (_name, text, value) => {
+    expect(bare(text)).toBe(value)
+  })
+
+  // A megabyte with no secret in it: the CPU time of a reader that tries every start to the end is minutes.
+  it.each([
+    ['prose', 'the quick brown fox jumps over it '],
+    ['lines of a diff', '+curl https://x.dev/a\n-const a = 1\n'],
+    ['diff marks', '+'],
+    ['backticks', '`'],
+    ['inline code', '`a` '],
+    ['escaped backticks', '\\`'],
+    ['backslashes', '\\'],
+    ['escaped quotes', '\\\\\\"'],
+    ['open values', '"token":"a\n'],
+    ['open escaped values', '\\\\\\"token\\\\\\":\\\\\\"a\n'],
+    ['marks', '/'],
+    ['marks after a user', 'bob:|'],
+  ])('reads a line of a megabyte of %s in time', (_name, unit) => {
+    const text = unit.repeat(Math.ceil(1_000_000 / unit.length))
+    const before = process.threadCpuUsage()
+    // Compared here: a failed comparison would print the megabyte.
+    expect(redactSecrets(text) === text).toBe(true)
+    expect(mask(text) === text).toBe(true)
+    for (const pattern of [CURL_PROXY_PASSWORD, ...JSON_VALUES]) expect(text.search(pattern)).toBe(-1)
+    const spent = process.threadCpuUsage(before)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(ms(3000))
+  })
+
+  it.each([
+    ['an unclosed value', `${nested({ token: 'x' }, 2).slice(0, -5)}`, 'a'],
+    ['an unclosed value of quotes', `${nested({ token: 'x' }, 2).slice(0, -5)}`, String.raw`\\\\\\\"`],
+    ['a password with marks and no end', 'curl -u bob:', '/a'],
+    ['marks and no end', 'curl -u bob:', '/'],
+    ['escaped keys', '', '\\\\\\"token\\\\\\":'],
+    ['keys', '', '"token":'],
+    ['commands with a proxy user', '', 'curl -U a '],
+    ['proxy options with no command', 'curl ', '-U a '],
+  ])('reads a megabyte of %s in time', (_name, head, unit) => {
+    const text = head + unit.repeat(Math.ceil(1_000_000 / unit.length))
+    const before = process.threadCpuUsage()
+    mask(text)
+    const spent = process.threadCpuUsage(before)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(ms(3000))
+  })
+
   // The new patterns alone, on shapes the first patterns of the redaction read in linear time too. Text of 16 parts
   // against the 16 parts alone: near 1 for a linear reader, near 16 for a quadratic one, by the CPU time of this thread.
-  it.each(['a://:', '\\"', 'a=', 'A_TOKEN="\\"', "A_TOKEN=$'\\'", 'A_TOKEN=a\\&b ', 'authorization: ApiKey ab '])('redacts a long line of %j in linear time', (unit) => {
+  it.each(['a://:', '\\"', 'a=', 'A_TOKEN="\\"', "A_TOKEN=$'\\'", 'A_TOKEN=a\\&b ', 'authorization: ApiKey ab ', '\\\\\\"token\\\\\\":\\\\\\"', '"token":"a\n', '+a -b '])('redacts a long line of %j in linear time', (unit) => {
     const PARTS = 16
     const line = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const cpuTime = (run: () => void): number => {

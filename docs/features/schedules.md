@@ -407,7 +407,8 @@ Review mode says so while a run writes: "your first comment stops it, and the re
 **No draft stays "being written".** The end of the run, whatever its outcome, ends its drafts: after Done they are finished,
 after any other end "Agent stopped" with the comments written so far. A run worfy continues after a restart goes on with
 its drafts, except those you stopped, changed or submitted meanwhile. When it is not continued, they are stopped at the
-start of worfy.
+start of worfy. A draft that cannot be read just as the run ends is tried for about 5 seconds; one that cannot be read longer
+shows "Agent stopped" the next time Review mode reads it.
 
 One notification tells of all of them: "Done in shop. 3 review drafts wait for you in Review mode". A click on it opens the
 first of them in the Pull requests view; on a Linked machine it opens the Session of the run. A review you submitted while

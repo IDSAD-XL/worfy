@@ -65,8 +65,11 @@ export const SUBMITTED_KEEP_MS = 30 * 24 * 60 * 60 * 1000
 export const LOCK_WAIT_MS = 15_000
 /** A lock this old was left by a writer that died; bin/pr-review-draft has the same number. */
 export const LOCK_STALE_MS = 10_000
-/** This many refusals in a row with no lock there are the folder's (no right to write), not another writer's. */
-const REFUSED_TRIES = 5
+/**
+ * Refusals with no lock there for this long are the folder's (no right to write). A shorter run of them is a lock of
+ * another writer going (Windows), or an antivirus or an indexer that has the folder; bin/pr-review-draft has the same number.
+ */
+export const REFUSED_MS = 1_000
 /** How long a Profile folder found is taken as it is, as for the drafts of replies. */
 const FOLDER_TTL_MS = 30_000
 const FILE = /^[A-Za-z0-9-]+-[A-Za-z0-9._-]+-\d+\.json$/u
@@ -362,15 +365,18 @@ export interface PrReviewDraftsOptions {
   warn?: (message: string) => void
 }
 
+/** `text` as JSON. The refusal has none of the text: the parser's own reason quotes it, and it goes into the log. */
+function jsonOf(text: string, file: string): unknown {
+  try {
+    return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+  } catch {
+    throw new ReviewDraftRefusal(`The review draft ${file} is not JSON (${text.length} characters)`)
+  }
+}
+
 /** The draft in `text`, of whatever PR; a refusal when it is not JSON or not of the draft's shape. */
 function parseAny(text: string, file: string): ReviewDraft {
-  let json: unknown
-  try {
-    json = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
-  } catch (error) {
-    throw new ReviewDraftRefusal(`The review draft ${file} is not JSON: ${messageOf(error)}`)
-  }
-  const parsed = reviewDraftSchema.safeParse(json)
+  const parsed = reviewDraftSchema.safeParse(jsonOf(text, file))
   if (!parsed.success) throw new ReviewDraftRefusal(`The review draft ${file} has another shape: ${parsed.error.issues[0]?.message ?? 'unknown'}`)
   return parsed.data
 }
@@ -418,18 +424,22 @@ function lockThere(file: string): boolean {
 /**
  * Tries at the lock of `file`: true when taken, false while another writer has it; a stale lock is removed for the next
  * try. Throws when no waiting helps: a full disk, a folder that takes no file. Windows refuses with EPERM too while the
- * lock of another writer is being deleted, and it may be gone by the time we look, so only REFUSED_TRIES in a row count.
+ * lock of another writer is being deleted, and it may be gone by the time we look, so only refusals in a row
+ * for REFUSED_MS count. `patience.ms` — how long they are waited out; none is left once they lasted that long.
  */
-function lockTries(file: string): () => boolean {
-  let refused = 0
+function lockTries(file: string, patience = { ms: REFUSED_MS }): () => boolean {
+  let refusedSince: number | null = null
   return () => {
     let lock: number | null = null
     try {
       lock = openSync(lockOf(file), 'wx')
     } catch (error) {
       if (!BUSY.has(codeOf(error) ?? '')) throw error
-      refused = codeOf(error) !== 'EEXIST' && !lockThere(file) ? refused + 1 : 0
-      if (refused >= REFUSED_TRIES) throw error
+      refusedSince = codeOf(error) !== 'EEXIST' && !lockThere(file) ? (refusedSince ?? Date.now()) : null
+      if (refusedSince !== null && Date.now() - refusedSince >= patience.ms) {
+        patience.ms = 0
+        throw error
+      }
     }
     if (lock === null) {
       removeStale(file, Date.now())
@@ -501,7 +511,7 @@ async function withLock<T>(file: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-function withLockSync<T>(file: string, work: () => T): T {
+function withLockSync<T>(file: string, patience: { ms: number }, work: () => T): T {
   if (heldHere.has(file) && ownLock(file)) {
     try {
       return work()
@@ -511,7 +521,7 @@ function withLockSync<T>(file: string, work: () => T): T {
     }
   }
   const until = Date.now() + LOCK_WAIT_MS
-  const taken = lockTries(file)
+  const taken = lockTries(file, patience)
   while (!taken()) {
     if (Date.now() > until) throw lockedFor(file)
     pauseSync(5)
@@ -760,7 +770,7 @@ export class PrReviewDrafts {
     for (const name of await this.names(profileDir)) {
       const file = join(profileDir, 'state', 'pr-review', name)
       try {
-        const json = JSON.parse(await readFile(file, 'utf8')) as { state?: unknown; submittedAt?: unknown }
+        const json = jsonOf(await readFile(file, 'utf8'), file) as { state?: unknown; submittedAt?: unknown }
         if (json.state !== 'submitted') continue
         const at = typeof json.submittedAt === 'string' && !Number.isNaN(Date.parse(json.submittedAt)) ? Date.parse(json.submittedAt) : (await stat(file)).mtimeMs
         if (this.now() - at > SUBMITTED_KEEP_MS) await rm(file, { force: true })
@@ -789,11 +799,13 @@ export class PrReviewDrafts {
   /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again. */
   flushSync(): void {
     this.ended = true
+    // One for all the drafts: worfy stands still meanwhile, and after a folder's second each of the others gets one try.
+    const patience = { ms: REFUSED_MS }
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
       try {
         mkdirSync(dirname(file), { recursive: true })
-        withLockSync(file, () => {
+        withLockSync(file, patience, () => {
           let text: string | null = null
           try {
             text = readFileSync(file, 'utf8')

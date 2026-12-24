@@ -491,6 +491,25 @@ describe('a storage that fails', () => {
     expect(Object.keys(stored()).sort()).toEqual(['p1/n1/s1', 'p1/n2/s2'])
   })
 
+  // worfy-polish ticket 378: without another change it waited for the page to go, which a crash does not wait for.
+  it('a refused write is tried again when a Session is opened, with nothing changed; nothing is written then without one', async () => {
+    vi.useFakeTimers()
+    const quotes = await import('../../src/renderer/session/quote-store')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const key = quotes.quoteKey('p1', 'n1', 's1')
+    storage.full = true
+    quotes.addDraft(key, comment('a'))
+    vi.advanceTimersByTime(quotes.WRITE_DELAY_MS)
+    storage.full = false
+    vi.advanceTimersByTime(60_000)
+    expect(stored()).toEqual({})
+    quotes.noteLiveQuotes('s2', quotes.quoteKey('p1', 'n2', 's2'))
+    vi.advanceTimersByTime(quotes.WRITE_DELAY_MS)
+    expect(stored()).toMatchObject({ [key]: { drafts: [{ id: 'a' }] } })
+    quotes.noteLiveQuotes('s1', key)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('an entry that does not read as one — not JSON, another version, a wrong shape — reads as none', async () => {
     const empty = { at: 1, pending: [], rounds: [], sent: [] }
     storage.setItem(`${STORED}p1/n1/a`, '{not json')
