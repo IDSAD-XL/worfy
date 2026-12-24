@@ -28,7 +28,9 @@ Source: review 386 (2026-12-24), код qmd 2.8.3 прочитан Orchestrator-
 ## Готово, когда
 
 - [ ] Test-ы на оба пункта, красные без исправления: stand-in qmd в test-е обрывается без папки так же, как настоящий; origin не на GitHub token не получает, origin на GitHub получает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-qmd-copy.test.ts test/unit/no-github-git.test.ts --repeats 9` exit 0 · mac - · 4002ce2a5bb7ea9b8f1e48f2559356980b39d71a
 - [ ] Прежние test-ы qmd и `project-connect` зелёные, mutant-ы красные. Страница фичи и README говорят то же, что код.
+  - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` exit 0 · mac - · 4002ce2a5bb7ea9b8f1e48f2559356980b39d71a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
