@@ -359,7 +359,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(refused.reason).not.toContain('git add -f')
   })
 
-  it('a workflow path behind a link git ignores is refused by name: git lists nothing under it', async () => {
+  it('a workflow path behind a link git ignores is refused by name', async () => {
     git(repo, 'rm', '-r', '-q', '--', 'docs')
     mkdirSync(join(scratch, 'elsewhere/adr'), { recursive: true })
     writeFileSync(join(scratch, 'elsewhere/adr/0001-a.md'), '# a\n')
@@ -367,7 +367,8 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     ignore(repo, '/docs\n')
     const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
     expect(refused.status).toBe('refused')
-    expect(refused.reason).toContain('git lists no file under docs/adr in the repository')
+    // git on Windows walks into a junction and lists the file as ignored; a symbolic link hides it.
+    expect(refused.reason).toContain(process.platform === 'win32' ? '(docs/adr/0001-a.md)' : 'git lists no file under docs/adr in the repository')
     expect(existsSync(workflow)).toBe(false)
   })
 

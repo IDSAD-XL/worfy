@@ -59,8 +59,8 @@ The move is refused before anything is written, with the reason in the form's fo
   tracked files move, and these would stay where worfy no longer reads them. The reason names the first five and the
   number of the rest, and says to add them to git (`git add -f`) and commit, or to take them out of there. A repository
   of its own among them (a clone inside `.scratch/`) can only be taken out;
-- a workflow path has files on that side and git lists none under it: its name in git differs in case (`docs/ADR` for
-  `docs/adr`), or a link that git ignores leads there;
+- a workflow path has files on that side and git lists none under it: its name in git differs in case (a folder
+  `ADR` for `adr`), or a link that git ignores leads there;
 - a file of the move already exists at its new place;
 - a PR of a Ticket's branch is open, or gh cannot tell. A Ticket's branch is its `Branch:` line or the Profile's
   branch template for its Epic. gh is asked as the Profile's `github.account` (`gh auth token -u <account>`), and as the

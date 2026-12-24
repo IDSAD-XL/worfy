@@ -204,7 +204,7 @@ it('turning "Link through Tailscale" off on B while it waits for A cuts that soc
   const ws = await last.sent
   b.service.settings.set({ tailscale: false })
   await pairing
-  expect(ws.readyState).toBe(WebSocket.CLOSED)
+  await expect.poll(() => ws.readyState).toBe(WebSocket.CLOSED)
   expect(names(a)).toEqual([])
 })
 
