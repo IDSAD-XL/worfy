@@ -188,7 +188,8 @@ const S1_COUNTED = S1_RESPONSES.filter((record) => !record.limitsRefused)
 describe('the ledger of a period', () => {
   // worfy-polish ticket 371: the Session of the Assistant's Chat keeps its transcript, and usage.json counts it.
   it("does not count the Assistant's own transcript twice when worfy's data folder lies in the Project", async () => {
-    const own = assistantSessionDir(join(LEDGER_ROOT, 'worfy-data'))
+    // In the paths of the fixture's Project, on every system.
+    const own = `${LEDGER_ROOT}/worfy-data/assistant/session`
     const before = await read({ kind: 'period', period: WEEK })
     await assistantTranscript(own, 'ffff0009-0000-4000-8000-000000000009')
     const exclude = [assistantSessionDir(data), connectorCheckDir(data)]

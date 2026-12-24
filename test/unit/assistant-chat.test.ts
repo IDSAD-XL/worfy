@@ -221,11 +221,15 @@ describe('which Session a message goes to', () => {
 
   it('New chat while an answer is on its way: that answer still comes, and it is not the new conversation', async () => {
     const w = world()
+    // The first holds the lane after its answer, so the second still waits at New chat.
+    w.acts = ['no-exit']
     const first = w.say('First')
     const second = w.say('Second')
     await pass(0)
+    expect(w.started).toHaveLength(1)
     w.sessions.newChat()
     const third = w.say('Third')
+    await pass(CHAT_EXIT_MS)
     expect([(await first).outcome, (await second).outcome, (await third).outcome]).toEqual(['answered', 'answered', 'answered'])
     const [one, two, three] = w.chats()
     // The second was written before New chat: it belongs to the conversation above the line.
@@ -584,6 +588,20 @@ describe('the compaction of a pause', () => {
     expect(w.compactions()).toHaveLength(0)
   })
 
+  it('a message that waits behind a wake goes before the compaction that waits there too', async () => {
+    const w = world()
+    await w.say('First')
+    await pass(CHAT_COMPACT_AFTER_MS - 13 * MIN)
+    w.acts = ['hang']
+    const wake = w.wake()
+    await pass(14 * MIN)
+    const second = w.say('Second')
+    await pass(MIN)
+    expect((await wake).outcome).toBe('timed-out')
+    expect((await second).outcome).toBe('answered')
+    expect(w.compactions()).toHaveLength(0)
+  })
+
   it('a message during it waits for its end and goes on with the conversation; the view knows of it', async () => {
     const w = world()
     await w.say('First')
@@ -642,6 +660,15 @@ describe('the compaction of a pause', () => {
     off.sessions.stop()
     await pass(CHAT_CACHE_MS)
     expect(off.compactions()).toHaveLength(0)
+    // Nor after an answer the stop closed.
+    const cut = world()
+    await cut.say('First')
+    cut.acts = ['hang']
+    void cut.say('Second')
+    await pass(0)
+    cut.sessions.stop()
+    await pass(CHAT_CACHE_MS)
+    expect(cut.compactions()).toHaveLength(0)
   })
 })
 
