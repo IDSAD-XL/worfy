@@ -12,6 +12,7 @@ import { dropGoneQuotes } from '../session/quote-store'
 import { dropGoneSideQuestions } from '../session/side-questions'
 import { holdTakeover, mainNowOf, noteLayoutChange, type LayoutChannel, type SendAnswer } from './history'
 import type { LayoutOps } from './layout-ops'
+import { dropGoneRequestDrafts } from './nodes/terminal-request-draft'
 import { screenId } from './screen'
 
 export type { LayoutOps } from './layout-ops'
@@ -31,10 +32,12 @@ export function acceptLayoutState(state: LayoutState): void {
   if (current && state.revision < current.revision) return
   useLayoutsStore.setState(({ byProject }) => ({ byProject: { ...byProject, [state.projectId]: state } }))
   // A Node gone from the Layout or archived takes its message drafts, its comments on quotes and its
-  // side questions along (session/drafts.ts, session/quote-store.ts, session/side-questions.ts).
+  // side questions along (session/drafts.ts, session/quote-store.ts, session/side-questions.ts); a
+  // Terminal gone from it takes the words of its Command request panel (nodes/terminal-request-draft.ts).
   dropGoneDrafts(state.projectId, current?.layout, state.layout)
   dropGoneQuotes(state.projectId, current?.layout, state.layout)
   dropGoneSideQuestions(state.projectId, current?.layout, state.layout)
+  dropGoneRequestDrafts(state.projectId, current?.layout, state.layout)
 }
 
 /**

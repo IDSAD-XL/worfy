@@ -18,6 +18,9 @@ const terminalRef = {
 /** The longest request in words the panel sends. */
 export const MAX_REQUEST_CHARS = 2000
 
+/** The `message` of a request that was cancelled: by the panel, by a newer request or by a command that started in the shell. */
+export const REQUEST_CANCELLED = 'Cancelled'
+
 export const terminalAiRequestStateSchema = z.object({
   /** The zsh of the Terminal is connected to Terminal AI and Command request is on in Settings. */
   available: z.boolean(),
