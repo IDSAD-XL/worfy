@@ -2,7 +2,7 @@
 // memory at once and in the window's localStorage after a delay, with no image bytes; read again after
 // a restart; a sent round leaves the tray and waits for its prompt, then stays as sent quotes numbered
 // in its order with its text kept once, or goes back to the tray; a deleted comment comes back by
-// Undo; a Node keeps the comments of its three Sessions changed last; a Node that leaves the Layout or
+// Undo; a Node keeps the sent comments of its three Sessions changed last, and every one not sent; a Node that leaves the Layout or
 // is archived takes its comments along; a write the storage refuses is told to its listeners, and an
 // entry that does not read as one reads as none. Comments on lines of code (worfy-changes-view ticket
 // 04) are kept in schema `v: 3`; an entry of `v: 2` reads as it is and is written as `v: 3` next time.
@@ -313,17 +313,33 @@ describe('comments on lines of code (worfy-changes-view ticket 04)', () => {
 })
 
 describe('the Sessions of a Node', () => {
-  it('keeps the comments of its SESSIONS_KEPT Sessions changed last; another Node’s stay', async () => {
+  /** One sent comment, and nothing left to send. */
+  const sentIn = (session: string) => ({ rounds: [{ id: session, message: 'went', at: 1 }], sent: [{ id: session, round: session, anchor: 'msg_1#0', start: 4, end: 12, quote: 'the step', text: 'went', images: 0, number: 1 }] })
+
+  it('keeps the sent comments of its SESSIONS_KEPT Sessions changed last; another Node’s stay', async () => {
     const quotes = await import('../../src/renderer/session/quote-store')
     expect(quotes.SESSIONS_KEPT).toBe(3)
-    quotes.changeQuotes(quotes.quoteKey('p1', 'n2', 'other'), (state) => ({ ...state, drafts: [comment('x')] }), 1)
-    for (const [index, session] of ['s1', 's2', 's3'].entries()) quotes.changeQuotes(quotes.quoteKey('p1', 'n1', session), (state) => ({ ...state, drafts: [comment(session)] }), 10 + index)
+    quotes.changeQuotes(quotes.quoteKey('p1', 'n2', 'other'), (state) => ({ ...state, ...sentIn('x') }), 1)
+    for (const [index, session] of ['s1', 's2', 's3'].entries()) quotes.changeQuotes(quotes.quoteKey('p1', 'n1', session), (state) => ({ ...state, ...sentIn(session) }), 10 + index)
     // s1 changes again: s2 is now the one changed longest ago.
-    quotes.changeQuotes(quotes.quoteKey('p1', 'n1', 's1'), (state) => ({ ...state, drafts: [...state.drafts, comment('again')] }), 20)
-    quotes.changeQuotes(quotes.quoteKey('p1', 'n1', 's4'), (state) => ({ ...state, drafts: [comment('s4')] }), 30)
+    quotes.changeQuotes(quotes.quoteKey('p1', 'n1', 's1'), (state) => ({ ...state, drafts: [comment('again')] }), 20)
+    quotes.changeQuotes(quotes.quoteKey('p1', 'n1', 's4'), (state) => ({ ...state, ...sentIn('s4') }), 30)
     quotes.flushQuotes()
     expect(Object.keys(stored()).sort()).toEqual(['p1/n1/s1', 'p1/n1/s3', 'p1/n1/s4', 'p1/n2/other'])
     expect(quotes.readQuotes(quotes.quoteKey('p1', 'n1', 's2'))).toBe(quotes.EMPTY_QUOTES)
+  })
+
+  // worfy-polish ticket 368: they went without a word with the fourth Session of the Node.
+  it('a Session with comments not sent yet, or with a message that waits, keeps them however many came after it', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const key = (session: string) => quotes.quoteKey('p1', 'n1', session)
+    quotes.changeQuotes(key('written'), (state) => ({ ...state, drafts: [comment('not sent')] }), 1)
+    quotes.changeQuotes(key('waiting'), (state) => ({ ...state, pending: [round('r1', [comment('on its way')])] }), 2)
+    for (const [index, session] of ['s1', 's2', 's3', 's4'].entries()) quotes.changeQuotes(key(session), (state) => ({ ...state, ...sentIn(session) }), 10 + index)
+    quotes.flushQuotes()
+    quotes.forgetQuotesInMemory()
+    expect(quotes.readQuotes(key('written')).drafts.map((each) => each.id)).toEqual(['not sent'])
+    expect(quotes.readQuotes(key('waiting')).pending.map((each) => each.id)).toEqual(['r1'])
   })
 })
 
@@ -391,6 +407,31 @@ describe('comments on code and the Sessions of a Node', () => {
   })
 })
 
+// worfy-polish ticket 368: a removed message had its comments under the id of the conversation before it, and none came back.
+describe('/clear while a message with comments waits in the queue', () => {
+  it('its round goes on with the queue under the new id; a round of another message, and what is not sent, stay', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const [before, after] = [quotes.quoteKey('p1', 'n1', 'old'), quotes.quoteKey('p1', 'n1', 'new')]
+    quotes.changeQuotes(before, (state) => ({ ...state, drafts: [comment('tray')], pending: [round('queued', [comment('a')], 'in the queue'), round('gone', [comment('b')], 'gone already')] }))
+    quotes.quotesRenamed('old', 'new', false, ['in the queue'])
+    quotes.flushQuotes()
+    quotes.forgetQuotesInMemory()
+    expect(quotes.readQuotes(after).pending.map((each) => each.id)).toEqual(['queued'])
+    expect(quotes.readQuotes(after).drafts).toEqual([])
+    expect(quotes.readQuotes(before).pending.map((each) => each.id)).toEqual(['gone'])
+    expect(quotes.readQuotes(before).drafts.map((each) => each.id)).toEqual(['tray'])
+    quotes.settlePending(after, 'queued', 'back')
+    expect(quotes.readQuotes(after).drafts.map((each) => each.id)).toEqual(['a'])
+  })
+
+  it('no round of the queue: the new Session has nothing', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    quotes.markPending(quotes.quoteKey('p1', 'n1', 'old'), round('gone', [comment('b')], 'gone already'))
+    quotes.quotesRenamed('old', 'new', false, ['another one'])
+    expect(quotes.readQuotes(quotes.quoteKey('p1', 'n1', 'new'))).toBe(quotes.EMPTY_QUOTES)
+  })
+})
+
 describe('a Node that goes', () => {
   it('takes its comments along when it leaves the Layout or is archived; another Project and a Node absent from both stay', async () => {
     const quotes = await import('../../src/renderer/session/quote-store')
@@ -434,6 +475,20 @@ describe('a storage that fails', () => {
     quotes.addDraft(key, comment('b'))
     quotes.flushQuotes()
     expect(heard).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 368: it waited for the next change of the same Session, and a restart before it lost the comments.
+  it('a refused write is tried again with the next one, of whichever Session it is', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    storage.refuses = `${STORED}p1/n1/s1`
+    quotes.addDraft(quotes.quoteKey('p1', 'n1', 's1'), comment('a'))
+    quotes.flushQuotes()
+    expect(stored()).toEqual({})
+    storage.refuses = null
+    quotes.addDraft(quotes.quoteKey('p1', 'n2', 's2'), comment('b'))
+    quotes.flushQuotes()
+    expect(Object.keys(stored()).sort()).toEqual(['p1/n1/s1', 'p1/n2/s2'])
   })
 
   it('an entry that does not read as one — not JSON, another version, a wrong shape — reads as none', async () => {

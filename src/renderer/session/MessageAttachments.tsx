@@ -8,11 +8,9 @@
 // attached to it the same way (MessageInput.tsx, AttachmentChips).
 import { useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { IMAGE_EXTENSIONS, type MessageAttachment } from '../../shared/agent/attachments'
-import { machineLabel } from '../../shared/cards/bridge'
-import { attachmentImageUrl } from '../../shared/images'
-import { windowMachine } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
 import { documentKind, formatLabel, formatSize, type DocumentKind } from './attachment-format'
+import { imageSrc } from './image-src'
 import { MaskingContext, unmask } from './transcript-view'
 
 const DOCUMENT_PATHS: Readonly<Record<DocumentKind, string>> = {
@@ -146,18 +144,6 @@ export function ImageGallery({ images, at, onAt, onClose }: { images: readonly S
   if (image === undefined) return null
   const onStep = images.length > 1 ? (by: -1 | 1) => onAt((at + by + images.length) % images.length) : undefined
   return <ImageOverlay src={image.src} name={image.name} onClose={onClose} onStep={onStep} />
-}
-
-/**
- * The address of an image's copy, on the Machine whose Sessions the window shows (windowMachine):
- * a window on a Linked machine names it by its machine label. null when there is no copy, or that
- * Machine's id gives no label.
- */
-function imageSrc(image: ImageAttachment): string | null {
-  if (image.ref === null) return null
-  const machine = windowMachine()
-  const label = machine === null ? null : machineLabel(machine)
-  return machine !== null && label === null ? null : attachmentImageUrl(image.ref, image.mediaType, label)
 }
 
 /** The thumbnail of an image with a copy; a click opens it at full size. */

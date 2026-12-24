@@ -44,11 +44,15 @@ let sendAnswer: () => Promise<unknown>
 /** What `sessions.start` (Resume) answers; a test may hold it back. */
 let startAnswer: () => Promise<unknown>
 
+/** What of the attachments of a draft is not on the disk any more, by name. */
+const gone = new Set<string>()
+
 /** main's answer to `agent.attach`: an image block for an image, a copy for any other file. */
 function attachInMain(sources: AttachmentSource[]) {
   return {
     results: sources.map((source) => {
       const name = source.kind === 'path' ? source.path : source.name
+      if (gone.has(name)) return { ok: false, name, error: `${name} is gone` } as unknown as { ok: true; attachment: Attachment }
       const attachment: Attachment = name.endsWith('.png')
         ? { kind: 'image', name, mediaType: 'image/png', size: 4, data: 'AAAA' }
         : { kind: 'file', name, path: `/data/attachments/${name}`, size: 5, copied: true }
@@ -59,6 +63,8 @@ function attachInMain(sources: AttachmentSource[]) {
 
 beforeEach(() => {
   vi.resetModules()
+  localStorage.clear()
+  gone.clear()
   calls = []
   views = [view('live-1')]
   sendAnswer = () => Promise.resolve({ ok: true, value: undefined })
@@ -87,7 +93,9 @@ beforeEach(() => {
   } as unknown as WorfyBridge
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // The draft of this test is written now: its timer must not write into the next test's storage.
+  ;(await import('../../src/renderer/session/drafts')).flushDrafts()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.doUnmock('../../src/renderer/ipc')
   vi.restoreAllMocks()
@@ -159,6 +167,7 @@ describe('a file dropped on the Node of a Session worfy runs', () => {
           { kind: 'dropped', name: 'shot.png', data: btoa(String.fromCharCode(137, 80, 78, 71)) },
           { kind: 'dropped', name: 'notes.txt', data: btoa('hello') },
         ],
+        holder: localStorage.getItem('worfy.draftHolder'),
       },
     ])
 
@@ -362,7 +371,7 @@ describe('a file dropped on the Node of a Session that is not running', () => {
     const order = calls.map((each) => each.channel).filter((channel) => channel === 'sessions.start' || channel === 'agent.attach')
     expect(order).toEqual(['sessions.start', 'agent.attach'])
     expect(called('sessions.start')).toEqual([{ projectId: PROJECT.id, nodeId: NODE }])
-    expect(called('agent.attach')).toEqual([{ sessionId: 'started-1', sources: [{ kind: 'dropped', name: 'notes.txt', data: btoa('hello') }] }])
+    expect(called('agent.attach')).toEqual([{ sessionId: 'started-1', sources: [{ kind: 'dropped', name: 'notes.txt', data: btoa('hello') }], holder: localStorage.getItem('worfy.draftHolder') }])
   })
 
   it('does not start the Session for a file it refuses anyway', async () => {
@@ -537,6 +546,77 @@ describe('one send after another', () => {
 })
 
 // worfy-polish ticket 319.
+// worfy-polish ticket 368: they were in the field alone, and went with it.
+describe('the attachments of a message not sent yet', () => {
+  const STORED = `worfy.draftAttachments:node:${PROJECT.id}/${NODE}`
+  const REF = 'a'.repeat(64)
+  const stored = [
+    { kind: 'image', name: 'shot.png', mediaType: 'image/png', size: 4, ref: REF },
+    { kind: 'file', name: 'notes.txt', path: '/data/attachments/notes.txt', size: 5, copied: true },
+  ]
+  const label = () => chips().map((chip) => chip.dataset['gone'] ?? 'there')
+  const line = () => screen.queryByTestId('session-node-error')?.textContent ?? null
+
+  it('stay when the Node leaves the screen, and go with the next Send', async () => {
+    await drop(await mountRunning(), [png(), text()])
+    await vi.waitFor(() => expect(chips()).toHaveLength(2))
+    cleanup()
+    await mountRunning()
+    expect(chips()).toHaveLength(2)
+    await submit('hi')
+    await vi.waitFor(() => expect(sentNames(0)).toEqual(['shot.png', 'notes.txt']))
+    expect(chips()).toHaveLength(0)
+  })
+
+  it('read back by a window that loads: main gives the image’s bytes to the running Session, and Send carries them', async () => {
+    localStorage.setItem(STORED, JSON.stringify(stored))
+    await mountRunning()
+    await vi.waitFor(() => expect(called('agent.attach')).toHaveLength(2))
+    expect(called('agent.attach')).toEqual([
+      { sessionId: 'live-1', sources: [{ kind: 'kept', name: 'shot.png', ref: REF, mediaType: 'image/png' }] },
+      { sessionId: 'live-1', sources: [{ kind: 'attached', name: 'notes.txt', path: '/data/attachments/notes.txt', copied: true }] },
+    ])
+    await submit('look')
+    await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+    expect((called('agent.send')[0] as { attachments: unknown[] }).attachments).toEqual(attachInMain([{ kind: 'dropped', name: 'shot.png', data: '' }, { kind: 'dropped', name: 'notes.txt', data: '' }]).results.map((each) => each.attachment))
+  })
+
+  it('one that is gone says why, and Send sends nothing until it is removed', async () => {
+    localStorage.setItem(STORED, JSON.stringify(stored))
+    gone.add('notes.txt')
+    await mountRunning()
+    await vi.waitFor(() => expect(label()).toEqual(['there', 'true']))
+    expect(line()).toBe('notes.txt is gone')
+    await submit('look')
+    await vi.waitFor(() => expect(line()).toContain('Not sent: remove what is gone from the message, or attach it again'))
+    expect(called('agent.send')).toEqual([])
+    expect(input().value).toBe('look')
+    expect(chips()).toHaveLength(2)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove notes.txt' })))
+    expect(line()).toBeNull()
+    await submit()
+    await vi.waitFor(() => expect(sentNames(0)).toEqual(['shot.png']))
+  })
+
+  it('on the Node of a finished Session: the picture is main’s copy; Send resumes it first, and does not send without an image that is gone', async () => {
+    views = []
+    localStorage.setItem(STORED, JSON.stringify(stored))
+    gone.add('shot.png')
+    await mount({ origin: 'worfy', sessionId: SAVED }, 'finished')
+    expect(chips()[0]!.querySelector('img')!.getAttribute('src')).toBe(`worfy-image://attachments/${REF}.png`)
+    expect(called('agent.attach')).toEqual([])
+    await submit('go')
+    await vi.waitFor(() => expect(line()).toContain('Not sent: remove what is gone'))
+    expect(line()).toContain('shot.png is gone')
+    expect(called('sessions.start')).toHaveLength(1)
+    expect(called('agent.attach')[0]).toMatchObject({ sessionId: 'started-1' })
+    expect(called('agent.send')).toEqual([])
+    gone.clear()
+    await submit()
+    await vi.waitFor(() => expect(sentNames(0)).toEqual(['shot.png', 'notes.txt']))
+  })
+})
+
 describe('a send whose answer the link lost', () => {
   const MAY = 'May have been sent: check the transcript before sending again'
   const line = () => screen.queryByTestId('session-node-error')?.textContent ?? null
@@ -628,6 +708,53 @@ describe('a send while Resume is on its way', () => {
     expect(sentNames(0)).toEqual(['a.txt', 'b.txt'])
     await vi.waitFor(() => expect(chips()).toHaveLength(1))
     expect(screen.getByRole('button', { name: 'Remove c.txt' })).toBeTruthy()
+  })
+
+  it('a refused message comes back before what was typed meanwhile: the field has one line, so a space parts them', async () => {
+    let refuse: () => void = () => undefined
+    sendAnswer = () => new Promise((resolve) => (refuse = () => resolve({ ok: false, error: 'The Session is closed' })))
+    await mountRunning()
+    const input = () => screen.getByTestId('session-node-input') as HTMLInputElement
+    fireEvent.change(input(), { target: { value: 'deploy it' } })
+    await act(async () => void fireEvent.click(screen.getByTestId('session-node-send')))
+    await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+    fireEvent.change(input(), { target: { value: 'and the tests' } })
+    await act(async () => refuse())
+    await vi.waitFor(() => expect(input().value).toBe('deploy it and the tests'))
+    expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is closed')
+  })
+
+  it('a Node deleted meanwhile: neither the text nor a file main still checks comes to its draft', async () => {
+    const module = await import('../../src/renderer/session/drafts')
+    const key = `node:${PROJECT.id}/${NODE}`
+    let refuse: () => void = () => undefined
+    sendAnswer = () => new Promise((resolve) => (refuse = () => resolve({ ok: false, error: 'The Session is closed' })))
+    const node = await mountRunning()
+    fireEvent.change(screen.getByTestId('session-node-input'), { target: { value: 'deploy it' } })
+    await act(async () => void fireEvent.click(screen.getByTestId('session-node-send')))
+    await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+    // main answers about the file once the Node is gone.
+    let checked: () => void = () => undefined
+    const until = new Promise<void>((done) => (checked = done))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const { invoke } = bridge
+    bridge.invoke = async (channel, input) => {
+      const answered = await invoke(channel, input)
+      if (channel === 'agent.attach') await until
+      return answered
+    }
+    await drop(node, [text()])
+    await vi.waitFor(() => expect(called('agent.attach')).toHaveLength(1))
+    const of = (...ids: string[]) => ({ nodes: ids.map((id) => ({ id, data: {} })), viewport: { x: 0, y: 0, zoom: 1 } }) as unknown as Parameters<typeof module.dropGoneDrafts>[2]
+    act(() => module.dropGoneDrafts(PROJECT.id, of(NODE), of()))
+    cleanup()
+    await act(async () => {
+      refuse()
+      checked()
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    expect(module.readDraft(key)).toBe('')
+    expect(module.readAttachments(key)).toEqual([])
   })
 
   it('a drop meanwhile takes the room the message on its way leaves: 10 chips sent, 10 more taken', async () => {

@@ -84,7 +84,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount({ busy = false, onInterrupt = () => undefined }: { busy?: boolean; onInterrupt?: () => void } = {}) {
+async function mount({ busy = false, onInterrupt = () => undefined, answer = () => Promise.resolve(null) }: { busy?: boolean; onInterrupt?: () => void; answer?: () => Promise<string | null> } = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   render(
     <MessageInput
@@ -97,7 +97,7 @@ async function mount({ busy = false, onInterrupt = () => undefined }: { busy?: b
       recipient="Session"
       onSend={(message) => {
         sent.push(message)
-        return Promise.resolve(null)
+        return answer()
       }}
       onInterrupt={onInterrupt}
     />,
@@ -247,6 +247,25 @@ describe('the sheet is modal (review round 1)', () => {
     const sheet = await openSheet()
     await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
     await vi.waitFor(() => expect(field.value).toBe(`abc ${text.replace(KEY, '‹API_KEY_1›')} ghi`))
+  })
+
+  it('and still in its place when a refused message comes back before it while the sheet is open (worfy-polish ticket 367)', async () => {
+    let refuse: () => void = () => undefined
+    const { field, paste, send } = await mount({ answer: () => new Promise((done) => (refuse = () => done('Session is not running'))) })
+    const type = (value: string) => act(async () => void fireEvent.change(field, { target: { value } }))
+    await type('the first')
+    await send()
+    await type('see old, thanks')
+    await act(async () => {
+      field.setSelectionRange(4, 7)
+      fireEvent.select(field)
+    })
+    const text = pasteOf(300)
+    await paste(text)
+    const sheet = await openSheet()
+    await act(async () => refuse())
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await vi.waitFor(() => expect(field.value).toBe(`the first\n\nsee ${text.replace(KEY, '‹API_KEY_1›')}, thanks`))
   })
 
   it('Esc with the focus in the field closes the sheet and leaves a busy agent running', async () => {

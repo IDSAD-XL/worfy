@@ -131,6 +131,8 @@ describe('the drafts module', () => {
     }
     expect(error).toHaveBeenCalled()
     expect(drafts.readDraft(drafts.draftKey('chat', 'p1', 'n1'))).toBe('held here')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    expect(toasts.getState().toasts.map((toast) => [toast.kind, toast.text])).toEqual([['error', 'The message being written could not be saved: it stays in this window until it closes']])
   })
 
   it("drops the drafts of a Node that left the Layout or was archived, of this Project only; a Node never seen keeps its draft", async () => {
@@ -323,18 +325,34 @@ describe('the Session view field keeps its draft', () => {
     expect(stored()).toEqual({})
   })
 
-  it('a send that fails after more was typed keeps the newly typed text, not the message it tried', async () => {
+  it('a refused message comes back before what was typed meanwhile, with an empty line between; the caret stays where it was', async () => {
     let fail: (reason: string) => void = () => undefined
     const { drafts, key, type, clickSend, field } = await mount(() => new Promise<string | null>((done) => (fail = done)))
     await type('the message being sent')
     await clickSend()
     expect(field().value).toBe('')
     await type('typed while it was sending')
+    field().setSelectionRange(5, 5)
     await act(async () => {
       fail('The Session is not running')
     })
-    expect(field().value).toBe('typed while it was sending')
-    expect(drafts.readDraft(key)).toBe('typed while it was sending')
+    const whole = 'the message being sent\n\ntyped while it was sending'
+    expect(field().value).toBe(whole)
+    expect(drafts.readDraft(key)).toBe(whole)
+    expect(field().selectionStart).toBe(whole.indexOf(' while'))
+  })
+
+  it('and also with the field gone by then', async () => {
+    let fail: (reason: string) => void = () => undefined
+    const { drafts, key, type, clickSend, view } = await mount(() => new Promise<string | null>((done) => (fail = done)))
+    await type('the first')
+    await clickSend()
+    await type('the next')
+    view.unmount()
+    await act(async () => {
+      fail('The Session is not running')
+    })
+    expect(drafts.readDraft(key)).toBe('the first\n\nthe next')
   })
 
   // A message to a Session of a Linked machine whose answer the link lost (worfy-polish ticket 319).
@@ -475,6 +493,21 @@ describe('the Session view field keeps its draft', () => {
       expect(line()).toBe('The Session is not running')
     })
 
+    it('and one refused while another text was typed: the words of the first send are in the field, so is the doubt', async () => {
+      let fail: (reason: string) => void = () => undefined
+      const { type, clickSend, field } = await mount(() => new Promise<string | null>((done) => (fail = done)))
+      await type('deploy it')
+      await clickSend()
+      await act(async () => fail(LOST))
+      await clickSend()
+      await type('and the tests')
+      await act(async () => fail('The Session is not running'))
+      expect(field().value).toBe('deploy it\n\nand the tests')
+      expect(line()).toBe(`${MAY}\nThe Session is not running`)
+      await type('and the tests')
+      expect(line()).toBe('The Session is not running')
+    })
+
     it('a storage with no room for the mark keeps the text', async () => {
       const { drafts, key, type, clickSend } = await mount(() => Promise.resolve(LOST))
       await type('deploy it')
@@ -492,6 +525,8 @@ describe('the Session view field keeps its draft', () => {
         error.mockRestore()
       }
       expect(stored()).toEqual({ [key]: 'deploy it' })
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      expect(toasts.getState().toasts).toEqual([])
     })
 
     it('the answer lost after the field went away: the field made again says so', async () => {
