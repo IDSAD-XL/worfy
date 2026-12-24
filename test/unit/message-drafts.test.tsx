@@ -415,7 +415,7 @@ describe('the Session view field keeps its draft', () => {
     }
 
     it('typed meanwhile: the command goes alone, the message waits beside the reason and comes back by one button', async () => {
-      const { type, clickSend, field, send, drafts } = await refuse('look at the logs', ' /compact')
+      const { type, clickSend, field, send } = await refuse('look at the logs', ' /compact')
       expect(field().value).toBe(' /compact')
       expect(screen.getByTestId('input-error').textContent).toBe(REFUSED)
       expect(screen.getByTestId('apart-message-why').textContent).toBe('Not sent')
@@ -432,7 +432,7 @@ describe('the Session view field keeps its draft', () => {
       await putBack()
       expect(field().value).toBe('look at the logs\n\nand the tests')
       expect(apart()).toBeNull()
-      drafts.flushDrafts()
+      // At once: a crash now loses nothing.
       expect(stored()).toEqual({ 'chat:p1/n1': 'look at the logs\n\nand the tests' })
     })
 

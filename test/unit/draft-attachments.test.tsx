@@ -291,6 +291,22 @@ describe('what is attached to a message not sent yet', () => {
     expect(line()).toBeNull()
   })
 
+  it('files of two messages that may have been sent are both marked: the line stays until the last of either is removed', async () => {
+    const answers: ((failure: string) => void)[] = []
+    for (const name of ['one.txt', 'two.txt']) {
+      await mount(ONE, { onSend: () => new Promise((done) => answers.push(done)) })
+      await attach(text(name))
+      await send()
+      leave()
+    }
+    await mount(ONE)
+    for (const answer of answers) await act(async () => answer('agent.send: Mini is unreachable'))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove two.txt' })))
+    expect(line()).toBe('May have been sent: check the transcript before sending again')
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove one.txt' })))
+    expect(line()).toBeNull()
+  })
+
   it('files of two refused messages come back in the order they were sent', async () => {
     const refusals: (() => void)[] = []
     const onSend: Send = () => new Promise((done) => refusals.push(() => done('The Session is not running')))
