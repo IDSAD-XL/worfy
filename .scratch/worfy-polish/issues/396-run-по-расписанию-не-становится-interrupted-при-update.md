@@ -26,8 +26,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [x] Test-ы на три пункта, красные без исправления; test на выход во время уборки и на сбой уборки после записи исхода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/update-idle.test.ts test/contract/schedule-review-drafts.test.ts` exit 0; на прежнем src 17 test-ов красные · mac - · e6dd8a25c1efad7c7dc06cea9653cf62eb073750
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` на 9 изменённых файлах test-ов Schedules и Update exit 0; на прежнем src 17 test-ов красные · mac - · 61abc76154d8d8400c7be64d4299900f93ab6613
 - [x] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` и `updates.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` весь набор exit 0; 21 из 22 mutant-ов красный, последний эквивалентен · mac - · e6dd8a25c1efad7c7dc06cea9653cf62eb073750
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` на test-ах Schedules, Update и исходников, 88 файлов, exit 0; после review 29 mutant-ов красные · mac - · 61abc76154d8d8400c7be64d4299900f93ab6613
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
