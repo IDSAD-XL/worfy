@@ -356,8 +356,11 @@ The comments not sent yet survive a reload of the window and a restart of worfy.
 A comment, sent or not, stands under its line only where the view shows the commit it was made on, on its side of the
 diff: under the same number in another scope is another line. On the new side of All changes and Compare against, one
 made on uncommitted lines or on a head of the Ticket this view read before stands there too: it follows the file ([After
-a Refresh](#after-a-refresh)). A comment not sent yet that the scope does not show stays in the tray, and a click on its
-chip goes nowhere, as for a file the scope does not have.
+a Refresh](#after-a-refresh)). On the old side the text decides too: the line under the comment's number has to be its last
+line, spaces aside. With that, a comment on the old side of All changes or Compare against stays under its line also after
+a rebase or a merge gave the Ticket another merge-base. A comment not sent yet that the scope does not show stays in the
+tray, and a click on its chip goes nowhere, as for a file the scope does not have. While the file's lines are not read
+yet, the click goes by the commit alone.
 
 #### Send
 
@@ -390,7 +393,9 @@ kept per Ticket next to the comments, so this holds after another Ticket was ope
 the new read shows, so it is not left behind by the agent's commit. One
 whose lines the read shows and which are gone keeps its place, is marked «Line changed» on the line and in the tray,
 and is sent as it was written; a sent one is not drawn until a later Refresh finds its lines, except where the view
-shows the commit it was made on. Lines the read does not show are no news. An open popover follows the same rule: it moves
+shows the commit it was made on with its line under its number. Lines the read does not show are no news. A comment on the
+very commit the read shows stays where it is, unless its place on the new side holds other text: the agent edited the file
+after the list was read, and the comment is looked for as any other. An open popover follows the same rule: it moves
 with its lines and takes the new commit, or says «Line changed» and keeps the text; Save then keeps the comment where it was, with that mark.
 
 ### How it works
