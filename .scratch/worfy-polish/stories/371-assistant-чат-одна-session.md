@@ -182,7 +182,7 @@ Code: `src/main/assistant/session/chat.ts:293-301` · key lines: 296, 297, 298, 
 
 ## 10. Следующий процесс ждёт конца прежнего
 
-Code: `src/main/assistant/session/lane.ts:147-158` · key lines: 149, 154, 157
+Code: `src/main/assistant/session/lane.ts:155-166` · key lines: 157, 162, 165
 
 ```ts
   private async leave(query: AssistantQuery, messages: AsyncIterator<unknown>, exitMs: number): Promise<void> {
@@ -222,17 +222,17 @@ const inProject = (cwd: string, roots: readonly string[]): boolean => inside(cwd
 
 ## 12. Почему ответа нет
 
-Code: `src/main/assistant/session/trouble.ts:54-67` · key lines: 56, 58, 61, 62, 64, 67
+Code: `src/main/assistant/session/trouble.ts:56-69` · key lines: 58, 60, 63, 64, 66, 69
 
 ```ts
   const end = played.result?.event
   if (end?.isError === true) {
-    const hit = played.refusal ?? (isLimitsMessage(end.error) ? { window: null, resetsAt: null } : null)
+    const hit = played.refusal ?? (isLimitsRefusalText(end.error) ? { window: null, resetsAt: null } : null)
     if (hit !== null) {
       const plan = resumeAt({ hit, limits, now, since: now, farReset: 'wait' })
       return { kind: 'limits', until: plan.kind === 'at' ? plan.resetsAt : null }
     }
-    if (played.result?.raw.api_error === NOT_REACHED) return { kind: 'connection' }
+    if (played.result?.raw.api_error === NOT_REACHED || NOT_REACHED_TEXT.test(end.error ?? '')) return { kind: 'connection' }
     const failure = turnFailureKind({ ...end, vendor: 'claude' })
     if (failure.kind === 'transient') return { kind: ON_THE_WAY.has(failure.error) ? 'connection' : 'service' }
     const known = BY_CODE[played.errorCode ?? startupReasonOf(played) ?? '']
@@ -245,7 +245,7 @@ Code: `src/main/assistant/session/trouble.ts:54-67` · key lines: 56, 58, 61, 62
 - Почему здесь: найдено на review: при исчерпанных Limits чат советовал New chat, и человек терял разговор зря. Limits и временные сбои читаются тем же разбором, что у обычных Session-ов; вход и аккаунт — по коду, который даёт SDK.
 - Без него: любой сбой выглядел бы одинаково, а совет начать новый разговор появлялся бы там, где он не поможет.
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
-- Риски и пробелы test-ов: отказы 401, 429, 529 и закрытый порт проверены с настоящим binary; отказ Limits подписки — только на записанных сообщениях. Поле `api_error` SDK не объявляет: без него отказ связи назывался бы сбоем сервиса.
+- Риски и пробелы test-ов: отказы 401, 429, 529 и закрытый порт проверены с настоящим binary; отказ Limits подписки — только на записанных сообщениях. Поле `api_error` SDK не объявляет: без него отказ связи узнаётся по началу текста ошибки.
 
 ## 13. Что сознательно не меняли
 

@@ -25,7 +25,7 @@ export interface Played {
   model: string
   /** Its `result`: read, and as it came. */
   result: { event: Extract<AgentEvent, { type: 'result' }>; raw: SdkRecord } | null
-  /** The refusal of the Limits it told of, as it came; one it answered past is here too. */
+  /** The refusal of the Limits it told of last, as it came; null once it went on past it. */
   refusal: LimitsHit | null
   /** The code of the Agent SDK for a last request that failed (SDKAssistantMessageError); null when it did not fail. */
   errorCode: string | null
@@ -114,8 +114,16 @@ export class SessionLane {
         if (done === true) return ended(cut() ?? 'no-result')
         if (!isRecord(message)) continue
         if (message.type === 'system' && message.subtype === 'init' && typeof message.model === 'string') model = message.model
-        if (message.type === 'assistant') errorCode = typeof message.error === 'string' ? message.error : null
-        if (message.type === 'rate_limit_event') for (const event of sdkMessageToEvents(message)) if (event.type === 'limit_reached') refusal = { window: event.windowId, resetsAt: event.resetsAt }
+        if (message.type === 'assistant') {
+          errorCode = typeof message.error === 'string' ? message.error : null
+          if (errorCode === null) refusal = null
+        }
+        if (message.type === 'rate_limit_event')
+          for (const event of sdkMessageToEvents(message)) {
+            // Each status takes the place of the one before; a refusal follows its own.
+            if (event.type === 'limits') refusal = null
+            if (event.type === 'limit_reached') refusal = { window: event.windowId, resetsAt: event.resetsAt }
+          }
         try {
           options.onMessage?.(message)
         } catch (error) {
