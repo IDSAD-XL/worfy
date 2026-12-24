@@ -26,6 +26,11 @@
 // without sending anything and raises the notice (a toast, toast/toasts.ts). Changes without a
 // screen — main, agents, the automatic writers — leave steps alone, as before.
 //
+// ⌘Z and ⇧⌘Z of a group move ("Tidy up", a drag of several Nodes) leave out the Nodes that are gone
+// from the Layout and move the rest (sendMoves); the step keeps naming all of them, so a Node that
+// comes back is moved by the next ⇧⌘Z or ⌘Z of it. A step main refuses, and a group move none of
+// whose Nodes is left, is dropped with a toast that says why.
+//
 // A Hide, Remove or Archive that takes a Session's last Node off the Canvas takes the Browsers that
 // Session opened with it, in the same operation (src/main/layout/store.ts, ADR-0078 item 11), and
 // leaves those the user took over or with unsaved changes as the user's own, without `openedBy`.
@@ -83,10 +88,11 @@ export class History {
   /** Undo and redo run one at a time, in the order they were asked for. */
   private queue: Promise<unknown> = Promise.resolve()
 
-  /** `skipped` hears of every step dropped as out of date, with the direction asked for. */
+  /** `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for. */
   constructor(
     private readonly depth: number = HISTORY_DEPTH,
     private readonly skipped: (direction: Direction) => void = () => undefined,
+    private readonly refused: (direction: Direction, reason: string) => void = () => undefined,
   ) {}
 
   get canUndo(): boolean {
@@ -116,8 +122,8 @@ export class History {
 
   /**
    * Undoes the latest step. Resolves to false when there was nothing to undo or main refused the
-   * inverse (the Node is gone, an agent removed it): such a step is dropped, not retried. Resolves
-   * to 'skipped' when another screen changed the step's Nodes since (worfy-link ticket 07): the step
+   * inverse (the Node is gone, an agent removed it): such a step is dropped, not retried, and a toast
+   * says why. Resolves to 'skipped' when another screen changed the step's Nodes since (worfy-link ticket 07): the step
    * is dropped whole, nothing is sent, and the notice goes up; the next ⌘Z undoes the step below.
    *
    * When the latest step is a gesture still waiting on main, the undo waits for the gesture to be
@@ -162,6 +168,7 @@ export class History {
       if (error !== undefined) {
         console.error(`${direction} was refused:`, error)
         step.drop?.()
+        this.refused(direction, error)
         return false
       }
       done(step)
@@ -184,7 +191,7 @@ const histories = new Map<string, History>()
 export function historyOf(projectId: string): History {
   let history = histories.get(projectId)
   if (history === undefined) {
-    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction))
+    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction), (direction, reason) => showRefused(projectId, direction, reason))
     histories.set(projectId, history)
   }
   return history
@@ -210,6 +217,12 @@ const SKIPPED_TEXT: Record<Direction, string> = {
  */
 function showSkipped(projectId: string, direction: Direction): void {
   showToast({ kind: 'info', key: `undo-skipped:${projectId}`, projectId, text: SKIPPED_TEXT[direction], testId: 'undo-skipped' })
+}
+
+/** The toast of a step that was refused. "Did not finish": the other parts of a gesture's step may be done (combine). */
+function showRefused(projectId: string, direction: Direction, reason: string): void {
+  const what = direction === 'undo' ? 'Undo' : 'Redo'
+  showToast({ kind: 'error', key: `undo-refused:${projectId}`, projectId, text: `${what} did not finish: ${reason}`, testId: 'undo-refused' })
 }
 
 /**
@@ -764,6 +777,30 @@ function restoreBatch(channel: LayoutChannel, op: Extract<LayoutOpInput, { op: '
   return ids.length === 0 ? Promise.resolve(undefined) : channel.send({ op: 'restore', ids })
 }
 
+/** Why a group move none of whose Nodes is left is not undone or redone. */
+const NODES_GONE = 'the Nodes it moved are no longer on the Canvas'
+
+/**
+ * Sends the undo or redo of a group move without the Nodes that are gone: main refuses the whole
+ * group for one of them. A Node may go before main answers; then main's own Layout says which are
+ * left, and those are sent again. Any other refusal is the answer.
+ */
+async function sendMoves(channel: LayoutChannel, op: Extract<LayoutOpInput, { op: 'moveMany' }>): Promise<SendAnswer> {
+  let { moves } = op
+  let layout = channel.layout()
+  let refused: SendAnswer
+  for (;;) {
+    const left = moves.filter(({ id }) => nodeOf(layout, id) !== undefined)
+    if (left.length === 0) return NODES_GONE
+    if (refused !== undefined && left.length === moves.length) return refused
+    moves = left
+    const answer = await channel.send({ ...op, moves })
+    if (refusalOf(answer) === undefined) return answer
+    refused = answer
+    layout = (await channel.mainNow?.())?.layout ?? channel.layout()
+  }
+}
+
 /** Sends the operations one after another; stops at the first refusal and answers with it, else with the last answer. */
 async function sendInOrder(channel: LayoutChannel, ops: readonly LayoutOpInput[]): Promise<SendAnswer> {
   let answer: SendAnswer
@@ -800,6 +837,8 @@ export async function applyRecorded(projectId: string, op: LayoutOpInput, channe
     both = { undo: node.bring, redo: node.take }
   } else if (sent.op === 'archive') {
     both = { undo: () => restoreBatch(channel, sent), redo: (keep) => channel.send(keeping(sent, keep)) }
+  } else if (sent.op === 'moveMany' && inverse.op === 'moveMany') {
+    both = { undo: () => sendMoves(channel, inverse), redo: () => sendMoves(channel, sent) }
   } else {
     both = { undo: () => channel.send(inverse), redo: (keep) => channel.send(keeping(sent, keep)) }
   }
