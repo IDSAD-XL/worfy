@@ -9,8 +9,9 @@
 //   stranger wrote can pose as another record or as the instructions, which go apart (instructions.ts). What other people
 //   wrote — Slack, Jira, the title of a pull request — stands in `from_other_people`.
 // - Its size is bounded: each text is cut (after the masking, never inside a placeholder), and records go in by their
-//   weight — what waits and what was answered first — while they fit in DIGEST_MAX characters. Each kind of record has an
-//   equal share first, so a flood of one, such as messages of Slack, never leaves the others out.
+//   weight — what waits and what was answered first, the urgent before the others — while they fit in DIGEST_MAX
+//   characters. Each kind of record has an equal share first, so a flood of one, such as messages of Slack, never leaves
+//   the others out.
 // - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
@@ -43,6 +44,8 @@ export interface SummaryEntry {
   owner: EntryOwner
   /** Lower goes into the digest first. */
   rank: number
+  /** Goes before the others of its rank, however old it is. */
+  urgent?: boolean
   at: number
   /** When it leaves by its age, ms; null while it holds. */
   until: number | null
@@ -158,6 +161,7 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
     id: `item-${item.source}:${item.id}`,
     owner,
     rank: answeredAt === null ? RANK.waits : RANK.answered,
+    urgent,
     at: answeredAt ?? at,
     until: null,
     mark: [item.kind, text, urgent, answeredAt !== null],
@@ -273,7 +277,7 @@ function scheduleEntries(note: ScheduleNote, project: string, now: number): Summ
   return out
 }
 
-/** Every record the facts give, the weightiest first, then the newest. */
+/** Every record the facts give, the weightiest first, the urgent first among equals, then the newest. */
 export function entriesOf(facts: SummaryFacts): SummaryEntry[] {
   const { now } = facts
   const names = new Map(facts.projects.map((project) => [project.id, project.name]))
@@ -305,7 +309,7 @@ export function entriesOf(facts: SummaryFacts): SummaryEntry[] {
     const project = names.get(note.projectId)
     if (project !== undefined) out.push(...scheduleEntries(note, project, now))
   }
-  return out.sort((a, b) => a.rank - b.rank || b.at - a.at)
+  return out.sort((a, b) => a.rank - b.rank || Number(b.urgent ?? false) - Number(a.urgent ?? false) || b.at - a.at)
 }
 
 /** What a text was written about: the mark of each record, and when it leaves by its age. */

@@ -10,7 +10,7 @@ import { languageName, reportsLanguage, summaryInstructions } from '../../src/ma
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS } from '../../src/main/assistant/summary/teller'
 import { BY_HAND, leaks, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
-import { answers, asks, ends, MOBILE, prompt, says, SHOP, summaryWorld, waits, type SummaryWorld } from '../summary-world'
+import { answers, asks, ends, MOBILE, prompt, says, SHOP, summaryWorld, turns, waits, type SummaryWorld } from '../summary-world'
 
 const NIGHT = Date.UTC(2026, 11, 24, 1, 10)
 const HOUR = 60 * 60_000
@@ -51,12 +51,24 @@ describe('Masking', () => {
     w.event('s1', prompt(`Use ${TOKEN} for project ${BY_HAND}`))
     w.event('s1', says(`Logged in with ${TOKEN}`))
     w.event('s1', ends())
+    // A turn it began by itself, with a question the person answered.
+    w.event('s1', turns('busy'))
+    w.event('s1', says(`Went on with ${TOKEN}`))
+    w.event('s1', asks('q', `Keep ${TOKEN}?`))
+    w.event('s1', answers('q', `Keep ${TOKEN}?`, `No, take ${BY_HAND}`))
     w.items.push(waits({ id: 'quiet', source: 'session', kind: 'quiet', subject: { kind: 'session', id: 's1', label: 's1' }, text: `The turn for ${BY_HAND} has gone quiet` }))
     w.items.push(waits({ id: 'slack', source: 'slack', kind: 'message', projectId: null, subject: { kind: 'message', id: 'm', label: 'carol' }, text: `My key is ${TOKEN}`, message: { source: 'slack', id: 'm', author: 'carol', at: '', url: '', concernsUser: true, urgent: false, project: null, ticket: null } }))
-    const { digest } = await asked(w)
+    const { digest, records } = await asked(w)
     expect(leaks(digest)).toEqual([])
     expect(digest).toContain('has gone quiet')
-    expect(digest).toContain('Logged in with ‹')
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        kind: 'session',
+        that_turn_ended_with: expect.stringContaining('Logged in with ‹'),
+        then_the_agent_said: expect.stringContaining('Went on with ‹'),
+        then_the_person_answered: [{ question: expect.stringContaining('Keep ‹'), answer: expect.stringContaining('No, take ‹') }],
+      }),
+    )
     expect(digest).toContain('My key is ‹')
   })
 
@@ -203,6 +215,17 @@ describe('a flood of one kind', () => {
     // The room the others left is not wasted, and what waits still comes first.
     expect(digest.length).toBeGreaterThan(DIGEST_MAX * 0.9)
     expect(records[1]).toMatchObject({ kind: 'waits for the person' })
+  })
+
+  it('an urgent message of five hours ago goes in before sixty newer long ones', async () => {
+    const w = await world()
+    const message = (id: string, text: string, urgent: boolean, startedAt: number) =>
+      waits({ id, source: 'slack', kind: 'message', subject: { kind: 'message', id, label: 'carol' }, text, startedAt, lastAt: startedAt, message: { source: 'slack', id, author: 'carol', at: '', url: '', concernsUser: true, urgent, project: null, ticket: null } })
+    for (let n = 0; n < 60; n++) w.items.push(message(`m${n}`, `Message ${n}. ${'Long words '.repeat(60)}`, false, NIGHT - n * 60_000))
+    w.items.push(message('old', 'The shop is down', true, NIGHT - 5 * HOUR))
+    const { records } = await asked(w)
+    expect(records.at(-1)).toMatchObject({ kind: 'left out' })
+    expect(records[1]).toMatchObject({ urgent: true, from_other_people: { text: 'The shop is down' } })
   })
 })
 

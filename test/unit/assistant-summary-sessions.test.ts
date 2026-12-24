@@ -91,6 +91,21 @@ describe('SessionNotes', () => {
     expect(notes.list()[0]).toMatchObject({ open: [], answered: [] })
   })
 
+  it('an answer stands as the last word until the next message or the agent’s next words; it stays among the answered', () => {
+    notes.start()
+    const answered = { question: 'Which one?', answer: 'The first' }
+    send('a', prompt('Go'))
+    send('a', asks('q', 'Which one?'))
+    send('a', answers('q', 'Which one?', 'The first'))
+    expect(notes.list()[0]).toMatchObject({ settled: [answered] })
+    send('a', prompt('Now the tests'))
+    expect(notes.list()[0]).toMatchObject({ settled: [], answered: [answered] })
+    send('a', asks('q2', 'Which one?'))
+    send('a', answers('q2', 'Which one?', 'The first'))
+    send('a', says('Then the first'))
+    expect(notes.list()[0]).toMatchObject({ settled: [], answered: [answered, answered] })
+  })
+
   it('keeps the last answers and the last Sessions, not all of them', () => {
     notes.start()
     for (let n = 0; n <= ANSWERED_KEEP; n++) {

@@ -542,8 +542,8 @@ one JSON record per line: the items that wait, the questions already answered wi
 state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
 Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. It holds at most 16 000 characters: each text is cut at
-400, each kind of record has an equal share before the rest of the room goes to what waits, and a last record says how
-many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. Text of other people — a Slack or Jira
+400, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
+the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
 [Masking](masking.md) acts on every text of it as on a message of its Session, also in a Project that only detects; a
 Project whose Masking settings cannot be read is left out whole, its name too. On this Machine's screen the text shows
