@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { firewallHint, rowHint } from '../../src/main/ipc/link'
-import { openLinkSocket } from '../../src/main/link/client'
+import { LinkConnectError, openLinkSocket } from '../../src/main/link/client'
 import { LinkConnections, networkSignature, watchNetwork, type NetworkChange } from '../../src/main/link/connections'
 import {
   bonjourBackend,
@@ -29,7 +29,7 @@ import {
   type MdnsService,
 } from '../../src/main/link/discovery'
 import { LinkConnection } from '../../src/main/link/connection'
-import { LinkHealth } from '../../src/main/link/health'
+import { fingerprintOf } from '../../src/main/link/identity'
 import { LinkLogFile, teeLinkConsole } from '../../src/main/link/log-file'
 import { PAIRING_FAILED } from '../../src/main/link/pairing'
 import { LinkService, stopLink, wireAppLink, type AppLink, type LinkServiceOptions } from '../../src/main/link/service'
@@ -473,6 +473,32 @@ describe('link.reconnect and the count of failures', () => {
   })
 })
 
+describe('the reason of the last failed dial, once the Machine connected by itself', () => {
+  it('is hidden from the moment the connection is open, and a dial that fails after that leaves none for when it closes', async () => {
+    const service = new DialCounter()
+    const fail: ((error: Error) => void)[] = []
+    vi.spyOn(service, 'connect').mockImplementation(() => new Promise((_, reject) => fail.push(reject)))
+    const keeper = new LinkConnections(service as unknown as LinkService, { firstDelayMs: 60_000, maxDelayMs: 60_000 })
+    keepers.push(keeper)
+    keeper.start()
+    fail[0]?.(new LinkConnectError('protocol', 'another version'))
+    await expect.poll(() => keeper.lastError(service.id)).toEqual({ message: 'another version', otherProtocol: true })
+    keeper.reconnect(service.id)
+    expect(fail).toHaveLength(2)
+
+    // Open, but its 'connected' has not reached the keeper yet.
+    service.connected = true
+    expect(keeper.lastError(service.id)).toBeNull()
+    service.emit('connected', { id: service.id })
+
+    fail[1]?.(new LinkConnectError('protocol', 'another version'))
+    await expect.poll(() => keeper.isDialing(service.id)).toBe(false)
+    service.connected = false
+    service.emit('disconnected', { id: service.id })
+    expect(keeper.lastError(service.id)).toBeNull()
+  })
+})
+
 describe('link.reconnect on either side', () => {
   for (const side of ['A', 'B'] as const) {
     it(`reconnect on ${side} brings the link back at once, without the pause of the retries`, async () => {
@@ -635,6 +661,12 @@ describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', 
     expect(recordOf(a, b)).toMatchObject({ connected: false, certificateChanged: true })
     expect(rows(reports)).toHaveLength(1)
 
+    // A claimed address where another worfy answers, or nobody, proves nothing.
+    for (const port of [bench.portOf(impostor), 1]) {
+      await expect(a.service.connect(b.service.machine.id, { host: '127.0.0.1', port })).rejects.toThrow(/is not Machine|could not reach/)
+      expect(recordOf(a, b)).toMatchObject({ connected: false, certificateChanged: true })
+    }
+
     // The right token under another certificate proves nothing: refused, and the mark stays.
     const { certificateOf, secretsOf, outgoingToken, rejection } = linkPairingHelpers(() => bench)
     const stolen = await rejection(
@@ -665,14 +697,21 @@ describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', 
     expect(rows(reports)).toEqual([])
   })
 
-  it('a Machine that connected by itself takes back its own part only: the secrets file stays named', () => {
+  it('a Machine that connects by itself does not take back a lost secrets file: it shows no token of this side', async () => {
     const reports = new HealthReports()
-    const health = new LinkHealth(reports)
-    health.secretsSetAside('secrets.json.unreadable-1')
-    health.certificateChanged({ id: 'b', name: 'beta' })
-    expect(rows(reports)[0]?.detail).toContain('beta answered')
-    health.settled('b')
-    expect(rows(reports)[0]?.detail).toBe('the link secrets file could not be read and was set aside as secrets.json.unreadable-1: the tokens of the Linked machines are gone')
+    const a = await bench.machine('a')
+    const b = await bench.machine('b')
+    await bench.link(a, b)
+    await a.service.stop()
+    writeFileSync(join(a.dataDir, 'link', 'secrets.json'), '{"version":1,')
+    await restartWith(a, { health: reports })
+    // a has a new certificate; b is made to remember that one, so its own token still lets it in.
+    await b.service.stop()
+    editRecord(b, a, { fingerprint: fingerprintOf(linkPairingHelpers(() => bench).certificateOf(a)) })
+    await bench.restart(b)
+    await b.service.connect(a.service.machine.id)
+    await until(() => online(a, b))
+    expect(rows(reports)[0]?.detail).toMatch(/^the link secrets file could not be read and was set aside/)
   })
 
   const rows = (reports: HealthReports): Check[] => (reports.current()?.checks ?? []).filter((check) => check.id === 'linked-machine')

@@ -7,6 +7,7 @@ import dns from 'node:dns'
 import { createServer, type Server } from 'node:https'
 import type { NetworkInterfaceInfo } from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HealthReports } from '../../src/main/first-run/health-reports'
 import { OTHER_PROTOCOL_HINT } from '../../src/main/ipc/link'
 import { registerIpc } from '../../src/main/ipc/index'
 import { LinkConnections } from '../../src/main/link/connections'
@@ -91,8 +92,8 @@ it('the open "Link a machine" gets the new address of this Machine after a chang
 /** The words of a refusal, which the other side chooses. */
 const THEIR_WORDS = 'worfy link protocol mismatch: words of the other side'
 
-/** A worfy of another link protocol on `port` of 127.0.0.1, with the key and certificate of `machine`: it answers every upgrade with 400. */
-async function otherProtocolOn(machine: BenchMachine, port: number): Promise<{ server: Server; asked: () => number }> {
+/** A worfy of another link protocol on `port` of `host`, with the key and certificate of `machine`: it answers every upgrade with 400. */
+async function otherProtocolOn(machine: BenchMachine, port: number, host = '127.0.0.1'): Promise<{ server: Server; asked: () => number }> {
   let asked = 0
   const server = createServer({ key: secretsOf(machine)['machine-key'] ?? '', cert: certificateOf(machine), minVersion: 'TLSv1.3', requestCert: true, rejectUnauthorized: false })
   server.on('upgrade', (_request, socket) => {
@@ -101,7 +102,7 @@ async function otherProtocolOn(machine: BenchMachine, port: number): Promise<{ s
     socket.end(`HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: ${THEIR_WORDS.length}\r\n\r\n${THEIR_WORDS}`)
   })
   servers.push(server)
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(port, host, resolve))
   return { server, asked: () => asked }
 }
 
@@ -143,6 +144,41 @@ it('the hint goes once the Machine does not answer any more', async () => {
   await closed(server)
   await expect.poll(() => row()?.hint).toBeUndefined()
   expect(row()?.state).toBe('unavailable')
+})
+
+it('its refusal takes back "Certificate changed" and the Health check row: the certificate was checked first; the 400 of another host does not', async () => {
+  const { a, b, port } = await betaGone()
+  const reports = new HealthReports()
+  const checks = (): number => (reports.current()?.checks ?? []).filter((check) => check.id === 'linked-machine').length
+  await a.service.stop()
+  a.service = await LinkService.start({ dataDir: a.dataDir, buildKind: 'packaged', buildVersion: '0.2.0+bench', listenHost: '127.0.0.1', hostname: () => 'alpha', networkInterfaces: () => ({}), health: reports })
+  const other = await otherProtocolOn(await bench.machine('other'), port)
+  const { link } = await windowOn(a.service, 'link.state', { retry: { firstDelayMs: 20, maxDelayMs: 50 } })
+  await expect.poll(() => row()).toMatchObject({ state: 'unavailable', certificateChanged: true })
+  expect(row()?.hint).toBeUndefined()
+  expect(checks()).toBe(1)
+  expect(other.asked()).toBe(0)
+
+  await closed(other.server)
+  await otherProtocolOn(b, port)
+  await expect.poll(() => row()).toMatchObject({ certificateChanged: false, hint: OTHER_PROTOCOL_HINT })
+  expect(checks()).toBe(0)
+  expect(link.service.isConnected(b.service.machine.id)).toBe(false)
+})
+
+it('an old copy of beta that refuses the protocol at one name does not hide beta at the next one', async () => {
+  const { a, b, port } = await betaGone()
+  const copy = await otherProtocolOn(b, port, '::1')
+  await bench.restart(b)
+  expect(bench.portOf(b)).toBe(port)
+  const { store } = a.service as unknown as { store: { touch(id: string, change: Record<string, unknown>): void } }
+  store.touch(b.service.machine.id, { address: 'gone.test', localName: '::1', tailnetName: 'localhost' })
+  a.service.settings.set({ tailscale: true })
+  vi.spyOn(dns, 'lookup').mockImplementation(((host: string, _options: unknown, done: (...args: unknown[]) => void) =>
+    host === 'localhost' ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(Object.assign(new Error('not found'), { code: 'ENOTFOUND' }))) as never)
+  await a.service.connect(b.service.machine.id)
+  expect(copy.asked()).toBe(1)
+  expect(a.service.isConnected(b.service.machine.id)).toBe(true)
 })
 
 it('an announced address neither takes the hint back nor gives one with another certificate', async () => {

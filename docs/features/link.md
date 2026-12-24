@@ -173,7 +173,8 @@ a dial runs, Reconnect shows "Connecting…" and is inactive.
 One dial tries, in this order and with a limit of 10 seconds per step: the remembered address; the Machine's `.local`
 name, when known; its MagicDNS name, when known and while "Link through Tailscale" is on; the address where Bonjour
 sees it now, when that is somewhere else. A Machine that answers "not linked" ends the dial at once. Another protocol
-at the remembered address or at a name skips the names left, but the address where Bonjour sees it is still tried.
+at the remembered address skips the names, but the address where Bonjour sees it is still tried. Another protocol at a
+name skips nothing: an old copy of the data folder may answer there, and the next name may lead to the Machine itself.
 
 Bonjour searches while a Linked machine is unavailable, and its announcement gets one dial there at once. Each address
 other than the remembered one counts only when the remembered certificate answers there. The new address is then kept.
@@ -197,9 +198,9 @@ it gets a refusal and forgets this Machine too. Removing the last Linked machine
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.
 
 "Certificate changed" clears when the remembered certificate answers again, for example when another worfy had taken
-the address. It is enough that the Machine connects by itself: a connection is taken only with that certificate and the
-key to it. A Machine that really has a new certificate has to be removed, on the side that remembers the old one, and
-linked again.
+the address. It is enough that the Machine connects by itself, since a connection is taken only with that certificate
+and the key to it, or that it refuses this link protocol, which it does after showing the certificate. A Machine that
+really has a new certificate has to be removed, on the side that remembers the old one, and linked again.
 
 **In Health check.** The group Linked machines has one "Linked machine" row, failed and non-critical, while a Linked
 machine is "Certificate changed" or while the secrets file was set aside as unreadable. The row names the Machine, or

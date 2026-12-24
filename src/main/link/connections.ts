@@ -244,7 +244,10 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
           const name = this.service.linkedMachines().find((machine) => machine.id === id)?.name
           this.log(`[link] a dial to Machine ${id}${name === undefined ? '' : ` (${name})`} failed: ${reason}`)
         }
-        peer.lastError = { message: reason, otherProtocol: isOtherProtocol(error) || (via !== undefined && peer.lastError?.otherProtocol === true) }
+        // Connected by itself while this dial ran: the failure is out of date, also once that connection closes.
+        peer.lastError = this.service.isConnected(id)
+          ? null
+          : { message: reason, otherProtocol: isOtherProtocol(error) || (via !== undefined && peer.lastError?.otherProtocol === true) }
         if (peer.again) {
           peer.again = false
           peer.failures = 0

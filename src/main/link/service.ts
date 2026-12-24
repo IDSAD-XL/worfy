@@ -568,7 +568,9 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * When the remembered address does not answer, or another worfy answers there, the Machine's
    * names are tried next (worfy-link ticket 36): its `.local` name, then, while "Link through
    * Tailscale" is on, its MagicDNS name (store.ts). A name is checked as an address from Bonjour is
-   * (below); where the remembered certificate answers, that address is kept.
+   * (below); where the remembered certificate answers, that address is kept. A name that refuses this
+   * link protocol does not end the search: an old copy of the data folder has the same certificate, and
+   * the next name may lead to the Machine itself. When none does, that refusal is the error.
    *
    * `via` is an address someone else claims for it — a Bonjour announcement (connections.ts), which
    * anyone in the network can send with any Machine id, or an address typed by hand (setAddress).
@@ -595,24 +597,26 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       first = error
     }
     const tried: string[] = []
+    let otherProtocol = false
     for (const name of this.fallbackNames(record)) {
       if (this.stopped || this.store.get(machineId) === undefined) break
       try {
         await this.connectAt(record, { host: name, port: record.port }, 'name')
         return
       } catch (error) {
-        // As above: the remembered certificate answered at this name.
-        if (error instanceof LinkConnectError && (error.kind === 'unauthorized' || error.kind === 'protocol')) throw error
+        if (error instanceof LinkConnectError && error.kind === 'unauthorized') throw error
+        otherProtocol ||= error instanceof LinkConnectError && error.kind === 'protocol'
         tried.push(`${name}: ${messageOf(error)}`)
       }
     }
-    if (first.kind === 'certificate-changed' && this.store.get(machineId) !== undefined && !this.isConnected(machineId)) {
+    const kind = otherProtocol ? 'protocol' : first.kind
+    if (kind === 'certificate-changed' && this.store.get(machineId) !== undefined && !this.isConnected(machineId)) {
       this.certificateChanged.add(record.id)
       this.health.certificateChanged(record)
       this.emit('certificate-changed', { id: record.id, name: record.name })
     }
     if (tried.length === 0) throw first
-    throw new LinkConnectError(first.kind, `${first.message}; also tried ${tried.join('; ')}`)
+    throw new LinkConnectError(kind, `${first.message}; also tried ${tried.join('; ')}`)
   }
 
   /** The names connect tries after the address: `.local`, then MagicDNS while "Link through Tailscale" is on. */
@@ -652,6 +656,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       if (claimed && error instanceof LinkConnectError && error.kind === 'certificate-changed') {
         throw new LinkConnectError('refused', `the worfy at ${target.host}:${target.port} is not Machine ${record.id} (${record.name}): another certificate; nothing was changed`)
       }
+      // The request goes out only after the certificate check (client.ts), so this is that Machine.
+      if (error instanceof LinkConnectError && error.kind === 'protocol') this.certificateProved(record.id)
       if (!(error instanceof LinkConnectError) || error.kind !== 'unauthorized') throw error
       const now = this.store.get(record.id)
       if (now !== undefined && this.secrets.get(now.outgoingTokenKey) !== token) throw linkedAgain(record)
@@ -902,6 +908,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       connected: this.isConnected(record.id),
       certificateChanged: this.certificateChanged.has(record.id),
     }
+  }
+
+  /** Machine `machineId` showed the remembered certificate, though no token of this side was taken: "certificate changed" goes. */
+  private certificateProved(machineId: string): void {
+    this.certificateChanged.delete(machineId)
+    this.health.settled(machineId)
   }
 
   private openConnection(machineId: string): LinkConnection | undefined {
@@ -1255,8 +1267,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       accept: (ws) => {
         // The certificate checked above is the remembered one, and TLS made the client sign with its
         // key: this is that Machine, whatever another worfy answered at its old address.
-        this.certificateChanged.delete(record.id)
-        this.health.settled(record.id)
+        this.certificateProved(record.id)
         this.store.touch(record.id, { address: upgrade.remoteAddress })
         this.attach(ws, record, 'in', upgrade.remoteAddress)
       },

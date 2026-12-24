@@ -118,9 +118,10 @@ export const linkedMachineViewSchema = z.object({
    */
   access: accessLevelSchema,
   /**
-   * On Windows, when worfy cannot find it (worfy-link ticket 36): Bonjour sees no announcement of it
-   * while it is unavailable; the text names the likely reasons and the firewall check for this
-   * program. Absent when there is nothing to say.
+   * Why it is unavailable, when this Machine knows more than that. It answers but speaks another link
+   * protocol (worfy-polish ticket 383): the text says to update worfy. Else on Windows, when worfy
+   * cannot find it (worfy-link ticket 36): Bonjour sees no announcement of it, and the text names the
+   * likely reasons and the firewall check for this program. Absent when there is nothing to say.
    */
   hint: z.string().min(1).optional(),
   /** A dial to it runs now (worfy-link ticket 37): the row's "Reconnect" waits for it. Absent: none. */
