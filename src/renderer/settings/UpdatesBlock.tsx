@@ -1,6 +1,6 @@
 // Settings → General → Updates (worfy-update ticket 09): the state of the Update of this copy, with
-// "Check now" and "Update worfy" (once built: "Restart now", or while a Session works or an Autopilot
-// Wave is under way "Restart when idle" and "Restart now" next to it, worfy-continuity ticket 08), the switches "Update automatically" and
+// "Check now" and "Update worfy" (once built: "Restart now", or while a Session works, or an Autopilot
+// Wave or a scheduled run is under way, "Restart when idle" and "Restart now" next to it, worfy-continuity ticket 08), the switches "Update automatically" and
 // "Install updates at a Wave boundary" (worfy-dev-speed ticket 07), and "Roll back to previous version".
 // The texts are the spec's (.scratch/worfy-update/spec.md, "Settings → General → Updates").
 //

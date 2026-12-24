@@ -118,7 +118,7 @@ interface Pull {
 }
 
 /** One start of worfy over the files of the test: its drafts, its runs, and gh, which knows `pulls`. */
-function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pulls?: Record<string, Partial<Pull>>; viewer?: string | null } = {}) {
+function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pulls?: Record<string, Partial<Pull>>; viewer?: string | null; worktreeInUse?: ScheduledRunDeps['worktreeInUse'] } = {}) {
   const calls: string[][] = []
   const lines = over.lines ?? []
   const notes: ScheduleRunNote[] = []
@@ -224,6 +224,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       make: () => Promise.resolve({ path: join(repo, '.claude', 'worktrees', 'schedule-morning-review-20261224-0600'), branch: 'schedule/morning-review/2026-12-24-0600', base: head, offline: false }),
       removeIfClean: () => Promise.resolve(true),
     },
+    worktreeInUse: over.worktreeInUse ?? (() => Promise.resolve(null)),
     approval: () =>
       Promise.resolve({
         runTemp: root,
@@ -780,6 +781,27 @@ describe('no draft stays «being written»', () => {
     expect(w.notes).toEqual([
       { title: 'Morning review', body: 'Interrupted in demo: worfy restarted during the run and did not continue it. 2 review drafts wait for you in Review mode', sessionId: 'session-1', root: repo },
     ])
+  })
+
+  it('a quit while the Session of a Done run closes: the start after finishes its drafts and tells of them once (worfy-polish ticket 396)', LONG, async () => {
+    const gone = worfy()
+    await start(gone)
+    expect(await gone.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    expect(gone.script([`${REPO}#1`, 'summary', 'Looks right.'])).toMatchObject({ status: 0 })
+    gone.session.close = () => new Promise(() => undefined)
+    gone.session.emit(result())
+    await gone.agent.closeAll()
+    expect(gone.lines[0]).toMatchObject({ outcome: null, closing: { outcome: { kind: 'done' } }, reviews: [{ pr: 1, state: 'writing' }] })
+    let free: (reason: null) => void = () => undefined
+    const w = worfy({ lines: gone.lines, worktreeInUse: () => new Promise((answer) => (free = answer)) })
+    const ending = w.runs.afterRestart(SCHEDULE_ID, gone.lines[0]!, null)
+    // A person opens Review mode while the start waits for the previous process: the draft is not left by nobody.
+    expect((await w.agent.settled({ projectId: PROJECT, root: repo, repo: REPO, number: 1 }, await w.drafts.draft(repo, REPO, 1))).draft?.agent?.state).toBe('writing')
+    free(null)
+    const { line } = await ending
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, reviews: [{ pr: 1, state: 'done' }] })
+    expect(saved(1).agent?.state).toBe('done')
+    expect([...gone.notes, ...w.notes].map(({ body }) => body)).toEqual(['Done in demo. 1 review draft waits for you in Review mode'])
   })
 
   it('a quit, and a start after that continues the run: it writes on, starts another, and its end ends them', LONG, async () => {

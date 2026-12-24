@@ -26,6 +26,11 @@
 // without sending anything and raises the notice (a toast, toast/toasts.ts). Changes without a
 // screen — main, agents, the automatic writers — leave steps alone, as before.
 //
+// ⌘Z and ⇧⌘Z of a step of several Nodes (a group move, an archive, a restore, a gesture of several
+// operations) leave out the Nodes that are gone from the Layout and change the rest (sendLeft); the
+// step keeps naming all of them, so a Node that comes back is changed by the next ⇧⌘Z or ⌘Z of it. A
+// step main refuses, and one none of whose Nodes is left, is dropped with a toast that says why.
+//
 // A Hide, Remove or Archive that takes a Session's last Node off the Canvas takes the Browsers that
 // Session opened with it, in the same operation (src/main/layout/store.ts, ADR-0078 item 11), and
 // leaves those the user took over or with unsaved changes as the user's own, without `openedBy`.
@@ -39,6 +44,7 @@ import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
 import { stillInBatch } from '../../shared/layout/derived'
 import type { ArchiveRule, Layout, LayoutNode, LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
+import { kindLabel, nodeTitle } from '../find/search-index'
 import { invoke, windowMachine } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { showToast } from '../toast/toasts'
@@ -83,10 +89,11 @@ export class History {
   /** Undo and redo run one at a time, in the order they were asked for. */
   private queue: Promise<unknown> = Promise.resolve()
 
-  /** `skipped` hears of every step dropped as out of date, with the direction asked for. */
+  /** `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for. */
   constructor(
     private readonly depth: number = HISTORY_DEPTH,
     private readonly skipped: (direction: Direction) => void = () => undefined,
+    private readonly refused: (direction: Direction, reason: string) => void = () => undefined,
   ) {}
 
   get canUndo(): boolean {
@@ -116,8 +123,8 @@ export class History {
 
   /**
    * Undoes the latest step. Resolves to false when there was nothing to undo or main refused the
-   * inverse (the Node is gone, an agent removed it): such a step is dropped, not retried. Resolves
-   * to 'skipped' when another screen changed the step's Nodes since (worfy-link ticket 07): the step
+   * inverse (the Node is gone, an agent removed it): such a step is dropped, not retried, and a toast
+   * says why. Resolves to 'skipped' when another screen changed the step's Nodes since (worfy-link ticket 07): the step
    * is dropped whole, nothing is sent, and the notice goes up; the next ⌘Z undoes the step below.
    *
    * When the latest step is a gesture still waiting on main, the undo waits for the gesture to be
@@ -162,6 +169,7 @@ export class History {
       if (error !== undefined) {
         console.error(`${direction} was refused:`, error)
         step.drop?.()
+        this.refused(direction, error)
         return false
       }
       done(step)
@@ -184,7 +192,7 @@ const histories = new Map<string, History>()
 export function historyOf(projectId: string): History {
   let history = histories.get(projectId)
   if (history === undefined) {
-    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction))
+    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction), (direction, reason) => showRefused(projectId, direction, reason))
     histories.set(projectId, history)
   }
   return history
@@ -210,6 +218,12 @@ const SKIPPED_TEXT: Record<Direction, string> = {
  */
 function showSkipped(projectId: string, direction: Direction): void {
   showToast({ kind: 'info', key: `undo-skipped:${projectId}`, projectId, text: SKIPPED_TEXT[direction], testId: 'undo-skipped' })
+}
+
+/** The toast of a step that was refused. "Did not finish": the other parts of a gesture's step may be done (combine). */
+function showRefused(projectId: string, direction: Direction, reason: string): void {
+  const what = direction === 'undo' ? 'Undo' : 'Redo'
+  showToast({ kind: 'error', key: `undo-refused:${projectId}`, projectId, text: `${what} did not finish: ${reason}`, testId: 'undo-refused' })
 }
 
 /**
@@ -677,12 +691,15 @@ export class Group {
 function combine(steps: readonly HistoryStep[]): HistoryStep {
   const each = async (list: readonly HistoryStep[], direction: 'undo' | 'redo'): Promise<string | undefined> => {
     let first: string | undefined
-    // Every part runs, even after one was refused; the first refusal is the step's answer.
+    let gone = 0
+    // Every part runs, even after one was refused; the first refusal is the step's answer. A part
+    // whose Nodes are gone is left out, unless they all are.
     for (const step of list) {
       const error = await step[direction]()
-      first ??= error
+      if (error === NODES_GONE) gone += 1
+      else first ??= error
     }
-    return first
+    return first ?? (gone === list.length ? NODES_GONE : undefined)
   }
   return {
     undo: () => each([...steps].reverse(), 'undo'),
@@ -732,6 +749,8 @@ export interface LayoutChannel {
   mainNow?(): Promise<MainNow | undefined>
   /** The user has Browser `nodeId` taken over from Session `sessionId` again (holdTakeover). */
   hold?(nodeId: string, sessionId: string): Promise<void>
+  /** The title a Node shows that its data does not hold (a Session's); null or absent — the data tells it. */
+  titleOf?(node: LayoutNode): string | null
 }
 
 type NodeInput = Extract<LayoutOpInput, { op: 'create' }>['node']
@@ -756,22 +775,86 @@ function takeAndBring(id: string, first: NodeInput, channel: LayoutChannel): { t
 /**
  * The undo of an `archive` the user sent: a `restore` of the Nodes main archived in its batch, read
  * from the Layout when the undo runs. A Node main refused (Keep, a live Session) and the timer
- * archived later in a batch of its own stays in the archive; nothing is sent when no Node is left.
+ * archived later in a batch of its own stays in the archive; nothing is sent when no Node is left
+ * there, and the step is refused when they are all gone from the Layout.
  */
 function restoreBatch(channel: LayoutChannel, op: Extract<LayoutOpInput, { op: 'archive' }>): Promise<SendAnswer> {
   const layout = channel.layout()
   const ids = stillInBatch(layout.nodes, op.batch, op.nodes.map(({ id }) => id))
-  return ids.length === 0 ? Promise.resolve(undefined) : channel.send({ op: 'restore', ids })
+  if (ids.length > 0) return channel.send({ op: 'restore', ids })
+  return Promise.resolve(leftOf(op, layout) === undefined ? NODES_GONE : undefined)
 }
 
-/** Sends the operations one after another; stops at the first refusal and answers with it, else with the last answer. */
-async function sendInOrder(channel: LayoutChannel, ops: readonly LayoutOpInput[]): Promise<SendAnswer> {
-  let answer: SendAnswer
-  for (const op of ops) {
-    answer = await channel.send(op)
-    if (refusalOf(answer) !== undefined) return answer
+/** Why a step none of whose Nodes is left is not undone or redone. */
+const NODES_GONE = 'the Nodes it changed are no longer on the Canvas'
+
+/** `op` for those of its Nodes that `layout` has; undefined when it has none of them. */
+function leftOf(op: LayoutOpInput, layout: Layout): LayoutOpInput | undefined {
+  const here = ({ id }: { id: string }): boolean => nodeOf(layout, id) !== undefined
+  switch (op.op) {
+    case 'create':
+      return op
+    case 'moveMany': {
+      const moves = op.moves.filter(here)
+      return moves.length === 0 ? undefined : { ...op, moves }
+    }
+    case 'archive': {
+      const nodes = op.nodes.filter(here)
+      return nodes.length === 0 ? undefined : { ...op, nodes }
+    }
+    case 'restore': {
+      const ids = op.ids.filter((id) => here({ id }))
+      return ids.length === 0 ? undefined : { ...op, ids }
+    }
+    default:
+      return here(op) ? op : undefined
   }
-  return answer
+}
+
+/** main's `reason` to refuse `op`, with the title of each Node in place of its id: a person never reads an id. */
+function named(reason: string, op: LayoutOpInput, layout: Layout, channel: LayoutChannel): string {
+  const nameOf = (id: string): string => {
+    const node = nodeOf(layout, id)
+    return node === undefined ? 'a Node that is gone' : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`
+  }
+  const ids = footprintOf(op)
+  // As main writes them (src/main/layout/store.ts): "Node <id> is …", "no Node with id <id>", "the archive time of <id> is …".
+  return reason.replace(/(Node with id |Node |(?<=time of ))([^\s;]+)/g, (words, _before, id: string) => (ids.has(id) ? nameOf(id) : words))
+}
+
+/**
+ * Sends the undo or redo of an operation without the Nodes that are gone: main refuses the whole
+ * operation for one of them. A Node may go before main answers; then main's own Layout says which are
+ * left, and those are sent again. Any other refusal is the answer.
+ */
+async function sendLeft(channel: LayoutChannel, op: LayoutOpInput): Promise<SendAnswer> {
+  let layout = channel.layout()
+  let left = leftOf(op, layout)
+  while (left !== undefined) {
+    const answer = await channel.send(left)
+    const refusal = refusalOf(answer)
+    if (refusal === undefined) return answer
+    layout = (await channel.mainNow?.())?.layout ?? channel.layout()
+    const sent = left
+    left = leftOf(sent, layout)
+    if (left !== undefined && footprintOf(left).size === footprintOf(sent).size) return named(refusal, sent, layout, channel)
+  }
+  return NODES_GONE
+}
+
+/**
+ * Sends the operations one after another; stops at the first refusal and answers with it, else with
+ * the last answer. One whose Nodes are gone is passed over; NODES_GONE when they all are.
+ */
+async function sendInOrder(channel: LayoutChannel, ops: readonly LayoutOpInput[]): Promise<SendAnswer> {
+  let last: SendAnswer = NODES_GONE
+  for (const op of ops) {
+    const answer = await channel.send(op)
+    if (answer === NODES_GONE) continue
+    if (refusalOf(answer) !== undefined) return answer
+    last = answer
+  }
+  return last
 }
 
 /**
@@ -789,19 +872,21 @@ export async function applyRecorded(projectId: string, op: LayoutOpInput, channe
   const answer = await channel.send(sent)
   const error = refusalOf(answer)
   if (error !== undefined || inverse === undefined) return error
+  /** The undo and the redo go without the Nodes that are gone by then. */
+  const left: LayoutChannel = { ...channel, send: (each) => sendLeft(channel, each) }
   let both: Both
   if (Array.isArray(inverse)) {
-    both = { undo: () => sendInOrder(channel, inverse), redo: () => channel.send(sent) }
+    both = { undo: () => sendInOrder(left, inverse), redo: () => left.send(sent) }
   } else if (sent.op === 'create' && inverse.op === 'remove') {
-    const node = takeAndBring(inverse.id, sent.node, channel)
+    const node = takeAndBring(inverse.id, sent.node, left)
     both = { undo: node.take, redo: node.bring }
   } else if (sent.op === 'remove' && inverse.op === 'create') {
-    const node = takeAndBring(sent.id, inverse.node, channel)
+    const node = takeAndBring(sent.id, inverse.node, left)
     both = { undo: node.bring, redo: node.take }
   } else if (sent.op === 'archive') {
-    both = { undo: () => restoreBatch(channel, sent), redo: (keep) => channel.send(keeping(sent, keep)) }
+    both = { undo: () => restoreBatch(left, sent), redo: (keep) => left.send(keeping(sent, keep)) }
   } else {
-    both = { undo: () => channel.send(inverse), redo: (keep) => channel.send(keeping(sent, keep)) }
+    both = { undo: () => left.send(inverse), redo: (keep) => left.send(keeping(sent, keep)) }
   }
   if (takes) both = withBrowsers(channel, sent, browsersBack(now?.layout ?? before, channel.layout(), sent, now?.takenOver), both)
   record(projectId, marked(new Mark(watchOf(projectId), footprintOf(sent), revisionOf(answer)), both), group)

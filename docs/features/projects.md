@@ -168,7 +168,13 @@ and closing the toast only close it. The reminder reads the private folder and n
 GitHub, no model. A read-only screen of a Linked machine does not ask.
 
 Esc and Cancel close the dialog and stop a running draft, but not while Connect writes. A click outside closes it only on
-the Mode step.
+the Mode step. Once the mode, the Workflow folder or a field of the draft is changed, a click outside does not close it,
+and Esc and Cancel ask "Close without saving your edits?" first, on every step: "Discard edits" closes the dialog, "Keep
+editing", Esc or a further edit goes back to it. A draft nobody changed, with the account the form chose by itself, and
+a change taken back are no edits.
+
+Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
+"Remove project…" stay with what was typed in them. A message about them waits above the list until the sidebar is back.
 
 **The GitHub account.** The form lists the accounts gh knows for the hosts of the folder's `origin` remotes, each with its
 write access. Preselected is the active account with write access, else the first account with it, else none. The choice
@@ -471,6 +477,11 @@ holds worfy up. Removing the Project from the list does not end its pause.
   "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
   the Project's [Schedules](schedules.md) does not change with the account.
+- With edits of General not saved a press beside "Project settings…" does not close it, and Esc, Cancel and, on the
+  Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
+  written at once is no edit. While a Save runs nothing closes the dialog, and an "Edit profile…" opened meanwhile keeps
+  it open after the Save. When the settings are saved and only the own word list is refused, only the words are still an
+  edit.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to
@@ -587,7 +598,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   Profile, which the dialog and the notice after the removal say. A listed Project inside the folder that has a Profile
 of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
-  Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
+  Profile names them) are named in that notice, and so is the git copy of the main branch that qmd read (`~/.cache/qmd/<profile>-<branch>`,
+  or the folder in `qmd.mirror.path`), which the Harness does not delete; a copy that another Project reads is not named, nor one whose readers cannot be told. Moving a Project between Full and Silent mode is not part of it.
 - "Remove project…" also works when the Project's folder is not there: moved, deleted, or on a disk that is not connected.
   `bin/profile` cannot open such a folder, so worfy looks for its path in the gate registry of this Machine, by the rules
   `bin/profile` has: the nearest entry of the folder or above it, else the Profile over several repositories whose common
@@ -686,8 +698,9 @@ it is refused.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
   for the Machines, and `useReadOnly`.
-- `src/renderer/shell/sidebar/ProjectsSection.tsx`: the section and the menu. `src/renderer/shell/ProjectSettings.tsx`: the
-  settings dialog and its tabs General and Integrations. `src/renderer/projects/read-only.ts`: how an inactive write action looks.
+- `src/renderer/shell/sidebar/ProjectsSection.tsx`: the section, the menu, and its windows, which the shell draws.
+  `src/renderer/shell/ProjectSettings.tsx`: the settings dialog and its tabs General and Integrations.
+  `src/renderer/projects/read-only.ts`: how an inactive write action looks.
 - `src/renderer/projects/EditProfile.tsx`: "Edit profile". `src/renderer/projects/ProfileFields.tsx` and
   `src/renderer/projects/profile-fields.ts`: the fields it shares with the Review step of "Add project".
   `src/main/ipc/profile-edit.ts`, `src/shared/ipc/profile-edit.ts`: `profileEdit.read`, `profileEdit.check` and

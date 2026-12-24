@@ -155,6 +155,23 @@ const runReviewSchema = z.object({
 })
 export type RunReview = z.output<typeof runReviewSchema>
 
+/** What a run ended with. */
+const runOutcomeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('done') }),
+  z.object({ kind: z.literal('needs-you'), reason: reasonText }),
+  z.object({ kind: z.literal('error'), reason: reasonText }),
+  /** The run went past 2 hours. */
+  z.object({ kind: z.literal('timed-out') }),
+  /**
+   * A restart of worfy cut the run off and it did not go on (ADR-0108, worfy-schedules ticket 16): over an hour
+   * since its last event, its 2 hours over, its Project paused, or the checks of continuity.ts said no.
+   */
+  z.object({ kind: z.literal('interrupted') }),
+  z.object({ kind: z.literal('skipped'), reason: z.enum(SKIP_REASONS), detail: reasonText.optional() }),
+  /** `count` dates passed. */
+  z.object({ kind: z.literal('missed'), reason: z.enum(['Mac asleep', 'worfy closed']), count: z.int().min(1) }),
+])
+
 /** A scheduled run: one line of the history of a Schedule. */
 export const scheduledRunSchema = z.object({
   id: z.uuid(),
@@ -164,24 +181,14 @@ export const scheduledRunSchema = z.object({
   /** Null when no run started (Skipped, Missed). */
   startedAt: z.number().nullable(),
   endedAt: z.number().nullable(),
-  /** Null while the run goes on. */
-  outcome: z
-    .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('done') }),
-      z.object({ kind: z.literal('needs-you'), reason: reasonText }),
-      z.object({ kind: z.literal('error'), reason: reasonText }),
-      /** The run went past 2 hours. */
-      z.object({ kind: z.literal('timed-out') }),
-      /**
-       * A restart of worfy cut the run off and it did not go on (ADR-0108, worfy-schedules ticket 16): over an hour
-       * since its last event, its 2 hours over, its Project paused, or the checks of continuity.ts said no.
-       */
-      z.object({ kind: z.literal('interrupted') }),
-      z.object({ kind: z.literal('skipped'), reason: z.enum(SKIP_REASONS), detail: reasonText.optional() }),
-      /** `count` dates passed. */
-      z.object({ kind: z.literal('missed'), reason: z.enum(['Mac asleep', 'worfy closed']), count: z.int().min(1) }),
-    ])
-    .nullable(),
+  /** Null while the run goes on, and while what it leaves is put away (`closing`). */
+  outcome: runOutcomeSchema.nullable(),
+  /**
+   * How the run ended, and when, while its Session closes and its worktree and review drafts are put away (worfy-polish
+   * ticket 396): written before any of that is waited for, gone once `outcome` has it. A start of worfy that finds it
+   * puts away what is left and gives the line this outcome: the run was over, no restart cut it off.
+   */
+  closing: z.object({ at: z.number(), outcome: runOutcomeSchema }).optional(),
   sessionId: z.string().min(1).nullable(),
   /** The Session's Node on the Canvas. */
   nodeId: z.string().min(1).nullable(),
@@ -190,7 +197,7 @@ export const scheduledRunSchema = z.object({
   branch: z.string().min(1).nullable(),
   /** The commit the run's branch started from (worfy-schedules ticket 06): a worktree is clean only on it. */
   base: z.string().min(1).max(100).optional(),
-  /** `git fetch` failed: the worktree started from the local default branch (the spec's table of failures). */
+  /** The server of origin could not be reached: the worktree started from the local default branch (the spec's table of failures). */
   offline: z.literal(true).optional(),
   /** Why the run went without the Project's private skills: their folder could not be read (worfy-polish ticket 369). */
   skillsMissing: reasonText.optional(),
@@ -201,8 +208,8 @@ export const scheduledRunSchema = z.object({
   /**
    * The repositories of a run over several (worfy-polish ticket 342); absent on a run in the Project's one. `worktree` is
    * then the run's folder above their worktrees while anything is left in it, `branch` the name they share while one of
-   * them is left, `offline` whether any fetch failed, `pr` the first one seen. `base` is absent: a build before the
-   * ticket, which knows the folder alone, then neither continues the run nor deletes a branch of it.
+   * them is left, `offline` whether the server of any could not be reached, `pr` the first one seen. `base` is absent:
+   * a build before the ticket, which knows the folder alone, then neither continues the run nor deletes a branch of it.
    */
   repositories: z.array(runRepositorySchema).min(1).optional(),
   /**

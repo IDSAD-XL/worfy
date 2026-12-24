@@ -103,8 +103,8 @@ async function mount(linked: Linked[], answers?: Record<string, (input: unknown)
   const projects = await import('../../src/renderer/projects/useProjects')
   load = vi.fn<(url: string) => void>()
   projects.navigation.load = load
-  const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-  render(<ProjectsSection />)
+  const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+  render(<><ProjectsSection /><ProjectWindows /></>)
   await waitFor(() => expect(screen.getAllByTestId('project-row').length).toBeGreaterThan(0))
   return fake
 }

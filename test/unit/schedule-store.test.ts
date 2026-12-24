@@ -492,11 +492,15 @@ describe('history', () => {
       { kind: 'skipped', reason: 'Project not found', detail: long },
     ]
     for (const outcome of outcomes) store.putRun(id, run({ outcome }))
+    store.putRun(id, run({ endedAt: null, outcome: null, closing: { at: NOW, outcome: { kind: 'error', reason: long } } }))
     const cut = 'x'.repeat(SCHEDULE_REASON_MAX)
+    // How a run that still closes ended is cut the same way.
+    expect(store.history(id)[0]).toMatchObject({ outcome: null, closing: { at: NOW, outcome: { kind: 'error', reason: cut } } })
     expect(store.history(id).map(({ outcome }) => outcome).reverse()).toEqual([
       { kind: 'error', reason: cut },
       { kind: 'needs-you', reason: cut },
       { kind: 'skipped', reason: 'Project not found', detail: cut },
+      null,
     ])
   })
 

@@ -28,10 +28,8 @@ import { LinkSafeWatch, nodeWatchFs, type WatchFs } from '../link-safe-watch'
 import type { WatchEvent } from '../watch-gone'
 import { projectStore } from '../projects/store'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
+import { CARDS_DIR } from './data'
 import { cardUrl, projectLabel, type CardHost } from './protocol'
-
-/** The folder of a Project's Cards, inside its data folder. */
-export const CARDS_DIR = 'cards'
 
 /** Quiet period after the last file event of a Card before it is reported changed. */
 export const CARD_CHANGE_DELAY_MS = 100

@@ -1,7 +1,7 @@
 // What a Card's frame loads and the Card it shows (ADR-0012; worfy-link ticket 10), shared by the Card Node on the Canvas
 // (CardNode.tsx) and the tab Pinned Card of the Project panel (project-panel/PinnedCardTab.tsx, worfy-results ticket 09):
 // both show a Card the same way, so it runs with the same bridge and the same rights in either place.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefCallback } from 'react'
 import { linkedCardUrl, machineLabel } from '../../../shared/cards/bridge'
 import { CARD_ID_PATTERN, type CardInfo } from '../../../shared/ipc/cards'
 import { invoke, subscribe } from '../../ipc'
@@ -19,6 +19,34 @@ export const CARD_SANDBOX = 'allow-scripts allow-same-origin'
  */
 export function frameUrl(url: string, machine: string | null): string | null {
   return machine === null ? url : linkedCardUrl(url, machineLabel(machine))
+}
+
+/** How each Card frame in the window is replaced by a new one, by its element. */
+const replacers = new WeakMap<Element, () => void>()
+
+/**
+ * Loads a Card frame again, as a change of the Card's files does: a new iframe, so nothing the old page still sends as it
+ * closes is taken for the new one's. The keyboard focus in the old frame goes to the new one.
+ */
+export function reloadCardFrame(frame: Element): void {
+  replacers.get(frame)?.()
+}
+
+/** For the component that draws a Card frame: `frameRef` goes on the iframe, `reloads` into its key. */
+export function useFrameReloads(): { reloads: number; frameRef: RefCallback<HTMLIFrameElement> } {
+  const [reloads, setReloads] = useState(0)
+  const refocus = useRef(false)
+  const frameRef = useCallback((frame: HTMLIFrameElement | null) => {
+    if (frame === null) return
+    replacers.set(frame, () => {
+      refocus.current = document.activeElement === frame
+      setReloads((count) => count + 1)
+    })
+    if (!refocus.current) return
+    refocus.current = false
+    frame.focus()
+  }, [])
+  return { reloads, frameRef }
 }
 
 export interface CardState {

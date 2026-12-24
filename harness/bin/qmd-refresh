@@ -245,7 +245,7 @@ if (!FORCE && !LOCAL_NEWER && checkedAt !== null) {
 
 logWarnings() // the rate limit is passed (or an out-of-turn update) — write the warnings
 
-const gitIn = (copy, argv, auth = []) => spawnSync(GIT, [...auth, "-C", copy, ...argv], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+const gitIn = (copy, argv, auth = []) => spawnSync(GIT, [...auth, "-C", copy, ...argv], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, ...q.NOBODY_TO_ASK } })
 
 // Whether the main branch of at least one copy has moved. An empty answer (no network) is no reason
 // to think it has.
@@ -258,8 +258,7 @@ if (!FORCE && !LOCAL_NEWER) {
     for (const { copy, branch, account } of COPIES) {
         // The token is taken explicitly from the profile's account: the active gh account may be the work one, and then
         // the private repository "does not exist", and the empty answer below silently skips the update.
-        const auth = account ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`] : []
-        const remote = (gitIn(copy, ["ls-remote", "--heads", "origin", branch], auth).stdout || "").split("\t")[0].trim()
+        const remote = (gitIn(copy, ["ls-remote", "--heads", "origin", branch], q.gitAuth(account)).stdout || "").split("\t")[0].trim()
         if (!remote) {
             say("qmd-refresh: remote unavailable, skipping")
             continue

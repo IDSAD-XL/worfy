@@ -10,6 +10,7 @@
 // `menu.command`.
 import { createElement, useCallback, type ReactElement } from 'react'
 import { create } from 'zustand'
+import { underFocusCover } from '../focus/cover'
 import { focusModeActive, useFocusState } from '../focus/focus-state'
 import { hasPreloadBridge } from '../ipc'
 import { followMenuCommand } from '../menu-command'
@@ -86,6 +87,15 @@ export interface SidebarToggleProps {
 
 /** Marks the button for the shell, which gives it the focus when the sidebar goes away with the focus in it. */
 export const SIDEBAR_TOGGLE_SELECTOR = '[data-sidebar-toggle]'
+
+/**
+ * Gives the keyboard focus to the button on screen that hides or shows the sidebar: for a focus whose own element went
+ * away with the sidebar. Not to one under focus mode's layer, where the toolbar is inert.
+ */
+export function focusSidebarToggle(within: ParentNode): void {
+  const toggle = [...within.querySelectorAll<HTMLElement>(SIDEBAR_TOGGLE_SELECTOR)].find((button) => !underFocusCover(button))
+  toggle?.focus({ preventScroll: true })
+}
 
 /** The button that hides and shows the sidebar: the same in the sidebar, in the toolbar and in the focus mode bar. */
 export function SidebarToggle({ visible, onToggle, className }: SidebarToggleProps): ReactElement {

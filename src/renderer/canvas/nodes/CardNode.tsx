@@ -6,7 +6,7 @@ import { activeProject, useProjects } from '../../projects/useProjects'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
-import { CARD_SANDBOX, frameUrl, useCard } from './card-frame'
+import { CARD_SANDBOX, frameUrl, useCard, useFrameReloads } from './card-frame'
 import { useFramesStepAsideWhilePressed } from './frames-step-aside'
 import type { CanvasNodeProps } from './index'
 
@@ -14,7 +14,8 @@ import type { CanvasNodeProps } from './index'
 // <Project data folder>/cards/<id>/. It runs in an iframe on its own origin, worfy-card://
 // (src/main/cards/protocol.ts), so it reaches neither the worfy window nor another Card; main
 // keeps the frame from navigating away or opening windows. The Node reloads the Card when main
-// reports a change of its files. It runs from zoom LIVE_ZOOM_MIN up, and at any zoom when pinned (a
+// reports a change of its files, and when another copy of the Card has saved newer data
+// (../card-copies.ts). It runs from zoom LIVE_ZOOM_MIN up, and at any zoom when pinned (a
 // pinned Node keeps its screen size) or in a tile of focus mode; otherwise it draws its title and a
 // frame instead of the page.
 //
@@ -62,6 +63,7 @@ export default function CardNode({ id, data, selected }: CanvasNodeProps) {
   const inFocusTile = useInFocusTile()
   const live = zoomedIn || data.node.pinned || inFocusTile
   useFramesStepAsideWhilePressed(useStore((store) => store.domNode))
+  const { reloads, frameRef } = useFrameReloads()
   const title = info?.title ?? 'Card'
   const src = info === undefined ? null : frameUrl(info.url, windowMachine())
 
@@ -78,8 +80,9 @@ export default function CardNode({ id, data, selected }: CanvasNodeProps) {
   else if (live)
     body = (
       <iframe
-        // A new frame for every revision: reloading means a fresh document from the protocol.
-        key={`${src}#${info.revision}`}
+        // A new frame for every revision and reload: reloading means a fresh document from the protocol.
+        key={`${src}#${info.revision}#${reloads}`}
+        ref={frameRef}
         className="nodrag nowheel"
         style={frameStyle}
         src={src}

@@ -138,7 +138,9 @@ test('Projects: add, switch, edit settings, restart, remove — and the reposito
     await expect(shipTicket).toHaveAttribute('aria-invalid', 'true')
     await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
     await window.screenshot({ path: test.info().outputPath('project-settings-error.png'), omitBackground: true })
+    // Cancel over an edit asks first (worfy-polish ticket 400).
     await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.getByRole('button', { name: 'Discard edits' }).click()
     await expect(dialog).toBeHidden()
     // The window opened from the row's context menu gives the focus back to the row (worfy-ui-kit ticket 12).
     await expect(rowButton(window, 'worfy')).toBeFocused()
@@ -166,6 +168,7 @@ test('Projects: add, switch, edit settings, restart, remove — and the reposito
     await dialog.getByRole('button', { name: 'Reset to default' }).click()
     await expect(dialog.getByLabel('Ship ticket')).toHaveValue(PLUGIN_SHIP)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.getByRole('button', { name: 'Discard edits' }).click()
 
     // Removing a Project takes it off the list and keeps its data folder.
     const worfyId = await row(window, 'worfy').getAttribute('data-project-id')

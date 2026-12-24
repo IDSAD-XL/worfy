@@ -391,6 +391,11 @@ export function useClaudeHome(root: string | undefined): ClaudeHomeEntry {
   return useClaudeHomeStore((store) => (root === undefined ? EMPTY : (store.byRoot[root] ?? EMPTY)))
 }
 
+/** useClaudeHome() outside React: the Sessions of the Project at `root` as this window knows them now. */
+export function claudeHomeNow(root: string): ClaudeHomeEntry {
+  return useClaudeHomeStore.getState().byRoot[root] ?? EMPTY
+}
+
 // ── one Session's transcript ────────────────────────────────────────────────
 
 function setTranscript(key: string, state: TranscriptState): void {

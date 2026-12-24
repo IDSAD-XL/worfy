@@ -91,6 +91,7 @@ function startWorfy(): void {
       make: () => Promise.resolve({ path: '/projects/shop/.claude/worktrees/schedule-nightly-audit', branch: 'schedule/nightly-audit/x', base: 'abc123', offline: false }),
       removeIfClean: () => Promise.resolve(false),
     },
+    worktreeInUse: () => Promise.resolve(null),
     approval: () => Promise.resolve(approval),
     startSession: () => Promise.resolve((session = new FakeSession())),
     attention: { raise: (item) => scheduleAttention(core, item), resolve: (...of) => scheduleAttentionResolved(core, ...of) },

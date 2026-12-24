@@ -4,7 +4,8 @@
 // - A new Schedule: the fields of the editor (ScheduleFormFields), filled in by the Assistant and checked by main, which
 //   the person may change on the card; «Next runs:» are the dates main counts (`schedules.nextRuns`), never the
 //   Assistant's or the window's. Accept makes the Schedule (`schedules.create`, `from: chat` with the proposal), Edit…
-//   opens the editor of the Schedules view with the card's fields, Dismiss drops the proposal.
+//   opens the editor of the Schedules view with what is filled in on the card, a wrong field too (worfy-polish ticket
+//   397), Dismiss drops the proposal.
 // - A change «before → after»: each field as the Schedule has it now and as it would be, read from the Schedules the
 //   window sees; a change of the prompt, the Project, the Vendor or the model says it needs a new Accept, and until then
 //   the Schedule runs as it was. Accept saves or accepts it, pauses or resumes; a card of deletion has Delete, which asks
@@ -90,7 +91,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
     await dismissProposal(proposal.id)
   }
 
-  const edit = (): void => editScheduleDraft({ fields: state.fields ?? fields, proposalId: proposal.id, onAccepted: () => void dismissProposal(proposal.id) })
+  const edit = (): void => editScheduleDraft({ ...draft, filled: { form: state.form, ruleTouched: state.ruleTouched }, onAccepted: () => void dismissProposal(proposal.id) })
 
   return (
     <article className="w-asst-change w-asst-schedule" data-testid="assistant-schedule" data-proposal-id={proposal.id} aria-label={proposal.title}>

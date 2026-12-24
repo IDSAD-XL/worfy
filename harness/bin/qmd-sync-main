@@ -9,6 +9,10 @@
 //   copy     — ~/.cache/qmd/<profile>-<branch>; the qmd.mirror.path field overrides it;
 //   branch   — worktree.base without "origin/" (no field — main); qmd.mirror.branch overrides it;
 //   account  — github.account; no field — git takes credentials as usual.
+// A copy of another repository than the project's (a removed project had the same name, or the project's origin
+// changed) is not pulled: lib/qmd-copy.cjs clones the project's repository in its place, under the lock of the index
+// update, and keeps the old folder as <copy>.before-<UTC time>. A folder named in qmd.mirror.path, or one another
+// project reads, is never replaced: a failure as below.
 // The profile is found by name: the entry of the gate registry ($HARNESS_HOME/gate/config.json) with this `profile`, its `match`.
 //
 // Called by the `update` command of collections in ~/.config/qmd/index.yml, for example
@@ -18,10 +22,11 @@
 // turned that into rc=0. The index silently stayed on an old main (39 updates out of 212 before 2026-09-29).
 //
 // Here the token is taken explicitly from the profile's account, as in ~/.claude/cloud-routines/git-personal.sh,
-// without switching the active gh account. A failure is written loudly and leaves a marker
+// without switching the active gh account, and only for https://github.com (gitAuth of lib/qmd-common.cjs). A failure is written loudly and leaves a marker
 // ~/.cache/qmd/sync-failed-<profile> (time and reason); a successful pass removes the marker.
 // The sync exit code is 0 in both cases: otherwise qmd would not update the other collections
 // (memory, lessons), and the failure signal is the marker and a log line, which `qmd-refresh` shows without --quiet.
+// However the pull ends, the folders of the collections stay there for the `update:` lines after this one (keepFolders).
 // A usage error (no profile name) — 2; the profile is not found — marker and 0, like a failed pull.
 "use strict"
 
@@ -31,6 +36,7 @@ const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const q = require("../lib/qmd-common.cjs")
+const { copyOf, keepFolders, ownCopy, realOf, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const USAGE = "usage: qmd-sync-main [--describe] <profile>"
 // profile is the script next to this one, in the folder of this file's real path.
@@ -54,7 +60,7 @@ function mark(text) {
 }
 const lastLine = (text) => text.trimEnd().split(/\r?\n/).pop() || ""
 
-// Profile facts: { copy, branch, account }, or { error } with the reason.
+// Profile facts: { copy, branch, named, account, collections, repos }, or { error } with the reason.
 function describe() {
     // The gate registry: $HARNESS_HOME/gate/config.json; with none there but one in the old place,
     // ~/.claude/gate/config.json, the old one is read (transition, read only).
@@ -81,11 +87,7 @@ function describe() {
     } catch (e) {
         return { error: `profile -C ${hit.match}: not JSON: ${e.message}` }
     }
-    const mirror = (p.qmd && p.qmd.mirror) || {}
-    const base = (p.worktree && p.worktree.base) || "origin/main"
-    const branch = mirror.branch || base.replace(/^origin\//, "")
-    const copy = mirror.path ? path.normalize(mirror.path.replace(/^~(?=[\\/]|$)/, q.home())) : path.join(q.home(), ".cache", "qmd", `${p.name}-${branch}`)
-    return { copy, branch, account: (p.github && p.github.account) || "" }
+    return { ...copyOf(p), collections: (p.qmd && Array.isArray(p.qmd.collections) && p.qmd.collections) || [], repos }
 }
 
 const facts = describe()
@@ -97,6 +99,8 @@ if (DESCRIBE) {
     process.stdout.write(`${facts.copy}\t${facts.branch}\t${facts.account}\n`)
     process.exit(0)
 }
+// After the checkout, which takes away a folder whose last file left the branch, and after every failure below.
+process.on("exit", () => keepFolders())
 if (facts.error) {
     mark(`${q.timestamp()} [${NAME}] ${facts.error}`)
     process.stderr.write(`qmd-sync-main: SYNC FAILED — profile ${NAME} not resolved: ${facts.error}\n`)
@@ -109,20 +113,37 @@ const git = (argv) => {
     const run = spawnSync(GIT, argv, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
     return { ok: run.status === 0, stdout: (run.stdout || "").trim(), output: `${run.stdout || ""}${run.stderr || ""}${run.error ? run.error.message : ""}`.trim() }
 }
-// The token of the profile's account, the active gh account untouched.
-const personal = ACCOUNT ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${ACCOUNT}); }; f`] : []
+const personal = q.gitAuth(ACCOUNT)
+
+// Another repository in the copy: never fetched, its documents are not the project's. Before the check of the root: a
+// copy lost by a killed run is cloned again here.
+const withLock = (work) => {
+    if (q.lockHeldForUs()) return work()
+    if (!q.takeLock())
+        throw new Error(
+            q.abandoned(q.lockDir())
+                ? `${q.lockDir()} was left by a process that is gone: run qmd-collections ${NAME}, which takes it over`
+                : `an index update holds ${q.lockDir()}, run this again after it`,
+        )
+    try {
+        q.writeLockPid(process.pid)
+        return work()
+    } finally {
+        q.dropLock()
+    }
+}
+const own = ownCopy({ ...facts, name: NAME, copy: COPY, named: facts.named || Boolean(process.env.QMD_SYNC_COPY), connected: true, auth: personal, withLock })
+if (own && own.error) {
+    mark(`${q.timestamp()} [${NAME}] ${own.error}`)
+    process.stderr.write(`qmd-sync-main: SYNC FAILED — ${own.error}\n`)
+    process.exit(0)
+}
+if (own) process.stdout.write(`qmd-sync-main: ${own.replaced}\n`)
 
 // The copy must be the root of ITS OWN repository. Otherwise `git -C` goes up the tree
 // and does fetch + checkout --detach in another repository that contains the path
 // (a wrong qmd.mirror.path, a deleted copy inside a working project). The refusal is like
 // a failed pull: marker, a loud line, exit 0.
-const realOf = (p) => {
-    try {
-        return fs.realpathSync(p)
-    } catch {
-        return path.resolve(p)
-    }
-}
 const top = git(["-C", COPY, "rev-parse", "--show-toplevel"])
 if (!top.ok || !top.stdout || path.relative(realOf(top.stdout), realOf(COPY)) !== "") {
     const why = `copy ${COPY} is not the root of a git repository (git sees the root: ${top.stdout || "no repository"}) — not doing fetch/checkout`
@@ -141,7 +162,7 @@ if (fetched.ok && moved.ok) {
     fs.rmSync(MARK, { force: true })
     process.stdout.write(`qmd-sync-main: copy at ${short()}\n`)
 } else {
-    const reason = `${fetched.output}${moved.output}`
+    const reason = withoutUser(`${fetched.output}${moved.output}`)
     mark(`${q.timestamp()} ${reason}`)
     process.stderr.write(`qmd-sync-main: SYNC FAILED — the index stays at ${short()}: ${reason}\n`)
 }

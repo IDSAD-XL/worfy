@@ -287,8 +287,8 @@ describe('the Projects of Linked machines', () => {
       { id: Z, name: 'Zeta' },
     ])
     const { calls } = await loadModules({ link, linked: linkedState([{ id: M, sharing: 'yes', readOnly: true }, { id: Z, sharing: 'yes' }]) })
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<><ProjectsSection /><ProjectWindows /></>)
     await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(6))
     const [, mini, zeta] = screen.getAllByTestId('machine-group')
     const mark = within(mini!).getByTestId('machine-read-only')
@@ -345,8 +345,8 @@ describe('the Projects of Linked machines', () => {
 
   it('with exactly one Linked machine "Add project" asks for the Machine first: this one or the Linked one (mutation-2026-12-13-r9 ticket 01)', async () => {
     await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]) })
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<><ProjectsSection /><ProjectWindows /></>)
     await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(4))
 
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
@@ -662,8 +662,8 @@ describe('the Projects of Linked machines', () => {
 
   it('the Project menu gives the focus back to its row: on Esc, and when a window one of its items opened closes (worfy-ui-kit ticket 12)', async () => {
     await loadModules({ link: linkState([]), linked: linkedState([]) })
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<><ProjectsSection /><ProjectWindows /></>)
     await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(2))
     const row = screen.getAllByTestId('project-row')[1]!
     const rowButton = within(row).getByRole('button')
@@ -693,8 +693,8 @@ describe('the Projects of Linked machines', () => {
 
   it('"Remove from list" inside the "Remove project…" dialog removes from the list only, on this Machine, and closes the dialog', async () => {
     const { calls } = await loadModules({ link: linkState([]), linked: linkedState([]) })
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<><ProjectsSection /><ProjectWindows /></>)
     await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(2))
     fireEvent.contextMenu(screen.getAllByTestId('project-row')[1]!)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project…' }))

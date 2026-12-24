@@ -86,7 +86,7 @@ export const updateStateSchema = z.object({
   lastCheck: updateLastCheckSchema.nullable().default(null),
   available: availableUpdateSchema.nullable().default(null),
   build: updateBuildSchema.default({ phase: 'idle' }),
-  /** Nothing works: no Session in a turn, no Autopilot run (ticket 04, spec R6). */
+  /** Nothing works: no Session in a turn, no scheduled run under way, no Autopilot run at work (ticket 04, spec R6). */
   idle: z.boolean().default(false),
   /** The copy kept as worfy-stable.previous (tickets 02, 04), with its build number when known (ticket 14). */
   previous: z.object({ version: z.string(), number: buildNumberSchema.optional() }).nullable().default(null),
@@ -209,7 +209,7 @@ export const updateShowLog = invokeChannel('update.showLog', z.void(), z.void(),
 /**
  * What a restart button answers (ticket 04): worfy quits now (`quitting`), "Restart when idle" waits
  * (`waiting`), the wish or the roll back was cancelled, or a refusal with its reason. `busy`: refused
- * because a Session works or an Autopilot Wave is under way (the wish of "Restart when idle" and a
+ * because a Session works, or an Autopilot Wave or a scheduled run is under way (the wish of "Restart when idle" and a
  * roll back; "Restart now" is not refused for it, worfy-continuity ticket 08). `temporary`: refused for
  * the moment (GitHub's comparison failed, an Update builds, a roll back asks): the wish of "Restart when
  * idle" tries again by itself (worfy-polish ticket 335).
