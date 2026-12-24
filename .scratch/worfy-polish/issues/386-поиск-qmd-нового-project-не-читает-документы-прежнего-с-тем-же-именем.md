@@ -2,7 +2,7 @@
 
 Type: task
 Status: done 2026-12-24T15:52Z
-PR: #3392
+PR: #3405
 Branch: worfy-polish/386
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красным test-ом (scan First run и qmd, блок C)

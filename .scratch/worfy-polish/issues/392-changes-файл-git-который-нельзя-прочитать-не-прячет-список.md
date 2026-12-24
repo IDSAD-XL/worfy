@@ -2,7 +2,7 @@
 
 Type: task
 Status: done 2026-12-24T15:52Z
-PR: #3392
+PR: #3405
 Branch: worfy-polish/392
 Blocked by: 390
 Source: review 390 (2026-12-24), повторено Orchestrator-ом настоящим git
