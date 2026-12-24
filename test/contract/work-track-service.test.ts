@@ -477,15 +477,16 @@ describe('the waits and errors of the Sessions from their journals of states (wo
     expect(await ended(state('2026-03-04T09:06:00.000Z', 'idle'), state('2026-03-04T09:07:00.000Z', 'busy'))).toEqual([null])
   })
 
-  it('ends a wait with no end when the Session starts again: a wait does not outlive its process', async () => {
+  it('ends a wait with no end at the last line before the Session starts again: a wait does not outlive its process (worfy-polish ticket 408)', async () => {
     await journal(A, [
       waitLine('2026-03-04T09:00:00.000Z', 'start', 'r-6'),
+      { at: T('2026-03-04T09:20:00.000Z'), kind: 'state', state: 'idle' },
       // worfy quit or the Machine went down meanwhile; the Session was resumed later
       { at: T('2026-03-05T09:30:00.000Z'), kind: 'state', state: 'starting' },
       { at: T('2026-03-05T09:31:00.000Z'), kind: 'state', state: 'busy' },
     ])
     const view = await service().read(PROJECT, WEEK, { wait: true })
-    expect(stateFacts(view)).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:00:00.000Z'), iso('2026-03-05T09:30:00.000Z'), 'ok']])
+    expect(stateFacts(view)).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:00:00.000Z'), iso('2026-03-04T09:20:00.000Z'), 'ok']])
   })
 
   it('ends a wait with no end at the last line of the journal when the app runs the Session no more, and keeps it going while it does', async () => {

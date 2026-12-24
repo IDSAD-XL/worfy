@@ -610,7 +610,8 @@ export const SESSION_ERROR_TITLES = { stopped: 'Agent stopped with an error', re
 
 /**
  * The states after which a Session waits for no answer: a wait the journal saw no end of ends there. `starting` — a new
- * process of the Session (resumed after worfy or the Machine went down): no wait outlives the process it was asked in.
+ * process of the Session (resumed after worfy or the Machine went down): no wait outlives the process it was asked in,
+ * whose last sign of life is the line before.
  * The end of a turn (`idle`, a `result`) is none: a Subagent in the background waits on (worfy-polish ticket 408).
  */
 const ENDS_WAITS: ReadonlySet<string> = new Set(['starting', 'closed', 'error'])
@@ -641,8 +642,8 @@ function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until:
 /**
  * The waits and errors of one Session's journal of states, by their start:
  * - a Wait for a person's answer from the line that began it to the one that ended it (the same request), past the end
- *   of the turn too; one with no end of its own ends where the Session worked with no request open (overBy), started
- *   again, closed or failed; with none of these it goes on (`end: null`) while the app runs the Session (`live`), and
+ *   of the turn too; one with no end of its own ends where the Session worked with no request open (overBy), closed or
+ *   failed, or at the last line before it started again; with none of these it goes on (`end: null`) while the app runs the Session (`live`), and
  *   ends at the journal's last line when it does not;
  * - an error at the moment the Session's process stopped with one or a part of its turn ended with one (not one the
  *   person interrupted).
@@ -676,7 +677,7 @@ export function sessionStateFacts(sessionId: string, lines: readonly SessionStat
       }
       case 'state':
         if (line.state === 'error') error(index, line.at, SESSION_ERROR_TITLES.stopped)
-        if (ENDS_WAITS.has(line.state)) endAll(line.at)
+        if (ENDS_WAITS.has(line.state)) endAll(line.state === 'starting' ? (lines[index - 1]?.at ?? line.at) : line.at)
         break
       case 'result':
         if (line.isError && !line.interrupted) error(index, line.at, SESSION_ERROR_TITLES.result)
