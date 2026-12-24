@@ -24,8 +24,8 @@ export interface BenchMachine {
   readonly pairingFailures: string[]
 }
 
-/** What one bench machine says of itself unlike the others. */
-export type MachineOverrides = Partial<Pick<LinkServiceOptions, 'buildVersion' | 'platform'>>
+/** What one bench machine says of itself, or does, unlike the others. */
+export type MachineOverrides = Partial<Pick<LinkServiceOptions, 'buildVersion' | 'platform' | 'pairingStepTimeoutMs' | 'addressesOf'>>
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const
 
@@ -117,7 +117,7 @@ export class LinkBench {
     machine.service.on('pairing-failed', ({ message }) => machine.pairingFailures.push(message))
   }
 
-  /** A new Machine over a fresh data folder; `overrides` set its build or platform (all share '0.2.0+bench' and the host's). */
+  /** A new Machine over a fresh data folder; `overrides` set what differs from the others (all share the build '0.2.0+bench' and the host's platform). */
   async machine(label: string, overrides: MachineOverrides = {}): Promise<BenchMachine> {
     this.overrides.set(label, overrides)
     const dataDir = join(this.root, label)
