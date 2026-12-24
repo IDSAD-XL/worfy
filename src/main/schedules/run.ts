@@ -751,8 +751,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const launchedReviews = ({ id }: ScheduledRun, reviews: RunReviews | null): { run: string; start: ReviewStarter } | null => (reviews === null ? null : { run: id, start: reviews.start })
 
 /** `line` with the review drafts of its run; without the field when it has none. */
-function withReviews({ reviews: _before, ...line }: ScheduledRun, reviews: readonly RunReview[]): ScheduledRun {
-  return reviews.length === 0 ? line : { ...line, reviews: [...reviews] }
+function withReviews(line: ScheduledRun, reviews: readonly RunReview[]): ScheduledRun {
+  const next = { ...line, reviews: [...reviews] }
+  if (reviews.length === 0) delete (next as ScheduledRun).reviews
+  return next
 }
 
 /** The scheduled runs of this Machine: at most one of each Schedule at a time. */

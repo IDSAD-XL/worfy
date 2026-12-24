@@ -221,9 +221,10 @@ describe('pr-review-draft', () => {
     expect(draftCli([SLUG, 'done'], undefined, RUN)).toMatchObject({ status: 0 })
     expect(saved().agent).toEqual({ ...own, state: 'done' })
 
-    const { agent: _none, ...personal } = draft()
+    const personal = draft()
+    delete personal.agent
     const cases: [string, ReviewDraft, NodeJS.ProcessEnv][] = [
-      ['a draft of the person', personal as ReviewDraft, RUN],
+      ['a draft of the person', personal, RUN],
       ['an Agent review the person started', draft(), RUN],
       ['a draft of another run', draft({ agent: { ...own, run: 'run-0' } }), RUN],
       ['its own, done', draft({ agent: { ...own, state: 'done' } }), RUN],

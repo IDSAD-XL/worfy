@@ -164,8 +164,12 @@ export function removeComment(draft: ReviewDraft, ref: ReviewCommentRef): Review
  */
 export function setAgent(draft: ReviewDraft, agent: { sessionId: string; state: AgentReviewState }): ReviewDraft {
   const next = editable(draft)
-  const { run: _run, touched: _touched, ...kept } = next.agent ?? {}
-  next.agent = next.agent?.sessionId === agent.sessionId ? { ...next.agent, ...agent } : { ...kept, ...agent }
+  const another = next.agent?.sessionId !== agent.sessionId
+  next.agent = { ...next.agent, ...agent }
+  if (another) {
+    delete next.agent.run
+    delete next.agent.touched
+  }
   return next
 }
 
