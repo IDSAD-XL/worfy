@@ -196,7 +196,7 @@ test('each Stage of the demo Ticket gives its hint as a line and one toast; the 
 
     // The cost switch under step 2: cheaper by default; Opus saved for the Orchestrator's Node, and back.
     const cost = stepOf(window, '2').getByTestId('getting-started-cost')
-    await expect(stepOf(window, '2').getByRole('group', { name: 'Demo agents' })).toBeVisible()
+    await expect(stepOf(window, '2').getByRole('radiogroup', { name: 'Demo agents' })).toBeVisible()
     const cheaper = cost.getByRole('radio', { name: 'Sonnet — a bit cheaper' })
     const expensive = cost.getByRole('radio', { name: 'Opus — a bit more expensive' })
     await expect(cheaper).toBeChecked()
