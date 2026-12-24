@@ -15,7 +15,7 @@
 // transcripts, history and memory (projects/, sessions/, history.jsonl). The status line stays behind: it names the
 // account its Limits are for (spec, Limits). Nothing is ever written to the first account's folder.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { cp, readFile, rename, writeFile } from 'node:fs/promises'
+import { chmod, cp, lstat, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import type { VendorId } from '../../shared/vendors/vendor'
 
@@ -58,32 +58,61 @@ export function codexMcpStoreIsFile(text: string): boolean {
   return lines.slice(0, topLevelEnd(lines)).some((line) => /^["']file["']\s*(#.*)?$/u.test(MCP_STORE_KEY.exec(line)?.[1]?.trim() ?? ''))
 }
 
+/** What some editors start a UTF-8 file with. TOML takes it only as the first character of the file. */
+const BOM = '\uFEFF'
+
 /**
  * The text of a Codex config.toml with CODEX_MCP_OAUTH_FILE_STORE at its top level: the line that sets the key to
- * another value is replaced, else the line goes first. Every other line stays as it was.
+ * another value is replaced, else the line goes first. Every other line stays as it was, and so does a BOM at the start.
  */
 export function withCodexMcpFileStore(text: string): string {
   if (codexMcpStoreIsFile(text)) return text
+  if (text.startsWith(BOM)) return `${BOM}${withCodexMcpFileStore(text.slice(BOM.length))}`
   const lines = text === '' ? [] : text.split('\n')
   const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line))
   if (at !== -1) return lines.map((line, index) => (index === at ? CODEX_MCP_OAUTH_FILE_STORE : line)).join('\n')
   return [CODEX_MCP_OAUTH_FILE_STORE, ...lines].join('\n') + (lines.length === 0 ? '\n' : '')
 }
 
+/** The file a write of `file` goes to: `file` itself, or the one it is a link to — a link to nothing throws. Null when nothing is at `file`. */
+async function writtenFile(file: string): Promise<string | null> {
+  const missing = (error: unknown): null => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+  const entry = await lstat(file).catch(missing)
+  if (entry === null) return null
+  if (!entry.isSymbolicLink()) return file
+  const target = await realpath(file).catch(missing)
+  if (target === null) throw new Error('config.toml of the Codex folder is a link to a file that is not there')
+  return target
+}
+
 /**
  * The Fix of the Health check row «MCP sign-ins shared with other accounts» (worfy-accounts ticket 10): sets
  * CODEX_MCP_OAUTH_FILE_STORE in the config.toml of the Codex folder `folder`, which the person chose to fix. Only
- * that file is written, through a temporary file renamed over it; the folder must exist.
+ * that file is written, through a temporary file renamed over it, with the permissions it had; the folder must exist. A
+ * config.toml that is a link — into a folder of dotfiles, say — stays one: the file it leads to is written.
  */
 export async function useCodexMcpFileStore(folder: string): Promise<void> {
   if (!existsSync(folder)) throw new Error('the Codex folder of the account is not there')
   const file = join(folder, 'config.toml')
-  const text = existsSync(file) ? await readFile(file, 'utf8') : ''
+  const existing = await writtenFile(file)
+  const text = existing === null ? '' : await readFile(existing, 'utf8')
   const next = withCodexMcpFileStore(text)
   if (next === text) return
-  const staged = `${file}.worfy-${process.pid}.tmp`
-  await writeFile(staged, next, { flag: 'w' })
-  await rename(staged, file)
+  const target = existing ?? file
+  const mode = existing === null ? undefined : (await stat(existing)).mode & 0o777
+  const staged = `${target}.worfy-${process.pid}.tmp`
+  try {
+    await writeFile(staged, next, { flag: 'w', ...(mode === undefined ? {} : { mode }) })
+    // The mode of writeFile is cut by the umask.
+    if (mode !== undefined) await chmod(staged, mode)
+    await rename(staged, target)
+  } catch (error) {
+    await unlink(staged).catch(() => undefined)
+    throw error
+  }
 }
 
 /**
