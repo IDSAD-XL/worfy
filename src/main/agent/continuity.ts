@@ -1037,9 +1037,32 @@ function hourAndCap(record: LiveSession, startedAt: number): string | null {
 }
 
 /** Step 4: null once no previous process of the Session runs (an orphan waited for, then killed); else why it is not continued. */
-export async function previousGone(deps: Omit<RestartCheckDeps, 'transcript'>, record: LiveSession, project: ContinuityProject): Promise<string | null> {
+async function previousGone(deps: PreviousDeps, record: LiveSession, project: ContinuityProject): Promise<string | null> {
   const previous = await deps.previous(project, record)
-  if (previous === null) return null
+  return previous === null ? null : oneGone(deps, record, previous)
+}
+
+type PreviousDeps = Omit<RestartCheckDeps, 'transcript'>
+
+/** How many previous processes of one Session allPreviousGone stops: more than a person and worfy ever leave. */
+const PREVIOUS_MAX = 5
+
+/**
+ * As previousGone, for all of them: `previous` names one at a time, and after an orphan is stopped the Session may run in
+ * a terminal of the person still. For what must touch nothing while any runs (the clean-up of a scheduled run's worktree).
+ */
+export async function allPreviousGone(deps: PreviousDeps, record: LiveSession, project: ContinuityProject): Promise<string | null> {
+  for (let n = 0; n < PREVIOUS_MAX; n++) {
+    const previous = await deps.previous(project, record)
+    if (previous === null) return null
+    const reason = await oneGone(deps, record, previous)
+    if (reason !== null) return reason
+  }
+  return 'its previous processes keep coming'
+}
+
+/** Null once `previous` runs no more; else why it does. */
+async function oneGone(deps: PreviousDeps, record: LiveSession, previous: NonNullable<Awaited<ReturnType<PreviousDeps['previous']>>>): Promise<string | null> {
   if (!previous.orphan) return `it runs in another program (pid ${previous.pid})`
   logTo(deps, `worfy: waiting for the previous process of the Session of ${record.nodeId} (pid ${previous.pid}) to exit`)
   if (await deps.exited(previous, deps.exitWaitMs ?? EXIT_WAIT_MS)) return null

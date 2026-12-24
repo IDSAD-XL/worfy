@@ -461,9 +461,10 @@ line in the moment it ends, before worfy waits for the process of its Session (u
 review drafts. The history shows Running until these are done. When worfy goes before that, the next start does what is
 left — a clean worktree goes, the drafts end — and the same line gets the outcome the run had, with its own notification if
 that outcome has one. The Session is not continued. A run past its 2 hours whose turn is being interrupted as worfy quits is
-over too: Timed out. Before the next start removes the worktree, it waits for the previous process of the Session and stops
-one that worfy left, as for a run that goes on; no other Schedule and no date waits for that. When that process stays,
-another program runs the Session, or you opened a Session in the worktree, the worktree stays: "worktree kept". A worktree
+over too: Timed out. Before the next start removes the worktree of a run on Claude Code, it waits for the previous
+processes of the Session and stops those that worfy left, as for a run that goes on; no other Schedule and no date waits for
+that. When such a process stays, or another program runs the Session, the worktree stays: "worktree kept". The previous
+process of a run on Codex is not looked for. With either, a worktree you opened a Session in stays. A worktree
 that git had removed as worfy went is not named any more, and its branch goes while it has no commit past its base.
 "Restart when idle" waits for a run under way, from its date until
 all of this is done ([Updates](updates.md)).

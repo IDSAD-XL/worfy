@@ -215,6 +215,15 @@ describe('after the run', () => {
     expect(git(project, 'rev-parse', '--verify', `refs/heads/${worked.branch}`)).toBe(tip)
   })
 
+  // Windows says ENOENT here too.
+  it.skipIf(process.platform === 'win32')('a worktree that cannot be looked at is not taken for gone: its branch stays', async () => {
+    const made = await make()
+    git(project, 'worktree', 'remove', made.path)
+    // ENOTDIR: a file on the way.
+    expect(await worktrees.removeIfClean(project, { ...made, path: join(project, 'a.txt', 'gone') })).toBe(false)
+    expect(branchesLeft()).toBe(`refs/heads/${made.branch}`)
+  })
+
   it('a worktree whose folder is gone and which git still lists stays on the line; one moved away keeps its branch', async () => {
     const made = await make()
     removeTestTree(made.path)

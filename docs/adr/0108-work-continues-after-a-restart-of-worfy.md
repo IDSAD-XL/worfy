@@ -163,6 +163,8 @@
   git и черновиков review. Если worfy ушёл между этой записью и последней, следующий старт Session не продолжает и
   Interrupted не ставит, даже если Session ещё закрывалась: он доделывает уборку и ставит известный исход. Run, у которого
   вышли 2 часа и turn которого прерывался в момент выхода, — Timed out. Перед уборкой worktree старт ждёт прежний процесс
-  Session так же, как в пункте 5, но не в очереди планировщика; если процесс остался или в worktree работает
-  Session, worktree не удаляется. Код: `src/main/schedules/run.ts` (`closing`, `putAway`, `worktreeInUse`),
-  `src/main/schedules/scheduler.ts` (`putAway`).
+  Session так же, как в пункте 5, но не в очереди планировщика, и смотрит, пока не останется ни одного; если процесс
+  остался или в worktree работает Session, worktree не удаляется. Так на Claude Code: прежний процесс Codex worfy не ищет,
+  его app-server не записан нигде, и для run-а на Codex worfy смотрит только на открытые в нём самом Session. Код:
+  `src/main/schedules/run.ts` (`closing`, `putAway`, `worktreeInUse`), `src/main/schedules/scheduler.ts` (`putAway`),
+  `src/main/agent/continuity.ts` (`allPreviousGone`).

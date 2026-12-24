@@ -17,7 +17,7 @@ import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
-import { previousGone, runRestartChecks } from '../agent/continuity'
+import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
 import { clockText } from '../agent/orchestrator-continue'
 import { appAttentionCore } from '../assistant/core/app'
@@ -160,7 +160,7 @@ async function appWorktreeInUse(schedule: Schedule, line: ScheduledRun): Promise
   const project = projectStore().find(schedule.projectId)
   if (project === undefined) return 'its Project is gone'
   const where = { id: project.id, root: project.path, dataDir: projectStore().dataDir(project.id) }
-  return worktreeInUse({ previousGone: (record) => previousGone(restartCheckParts(), record, where), sessionLiveIn }, schedule.vendor, line)
+  return worktreeInUse({ previousGone: (record) => allPreviousGone(restartCheckParts(), record, where), sessionLiveIn }, schedule.vendor, line)
 }
 
 /** Whether the Project is paused; one this Machine does not list is not: its run says «Project not found». */

@@ -12,7 +12,7 @@ Run по расписанию уже закончил работу, но его 
 
 ## 2. Исход записан сразу, до любого ожидания
 
-Code: `src/main/schedules/run.ts:1149-1182` · key lines: 1158, 1169, 1179
+Code: `src/main/schedules/run.ts:1151-1184` · key lines: 1160, 1171, 1181
 
 ```ts
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
@@ -59,7 +59,7 @@ Code: `src/main/schedules/run.ts:1149-1182` · key lines: 1158, 1169, 1179
 
 ## 3. Уборка и последняя запись в ту же строку
 
-Code: `src/main/schedules/run.ts:1189-1205` · key lines: 1193, 1195, 1197, 1202
+Code: `src/main/schedules/run.ts:1191-1207` · key lines: 1195, 1197, 1199, 1204
 
 ```ts
   private async putAway(schedule: Schedule, project: RunProject | null, line: ClosingRun, made: Running['made'], reviews: RunReviews | null, sessionId: string | null, { asked = true, keep = false }: { asked?: boolean; keep?: boolean } = {}): Promise<ScheduledRun> {
@@ -109,7 +109,7 @@ Code: `src/main/schedules/scheduler.ts:265-271` · key lines: 266, 268, 270
 
 ## 5. После старта worktree уходит, только если в нём никого нет
 
-Code: `src/main/schedules/run.ts:1376-1386` · key lines: 1380, 1381, 1385
+Code: `src/main/schedules/run.ts:1378-1388` · key lines: 1382, 1383, 1387
 
 ```ts
 export async function worktreeInUse({ previousGone, sessionLiveIn }: WorktreeUse, vendor: VendorId, line: ScheduledRun): Promise<string | null> {
@@ -125,11 +125,11 @@ export async function worktreeInUse({ previousGone, sessionLiveIn }: WorktreeUse
 }
 ```
 
-- Что делает: ждёт прежний процесс Session, как перед продолжением, и потом смотрит, не открыл ли человек Session в этой папке. Любая причина оставляет worktree на строке.
+- Что делает: ждёт все прежние процессы Session, как перед продолжением, и потом смотрит, не открыл ли человек Session в этой папке. Любая причина оставляет worktree на строке.
 - Почему здесь: продолжение run-а уже ждало прежний процесс; уборка законченного run-а обходила это ожидание.
 - Без него: чистый worktree удалялся бы под живым agent-ом или под Session человека.
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
-- Риски и пробелы test-ов: между проверкой и `git worktree remove` остаётся короткое окно, как у Remove worktree. Процесс Session без id найти нельзя: worktree остаётся.
+- Риски и пробелы test-ов: между проверкой и `git worktree remove` остаётся короткое окно, как у Remove worktree. Процесс Session без id найти нельзя: worktree остаётся. Прежний процесс Codex worfy не ищет.
 
 ## 6. Папка, которую git уже удалил, не числится оставленной
 
@@ -209,18 +209,18 @@ Code: `src/main/ipc/schedules.ts:97-102` · key lines: 97, 100
 ## 11. Как проверено
 
 - Весь набор vitest, 1288 файлов, до review — exit 0; после review все test-ы Schedules и Update и test-ы исходников — exit 0. На прежнем коде 17 новых и изменённых test-ов красные.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 21 из 22 mutant-ов красный, последний эквивалентен; после review ещё 29, все красные. gate fast не запускался: полный run делает CI.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 21 из 22 mutant-ов красный, последний эквивалентен; после review ещё 34, все красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему ранняя запись — это `closing`, а не сразу `outcome`?
 Ответ: строка с исходом считается законченной: окно сказало бы Done, а Remove worktree начал бы убирать worktree, с которым ещё работает уборка.
-Строки: `src/main/schedules/run.ts:1178-1182`
+Строки: `src/main/schedules/run.ts:1180-1184`
 
 ### 2. Что будет, если уборка git упадёт после записи исхода?
 Ответ: worktree остаётся на строке, исход всё равно пишется, и человек видит оставшийся worktree в истории.
-Строки: `src/main/schedules/run.ts:1230-1241`
+Строки: `src/main/schedules/run.ts:1232-1243`
 
 ### 3. Почему Update не ждёт run вечно?
 Ответ: у run-а предел 2 часа, у git 120 секунд, у выхода процесса 9,5 секунды, а передача Session человеку теперь ограничена 60 секундами.
-Строки: `src/main/schedules/run.ts:423`, `src/main/schedules/run.ts:1169`
+Строки: `src/main/schedules/run.ts:423`, `src/main/schedules/run.ts:1171`

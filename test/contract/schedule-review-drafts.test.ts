@@ -118,7 +118,7 @@ interface Pull {
 }
 
 /** One start of worfy over the files of the test: its drafts, its runs, and gh, which knows `pulls`. */
-function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pulls?: Record<string, Partial<Pull>>; viewer?: string | null } = {}) {
+function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pulls?: Record<string, Partial<Pull>>; viewer?: string | null; worktreeInUse?: ScheduledRunDeps['worktreeInUse'] } = {}) {
   const calls: string[][] = []
   const lines = over.lines ?? []
   const notes: ScheduleRunNote[] = []
@@ -224,7 +224,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       make: () => Promise.resolve({ path: join(repo, '.claude', 'worktrees', 'schedule-morning-review-20261224-0600'), branch: 'schedule/morning-review/2026-12-24-0600', base: head, offline: false }),
       removeIfClean: () => Promise.resolve(true),
     },
-    worktreeInUse: () => Promise.resolve(null),
+    worktreeInUse: over.worktreeInUse ?? (() => Promise.resolve(null)),
     approval: () =>
       Promise.resolve({
         runTemp: root,
@@ -792,8 +792,13 @@ describe('no draft stays «being written»', () => {
     gone.session.emit(result())
     await gone.agent.closeAll()
     expect(gone.lines[0]).toMatchObject({ outcome: null, closing: { outcome: { kind: 'done' } }, reviews: [{ pr: 1, state: 'writing' }] })
-    const w = worfy({ lines: gone.lines })
-    const { line } = await w.runs.afterRestart(SCHEDULE_ID, gone.lines[0]!, null)
+    let free: (reason: null) => void = () => undefined
+    const w = worfy({ lines: gone.lines, worktreeInUse: () => new Promise((answer) => (free = answer)) })
+    const ending = w.runs.afterRestart(SCHEDULE_ID, gone.lines[0]!, null)
+    // A person opens Review mode while the start waits for the previous process: the draft is not left by nobody.
+    expect((await w.agent.settled({ projectId: PROJECT, root: repo, repo: REPO, number: 1 }, await w.drafts.draft(repo, REPO, 1))).draft?.agent?.state).toBe('writing')
+    free(null)
+    const { line } = await ending
     expect(line).toMatchObject({ outcome: { kind: 'done' }, reviews: [{ pr: 1, state: 'done' }] })
     expect(saved(1).agent?.state).toBe('done')
     expect([...gone.notes, ...w.notes].map(({ body }) => body)).toEqual(['Done in demo. 1 review draft waits for you in Review mode'])

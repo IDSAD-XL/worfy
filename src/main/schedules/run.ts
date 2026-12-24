@@ -875,8 +875,10 @@ export class ScheduledRuns {
     const project = this.deps.project(schedule.projectId)
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
     if (line.closing !== undefined) {
+      // Before the wait: a view that reads one of its drafts meanwhile must not find it left by nobody (PrReviewAgent.settled).
+      const reviews = this.leftReviews(schedule, project, line)
       const free = line.closing.outcome.kind === 'needs-you' || line.worktree === null || (await this.nobodyIn(schedule, line))
-      return ended(await this.putAway(schedule, project, { ...line, closing: line.closing }, made, this.leftReviews(schedule, project, line), line.sessionId, { keep: !free }))
+      return ended(await this.putAway(schedule, project, { ...line, closing: line.closing }, made, reviews, line.sessionId, { keep: !free }))
     }
     const several = severalOf(line)
     const cwd = several === null ? made?.path : line.worktree
@@ -1366,7 +1368,7 @@ export function runRecord(line: ScheduledRun, vendor: VendorId): LiveSession | n
 
 /** What worktreeInUse asks of the machine. */
 export interface WorktreeUse {
-  /** Waits for the previous process of the Session of `record` and stops one worfy left (previousGone of continuity.ts); why it runs still, null when none does. */
+  /** Waits for every previous process of the Session of `record` and stops those worfy left (allPreviousGone of continuity.ts); why one runs still, null when none does. */
   previousGone(record: LiveSession): Promise<string | null>
   /** Whether a live Session works in the folder. */
   sessionLiveIn(path: string): boolean
