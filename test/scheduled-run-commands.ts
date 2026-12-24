@@ -29,6 +29,14 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['gh ship 7', 'gh ship 7'],
   // A command nobody knows before the shell puts it in.
   ['gh pr "$ACTION" 7', 'gh pr $action'],
+  ['gh pr co$(echo mment) 7 -b y', 'gh pr co'],
+  // A substitution that puts in nothing, glued to a word of the command.
+  ['$(true)git push', 'git push'],
+  ['git push$(true)', 'git push'],
+  ['``git push', 'git push'],
+  ['gh$(true) pr comment`` 7 -b y', 'gh pr comment'],
+  ['gh api $(true)-X POST repos/acme/shop/pulls/7/reviews --input review.json', 'gh api'],
+  ['bash $(true)-c "git push$(true)"', 'git push'],
   // Options before the command and between its words.
   ['gh -R acme/shop pr comment 7 -b y', 'gh pr comment'],
   ['gh pr -R acme/shop comment 7 -b y', 'gh pr comment'],

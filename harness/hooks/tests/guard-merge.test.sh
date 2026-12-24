@@ -393,6 +393,12 @@ rule "scheduled run on Codex: a command nested too deep to read -> deny" schedul
     "$(bash_ 'echo $($($($($($($($($($($(ls' "$W" "$CODEX")" "This is a command nested too deep to read"
 rule "scheduled run on Codex: a command that is a list, not a text -> deny" scheduled-write \
     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":[\"ls\"]},\"cwd\":$(q "$W"),$CODEX}" "This is a command that could not be read"
+for input in '{}' '{"command":null}' '{"command":[]}'; do
+    rule "scheduled run on Codex: an input with no command: $input -> deny" scheduled-write \
+        "{\"tool_name\":\"Bash\",\"tool_input\":$input,\"cwd\":$(q "$W"),$CODEX}" "This is a command that could not be read"
+    expect "scheduled run on Claude Code: an input with no command: $input -> allow" allow \
+        "{\"tool_name\":\"Bash\",\"tool_input\":$input,\"cwd\":$(q "$W")}"
+done
 # A plugin whose lib/ lacks the rule: nothing is known about any command, so none goes on.
 NORULE="$T/norule"; mkdir -p "$NORULE"
 cp -R "$HOOKS" "$NORULE/hooks"; cp -R "$HOOKS/../lib" "$NORULE/lib"; cp -R "$HOOKS/../bin" "$NORULE/bin"

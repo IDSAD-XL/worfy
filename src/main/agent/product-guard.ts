@@ -409,6 +409,8 @@ class TooDeep extends Error {}
  * place of a substitution. No word of a command holds the character itself.
  */
 const UNKNOWN = '\0'
+/** A word without its unknown text. */
+const knownText = (word: string): string => word.replaceAll(UNKNOWN, '')
 /** What follows the `$` of a variable (`$name`, `${name}`, `$1`, `$@`). */
 const VARIABLE = /[A-Za-z0-9_{@*#?!$-]/
 
@@ -490,7 +492,8 @@ function githubWrite(program: string, args: readonly string[], shell: Shell): st
 
 function firstNamed(command: string, shell: Shell, nameOf: Naming): string | null {
   try {
-    return refusedIn(command, shell, 0, { nameOf, left: (MAX_NESTING + 2) * command.length })?.replaceAll(UNKNOWN, '') ?? null
+    const refused = refusedIn(command, shell, 0, { nameOf, left: (MAX_NESTING + 2) * command.length })
+    return refused === null ? null : knownText(refused)
   } catch (error) {
     if (error instanceof TooDeep) return 'a command nested too deep to read'
     throw error
@@ -502,7 +505,8 @@ function refusedIn(command: string, shell: Shell, depth: number, walk: Walk): st
   if (depth > MAX_NESTING || walk.left < 0) throw new TooDeep()
   const nested: string[] = []
   for (const simple of readCommands(command, 0, shell, nested).commands) {
-    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input)
+    // `git push$(true)` pushes: the words are read without the unknown text too, and what either reading finds counts.
+    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input) ?? (simple.words.some((word) => word.includes(UNKNOWN)) ? refusedSimple(simple.words.map(knownText), shell, depth, walk, simple.input) : null)
     if (refused !== null) return refused
   }
   for (const inner of nested) {

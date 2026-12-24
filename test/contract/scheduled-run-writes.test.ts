@@ -42,12 +42,15 @@ async function asksOnClaude(command: string): Promise<boolean> {
 }
 
 /** What the guard hook answers to a shell command of a Codex Session: the reason of a refusal, null when the command goes on. */
-function codexAnswer(command: unknown, more: NodeJS.ProcessEnv = { WORFY_SCHEDULED_RUN: '1' }): Promise<string | null> {
+const codexAnswer = (command: unknown, more?: NodeJS.ProcessEnv): Promise<string | null> => codexInput({ command }, more)
+
+/** The same for the whole input of the tool. */
+function codexInput(input: unknown, more: NodeJS.ProcessEnv = { WORFY_SCHEDULED_RUN: '1' }): Promise<string | null> {
   const env = { ...withoutSessionVariables(process.env), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), HARNESS_HOME: join(root, 'harness'), ...more }
   const child = spawn(scriptNode(), [GUARD], { env, windowsHide: true })
   let out = ''
   child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text))
-  child.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', turn_id: 'turn-1', tool_name: 'Bash', tool_input: { command }, cwd: join(root, 'project') }))
+  child.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', turn_id: 'turn-1', tool_name: 'Bash', tool_input: input, cwd: join(root, 'project') }))
   return new Promise((resolve, reject) => {
     child.on('error', reject)
     child.on('close', (code) => {
@@ -77,6 +80,15 @@ describe('a write to GitHub of a scheduled run, on Claude Code and on Codex', ()
     expect(await asksOnClaude(deep)).toBe(true)
     expect(await codexAnswer(deep)).toContain('This is a command nested too deep to read')
     expect(await codexAnswer(['git', 'push'])).toContain('This is a command that could not be read')
+  })
+
+  it.each([undefined, null, {}, { command: null }, { command: [] }])('an input of the shell tool that holds no command waits in a run alone: %j', async (input) => {
+    expect(await codexInput(input)).toContain('This is a command that could not be read')
+    expect(await codexInput(input, {})).toBeNull()
+  })
+
+  it('an empty command writes nothing', async () => {
+    expect(await codexAnswer(' ')).toBeNull()
   })
 
   it('a long command is answered before the hook runs out of time', async () => {

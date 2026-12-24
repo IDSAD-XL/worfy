@@ -462,6 +462,7 @@ function programOf(word) {
 class TooDeep extends Error {
 }
 const UNKNOWN = "\0";
+const knownText = (word) => word.replaceAll(UNKNOWN, "");
 const VARIABLE = /[A-Za-z0-9_{@*#?!$-]/;
 function scheduledRunCommand(command, shell = "bash") {
   try {
@@ -515,7 +516,8 @@ function githubWrite(program, args, shell) {
 }
 function firstNamed(command, shell, nameOf) {
   try {
-    return refusedIn(command, shell, 0, { nameOf, left: (MAX_NESTING + 2) * command.length })?.replaceAll(UNKNOWN, "") ?? null;
+    const refused = refusedIn(command, shell, 0, { nameOf, left: (MAX_NESTING + 2) * command.length });
+    return refused === null ? null : knownText(refused);
   } catch (error) {
     if (error instanceof TooDeep) return "a command nested too deep to read";
     throw error;
@@ -526,7 +528,7 @@ function refusedIn(command, shell, depth, walk) {
   if (depth > MAX_NESTING || walk.left < 0) throw new TooDeep();
   const nested = [];
   for (const simple of readCommands(command, 0, shell, nested).commands) {
-    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input);
+    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input) ?? (simple.words.some((word) => word.includes(UNKNOWN)) ? refusedSimple(simple.words.map(knownText), shell, depth, walk, simple.input) : null);
     if (refused !== null) return refused;
   }
   for (const inner of nested) {

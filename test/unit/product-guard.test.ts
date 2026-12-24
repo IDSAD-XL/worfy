@@ -864,6 +864,16 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     expect(scheduledCodexCommand(command, 'win32')).not.toBeNull()
   })
 
+  it.each([
+    ['$(true)git push', 'git push'],
+    ['git push$(true)', 'git push'],
+    ['``git push', 'git push'],
+    ['git com$(true)mit -m x', 'git commit'],
+    ['node bin/ticket$(true) done demo 01', 'bin/ticket'],
+  ])('a Product Session is refused a write with an empty substitution glued to it: %j', (command, name) => {
+    expect(refusedCommand(command)).toBe(name)
+  })
+
   it('a Product Session keeps its own list: an issue is no write of it, the Ticket CLI is', () => {
     expect(refusedCommand('gh issue create -t x -b y')).toBeNull()
     expect(refusedCommand('gh pr review 7 --approve')).toBe('gh pr review')

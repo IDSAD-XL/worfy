@@ -159,7 +159,6 @@ const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply
 const bash = tool === "Bash" || tool === "Monitor"
 if (!bash && !FILE_TOOLS.has(tool)) ok()
 const cmd = bash ? String(payload?.tool_input?.command ?? "") : ""
-if (bash && !cmd.trim()) ok()
 
 // --- 10. What a scheduled run on Codex writes to GitHub ------------------------------------------------------------
 // A scheduled run (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes nor
@@ -173,7 +172,7 @@ if (bash && !cmd.trim()) ok()
 if (bash && codex && process.env.WORFY_SCHEDULED_RUN === "1") {
     let found
     try {
-        if (typeof payload.tool_input.command !== "string") throw new Error("it is no text")
+        if (typeof payload.tool_input?.command !== "string") throw new Error("it is no text")
         found = (await import("../lib/scheduled-run-command.mjs")).scheduledCodexCommand(cmd, process.platform)
     } catch (e) {
         found = `a command that could not be read (${e?.message || e})`
@@ -191,6 +190,7 @@ if (bash && codex && process.env.WORFY_SCHEDULED_RUN === "1") {
             "scheduled-write"
         )
 }
+if (bash && !cmd.trim()) ok()
 
 // --- normalization ------------------------------------------------------------
 
