@@ -285,6 +285,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private sending: Promise<void> = Promise.resolve()
   /** Open approvals, by the id of their request: the controller withdraws the Session's request. */
   private readonly approvals = new Map<RequestId, AbortController>()
+  /** The thread and turn each open approval of a Subagent's thread was asked in: it ends with them, not with the Session's turn. */
+  private readonly subagentApprovals = new Map<RequestId, { threadId: string; turnId: string }>()
   private modelList: Promise<Model[]> | null = null
   /** The skills of `skills/list` for the Session's folder; null until asked, and again after `skills/changed`. */
   private skillList: Promise<SkillMetadata[]> | null = null
@@ -761,6 +763,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // which name their item only by id.
     if (typeof threadId === 'string' && this.threadId !== '' && threadId !== this.threadId) {
       for (const event of this.items.follow(notification)) this.out.push(event)
+      if (notification.method === 'turn/completed') this.subagentOver(threadId, notification.params.turn.id)
+      if (notification.method === 'thread/closed') this.subagentOver(threadId, null)
       return
     }
     if (notification.method === 'turn/started') this.activeTurn = notification.params.turn.id
@@ -787,7 +791,10 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       this.out.push({ type: 'unknown', sdkType: request.method })
       return
     }
-    const ask = approvalAsk(request, this.items.item(request.params.itemId))
+    // An approval of another thread is a Subagent's, which works on after the Session's own turn (worfy-polish ticket 408).
+    const { threadId, turnId } = request.params
+    const agent = this.threadId !== '' && threadId !== this.threadId ? threadId : null
+    const ask = { ...approvalAsk(request, this.items.item(request.params.itemId)), agent }
     if (this.opts.unattended) {
       const approval = this.opts.approval
       const mode = approvalMode(approval, 'codex')
@@ -796,9 +803,11 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
         this.opts.refused(ask.subject, UNATTENDED_DECLINED_MESSAGE, ask.description === null ? {} : { reason: ask.description })
         return
       }
+      if (agent !== null) this.subagentApprovals.set(request.id, { threadId, turnId })
       this.judged(request, ask, approval, mode)
       return
     }
+    if (agent !== null) this.subagentApprovals.set(request.id, { threadId, turnId })
     const controller = new AbortController()
     this.approvals.set(request.id, controller)
     this.opts.permissions.ask({ ...ask, signal: controller.signal }).then(
@@ -866,6 +875,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
             targets: final.targets,
             options: card.options,
             note: card.note,
+            agent: ask.agent ?? null,
             signal: pending.signal,
             waits: () => approval.parks?.() ?? true,
           }).catch((): ParkEnd => ({ outcome: 'expired' }))
@@ -887,6 +897,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
 
   /** Answers an approval still open; one Codex withdrew or worfy already answered gets nothing more. Whether it answered. */
   private answer(id: RequestId, decision: CodexDecision): boolean {
+    this.subagentApprovals.delete(id)
     if (!this.approvals.delete(id)) return false
     this.server?.respond(id, { decision })
     return true
@@ -895,15 +906,24 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   /** Codex resolved a request itself: the Session's request is withdrawn, and worfy answers nothing. */
   private withdraw(id: RequestId): void {
     const controller = this.approvals.get(id)
+    this.subagentApprovals.delete(id)
     if (controller === undefined) return
     this.approvals.delete(id)
     controller.abort()
+  }
+
+  /** The turn `turnId` of a Subagent's thread ended (null: the thread closed): nobody waits for the approvals it left open. */
+  private subagentOver(threadId: string, turnId: string | null): void {
+    for (const [id, asked] of [...this.subagentApprovals]) {
+      if (asked.threadId === threadId && (turnId === null || asked.turnId === turnId)) this.withdraw(id)
+    }
   }
 
   /** Answers `cancel` to every open approval at once, then withdraws the Session's requests. */
   private cancelApprovals(): void {
     const open = [...this.approvals]
     this.approvals.clear()
+    this.subagentApprovals.clear()
     for (const [id] of open) this.server?.respond(id, { decision: 'cancel' })
     for (const [, controller] of open) controller.abort()
   }
@@ -914,6 +934,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     this.done = true
     for (const controller of this.approvals.values()) controller.abort()
     this.approvals.clear()
+    this.subagentApprovals.clear()
     this.failLogins(error)
     this.out.fail(error)
   }

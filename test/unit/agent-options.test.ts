@@ -11,6 +11,7 @@ import {
   draftSessionOptions,
   productWriteDeniedMessage,
   sessionHarnessPlugin,
+  productGuard,
   sessionOptions,
   TOOL_USE_HOOK_TIMEOUT_S,
   toolUseHooks,
@@ -844,6 +845,20 @@ describe('toolUseHooks with a guard', () => {
     const asked: unknown[] = []
     expect(await run((tool, toolInput, cwd) => (asked.push([tool, toolInput, cwd]), { allow: true }))).toEqual({})
     expect(asked).toEqual([['Write', {}, '/repo']])
+  })
+
+  it('tells the guard which Subagent makes the call; none for the main thread (worfy-polish ticket 408)', async () => {
+    const agents: unknown[] = []
+    const hook = toolUseHooks(undefined, (_tool, _input, _cwd, call) => (agents.push(call.agent), { allow: true })).PreToolUse?.[0]?.hooks[0]
+    for (const from of [{ agent_id: 'a1b2' }, {}]) {
+      await hook?.({ hook_event_name: 'PreToolUse', cwd: '/repo', tool_name: 'Write', tool_input: {}, tool_use_id: 't', ...from } as never, 't', { signal: new AbortController().signal })
+    }
+    expect(agents).toEqual(['a1b2', null])
+    // A Product Session's guard passes it on with its question.
+    const questions: unknown[] = []
+    const guard = productGuard('/repo/docs/product', '/repo', 'linux', { list: null, closed: [], ask: (question) => (questions.push(question.agent), Promise.resolve('once' as const)) })
+    await guard('Write', { file_path: '/repo/src/a.ts' }, '/repo', { toolUseId: 't', agent: 'a1b2', signal: new AbortController().signal })
+    expect(questions).toEqual(['a1b2'])
   })
 })
 

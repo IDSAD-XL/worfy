@@ -60,7 +60,7 @@ export type ProductToolDecision = { allow: true; asked?: true } | { allow: false
 /**
  * What the person at the Session answered to a write outside the Product Session folder: this write
  * (`once`), this one and every later one in its folder (`always`), or no (`deny`); `unattended` — no
- * one is there to ask; `cancelled` — the turn was interrupted or the Session closed first.
+ * one is there to ask; `cancelled` — the turn was interrupted, the conversation cleared or the Session closed first.
  */
 export type ProductWriteAnswer = 'once' | 'always' | 'deny' | 'unattended' | 'cancelled'
 
@@ -73,6 +73,8 @@ export interface ProductWriteQuestion {
   /** «Always allow in <folder>» is offered: the Session is in a Project, whose settings keep the list. */
   alwaysOffered: boolean
   signal: AbortSignal
+  /** The Subagent that writes (PermissionAsk.agent); absent or null: the main thread. */
+  agent?: string | null
 }
 
 /** Puts the question to the person at the Session (the Claude driver over the Session's gate, src/main/vendors/claude/session.ts). */

@@ -122,8 +122,9 @@ colour it shows, the latest of those.
    colour: the agent's process stopped with one, or a part of a turn ended with one (not one you interrupted). Both come
    from worfy's journal of the Session's states, carry no text on the lane and name themselves in the tooltip with fixed
    words, `Waits for you · permission` or `Turn ended with an error`, and their times. A wait not answered yet grows
-   up to now. They are not work: no hours and no Epic lane. A Session of the Canvas with no transcript yet, such as one
-   waiting on its first call, gets its lane by its Node's title when it has a wait or an error in the period.
+   up to now, past the end of the turn too when a Subagent in the background asked. A wait whose end the journal lost ends
+   where the Session worked on with no open request, or stopped. They are not work: no hours and no Epic lane. A Session
+   of the Canvas with no transcript yet, such as one waiting on its first call, gets its lane by its Node's title when it has a wait or an error in the period.
 3. **Gate runs**: each gate run of the Project's worktrees.
 
 **by Epic**: a lane per Epic with its hours, longest first, `—` last, holding the Waves, turns and Subagents of that
@@ -284,8 +285,9 @@ Project and the period on screen only, and asks `workTrack.unwatch` when it leav
 
 **Waits and errors of a Session.** Each computation reads the journal of states of every Session the period's work
 names, the transcripts know or the Canvas holds, through the journal's own reader. A wait runs from its start to the end
-of the same request; one with no end ends where the Session started again, went idle, closed or failed, or a part of
-its turn ended. With none of these it goes on while the app runs the Session, and ends at the journal's last line when
+of the same request, past the end of the turn too. One with no end line ends where the Session worked with no request
+open: it left `needs_permission` for `busy`, or began a turn that did not go on to `needs_permission` at once. Else it
+ends where the Session closed or failed, or at the last line before the Session started again. With none of these it goes on while the app runs the Session, and ends at the journal's last line when
 it does not (worfy or the Machine went down during the wait). An error is the moment of a state `error` or of a result marked as an error and not interrupted.
 
 **Ticket status changes.** Two `git log -p` reads over `.scratch/*/issues/*.md`: the main branch from the start of the

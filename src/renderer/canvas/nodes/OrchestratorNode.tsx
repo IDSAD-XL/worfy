@@ -14,6 +14,7 @@ import { KindBand, KindIcon } from '../kind-icons'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
+import { AnswerBadge, PermissionBadge } from '../WaitingBadge'
 import type { CanvasNodeProps } from './index'
 import { useOrchestratorView } from './orchestrator-view'
 
@@ -50,7 +51,10 @@ const styles = {
     background: KIND.orchestrator.tint,
     cursor: 'grab',
   },
-  title: { fontSize: 'var(--text-15)', fontWeight: 600, color: 'var(--text)', marginRight: 'auto' },
+  // On a narrow Node the button gives its room first, then the state, whose words the row under the header repeats when
+  // they matter; the title stays whole. Each is on one line, and nothing covers another.
+  title: { fontSize: 'var(--text-15)', fontWeight: 600, color: 'var(--text)', marginRight: 'auto', flex: 'none' },
+  state: { flex: '0 1 auto', minWidth: 0, display: 'inline-flex', overflow: 'hidden' },
   meta: {
     flex: 'none',
     display: 'flex',
@@ -79,6 +83,11 @@ const styles = {
   line: { whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis' },
   empty: { padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
   tool: {
+    flex: '0 10000 auto',
+    minWidth: 24,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     padding: '0 4px',
     border: 0,
     borderRadius: 'var(--radius-button)',
@@ -175,7 +184,7 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
         <span style={styles.title}>
           Orchestrator
         </span>
-        <span data-testid="orchestrator-state" title={view?.error ?? undefined}>
+        <span style={styles.state} data-testid="orchestrator-state" title={view?.error ?? undefined}>
           <StatusChip status={chip.status} label={chip.label} />
         </span>
         <button
@@ -192,6 +201,11 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
         >
           New Orchestrator Session
         </button>
+      </div>
+      {/* A request of a Subagent in the background waits while the state says «idle» (worfy-polish ticket 408). */}
+      <div className="w-waiting-row">
+        <PermissionBadge view={view} />
+        <AnswerBadge view={view} />
       </div>
       {problem !== null ? (
         <div style={styles.problem} role="alert">

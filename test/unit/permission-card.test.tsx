@@ -643,6 +643,20 @@ describe('the "Needs permission" badge', () => {
     expect(asked.some((each) => each.channel === 'sessions.views')).toBe(true)
   })
 
+  it('shows on an idle Session while a request of its background Subagent waits, and goes once it is answered (worfy-polish ticket 408)', async () => {
+    answers['sessions.views'] = () => ({ views: [nodeView({ state: 'idle' })] })
+    const { default: NeedsPermission } = await import('../../src/renderer/canvas/badges/NeedsPermission')
+    render(<NeedsPermission subject={subject} />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('badge-needs-permission')).toBeNull()
+    emit('sdk-7', request())
+    expect(await screen.findByTestId('badge-needs-permission')).toBeTruthy()
+    emit('sdk-7', { type: 'permission_resolved', requestId: 'req-1', decision: 'allow' })
+    expect(screen.queryByTestId('badge-needs-permission')).toBeNull()
+  })
+
   it('is in the badge slot', async () => {
     const { badges } = await import('../../src/renderer/canvas/badges/index')
     expect(badges.map((each) => each.id)).toContain('NeedsPermission')

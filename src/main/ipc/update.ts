@@ -323,12 +323,15 @@ export function appRunning(): UpdateRunning {
 export function sessionsOf(registry: SessionRegistryView): IdleSession[] {
   return registry.list().map((info) => {
     let backgroundTasks = 0
+    let openRequests = 0
     try {
-      backgroundTasks = registry.get(info.sessionId).backgroundTasks().length
+      const session = registry.get(info.sessionId)
+      backgroundTasks = session.backgroundTasks().length
+      openRequests = session.openRequests().length
     } catch {
       // Closed since the list was taken.
     }
-    return { state: info.state, backgroundTasks }
+    return { state: info.state, backgroundTasks, openRequests }
   })
 }
 

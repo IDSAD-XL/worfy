@@ -12,7 +12,8 @@
 // the driver answers with a deny and PARK_EXPIRED_HINT and reports as `park-expired`. A stop of the run
 // ends it the same way: a Force stop through Session.halt (the gate's cancelAll), a graceful one through
 // the gate's releaseParked (orchestrator.ts, setUnattended). So does every other end without the owner's
-// answer — an Interrupt, the Session's close, the Vendor withdrawing the request.
+// answer — an Interrupt, the Session's close, the Vendor withdrawing the request, the end of the turn or the
+// Subagent that asked. The end of a turn does not end the park of a Subagent in the background (worfy-polish ticket 408).
 import type { PermissionOption, PermissionOptionKind } from '../../../shared/agent/events'
 import type { PermissionAsker } from '../../vendors/session'
 
@@ -52,6 +53,8 @@ export interface ParkRequest {
   options: readonly PermissionOption[]
   /** What the card says after the rule and the targets (Codex: its reason, the host, why Accept is missing); none: nothing. */
   note?: string | null | undefined
+  /** The Subagent that asks (PermissionAsk.agent); absent or null: the main thread. */
+  agent?: string | null
   /** The Vendor's own withdrawal of the request. */
   signal: AbortSignal
   /**
@@ -94,6 +97,7 @@ export function createParker(asker: PermissionAsker, { limitMs = PARK_LIMIT_MS, 
         suggestions: [],
         options: options.map((option) => ({ ...option })),
         parked: { rule: request.rule, targets: [...request.targets] },
+        agent: request.agent ?? null,
         signal: wait.signal,
       })
       // The gate opened it synchronously: a run that began to stop since the policy decided takes it off now.

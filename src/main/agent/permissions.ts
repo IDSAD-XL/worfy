@@ -28,8 +28,10 @@
 // Project's list in its settings, which the driver keeps: the gate neither answers it from this list
 // nor adds its key here, and an `allow_always` answer to another request never answers it.
 //
-// A request nobody answered is cancelled when the turn is interrupted, when the Session closes or
-// its agent dies (cancelAll), and when the Vendor withdraws it itself (the request's signal).
+// A request nobody answered is cancelled when the turn is interrupted, when the conversation is cleared, when the
+// Session closes or its agent dies (cancelAll), and when the Vendor withdraws it itself (the request's signal). The end
+// of a turn cancels the turn's own requests alone (cancelOf, worfy-polish ticket 408): one of a Subagent in the
+// background (`agent` of the request) goes on waiting, and ends with its Subagent; the Session says when that is over.
 //
 // Questions with answer options (Claude Code's AskUserQuestion tool, worfy-ui ticket 17) come the
 // same way: the gate opens them as a `question_request` instead and waits for `answerQuestion`;
@@ -55,11 +57,19 @@ export type { CanUseToolHandler, PermissionAnswer, PermissionRequestOptions } fr
 /** How an open request ended: an option picked, questions answered or declined, or cancelled. */
 type Outcome = { kind: 'option'; id: string } | { kind: 'answers'; answers: Record<string, string> } | { kind: 'declined' } | { kind: 'cancelled' }
 
+/**
+ * The `agent` of a request worfy cannot match to the thread that asked: not the main thread's, whose turn cannot end
+ * with a call of its own open, and no id of a Subagent. It waits as long as any Subagent may live. Shown to no one.
+ */
+export const UNKNOWN_AGENT = 'worfy:unknown-agent'
+
 interface Pending {
   /** What an `allow_always` answer to it remembers: `remember` of the request, else its subject; null: nothing, and none remembered answers it. */
   key: string | null
   /** The MCP server the tool's name led to when it was asked; undefined for any other request. */
   server: AskServer | undefined
+  /** The Subagent that asked (PermissionAsk.agent); null: the main thread. */
+  agent: string | null
   /** A request the approval policy parked for the owner. */
   parked: boolean
   /** A Product Session's write outside its folder: the list of this gate neither answers it nor learns from it. */
@@ -155,6 +165,7 @@ export class PermissionGate implements PermissionAsker {
       this.open.set(requestId, {
         key,
         server: request.server,
+        agent: request.agent ?? null,
         parked,
         productWrite,
         options: request.options,
@@ -183,6 +194,7 @@ export class PermissionGate implements PermissionAsker {
       this.open.set(requestId, {
         key: null,
         server: undefined,
+        agent: request.agent ?? null,
         parked: false,
         productWrite: false,
         options: [],
@@ -250,9 +262,16 @@ export class PermissionGate implements PermissionAsker {
     }
   }
 
-  /** Cancels every open request: the turn was interrupted, or the Session is closing or died. */
+  /** Cancels every open request: the turn was interrupted, the conversation cleared, or the Session is closing or died. */
   cancelAll(): void {
-    for (const requestId of [...this.open.keys()]) this.settle(requestId, CANCELLED)
+    this.cancelOf(() => true)
+  }
+
+  /** Cancels the open requests of those `over` names: a Subagent by its id, null for the main thread. */
+  cancelOf(over: (agent: string | null) => boolean): void {
+    for (const [requestId, pending] of [...this.open]) {
+      if (over(pending.agent)) this.settle(requestId, CANCELLED)
+    }
   }
 
   /** Forgets the answers given for `before`, whose name leads to `now`, and tells the person in one line. */
