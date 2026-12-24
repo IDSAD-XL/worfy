@@ -466,6 +466,13 @@ export function waveInstructions(epic: string): string {
   return `This Session runs the Waves of Epic ${epic} for worfy Autopilot. After a context compaction, run \`wave-brief ${epic}\` before anything else (skill epic-wave, "How to resume a wave"): it names the Wave's Tickets and where each stands.`
 }
 
+/**
+ * The text appended to the system prompt of a scheduled run's Session (worfy-polish ticket 369). The run's worktree and its
+ * folder of temporary files are removed when it ends, and a Session without its folder cannot be continued: what it only
+ * drafted is there for the user in its last message alone.
+ */
+export const SCHEDULED_RUN_INSTRUCTIONS = `This Session is a run of a worfy Schedule: nobody answers in it. What it writes to GitHub waits for the user's Allow. If you draft something for GitHub and do not post it (a review, a comment, an issue), your last message must hold the full text of all of it: for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text. This holds when a skill tells you to name a file with the draft instead: the worktree and the temporary files are removed when the run ends, and this Session cannot be continued then.`
+
 /** The tool call a guard decides on, besides its tool, input and folder: its id, and the signal Claude Code aborts when it gives up on the call. */
 export interface ToolUseCall {
   toolUseId: string | null
@@ -1055,6 +1062,7 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   }
   if (input.instructions !== undefined && input.instructions !== '') appended.push(input.instructions)
   if (input.epic !== undefined && input.epic !== '') appended.push(waveInstructions(input.epic))
+  if (input.unattended === true && input.pushGuard !== undefined) appended.push(SCHEDULED_RUN_INSTRUCTIONS)
   if (appended.length > 0) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: appended.join('\n') }
   if (input.harnessPlugin != null) {
     options.plugins = [{ type: 'local', path: input.harnessPlugin, skipMcpDiscovery: true }]

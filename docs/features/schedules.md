@@ -245,6 +245,9 @@ Auto-approval mode, with an Attention item and a notification; no answer within 
 - `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query;
 - `curl`, `wget` and the web commands of PowerShell when they write to github.com.
 
+It finds them inside other commands too: in `$(…)`, `bash -lc`, a here-document given to a shell, `find -exec`, `cmd /c`,
+an assignment or a block of PowerShell.
+
 Reading goes without a question: `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checkout`, `gh api` with GET, `git fetch`.
 The command is read as text: a script of the repository that runs `gh` or `git push` inside is not seen, nor is a write
 through an MCP server. On Codex the Harness guard refuses `git push` and `gh pr create` at once and nothing else of this
@@ -338,8 +341,14 @@ run takes again at its start: a repository that is gone by then makes the run an
 A run on Claude Code gets the private skills of its Project, the
 [team reviewer](human-review.md) `/human-review` among them, as a Session with a person does; Autopilot and every other
 Session without a person do not ([ADR-0102](../adr/0102-private-project-skills-in-profile-folder.md), its Amendment). So a
-Schedule may prepare drafts of reviews every day: the drafts are in the text of the run's Session, and nothing of them goes to
-GitHub before your Allow. worfy reads the Profile folder at the start of each run, and again when it continues one after
+Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before your Allow.
+
+**The drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. worfy tells the
+Session that this message must hold the whole draft: the pull request, the verdict, and each comment with its file and
+line. You post them by hand. After a Done run its worktree and its temporary files are gone, so the Session cannot be
+continued: do not ask it to post, and a path to a draft file in it leads nowhere.
+
+worfy reads the Profile folder at the start of each run, and again when it continues one after
 a restart. A read that fails does not stop the run: it goes without the skills, and its line of the
 [History](#history) says "Without the project's skills: <reason>". A run on Codex does not get them.
 
@@ -479,6 +488,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
 | The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts` |
+| What the Session of a run is told of its last message | `SCHEDULED_RUN_INSTRUCTIONS` in `src/main/vendors/claude/options.ts` |
 | The Project's private skills of a run, and their names for the Assistant and the editor | `src/main/schedules/skills.ts`, `codexSkillsLine` in `src/shared/schedules/acceptance.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
 | The Session on the Canvas | `src/main/agent/node-sessions.ts` |

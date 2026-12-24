@@ -5,7 +5,7 @@
 // Q3 of the spec; ADR-0066, point 3). Everything else is `local`: a Schedule is made, changed, accepted, resumed,
 // deleted and run only on its own Machine.
 import { z } from 'zod'
-import { SKILL_NAME } from '../schedules/acceptance'
+import { SKILL_NAME, SKILLS_MAX } from '../schedules/acceptance'
 import { acceptedFromSchema, checkedRuleSchema, pauseReasonSchema, SCHEDULE_STATES, scheduledRunSchema, scheduleFieldsSchema, scheduleIdSchema } from '../schedules/schedule'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -92,7 +92,7 @@ export const schedulesNextRuns = invokeChannel(
 export const schedulesPlace = invokeChannel(
   'schedules.place',
   z.object({ projectId: z.string().min(1) }),
-  z.union([z.object({ ok: z.literal(true), repositories: z.array(z.string().min(1)), skills: z.array(z.string().regex(SKILL_NAME)).optional() }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
+  z.union([z.object({ ok: z.literal(true), repositories: z.array(z.string().min(1)), skills: z.array(z.string().regex(SKILL_NAME)).max(SKILLS_MAX).optional() }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
   'local',
 )
 

@@ -15,7 +15,10 @@ import type { ScheduleFields } from './schedule'
 export type SchedulePlace = { ok: true; repositories: readonly string[]; skills?: readonly string[] | undefined } | { ok: false; error: string }
 
 /** The name of a skill as a prompt calls it, `/human-review`. */
-export const SKILL_NAME = /^[A-Za-z0-9][\w-]*$/
+export const SKILL_NAME = /^[A-Za-z0-9][\w-]{0,63}$/
+
+/** How many names of a Project's private skills are told of; a run gets the whole folder. */
+export const SKILLS_MAX = 50
 
 /** What the check reads of a Project; undefined where one is expected: it is not in the Machine's list. */
 export interface AcceptProject {

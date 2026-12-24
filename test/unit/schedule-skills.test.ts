@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { projectSkills } from '../../src/main/schedules/skills'
-import { codexSkillsLine, type SchedulePlace } from '../../src/shared/schedules/acceptance'
+import { codexSkillsLine, SKILLS_MAX, type SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { SCHEDULE_REASON_MAX } from '../../src/shared/schedules/schedule'
 import { removeTestTree } from '../remove'
 
@@ -49,6 +49,29 @@ describe('projectSkills', () => {
     expect(await failed('profile failed with exit code 1')).toEqual({ folder: null, names: [], failed: 'profile failed with exit code 1' })
     expect((await failed('x'.repeat(SCHEDULE_REASON_MAX + 1))).failed).toHaveLength(SCHEDULE_REASON_MAX)
     expect(await projectSkills(() => Promise.reject(new Error('no login shell')))).toEqual({ folder: null, names: [], failed: 'no login shell' })
+  })
+})
+
+describe('what goes out of the read', () => {
+  it.each([
+    ['/Users/someone', 'the script /Users/someone/.claude/bin/profile failed: /users/someone', 'the script ~/.claude/bin/profile failed: ~'],
+    ['/Users/some', '/Users/someone/x and /Users/some.one', '/Users/someone/x and /Users/some.one'],
+    ['C:\\Users\\Some One', 'not a path: "C:\\\\Users\\\\Some One\\\\x", C:/Users/Some One/y', 'not a path: "~\\\\x", ~/y'],
+    ['/', 'no /x', 'no /x'],
+  ])('the home folder %s is ~ in the reason', async (home, reason, told) => {
+    expect((await projectSkills(() => Promise.resolve({ dir: null, reason, failed: true }), home)).failed).toBe(told)
+    expect((await projectSkills(() => Promise.reject(new Error(reason)), home)).failed).toBe(told)
+  })
+
+  it('at most SKILLS_MAX names, each of at most 64 characters', async () => {
+    skill('human-review')
+    skill('a'.repeat(64))
+    skill('b'.repeat(65))
+    expect((await read()).names).toEqual(['a'.repeat(64), 'human-review'])
+    for (let n = 0; n < SKILLS_MAX; n++) skill(`s-${String(n).padStart(2, '0')}`)
+    const { names, folder } = await read()
+    expect(names).toHaveLength(SKILLS_MAX)
+    expect(folder).not.toBeNull()
   })
 })
 

@@ -822,6 +822,130 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     expect(scheduledRunCommand('Invoke-RestMethod https://api.github.com/repos/acme/shop/pulls', 'powershell')).toBeNull()
   })
 
+  // Round 1 of the review: text that hid the command after it. `don't` is an odd apostrophe.
+  const BODY = "I don't think so (really"
+  it.each<[string, string]>([
+    [`BODY="$(cat <<'EOF'\n${BODY}\nEOF\n)"\ngh pr comment 5 --body "$BODY"`, 'gh pr comment'],
+    [`git commit -m "$(cat <<'EOF'\n${BODY}\nEOF\n)" && git push`, 'git push'],
+    [`git commit -m "$(cat <<EOF\n${BODY}\nEOF\n)" && git push`, 'git push'],
+    [`git commit -m "$(cat <<"EOF"\n${BODY}\nEOF\n)" && git push`, 'git push'],
+    [`git commit -m "$(cat <<-EOF\n\t${BODY}\n\tEOF\n)" && git push`, 'git push'],
+    [`git commit -m "$(cat <<\\EOF\n${BODY}\nEOF\n)" && git push`, 'git push'],
+    [`X=$(cat <<'A' <<'B'\n${BODY}\nA\nit's )\nB\n)\ngit push`, 'git push'],
+    // The `)` right after the terminator, as Bash takes it.
+    [`X=$(cat <<EOF\n${BODY}\nEOF)\ngit push`, 'git push'],
+    [`X=$(cat <<EOF\r\n${BODY}\r\nEOF\r\n)\r\ngit push`, 'git push'],
+    ["X=$(tr a b <<< \"don't\")\ngit push", 'git push'],
+    ["X=$(ls # don't\n)\ngit push", 'git push'],
+    ["X=\"$(case $1 in a) echo \"don't\";; esac; gh pr comment 5 -b y)\"", 'gh pr comment'],
+    ["X=$(printf '%s' $'don\\'t') && git push", 'git push'],
+    ['X=$(echo "a \\" )") && git push', 'git push'],
+    // A shift is no here-document.
+    ['X=$(( (1 << 4) +\n 2 ))\ngit push', 'git push'],
+    ['(( X = 1 << 4 ))\ngit push', 'git push'],
+    ['X=$((git push); echo ok)', 'git push'],
+    // What a body itself runs, over several lines too.
+    ['cat <<EOF\n$(\ngh pr comment 5 -b y\n)\nEOF', 'gh pr comment'],
+    ["cat <<'EOF'\n$(git push)\nEOF\ngh pr comment 5 -b y", 'gh pr comment'],
+    ['echo `echo \\`git push\\``', 'git push'],
+    // A shell with its options in one word, or with the script on its input.
+    ['bash -lc "gh pr comment 5 -b y"', 'gh pr comment'],
+    ['zsh -lc "git push"', 'git push'],
+    ['bash -ec "git push"', 'git push'],
+    ['bash -euo pipefail -c "git push"', 'git push'],
+    ['bash -c -o pipefail "git push"', 'git push'],
+    ["bash <<'EOF'\necho \"don't\"\ngh pr comment 5 -b y\nEOF", 'gh pr comment'],
+    ['bash -s -- x <<EOF 2>&1\ngit push\nEOF', 'git push'],
+    ["cat <<'EOF' 2>&1 | bash\ngit push\nEOF", 'git push'],
+    ['sh <<< "git push"', 'git push'],
+    ["bash -c \"$(cat <<'EOF'\ngit push\nEOF\n)\"", 'git push'],
+    ['find . -name "*.md" -exec gh pr comment 5 -F {} \\;', 'gh pr comment'],
+    ["find . -type f -exec true {} + -execdir sh -c 'git push' ';'", 'git push'],
+    ['gtimeout -k 5 60 gh pr comment 5 -b y', 'gh pr comment'],
+    ['cmd //c gh pr comment 5 -b y', 'gh pr comment'],
+    ['pwsh -NoProfile -Command gh pr comment 5', 'gh pr comment'],
+  ])('found behind it: %j', (command, name) => {
+    expect(scheduledRunCommand(command)).toBe(name)
+  })
+
+  it.each<[string, string]>([
+    ['$r = gh pr comment 5 -b y', 'gh pr comment'],
+    ['$r=gh pr comment 5 -b y', 'gh pr comment'],
+    ['[string] $r = gh pr comment 5 -b y', 'gh pr comment'],
+    ['$a, $b = gh pr comment 5 -b y', 'gh pr comment'],
+    ['$r += gh pr comment 5 -b y', 'gh pr comment'],
+    ['$out = git push', 'git push'],
+    ['${out} = git push', 'git push'],
+    ['$t = @{ n = 1; out = git push }', 'git push'],
+    ['$t = @{out=git push}', 'git push'],
+    ['$a = $b = git push', 'git push'],
+    ['$r = Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/acme/shop/issues/5/comments -Body $b', 'invoke-restmethod to github.com'],
+    ['try { gh pr comment 5 -b y } catch {}', 'gh pr comment'],
+    ['try{gh pr comment 5 -b y}catch{}', 'gh pr comment'],
+    ['if ($ok) { "x" } else { git push }', 'git push'],
+    ['5, 6 | ForEach-Object { gh pr comment $_ -b y }', 'gh pr comment'],
+    ['5, 6 | % {gh pr comment $_ -b y}', 'gh pr comment'],
+    ['function Post { return gh pr comment 5 -b y }', 'gh pr comment'],
+    ['cmd /c gh pr comment 5 -b y', 'gh pr comment'],
+    ['cmd.exe /d /s /c "C:\\tools\\gh.exe pr comment 5 & echo don\'t"', 'gh pr comment'],
+    ['powershell -NoProfile -ExecutionPolicy Bypass "gh pr comment 5 -b y"', 'gh pr comment'],
+    ['Start-Process git -ArgumentList push', 'git push'],
+    ["$b = @'\nI don't\n'@\ngh pr comment 5 -b $b", 'gh pr comment'],
+    ["$b = @'\r\nI don't \"\r\n'@\r\ngh pr comment 5 -b $b", 'gh pr comment'],
+    ['@"\nit\'s $(gh pr comment 5 -b y)\n"@', 'gh pr comment'],
+    ["<# don't\n#>\ngit push", 'git push'],
+    ["$x = $(\"don't\"; 'a`')\ngit push", 'git push'],
+  ])('found in PowerShell: %j', (command, name) => {
+    expect(scheduledRunCommand(command, 'powershell')).toBe(name)
+  })
+
+  it.each([
+    'gh api graphql -f query="fragment F on User { login } query { viewer { ...F } }"',
+    'gh api graphql -f query="# the mutation comes later\nquery { viewer { login } }"',
+    'gh api graphql -f query="#\n{ viewer { login } }"',
+    "gh api graphql -f query='fragment F on User { login } query Q($n: Int = 3) { search(query: \"mutation }\", first: $n) { nodes { ...F } } }' -F n=3",
+    "gh api graphql -f query=\"$(cat <<'EOF'\n# who am I\nquery { viewer { login } }\nEOF\n)\"",
+  ])('a GraphQL query that only reads goes without a question: %j', (command) => {
+    expect(scheduledRunCommand(command)).toBeNull()
+  })
+
+  it.each([
+    "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { x }\nEOF\n)\"",
+    'gh api graphql -f query="$(cat post.graphql)"',
+    "gh api graphql -f query=\"$(cat <<'EOF'\nquery A { viewer { login } } # }\nmutation B { x }\nEOF\n)\"",
+    "gh api graphql -f query='fragment F on User { login } mutation { x }'",
+    "gh api graphql -f query='fragment F on User { login }'",
+    "gh api graphql -f query='fragment F on User { login } subscription { x }'",
+    "gh api graphql -f query='# query\nmutation { x }'",
+    "gh api graphql -f query='query { viewer { login } } } mutation { x }'",
+    "gh api graphql -f query='fragment F on User { a(b: \"#\") } mutation { x } query { y }'",
+  ])('a GraphQL document that writes, or cannot be read, waits: %j', (command) => {
+    expect(scheduledRunCommand(command)).toBe('gh api')
+  })
+
+  // The reader is the Product Session's too: what it let through stays through.
+  it.each<[string, 'bash' | 'powershell']>([
+    ["cat <<'EOF'\ngit push\ndon't\nEOF", 'bash'],
+    ["python3 - <<'EOF'\nprint('git push')\nEOF", 'bash'],
+    ["bash check.sh <<'EOF'\ngit push\nEOF", 'bash'],
+    ["bash <<'EOF'\ngit log --oneline\nEOF", 'bash'],
+    ['bash -lc "git status && gh pr view 5"', 'bash'],
+    ['bash -c \'echo "$1"\' _ "git push"', 'bash'],
+    ['gh issue create -t x -b "$(cat <<\'EOF\'\nI don\'t: git push\nEOF\n)"', 'bash'],
+    ['echo $((1 << 2)) 2>&1 | tee log', 'bash'],
+    ['find . -name git -exec cat {} \\;', 'bash'],
+    ['git show HEAD@{1} 2>&1', 'bash'],
+    ['$r = git status', 'powershell'],
+    ['$tools = @{ pnpm = 1; npm = 2 }', 'powershell'],
+    ["$t = @'\ngit push\n'@", 'powershell'],
+    ['$cli = "$harness/bin/ticket"; $x = $env:ROOT/npm; $n = \'npm\'', 'powershell'],
+    ['Get-ChildItem | Where-Object { $_.Name -eq "git" }', 'powershell'],
+    ['cmd /c git log', 'powershell'],
+    ['git show "HEAD@{1}"; git log --format=%h', 'powershell'],
+  ])('a Product Session still reads: %j (%s)', (command, shell) => {
+    expect(refusedCommand(command, shell)).toBeNull()
+  })
+
   it('a command nested too deep to read waits', () => {
     expect(scheduledRunCommand('$('.repeat(40) + 'ls' + ')'.repeat(40))).toBe('a command nested too deep to read')
   })
