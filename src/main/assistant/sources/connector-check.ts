@@ -31,7 +31,7 @@ import { CheckFailure, type CheckRun, type CheckRunResult } from '../schedule/sc
 /** How far back the first check of a kind reads, when no run has succeeded yet: a day. Decided without the owner. */
 export const FIRST_CHECK_LOOKBACK_MS = 24 * 60 * 60_000
 
-/** What the person can do about a connector that is not there or not connected. */
+/** What the person can do about a connector that is not connected. */
 const CONNECT_IT = 'connect it in claude.ai → Settings → Connectors'
 
 /** What a source's check asks its call (tickets 12 and 13 write one per source). */
@@ -51,8 +51,8 @@ export interface ConnectorRecipe {
 }
 
 export interface SourceCheckDeps {
-  /** The user's claude.ai connectors, without a model call. */
-  listConnectors(): Promise<Connector[]>
+  /** The user's claude.ai connectors, without a model call, once the one `wanted` names is there or the time to wait is over. */
+  listConnectors(wanted: (name: string) => boolean): Promise<Connector[]>
   /** One call over a connector with the message `text`. */
   ask(spec: ConnectorCallSpec, text: string): Promise<ConnectorCallEnd>
   core: Pick<AttentionCore, 'ingest'>
@@ -101,10 +101,11 @@ export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): 
   /** Fails the run on `error`, thrown at `stage`: the error's text goes into the message alone, which only the console gets. */
   const failAt = (stage: string, error: unknown): never => fail(`${stage} failed (${errorKind(error)})`, `: ${error instanceof Error ? error.message : String(error)}`)
   return async ({ since, now }) => {
-    const listed = await deps.listConnectors().catch((error: unknown) => failAt('listing the claude.ai connectors', error))
+    const listed = await deps.listConnectors((name) => recipe.isConnector(name)).catch((error: unknown) => failAt('listing the claude.ai connectors', error))
     const connectors = listed.filter((each) => recipe.isConnector(each.name))
     const connector = connectors.find((each) => each.status === 'connected') ?? connectors[0]
-    if (connector === undefined) return fail(`the user has no claude.ai connector for it: ${CONNECT_IT}`)
+    // No connector, or no network yet, as after the Mac woke: Claude Code lists the same.
+    if (connector === undefined) return fail(`Claude Code listed no claude.ai connector for it: check the network, or ${CONNECT_IT}`)
     if (connector.status !== 'connected') return fail(`its connector is ${statusText(connector.status)}: ${CONNECT_IT}`)
     const readTools = readToolsOf(connector, recipe.readTools)
     if (readTools.length === 0) return fail('its connector has no read tool the recipe names')

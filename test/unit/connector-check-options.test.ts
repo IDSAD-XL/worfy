@@ -72,7 +72,7 @@ describe('the connectors of the user', () => {
         [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<unknown>>(() => undefined) }),
       } as unknown as QueryHandle
     }
-    const connectors = await listConnectors(start, connectorCheckDir(DATA_DIR), { settleMs: 1000, pollMs: 0 })
+    const connectors = await listConnectors(start, connectorCheckDir(DATA_DIR), { timing: { settleMs: 1000, pollMs: 0 } })
     expect(connectors.map((each) => [each.name, each.status])).toEqual([
       ['claude.ai Slack', 'connected'],
       ['claude.ai Atlassian', 'needs-auth'],
@@ -91,7 +91,7 @@ describe('the list of a Claude Code that starts its servers late', () => {
   afterEach(() => void vi.useRealTimers())
 
   /** What listConnectors gives when Claude Code lists `answerAt(ms since its start)`, and after how long. */
-  const listed = async (answerAt: (ms: number) => unknown) => {
+  const listed = async (answerAt: (ms: number) => unknown, wanted?: (name: string) => boolean) => {
     const from = Date.now()
     let closed = 0
     const start = (): Promise<QueryHandle> =>
@@ -103,7 +103,7 @@ describe('the list of a Claude Code that starts its servers late', () => {
         },
         mcpServerStatus: () => Promise.resolve(answerAt(Date.now() - from)),
       } as unknown as QueryHandle)
-    const reading = listConnectors(start, connectorCheckDir(DATA_DIR)).then(
+    const reading = listConnectors(start, connectorCheckDir(DATA_DIR), wanted === undefined ? {} : { wanted }).then(
       (connectors) => ({ names: connectors.map((each) => each.name), tools: connectors[0]?.tools.length, ms: Date.now() - from }),
       () => null,
     )
@@ -130,6 +130,34 @@ describe('the list of a Claude Code that starts its servers late', () => {
     const answer = await listed((ms) => (ms < 1500 ? all.map((each) => ({ ...each, tools: [] })) : all))
     expect(answer).toMatchObject({ names, tools: 6 })
     expect(answer.ms).toBeLessThan(2000)
+  })
+
+  const isSlack = (name: string): boolean => name === 'claude.ai Slack'
+
+  it('waits for the connector the caller wants, whichever others are there with their tools', async () => {
+    const acme = { ...all[0], name: 'claude.ai Acme' }
+    const answer = await listed((ms) => (ms < 1500 ? [acme] : [acme, ...all]), isSlack)
+    expect(answer.names).toEqual(['claude.ai Acme', ...names])
+    expect(answer.ms).toBeGreaterThanOrEqual(1500)
+    expect(answer.ms).toBeLessThan(2000)
+  })
+
+  it('does not wait for the tools of a connector the caller does not want', async () => {
+    const answer = await listed(() => [...all, { ...all[0], name: 'claude.ai Acme', tools: [] }], isSlack)
+    expect(answer.ms).toBe(0)
+  })
+
+  it('closes a Claude Code that never answers, or that starts after its time, and rejects', async () => {
+    const closed: string[] = []
+    const queryOf = (name: string) => ({ close: () => closed.push(name), mcpServerStatus: () => new Promise(() => undefined) }) as unknown as QueryHandle
+    const silent = listConnectors(() => Promise.resolve(queryOf('silent')), '/x')
+    const late = listConnectors(() => new Promise((done) => setTimeout(() => done(queryOf('late')), 60_000)), '/x')
+    const ends = Promise.all([expect(silent).rejects.toMatchObject({ code: 'ETIMEDOUT' }), expect(late).rejects.toMatchObject({ code: 'ETIMEDOUT' })])
+    await vi.advanceTimersByTimeAsync(16_000)
+    await ends
+    expect(closed).toEqual(['silent'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(closed).toEqual(['silent', 'late'])
   })
 
   it('takes no connector as none only once the time to wait is over', async () => {

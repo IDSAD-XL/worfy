@@ -20,7 +20,7 @@ export function appSourceCheck(recipe: ConnectorRecipe, env: NodeJS.ProcessEnv =
   if (env.WORFY_AGENT === 'fake') return () => Promise.reject(new Error(`the ${recipe.kind} check does not run under the fake agent`))
   const folder = (): string => connectorCheckDir(dataRoot())
   return sourceCheckRun(recipe, {
-    listConnectors: () => listConnectors(sdkInventoryStarter(undefined, folder), folder()),
+    listConnectors: (wanted) => listConnectors(sdkInventoryStarter(undefined, folder), folder(), { wanted }),
     ask: (spec, text) => askConnector(claudeConnectorQuery, spec, text),
     core: {
       ingest: (event) => {

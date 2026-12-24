@@ -402,6 +402,18 @@ describe('the call is limited before the model is called', () => {
 })
 
 describe('a source without its connector', () => {
+  it('asks the list for the connector of its recipe', async () => {
+    let wanted: (name: string) => boolean = () => true
+    const { run } = setup(fakeClaude('answer-good.jsonl'), {
+      listConnectors: (asked) => {
+        wanted = asked
+        return Promise.resolve(connectorsOf(SERVERS))
+      },
+    })
+    await run()
+    expect(['claude.ai Slack', 'claude.ai Atlassian'].map(wanted)).toEqual([true, false])
+  })
+
   it('fails the run without a call when the user has no connector for the source', async () => {
     const fake = fakeClaude('answer-good.jsonl')
     const { journal, run } = setup(fake, { listConnectors: () => Promise.resolve([]) })
@@ -599,15 +611,55 @@ describe('Claude Code that starts its servers late', () => {
   it('refuses before the model when no tool of the connector ever comes', async () => {
     const fake = fakeClaude('answer-good.jsonl', { status: lateStatus, usage: NO_TOOLS })
     const { error } = await outcome(fake)
-    expect(error).toMatchObject({ reason: 'the call was refused before the model: the context holds no read tool of claude.ai Slack' })
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: the context lacks 3 of the 3 read tools of claude.ai Slack' })
     expect(fake.prompts).toEqual([])
   })
 
-  it('goes on with the read tools that came when one never does', async () => {
-    const fake = fakeClaude('answer-good.jsonl', { usage: { ...CONTEXT, mcpTools: CONTEXT.mcpTools.slice(0, 2) } })
+  it('refuses before the model when a part of the read tools never comes, so `since` does not pass messages nobody read', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { usage: { ...CONTEXT, mcpTools: CONTEXT.mcpTools.filter((tool) => tool.name.endsWith('slack_read_user_profile')) } })
     const { error } = await outcome(fake)
-    expect(error).toBeNull()
-    expect(fake.prompts).toHaveLength(1)
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: the context lacks 2 of the 3 read tools of claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  it.each([
+    { title: 'another server is connected', status: [...SLACK_STATUS, acme('connected')], usage: CONTEXT, why: 'started another server (connected)' },
+    { title: 'another server is connected and the connector is not there yet', status: [acme('connected')], usage: CONTEXT, why: 'started another server (connected)' },
+    { title: 'the context holds a foreign tool and not yet the connector’s', status: SLACK_STATUS, usage: { ...CONTEXT, mcpTools: [{ name: 'mcp__claude_ai_Acme__x', tokens: 10 }] }, why: 'the context holds a tool' },
+  ])('refuses at the first look, without waiting, when $title', async ({ status, usage, why }) => {
+    const fake = fakeClaude('answer-good.jsonl', { status, usage })
+    const { error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: expect.stringContaining(why) })
+    expect(fake.statusReads).toBe(1)
+    expect(fake.prompts).toEqual([])
+  })
+
+  it.each([
+    { method: 'mcpServerStatus', stage: 'starting Claude Code' },
+    { method: 'getContextUsage', stage: 'reading the context of the call' },
+  ])('closes a Claude Code whose $method hangs, and a late answer sends no message', async ({ method, stage }) => {
+    const fake = fakeClaude('answer-good.jsonl')
+    const hanging: ConnectorQueryStarter = async (...input) =>
+      Object.assign(await fake.start(...input), { [method]: () => new Promise((done) => setTimeout(() => done(method === 'getContextUsage' ? CONTEXT : SLACK_STATUS), 60_000)) })
+    const { ledger, run } = setup(fake, { ask: (spec, message) => askConnector(hanging, spec, message) })
+    const ends = expect(run()).rejects.toMatchObject({ reason: `${stage} failed (ETIMEDOUT)` })
+    await vi.advanceTimersByTimeAsync(16_000)
+    await ends
+    expect(fake.closed).toBe(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.prompts).toEqual([])
+    expect(ledger.snapshot().calls).toEqual([])
+  })
+
+  it('closes a Claude Code that starts after its time, and sends it no message', async () => {
+    const fake = fakeClaude('answer-good.jsonl')
+    const late: ConnectorQueryStarter = (...input) => new Promise((done) => setTimeout(() => done(fake.start(...input)), 60_000))
+    const ends = expect(setup(fake, { ask: (spec, message) => askConnector(late, spec, message) }).run()).rejects.toMatchObject({ reason: 'starting Claude Code failed (ETIMEDOUT)' })
+    await vi.advanceTimersByTimeAsync(16_000)
+    await ends
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.closed).toBe(1)
+    expect(fake.prompts).toEqual([])
   })
 
   it.each(['connected', 'needs-auth', 'something-new'])('refuses before the model when another server (%s) comes while it waits, without naming it', async (status) => {
@@ -702,8 +754,8 @@ describe('an error on the way', () => {
     expect(fake.specs).toEqual([])
   })
 
-  it('says where to connect the source when the user has no connector for it', async () => {
-    expect((await told({ listConnectors: () => Promise.resolve([]) })).reason).toBe('the user has no claude.ai connector for it: connect it in claude.ai → Settings → Connectors')
+  it('names the network and where to connect the source when Claude Code lists no connector for it', async () => {
+    expect((await told({ listConnectors: () => Promise.resolve([]) })).reason).toBe('Claude Code listed no claude.ai connector for it: check the network, or connect it in claude.ai → Settings → Connectors')
   })
 
   it('keeps a paid answer when Claude Code fails to close', async () => {

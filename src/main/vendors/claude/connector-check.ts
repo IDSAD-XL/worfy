@@ -38,7 +38,7 @@ import { sdkMessageToEvents } from '../../../shared/vendors/claude/events'
 import { API_KEY_VARS, withoutApiKeys, type Env } from '../../agent/env'
 import type { QueryHandle } from '../../agent/session/types'
 import { serverUrlPattern } from './mcp-addresses'
-import { INVENTORY_POLL_MS, INVENTORY_SETTLE_MS, silentInput, type InventoryQueryStarter } from './mcp-inventory'
+import { beforeLimit, INVENTORY_POLL_MS, INVENTORY_SETTLE_MS, silentInput, type InventoryQueryStarter } from './mcp-inventory'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
 import { claudeExecutablePath, type RuntimeInfo } from './options'
 import { HAIKU_MODEL_ID } from './terminal-ai'
@@ -223,21 +223,53 @@ export type ConnectorQueryStarter = (spec: ConnectorCallSpec, prompt: AsyncItera
 export interface ConnectorTiming {
   settleMs: number
   pollMs: number
+  /** Past settleMs, how long Claude Code may take to answer at all; CONNECTOR_ANSWER_MS by default. */
+  answerMs?: number
 }
+
+/**
+ * How long, past the time to wait, Claude Code may take to start or to answer a read; then it is closed. With the wait
+ * it stays above the 10 seconds the shell may take to give the environment (SHELL_TIMEOUT_MS), which a start waits for.
+ */
+export const CONNECTOR_ANSWER_MS = 5_000
 
 const CONNECTOR_TIMING: ConnectorTiming = { settleMs: INVENTORY_SETTLE_MS, pollMs: INVENTORY_POLL_MS }
 
 const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
-/** What `look` finds, looked again every `timing.pollMs` while it is `early`, up to `timing.settleMs`. */
-async function settled<T extends { early: boolean }>(look: () => Promise<T>, timing: ConnectorTiming): Promise<T> {
+/** The time by which Claude Code has to have answered, counted from now. */
+const answerLimit = (timing: ConnectorTiming): number => Date.now() + timing.settleMs + (timing.answerMs ?? CONNECTOR_ANSWER_MS)
+
+/**
+ * What `look` finds, looked again every `timing.pollMs` while it is `early`, up to `timing.settleMs`. A look gets the
+ * time by which each of its reads has to have answered (beforeLimit): a Claude Code that hangs must not live on.
+ */
+async function settled<T extends { early: boolean }>(look: (limit: number) => Promise<T>, timing: ConnectorTiming): Promise<T> {
   const until = Date.now() + timing.settleMs
-  let found = await look()
+  const limit = answerLimit(timing)
+  let found = await look(limit)
   while (found.early && Date.now() < until) {
     await delay(timing.pollMs)
-    found = await look()
+    found = await look(limit)
   }
   return found
+}
+
+/** The query of `starting`, or a rejection once its time is over; one that starts later is closed as it comes. */
+async function startedInTime<T extends { close(): void }>(starting: Promise<T>, timing: ConnectorTiming): Promise<T> {
+  let late = false
+  void starting.then(
+    (query) => {
+      if (late) closeQuietly(query)
+    },
+    () => undefined,
+  )
+  try {
+    return await beforeLimit(starting, answerLimit(timing))
+  } catch (error) {
+    late = true
+    throw error
+  }
 }
 
 /** Closes `query`; one that is closed already, or fails to close, costs nothing it answered. */
@@ -250,8 +282,8 @@ function closeQuietly(query: { close(): void } | null): void {
 }
 
 /**
- * Whether the list `answer` may still change: no claude.ai connector in it yet, a server `pending`, or a connected
- * connector whose tools did not come.
+ * Whether the list `answer` may still change for who asks for `connectors`: none of them in it yet, a connected one whose
+ * tools did not come, or a server `pending`.
  */
 function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean {
   if (connectors.length === 0 || connectors.some((each) => each.status === 'connected' && each.tools.length === 0)) return true
@@ -260,21 +292,27 @@ function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean
 
 /**
  * The connectors of the user, from a query of Claude Code that never sends a message (the MCP inventory's query, `start`),
- * in the folder `cwd`, read once its servers settle (listIsEarly). The query is closed in every case. A user with no
- * connector gets the empty answer only after the whole `timing.settleMs`.
+ * in the folder `cwd`, read once its servers settle (listIsEarly). `wanted` names the connector the caller asks for: the
+ * list waits for that one, whichever others came; for any when absent. A list without it is answered only after the whole
+ * `timing.settleMs`. The query is closed in every case; a Claude Code that does not answer in time rejects.
  */
-export async function listConnectors(start: InventoryQueryStarter, cwd: string, timing: ConnectorTiming = CONNECTOR_TIMING): Promise<Connector[]> {
+export async function listConnectors(
+  start: InventoryQueryStarter,
+  cwd: string,
+  { wanted = () => true, timing = CONNECTOR_TIMING }: { wanted?: (name: string) => boolean; timing?: ConnectorTiming } = {},
+): Promise<Connector[]> {
   const stop = new AbortController()
   let query: QueryHandle | null = null
   try {
-    query = await start(cwd, silentInput(stop.signal))
+    query = await startedInTime(start(cwd, silentInput(stop.signal)), timing)
     const asked = query
     const status = asked.mcpServerStatus
     if (status === undefined) throw new Error('Claude Code gave no list of MCP servers')
-    const list = await settled(async () => {
-      const answer: unknown = await status.call(asked)
+    const list = await settled(async (limit) => {
+      const answer: unknown = await beforeLimit(status.call(asked), limit)
       const connectors = connectorsOf(answer)
-      return { connectors, early: listIsEarly(answer, connectors) }
+      const mine = connectors.filter((each) => wanted(each.name))
+      return { connectors, early: listIsEarly(answer, mine) }
     }, timing)
     return list.connectors
   } finally {
@@ -326,8 +364,8 @@ function serversLook(spec: ConnectorCallSpec, status: unknown): CallLook | null 
 /**
  * Whether the context `usage` lets the call `spec` go on: every tool of a server in it is one of the connector's read
  * tools, no built-in tool but the structured answer is there, and the tools stay below CONNECTOR_TOOLS_MAX_TOKENS. The
- * tools may come after the connector's status: the look is early until all of them are there, and once the time to wait
- * is over the call goes on with those that came, never with none.
+ * tools may come after the connector's status, so a look without all of them is early; once the time to wait is over it
+ * refuses: a call with a part of them could find nothing, and as a success move `since` past messages nobody read.
  */
 function contextLook(spec: ConnectorCallSpec, usage: unknown): CallLook {
   const { name } = spec.connector
@@ -347,8 +385,9 @@ function contextLook(spec: ConnectorCallSpec, usage: unknown): CallLook {
   const extra = builtIns.map((tool) => (isRecord(tool) ? String(tool.name) : String(tool))).filter((tool) => tool !== STRUCTURED_OUTPUT_TOOL)
   if (extra.length > 0) return refusedFor(`the context holds ${extra.join(', ')}`)
   if (tokens > CONNECTOR_TOOLS_MAX_TOKENS) return refusedFor(`the tools of ${name} take ${tokens} tokens, over ${CONNECTOR_TOOLS_MAX_TOKENS}`)
-  if (held.size === 0) return { reason: `the context holds no read tool of ${name}`, early: true }
-  return { tokens, early: held.size < allowed.size }
+  const missing = allowed.size - held.size
+  if (missing > 0) return { reason: `the context lacks ${missing} of the ${allowed.size} read tools of ${name}`, early: true }
+  return { tokens, early: false }
 }
 
 /** The steps of a call before its message, as the reason of a failed check names them. */
@@ -389,10 +428,11 @@ const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInpu
 /**
  * One call over `start`: Claude Code starts with the options of `spec`, and the message `text` goes only once its
  * servers and its context show the connector alone with its read tools (serversLook, contextLook), looked at again
- * while they may still be starting, up to `timing.settleMs`; otherwise the call is refused with no message sent. Then reads up to the result. Once the message went, the call ends as an answer or a `no-answer` —
- * Claude Code failing or ending without a result too, with zero usage — so the caller notes what was spent. Of the
- * result's errors only their count is told: a retry of the structured answer may quote what the source wrote. Claude
- * Code is closed in every case. Rejects with a ConnectorStepError when it fails before the message.
+ * while they may still be starting, up to `timing.settleMs`; otherwise the call is refused with no message sent. Then
+ * reads up to the result. Once the message went, the call ends as an answer or a `no-answer` — Claude Code failing or
+ * ending without a result too, with zero usage — so the caller notes what was spent. Of the result's errors only their
+ * count is told: a retry of the structured answer may quote what the source wrote. Claude Code is closed in every case.
+ * Rejects with a ConnectorStepError when it fails before the message, or does not answer in time.
  */
 export async function askConnector(start: ConnectorQueryStarter, spec: ConnectorCallSpec, text: string, timing: ConnectorTiming = CONNECTOR_TIMING): Promise<ConnectorCallEnd> {
   if (spec.connector.url === null || serverUrlPattern(spec.connector.url) === null) return { kind: 'refused', reason: `Claude Code gave no address for ${spec.connector.name}` }
@@ -400,12 +440,12 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
   const released = new Promise<boolean>((done) => (release = done))
   let query: ConnectorQuery | null = null
   try {
-    const asked = await atStep('starting Claude Code', () => start(spec, heldMessage(text, released)))
+    const asked = await atStep('starting Claude Code', () => startedInTime(start(spec, heldMessage(text, released)), timing))
     query = asked
-    const limit = await settled(async () => {
+    const limit = await settled(async (limit) => {
       // A process that ends right after its start fails its first answer.
-      const servers = serversLook(spec, await atStep('starting Claude Code', () => asked.mcpServerStatus()))
-      return servers ?? contextLook(spec, await atStep('reading the context of the call', () => asked.getContextUsage({ detail: 'summary' })))
+      const servers = serversLook(spec, await atStep('starting Claude Code', () => beforeLimit(asked.mcpServerStatus(), limit)))
+      return servers ?? contextLook(spec, await atStep('reading the context of the call', () => beforeLimit(asked.getContextUsage({ detail: 'summary' }), limit)))
     }, timing)
     if ('reason' in limit) return { kind: 'refused', reason: limit.reason }
     release(true)
