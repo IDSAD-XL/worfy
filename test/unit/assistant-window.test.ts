@@ -795,7 +795,7 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
   })
 
   it('an older worfy reads the line as a message, and this one reads a file with no lines', () => {
-    const file = windowStatePath(join(temp, 'lines'))
+    const file = windowStatePath(mkdtempSync(join(temp, 'lines-')))
     const w = world({}, { store: windowStateFile(file) })
     w.assistant = { said: [], answer: () => null }
     w.window.send('First')
