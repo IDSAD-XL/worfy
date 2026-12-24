@@ -4,7 +4,7 @@
 // on the Orchestrator's Node.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerView } from '../../src/shared/ipc/ledger'
@@ -290,6 +290,7 @@ let answers: Record<string, (input: unknown) => unknown>
 
 beforeEach(() => {
   vi.resetModules()
+  localStorage.clear()
   asked.length = 0
   handlers.clear()
   answers = {
@@ -317,7 +318,22 @@ beforeEach(() => {
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
 })
 
+// The stores a test loaded write what they still hold as the page goes: now, so a timer does not write it into the next
+// test's storage. Then they stop listening: the window would keep every module of every test in memory (vi.resetModules).
+const PAGE_GOES = ['pagehide', 'beforeunload']
+const onPageGone: [string, EventListenerOrEventListenerObject][] = []
+const listenOnWindow = window.addEventListener.bind(window)
+beforeAll(() => {
+  window.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+    if (PAGE_GOES.includes(type)) onPageGone.push([type, listener])
+    listenOnWindow(type, listener, options)
+  }
+})
+afterAll(() => void (window.addEventListener = listenOnWindow))
+
 afterEach(() => {
+  window.dispatchEvent(new Event('pagehide'))
+  for (const [type, listener] of onPageGone.splice(0)) window.removeEventListener(type, listener)
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -1234,7 +1250,7 @@ describe('SessionPanel', () => {
       fireEvent.drop(row, { dataTransfer: data })
     })
     await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip').map((chip) => chip.textContent)).toEqual(['spec.pdf1 B×']))
-    expect(asked).toContainEqual({ channel: 'agent.attach', input: { sessionId: 'pending-1', sources: [{ kind: 'dropped', name: 'spec.pdf', data: btoa('%PDF') }] } })
+    expect(asked).toContainEqual({ channel: 'agent.attach', input: { sessionId: 'pending-1', sources: [{ kind: 'dropped', name: 'spec.pdf', data: btoa('%PDF') }], holder: localStorage.getItem('worfy.draftHolder') } })
     expect(screen.queryByTestId('chat-drop-zone')).toBeNull()
   })
 

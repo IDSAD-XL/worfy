@@ -162,7 +162,7 @@ async function pasteImage(field: HTMLElement) {
   await act(async () => {
     fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
   })
-  await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+  await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).not.toEqual([]))
 }
 
 /** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
@@ -1086,14 +1086,13 @@ describe('a send that fails gives its level back only with what came back (worfy
     expect(shield()).toBe(BY_PROJECT)
   })
 
-  it.each([null, 0])('a view left just as the refusal of its file comes leaves the level to its own Session: another one starts by the Project (chosen meanwhile: %s)', async (meanwhile) => {
+  it.each([null, 0])('a view left just as the refusal of its file comes: the file waits in the draft under its level, for whichever Session has it next (chosen meanwhile: %s; worfy-polish ticket 368)', async (meanwhile) => {
     const { readDraftMasking } = await import('../../src/renderer/session/drafts')
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
       release = done
     })
     const one = await mount(['Session is not running'], { recipient: 'one', until })
-    const other = await mount([], { recipient: 'other', sessionId: 'other' })
     await one.choose(2)
     await pasteImage(one.field)
     await one.send()
@@ -1105,7 +1104,9 @@ describe('a send that fails gives its level back only with what came back (worfy
       one.view.unmount()
     })
     expect(readDraftMasking(DRAFT_KEY)?.override).toEqual(CONTACTS)
-    expect(other.shield()).toBe(BY_PROJECT)
+    const other = await mount([], { recipient: 'other', sessionId: 'other' })
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1)
+    expect(other.shield()).toBe(BY_CHOICE)
   })
 
   it('a level chosen meanwhile in an empty field another Session took is not the text’s that comes back', async () => {

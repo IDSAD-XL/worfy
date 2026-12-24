@@ -431,6 +431,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.attach',
     'agent.close',
     'agent.configure',
+    // Deletes the copies of images no draft of the caller has any more (worfy-polish ticket 368): only the ones kept for it.
+    'agent.draftImages',
     'agent.interrupt',
     // Reconnects an MCP server of a Session (worfy-mcp-live ticket 02): it acts on the agent's process.
     'agent.mcpAction',

@@ -76,15 +76,23 @@ export const attachmentSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('dropped'), name, data: base64(FILE_COPY_LIMIT_BYTES) }),
   /**
    * An image main already keeps a copy of, `<sha256>.<ext>` in its images folder: an image of a comment
-   * on a quote (worfy-polish ticket 102), whose bytes the window does not keep across a restart.
+   * on a quote (worfy-polish ticket 102) or of a draft (ticket 368), whose bytes the window does not keep across a restart.
    */
   z.object({ kind: z.literal('kept'), name, ref: z.string().regex(/^[0-9a-f]{64}$/, 'the ref must be a sha256 in hex'), mediaType: imageMediaTypeSchema }),
+  /**
+   * A file attached before, as main answered it then (worfy-polish ticket 368): a draft read back asks whether it is
+   * still there. Checked as a send checks it, and copied nowhere.
+   */
+  z.object({ kind: z.literal('attached'), name, path: absolutePath, copied: z.boolean() }),
 ])
 export type AttachmentSource = z.output<typeof attachmentSourceSchema>
 
-/** main's answer for one source: the attachment, or why it was refused. */
+/**
+ * main's answer for one source: the attachment, or why it was refused. `ref`: the hash main keeps a copy of the image
+ * under for the draft it was attached to (`holder` of agent.attach); absent when there is no such copy.
+ */
 export const attachResultSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), attachment: attachmentSchema }),
+  z.object({ ok: z.literal(true), attachment: attachmentSchema, ref: z.string().regex(/^[0-9a-f]{64}$/).optional() }),
   z.object({ ok: z.literal(false), name: z.string(), error: z.string() }),
 ])
 export type AttachResult = z.output<typeof attachResultSchema>

@@ -225,14 +225,22 @@ The question is masked as a message is, by the level the shield has for it, and 
 the line for the model about placeholders does not go with it. A refused question that comes back to the field has its
 choice again.
 
-**Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
-Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.
+**Draft.** Text typed and not sent stays in the field as its draft, with the files and images attached to it. It is still
+there after another view, another Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.
 Every Session has one draft in the Session view, whatever its Vendor, the Orchestrator and a Product Session too. The
 field of a Session Node on the Canvas keeps its own. Sending clears the draft. The Masking choices made for the message
 stay and go with its draft ("Masking in the input field" below). A Node deleted or taken by the automatic
 archive drops its drafts, and Undo does not bring them back. Drafts live in the window's storage inside worfy's data
 folder, written a moment after the last keystroke and when the window goes. A draft over about 100 kB is cut to that
 size there; the open window keeps it whole.
+
+The storage holds no image bytes: worfy keeps a copy of an attached image in its data folder (`attachments/images`, by
+the sha256 of its bytes), and the draft names it by that hash; a file is named by its path. The copy goes when no draft
+has the image any more: the chip was removed, the draft went with its Node, or it was left by a crash. A copy added less
+than a minute ago goes the next time, at the latest when the window loads. An image that was sent, or that a comment
+has, stays. When the field comes back, worfy looks whether each file and image is still there. One that is not keeps its
+chip, with a dashed border, and the reason stands under the field. Send then sends nothing and says so, until that chip
+is removed or the file is there again.
 
 **Queue.** A message sent during a turn waits in a queue in main. The hint beside the send button says "Return to queue"
 then. Messages go one per turn, each after the `result` of the previous turn. The chip "N queued" opens the list, where ×
@@ -453,8 +461,8 @@ request either, the chat says the Session waits for an answer this window cannot
 **Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
 takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
 thumbnail of itself, cropped to fill the square. Its name and size show on hover, and × in its corner removes it. Any
-other file is a chip with its icon, name, size and ×. The thumbnail is drawn from the image's bytes already in the window;
-nothing goes to main for it before the message is sent. A click on a thumbnail opens the image at full size over the
+other file is a chip with its icon, name, size and ×. The thumbnail is drawn from the image's bytes already in the window,
+or from worfy's copy after a restart. Attachments not sent stay with the draft (**Draft** above). A click on a thumbnail opens the image at full size over the
 window. ← and → go to the previous and the next image of the message, and so do the Previous and Next buttons at the
 sides. From the last image → goes on to the first, and ← from the first to the last. Escape, Close or a click on the
 picture closes it, and the focus goes back to the thumbnail. A sent message shows its images as thumbnails up to 160
@@ -550,12 +558,13 @@ the text as a new comment.
 - A sent quote stays lit, dimly, in that Session; a click on it scrolls to its block. It leaves the tray and can no
   longer be edited. ↑ in the input field brings back the text typed after the comments, not the comments.
 - The comments not sent yet survive another Session, another Project and a restart, as the field's draft does, and go
-  with their Node when it leaves the Canvas or is archived. A Node keeps the comments of its three Sessions changed last,
-  and a Session its 500 newest sent quotes. A read-only screen, with no input field, offers no comments.
+  with their Node when it leaves the Canvas or is archived. A Node keeps the sent quotes of its three Sessions changed
+  last, and a Session its 500 newest; comments not sent stay for every Session of the Node. After `/clear`, the comments
+  of a message still in the queue go on with the queue, and removing that message puts them back in the tray. A read-only screen, with no input field, offers no comments.
 - An image of a comment is kept in worfy's data folder when it is added (`attachments/images`, by the sha256 of its
   bytes); the comment names it, and no image bytes go into the window's storage. A round after a restart reads the image
   back from there; one that is gone is refused with "attach it again". When the window's storage refuses to save the
-  comments, a notice says they stay in this window until it closes.
+  comments, a notice says they stay in this window until it closes; worfy tries again with the next change of any comment.
 - A comment may be on lines of a file of a diff instead, made in Changes. It names its file, side (old or new), lines
   and commit (or "uncommitted"), keeps the text of those lines, and takes images within the same limits. It stands in
   the same tray, after the comments on messages: the tray then says "N comments · M on code", and its chip shows
@@ -902,7 +911,7 @@ for a process also asks the system.
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
 | The share of accepted advice | `src/shared/product/share.ts`, `src/main/ipc/product.ts`, `src/renderer/session/ProductSessionPanel.tsx` |
-| Attachments | `src/main/agent/attachments.ts`, `src/shared/agent/attachments.ts` |
+| Attachments, the copies of a draft's images | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts`, `src/shared/agent/attachments.ts` |
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
@@ -910,7 +919,7 @@ for a process also asks the system.
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Drafts of the input fields | `src/renderer/session/drafts.ts` |
+| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
@@ -978,7 +987,10 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
-  `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes.
+  `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
+  `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
+- `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
+  the draft of a field, its attachments and the copies of its images.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`: the
   lines before a cache loss and the hooks they read.
