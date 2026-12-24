@@ -143,6 +143,7 @@ function runs(vendor: VendorId = 'claude'): ScheduledRuns {
     mayStart: () => ({ ok: true }),
     worktrees: made,
     several: severalWorktrees({ git: made, listed: () => Promise.resolve(listed) }),
+    worktreeInUse: () => Promise.resolve(null),
     approval: ({ root, worktree, run, repositories }) =>
       openScheduleApproval({
         root,
@@ -709,6 +710,28 @@ describe('a restart in the middle of the run', () => {
     expect(again.line).toMatchObject({ outcome: null, worktree: runFolder(), continuedAt: [PLANNED] })
     session.end()
     expect(await again.ended).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: null })
+    nothingLeft(api, web)
+  })
+
+  // worfy-polish 396: the run was over, and worfy went while git removed its worktrees.
+  it('as its worktrees went: the start after takes the rest, the branches too, and nothing is left', async () => {
+    const { line } = await start()
+    git(api, 'worktree', 'remove', join(runFolder(), 'api'))
+    const { line: last } = await runs().afterRestart(SCHEDULE_ID, { ...line, closing: { at: PLANNED, outcome: { kind: 'done' } } }, null)
+    expect(last).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: null })
+    expect(last.repositories?.map(({ worktree, branch }) => [worktree, branch])).toEqual([[null, null], [null, null]])
+    nothingLeft(api, web)
+  })
+
+  it('as the whole folder went and git still lists one: the folder stays on the line, and Remove worktree ends it', async () => {
+    const { line } = await start()
+    git(web, 'worktree', 'remove', join(runFolder(), 'apps', 'web'))
+    removeTestTree(runFolder())
+    const { line: last } = await runs().afterRestart(SCHEDULE_ID, { ...line, closing: { at: PLANNED, outcome: { kind: 'done' } } }, null)
+    expect(last).toMatchObject({ worktree: runFolder(), branch: NAMED })
+    expect(last.repositories?.map(({ worktree }) => worktree)).toEqual([join(runFolder(), 'api'), null])
+    const removed = await removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, last.id)
+    expect(removed).toMatchObject({ worktree: null, branch: null })
     nothingLeft(api, web)
   })
 

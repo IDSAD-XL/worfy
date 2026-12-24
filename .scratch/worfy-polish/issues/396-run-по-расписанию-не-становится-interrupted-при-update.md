@@ -39,7 +39,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - `docs/features/updates.md`
 
 Implementer добавил к списку: `src/shared/schedules/schedule.ts` (поле `closing`), `src/main/schedules/scheduler.ts`, `src/main/schedules/store.ts`, `src/main/ipc/schedules.ts` (маскировка для Linked machine),
-`src/main/update/restart.ts`, `src/shared/ipc/update.ts` и `src/renderer/update/store.ts` (слова ожидания). `src/main/ipc/update.ts` менять не пришлось: он спрашивает `idle()`.
+`src/main/schedules/app.ts`, `src/main/schedules/repositories.ts`, `src/main/agent/continuity.ts` (только export), `docs/adr/`, `src/main/update/restart.ts`, `src/shared/ipc/update.ts`, `src/renderer/settings/UpdatesBlock.tsx` (комментарий) и `src/renderer/update/store.ts` (слова ожидания). `src/main/ipc/update.ts` менять не пришлось: он спрашивает `idle()`.
 
 ## Итог
 
@@ -55,12 +55,19 @@ Implementer добавил к списку: `src/shared/schedules/schedule.ts` (
 
 - Чистый worktree run-а, который не успел закрыться, убирает следующий старт: раньше он оставался с Interrupted. Время конца в истории — конец работы, а не конец уборки.
 - Сбой уборки оставляет worktree на строке, исход при этом пишется.
-- Crash между `git worktree remove` и записью сразу после него оставляет на строке имя удалённого worktree; Remove worktree с этим справляется.
 - Прежняя версия worfy после roll back не знает `closing` и считает такую строку оборванной, как сейчас.
+
+**После review** (VERIFIED, мелкие замечания):
+
+- Перед уборкой после старта worfy ждёт прежний процесс Session так же, как перед продолжением (7,5 с, затем останавливает его). Если процесс остался, Session идёт в другой программе или человек уже открыл
+  Session в этой папке, worktree остаётся на строке. Ждёт только эта строка: другие Schedule-ы, даты и старт worfy идут дальше. Неудача в счёт трёх подряд попадает сразу, до запуска новых дат.
+- Папка, которую git успел удалить, пока worfy закрывался, больше не «worktree kept»: worktree снят со строки, ветка удалена, пока стоит на base. Ветка с commit-ами остаётся и названа («branch kept»). Для
+  нескольких репозиториев так же. Если git такой worktree ещё перечисляет, строка его держит, и Remove worktree доступен, даже когда папки run-а уже нет.
+- Выход worfy, пока прерывается run, у которого вышли 2 часа, даёт Timed out, а не Interrupted.
+- Test-ы: сбой уборки нескольких репозиториев, повторный `finish()`, слова отказа, `endedAt` run-а без Session. ADR-0089 и ADR-0108 получили Amendment.
+
+Session без id от Vendor-а (`pending-…`) по процессу не найти, поэтому её чистый worktree после старта остаётся. Повтор записи при полном диске не сделан: заметка на потом.
 
 Проверено: весь набор vitest, 1288 файлов, exit 0; на прежнем коде 17 новых и изменённых test-ов красные. 22 mutant-а: 21 красный, один эквивалентен (проверка `project !== null`
 в `putAway`: без неё сбой ловит `cleanUp`, а typecheck её требует). С `--repeats 9` красные два test-а переключателей в `test/unit/updates-block.test.tsx`; на прежнем коде они красные так же: состояние
-переключателя остаётся между повторами. gate fast не запускался: полный run делает CI.
-
-**Вопрос владельцу.** ADR-0089, пункт 5, перечисляет, что держит «Restart when idle», и run по расписанию там не назван; ADR-0108 не говорит о run-е, который уже закончился. Рекомендация: короткий Amendment
-к обоим. Код и страницы docs уже говорят новое; ADR этот ticket не менял.
+переключателя остаётся между повторами. После review: test-ы Schedules и Update и test-ы исходников, exit 0, и ещё 29 mutant-ов, все красные. gate fast не запускался: полный run делает CI.

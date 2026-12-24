@@ -86,7 +86,7 @@ export const updateStateSchema = z.object({
   lastCheck: updateLastCheckSchema.nullable().default(null),
   available: availableUpdateSchema.nullable().default(null),
   build: updateBuildSchema.default({ phase: 'idle' }),
-  /** Nothing works: no Session in a turn, no Autopilot run (ticket 04, spec R6). */
+  /** Nothing works: no Session in a turn, no scheduled run under way, no Autopilot run at work (ticket 04, spec R6). */
   idle: z.boolean().default(false),
   /** The copy kept as worfy-stable.previous (tickets 02, 04), with its build number when known (ticket 14). */
   previous: z.object({ version: z.string(), number: buildNumberSchema.optional() }).nullable().default(null),

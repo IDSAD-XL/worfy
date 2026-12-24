@@ -22,7 +22,7 @@ import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -200,6 +200,7 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
         return Promise.resolve(true)
       },
     },
+    worktreeInUse: () => Promise.resolve(null),
     approval: () => Promise.resolve(approval),
     startSession: (start) => {
       starts.push(start)
@@ -1159,6 +1160,8 @@ describe('ScheduledRuns: the record a restart reads (worfy-schedules ticket 16)'
     h.session.emit(at({ type: 'state', state: 'closed', error: null }))
     await vi.waitFor(() => expect(h.runs.running(SCHEDULE_ID)).toBe(false))
     expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null, lastEventAt: PLANNED + 10_000, worktree: WORKTREE })
+    // Not over: the start after may continue it.
+    expect(h.lines.at(-1)).not.toHaveProperty('closing')
     expect(h.approval.closed).toBe(true)
     expect(h.session.closed).toBe(false)
     expect(h.removed).toEqual([])
@@ -1258,6 +1261,15 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
   })
 
+  it('so does a clean-up over several repositories that fails', async () => {
+    const repositories = [{ repository: 'api', worktree: `${WORKTREE}/api`, branch: BRANCH, base: 'b', pr: null }]
+    const h = harness({
+      several: { repositories: () => Promise.reject(new Error('no')), make: () => Promise.reject(new Error('no')), removeIfClean: () => Promise.reject(new Error('git was killed')) },
+    })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing: done, repositories }), null)
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE, branch: BRANCH, repositories })
+  })
+
   it('a worktree that went is off the line before the drafts end: a crash meanwhile names none that is gone', async () => {
     const h = harness({ reviews: () => ({ list: () => [], seal: () => undefined, end: () => never }) as unknown as ReturnType<NonNullable<ScheduledRunDeps['reviews']>> })
     await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
@@ -1283,6 +1295,78 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1', root: ROOT }])
     expect(h.resolvedItems).toEqual([`${SCHEDULE_ID} ${line.id}`])
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it.each([
+    ['is still used', () => Promise.resolve('it runs in another program (pid 77)')],
+    ['could not be looked at', () => Promise.reject(new Error('ps failed'))],
+  ])('a clean worktree that %s at the start after stays on the line; the run ends as it did', async (_name, worktreeInUse) => {
+    const h = harness({ worktreeInUse })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing: done }), null)
+    expect(h.removed).toEqual([])
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, endedAt: PLANNED, worktree: WORKTREE, branch: BRANCH })
+    expect(left(h)).toEqual(line)
+  })
+
+  it('the start after looks who is in the worktree before it cleans, and only then', async () => {
+    const order: string[] = []
+    const h = harness({
+      worktreeInUse: (_schedule, line) => (order.push(`look ${line.id}`), Promise.resolve(null)),
+      worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.reject(new Error('no')), removeIfClean: () => (order.push('clean'), Promise.resolve('branch kept')) },
+    })
+    const cut = cutOffLine({ closing: done })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
+    expect(order).toEqual([`look ${cut.id}`, 'clean'])
+    // The worktree went and its branch did not: the line names the branch.
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: BRANCH })
+    // Nothing to remove: nobody is looked for.
+    for (const closing of [{ ...done, outcome: { kind: 'needs-you', reason: 'x' } as const }, done]) await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing, ...(closing === done ? { worktree: null, branch: null } : {}) }), null)
+    expect(order).toHaveLength(2)
+  })
+
+  it('who is in a worktree: the previous process first, then a Session of worfy in any folder of the run', async () => {
+    const asked: unknown[] = []
+    const use = (gone: string | null, live: string[] = []) => ({ previousGone: (record: unknown) => (asked.push(record), Promise.resolve(gone)), sessionLiveIn: (path: string) => (asked.push(path), live.includes(path)) })
+    const line = cutOffLine({ closing: done })
+    expect(await worktreeInUse(use(null), 'claude', line)).toBeNull()
+    expect(asked).toEqual([runRecord(line, 'claude'), WORKTREE])
+    expect(await worktreeInUse(use('its previous Claude Code process (pid 7) did not exit'), 'claude', line)).toBe('its previous Claude Code process (pid 7) did not exit')
+    expect(await worktreeInUse(use(null, [WORKTREE]), 'claude', line)).toBe('a Session works in it')
+    const api = `${WORKTREE}/api`
+    const repositories = [{ repository: 'api', worktree: api, branch: BRANCH, base: 'b', pr: null }, { repository: 'web', worktree: null, branch: null, base: 'b', pr: null }]
+    expect(await worktreeInUse(use(null, [api]), 'claude', { ...line, repositories })).toBe('a Session works in it')
+    // Its Session never had an id: its process cannot be found. No Session at all: nobody was in it.
+    expect(await worktreeInUse(use(null), 'claude', { ...line, sessionId: 'pending-1' })).toBe('its Session had no id yet, so its process is not known')
+    asked.length = 0
+    expect(await worktreeInUse(use('never asked'), 'claude', { ...line, sessionId: null })).toBeNull()
+    expect(asked).toEqual([WORKTREE])
+  })
+
+  it('worfy quits while a run past its 2 hours is interrupted: Timed out is on its line, and the end of the wait changes nothing', async () => {
+    let departing = false
+    let now = PLANNED + 2 * HOUR
+    const h = harness({ departing: () => departing, now: () => now })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    vi.useFakeTimers()
+    try {
+      const timedOut = h.runs.timeOut(SCHEDULE_ID, MINUTE)
+      departing = true
+      h.session.emit(state('closed'))
+      const closing = { at: now, outcome: { kind: 'timed-out' } }
+      expect(left(h)).toMatchObject({ outcome: null, endedAt: null, closing })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+      const at = left(h)
+      now += MINUTE
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      await timedOut
+      expect(left(h)).toEqual(at)
+      expect(h.session.closed).toBe(false)
+      expect(h.removed).toEqual([])
+      expect(h.notes).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Needs you as worfy went: the start after raises the item and keeps the worktree, a clean one too', async () => {
@@ -1315,17 +1399,20 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     ['its Session could not start', { startSession: () => Promise.reject(new Error('no agent')) }, 'The Session could not start: no agent'],
   ] as const)('a run that did not start as %s: the Error is on its line before the worktree goes', async (_name, over, reason) => {
     const seen: ScheduledRun[] = []
+    let now = PLANNED
     const h = harness({
       ...over,
+      now: () => now,
       worktrees: {
         isRepository: () => Promise.resolve(true),
         make: () => Promise.resolve({ path: WORKTREE, branch: BRANCH, base: 'abc123', offline: false }),
-        removeIfClean: () => (seen.push(left(h)), Promise.resolve(true)),
+        removeIfClean: () => (seen.push(left(h)), (now += MINUTE), Promise.resolve(true)),
       },
     })
     const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     expect(seen).toEqual([expect.objectContaining({ outcome: null, closing: { at: PLANNED, outcome: { kind: 'error', reason } } })])
-    expect(line).toMatchObject({ outcome: { kind: 'error', reason }, worktree: null })
+    // The end is when it failed, not when its worktree was gone.
+    expect(line).toMatchObject({ outcome: { kind: 'error', reason }, endedAt: PLANNED, worktree: null })
     expect(line).not.toHaveProperty('closing')
     expect(left(h)).toEqual(line)
   })

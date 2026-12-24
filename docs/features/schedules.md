@@ -460,7 +460,12 @@ A run that is over is never Interrupted, however worfy goes: a quit, an Update o
 line in the moment it ends, before worfy waits for the process of its Session (up to 9.5 seconds), for git and for the
 review drafts. The history shows Running until these are done. When worfy goes before that, the next start does what is
 left — a clean worktree goes, the drafts end — and the same line gets the outcome the run had, with its own notification if
-that outcome has one. The Session is not continued. "Restart when idle" waits for a run under way, from its date until
+that outcome has one. The Session is not continued. A run past its 2 hours whose turn is being interrupted as worfy quits is
+over too: Timed out. Before the next start removes the worktree, it waits for the previous process of the Session and stops
+one that worfy left, as for a run that goes on; no other Schedule and no date waits for that. When that process stays,
+another program runs the Session, or you opened a Session in the worktree, the worktree stays: "worktree kept". A worktree
+that git had removed as worfy went is not named any more, and its branch goes while it has no commit past its base.
+"Restart when idle" waits for a run under way, from its date until
 all of this is done ([Updates](updates.md)).
 
 #### Failures and what you see
@@ -474,7 +479,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
 | worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | —; the one of its open request closes | — |
 | worfy closed during a run for more than an hour | — | Interrupted | —; the one of its open request closes | Yes |
-| worfy goes while a run that is over still closes | The next start puts away what is left | The outcome the run had | By that outcome | By that outcome |
+| worfy goes while a run that is over still closes | The next start puts away what is left; a worktree somebody works in stays | The outcome the run had | By that outcome | By that outcome |
 | worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |

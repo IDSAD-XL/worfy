@@ -540,7 +540,7 @@ export class Restarts {
 
   /**
    * What `action` would do now, or the refusal. `look`: whether something at work refuses it — as last
-   * seen, or `fresh`: the Sessions and Autopilot looked at now (Autopilot is looked at only every 2 s);
+   * seen, or `fresh`: the Sessions, the scheduled runs and Autopilot looked at now (Autopilot is looked at only every 2 s);
    * `none` for "Restart now", which the quit's grace lets the work end for.
    */
   private plan(action: 'install' | 'rollback', look: IdleLook): Plan | RestartAnswer {

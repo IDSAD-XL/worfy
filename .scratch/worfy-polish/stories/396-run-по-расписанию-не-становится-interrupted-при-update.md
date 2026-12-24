@@ -12,7 +12,7 @@ Run по расписанию уже закончил работу, но его 
 
 ## 2. Исход записан сразу, до любого ожидания
 
-Code: `src/main/schedules/run.ts:1109-1142` · key lines: 1118, 1129, 1139
+Code: `src/main/schedules/run.ts:1149-1182` · key lines: 1158, 1169, 1179
 
 ```ts
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
@@ -37,7 +37,7 @@ Code: `src/main/schedules/run.ts:1109-1142` · key lines: 1118, 1129, 1139
     if (given === null) await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
     else if (!(await within(given, GIVE_BACK_WAIT_MS))) this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not answer the give-back: the run ends without it`)
     // After the Session closed: the last command of its agent is in the drafts by then.
-    const last = await this.putAway(schedule, run.project, line, run.made, run.reviews, session.sessionId(), run.raised > 0)
+    const last = await this.putAway(schedule, run.project, line, run.made, run.reviews, session.sessionId(), { asked: run.raised > 0 })
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
     run.done(last)
@@ -59,13 +59,13 @@ Code: `src/main/schedules/run.ts:1109-1142` · key lines: 1118, 1129, 1139
 
 ## 3. Уборка и последняя запись в ту же строку
 
-Code: `src/main/schedules/run.ts:1148-1164` · key lines: 1152, 1154, 1156, 1161
+Code: `src/main/schedules/run.ts:1189-1205` · key lines: 1193, 1195, 1197, 1202
 
 ```ts
-  private async putAway(schedule: Schedule, project: RunProject | null, line: ClosingRun, made: Running['made'], reviews: RunReviews | null, sessionId: string | null, asked = true): Promise<ScheduledRun> {
+  private async putAway(schedule: Schedule, project: RunProject | null, line: ClosingRun, made: Running['made'], reviews: RunReviews | null, sessionId: string | null, { asked = true, keep = false }: { asked?: boolean; keep?: boolean } = {}): Promise<ScheduledRun> {
     const { at, outcome } = line.closing
     let last: ScheduledRun = line
-    if (outcome.kind !== 'needs-you' && project !== null) {
+    if (outcome.kind !== 'needs-you' && project !== null && !keep) {
       last = await this.cleanUp(project, line, made)
       // At once: a crash while the drafts end leaves no line that names a worktree which is gone.
       if (last !== line) this.put(schedule, last)
@@ -85,31 +85,70 @@ Code: `src/main/schedules/run.ts:1148-1164` · key lines: 1152, 1154, 1156, 1161
 - Почему здесь: это общий конец для обычного хода и для старта worfy: что не успел один, доделает другой.
 - Без него: сбой уборки терял бы исход, а человек не узнал бы об оставшемся worktree: при сбое он остаётся на строке.
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
-- Риски и пробелы test-ов: crash между `git worktree remove` и записью сразу после него оставит на строке имя уже удалённого worktree; Remove worktree с этим справляется. Crash между последней записью и уведомлением теряет уведомление, как раньше.
+- Риски и пробелы test-ов: crash между последней записью и уведомлением теряет уведомление, как раньше.
 
 ## 4. Старт worfy не продолжает законченный run
 
-Code: `src/main/schedules/scheduler.ts:258-266` · key lines: 259, 261, 262
+Code: `src/main/schedules/scheduler.ts:265-271` · key lines: 266, 268, 270
 
 ```ts
-  private async carryOn(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
-    const resume = line.closing === undefined ? await this.resumeOf(schedule, line, startedAt) : null
-    if (resume === null) {
-      const { line: last } = await this.deps.runs.afterRestart(schedule.id, line, null)
-      this.ended(schedule.id, last)
-      return { underWay: false, notStarted: null }
-    }
-    return this.underWay(schedule, () => this.deps.runs.afterRestart(schedule.id, line, resume))
+  private putAway(schedule: Schedule, line: ScheduledRun): void {
+    this.ended(schedule.id, line)
+    void this.deps.runs
+      .afterRestart(schedule.id, line, null)
+      .catch((error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id}, over as worfy went, was not ended`, error))
+      .finally(() => flight(-1))
   }
 ```
 
-- Что делает: строка с `closing` не проходит проверки продолжения: `afterRestart` доделывает уборку и ставит известный исход. Error считается в счёте трёх подряд.
-- Почему здесь: здесь решается судьба каждой строки без исхода; для остальных правило ADR-0108 прежнее.
+- Что делает: строка с `closing` не проходит проверки продолжения: `afterRestart` доделывает уборку и ставит известный исход. Неудача сразу идёт в счёт трёх подряд, до запуска новых дат.
+- Почему здесь: уборка ждёт прежний процесс Session, поэтому идёт не в очереди: другие Schedule-ы и даты её не ждут. Для остальных строк правило ADR-0108 прежнее.
 - Без него: законченная Session получала бы «continue» и снова тратила Limits.
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
 - Риски и пробелы test-ов: прежняя версия worfy после roll back не знает `closing` и считает такую строку оборванной, как и сейчас.
 
-## 5. Update ждёт run по расписанию
+## 5. После старта worktree уходит, только если в нём никого нет
+
+Code: `src/main/schedules/run.ts:1376-1386` · key lines: 1380, 1381, 1385
+
+```ts
+export async function worktreeInUse({ previousGone, sessionLiveIn }: WorktreeUse, vendor: VendorId, line: ScheduledRun): Promise<string | null> {
+  // No Session: nobody was ever in it.
+  if (line.sessionId !== null) {
+    const record = runRecord(line, vendor)
+    if (record === null) return 'its Session had no id yet, so its process is not known'
+    const reason = await previousGone(record)
+    if (reason !== null) return reason
+  }
+  // After the wait: a person may have opened the Session meanwhile.
+  return foldersOf(line).some(sessionLiveIn) ? 'a Session works in it' : null
+}
+```
+
+- Что делает: ждёт прежний процесс Session, как перед продолжением, и потом смотрит, не открыл ли человек Session в этой папке. Любая причина оставляет worktree на строке.
+- Почему здесь: продолжение run-а уже ждало прежний процесс; уборка законченного run-а обходила это ожидание.
+- Без него: чистый worktree удалялся бы под живым agent-ом или под Session человека.
+- Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
+- Риски и пробелы test-ов: между проверкой и `git worktree remove` остаётся короткое окно, как у Remove worktree. Процесс Session без id найти нельзя: worktree остаётся.
+
+## 6. Папка, которую git уже удалил, не числится оставленной
+
+Code: `src/main/schedules/run.ts:359-362` · key lines: 362
+
+```ts
+    removeIfClean: async (root, made) => {
+      try {
+        // Listed still, it is not known what the folder held: it stays on the line, for Remove worktree.
+        if (await isGone(made.path)) return (await headOf(root, made.path)) === null ? await withoutBranch(root, made) : false
+```
+
+- Что делает: если папки нет и git её не перечисляет, worktree считается убранным; ветка удаляется, пока стоит на base, иначе остаётся на строке.
+- Почему здесь: git доделывает удаление и после выхода worfy, а запись об этом сделать уже некому.
+- Без него: история говорила бы «worktree kept» о папке, которой нет, а ветки `schedule/…` оставались бы навсегда.
+- Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
+- Риски и пробелы test-ов: папка пропала, но git её ещё перечисляет: строка её держит, доделывает Remove worktree.
+
+## 7. Update ждёт run по расписанию
 
 Code: `src/main/update/idle.ts:47-51` · key lines: 49
 
@@ -127,9 +166,9 @@ export function idle({ sessions, autopilot }: IdleSources): boolean {
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
 - Риски и пробелы test-ов: ожидание человека не меняется: Session с открытым запросом держала Update и раньше, а run с исходом Needs you уже закончен и его не держит.
 
-## 6. Пустая ошибка получает слова
+## 8. Пустая ошибка получает слова
 
-Code: `src/main/schedules/run.ts:400-401` · key lines: 401
+Code: `src/main/schedules/run.ts:425-426` · key lines: 426
 
 ```ts
 /** The words of a failure; `otherwise` for one that gives none, or an empty text, which a line does not take. */
@@ -142,7 +181,7 @@ const wordsOf = (error: string | null, otherwise: string): string => (error === 
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
 - Риски и пробелы test-ов: не записано
 
-## 7. Linked machine не видит незакрытый исход
+## 9. Linked machine не видит незакрытый исход
 
 Code: `src/main/ipc/schedules.ts:97-102` · key lines: 97, 100
 
@@ -161,27 +200,27 @@ Code: `src/main/ipc/schedules.ts:97-102` · key lines: 97, 100
 - Требование: [Что делаем](../issues/396-run-по-расписанию-не-становится-interrupted-при-update.md#что-делаем)
 - Риски и пробелы test-ов: файл вне списка ticket-а; держит contract test.
 
-## 8. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - `outcome` не пишется раньше конца уборки: окно не говорит Done, пока у run-а ещё есть дела, и Remove worktree в это время отказывает.
 - Правила продолжения оборванного run-а (ADR-0108): 2 часа, проверки, предел числа продолжений.
-- Run, который остановлен по времени и ещё 60 секунд прерывает ход, при выходе worfy остаётся оборванным: его исход ещё не решён.
+- Повтор записи при полном диске: строка без `closing` после старта считается оборванной.
 
-## 9. Как проверено
+## 11. Как проверено
 
-- Весь набор vitest, 1288 файлов, `node scripts/vitest-electron.mjs` — exit 0. На прежнем коде 17 новых и изменённых test-ов красные.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 21 из 22 mutant-ов красный, последний эквивалентен. gate fast не запускался: полный run делает CI.
+- Весь набор vitest, 1288 файлов, до review — exit 0; после review все test-ы Schedules и Update и test-ы исходников — exit 0. На прежнем коде 17 новых и изменённых test-ов красные.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 21 из 22 mutant-ов красный, последний эквивалентен; после review ещё 29, все красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему ранняя запись — это `closing`, а не сразу `outcome`?
 Ответ: строка с исходом считается законченной: окно сказало бы Done, а Remove worktree начал бы убирать worktree, с которым ещё работает уборка.
-Строки: `src/main/schedules/run.ts:1137-1142`
+Строки: `src/main/schedules/run.ts:1178-1182`
 
 ### 2. Что будет, если уборка git упадёт после записи исхода?
 Ответ: worktree остаётся на строке, исход всё равно пишется, и человек видит оставшийся worktree в истории.
-Строки: `src/main/schedules/run.ts:1187-1197`
+Строки: `src/main/schedules/run.ts:1230-1241`
 
 ### 3. Почему Update не ждёт run вечно?
 Ответ: у run-а предел 2 часа, у git 120 секунд, у выхода процесса 9,5 секунды, а передача Session человеку теперь ограничена 60 секундами.
-Строки: `src/main/schedules/run.ts:398`, `src/main/schedules/run.ts:1129`
+Строки: `src/main/schedules/run.ts:423`, `src/main/schedules/run.ts:1169`

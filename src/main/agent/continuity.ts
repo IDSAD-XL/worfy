@@ -1037,7 +1037,7 @@ function hourAndCap(record: LiveSession, startedAt: number): string | null {
 }
 
 /** Step 4: null once no previous process of the Session runs (an orphan waited for, then killed); else why it is not continued. */
-async function previousGone(deps: RestartCheckDeps, record: LiveSession, project: ContinuityProject): Promise<string | null> {
+export async function previousGone(deps: Omit<RestartCheckDeps, 'transcript'>, record: LiveSession, project: ContinuityProject): Promise<string | null> {
   const previous = await deps.previous(project, record)
   if (previous === null) return null
   if (!previous.orphan) return `it runs in another program (pid ${previous.pid})`

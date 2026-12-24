@@ -224,6 +224,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       make: () => Promise.resolve({ path: join(repo, '.claude', 'worktrees', 'schedule-morning-review-20261224-0600'), branch: 'schedule/morning-review/2026-12-24-0600', base: head, offline: false }),
       removeIfClean: () => Promise.resolve(true),
     },
+    worktreeInUse: () => Promise.resolve(null),
     approval: () =>
       Promise.resolve({
         runTemp: root,

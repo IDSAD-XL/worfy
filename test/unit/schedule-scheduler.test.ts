@@ -128,6 +128,8 @@ let scheduler: ScheduleScheduler | null
 let startGate: Promise<void> | null
 /** While set, the model of a run is known only once it settles: the checks before a run's line take their time. */
 let modelGate: Promise<void> | null
+/** The look at who works in a worktree at a start of worfy: it answers once it settles. */
+let useGate: Promise<string | null>
 
 /** The store the scheduler sees; `over` replaces some of its calls (a write that fails). */
 function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled' | 'putRun' | 'history'>> = {}): ConstructorParameters<typeof ScheduleScheduler>[0]['store'] {
@@ -158,6 +160,7 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
       make: (projectRoot, slug, plannedAt) => Promise.resolve({ path: `${projectRoot}/.claude/worktrees/${slug}-${plannedAt}`, branch: `schedule/${slug}/${plannedAt}`, base: 'abc123', offline: false }),
       removeIfClean: () => Promise.resolve(true),
     },
+    worktreeInUse: () => useGate,
     approval: () => Promise.resolve(approvalStub()),
     startSession: async () => {
       if (startGate !== null) await startGate
@@ -227,6 +230,7 @@ beforeEach(() => {
   scheduler = null
   startGate = null
   modelGate = null
+  useGate = Promise.resolve(null)
 })
 
 afterEach(() => {
@@ -254,6 +258,12 @@ describe('the dates of a rule up to now', () => {
     // After a Resume only the runs that ended later count: one that started before it and failed after it does.
     const ended = (endedAt: number): ScheduledRun => ({ ...error, endedAt })
     expect(failuresInRow([ended(5), ended(4), ended(3), ended(2)], 3)).toBe(2)
+    // A run that is over counts while it closes still, by when it ended (worfy-polish ticket 396).
+    const closing = (outcome: NonNullable<ScheduledRun['outcome']>): ScheduledRun => ({ ...line(null), endedAt: null, closing: { at: 4, outcome } })
+    expect(failuresInRow([closing({ kind: 'timed-out' }), error, error])).toBe(3)
+    expect(failuresInRow([closing({ kind: 'timed-out' }), ended(3)], 4)).toBe(0)
+    expect(failuresInRow([closing({ kind: 'done' }), error])).toBe(0)
+    expect(failuresInRow([{ ...line(null), endedAt: null }, error])).toBe(1)
   })
 })
 
@@ -800,8 +810,50 @@ describe('ScheduleScheduler: worfy goes while a run that is over still closes (w
     for (const n of [1, 2]) store.putRun(id, { id: `00000000-0000-4000-8000-00000000000${n}`, plannedAt: DATE - n * 24 * HOUR, kind: 'scheduled', startedAt: DATE - n * 24 * HOUR, endedAt: DATE - n * 24 * HOUR, outcome: { kind: 'timed-out' }, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
     await goneWhileClosing(id, turnEnd({ isError: true, error: 'API Error: 500', text: null }))
     expect(history(id)[0]).toMatchObject({ endedAt: DATE, outcome: { kind: 'error', reason: 'API Error: 500' } })
-    expect(notes.map(({ body }) => body)).toEqual(['Failed in demo: API Error: 500', 'Paused in demo after 3 failed runs'])
+    expect(notes.map(({ body }) => body)).toEqual(['Paused in demo after 3 failed runs', 'Failed in demo: API Error: 500'])
     expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('a previous process that runs on holds up no other run: the run cut off and the dates due go, and an Update waits', async () => {
+    const other = scheduleAt(DATE - HOUR, { name: 'Other' })
+    const id = scheduleAt(DATE - HOUR)
+    const line = (n: number, more: Partial<ScheduledRun>): ScheduledRun => ({ id: `00000000-0000-4000-8000-00000000000${n}`, plannedAt: DATE - 24 * HOUR, kind: 'scheduled', startedAt: DATE - 24 * HOUR, endedAt: null, outcome: null, sessionId: 's', nodeId: 'n', worktree: '/w', branch: 'schedule/x', base: 'b', pr: null, ...more })
+    store.putRun(id, line(1, { closing: { at: DATE - 24 * HOUR, outcome: { kind: 'done' } } }))
+    store.putRun(other, line(2, {}))
+    let answer: (reason: string | null) => void = () => undefined
+    useGate = new Promise((done) => (answer = done))
+    vi.setSystemTime(DATE + MINUTE)
+    const before = scheduledRunsInFlight()
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    // The closing line is the first Schedule's or the second's: neither the other's line nor any date waits for it.
+    expect(history(other).at(-1)?.outcome).toEqual({ kind: 'interrupted' })
+    expect(starts.map(([each]) => each).sort()).toEqual([id, other].sort())
+    expect(sessions).toHaveLength(2)
+    expect(history(id).at(-1)).toMatchObject({ outcome: null })
+    expect(scheduledRunsInFlight() - before).toBe(3)
+    answer('a Session works in it')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id).at(-1)).toMatchObject({ outcome: { kind: 'done' }, worktree: '/w' })
+    expect(scheduledRunsInFlight() - before).toBe(2)
+    for (const session of sessions) session.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight()).toBe(before)
+  })
+
+  it('the third failure in a row, still closing as worfy went, pauses the Schedule before a date due starts', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    for (const n of [1, 2, 3]) {
+      const at = DATE - (4 - n) * 24 * HOUR
+      const end = { kind: 'error', reason: 'x' } as const
+      store.putRun(id, { id: `00000000-0000-4000-8000-00000000000${n}`, plannedAt: at, kind: 'scheduled', startedAt: at, ...(n === 3 ? { endedAt: null, outcome: null, closing: { at, outcome: end } } : { endedAt: at, outcome: end }), sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+    }
+    vi.setSystemTime(DATE + MINUTE)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+    expect(starts).toEqual([])
+    expect(notes.map(({ body }) => body).filter((body) => body.startsWith('Paused'))).toHaveLength(1)
   })
 
   it('a turn that failed with an empty text is an Error with words, and the run ends', async () => {
