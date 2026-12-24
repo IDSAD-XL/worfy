@@ -123,8 +123,8 @@ Node was changed on another screen" or "Not redone: …". Undo and redo of a ste
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and
 change the rest. A step main refuses, or one none of whose Nodes is left, is dropped with the toast "Undo did not
 finish: …" or "Redo did not finish: …" and the reason, and the next ⌘Z takes the step before it. The reason names a Node
-by the title it shows, or by its kind when it has none; only for a deletion it is main's own text. Note text has its own undo inside the Note;
-a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
+by the title it shows, or by its kind when it has none; only for a deletion it is main's own text. Note text has its own
+undo inside the Note; a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
