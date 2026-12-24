@@ -33,7 +33,7 @@ afterEach(() => {
 })
 
 /** What one Claude Code does in place of an answer. */
-type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact'
+type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact'
 
 interface Start {
   spec: AssistantSessionSpec
@@ -94,6 +94,15 @@ function world(options: { context?: number; dir?: string } = {}) {
     async function* messages(): AsyncGenerator<unknown> {
       await Promise.resolve()
       if (act === 'break-before-init') throw new Error('spawn failed')
+      if (act === 'break-late') {
+        await Promise.race([closed, new Promise((done) => setTimeout(done, 10 * MIN))])
+        throw new Error('spawn failed')
+      }
+      // Not for the conversation's sake, whatever its text says.
+      if (act === 'refused') {
+        yield { type: 'result', subtype: 'error_during_execution', is_error: true, startup_failure_reason: 'managed_settings_invalid', errors: ['No conversation found with session ID'], total_cost_usd: 0, usage: {}, modelUsage: {} }
+        return
+      }
       if (act === 'hang-before-init') return void (await closed)
       const transcript = w.transcripts.get(spec.sessionId)
       if (spec.chat === 'resume' && transcript === undefined) {
@@ -238,6 +247,20 @@ describe('which Session a message goes to', () => {
     expect(w.store.read().conversation?.sessionId).toBe(three![1])
   })
 
+  it('New chat while an answer is on its way, and the next message only after that answer: it does not come back as the conversation', async () => {
+    const w = world()
+    await w.say('First')
+    for (const text of ['Second', 'Third']) {
+      // Before Claude Code took the message, whose `init` and answer come after New chat.
+      const answer = w.say(text)
+      w.sessions.newChat()
+      expect((await answer).outcome).toBe('answered')
+      expect(w.store.read().conversation).toBeNull()
+    }
+    await w.say('Fourth')
+    expect(w.chats().map(([mode]) => mode)).toEqual(['new', 'resume', 'new', 'new'])
+  })
+
   it('the next Claude Code of the conversation starts once the last one ended, or after its time to end', async () => {
     const w = world()
     w.acts = ['no-exit']
@@ -293,13 +316,106 @@ describe('a message is neither lost nor sent twice', () => {
     expect(new Set(w.chats().map(([, id]) => id))).toEqual(new Set(['s-1']))
   })
 
+  it.each(['refused', 'break-before-init', 'start-fails'] as const)('%s, once: the same conversation takes the message at the second try, and the person sees nothing of it', async (act) => {
+    const w = world()
+    await w.say('First')
+    w.acts = [act]
+    const onNew = vi.fn()
+    expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'answered', text: 'Answer to Second', sessionId: 's-1' })
+    expect(w.chats().slice(1)).toEqual([
+      ['resume', 's-1'],
+      ['resume', 's-1'],
+    ])
+    expect(onNew).not.toHaveBeenCalled()
+    expect(sent(w, 'Second')).toBe(1)
+    // One call, at what the one answer cost.
+    expect(w.calls.map((call) => call.costUsd)).toEqual([1, 1])
+  })
+
+  it.each(['refused', 'break-before-init'] as const)('%s, twice: a new Session takes the message, once, and the person is told once', async (act) => {
+    const w = world()
+    await w.say('First')
+    w.acts = [act, act]
+    const onNew = vi.fn()
+    expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'answered', text: 'Answer to Second' })
+    expect(w.chats().map(([mode]) => mode)).toEqual(['new', 'resume', 'resume', 'new'])
+    expect(onNew.mock.calls).toEqual([[{ lost: true }]])
+    expect(sent(w, 'Second')).toBe(1)
+    expect(w.calls).toHaveLength(2)
+  })
+
+  it('the transcript is gone at the second try: a new Session takes the message', async () => {
+    const w = world()
+    await w.say('First')
+    w.transcripts.clear()
+    w.acts = ['refused']
+    expect(await w.say('Second')).toMatchObject({ outcome: 'answered' })
+    expect(w.chats().map(([mode]) => mode)).toEqual(['new', 'resume', 'resume', 'new'])
+  })
+
+  it('a first message has no conversation to try again', async () => {
+    const w = world()
+    w.acts = ['refused']
+    expect((await w.say('First')).outcome).toBe('no-answer')
+    expect(w.started).toHaveLength(1)
+  })
+
+  it('the second try has what is left of the time limit, not one of its own', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['break-late', 'hang-before-init']
+    const second = w.say('Second')
+    await pass(15 * MIN - 1)
+    expect(w.started).toHaveLength(3)
+    expect(w.started[2]!.closed).toBe(false)
+    await pass(1)
+    expect((await second).outcome).toBe('timed-out')
+    expect(w.started).toHaveLength(3)
+  })
+
+  it('the stop closes the second try and starts no third; one between the two tries starts no second', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['refused', 'hang-before-init']
+    const second = w.say('Second')
+    await pass(0)
+    w.sessions.stop()
+    expect((await second).outcome).toBe('stopped')
+    expect(w.started).toHaveLength(3)
+    expect(w.started[2]!.closed).toBe(true)
+
+    const late = world()
+    await late.say('First')
+    late.acts = ['break-late']
+    const cut = late.say('Second')
+    await pass(MIN)
+    late.sessions.stop()
+    expect((await cut).outcome).toBe('stopped')
+    await pass(30 * MIN)
+    expect(late.started).toHaveLength(2)
+  })
+
+  it('New chat during the second try: the message ends in the conversation it was written in, the next one begins another', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['break-late']
+    const second = w.say('Second')
+    await pass(5 * MIN)
+    w.sessions.newChat()
+    await pass(5 * MIN)
+    expect(await second).toMatchObject({ outcome: 'answered', sessionId: 's-1' })
+    await w.say('Third')
+    expect(w.chats().map(([mode]) => mode)).toEqual(['new', 'resume', 'resume', 'new'])
+  })
+
   it('Claude Code does not start at all: the conversation is kept, and the next message goes on with it', async () => {
     const w = world()
     await w.say('First')
-    w.acts = ['start-fails']
+    w.acts = ['start-fails', 'start-fails']
     const onNew = vi.fn()
     expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'failed' })
-    w.acts = ['break-before-init', 'break-before-init']
+    expect(w.started).toHaveLength(3)
+    w.acts = ['break-before-init', 'break-before-init', 'break-before-init']
     expect(await w.say('Third', onNew)).toMatchObject({ outcome: 'failed' })
     expect(onNew).not.toHaveBeenCalled()
     expect((await w.say('Fourth')).sessionId).toBe('s-1')
@@ -330,6 +446,8 @@ describe('a message is neither lost nor sent twice', () => {
     expect([(await second).outcome, (await third).outcome]).toEqual(['stopped', 'stopped'])
     expect(w.started.at(-1)!.closed).toBe(true)
     expect(sent(w, 'Third')).toBe(0)
+    // Nor was a Claude Code started for it, to be closed at once.
+    expect(w.started).toHaveLength(2)
     w.restart()
     await w.say('Fourth')
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
@@ -361,6 +479,42 @@ describe('a message is neither lost nor sent twice', () => {
     expect((await first).outcome).toBe('timed-out')
     await w.say('Second')
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
+  })
+
+  it('the stop closes a Claude Code that has answered and not ended yet', async () => {
+    const w = world()
+    w.acts = ['no-exit']
+    expect((await w.say('First')).outcome).toBe('answered')
+    expect(w.started[0]!.closed).toBe(false)
+    w.sessions.stop()
+    expect(w.started[0]!.closed).toBe(true)
+  })
+
+  it('after the stop chat.json is not written: another start of the Assistant may hold it', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['hang']
+    const second = w.say('Second')
+    await pass(0)
+    w.sessions.stop()
+    const kept = w.store.read()
+    const write = vi.spyOn(w.store, 'write')
+    w.sessions.tell({ at: T0, reason: 'intro', text: 'Hi.' })
+    w.sessions.newChat()
+    await second
+    await pass(CHAT_CACHE_MS)
+    expect(write).not.toHaveBeenCalled()
+    expect(w.store.read()).toEqual(kept)
+  })
+
+  it('a listener that throws costs no answer', async () => {
+    const w = world()
+    const onNew = vi.fn(() => {
+      throw new Error('the window is gone')
+    })
+    expect(await w.say('First', onNew)).toMatchObject({ outcome: 'answered', text: 'Answer to First' })
+    expect(onNew).toHaveBeenCalledOnce()
+    expect((await w.say('Second')).sessionId).toBe('s-1')
   })
 
   it('a chat.json that cannot be read, or written, costs no message', async () => {
@@ -413,10 +567,38 @@ describe('what the conversation is told beside the message', () => {
     const w = world()
     await w.say('First')
     await w.wake()
-    w.acts = ['start-fails']
+    w.acts = ['start-fails', 'start-fails']
     await w.say('Second')
     await w.say('Third')
     expect(w.started.at(-1)!.prompt).toContain('assistant-wake')
+    // Nor one Claude Code took with a message the model never answered.
+    await w.wake()
+    w.acts = ['break-after-init']
+    await w.say('Fourth')
+    await w.say('Fifth')
+    expect(w.started.at(-1)!.prompt).toContain('assistant-wake')
+    await w.say('Sixth')
+    expect(w.started.at(-1)!.prompt).not.toContain('assistant-wake')
+  })
+
+  it('what is said during an answer comes with the next message', async () => {
+    const w = world()
+    await w.wake()
+    await w.say('First', () => w.sessions.tell({ at: T0, reason: 'intro', text: 'Said meanwhile.' }))
+    expect(w.started.at(-1)!.prompt).not.toContain('Said meanwhile.')
+    await w.say('Second')
+    expect(blocks(w.started.at(-1)!.prompt)[0]).toMatchObject([{ reason: 'intro', text: { text: 'Said meanwhile.' } }])
+  })
+
+  it('what the conversation above New chat was told by an answer on its way goes to the new one too', async () => {
+    const w = world()
+    await w.say('First')
+    const { text } = await w.wake()
+    const second = w.say('Second')
+    w.sessions.newChat()
+    await second
+    await w.say('Third')
+    for (const { prompt } of w.started.slice(-2)) expect(blocks(prompt)[0]).toMatchObject([{ reason: 'batch', text: { text } }])
   })
 
   it('a wake that gave no answer is told of nothing', async () => {

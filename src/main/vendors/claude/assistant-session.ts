@@ -27,11 +27,14 @@
 //   by itself when a conversation is resumed after its prompt cache ran out; when to compact is worfy's rule (chat.ts).
 //   A full context window is still compacted by Claude Code. The folder is the wakes' own, and no list of Sessions
 //   shows it (src/main/storage/own-sessions.ts).
+// - No attachment: a title or a note other people wrote may hold `@path`, and Claude Code would read that file into the
+//   message though no tool is offered (attachments.ts).
 // - No API key: it runs on the user's subscription, as every Session of worfy.
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys, type Env } from '../../agent/env'
 import { assistantSessionDir } from '../../storage/own-sessions'
+import { PLAIN_PROMPT_ENV } from './attachments'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
 import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, type RuntimeInfo } from './options'
@@ -101,7 +104,7 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
   const executable = claudeExecutablePath(input.runtime)
   return {
     cwd: input.cwd,
-    env: { ...withoutApiKeys(input.env), [SESSION_KIND_VARIABLE]: ASSISTANT_SESSION_KIND, ...(input.chat === undefined ? {} : { [STARTUP_FAILURE_RESULTS]: '1' }) },
+    env: { ...withoutApiKeys(input.env), ...PLAIN_PROMPT_ENV, [SESSION_KIND_VARIABLE]: ASSISTANT_SESSION_KIND, ...(input.chat === undefined ? {} : { [STARTUP_FAILURE_RESULTS]: '1' }) },
     model: ASSISTANT_SESSION_MODEL,
     ...conversationOptions(input),
     settingSources: [],

@@ -4,8 +4,10 @@
 // - A message of the person resumes the conversation, after a restart of worfy too: its Session is in chat.json
 //   (chat-store.ts). New chat lets it go; a message already sent stays with the conversation it was written in.
 // - A message goes to the model once. Claude Code says `init` when it takes a message; only when it ended by itself
-//   without one — the transcript is gone, the resume was refused — a new Session gets the same message. Cut by a stop or
-//   the time limit, or broken after `init`, it is sent nowhere again: the person sees that no answer came.
+//   without one may the same message go again. A transcript that is not there (RESUME_TARGET_GONE) starts a new Session at
+//   once. Any other end says nothing of the conversation, which is still on the disk: it is resumed once more, and only
+//   when that ends so too a new Session takes the message. Cut by a stop or the time limit, which all of these share, or
+//   broken after `init`, it is sent nowhere again: the person sees that no answer came.
 // - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
 //   (prompt.ts). They count as told once the model answered with them.
 // - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
@@ -20,7 +22,7 @@ import { costSinceLast } from '../../agent/turn-cost'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { AssistantWake } from '../wake/planner'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
-import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
+import { isRecord, type Played, type PlayEnd, type SdkRecord, type SessionLane } from './lane'
 import { memoryChanges, memoryDigests, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
 
@@ -52,6 +54,9 @@ export const CHAT_EXIT_MS = 5_000
 /** The most messages of wakes kept for the conversation; older ones are counted, not told. */
 export const CHAT_NEWS_MAX = 20
 
+/** Why Claude Code ended before `init` when it has no transcript to resume (SDKStartupFailureReason of the SDK). */
+const RESUME_TARGET_GONE = 'resume_target_not_found'
+
 const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
 
 export interface AssistantChatOptions {
@@ -65,7 +70,7 @@ export interface AssistantChatOptions {
   mayCompact: () => boolean
   newId: () => string
   now: () => number
-  /** The time limit of one answer. */
+  /** The time limit of one answer, every start of Claude Code for it included. */
   timeLimitMs: number
   /** A compaction began or ended. */
   changed: () => void
@@ -86,6 +91,21 @@ export type NewSessionListener = (start: { lost: boolean }) => void
 interface Talk {
   conversation: ChatConversation | null
 }
+
+/** One Claude Code with the person's message. */
+interface Turn {
+  sessionId: string
+  /** Whether it took the message (`init`). */
+  began: boolean
+  played: Played
+}
+
+/** The ends Claude Code came to by itself: not by a stop, nor by the time limit. */
+const ENDED_BY_ITSELF: ReadonlySet<PlayEnd> = new Set<PlayEnd>(['result', 'no-result', 'broke', 'not-started'])
+
+/** Why Claude Code says it did not start, by its own code for it; null when it gave none. */
+const reasonOf = ({ played }: Turn): string | null => (typeof played.result?.raw.startup_failure_reason === 'string' ? played.result.raw.startup_failure_reason : null)
+const isGone = (turn: Turn): boolean => reasonOf(turn) === RESUME_TARGET_GONE
 
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0)
 
@@ -193,21 +213,30 @@ export class AssistantChat {
 
   private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
     if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null }
-    const before = talk.conversation
-    const first = await this.turn(talk, wake, text, before === null ? 'new' : null, onNew)
-    const refused = before !== null && !first.began && (first.played.end === 'result' || first.played.end === 'no-result' || first.played.end === 'broke')
-    const last = refused ? await this.lost(talk, wake, text, onNew) : first
+    const resumed = talk.conversation !== null
+    const until = this.options.now() + this.options.timeLimitMs
+    const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
+    let last = await turn(resumed ? null : 'new')
+    if (resumed && this.untaken(last) && !isGone(last)) {
+      this.options.log(`[assistant] Claude Code did not take the message (${reasonOf(last) ?? last.played.end}): the conversation is resumed once more`)
+      last = await turn(null)
+    }
+    // A Claude Code worfy could not start says nothing of the conversation: it stays for the next message.
+    if (resumed && this.untaken(last) && last.played.end !== 'not-started') {
+      this.options.log('[assistant] the conversation of the chat could not be continued: a new Session starts')
+      last = await turn('lost')
+    }
     if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
     return { sessionId: last.sessionId, played: last.played }
   }
 
-  private lost(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined) {
-    this.options.log('[assistant] the conversation of the chat could not be continued: a new Session starts')
-    return this.turn(talk, wake, text, 'lost', onNew)
+  /** Whether Claude Code ended by itself before it took the message, so the message may go again. */
+  private untaken({ began, played }: Turn): boolean {
+    return !began && !this.options.lane.stopped && ENDED_BY_ITSELF.has(played.end)
   }
 
   /** One Claude Code with the person's message: `start` says a new Session's, null the conversation's own. */
-  private async turn(talk: Talk, wake: AssistantWake, text: string, start: ChatPromptInput['start'], onNew: NewSessionListener | undefined) {
+  private async turn(talk: Talk, wake: AssistantWake, text: string, start: ChatPromptInput['start'], until: number, onNew: NewSessionListener | undefined): Promise<Turn> {
     const { options } = this
     const before = start === null ? talk.conversation : null
     const sessionId = before?.sessionId ?? options.newId()
@@ -233,7 +262,8 @@ export class AssistantChat {
       },
       {
         label: 'the Session of the chat',
-        timeLimitMs: options.timeLimitMs,
+        // What is left of it; a clock set back does not make it longer.
+        timeLimitMs: Math.min(options.timeLimitMs, Math.max(0, until - options.now())),
         exitMs: CHAT_EXIT_MS,
         onMessage: (message) => {
           if (message.type === 'system' && message.subtype === 'init' && !began) {

@@ -768,6 +768,13 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     expect(lines(w)).toEqual(['you:First', 'assistant:Late.', 'new-chat'])
   })
 
+  it.each(['no-answer', 'failed'] as const)('%s: the answer names New chat as the way out of a conversation that fails each time', async (outcome) => {
+    const w = world()
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome, text: null }) }
+    await say(w, 'First')
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringMatching(/ this time\..*New chat above starts another conversation\.$/u) as unknown })
+  })
+
   it('a conversation that could not go on: one line, above the message the new Session took', async () => {
     const w = world()
     w.assistant = answering()

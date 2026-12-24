@@ -113,7 +113,8 @@ export function sharedLedger(): Promise<LedgerService> {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic
       },
-      exclude: [...ownSessionFolders(dataRoot()), connectorCheckDir(dataRoot())],
+      // At each question: the folder of the Assistant's Sessions has a real path to leave out only once it is made.
+      exclude: () => [...ownSessionFolders(dataRoot()), connectorCheckDir(dataRoot())],
       codex: async () => ((await codexThere()) ? codexHistory : null),
     })
   })()

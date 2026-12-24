@@ -57,7 +57,8 @@ const FOLDER = '/repos/shop'
 async function before(request: ClaudeOneShotRequest): Promise<Record<string, unknown>> {
   return draftSessionOptions({
     cwd: request.cwd,
-    env: (await agentEnv()).env,
+    // Since worfy-polish ticket 371 no `@path` of the prompt attaches a file, past canUseTool.
+    env: { ...(await agentEnv()).env, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' },
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     stderr: request.stderr,
     settings: request.settings,

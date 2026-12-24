@@ -107,6 +107,8 @@ describe('the Session of the Chat', () => {
     expect(conversation.systemPrompt).toEqual({ ...(wake.systemPrompt as object), snapshot: false })
     expect(conversation.env).toEqual({ ...wake.env, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' })
     expect(conversation.persistSession).toBe(true)
+    // `@path` in a text of other people stays text, for a wake and for the Chat.
+    expect(wake.env).toMatchObject({ CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
   })
 
   it('a new one starts under its id, a later message resumes it: never both, nor the last Session of the folder', () => {

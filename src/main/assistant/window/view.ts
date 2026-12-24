@@ -203,9 +203,12 @@ function journalText(line: ActionJournalLine): string {
 
 const journalId = (line: ActionJournalLine): string => `${line.at}|${line.action}|${line.by}|${line.item}`
 
+/** A conversation that ends in an error each time would do so for ever: worfy begins no other by itself once it took a message. */
+const WAY_OUT = 'If this happens again, New chat above starts another conversation.'
+
 const NO_ANSWER: Record<Exclude<AssistantRunLike['outcome'], 'answered'>, string> = {
-  'no-answer': 'I had no answer this time.',
-  failed: 'I could not start this time. Try again in a minute.',
+  'no-answer': `I had no answer this time. ${WAY_OUT}`,
+  failed: `I could not answer this time. Try again in a minute. ${WAY_OUT}`,
   'timed-out': 'I ran out of time before I answered.',
   stopped: 'I was turned off before I answered.',
 }

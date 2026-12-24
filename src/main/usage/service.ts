@@ -90,8 +90,8 @@ export interface LedgerServiceOptions {
   canvas: (projectId: string) => Promise<readonly LedgerCanvasSession[]>
   /** Whether Autopilot works on this Epic of the Project now (running or waiting, not stopped). */
   running: (projectId: string, epic: string) => boolean
-  /** The folders whose Sessions usage.json counts (the Assistant's): their transcripts are not read. */
-  exclude?: readonly string[]
+  /** The folders whose Sessions usage.json counts (the Assistant's): their transcripts are not read. Asked at each question. */
+  exclude?: () => readonly string[]
   /**
    * The Bindings on the Canvas of these Sessions of the Project and of their Subagents (canvasBindings); none by
    * default. A response neither a Run nor Work track places on a Ticket goes to its Binding's.
@@ -339,7 +339,7 @@ export class LedgerService {
       over: [],
       live,
       codex,
-      exclude: this.options.exclude ?? [],
+      exclude: this.options.exclude?.() ?? [],
       homes: window.homes,
       bindings: [],
     }
@@ -367,7 +367,7 @@ export class LedgerService {
     const window = await this.accountWindow(projectId)
     const [canvas, limits, assistant] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant])
     const platform = this.options.platform ?? process.platform
-    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [], homes: window.homes })
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude?.() ?? [], homes: window.homes })
   }
 
   /**

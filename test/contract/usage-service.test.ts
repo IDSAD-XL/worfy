@@ -161,7 +161,7 @@ function service(live = new LiveUsage(() => NOW), options: Partial<LedgerService
     },
     canvas: () => Promise.resolve(CANVAS),
     running: () => false,
-    exclude: [assistantSessionDir(data), connectorCheckDir(data)],
+    exclude: () => [assistantSessionDir(data), connectorCheckDir(data)],
     live,
     platform: 'linux',
     now: () => NOW,
@@ -193,9 +193,9 @@ describe('the ledger of a period', () => {
     const before = await read({ kind: 'period', period: WEEK })
     await assistantTranscript(own, 'ffff0009-0000-4000-8000-000000000009')
     const exclude = [assistantSessionDir(data), connectorCheckDir(data)]
-    const after = await read({ kind: 'period', period: WEEK }, undefined, { exclude: [...exclude, own] })
+    const after = await read({ kind: 'period', period: WEEK }, undefined, { exclude: () => [...exclude, own] })
     expect(after.ledger.total).toEqual(before.ledger.total)
-    expect((await read({ kind: 'period', period: WEEK }, undefined, { exclude })).ledger.total.responses).toBe(before.ledger.total.responses + 1)
+    expect((await read({ kind: 'period', period: WEEK }, undefined, { exclude: () => exclude })).ledger.total.responses).toBe(before.ledger.total.responses + 1)
   })
 
   it('gives the slices with the Assistant as its own role, the cache losses by cause, and k with its spread and U', async () => {

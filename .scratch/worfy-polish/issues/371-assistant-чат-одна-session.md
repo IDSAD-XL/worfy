@@ -73,7 +73,7 @@ Source: сообщение владельца и его согласие с оп
   Claude Code берёт записанный в transcript.
 - `resume` работает, только когда прошлая Session шла с `persistSession: true`. Новый процесс ждёт, пока прежний кончится сам, иначе конец разговора может не попасть на диск.
 - Нет transcript-а — приходит один `result` с `error_during_execution` и `startup_failure_reason: 'resume_target_not_found'`, без `init` и без расхода. Отсюда правило:
-  пока `init` не пришёл, сообщение не принято, и его можно отдать новой Session; после `init` оно не повторяется никогда.
+  пока `init` не пришёл, сообщение не принято, и его можно послать ещё раз; после `init` оно не повторяется никогда.
 - `/compact` посылается текстом prompt-а. Конец — сообщение `compact_boundary` с размером до и после, затем `result`; отказ — `status` с `compact_result: 'failed'` (это по типам SDK, в test-е не вызван). id прежний.
 - `total_cost_usd` и `modelUsage` — нарастающие итоги всего разговора и переживают `resume`. Поэтому ledger получает разницу с прошлым итогом, иначе расход рос бы
   с каждым сообщением многократно.
@@ -96,8 +96,26 @@ Source: сообщение владельца и его согласие с оп
 Модель Assistant-а в Settings не выбирается, это константа `opus`; смена константы подействует со следующего сообщения. Старая версия worfy `chat.json` не читает,
 а черту в `window.json` покажет обычным сообщением.
 
-Чужие файлы, по несколько строк: `harness/hooks/rules/assistant.md` (папка ticket-а 373: одна Session у чата, чужой текст остаётся данными и в пересказе) и
-`src/main/harness/contract/messages-api-stand-in.ts` (запись запроса называет модель и сообщения). Списки Session, Work track, расход Project-а и `scripts/agent-cost.mjs`
+Чужие файлы, по несколько строк: `harness/hooks/rules/assistant.md` (папка ticket-а 373: одна Session у чата, чужой текст остаётся данными и в пересказе),
+`src/main/harness/contract/messages-api-stand-in.ts` (запись запроса называет модель и сообщения; запросы без tools записаны отдельно),
+`harness/hooks/inject-rules.mjs` и новый `harness/hooks/rules/compaction-assistant.md`, `src/main/vendors/claude/{one-shot,narrator,terminal-ai,connector-check}.ts`. Списки Session, Work track, расход Project-а и `scripts/agent-cost.mjs`
 пропускают папку Assistant-а через `src/main/storage/own-sessions.ts`: это заметно, только когда папка данных worfy лежит внутри Project-а.
 
 Снимки в двух темах сделаны в Chromium с настоящими компонентами и выдуманными данными, без Electron. Настоящих запросов к модели не было.
+
+После review (круг 1):
+
+- `@путь` в чужом тексте: Claude Code сам читал названный файл в сообщение, хотя tools нет и Read запрещён (повторено на stand-in-е). Теперь у чата, пробуждений и
+  одиночных запросов стоит `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` (`src/main/vendors/claude/attachments.ts`). Одиночные запросы проверены по одному: черновик профиля, Code
+  story и вопрос к ней, черновик Habit, narrator, Summary, Terminal AI, проверка Slack и Jira. На вложения не полагается ни один: пути стоят в тексте, а читает
+  их модель своими tools, под `read-guard.ts`. Запросы без сообщения (Limits, аккаунт, список MCP) не тронуты.
+- Что ещё выключает переменная: по документации — разбор вложений целиком. На stand-in-е по-прежнему приходят текст hook-ов SessionStart, описание окружения,
+  slash-команда со своим skill-ом, структурированный ответ и все tools MCP. Не приходят `@server:resource` и напоминания самого
+  Claude Code: так этот же проход описан в типах SDK у `client_composed`. Чат Assistant-а вложений
+  не принимает, только текст; `@путь`, написанный самим человеком, теперь тоже остаётся текстом.
+- Сбой запуска больше не стоит разговора: сразу новая Session начинается только при `resume_target_not_found`, при любом другом конце до `init` тот же `resume`
+  пробуется ещё раз. Причина берётся из `startup_failure_reason`. Все попытки укладываются в одни 15 минут, расход пишется один раз, лишней строки человек не видит.
+  Если worfy дважды не смог запустить сам процесс, новая Session не начинается: разговор остаётся до следующего сообщения.
+- Собственное сжатие Claude Code (полное окно) получает указание о чужом тексте через hook PreCompact: у Session Assistant-а своя часть, `compaction-assistant.md`.
+- Ответ «не получилось» называет New chat. Ledger спрашивает папки Assistant-а на каждый запрос. Обычный отчёт `scripts/agent-cost.mjs` тоже их пропускает.
+- Test-ы добавлены на каждый mutant из review.

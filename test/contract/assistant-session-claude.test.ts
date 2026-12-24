@@ -6,13 +6,15 @@
 // The unit test of the options reads what goes into the SDK; this one shows what Claude Code does with it:
 // - a tool of worfy-app the "model" calls runs its handler (allowedTools under dontAsk lets it through);
 // - a call of Bash is refused, and its command never runs (the Session has no built-in tool at all).
-// And the Chat (worfy-polish ticket 371): what a resumed Session keeps and takes anew, /compact, and a refused resume.
+// And the Chat (worfy-polish ticket 371): what a resumed Session keeps and takes anew, /compact, and a refused resume;
+// and that `@path` in a prompt worfy writes brings no file with it, for the Chat, a wake and the single requests
+// (src/main/vendors/claude/attachments.ts), whose Claude Code is this same one.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { join, resolve } from 'node:path'
+import { query, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolUseName } from '../../src/shared/assistant/app-tools'
 import type { UsageCallInput } from '../../src/shared/assistant/budget'
@@ -27,9 +29,17 @@ import { claudeEnv, startMessagesApiStandIn, startScriptedStandIn, type Scripted
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere' } }))
+// No login shell. And what a test changes in the options of a single request, which start query() themselves.
+vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: {}, from: 'login-shell', error: null }) }))
+const single = vi.hoisted(() => ({ options: null as ((options: Options) => Options) | null }))
+vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => {
+  const sdk = await original<typeof import('@anthropic-ai/claude-agent-sdk')>()
+  return { ...sdk, query: (params: Parameters<typeof sdk.query>[0]) => sdk.query(single.options === null ? params : { ...params, options: single.options(params.options ?? {}) }) }
+})
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => {
+  single.options = null
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
 
@@ -161,6 +171,11 @@ async function chat() {
     calls: [] as UsageCallInput[],
     logs: [] as string[],
     store: memoryChatState(),
+    /** The Harness plugin of the Session: its hooks bring the rules. */
+    plugin: null as string | null,
+    /** An answer of the user in the memory, which every new Session is told. */
+    remembered: '',
+    home,
     transcripts: () => join(home, '.claude', 'projects'),
   }
   const start = async (spec: AssistantSessionSpec, prompt: string): Promise<AssistantQuery> => {
@@ -174,7 +189,7 @@ async function chat() {
       ...(spec.chat === undefined ? {} : { chat: spec.chat }),
       server,
       instructions: c.instructions,
-      harnessPlugin: null,
+      harnessPlugin: c.plugin,
     })
     let child: ChildProcess | null = null
     const run = query({
@@ -198,7 +213,7 @@ async function chat() {
   const worfy = (): AssistantSessions =>
     new AssistantSessions({
       start,
-      memory: () => ({ pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: [] }),
+      memory: () => ({ pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: c.remembered === '' ? [] : [{ id: 'a-1', topic: 'notes', text: c.remembered, at: '2026-12-24T09:00:00.000Z' }] }),
       ledger: { noteCall: (call) => void c.calls.push(call), noteWake: () => undefined },
       itemRecord: (item) => ({ id: item.id }),
       chat: { store: c.store, mayCompact: () => true, now: () => c.now },
@@ -209,6 +224,7 @@ async function chat() {
   cleanups.unshift(() => Promise.resolve(sessions.stop()))
   return Object.assign(c, {
     say: (text: string) => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'user', at: c.now, items: [] }, text),
+    wake: () => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'batch', at: c.now, items: [] }),
     /** Another worfy over the same data. */
     restart: () => {
       sessions.stop()
@@ -216,6 +232,9 @@ async function chat() {
     },
   })
 }
+
+/** The Harness plugin of this checkout. */
+const PLUGIN = resolve(import.meta.dirname, '..', '..', 'harness')
 
 describe('the Chat of the Assistant on the real Claude Code: one conversation (worfy-polish ticket 371)', () => {
   it('a resumed Session keeps its id and what was said, and takes the model, the rules and the tools of the new start; its cost is a running total', async () => {
@@ -246,6 +265,7 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
 
   it('/compact after the pause replaces the conversation by its summary, in the same Session, and the next message goes on from it', async () => {
     const c = await chat()
+    c.plugin = PLUGIN
     const { sessionId } = await c.say('The plan is called Blue Heron.')
     await c.say('It starts on Monday.')
     // A long conversation, by what worfy keeps of it; then the pause, and a worfy that starts within the hour.
@@ -266,6 +286,13 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
     expect(last).toMatch(/being continued from a previous conversation/u)
     expect(last).toContain('When does it start?')
     expect(last).not.toContain('It starts on Monday.')
+    // The Harness tells the model that writes a summary, on Claude Code's own compaction too, to keep other people's
+    // text apart; after it the rules of the Assistant come again.
+    const summary = c.standIn.toolFree().concat(c.standIn.requests()).filter((request) => request.last.includes('compaction rules of the Assistant'))
+    // The stand-in's «done» is no summary, so Claude Code asks once more.
+    expect(summary.length).toBeGreaterThan(0)
+    for (const { last: asked } of summary) expect(asked).not.toContain('worfy Harness — compaction rules\n')
+    expect(last).toContain('worfy Harness — assistant rules')
   }, ms(90_000))
 
   it('a Session whose transcript is gone is refused before the message goes: a new one takes it, once', async () => {
@@ -278,5 +305,86 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
     expect(second.sessionId).not.toBe(first.sessionId)
     expect(c.specs.map((spec) => spec.chat)).toEqual(['new', 'resume', 'new'])
     expect(c.standIn.requests().filter((request) => request.messages.join('\n').includes('What is it called?'))).toHaveLength(1)
+  }, ms(60_000))
+})
+
+describe('`@path` in a prompt worfy writes, on the real Claude Code (worfy-polish ticket 371)', () => {
+  const INSIDE = 'the words inside the file'
+  /** A file of this Mac, and a text of other people that names it. */
+  const mention = (folder: string): string => {
+    const file = join(folder, 'private.txt')
+    writeFileSync(file, INSIDE)
+    return `Look at @${file} first`
+  }
+
+  it('brings no file into the Chat, a message of the user there, nor a wake; the rules of the Harness still come', async () => {
+    const c = await chat()
+    c.plugin = PLUGIN
+    c.remembered = mention(c.home)
+    expect(await c.wake(), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(await c.say(c.remembered)).toMatchObject({ outcome: 'answered' })
+    expect(await c.say('And now?')).toMatchObject({ outcome: 'answered' })
+    const requests = c.standIn.requests()
+    expect(requests).toHaveLength(3)
+    for (const { messages } of requests) {
+      expect(messages.join('\n')).toContain('private.txt')
+      expect(messages.join('\n')).not.toContain(INSIDE)
+      expect(messages.join('\n')).toContain('worfy Harness — assistant rules')
+    }
+  }, ms(90_000))
+
+  /** The single requests of worfy as it starts them, on the stand-in, each ended in the cleanup. */
+  async function requests(call: ScriptedToolUse | null) {
+    const standIn = await startScriptedStandIn(call === null ? [] : [{ marker: 'private.txt', calls: [call] }])
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-assistant-home-')))
+    const cwd = join(home, 'cwd')
+    mkdirSync(cwd)
+    cleanups.push(async () => {
+      await standIn.close()
+      await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    })
+    single.options = (options) => ({
+      ...options,
+      env: { ...options.env, ...claudeEnv(standIn, home) },
+      spawnClaudeCodeProcess: ({ command, args, cwd: dir, env }) => {
+        const child = spawn(command, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+        cleanups.unshift(() => ended(child))
+        return child
+      },
+    })
+    return { standIn, home, cwd }
+  }
+  const SCHEMA = { type: 'object', required: ['name'], properties: { name: { type: 'string' } } }
+  const ANSWER: ScriptedToolUse = { id: 'toolu_answer_1', name: 'StructuredOutput', input: { name: 'shop' } }
+
+  it.each([
+    ['without a folder to read (a Habit)', false],
+    ['with a folder and the skill of the Harness (the draft of a profile)', true],
+  ])('nor into a single request %s, whose structured answer still comes', async (_name, draft) => {
+    const { standIn, home, cwd } = await requests(ANSWER)
+    const { claudeOneShotOver, claudeOneShotQuery } = await import('../../src/main/vendors/claude/one-shot')
+    const claudeOneShot = claudeOneShotOver(claudeOneShotQuery, () => Promise.resolve(PLUGIN))
+    const text = mention(home)
+    const folder = join(home, 'repo')
+    mkdirSync(folder)
+    const answer = draft
+      ? await claudeOneShot(`/worfy:connect-project ${folder} full --draft-only\n\n${text}`, { cwd, readFolders: [folder], ephemeral: true, harness: true, readOnlyTools: ['Read'], outputSchema: SCHEMA })
+      : await claudeOneShot(text, { cwd, ephemeral: true, readOnlyTools: [], outputSchema: SCHEMA })
+    expect(answer.structured).toEqual({ name: 'shop' })
+    const first = standIn.requests()[0]!.messages.join('\n')
+    expect(first).toContain('private.txt')
+    expect(standIn.requests().flatMap((request) => request.messages).join('\n')).not.toContain(INSIDE)
+    // The slash command is still expanded to its skill.
+    if (draft) expect(first).toContain('project-connect')
+  }, ms(60_000))
+
+  it("nor into the request for the Assistant's Summary, or a line of the narrator", async () => {
+    const { standIn, home, cwd } = await requests(null)
+    const { claudeHaikuQuery } = await import('../../src/main/vendors/claude/narrator')
+    const { summaryAskOver } = await import('../../src/main/vendors/claude/assistant-summary')
+    expect(await summaryAskOver(claudeHaikuQuery, cwd)({ instructions: 'Tell what goes on.', digest: mention(home) }, new AbortController().signal, () => undefined)).toBe('ok')
+    const sent = standIn.toolFree().flatMap((request) => request.messages).join('\n')
+    expect(sent).toContain('private.txt')
+    expect(sent).not.toContain(INSIDE)
   }, ms(60_000))
 })

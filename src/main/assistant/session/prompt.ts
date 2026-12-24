@@ -4,7 +4,9 @@
 //
 // What worfy hands over is data, and every text worfy did not write is inside an outside-text object. In the Chat that
 // must hold over the whole conversation: each message says so again of what came before it, a message of a wake comes
-// back as such an object too (it may quote what other people wrote), and a compaction is told to keep the difference.
+// back as such an object too (it may quote what other people wrote), and a compaction is told to keep the difference:
+// worfy's own by COMPACT_PROMPT, and every one, Claude Code's own of a full window too, by the Harness plugin
+// (harness/hooks/rules/compaction-assistant.md).
 // The person's own words are the last thing in a message of the Chat, after «The user wrote:».
 import { ASSISTANT_RECHECKED_SOURCES, OPEN_STATES, type AttentionItem } from '../../../shared/assistant/attention'
 import { outsideText } from '../../mcp/app-server'

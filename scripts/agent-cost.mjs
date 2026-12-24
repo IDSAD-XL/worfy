@@ -804,6 +804,16 @@ function assistantFolders(projects, dataDir) {
   return new Set([cwd, real].map((path) => join(projects, path.normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-'))))
 }
 
+/**
+ * The folders of a report: the --transcripts folder, else this repository's, less the Assistant's own, which
+ * lies among them when worfy's data folder is inside the repository.
+ */
+function foldersOf(options, deps) {
+  if (options.transcripts !== undefined) return [resolve(deps.cwd, options.transcripts)]
+  const own = assistantFolders(projectsFolder(deps.env, deps.home), dataFolder(deps.env, deps.home))
+  return defaultTranscriptFolders(deps.env, deps.home).filter((folder) => !own.has(folder))
+}
+
 /** The model responses of one transcript, with nothing else of its lines: a pass for the weight alone. */
 async function readResponses(path) {
   const records = []
@@ -846,7 +856,7 @@ async function calibration(options, deps) {
   const calls = assistantCalls(dataDir)
   const projects = projectsFolder(deps.env, deps.home)
   const own = assistantFolders(projects, dataDir)
-  const here = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home).filter((folder) => !own.has(folder))
+  const here = foldersOf(options, deps)
   const others = (isFolder(projects) ? readdirSync(projects, { withFileTypes: true }) : [])
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(projects, entry.name))
@@ -940,7 +950,7 @@ export async function agentCost(args, deps = { env: process.env, home: homedir()
     deps.out(`${HELP}\n`)
     return 0
   }
-  const folders = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home)
+  const folders = foldersOf(options, deps)
   // --calibrate reads the other folders of the Machine too, so this repository may have none of its own.
   const missing = folders.length === 0 && !options.calibrate ? '(none for this repository)' : folders.find((folder) => !isFolder(folder))
   if (missing !== undefined) {

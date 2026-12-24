@@ -207,10 +207,11 @@ there on its own wakes.
 - **New chat**, above the messages, begins another: the next message goes to a Session that knows nothing of the ones
   above the line "New chat". They stay to read. An answer still on its way comes above the line, where it was asked for.
   The button is active once the user wrote something below the last line.
-- When a conversation cannot go on — its transcript was deleted, or Claude Code refuses to resume it — a new one starts by
+- When a conversation cannot go on — its transcript was deleted, or Claude Code fails to resume it twice — a new one starts by
   itself with the same message, and a line says so: "The conversation above could not be continued. Assistant does not
   remember it: a new one starts here." The first message after an update from a worfy that began a new Session for each
   message has that line too.
+- A message that got no answer says so, and names **New chat** as the way out when that happens again and again.
 - After some 55 minutes without a message of the user, a long conversation is compacted once, so that going on with it
   later costs less. The Assistant then goes on from a summary: small details may be gone, the messages in the tab are
   not. A message written during it waits for its end, 5 minutes at most, and the dots say "Summing up the conversation so
@@ -542,6 +543,10 @@ open. Only when the last read went well and its whole search did not find the PR
 open one of the inbox, which holds the PRs that involve the user or ask for their review. Its first message, written by main, names the reason, the
 short record of each item handed over (at most 20; the others by id) and its memory.
 
+`@path` in a prompt stays text, for a wake and for the chat, whoever wrote it: Claude Code would else read the file it
+names into the message, without a tool and past Masking (`CLAUDE_CODE_DISABLE_ATTACHMENTS`). The same holds for the
+requests of Summary and for each check of a source.
+
 **The chat.** A message of the user starts Claude Code with `resume` of the conversation's Session, with the options of
 that moment: the tools, the bans, the model and the rules are those of a wake's Session, and those of a newer worfy hold
 from the next message on. The transcript is kept where Claude Code keeps every transcript, under its config folder, until
@@ -551,11 +556,15 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
   Assistant wrote in the chat on its wakes (the last 20), and the entries of its memory that are new, changed or gone. The first
   message, and the first after a compaction, carries the whole memory. All of it is data, as outside-text objects, and
   each message says again that other people's text earlier in the conversation, or in its summary, is data too.
-- A message goes to the model once. Only when Claude Code ends by itself before it took the message does a new Session get
-  it. An answer cut by the time limit, by turning the Assistant off or by an error after that is not asked for again.
+- A message goes to the model once. Only when Claude Code ends by itself before it took the message does the message go
+  again: to a new Session at once when Claude Code says there is no transcript to resume, else to the same conversation
+  once more, and to a new Session when that fails too. The tries share the 15 minutes of the message, and only the one
+  that took it is counted. An answer cut by the time limit, by turning the Assistant off or by an error after that is not
+  asked for again.
 - The compaction is Claude Code's `/compact`. It goes 55 minutes after the user's last message, as Claude Code keeps its
   prompt cache one hour on a Claude subscription within its limits (five minutes on extra usage or an API key), and only
-  for a conversation of 50 000 tokens or more. It asks to keep the user's words apart from text of other people. worfy
+  for a conversation of 50 000 tokens or more. It asks to keep the user's words apart from text of other people; the Harness plugin asks the
+  same of Claude Code's own compaction of a full context (the part `compaction-assistant`). worfy
   compacts nothing once the hour is over — the Mac slept, or worfy was closed — nor while the Limits or the daily limit
   hold a wake that is not urgent. It has 5 minutes; whatever becomes of it, the conversation goes on.
 - Its cost counts in the usage as the conversation's, a compaction's as a wake's. Claude Code reports running totals of a
@@ -616,13 +625,14 @@ Claude Code restored only part of its total.
 | The text of Summary: when it is written, what the request reads, its Masking, its instructions | `src/main/assistant/summary/`, `src/main/vendors/claude/assistant-summary.ts`, `src/renderer/assistant/SummaryText.tsx` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The chat: its Session and compaction, what it keeps, the messages main writes | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
+| `@path` of a prompt stays text | `src/main/vendors/claude/attachments.ts` |
 | The Sessions no Project shows | `src/main/storage/own-sessions.ts` |
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
 
 Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
-`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/own-sessions.test.ts`,
+`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
