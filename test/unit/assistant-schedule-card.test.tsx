@@ -2,7 +2,8 @@
 // main a fake preload bridge:
 // - a new Schedule: the fields of the editor as the Assistant filled them, the dates main answers (`schedules.nextRuns`)
 //   and no other, a change on the card, Accept making the Schedule with the proposal named (`from: chat`), then the
-//   proposal goes; Edit… opens the editor of the Schedules view with the card's fields; Dismiss sends nothing else;
+//   proposal goes; Edit… opens the editor of the Schedules view with the card's fields, a wrong one too (worfy-polish
+//   ticket 397); Dismiss sends nothing else;
 // - a change «before → after»: a change of the model says it needs a new Accept and Accepts every field; a change of the
 //   name alone Saves it; Pause goes to `schedules.pause`; Delete asks the question of the Schedules view first.
 // - an inactive Accept of either card says why in a line above the buttons that its aria-describedby names, and
@@ -250,6 +251,47 @@ describe('the card of a new Schedule', () => {
     await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
     expect(sent('schedules.create')).toEqual([{ fields: { ...FIELDS, name: 'daily-audit-2' }, from: { kind: 'chat', proposalId: 'prop-1' } }])
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  // worfy-polish ticket 397: a card with one wrong field opened the editor with the Assistant's own text.
+  it.each([
+    ['an empty time', 'Time', '', '06:15'],
+    ['a threshold that is no share', '5-hour window threshold', '0', '60'],
+  ])('Edit… over %s: the editor holds the rewritten prompt and the wrong field with its error; put right, Accept sends them', async (_what, label, wrong, right) => {
+    preload()
+    const [{ ScheduleProposalCard }, { SchedulesWithEditor }] = await Promise.all([import('../../src/renderer/assistant/ScheduleProposalCard'), import('../../src/renderer/schedules/ScheduleEditor')])
+    const of: ScheduleProposal = { kind: 'new', fields: { ...FIELDS, modelAlias: 'opus', limits: { fiveHour: 70, week: null } } }
+    render(
+      <>
+        <ScheduleProposalCard proposal={proposal(of)} schedule={of} />
+        <SchedulesWithEditor />
+      </>,
+    )
+    const shown = screen.getByRole('article', { name: 'Daily audit' })
+    const PROMPT = 'Audit only src/billing. Change nothing.'
+    fireEvent.change(within(shown).getByLabelText('Prompt'), { target: { value: PROMPT } })
+    fireEvent.change(within(shown).getByLabelText(label), { target: { value: wrong } })
+    await waitFor(() => expect(whyOf(shown)).not.toBeNull())
+    const why = whyOf(shown)
+    fireEvent.click(button(shown, 'Edit…'))
+    const editor = screen.getByRole('dialog', { name: 'New schedule' })
+    const field = (name: string): HTMLInputElement => within(editor).getByLabelText(name)
+    expect(field('Prompt').value).toBe(PROMPT)
+    expect(field(label).value).toBe(wrong)
+    await waitFor(() => expect(whyOf(editor)).toBe(why))
+    // Nothing changed in the editor itself: it closes at once, and the card still holds what was typed.
+    fireEvent.click(button(editor, 'Cancel'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((within(shown).getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe(PROMPT)
+
+    fireEvent.click(button(shown, 'Edit…'))
+    const again = screen.getByRole('dialog', { name: 'New schedule' })
+    fireEvent.change(within(again).getByLabelText(label), { target: { value: right } })
+    await active(again)
+    fireEvent.click(button(again, 'Accept'))
+    await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))
+    const changed = label === 'Time' ? { rule: { ...FIELDS.rule, byHour: [6], byMinute: 15, start: '2026-11-30T06:15' } } : { limits: { fiveHour: 60, week: null } }
+    expect(sent('schedules.create')).toEqual([{ fields: { ...of.fields, prompt: PROMPT, ...changed }, from: { kind: 'chat', proposalId: 'prop-1' } }])
   })
 })
 

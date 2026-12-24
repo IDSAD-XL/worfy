@@ -9,6 +9,7 @@
 //   (worfy-polish ticket 341);
 // - Edit: a change of Prompt, Project, Vendor or Model says «This change needs a new Accept» and Accepts
 //   (`schedules.accept`); any other change Saves only what changed (`schedules.update`); Review and Accept accepts;
+// - Esc and Cancel over unsaved edits ask first, as in Edit profile (worfy-polish ticket 397);
 // - Run now on a card: `schedules.runNow`, inactive while a run of the Schedule goes on or it is not Active.
 // Every Project, Schedule and text is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -542,8 +543,89 @@ describe('Edit', () => {
     const { onClose } = await editor(schedule(1))
     change('Prompt', 'Something else.')
     fireEvent.click(button('Cancel'))
-    expect(onClose).toHaveBeenCalled()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
     expect([...sent('schedules.accept'), ...sent('schedules.update')]).toEqual([])
+  })
+})
+
+describe('closing with unsaved edits (worfy-polish 397)', () => {
+  const PROMPT = 'A long prompt the person typed for ten minutes.'
+  const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
+  const escape = (from: HTMLElement): void => void fireEvent.keyDown(from, { key: 'Escape' })
+  async function typed(): Promise<{ onClose: () => void }> {
+    const opened = await editor()
+    act(() => field('Prompt').focus())
+    change('Prompt', PROMPT)
+    return opened
+  }
+
+  it('Esc asks; "Keep editing", and Esc at the question, go back to the Prompt as it was typed', async () => {
+    const { onClose } = await typed()
+    for (const back of [() => fireEvent.click(button('Keep editing')), () => escape(document.activeElement as HTMLElement)]) {
+      escape(field('Prompt'))
+      expect(question()).not.toBeNull()
+      expect(document.activeElement).toBe(button('Keep editing'))
+      // Nothing to press by mistake while the question stands.
+      expect(within(dialog()).queryByRole('button', { name: 'Accept' })).toBeNull()
+      back()
+      expect(question()).toBeNull()
+      expect(field('Prompt').value).toBe(PROMPT)
+      expect(document.activeElement).toBe(field('Prompt'))
+    }
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Cancel asks too, and only "Discard edits" closes the editor, with nothing sent', async () => {
+    const { onClose } = await typed()
+    act(() => button('Cancel').focus())
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Cancel'))
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(sent('schedules.create')).toEqual([])
+  })
+
+  it('an edit made while the question stands is an answer: the editor goes on', async () => {
+    const { onClose } = await typed()
+    escape(field('Prompt'))
+    act(() => field('Name').focus())
+    change('Name', 'nightly-audit')
+    expect(question()).toBeNull()
+    expect(field('Name').value).toBe('nightly-audit')
+    expect(document.activeElement).toBe(field('Name'))
+    expect(button('Accept')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['New schedule', undefined],
+    ['Edit schedule', schedule(1)],
+  ])('%s without edits, or with an edit taken back, closes at once', async (_title, edited) => {
+    const first = await editor(edited)
+    escape(field('Prompt'))
+    expect(first.onClose).toHaveBeenCalledOnce()
+    cleanup()
+    const second = await editor(edited)
+    const before = field('Prompt').value
+    change('Prompt', PROMPT)
+    change('Prompt', before)
+    fireEvent.click(button('Cancel'))
+    expect(second.onClose).toHaveBeenCalledOnce()
+  })
+
+  it('an Accept under way: neither closes nor asks', async () => {
+    const { onClose } = await editor(schedule(1), { 'schedules.accept': () => new Promise(() => undefined) })
+    change('Prompt', PROMPT)
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Accept'))
+    escape(field('Prompt'))
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
 
