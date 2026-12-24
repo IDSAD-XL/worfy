@@ -30,14 +30,47 @@ Source: сообщение владельца со снимками экрана
 
 ## Готово, когда
 
-- [ ] Test: после `curl -u a:b` слова «batch» и «Subagent» целы в истории, живых событиях и заголовках; сама команда скрыта, как раньше.
-- [ ] Test: после `curl -u bob:пароль` и `--token test-а` эти слова в обычном тексте целы, а сами команды скрыты, как раньше.
-- [ ] Test: пароль `ab12` скрыт как слово, «ab123» цел; пароль из восьми символов с цифрой скрыт и внутри слова; `qWeRtYui` скрыт везде.
-- [ ] Test: выделенный «Mask» текст из двух символов скрыт как слово.
-- [ ] Test: сохранённая таблица с паролем `b` даёт читаемый текст.
-- [ ] `docs/features/masking.md` называет правило. Mutant-ы красные.
+- [x] Test: после `curl -u a:b` слова «batch» и «Subagent» целы в истории, живых событиях и заголовках; сама команда скрыта, как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-history.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
+- [x] Test: после `curl -u bob:пароль` и `--token test-а` эти слова в обычном тексте целы, а сами команды скрыты, как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-history.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
+- [x] Test: пароль `ab12` скрыт как слово, «ab123» цел; пароль из восьми символов с цифрой скрыт и внутри слова; `qWeRtYui` скрыт везде.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-history.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
+- [x] Test: выделенный «Mask» текст из двух символов скрыт как слово.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-history.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
+- [x] Test: сохранённая таблица с паролем `b` даёт читаемый текст.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-history.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
+- [x] `docs/features/masking.md` называет правило. Mutant-ы красные.
+  - evidence: commit pass · short passwords and plain words of the Masking table leave the text around them alone · - - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/agent/session/masking.ts`, `src/main/agent/client-events.ts`
+
+## Итог
+
+На Linked machine короткий пароль и обычное слово, однажды стоявшее на месте пароля, больше не меняют остальной текст.
+
+**Решения.**
+
+- Правило выбирает функция `reach` в `src/main/agent/session/masking.ts`: не искать, искать целым словом, искать в любом месте. Она смотрит на
+  тип и вид значения при чтении таблицы, поэтому старые файлы читаются правильно без правки.
+- **`SECRET` от восьми символов ищется в любом месте, как раньше.** Правила «любой длины целым словом» и «более длинные в любом месте» здесь
+  расходятся. Целым словом скрытое вручную `Nightjar` открылось бы в `mcp__Nightjar`, а это закреплено прежними test-ами.
+- **`--token` даёт тип `TOKEN`, а не `SECRET`.** Иначе `test-а` не отличить от скрытого вручную, и слово осталось бы заменённым. Скрывается
+  то же самое, меняется имя placeholder-а.
+- **Обратный апостроф.** Detector принимал за пароль конец `` `mysql -p` `` и `` `curl -u bob:` ``. Теперь не принимает; пароль из других знаков
+  скрыт, как раньше.
+- **Правило от четырёх до семи символов действует на все типы.** Слово клиента `Orion` из таблицы в `OrionClient` теперь видно; detector своих
+  слов тоже ищет только целое слово. Короче четырёх (`US`, `db`) — тоже целым словом.
+
+**Что ещё ищет по таблице.** История, Subagents, заголовки, поиск, Binding, карточки и живые события идут через `HistoryMasker`. Живой текст
+уходит целыми строками с отставанием на строку, поэтому символ после значения уже известен. Cache по `basis` живёт в памяти процесса.
+`longValueBegan` ищет первую строку многострочного значения подстрокой: короткая первая строка только задерживает текст, не портит его.
+
+**Что остаётся.** Слово после `--secret` или `API_KEY=` получает тип `SECRET` и заменяется как целое слово. «Mask» на значении, которое detector
+уже записал, оставляет прежний placeholder, и такое короткое значение в тексте не ищется.
+
+Проверка: `--repeats 9` на четырёх файлах, все файлы test-ов Masking, lint и typecheck — exit 0. 28 mutant-ов, все красные. gate fast не
+запускался: полный run делает CI. Windows здесь не проверялась.
