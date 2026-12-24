@@ -280,7 +280,7 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
     const found = trouble(copy, matches)
     if (!found) return null
     // Whose the copy is cannot be told: the project goes on with the one it has, and does not start with a stranger's.
-    if (found.unknown) return connected ? null : { error: text(`${found.unknown} has no origin to clone the copy from`) }
+    if (found.unknown) return connected ? null : { error: text(`${copy} may be a copy of another repository, and ${found.unknown} has no origin to clone its own copy from`) }
     const what = found.theirs === null ? `${copy} is missing` : `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
     if (named) return found.theirs === null ? null : { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
     try {
@@ -300,4 +300,38 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
     }
 }
 
-module.exports = { copyOf, otherReaders, ownCopy, realOf, sameRepository, withoutUser }
+// --- the folders qmd runs its lines in ----------------------------------------------------------
+/**
+ * Makes the folder of each collection that a qmd-sync-main line keeps up to date, when the repository in the copy
+ * does not have it (no Tickets yet, or none any more). qmd runs an `update:` line in the folder of its collection, and
+ * one that is not there ends the whole `qmd update`: no collection below it is updated. git does not see an empty
+ * folder, and the pull that brings the first file puts it there. For every project of the machine, since a folder
+ * missing in one stops the others; `own`: { name, copy } of the caller's, known even when the profiles cannot be read.
+ * Only inside a copy that is there. Never throws: without a folder qmd stops as it would have.
+ *
+ * shortcut: a file or a broken link where the folder belongs still stops qmd, redo when a repository has one there.
+ */
+function keepFolders(own = []) {
+    const copies = [...own]
+    let collections
+    try {
+        collections = indexCollections()
+        copies.push(...readProfiles())
+    } catch {
+        if (!collections) return
+    }
+    for (const { name, copy } of copies.filter((each) => fs.existsSync(path.join(each.copy, ".git")))) {
+        for (const c of collections) {
+            const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
+            const rel = path.relative(copy, folder)
+            if (q.syncProfile(c.update) !== name || rel.split(path.sep)[0] === ".." || path.isAbsolute(rel)) continue
+            try {
+                fs.mkdirSync(folder, { recursive: true })
+            } catch {
+                // See the shortcut above.
+            }
+        }
+    }
+}
+
+module.exports = { copyOf, keepFolders, otherReaders, ownCopy, realOf, sameRepository, withoutUser }

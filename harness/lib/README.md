@@ -53,12 +53,14 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   command: the e2e run of an implementer (`skills/ship-ticket/implementer-e2e.md`) and the gate full of one PR
   (`skills/epic-wave/step-4-land-run-and-set.md`).
 - `qmd-common.cjs` — what `bin/qmd-mcp`, `bin/qmd-refresh`, `bin/qmd-sync-main` and `bin/qmd-collections`
-  share: the folders of qmd, the node qmd runs on, which qmd to start, the lock of an index update and the
-  update itself. `node qmd-common.cjs --update-job` is that update as a background process.
+  share: the folders of qmd, the node qmd runs on, which qmd to start, the token of `github.account`
+  for the pulls (for https://github.com only), the lock of an index update and the update itself.
+  `node qmd-common.cjs --update-job` is that update as a background process.
 - `qmd-copy.cjs` — the git copy of a project's main branch that qmd reads: where it lies, whether it holds the
   project's repository or another one (one repository written as https and as ssh is the same), who else reads
   the folder, and the clone that takes the place of a copy of another repository, which is kept under another
-  name. `bin/qmd-collections`, `bin/qmd-sync-main` and `bin/project-connect` use it.
+  name; also the empty folder of a collection the repository has no files for, without which qmd stops.
+  `bin/qmd-collections`, `bin/qmd-sync-main`, `bin/project-connect` and the update of `qmd-common.cjs` use it.
 - `input-words.json` — words of the languages people write tickets and texts in, other than English. This
   is data about the input of projects, not a protocol of the Harness: the Harness itself writes and
   prints only English words, and these lists let its scripts read what people wrote in their own

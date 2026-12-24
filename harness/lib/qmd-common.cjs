@@ -1,6 +1,6 @@
 // What the qmd scripts of the Harness share (bin/qmd-mcp, bin/qmd-refresh, bin/qmd-sync-main,
 // bin/qmd-collections, bin/qmd-install): where qmd keeps its files on this system, the pinned qmd and its models, which qmd to start and how, the
-// lock of an index update, and the update itself.
+// token for the pulls of the copies, the lock of an index update, and the update itself.
 //
 // `node qmd-common.cjs --update-job <qmd> <label> <stamp|no-stamp>` is that update as a process of its own:
 // qmd-mcp and qmd-refresh start it in the background with the qmd they found and write its pid into the lock.
@@ -240,6 +240,14 @@ function qmdEnv(extra = {}) {
     return env
 }
 
+// --- git with the token of a profile's account ------------------------------------------------
+// The arguments for a git command that talks to the origin of a copy: the token of the gh account, the active gh
+// account untouched. For https://github.com only: `gh auth token` without a host gives the token of github.com, and
+// another server must not get it: for that one, and without an account, git takes the credentials of the person as usual.
+const GITHUB_HELPER = "credential.https://github.com.helper"
+const gitAuth = (account) =>
+    account ? ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`] : []
+
 // --- index.yml: collections are keys indented by 2 under `collections:`, fields by 4 ---------
 function unquote(v) {
     v = v.trim()
@@ -355,6 +363,8 @@ function runUpdate(qmd, label, stamp) {
         const say = (line) => fs.writeSync(log, `${line}\n`)
         const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
         say(`== ${timestamp()} refresh${label}`)
+        // Required here: that file requires this one.
+        require("./qmd-copy.cjs").keepFolders()
         const update = spawnSync(...qmdCommand(qmd, ["update"]), options)
         say(`update rc=${rcOf(update)}`)
         if (update.signal) say(`embed skipped: qmd update ended by ${update.signal}`)
@@ -408,6 +418,7 @@ module.exports = {
     cacheDir,
     dropLock,
     findQmd,
+    gitAuth,
     gitBashDir,
     harnessHome,
     home,

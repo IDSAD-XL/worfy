@@ -13,12 +13,14 @@
 //   Full mode    the git copy of the main branch, the one qmd-sync-main pulls
 //                (`qmd-sync-main --describe`: ~/.cache/qmd/<project>-<branch>, or qmd.mirror.path).
 //                No copy — it is cloned here from the project's origin, with the token of
-//                github.account when there is one, the global gh account untouched. A copy that is there and
+//                github.account when there is one and the origin is on https://github.com, the global gh account untouched. A copy that is there and
 //                holds another repository (a removed project had the same name) is renamed to
 //                <copy>.before-<UTC time>, and a clone of the project's own takes its place; one in qmd.mirror.path, or one another project reads, is a refusal
 //                (lib/qmd-copy.cjs). The
 //                collections get `update: node "<plugin>/bin/qmd-sync-main" <project>`: qmd runs that
-//                line as `bash -c <line>`, on Windows too, so the path has `/` and the quotes of bash.
+//                line as `bash -c <line>`, on Windows too, so the path has `/` and the quotes of bash. It runs it in the
+//                folder of the collection, and stops when there is none: a tickets folder the repository does not have
+//                is made empty in the copy (keepFolders of lib/qmd-copy.cjs), here and for the other projects.
 //   Silent mode  the Workflow folder (the profile's workflow.folder, by default
 //                $HARNESS_HOME/projects/<project>/workflow), without `update:`: qmd-refresh treats
 //                such collections as local.
@@ -53,7 +55,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, ownCopy, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, keepFolders, ownCopy, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -281,11 +283,7 @@ const copyFacts = () => {
     if (d.status !== 0) die(1, `qmd-sync-main --describe ${NAME}: ${failure(d)}: ${(d.stderr || d.stdout || "").trim()}`)
     const [copy, branch, account] = d.stdout.replace(/\n$/, "").split("\t")
     if (!copy || !branch) die(1, `qmd-sync-main --describe ${NAME} printed no copy and branch: ${d.stdout.trim()}`)
-    // The token of the profile's account, as qmd-sync-main takes it; the active gh account stays as it is.
-    const auth = account
-        ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`]
-        : []
-    return { copy, branch, auth, there: fs.existsSync(path.join(copy, ".git")) }
+    return { copy, branch, auth: q.gitAuth(account), there: fs.existsSync(path.join(copy, ".git")) }
 }
 // A copy that holds another repository (a removed project had the same name) is cloned anew, or refused: exit 1.
 // Whether it was cloned anew.
@@ -327,6 +325,7 @@ if (named.length > 0) {
     if (MODE === "full") {
         const facts = copyFacts()
         if (checkCopy(facts)) say("qmd indexes the new copy on its next update")
+        keepFolders([{ name: NAME, copy: facts.copy }])
     }
     process.exit(0)
 }
@@ -447,6 +446,7 @@ raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
 raw.qmd.collections = names
 raw.qmd.covers = covers
 if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
+keepFolders(facts ? [{ name: NAME, copy: facts.copy }] : [])
 if (!indexChanged && !replaced) {
     say("index.yml already had these collections — nothing else to do")
     process.exit(0)
