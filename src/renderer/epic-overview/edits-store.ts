@@ -45,6 +45,12 @@ export function useEpicFile(path: string | undefined, version: unknown): EpicFil
   return read !== null && read.path === path ? read.file : undefined
 }
 
+/** The file's name, as «Undo» and both versions name it. */
+export const fileName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+
+/** The file or its unsaved edit changed since the window read it: main's two refusals of a stale version (src/main/ipc/epic-edit.ts). */
+export const isStale = (reason: string): boolean => reason.includes('since it was read')
+
 /** One part of a markdown document as the view draws it. */
 export interface DocSegment {
   /** The heading line of a `##` section as the file has it, without its line ending; null for the text before the first section and a part under a `#` heading. */
@@ -97,7 +103,7 @@ export interface OpenSection {
   version: EditVersion
 }
 
-/** A write refused because the file changed on disk (Silent mode): the text typed and the file read again. */
+/** An edit refused because the file on disk (Silent mode) or its unsaved edit (Full mode) changed since it was read: the text typed and the file read again. */
 export interface Clash {
   heading: string
   mine: string

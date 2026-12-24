@@ -86,8 +86,11 @@ export const epicReadSchema = z.object({
   /** What the editor needs of spec.md (src/shared/ipc/epic-edit.ts): its version, the unsaved edit, Undo; null with no spec. */
   specFile: epicFileSchema.omit({ text: true }).nullable(),
   materials: z.array(epicMaterialSchema),
-  /** The unsaved edits of the Project in Full mode, "not in main yet"; `conflict` — main changed the file after the edit's version. */
-  edits: z.array(z.object({ path: z.string(), shown: z.string(), conflict: z.boolean() })),
+  /**
+   * The unsaved edits of the Project in Full mode, "not in main yet"; `conflict` — main changed the file after the edit's
+   * version; `gone` — main has no such file any more, so no tab shows it: `epic.material` still reads the edit's text.
+   */
+  edits: z.array(z.object({ path: z.string(), shown: z.string(), conflict: z.boolean(), gone: z.boolean().optional() })),
 })
 export type EpicRead = z.output<typeof epicReadSchema>
 

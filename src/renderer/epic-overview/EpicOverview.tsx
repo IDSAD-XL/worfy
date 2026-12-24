@@ -13,7 +13,7 @@
 // everywhere.
 //
 // The spec and the Tickets are edited in place by section (ticket 12, SectionEditor.tsx): «Edit» on each `##` section,
-// «Save» in the header in Full mode. The view reads again after each edit, Undo and Save.
+// «Save» in the header in Full mode, and under it the edits whose file main no longer has (GoneEdits.tsx). The view reads again after each edit, Undo and Save.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
@@ -26,6 +26,7 @@ import { layerOf, openLayers } from '../theme/open-layers'
 import { MaterialsTab } from './MaterialsTab'
 import { useEpicOverview } from './open'
 import { EditContext, type EditTarget } from './edits-store'
+import { GoneEdits } from './GoneEdits'
 import { EditableDoc, SaveEdits } from './SectionEditor'
 import { fileLinkOf, firstParagraph, plainTitle, specBody } from './spec-text'
 import { WorkTab } from './WorkTab'
@@ -414,6 +415,7 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef, openTick
     <EditContext.Provider value={target}>
     <div className="w-eo" data-testid="epic-overview" data-epic={read.overview.header.name}>
       <Header overview={read.overview} edits={read.edits} onBack={onBack} headingRef={headingRef} />
+      <GoneEdits edits={read.edits} />
       <Tabs value={tab} onValueChange={setTab} className="w-eo__tabs">
         <TabList className="w-eo__tablist" aria-label="Epic overview">
           {TABS.map((each) => (

@@ -5,9 +5,11 @@
 //
 // - Full mode: «Done» keeps the edit in worfy's data folder; the section shows «not in main yet», and the header's
 //   «Save» (SaveEdits) hands every unsaved edit to the Orchestrator (`epic.save`, ticket 11). When main changed the file
-//   after the edit's version, the sections that differ are shown in both versions; nothing is overwritten.
+//   after the edit's version, the sections that differ are shown in both versions; nothing is overwritten. An edit whose
+//   file main no longer has stands over the tabs with its text, «Copy text» and «Discard edit» (GoneEdits.tsx).
 // - Silent mode: «Done» is the write to the Workflow folder. A file changed on disk since it was read is refused; then
-//   the section is shown in both versions — the text typed and the one on disk — and the typed text is kept.
+//   the section is shown in both versions — the text typed and the one on disk — and the typed text is kept. In Full mode
+//   the same comes of an unsaved edit of the section another window kept or took away since it was read.
 // - Both modes: «Undo» puts back the version before the last edit of the file.
 //
 // No «Edit» on the header of a Ticket (the lines above its first `##`, bin/ticket's alone), on a file the channel will
@@ -21,15 +23,12 @@ import type { EpicFile, EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { findSection, sectionText } from '../../shared/workflow/section-edit'
 import { invoke } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
-import { closeSection, docSegments, draftOf, EditContext, forgetEdited, headingWords, keepDraft, markEdited, openSection, setClash, useEditedSections } from './edits-store'
+import { closeSection, docSegments, draftOf, EditContext, fileName, forgetEdited, headingWords, isStale, keepDraft, markEdited, openSection, setClash, useEditedSections } from './edits-store'
 import './section-editor.css'
 
 const MarkdownEditor = lazy(() => import('./MarkdownEditor'))
 
 const lf = (text: string): string => text.replace(/\r\n?/gu, '\n')
-
-/** The file's name, as «Undo» and both versions name it. */
-const fileName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 
 /** The heading of a section's new text when it starts with one: the person may have renamed the section. */
 const headingOf = (text: string): string | null => {
@@ -153,7 +152,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       return
     }
     const reason = failureReason('epic.edit', result.error)
-    if (/changed on disk/u.test(reason)) {
+    if (isStale(reason)) {
       const now = await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path })
       busy.current = false
       if (now.ok) {
@@ -172,11 +171,19 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     if (target === null || file.version === null || busy.current) return
     busy.current = true
     const result = await invoke('epic.undo', { projectId: target.projectId, epic: target.epic, path: file.path, version: file.version })
-    busy.current = false
     if (!result.ok) {
-      setError(failureReason('epic.undo', result.error))
+      const reason = failureReason('epic.undo', result.error)
+      // Another window's edit is newer: shown now, so the next «Undo» is of what the person sees.
+      const now = isStale(reason) ? await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path }) : null
+      busy.current = false
+      if (now?.ok === true) {
+        keep(now.value)
+        target.onEdited()
+      }
+      setError(reason)
       return
     }
+    busy.current = false
     keep(result.value)
     forgetEdited(file.path)
     setError(null)
@@ -191,18 +198,21 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const conflict = full && file.pending?.main != null ? differing(file.text, file.pending.main.text) : []
   const present = (heading: string) => segments.some((segment) => segment.heading === heading)
 
+  // What the refused text stands beside: the file on disk, or in Full mode the unsaved edit, or main once the edit is gone.
+  const theirs = !full ? 'On disk now' : clash?.disk.pending != null ? 'The unsaved edit now' : 'main now'
+
   /** The refused write of `heading` in both versions, with what to do about it. */
   const clashView = (heading: string, words: string) =>
     clash === null ? null : (
       <section className="w-eo-ed__clash" aria-label={`Both versions of «${words}»`}>
         <p className="w-eo-ed__error" role="alert">
-          {name} changed on disk since it was read: nothing was written.
+          {full ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.` : `${name} changed on disk since it was read: nothing was written.`}
         </p>
-        <BothVersions left="Your text" right="On disk now" pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
+        <BothVersions left="Your text" right={theirs} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
         <div className="w-eo-ed__actions">
           {writable && editing === null && present(heading) ? (
             <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, clash.disk)}>
-              Edit again over the version on disk
+              {full ? 'Edit again over that version' : 'Edit again over the version on disk'}
             </button>
           ) : null}
           <button type="button" className="w-eo-ed__button" onClick={() => setClash(file.path, null)}>
@@ -217,7 +227,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
         <div className="w-eo-ed__file">
           {full && file.pending != null ? (
             <span className="w-eo-ed__note" data-testid="epic-file-pending">
-              {file.pending.main === null ? `${name} has an unsaved edit` : `main changed ${name} after your edit: nothing is overwritten`}
+              {file.pending.gone === true ? `main has no ${name} any more: your edit is kept in worfy` : file.pending.main === null ? `${name} has an unsaved edit` : `main changed ${name} after your edit: nothing is overwritten`}
             </span>
           ) : null}
           {writable && file.undo ? (
@@ -282,7 +292,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
             </div>
           )
         }
-        // A section with a refused write is edited again only from the typed text («Edit again over the version on disk»).
+        // A section with a refused write is edited again only from the typed text («Edit again over …»).
         const editable = writable && editing === null && heading !== null && clash?.heading !== heading && findSection(file.text, heading).ok
         const marked = full && file.pending != null && heading !== null && edited?.includes(heading) === true
         return (

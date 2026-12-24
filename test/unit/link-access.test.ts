@@ -502,6 +502,7 @@ describe('the read-or-write mark of `project` channels', () => {
     // folder in Full mode, the file of the Workflow folder in Silent mode.
     'epic.edit',
     'epic.undo',
+    'epic.discard',
     // «Save» of the Epic overview (worfy-epic-overview ticket 11): the edits go to the Orchestrator for a docs PR.
     'epic.save',
     // Writes code_stories.pr of the Project's Profile through bin/profile-set, as ecoMode.set.

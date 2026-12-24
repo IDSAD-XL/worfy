@@ -7,7 +7,8 @@
 // shows it over main as "not in main yet"; main changing the file after the edit's version shows both. Silent mode:
 // the edit is the write of the file in the Workflow folder, refused when the file changed after it was read (as
 // bin/ticket rewrites it). Undo from the data folder in both modes; a Ticket's header and product code refused; CRLF
-// and the BOM kept; a Linked machine with read-only access refused before the handler runs.
+// and the BOM kept; an edit whose file main no longer has stays readable and can be undone or discarded, and a window that did
+// not see another one's edit does not replace it (worfy-polish ticket 410); a Linked machine with read-only access refused before the handler runs.
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,7 @@ import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf, type IpcResult } from '../../src/shared/ipc/channels'
-import { epicEdit, epicUndo, type EditVersion, type EpicFile } from '../../src/shared/ipc/epic-edit'
+import { epicDiscard, epicEdit, epicUndo, type EditVersion, type EpicFile } from '../../src/shared/ipc/epic-edit'
 import type { EpicRead } from '../../src/shared/ipc/epic'
 import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/types'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
@@ -57,6 +58,7 @@ const read = (epic: string): Promise<EpicRead> => ok('epic.read', { projectId: P
 const material = (epic: string, path: string): Promise<EpicFile> => ok('epic.material', { projectId: PROJECT_ID, epic, path })
 const edit = (epic: string, path: string, version: EditVersion, heading: string, text: string) => call('epic.edit', { projectId: PROJECT_ID, epic, path, version, heading, text })
 const undo = (epic: string, path: string, version: EditVersion) => call('epic.undo', { projectId: PROJECT_ID, epic, path, version })
+const discard = (epic: string, path: string, version: EditVersion) => call('epic.discard', { projectId: PROJECT_ID, epic, path, version })
 
 function git(args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8' })
@@ -133,7 +135,7 @@ afterEach(() => {
 
 describe('the edit channels', () => {
   it('are Project channels that write: a Linked machine needs full access', () => {
-    for (const channel of [epicEdit, epicUndo]) {
+    for (const channel of [epicEdit, epicUndo, epicDiscard]) {
       expect(accessOf(channel.name), channel.name).toBe('project')
       expect(useOf(channel.name), channel.name).toBe('write')
     }
@@ -166,7 +168,7 @@ describe('Full mode: the edit lies in the data folder, over the commit of main',
     const before = snapshot(repo)
     const file = await material('demo-shop', spec())
     expect(file).toMatchObject({ pending: null, readOnly: null, undo: false })
-    expect(file.version).toStrictEqual({ kind: 'main', blob: git(['rev-parse', `${main}:.scratch/demo-shop/spec.md`]).trim() })
+    expect(file.version).toStrictEqual({ kind: 'main', blob: git(['rev-parse', `${main}:.scratch/demo-shop/spec.md`]).trim(), edit: null })
 
     const edited = await edit('demo-shop', spec(), file.version!, '## Проблема', '## Проблема\n\nПокупатель не видит сумму и скидку.\n\n')
     expect(edited).toMatchObject({ ok: true, value: { pending: { base: (file.version as { blob: string }).blob, main: null }, undo: true } })
@@ -232,6 +234,137 @@ describe('Full mode: the edit lies in the data folder, over the commit of main',
     expect((await read('demo-shop')).edits).toStrictEqual([])
     expect(await undo('demo-shop', spec(), main0.version!)).toMatchObject({ ok: false, error: expect.stringMatching(/nothing to undo/u) as string })
     expect(snapshot(repo)).toStrictEqual(before)
+  })
+
+  /** An unsaved edit of the Ticket's result, then main renames the Ticket: the file of the edit is no longer there. */
+  async function goneTicket(): Promise<{ path: string; edited: EpicFile }> {
+    const path = checkout()
+    const file = await material('demo-shop', path)
+    const edited = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path, version: file.version, heading: '## Итог', text: '## Итог\n\nЧас набора.\n' })
+    git(['mv', '.scratch/demo-shop/issues/02-checkout.md', '.scratch/demo-shop/issues/02-checkout-and-pay.md'])
+    commitMain('the Ticket is renamed')
+    return { path, edited }
+  }
+
+  it('main renames the file of an unsaved edit: the edit is listed as gone, its text is still read, and Undo takes it away', async () => {
+    const { path, edited } = await goneTicket()
+    expect((await read('demo-shop')).edits).toStrictEqual([{ path, shown: '.scratch/demo-shop/issues/02-checkout.md', conflict: true, gone: true }])
+    const back = await material('demo-shop', path)
+    expect(back).toStrictEqual({ path, text: edited.text, version: edited.version, readOnly: null, pending: { base: (edited.version as { blob: string }).blob, main: null, gone: true }, undo: true })
+    expect(back.text).toContain('Час набора.')
+
+    expect(await undo('demo-shop', path, back.version!)).toMatchObject({ ok: true, value: { text: '', version: null, pending: null, undo: false } })
+    expect((await read('demo-shop')).edits).toStrictEqual([])
+    expect(await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path })).toMatchObject({ ok: false, error: expect.stringMatching(/no file of the main branch/u) as string })
+  })
+
+  it('Discard takes a gone edit away whole however many times it was edited, and no other edit; Undo brings its text back', async () => {
+    const { KEPT_PER_FILE } = await import('../../src/main/storage/epic-edits')
+    const other = await material('demo-shop', spec())
+    await ok('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: other.version, heading: '## Проблема', text: '## Проблема\n\nДругая правка.\n\n' })
+    const { path, edited } = await goneTicket()
+    let last = edited
+    for (let n = 0; n <= KEPT_PER_FILE; n++) last = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path, version: last.version, heading: '## Итог', text: `## Итог\n\nПравка ${n}.\n` })
+    expect(last).toMatchObject({ text: expect.stringContaining(`Правка ${KEPT_PER_FILE}.`) as string, pending: { gone: true } })
+
+    // A window that shows an older edit takes nothing away.
+    expect(await discard('demo-shop', path, edited.version!)).toMatchObject({ ok: false, error: expect.stringMatching(/since it was read/u) as string })
+    expect((await material('demo-shop', path)).text).toBe(last.text)
+
+    expect(await discard('demo-shop', path, last.version!)).toMatchObject({ ok: true, value: { text: '', version: null, pending: null, undo: true } })
+    expect((await read('demo-shop')).edits).toMatchObject([{ path: spec() }])
+    const none: EditVersion = { kind: 'main', blob: (last.version as { blob: string }).blob, edit: null }
+    expect(await discard('demo-shop', path, none)).toMatchObject({ ok: false, error: expect.stringMatching(/no unsaved edit/u) as string })
+    expect(await undo('demo-shop', path, none)).toMatchObject({ ok: true, value: { text: last.text, version: last.version, pending: { gone: true } } })
+    expect((await read('demo-shop')).edits).toHaveLength(2)
+  })
+
+  it('a git that fails is an error, never a file main no longer has', async () => {
+    const { mainFiles } = await import('../../src/main/ipc/epic')
+    const { runGit } = await import('../../src/main/workflow/main-ref')
+    const ref = { kind: 'ref', ref: 'refs/remotes/origin/main', sha: main, top: repo } as unknown as Parameters<typeof mainFiles>[0]
+    const rel = '.scratch/demo-shop/spec.md'
+    expect([...(await mainFiles(ref, [rel], runGit)).keys()]).toStrictEqual([rel])
+    await expect(mainFiles(ref, [rel], (top, args) => (args.includes('-r') ? runGit(top, args) : Promise.reject(new Error('git was killed'))))).rejects.toThrow('git was killed')
+  })
+
+  it('an edit typed while main dropped the file is kept as gone, not refused', async () => {
+    const notes = join(repo, 'docs', 'notes.md')
+    const file = await material('demo-shop', notes)
+    git(['rm', '-q', 'docs/notes.md'])
+    commitMain('the notes are deleted')
+    expect(await edit('demo-shop', notes, file.version!, '## Open', '## Open\n\nTyped meanwhile.\n\n')).toMatchObject({ ok: true, value: { text: expect.stringContaining('Typed meanwhile.') as string, pending: { gone: true } } })
+    expect((await read('demo-shop')).edits).toMatchObject([{ path: notes, gone: true }])
+  })
+
+  it('an edit written by a worfy before this version is read, listed as gone and discarded', async () => {
+    const path = checkout()
+    const base = git(['rev-parse', `${main}:.scratch/demo-shop/issues/02-checkout.md`]).trim()
+    const at = '2026-12-20T10:00:00.000Z'
+    writeFileSync(editsFile(), JSON.stringify({ edits: [{ path, repoPath: '.scratch/demo-shop/issues/02-checkout.md', base, text: '# 02\n\n## Итог\n\nСтарая правка.\n', at }], kept: [{ mode: 'full', path, edit: null, at }] }))
+    git(['rm', '-q', '.scratch/demo-shop/issues/02-checkout.md'])
+    commitMain('the Ticket is deleted')
+    expect((await read('demo-shop')).edits).toMatchObject([{ path, gone: true }])
+    const file = await material('demo-shop', path)
+    expect(file.text).toContain('Старая правка.')
+    expect(await discard('demo-shop', path, file.version!)).toMatchObject({ ok: true })
+    expect((await read('demo-shop')).edits).toStrictEqual([])
+  })
+
+  describe('two windows', () => {
+    const typed = (words: string): string => `## Проблема\n\n${words}\n\n`
+
+    it('the second one that edits the same section is refused, and the text of the first stays; read again, it may write', async () => {
+      const second = await material('demo-shop', spec())
+      const first = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: second.version, heading: '## Проблема', text: typed('Первое окно.') })
+      const kept = readFileSync(editsFile(), 'utf8')
+      expect(await edit('demo-shop', spec(), second.version!, '## Проблема', typed('Второе окно.'))).toMatchObject({ ok: false, error: expect.stringMatching(/the unsaved edit changed since it was read/u) as string })
+      expect(readFileSync(editsFile(), 'utf8')).toBe(kept)
+
+      const now = await material('demo-shop', spec())
+      expect(now.text).toBe(first.text)
+      expect(await edit('demo-shop', spec(), now.version!, '## Проблема', typed('Второе окно.'))).toMatchObject({ ok: true, value: { text: expect.stringContaining('Второе окно.') as string } })
+    })
+
+    it('an edit of another section goes in beside the first one’s, and so does the next one of the first window', async () => {
+      const second = await material('demo-shop', spec())
+      const first = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: second.version, heading: '## Проблема', text: typed('Первое окно.') })
+      const both = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: second.version, heading: '## Решение', text: '## Решение\n\nВторое окно.\n\n' })
+      expect(both.text).toContain('Первое окно.')
+      expect(both.text).toContain('Второе окно.')
+      // The first window read the edit before the second one's: its section is still as it read it.
+      const again = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: first.version, heading: '## Проблема', text: typed('Первое окно, ещё раз.') })
+      expect(again.text).toContain('Первое окно, ещё раз.')
+      expect(again.text).toContain('Второе окно.')
+    })
+
+    it('an Undo or an edit over an edit the other window changed or took away is refused; nothing is lost', async () => {
+      const file = await material('demo-shop', spec())
+      const first = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: file.version, heading: '## Проблема', text: typed('Первая.') })
+      const newer = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: first.version, heading: '## Проблема', text: typed('Новее.') })
+      for (const version of [file.version!, first.version!]) expect(await undo('demo-shop', spec(), version)).toMatchObject({ ok: false, error: expect.stringMatching(/since it was read/u) as string })
+      expect((await material('demo-shop', spec())).text).toBe(newer.text)
+      // Undone twice elsewhere: the section this window shows is no longer there.
+      const back = await ok<EpicFile>('epic.undo', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: newer.version })
+      await ok('epic.undo', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: back.version })
+      expect(await edit('demo-shop', spec(), newer.version!, '## Проблема', typed('Поверх.'))).toMatchObject({ ok: false, error: expect.stringMatching(/since it was read/u) as string })
+      expect((await read('demo-shop')).edits).toStrictEqual([])
+    })
+
+    it('an edit made on one main now has goes over main as it is, with no conflict', async () => {
+      const file = await material('demo-shop', spec())
+      const first = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: spec(), version: file.version, heading: '## Проблема', text: typed('Влито.') })
+      write(spec(), first.text)
+      commitMain('the docs PR')
+      expect(await edit('demo-shop', spec(), first.version!, '## Решение', '## Решение\n\nДальше.\n\n')).toMatchObject({ ok: true, value: { text: expect.stringMatching(/Влито\.[^]*Дальше\./u) as string, pending: { main: null } } })
+    })
+
+    it('a worfy before this version, whose version names no edit, edits and undoes as before', async () => {
+      const blob = ((await material('demo-shop', spec())).version as { blob: string }).blob
+      expect(await edit('demo-shop', spec(), { kind: 'main', blob }, '## Проблема', typed('Раз.'))).toMatchObject({ ok: true })
+      expect(await edit('demo-shop', spec(), { kind: 'main', blob }, '## Проблема', typed('Два.'))).toMatchObject({ ok: true })
+      expect(await undo('demo-shop', spec(), { kind: 'main', blob })).toMatchObject({ ok: true, value: { text: expect.stringContaining('Раз.') as string } })
+    })
   })
 
   it('refuses an edit of a Ticket’s header and of a file of product code; nothing is kept', async () => {
@@ -307,6 +440,11 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/changed on disk/u) as string })
     expect(readFileSync(ticketPath(), 'utf8')).toBe(rewritten)
     expect(lstatSync(ticketPath()).mtimeMs).toBe(stat.mtimeMs)
+  })
+
+  it('has no unsaved edit to discard: «Done» wrote the file', async () => {
+    const file = await material('demo-sync', ticketPath())
+    expect(await discard('demo-sync', ticketPath(), file.version!)).toMatchObject({ ok: false, error: expect.stringMatching(/Silent mode/u) as string })
   })
 
   it('Undo writes back the version kept in the data folder, after the same check', async () => {

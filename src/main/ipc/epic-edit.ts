@@ -3,7 +3,10 @@
 //
 // Full mode. The edit is kept in worfy's data folder (src/main/storage/epic-edits.ts) with the blob of main it is made
 // on; the repository and its checkout are never written (ADR-0005, ADR-0107). An edit made on a version main has
-// moved past is kept too: the read channel then shows both versions, and nothing is overwritten.
+// moved past, or no longer has, is kept too: the read channel then shows both versions, and nothing is overwritten. The
+// version a window gives back names the unsaved edit it was shown too: over another window's edit of the same section
+// nothing is kept, as in Silent mode (worfy-polish ticket 410). «Discard» takes an unsaved edit away whole, its file on
+// main or not.
 //
 // Silent mode. The edit is the write of the file in the Workflow folder, and only while the file is the version that
 // was read (the SHA-256 of its bytes and its mtime): bin/ticket and the agents write these files too. The write goes
@@ -22,20 +25,20 @@
 // The reads go through the read channel's reader (src/main/ipc/epic.ts), not a second one. No model call, no GitHub.
 import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { epicEdit, epicSave, epicUndo, type EditVersion, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
+import { epicDiscard, epicEdit, epicSave, epicUndo, type EditVersion, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { insideBoundary, liesIn } from '../../shared/workflow/epic-materials'
-import { editSection, type SectionEditRefusal } from '../../shared/workflow/section-edit'
+import { editSection, sectionText, type SectionEditRefusal } from '../../shared/workflow/section-edit'
 import { appSaveSignal, blobId, mainChanges, type MainChange, type OverviewSave, type SaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { removeFile } from '../storage/remove'
 import { projectLayouts } from '../workflow/folder'
 import { runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
-import { BINARY, decodeText, diskVersion, EPIC_FILE_MAX, mainFiles, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
+import { BINARY, decodeText, diskVersion, editMark, EPIC_FILE_MAX, mainFiles, notInMain, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile } from './shell'
 
-/** What an edit or an Undo is asked. */
+/** What an edit, an Undo or a Discard is asked. */
 interface Target {
   epic: string
   path: string
@@ -49,6 +52,8 @@ const REFUSALS: Record<SectionEditRefusal, string> = {
 }
 
 const changedOnDisk = (path: string): Error => new Error(`${path} changed on disk since it was read: nothing was written; read it again to see both versions`)
+/** The same of an unsaved edit of Full mode; the window tells both by «since it was read» (SectionEditor.tsx). */
+const changedEdit = (path: string): Error => new Error(`${path}: the unsaved edit changed since it was read: nothing was kept or taken away; read it again to see both versions`)
 
 /** The edits of one Project run one after another: each reads and writes the Project's epic-edits.json. */
 const queues = new Map<string, Promise<unknown>>()
@@ -87,12 +92,21 @@ function edited(file: string, heading: string, text: string, ticket: boolean, pa
 
 // ── Full mode: the data folder ───────────────────────────────────────────────
 
-/** The file of main the edit is over; a refusal when main has none. */
-async function mainOf(reading: Reading & { ref: MainRef }, path: string, git: RefGitRunner | undefined): Promise<{ rel: string; main: MainFile }> {
+/** The file of main the edit is over, null when main has none (any more), and the unsaved edit the overview shows over it. */
+async function shownOf(reading: Reading & { ref: MainRef }, path: string, state: EpicEdits, git: RefGitRunner | undefined): Promise<{ rel: string; main: MainFile | null; current: StoredEdit | null }> {
   const rel = repoPathOf(reading, path)
-  const main = rel === null ? undefined : (await mainFiles(reading.ref, [rel], git)).get(rel)
-  if (rel === null || main === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
-  return { rel, main }
+  if (rel === null) throw new Error(notInMain(path))
+  const main = (await mainFiles(reading.ref, [rel], git)).get(rel) ?? null
+  // An edit main now has is no longer unsaved.
+  return { rel, main, current: state.edits.find((each) => each.path === path && each.text !== main?.text) ?? null }
+}
+
+/** Whether the window that gives `version` was shown another unsaved edit than `current`. A worfy before ticket 410 does not say. */
+const sawAnother = (version: EditVersion & { kind: 'main' }, current: StoredEdit | null): boolean => version.edit !== undefined && version.edit !== editMark(current)
+
+function mainVersion(target: Target): EditVersion & { kind: 'main' } {
+  if (target.version.kind !== 'main') throw new Error(`${target.path}: the version given is not one of the main branch`)
+  return target.version
 }
 
 /** The text of a blob of the repository: the version of main an edit was made on. */
@@ -100,30 +114,35 @@ async function blobText(ref: MainRef, blob: string, git: RefGitRunner | undefine
   return (git ?? runGit)(ref.top, ['cat-file', 'blob', blob]).catch(() => null)
 }
 
-function fullAnswer(path: string, main: MainFile, edit: StoredEdit | null, state: EpicEdits): EpicFile {
+function fullAnswer(path: string, main: MainFile | null, edit: StoredEdit | null, state: EpicEdits): EpicFile {
   return { path, ...overMain(main, edit, null), undo: state.kept.some((each) => each.mode === 'full' && each.path === path) }
 }
 
 async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target & { heading: string; text: string }, git: RefGitRunner | undefined): Promise<EpicFile> {
   const { path, ticket } = await editable(reading, target)
-  const { rel, main } = await mainOf(reading, path, git)
+  const version = mainVersion(target)
   const state = readEpicEdits(dataDir)
-  // An edit main now has is no longer unsaved.
-  const current = state.edits.find((each) => each.path === path && each.text !== main.text) ?? null
-  if (target.version.kind !== 'main') throw new Error(`${target.path}: the version given is not one of the main branch`)
+  const { rel, main, current } = await shownOf(reading, path, state, git)
   let base: { text: string; blob: string }
-  if (current !== null) {
-    if (target.version.blob !== current.base) throw new Error(`${target.path}: the unsaved edit changed since it was read; read it again`)
-    base = { text: current.text, blob: current.base }
-  } else if (target.version.blob === main.blob) base = main
+  if (sawAnother(version, current) || (current !== null && version.blob !== current.base)) {
+    // Another window kept, undid or discarded an edit since this one read the file. The edit goes over the text of now
+    // only while its section is still the one that was read there.
+    const now = current === null ? main : { text: current.text, blob: current.base }
+    const seen = [main?.text, ...state.kept.map((each) => (each.mode === 'full' && each.path === path ? each.edit?.text : undefined))]
+    const read = version.edit == null ? await blobText(reading.ref, version.blob, git) : seen.find((text) => text !== undefined && editMark({ text }) === version.edit)
+    const section = read == null ? null : sectionText(read, target.heading)
+    if (now === null || section === null || section !== sectionText(now.text, target.heading)) throw changedEdit(target.path)
+    base = now
+  } else if (current !== null) base = { text: current.text, blob: current.base }
+  else if (version.blob === main?.blob) base = main
   else {
-    // Made on a version main has moved past: kept over that version, and the read shows both.
-    const text = await blobText(reading.ref, target.version.blob, git)
-    if (text === null) throw new Error(`${target.path}: the version ${target.version.blob} is no blob of the repository`)
-    base = { text, blob: target.version.blob }
+    // Made on a version main has moved past, or of a file main no longer has: kept over that version, and the read says so.
+    const text = await blobText(reading.ref, version.blob, git)
+    if (text === null) throw new Error(`${target.path}: the version ${version.blob} is no blob of the repository`)
+    base = { text, blob: version.blob }
   }
   const text = edited(base.text, target.heading, target.text, ticket, target.path)
-  const next: StoredEdit | null = text === main.text && base.blob === main.blob ? null : { path, repoPath: rel, base: base.blob, text, at: new Date().toISOString() }
+  const next: StoredEdit | null = text === main?.text && base.blob === main.blob ? null : { path, repoPath: rel, base: base.blob, text, at: new Date().toISOString() }
   const after: EpicEdits = {
     edits: [...state.edits.filter((each) => each.path !== path), ...(next === null ? [] : [next])],
     kept: [...state.kept, { mode: 'full', path, edit: current, at: new Date().toISOString() }],
@@ -134,8 +153,9 @@ async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
 
 async function undoFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target, git: RefGitRunner | undefined): Promise<EpicFile> {
   const { path } = await editable(reading, target)
-  const { main } = await mainOf(reading, path, git)
   const state = readEpicEdits(dataDir)
+  const { main, current } = await shownOf(reading, path, state, git)
+  if (sawAnother(mainVersion(target), current)) throw changedEdit(target.path)
   const at = state.kept.findLastIndex((each) => each.mode === 'full' && each.path === path)
   if (at === -1) throw new Error(`${target.path}: nothing to undo`)
   const previous = (state.kept[at] as Extract<KeptVersion, { mode: 'full' }>).edit
@@ -145,6 +165,21 @@ async function undoFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
   }
   writeEpicEdits(dataDir, after)
   return fullAnswer(path, main, previous, after)
+}
+
+/** Takes the unsaved edit away; it stays among the kept versions, so Undo brings it back. */
+async function discardFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target, git: RefGitRunner | undefined): Promise<EpicFile> {
+  const { path } = await editable(reading, target)
+  const state = readEpicEdits(dataDir)
+  const { main, current } = await shownOf(reading, path, state, git)
+  if (sawAnother(mainVersion(target), current)) throw changedEdit(target.path)
+  if (current === null) throw new Error(`${target.path}: no unsaved edit to discard`)
+  const after: EpicEdits = {
+    edits: state.edits.filter((each) => each.path !== path),
+    kept: [...state.kept, { mode: 'full', path, edit: current, at: new Date().toISOString() }],
+  }
+  writeEpicEdits(dataDir, after)
+  return fullAnswer(path, main, null, after)
 }
 
 /**
@@ -284,6 +319,14 @@ export function epicEditHandlers(deps: EpicDeps, signal: () => Pick<SaveSignal, 
         const { root, dataDir } = project(projectId)
         const reading = await newest(root, deps)
         return hasRef(reading) ? undoFull(reading, dataDir, target, deps.git) : undoSilent(reading, dataDir, target)
+      }),
+    ),
+    defineHandler(epicDiscard, ({ projectId, ...target }) =>
+      serially(projectId, async () => {
+        const { root, dataDir } = project(projectId)
+        const reading = await newest(root, deps)
+        if (!hasRef(reading)) throw new Error('Silent mode keeps no unsaved edit: «Done» wrote the file')
+        return discardFull(reading, dataDir, target, deps.git)
       }),
     ),
     defineHandler(epicSave, async ({ projectId }): Promise<EpicSaveAnswer> => {

@@ -6,7 +6,8 @@
 // shown over main as "not in main yet"; nothing is written to the repository or its checkout, and `epic.save` hands the
 // edits to the Orchestrator for a docs PR (ticket 11). Silent mode: the edit is the write of the file in the Workflow folder, only when
 // the file is still the version that was read. In both modes the version before each write or edit is kept in the
-// data folder, and Undo puts it back the same way.
+// data folder, and Undo puts it back the same way. An unsaved edit whose file main no longer has stays, marked `gone`,
+// until the person discards it (`epic.discard`).
 //
 // `project` and `write`: a window on a Linked machine edits on the Machine of the Project, only with full access
 // (ADR-0066); with read-only access the link adapter refuses the call before its input is parsed.
@@ -15,14 +16,17 @@ import { invokeChannel } from './channels'
 import { EPIC_NAME } from './tickets'
 
 const OBJECT_ID = /^[0-9a-f]{40,64}$/u
+const SHA256 = /^[0-9a-f]{64}$/u
 
 /**
- * The version of a file an edit is made on. Full mode: the blob of the main branch the text shown is based on.
- * Silent mode: the SHA-256 of the file's bytes on disk and its mtime, as they were read.
+ * The version of a file an edit is made on. Full mode: the blob of the main branch the text shown is based on, and
+ * `edit`, the SHA-256 of the unsaved edit shown over it (null: none was shown), so a window that did not see another
+ * one's edit does not replace it; a worfy before worfy-polish ticket 410 sends no `edit`. Silent mode: the SHA-256 of
+ * the file's bytes on disk and its mtime, as they were read.
  */
 export const editVersionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('main'), blob: z.string().regex(OBJECT_ID) }),
-  z.object({ kind: z.literal('disk'), sha256: z.string().regex(/^[0-9a-f]{64}$/u), mtimeMs: z.number().nonnegative() }),
+  z.object({ kind: z.literal('main'), blob: z.string().regex(OBJECT_ID), edit: z.string().regex(SHA256).nullable().optional() }),
+  z.object({ kind: z.literal('disk'), sha256: z.string().regex(SHA256), mtimeMs: z.number().nonnegative() }),
 ])
 export type EditVersion = z.output<typeof editVersionSchema>
 
@@ -35,6 +39,8 @@ export const pendingEditSchema = z.object({
   base: z.string().regex(OBJECT_ID),
   /** The text main has now, when it is not the version the edit was made on; null otherwise. */
   main: z.object({ text: z.string(), blob: z.string().regex(OBJECT_ID) }).nullable(),
+  /** True when main has no such file any more: renamed, deleted, or larger than worfy reads. */
+  gone: z.boolean().optional(),
 })
 export type PendingEdit = z.output<typeof pendingEditSchema>
 
@@ -78,8 +84,14 @@ export const epicEdit = invokeChannel(
   'write',
 )
 
-/** Puts back the version kept before the last edit or write of the file; refused when there is none, or (Silent mode) when the file changed on disk. */
+/** Puts back the version kept before the last edit or write of the file; refused when there is none, or when the unsaved edit (Silent mode: the file on disk) changed since it was read. */
 export const epicUndo = invokeChannel('epic.undo', z.object(target), epicFileSchema, 'project', 'write')
+
+/**
+ * Full mode: takes the unsaved edit of the file away whole, also when main no longer has the file; refused when the edit
+ * changed since it was read. Its text is kept as an earlier version, so `epic.undo` brings it back.
+ */
+export const epicDiscard = invokeChannel('epic.discard', z.object(target), epicFileSchema, 'project', 'write')
 
 /**
  * What «Save» did (ticket 11). `sent` — one message to the Orchestrator with `files`; `already` — those edits were sent
@@ -106,6 +118,7 @@ declare module './channels' {
   interface IpcContract {
     'epic.edit': typeof epicEdit
     'epic.undo': typeof epicUndo
+    'epic.discard': typeof epicDiscard
     'epic.save': typeof epicSave
   }
 }

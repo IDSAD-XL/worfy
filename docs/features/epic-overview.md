@@ -125,7 +125,17 @@ the text as `Your text`. It is kept in the window only, not across a restart of 
   opens a docs PR, and a line says what was sent: `Sent N files to the Orchestrator for a docs PR`, `These edits were
   sent to the Orchestrator already`, or `Autopilot runs the Orchestrator: nothing was sent`. When main changed the file
   after the edit, the sections that differ are shown side by side, `Your edit, not in main yet` and `main now`, nothing
-  is overwritten, and **Save** does not send that file.
+  is overwritten, and **Save** does not send that file. When main no longer has the file (a Ticket renamed or deleted
+  before **Save**), no tab shows it, so the edit stands over the tabs of every Epic's overview of the Project: which file
+  it was, **Show text**, **Copy text** and **Discard edit**. worfy neither moves such an edit to the new name nor drops it
+  by itself, and **Save** does not send it. After **Discard edit** the same place offers **Undo** until the overview is
+  closed. A section typed while main dropped its file is kept the same way on **Done**.
+- **Two windows, Full mode.** When another window (or a Linked machine) kept or took away an unsaved edit of the same
+  section since this one read it, **Done** keeps nothing: the section is shown as `Your text` and `The unsaved edit now`
+  (`main now` when that edit is gone), with **Edit again over that version** and **Discard your text**. An edit of
+  another section of the file goes in beside the first one. **Undo** of an edit another window changed is refused too, and
+  the newer edit is shown. A worfy of an older version on a Linked machine does not say which edit it saw: its **Done** and
+  **Undo** work as before.
 - **Silent mode.** **Done** writes the section to the file in the Workflow folder; there is no mark and no **Save**, and
   no repository is written. When the file changed on disk since it was read (an agent, `bin/ticket`), nothing is
   written: the section is shown as `Your text` and `On disk now`, with **Edit again over the version on disk**, which
@@ -181,7 +191,8 @@ refused, and from a commit a symbolic link is not a file. `ADR-NNNN` is found as
 
 - **Full mode.** worfy writes nothing into the repository ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)): an
   unsaved edit is its own state, kept in the Project's data folder with the blob of main it was made on and the new text
-  of the whole file, and shown over main with the mark. **Save** sends every unsaved edit of the Project to the
+  of the whole file, and shown over main with the mark. The version a window gives back with an edit, an Undo or a
+  Discard is that blob and the SHA-256 of the unsaved edit it was shown. **Save** sends every unsaved edit of the Project to the
   Orchestrator in one message, the same way as Save of a Product Session ([Product Session](product-session.md)), and
   the Orchestrator makes the commit and the docs PR. An edit main already carries leaves the data folder.
 - **Silent mode.** The edit is the write of the file in the Workflow folder, the one exception ADR-0123 adds to
@@ -203,13 +214,14 @@ refused, and from a commit a symbolic link is not a file. `ADR-NNNN` is found as
 | `src/main/epic/pdf-viewer.ts`, `src/main/browser/attach-policy.ts` (`pdfAttachRefusal`), `src/main/schemes.ts` | The PDF viewer: its in-memory partition, the `worfy-pdf` scheme that serves only the open PDF, the walls of its page |
 | `src/main/ipc/epic.ts` (`materialPrototype`), `src/main/results/prototype-viewer.ts`, `src/renderer/results/PrototypeViewer.tsx` | A prototype of the materials in the prototype viewer of Results, with the files beside it |
 | `src/shared/workflow/section-edit.ts` | The section an edit replaces, the Ticket's header left alone, the line endings and the BOM. Pure |
-| `src/shared/ipc/epic-edit.ts`, `src/main/ipc/epic-edit.ts`, `src/main/storage/epic-edits.ts` | The channels `epic.edit`, `epic.undo`, `epic.save`; the unsaved edits and kept versions in `epic-edits.json` of the Project's data folder |
+| `src/shared/ipc/epic-edit.ts`, `src/main/ipc/epic-edit.ts`, `src/main/storage/epic-edits.ts` | The channels `epic.edit`, `epic.undo`, `epic.discard`, `epic.save`; the unsaved edits and kept versions in `epic-edits.json` of the Project's data folder |
 | `src/main/product/save-signal.ts` (`saveOverview`) | The message **Save** sends the Orchestrator |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | Opening the view, Esc and **Back**, the header and the tabs Overview and Spec |
 | `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | The Tickets tab: by wave, drawn in parts, the text of an opened Ticket through `tickets.read` |
 | `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | The Materials tab: the files by kind, how each opens, two columns, Ask about this, the Epic's Results |
 | `src/renderer/epic-overview/WorkTab.tsx` | The Work tab |
 | `src/renderer/epic-overview/SectionEditor.tsx`, `src/renderer/epic-overview/MarkdownEditor.tsx`, `src/renderer/epic-overview/edits-store.ts` | **Edit** and **Done** by section, the CodeMirror editor, `not in main yet`, **Save**, **Undo**, both versions, the text typed |
+| `src/renderer/epic-overview/GoneEdits.tsx` | The edits whose file main no longer has: their text, **Copy text**, **Discard edit** and its **Undo** |
 | `src/renderer/canvas/nodes/EpicFrameNode.tsx`, `src/renderer/shell/sidebar/EpicsSection.tsx`, `src/renderer/project-panel/InWork.tsx`, `src/renderer/palette/commands.ts`, `src/renderer/markdown/epic-links.ts` | The entries: the frame, the sidebar, the Project panel, the palette, the Epic names in the Orchestrator's answers |
 
 **Data flow.** The view asks `epic.read` for the Epic. main takes the Epic's facts from the workflow model the window
@@ -225,14 +237,14 @@ mode) or writes the file after the version check (Silent mode); **Save** goes th
 - `test/contract/epic-read.test.ts`: the read channel, a picture and a PDF inside the bounds and refused outside them;
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: the PDF viewer serves only its PDF.
 - `test/unit/section-edit.test.ts`, `test/contract/epic-edit.test.ts`: the edit channel: a changed file refused, **Undo**
-  from the data folder, a Ticket's header untouched, CRLF kept, Full and Silent mode, a Linked machine without Full
+  from the data folder, an edit whose file is gone, two windows over one section, a Ticket's header untouched, CRLF kept, Full and Silent mode, a Linked machine without Full
   access refused; `test/contract/epic-save.test.ts`: **Save** and its message.
 - `test/unit/epic-overview-view.test.tsx`: the view, its header, tabs and entries;
   `test/unit/markdown-epic-links.test.tsx`: the Epic names in the Orchestrator's answers;
   `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, an Epic of 210 Tickets drawn in parts;
   `test/unit/epic-overview-materials.test.tsx`: the Materials tab; `test/unit/epic-overview-work.test.tsx`: the Work
   tab, with no call when it opens; `test/unit/epic-overview-edit.test.tsx`: **Edit**, **Done**, both versions, **Undo**,
-  the read-only cases, the keyboard and axe.
+  an edit whose file is gone, the read-only cases, the keyboard and axe.
 - `test/contract/prototype-viewer.test.ts`, `test/e2e/results-prototype-viewer.spec.ts`: a prototype of the materials in
   the viewer with the files beside it.
 - `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; a section of the
