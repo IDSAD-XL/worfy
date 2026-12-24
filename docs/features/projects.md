@@ -104,8 +104,9 @@ The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old pla
 4. `harness/bin/qmd-collections <name>` makes the collections at the new place and names them in the Profile again.
    `<name>-memory` keeps its path, so it is taken as it is.
 
-**"Add project".** The "+" of the Projects section opens it, and "Connect…" of Getting started asks for the same thing. The
-header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that nothing is written until Connect.
+**"Add project".** The "+" of the Projects section opens it, and "Connect…" of Getting started asks for the same thing,
+with the sidebar hidden too. The header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that
+nothing is written until Connect.
 
 **The account step.** When a Vendor has two Vendor accounts or more on the Machine of the Project, "Add project" first
 asks which account the new Project uses: "Claude account", "Codex account", one choice per such Vendor, each account by
@@ -490,7 +491,7 @@ holds worfy up. Removing the Project from the list does not end its pause.
   Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
   written at once is no edit. While a Save runs nothing closes the dialog, and an "Edit profile…" opened meanwhile keeps
   it open after the Save. When the settings are saved and only the own word list is refused, only the words are still an
-  edit.
+  edit. The reason of a refused Save goes away once the settings are saved.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to
