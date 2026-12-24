@@ -25,7 +25,14 @@
 // A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc
 // and its backdrop. It is drawn inside Project settings and over it: Esc closes this one alone, and
 // the focus goes back to "Edit profile…" there. While a save or a move runs, neither Esc nor the
-// backdrop closes it.
+// backdrop closes it. With unsaved edits (worfy-polish ticket 374) the backdrop does not close it, and
+// Esc and Cancel ask in the footer first: only "Discard edits" closes it, any other answer, Esc and a
+// further edit too, goes back to the form.
+//
+// A Profile without `mcp.allowed` gives its Sessions the default servers (DEFAULT_MCP_SERVERS), so the
+// field shows those; left as it is, it stays absent on Save. Under a list without one of them a line says
+// what new Sessions lack, and its button puts the names into the field (ticket 374). The other lists have
+// no such default: no lenses means none, and "Skills allowed" says itself what never set means.
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import '../canvas/actions/actions.css'
 import { AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES } from '../../shared/agent/plan-preset'
@@ -40,6 +47,8 @@ import {
   type ProfileMode,
 } from '../../shared/ipc/profile-edit'
 import type { GithubChoice } from '../../shared/ipc/projects'
+import { CANVAS_SERVER_NAME } from '../../shared/canvas/tools'
+import { DEFAULT_MCP_SERVERS } from '../../shared/workflow/mcp-servers'
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { McpProfileStatus } from '../session/McpChip'
 import { Dialog } from '../theme/kit/Dialog'
@@ -83,6 +92,9 @@ const styles = {
   account: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap', margin: '0 0 var(--space-2)' },
   footer: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderTop: '1px solid var(--border)' },
   footerMessage: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' },
+  /** Under the field, as close to it as a hint. */
+  missing: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-1)', margin: 'calc(-1 * var(--space-1)) 0 var(--space-2)' },
+  footerQuestion: { flex: 1, display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 },
   footerError: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
@@ -111,6 +123,16 @@ const LINKED_NOTE = 'This profile belongs to a Project of a Linked machine: edit
  * As null they would pass its check and be written: commands.verify null is "no check", tickets.path null "no tickets".
  */
 const TEXT_REQUIRED = new Set(['commands.verify', 'tickets.path'])
+const MCP_FIELD = 'mcp.allowed'
+
+/** What a list without some of the default servers takes from new Sessions, or null when it has them all or is no list. */
+function missingServers(list: unknown): { names: string[]; text: string } | null {
+  if (!Array.isArray(list)) return null
+  const names = DEFAULT_MCP_SERVERS.filter((name) => !list.includes(name))
+  if (names.length === 0) return null
+  const lost = names.map((name) => (name === CANVAS_SERVER_NAME ? 'no Canvas tools' : 'no search of ADRs, lessons and Tickets'))
+  return { names, text: `Without ${names.join(' and ')} new Sessions of this Project have ${lost.join(' and ')}.` }
+}
 
 export function EditProfile({ project, machine, readOnly, onClose, onSaved }: EditProfileProps) {
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
@@ -132,8 +154,18 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   /** The account step's read of the accounts runs: true from the moment the step opens until they came. */
   const [readingAccounts, setReadingAccounts] = useState(false)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
+  /** Esc or Cancel came over unsaved edits: the footer asks whether to drop them. */
+  const [asking, setAsking] = useState(false)
+  /** Counts the presses of "Add to the list": the list input, which keeps what is typed, starts again from the value. */
+  const [serversAdded, setServersAdded] = useState(0)
   const titleId = useId()
+  const questionId = useId()
   const checkSeq = useRef(0)
+  const keepButton = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  /** What had the focus as the question was asked; Cancel itself is taken off the page while it stands. */
+  const askedFrom = useRef<Element | null>(null)
+  const serversCell = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
@@ -152,6 +184,23 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       active = false
     }
   }, [project.path, machine, reads])
+
+  // The question takes the focus; answered, it gives it back to the field or the Cancel it was asked from.
+  useEffect(() => {
+    if (asking) {
+      keepButton.current?.focus()
+      return
+    }
+    const from = askedFrom.current
+    askedFrom.current = null
+    if (from === null) return
+    if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus()
+    else cancelButton.current?.focus()
+  }, [asking])
+  // The button is gone with its line once pressed: the focus goes to the field it filled.
+  useEffect(() => {
+    if (serversAdded > 0) serversCell.current?.querySelector('input')?.focus()
+  }, [serversAdded])
 
   const read = load.kind === 'form' ? load.read : null
   const edited = read !== null && JSON.stringify(values) !== JSON.stringify(read.values)
@@ -173,7 +222,27 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     const next = { ...values, ...changes }
     setValues(next)
     setMessage(null)
+    // An edit answers the question, and the focus stays where the person types.
+    askedFrom.current = null
+    setAsking(false)
     void check(next)
+  }
+
+  /** Esc and Cancel. */
+  const close = (): void => {
+    if (saving || moving) return
+    if (!edited) return onClose()
+    if (!asking) askedFrom.current = document.activeElement
+    setAsking(!asking)
+  }
+
+  /** What the field "MCP servers" shows: the Profile's list, or the default one its Sessions get without it. */
+  const servers = values[MCP_FIELD] ?? DEFAULT_MCP_SERVERS
+  const missing = missingServers(servers)
+  // The default list put back by hand is the absent one again; cleared, it is `[]`: no server, not the default.
+  const editServers = (list: string[] | null): void => {
+    const untouched = (read?.values[MCP_FIELD] ?? null) === null && JSON.stringify(list) === JSON.stringify(DEFAULT_MCP_SERVERS)
+    edit({ [MCP_FIELD]: untouched ? null : list })
   }
 
   const chooseAccount = (choice: GithubChoice): void => edit({ 'github.account': choice.account, 'workflow.finish': choice.finish })
@@ -413,9 +482,27 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
             {listField('review.ticket_lenses', 'Ticket lenses')}
             {/* One cell of the grid: the list, and under it the status of each name in the newest Session of the
                 Project, on this Machine only (worfy-mcp-live ticket 04). */}
-            <div key="mcp.allowed">
-              {listField('mcp.allowed', 'MCP servers')}
-              {thisMachine ? <McpProfileStatus path={project.path} names={values['mcp.allowed']} /> : null}
+            <div key={MCP_FIELD} ref={serversCell}>
+              <ListField key={serversAdded} path={MCP_FIELD} label="MCP servers" value={servers} issues={issues} disabled={locked} separator=", " onChange={editServers} />
+              {missing !== null ? (
+                <div style={styles.missing} data-testid="edit-profile-missing-servers">
+                  <span style={fieldStyles.hint}>{missing.text}</span>
+                  {viewOnly === null ? (
+                    <button
+                      type="button"
+                      className="w-action"
+                      disabled={locked}
+                      onClick={() => {
+                        editServers([...(servers as string[]), ...missing.names])
+                        setServersAdded((count) => count + 1)
+                      }}
+                    >
+                      Add to the list
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {thisMachine ? <McpProfileStatus path={project.path} names={servers} /> : null}
             </div>
             {listField('skills.allowed', 'Skills allowed', 'Empty and never set: all of them')}
           </>,
@@ -493,7 +580,8 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     <Dialog
       open
       // Not while a save or a move runs.
-      onClose={() => !saving && !moving && onClose()}
+      onClose={close}
+      closeOnBackdrop={!edited}
       labelledBy={titleId}
       className=""
       style={styles.dialog}
@@ -509,15 +597,31 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       </div>
       <div style={styles.body}>{body}</div>
       <div style={styles.footer}>
-        {footerText}
-        <button type="button" className="w-action" aria-disabled={saving || moving ? 'true' : undefined} onClick={() => !saving && !moving && onClose()}>
-          {viewOnly === null ? 'Cancel' : 'Close'}
-        </button>
-        {viewOnly === null ? (
-          <button type="button" className="w-action w-action--primary" disabled={!canSave} aria-disabled={canSave ? undefined : 'true'} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        ) : null}
+        {asking ? (
+          <div role="alertdialog" aria-labelledby={questionId} style={styles.footerQuestion}>
+            <span id={questionId} style={styles.footerMessage}>
+              Close without saving your edits?
+            </span>
+            <button ref={keepButton} type="button" className="w-action" onClick={() => setAsking(false)}>
+              Keep editing
+            </button>
+            <button type="button" className="w-action" onClick={onClose}>
+              Discard edits
+            </button>
+          </div>
+        ) : (
+          <>
+            {footerText}
+            <button ref={cancelButton} type="button" className="w-action" aria-disabled={saving || moving ? 'true' : undefined} onClick={close}>
+              {viewOnly === null ? 'Cancel' : 'Close'}
+            </button>
+            {viewOnly === null ? (
+              <button type="button" className="w-action w-action--primary" disabled={!canSave} aria-disabled={canSave ? undefined : 'true'} onClick={() => void save()}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
     </Dialog>
   )

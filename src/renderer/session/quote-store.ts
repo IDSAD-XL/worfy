@@ -18,7 +18,8 @@ import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComm
 //   (keepImageData), so a round sent before a restart needs no read back from main.
 // - One entry per Session of a Node (quoteKey): `<Project>/<Node>/<SDK session id>`. A Node that
 //   leaves the Layout or that the archive takes drops its entries (dropGoneQuotes, canvas/useLayout.ts);
-//   a Node keeps the entries of its SESSIONS_KEPT Sessions changed last, and an older one goes.
+//   a Node keeps the entries of its SESSIONS_KEPT Sessions changed last, and an older one goes, unless it has comments
+//   that did not go to the agent yet (worfy-polish ticket 368).
 // - A sent round keeps its message's text once (SentRound); SENT_KEPT sent quotes stay per Session,
 //   the newest; older ones lose their dim light, and a round with no quote left goes.
 // - A comment is on a quote of an agent's message or on lines of code (quote-comments.ts, CodeComment;
@@ -34,7 +35,8 @@ import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComm
 // - A Session that gets another id (worfy-polish ticket 359). Its temporary id became the real one: everything kept under
 //   the first goes to the second (quotesRenamed). Another Session took its place on the Node («New Orchestrator
 //   Session»): the comments on code not sent go to it (bringCode), the ones on messages stay with the Session whose
-//   messages they are on.
+//   messages they are on. After a `/clear`, a round whose message still waits in the Session's queue goes along with that
+//   queue (ticket 368): its prompt, or its removal, comes under the new id.
 // - The popover open in a Session is kept here too, by the same key, in memory alone: another Session shown neither
 //   shows it nor loses it, and a restart does.
 
@@ -46,7 +48,7 @@ export const WRITE_DELAY_MS = 300
 /** The sent quotes kept per Session. */
 export const SENT_KEPT = 500
 
-/** The Sessions of one Node whose comments are kept: the ones changed last. */
+/** The Sessions of one Node whose comments are kept when all of them were sent: the ones changed last. */
 export const SESSIONS_KEPT = 3
 
 /** The key of a Session's comments: `<Project>/<Node>/<SDK session id>`. */
@@ -209,7 +211,8 @@ export function flushQuotes(): void {
     written.set(key, kept)
     return kept
   }
-  for (const key of [...pending]) write(key)
+  // A write the storage refused is tried again with every later one: there may be room by then.
+  for (const key of [...pending, ...refused]) write(key)
 }
 
 /** The comments of `from` are in the entry of `to` now, in memory: the storage takes `to` first. */
@@ -237,10 +240,11 @@ export function changeQuotes(key: string, change: (state: QuoteState) => QuoteSt
   if (isEmpty(kept)) map.delete(key)
   else map.set(key, kept)
   pending.add(key)
-  // The Sessions of this Node past SESSIONS_KEPT, the ones changed longest ago, go.
+  // The Sessions of this Node past SESSIONS_KEPT, the ones changed longest ago, go; one with comments still to send stays.
   const node = nodeOf(key)
   const siblings = [...map.entries()].filter(([name]) => nodeOf(name) === node).sort(([, a], [, b]) => b.at - a.at)
-  for (const [name] of siblings.slice(SESSIONS_KEPT)) {
+  for (const [name, state] of siblings.slice(SESSIONS_KEPT)) {
+    if (state.drafts.length > 0 || state.pending.length > 0) continue
     map.delete(name)
     pending.add(name)
   }
@@ -359,9 +363,10 @@ export function followQuotes(sessionId: string, key: string): { key: () => strin
  * main renamed the live Session `from` to `to` (the `renamed` event). `sameConversation`: a temporary id became the one of
  * the Vendor (a new Codex Session has a uuid of worfy's own until its thread has an id), and what was kept for the
  * Session, the popover open in it too, goes to its new id. Otherwise another conversation began (`/clear`): what was kept
- * stays with the one it was written in. A message on its way goes to the Session either way.
+ * stays with the one it was written in, but for the rounds whose message is among `queued`, the texts the Session's
+ * queue has: they go on with it. A message on its way goes to the Session either way.
  */
-export function quotesRenamed(from: string, to: string, sameConversation: boolean): void {
+export function quotesRenamed(from: string, to: string, sameConversation: boolean, queued: readonly string[] = []): void {
   const viewed = liveKeys.get(from)
   liveKeys.delete(from)
   for (const message of onTheirWay) {
@@ -369,12 +374,24 @@ export function quotesRenamed(from: string, to: string, sameConversation: boolea
     message.sessionId = to
     message.key = `${nodeOf(message.key)}${to}`
   }
-  if (!sameConversation) return
   const own = [...new Set([...known().keys(), ...popovers.keys()])].filter((key) => key.endsWith(`/${from}`))
   for (const key of new Set(viewed === undefined ? own : [...own, viewed])) {
     const next = `${nodeOf(key)}${to}`
-    if (next !== key) moveQuotes(key, next)
+    if (next === key) continue
+    if (sameConversation) moveQuotes(key, next)
+    else moveWaiting(key, next, queued)
   }
+}
+
+/** The rounds under `from` whose message is among `queued` go under `to`. */
+function moveWaiting(from: string, to: string, queued: readonly string[]): void {
+  const state = readQuotes(from)
+  const goes = state.pending.filter((round) => queued.includes(round.message))
+  if (goes.length === 0) return
+  const ids = new Set(goes.map((round) => round.id))
+  changeQuotes(to, (now) => ({ ...now, pending: [...goes, ...now.pending] }))
+  changeQuotes(from, (now) => ({ ...now, pending: now.pending.filter((round) => !ids.has(round.id)) }), state.at)
+  wentTo(from, to)
 }
 
 /** The popover open in a Session; null without one. */

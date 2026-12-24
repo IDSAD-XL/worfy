@@ -10,16 +10,20 @@ import { ariaKeys, label as shortcutLabel } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { escapeBelongsToPopup } from '../theme/open-layers'
-import { attachFiles as attachFilesIn, roomFor, takeAttached, type FileKind } from './attach-files'
+import { attachFiles as attachFilesIn, takeAttached, type FileKind } from './attach-files'
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
 import { MaskedPieceMenu, MaskingBoundary, MaskSelection } from './composer/Masking'
 import { MaskingSheet } from './MaskingSheet'
+import { chipOf, GONE_NOT_SENT, mustRead, readChips, type Chip } from './draft-attachments'
+import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
-import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
+import { opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from './drafts'
+import { ApartMessages } from './ApartMessage'
+import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
+import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
@@ -27,7 +31,7 @@ import { PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS } from './product-session'
 import { useSlashMenu } from './SlashMenu'
 
 // The input field of a Session: Return sends, Shift+Return starts a new line, ↑ and ↓ in an empty
-// field step through the prompts sent before, and the field grows with its text. While the
+// field step through the prompts sent before, and the field grows with its text (growing-field.ts). While the
 // Session runs a turn, Return still sends: main puts the message in the Session's queue and sends
 // it after the turn (ticket 19); "Interrupt" (or Escape) stops the turn. Items of the bottom bar
 // come from composer/ (composer/index.ts): the model, effort and permission pickers and the queue
@@ -64,7 +68,9 @@ import { useSlashMenu } from './SlashMenu'
 // made again — another Session picked and back, another Project, a restart — opens with it, and a
 // send clears it. A failed send puts the text back, and so the draft too. When the link to a Linked machine lost the
 // answer to a send, the message may have been sent: the field says so, and the mark lives with the draft until the text
-// goes (worfy-polish ticket 319).
+// goes (worfy-polish ticket 319). The attachments are the draft's too (useAttachments; ticket 368): a field made again
+// has them, and asks main for what the storage does not hold, the bytes of the images, and whether each file is still
+// there. What is gone says why under the field, and the message does not go with it.
 //
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
@@ -127,9 +133,6 @@ export interface MessageInputHandle {
   drop(files: readonly File[]): void
 }
 
-/** The tallest the field grows before it scrolls, in px. */
-const MAX_HEIGHT = 200
-
 /** The items of the bar's two lines (composer/index.ts): the hint line's, and the controls line's. */
 const hintItems = composerItems.filter((item) => item.line === 'hint')
 const controlItems = composerItems.filter((item) => item.line === 'controls')
@@ -137,12 +140,6 @@ const controlItems = composerItems.filter((item) => item.line === 'controls')
 const sendItems = composerItems.filter((item) => item.line === 'send')
 /** The items a Product Session's field keeps, in one line; its send group keeps the send items. */
 const productItems = composerItems.filter((item) => item.line !== 'send' && !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
-
-/** An attachment shown as a chip; `key` tells two attachments of one name apart. */
-export interface Chip {
-  key: number
-  attachment: Attachment
-}
 
 function SendIcon() {
   return (
@@ -184,6 +181,7 @@ function FileIcon({ image }: { image: boolean }) {
 }
 
 type ImageAttachment = Extract<Attachment, { kind: 'image' }>
+type ImageChip = Chip & { attachment: ImageAttachment }
 
 /**
  * An object URL of an attached image's own bytes (the base64 `data` main gave back from `agent.attach`),
@@ -201,14 +199,15 @@ function imageObjectUrl(image: ImageAttachment): string | null {
 /**
  * The object URLs of the images among `chips`, by the chip's key (worfy-polish ticket 223). A URL is
  * made once for a chip, and revoked when its chip leaves — removed with ×, or the message sent — and
- * when the chips are taken off the screen. No bytes leave the renderer for it: no IPC, no copy in main.
+ * when the chips are taken off the screen. No bytes leave the renderer for it: no IPC, no copy in main. An image
+ * whose bytes main has not given back yet (a draft read from the storage) has none.
  */
 function useImageUrls(chips: readonly Chip[]): ReadonlyMap<number, string> {
   const made = useRef(new Map<number, string>())
   const [urls, setUrls] = useState<ReadonlyMap<number, string>>(() => new Map())
   useEffect(() => {
     const current = made.current
-    const images = chips.filter((chip): chip is Chip & { attachment: ImageAttachment } => chip.attachment.kind === 'image')
+    const images = chips.filter((chip): chip is ImageChip => chip.attachment.kind === 'image' && chip.attachment.data !== '')
     const kept = new Set(images.map((chip) => chip.key))
     for (const [key, url] of current) {
       if (kept.has(key)) continue
@@ -235,15 +234,19 @@ function useImageUrls(chips: readonly Chip[]): ReadonlyMap<number, string> {
 /**
  * The attachments of a message being written, each with its "×"; the Session Node shows them too. An
  * image is a square thumbnail of itself, its name and size on hover, "×" in its corner; a click opens it
- * at full size, ← and → go through the others (ImageGallery). Any other file is a chip: icon, name, size.
+ * at full size, ← and → go through the others (ImageGallery). Any other file is a chip: icon, name, size. An image of a
+ * draft read from the storage shows main's copy until its bytes are here; `onGone` hears of one whose copy does not load.
+ * One that is gone (`problem`) is outlined, with the reason on hover; the field says it in words.
  */
-export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; onRemove: (key: number) => void }) {
-  const urls = useImageUrls(chips)
+export function AttachmentChips({ chips, onRemove, onGone }: { chips: readonly Chip[]; onRemove: (key: number) => void; onGone: (key: number) => void }) {
+  const made = useImageUrls(chips)
+  const urlOf = ({ key, attachment, ref, problem }: Chip): string | undefined =>
+    made.get(key) ?? (attachment.kind === 'image' && ref !== undefined && problem === undefined ? (imageSrc({ ref, mediaType: attachment.mediaType }) ?? undefined) : undefined)
   // Which of the images with a thumbnail is open at full size.
   const [open, setOpen] = useState<number | null>(null)
-  const shown = chips.flatMap(({ key, attachment }) => {
-    const src = urls.get(key)
-    return src === undefined ? [] : [{ key, src, name: attachment.name }]
+  const shown = chips.flatMap((chip) => {
+    const src = chip.attachment.kind === 'image' ? urlOf(chip) : undefined
+    return src === undefined ? [] : [{ key: chip.key, src, name: chip.attachment.name }]
   })
   const remove = (key: number, name: string) => (
     <button type="button" className="w-attachment__remove" aria-label={`Remove ${name}`} data-testid="attachment-remove" onClick={() => onRemove(key)}>
@@ -253,12 +256,14 @@ export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; o
   return (
     <>
       <ul className="w-attachments" aria-label="Attachments">
-        {chips.map(({ key, attachment }) => {
+        {chips.map((chip) => {
+          const { key, attachment, problem } = chip
+          const gone = problem === undefined ? undefined : 'true'
           if (attachment.kind === 'image') {
-            const src = urls.get(key)
+            const src = urlOf(chip)
             const size = formatSize(attachment.size)
             return (
-              <li key={key} className="w-attachment-thumb" data-testid="attachment-chip" data-kind="image" title={`${attachment.name} · ${size}`}>
+              <li key={key} className="w-attachment-thumb" data-testid="attachment-chip" data-kind="image" data-gone={gone} title={problem ?? `${attachment.name} · ${size}`}>
                 <button
                   type="button"
                   className="w-attachment-thumb__open"
@@ -267,7 +272,7 @@ export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; o
                   disabled={src === undefined}
                   onClick={() => setOpen(shown.findIndex((each) => each.key === key))}
                 >
-                  {src === undefined ? <FileIcon image /> : <img src={src} alt="" />}
+                  {src === undefined ? <FileIcon image /> : <img src={src} alt="" onError={() => onGone(key)} />}
                 </button>
                 {/* The name and the size, for a screen reader; the eye has the thumbnail and the hover. */}
                 <span className="w-attachment-thumb__label">
@@ -279,7 +284,7 @@ export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; o
             )
           }
           return (
-            <li key={key} className="w-attachment" data-testid="attachment-chip" data-kind="file" title={attachment.path}>
+            <li key={key} className="w-attachment" data-testid="attachment-chip" data-kind="file" data-gone={gone} title={problem ?? attachment.path}>
               <FileIcon image={false} />
               <span className="w-attachment__name">{attachment.name}</span>
               <span className="w-attachment__size w-mono">{formatSize(attachment.size)}</span>
@@ -294,7 +299,8 @@ export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; o
 }
 
 export function MessageInput({ nodeId, sessionId, conversation = null, busy, history, recipient, draft, product = false, above = null, comments = 0, onSend, onInterrupt, ref }: MessageInputProps) {
-  const [text, setText] = useDraft(draft)
+  const key = useFieldKey(draft)
+  const [text, setText] = useDraft(key)
   // The field's selection, as the textarea reports it: a caret when both ends meet (the slash menu follows it).
   const [caret, setCaret] = useState(0)
   const [caretEnd, setCaretEnd] = useState(0)
@@ -304,17 +310,10 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [at, setAt] = useState<number | null>(null)
   const [error, setError] = useFieldProblem(text)
   // The text in the field may have been sent already: the link lost the answer to its send.
-  const doubted = useMayBeSent(draft)
+  const doubted = useMayBeSent(key)
   const [sending, setSending] = useState(false)
-  const [chips, setChips] = useState<Chip[]>([])
-  const nextKey = useRef(1)
-  // The chips as they are now, ahead of the next render: attaching is async, and its answer counts
-  // against the chips there are by then. Every change of the chips goes through changeChips.
-  const chipsNow = useRef<Chip[]>([])
-  // The attachments of a message being sent: they come back as chips if it is not sent.
-  const sendingCount = useRef(0)
-  // The answers of main awaited for files being attached: their chips are not there yet.
-  const attaching = useRef(0)
+  const files = useAttachments(key)
+  const { chips, check } = files
   const field = useRef<HTMLTextAreaElement>(null)
   const chooser = useRef<HTMLInputElement>(null)
   // A window on a Linked machine picks files with this Machine's dialog (the hidden input). The
@@ -324,21 +323,20 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
   // A window on a Linked machine has no shield, and main there refuses a choice: it neither reads nor sends a kept one.
-  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : draft, { text: text !== '', files: chips.length > 0 })
+  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : key, { text: text !== '', files: chips.length > 0 })
   const preview = useMaskingPreview(sessionId, text, masking)
+  // A field made again has the attachments of its draft: main says which are still there, and gives the images' bytes.
+  const live = disabled ? null : sessionId
+  useEffect(() => {
+    if (live !== null) void check(live)
+  }, [live, check])
   // The masked piece whose menu is open; it closes when the piece leaves the field.
   const [piece, setPiece] = useState<MaskedPiece | null>(null)
   const openPiece = piece !== null && text.includes(piece.placeholder) ? piece : null
   // A long paste the review sheet holds (MaskingSheet.tsx): nothing of it is in the field yet.
   const [held, setHeld] = useState<HeldPaste | null>(null)
 
-  // Grows with the text up to MAX_HEIGHT.
-  useLayoutEffect(() => {
-    const element = field.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`
-  }, [text])
+  useGrowingField(field, text)
 
   /** Reads the selection from the field: after a click, a key or a selection change moved it. */
   const readCaret = (element: HTMLTextAreaElement | null = field.current) => {
@@ -358,6 +356,17 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     setCaret(element.selectionStart)
     setCaretEnd(element.selectionEnd)
   }, [text])
+
+  // A refused message that comes back before the typed text, from whichever field sent it: the caret stays in its place.
+  useLayoutEffect(() => {
+    let since = keepPlace(key, 0)
+    return listen(key, () => {
+      const element = field.current
+      const now = keepPlace(key, 0)
+      if (element !== null && element.value !== '' && now.since > since.since) placeCaret.current = placeNow(key, { ...since, start: element.selectionStart, end: element.selectionStart }).start
+      since = now
+    })
+  }, [key])
 
   const edit = (value: string) => {
     setText(value)
@@ -405,30 +414,25 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     browsing,
   )
 
-  const changeChips = (change: (current: Chip[]) => Chip[]) => {
-    chipsNow.current = change(chipsNow.current)
-    setChips(chipsNow.current)
-  }
-
-  /** How many more attachments the message takes. */
-  const room = () => roomFor(chipsNow.current.length + sendingCount.current)
-
   /** Shows what main made of the attached things: chips for the taken ones, the reasons for the others. */
-  const took = (results: readonly AttachResult[], refused: readonly string[] = []) => {
-    const { taken, problem } = takeAttached({ results, refused }, room())
-    if (taken.length > 0) changeChips((current) => [...current, ...taken.map((attachment) => ({ key: nextKey.current++, attachment }))])
+  const took = (into: ReturnType<FieldAttachments['attach']>, results: readonly AttachResult[], refused: readonly string[] = []) => {
+    const { taken, problem } = takeAttached({ results, refused }, files.room())
+    if (taken.length > 0) into.add(taken.map(chipOf))
     setError(problem)
   }
 
+  /** Whose draft the attachments are for; none for a field without one. */
+  const holder = () => (draft === undefined ? undefined : draftHolder())
+
   /** Pasted or dropped files: read here, checked in main (attach-files.ts). */
-  const attachFiles = async (files: readonly File[], kind: FileKind) => {
+  const attachFiles = async (chosenFiles: readonly File[], kind: FileKind) => {
     if (sessionId === null) return
-    attaching.current += 1
+    const into = files.attach()
     try {
-      const { results, refused } = await attachFilesIn(files, kind, room(), sessionId, invoke)
-      took(results, refused)
+      const { results, refused } = await attachFilesIn(chosenFiles, kind, files.room(), sessionId, invoke, holder())
+      took(into, results, refused)
     } finally {
-      attaching.current -= 1
+      into.end()
     }
   }
 
@@ -438,27 +442,27 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       chooser.current?.click()
       return
     }
-    attaching.current += 1
-    void invoke('agent.attachPick', { sessionId }).then((result) => {
-      attaching.current -= 1
-      if (result.ok) took(result.value.results)
+    const into = files.attach()
+    const mine = holder()
+    void invoke('agent.attachPick', { sessionId, ...(mine === undefined ? {} : { holder: mine }) }).then((result) => {
+      if (result.ok) took(into, result.value.results)
       else setError(result.error)
+      into.end()
     })
   }
 
   /** Files chosen in this Machine's dialog: carried as bytes, like dropped ones. */
   const chosen = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])]
+    const picked = [...(event.target.files ?? [])]
     // Emptied, so that choosing the same file again is a change too.
     event.target.value = ''
-    if (disabled || files.length === 0) return
-    void attachFiles(files, 'dropped')
+    if (disabled || picked.length === 0) return
+    void attachFiles(picked, 'dropped')
   }
 
   const send = async () => {
     const message = text
-    const attached = chipsNow.current
-    if (disabled || sending || (message.trim() === '' && attached.length === 0 && comments === 0)) return
+    if (disabled || sending || (message.trim() === '' && files.now().length === 0 && comments === 0)) return
     // A send from a field a step offered a text to, whatever it sends: no ring on Send or on the step's button now (Getting started).
     const before = nodeId === undefined ? undefined : usePendingInput.getState().fields[nodeId]
     const offeredIn = nodeId !== undefined && (before === 'offered' || before === 'ready') ? nodeId : null
@@ -466,30 +470,38 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     setSending(true)
     setError(null)
     // The doubt about an earlier send of this text: it stays when this one is refused.
-    const earlier = draft === undefined ? undefined : readMayBeSent(draft)
+    const earlier = readMayBeSent(key)
     // Its Masking choices go with it: what the person chooses from now on is the next message's.
     const taken = masking.take()
     setText('')
-    if (draft !== undefined) clearDraft(draft)
-    changeChips(() => [])
+    const outgoing = files.take()
+    clearDraft(key)
     setAt(null)
-    sendingCount.current = attached.length
-    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
-    sendingCount.current = 0
-    setSending(false)
-    if (failure !== null) {
-      // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
-      // The text goes into the draft, also with this field gone; the files had this field alone.
-      const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
-      const shown = field.current !== null
-      taken.giveBack({ text: message !== '' && typed === '', files: shown && attached.length > 0, stands: typed !== '' || (shown && chipsNow.current.length + attaching.current > 0) })
-      setText((current) => (current === '' ? message : current))
-      if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
-      changeChips((current) => [...attached, ...current])
-      const lost = mayHaveBeenSent(failure)
-      const marked = (lost || earlier !== undefined) && draft !== undefined && markMayBeSent(draft, message, lost ? undefined : earlier)
-      setError(!lost ? failure : marked ? null : message !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
+    let attached = outgoing.chips
+    // What the storage gave back and main has not looked at yet, or did not find, is asked for now.
+    if (attached.some(mustRead)) {
+      const read = await readChips(attached, sessionId, invoke)
+      attached = attached.map((chip) => read.get(chip.key) ?? chip)
     }
+    const failure = attached.some(mustRead)
+      ? GONE_NOT_SENT
+      : await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
+    setSending(false)
+    // With the Node gone its drafts went, and nothing comes back to them.
+    if (failure === null || outgoing.gone()) {
+      outgoing.settle()
+      if (failure !== null) setError(failure)
+      return
+    }
+    // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
+    // They go into the draft, also with this field gone.
+    const lost = mayHaveBeenSent(failure)
+    const back = whereBack(key, message, lost)
+    taken.giveBack({ ...back, files: attached.length > 0 })
+    const marked = giveBack(back, { text: message, chips: attached, turn: outgoing.turn, lost, earlier })
+    outgoing.settle()
+    if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
+    setError(!lost ? failure : message !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -535,17 +547,18 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       const { selectionStart: start, selectionEnd: end } = event.currentTarget
       // A long one waits in the review sheet, the selection with it: the sheet puts it in, or nothing.
       if (sessionId !== null && opensSheet(pasted, masking)) {
-        setHeld({ text: pasted, start, end })
+        setHeld({ text: pasted, ...keepPlace(key, start, end) })
         return
       }
       if (start !== end) {
         placeCaret.current = start
         setText((current) => current.slice(0, start) + current.slice(end))
       }
+      const place = keepPlace(key, start)
       void masking.paste(pasted).then((masked) => {
-        const caretNow = field.current?.selectionStart ?? start
-        placeCaret.current = caretNow >= start ? caretNow + masked.length : caretNow
-        setText((current) => insertAt(current, start, masked))
+        const caretNow = field.current?.selectionStart ?? 0
+        const put = putAt(key, place, masked)
+        placeCaret.current = caretNow >= put.start ? caretNow + put.end - put.start : caretNow
         setAt(null)
       })
       return
@@ -563,14 +576,14 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   }
 
   useImperativeHandle(ref, () => ({
-    drop: (files) => {
+    drop: (dropped) => {
       const refusal = dropRefusal(sessionId, readOnly)
       if (refusal !== null) {
         setError(refusal)
         return
       }
       // A drop of no files (a file promise, such as a photo dragged from Photos) changes nothing: an earlier error stays.
-      if (files.length > 0) void attachFiles(files, 'dropped')
+      if (dropped.length > 0) void attachFiles(dropped, 'dropped')
     },
   }))
 
@@ -645,8 +658,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         }}
         onInsert={(inserted) => {
           setHeld(null)
-          placeCaret.current = held.start + inserted.length
-          setText((current) => insertAt(current.slice(0, held.start) + current.slice(held.end), held.start, inserted))
+          placeCaret.current = putAt(key, held, inserted).end
           setAt(null)
           field.current?.focus()
         }}
@@ -694,14 +706,17 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     </button>
   )
 
-  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, error].filter((each) => each !== null)
+  const gone = chips.flatMap(({ problem }) => (problem === undefined ? [] : [problem]))
+  // The line of the previous message speaks of its files too.
+  const problems = [doubted && error !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, error === GONE_NOT_SENT && gone.length === 0 ? null : error].filter((each) => each !== null)
   const errorLine =
     problems.length > 0 ? (
       <div className="w-composer__error" role="alert" data-testid="input-error">
         {problems.join('\n')}
       </div>
     ) : null
-  const attachments = chips.length > 0 ? <AttachmentChips chips={chips} onRemove={(key) => changeChips((current) => current.filter((chip) => chip.key !== key))} /> : null
+  const apart = <ApartMessages draft={key} onPutBack={masking.putBack} />
+  const attachments = chips.length > 0 ? <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} /> : null
   const fieldElement = (
     <textarea
       ref={field}
@@ -755,6 +770,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
           </div>
         </div>
         {errorLine}
+        {apart}
       </div>
     )
   }
@@ -800,6 +816,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         </div>
       </div>
       {errorLine}
+      {apart}
     </div>
   )
 }

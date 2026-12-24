@@ -18,7 +18,7 @@
 //   with `@` each get their line under the attachments.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageMaskingChoice } from '../../src/shared/ipc/agent'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
@@ -116,9 +116,22 @@ beforeEach(() => {
   } as unknown as WorfyBridge
 })
 
+// The modules a test loaded stop listening to the window after it, as in session-view.test.tsx: the window would keep every
+// one of them in memory (vi.resetModules).
+const onPageGone: [string, EventListenerOrEventListenerObject][] = []
+const listenOnWindow = window.addEventListener.bind(window)
+beforeAll(() => {
+  window.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+    if (type === 'pagehide' || type === 'beforeunload') onPageGone.push([type, listener])
+    listenOnWindow(type, listener, options)
+  }
+})
+afterAll(() => void (window.addEventListener = listenOnWindow))
+
 afterEach(async () => {
   // The draft of this test is written now: its timer must not write into the next test's storage.
   ;(await import('../../src/renderer/session/drafts')).flushDrafts()
+  for (const [type, listener] of onPageGone.splice(0)) window.removeEventListener(type, listener)
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.restoreAllMocks()
 })
@@ -162,7 +175,7 @@ async function pasteImage(field: HTMLElement) {
   await act(async () => {
     fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
   })
-  await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+  await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).not.toEqual([]))
 }
 
 /** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
@@ -397,6 +410,7 @@ describe('a masked piece and a selection', () => {
 
 /** The level at 2 of the slider, as a message carries it. */
 const CONTACTS = { level: 'secretsContacts', mode: 'mask' }
+const ALL = { level: 'allPersonal', mode: 'mask' } as const
 const BY_PROJECT = 'Masking: 0 masked, Secrets'
 const BY_CHOICE = 'Masking: 0 masked, Secrets + contacts'
 const MASKING_STORED = `worfy.draftMasking:${DRAFT_KEY}`
@@ -865,7 +879,7 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
   })
 
   it.each([
-    ['this Project', 'p-00000001', undefined],
+    ['this Project', 'p-00000001', { override: ALL, reveal: [] }],
     ['another Project', 'p-00000002', { override: CONTACTS, reveal: [] }],
   ])('goes by the settings just saved for %s before main answers the field again', async (_name, id, expected) => {
     const { until, settle } = held()
@@ -962,7 +976,64 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
     await settle()
     expect(shield()).toBe('Masking: 0 masked, All personal')
     await send()
-    expect(sent[1]?.masking).toBeUndefined()
+    expect(sent[1]?.masking).toEqual({ override: ALL, reveal: [] })
+  })
+
+  // worfy-polish ticket 377.
+  it.each([
+    ['a file sent', 'saved with the field open'],
+    ['a file sent', 'saved with the view closed'],
+    ['the text typed meanwhile', 'saved with the field open'],
+    ['the text typed meanwhile', 'saved with the view closed'],
+  ])('a level chosen for %s stays, though the Project hides more: weaker settings %s later open nothing', async (chosenFor, saved) => {
+    project = { level: 'allPersonal', mode: 'mask' }
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { until })
+    if (chosenFor === 'a file sent') await one.choose(2)
+    await pasteImage(one.field)
+    await one.send()
+    if (chosenFor !== 'a file sent') await one.choose(2)
+    await one.type(`ask ${EMAIL}`)
+    await settle()
+    const weaker = { level: 'off', mode: 'mask' } as const
+    if (saved.endsWith('closed')) one.view.unmount()
+    project = weaker
+    await settingsSaved(weaker)
+    const now = saved.endsWith('closed') ? await mount() : one
+    expect(now.field.value).toBe(`ask ${EMAIL}`)
+    await now.send()
+    expect(sent[1]?.masking).toEqual({ override: ALL, reveal: [] })
+  })
+
+  it('a message that waits beside a command keeps its level there, and brings it back: the command goes by the Project', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await type(`ask ${EMAIL}`)
+    await send()
+    await type('/compact')
+    await settle()
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    await type('and Anna')
+    await act(async () => void fireEvent.click(screen.getByTestId('apart-message-back')))
+    expect(field.value).toBe(`ask ${EMAIL}\n\nand Anna`)
+    await send()
+    expect(masking()).toEqual([{ override: CONTACTS, reveal: [] }, undefined, { override: CONTACTS, reveal: [] }])
+  })
+
+  it('and its Send as is, into an empty field alone', async () => {
+    const { until, settle } = held()
+    const { type, send, paste, asIs } = await mount(['Session is not running'], { until })
+    await paste(LOG)
+    await asIs('‹API_KEY_1›')
+    await send()
+    await type('/compact')
+    await settle()
+    await send()
+    await act(async () => void fireEvent.click(screen.getByTestId('apart-message-back')))
+    await send()
+    expect(masking()).toEqual([{ reveal: ['‹API_KEY_1›'] }, undefined, { reveal: ['‹API_KEY_1›'] }])
   })
 })
 
@@ -1086,14 +1157,13 @@ describe('a send that fails gives its level back only with what came back (worfy
     expect(shield()).toBe(BY_PROJECT)
   })
 
-  it.each([null, 0])('a view left just as the refusal of its file comes leaves the level to its own Session: another one starts by the Project (chosen meanwhile: %s)', async (meanwhile) => {
+  it.each([null, 0])('a view left just as the refusal of its file comes: the file waits in the draft under its level, for whichever Session has it next (chosen meanwhile: %s; worfy-polish ticket 368)', async (meanwhile) => {
     const { readDraftMasking } = await import('../../src/renderer/session/drafts')
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
       release = done
     })
     const one = await mount(['Session is not running'], { recipient: 'one', until })
-    const other = await mount([], { recipient: 'other', sessionId: 'other' })
     await one.choose(2)
     await pasteImage(one.field)
     await one.send()
@@ -1105,7 +1175,70 @@ describe('a send that fails gives its level back only with what came back (worfy
       one.view.unmount()
     })
     expect(readDraftMasking(DRAFT_KEY)?.override).toEqual(CONTACTS)
-    expect(other.shield()).toBe(BY_PROJECT)
+    const other = await mount([], { recipient: 'other', sessionId: 'other' })
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1)
+    expect(other.shield()).toBe(BY_CHOICE)
+  })
+
+  it('a view left with its file on the way: the refusal gives the file its level back in the draft (worfy-polish ticket 368)', async () => {
+    const { readDraftMasking } = await import('../../src/renderer/session/drafts')
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.choose(2)
+    await pasteImage(one.field)
+    await one.send()
+    await act(async () => one.view.unmount())
+    expect(readDraftMasking(DRAFT_KEY)).toBeNull()
+    await settle()
+    expect(readDraftMasking(DRAFT_KEY)?.override).toEqual(CONTACTS)
+    const again = await mount([], { recipient: 'again' })
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1)
+    expect(again.shield()).toBe(BY_CHOICE)
+  })
+
+  it.each(['goes', 'is made again'])('a view that %s with a file still being attached: a text refused at Off does not open the file (worfy-polish ticket 368)', async (then) => {
+    const { readDraftMasking } = await import('../../src/renderer/session/drafts')
+    project = { level: 'allPersonal', mode: 'mask' }
+    const { until, settle } = held()
+    const attach = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.choose(0)
+    await one.type(`ask ${EMAIL}`)
+    await one.send()
+    attachHeld = attach.until
+    await act(async () => {
+      fireEvent.paste(one.field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+    })
+    await act(async () => one.view.unmount())
+    if (then === 'is made again') await mount([], { recipient: 'again' })
+    await settle()
+    await attach.settle()
+    expect(readDraftMasking(DRAFT_KEY)?.override).toBeUndefined()
+    if (then === 'goes') await mount([], { recipient: 'again' })
+    await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toMatchObject({ text: `ask ${EMAIL}`, attachments: [{ kind: 'image' }] })
+    expect(sent[1]?.masking).toBeUndefined()
+  })
+
+  it.each([
+    ['the message went at Off', 0, null, undefined],
+    ['the message went stricter', 2, null, CONTACTS],
+    ['the next one is stricter', 0, 2, CONTACTS],
+    ['the next one is at Off', 2, 0, CONTACTS],
+  ])('a refused text joins the one typed meanwhile, and the stricter of the two levels stands: %s', async (_name, first, next, expected) => {
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(first)
+    await type('the first')
+    await send()
+    await type(`ask ${EMAIL}`)
+    if (next !== null) await choose(next)
+    await settle()
+    expect(field.value).toBe(`the first\n\nask ${EMAIL}`)
+    await send()
+    expect(sent[1]?.masking).toEqual(expected === undefined ? undefined : { override: expected, reveal: [] })
   })
 
   it('a level chosen meanwhile in an empty field another Session took is not the text’s that comes back', async () => {
@@ -1192,6 +1325,47 @@ describe('a paste main has not answered yet', () => {
     })
     await vi.waitFor(() => expect(field.value).toBe(`see ${LOG.replace(KEY, '‹API_KEY_1›')}!`))
     expect(field.value).not.toContain(KEY)
+  })
+
+  it('goes where the paste was when a refused message comes back before the typed text meanwhile', async () => {
+    const { until, settle } = held()
+    const { field, type, send, paste } = await mount(['Session is not running'], { until })
+    await type('the first')
+    await send()
+    await type('see ')
+    field.setSelectionRange(4, 4)
+    const pasted = held()
+    pasteHeld = pasted.until
+    await paste(LOG)
+    await settle()
+    expect(field.value).toBe('the first\n\nsee ')
+    await pasted.settle()
+    await vi.waitFor(() => expect(field.value).toBe(`the first\n\nsee ${LOG.replace(KEY, '‹API_KEY_1›')}`))
+  })
+
+  // worfy-polish ticket 377: the message was sent from a field that is gone.
+  it.each([
+    ['the field made again', 'see ', false],
+    ['a field left before main answered', 'see ', true],
+    ['an empty field: parted from the message', '', false],
+  ])('and so in %s', async (_name, typed, leaves) => {
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.type('the first')
+    await one.send()
+    await act(async () => one.view.unmount())
+    const again = await mount([], { recipient: 'again' })
+    if (typed !== '') await again.type(typed)
+    again.field.setSelectionRange(typed.length, typed.length)
+    const pasted = held()
+    pasteHeld = pasted.until
+    await again.paste(LOG)
+    if (leaves) await act(async () => again.view.unmount())
+    await settle()
+    await pasted.settle()
+    const { readDraft } = await import('../../src/renderer/session/drafts')
+    await vi.waitFor(() => expect(readDraft(DRAFT_KEY)).toBe(`the first\n\n${typed}${LOG.replace(KEY, '‹API_KEY_1›')}`))
+    if (!leaves) expect(again.field.selectionStart).toBe(again.field.value.length)
   })
 })
 

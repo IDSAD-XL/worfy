@@ -18,7 +18,8 @@
 // (storeImages), so the transcript shows it again after a restart: the window loads it by
 // worfy-image:// (src/main/images/protocol.ts), the history reader names it by the same hash
 // (imageRef, src/shared/transcript/parse.ts). The name is the hash of the bytes, so the same image
-// is kept once however often it is sent.
+// is kept once however often it is sent. An image of a message not sent yet is kept there too, until
+// its draft has it no more (draft-images.ts, worfy-polish ticket 368).
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
@@ -152,10 +153,20 @@ async function attachKept(source: Extract<AttachmentSource, { kind: 'kept' }>, t
   return image(name, source.mediaType, bytes)
 }
 
+/** A file attached before (worfy-polish ticket 368): as it is now, by the check a send makes, or why it cannot be sent. */
+async function attachedStill(source: Extract<AttachmentSource, { kind: 'attached' }>, target: AttachTarget): Promise<AttachResult> {
+  try {
+    return { ok: true, attachment: await recheck({ kind: 'file', name: source.name, path: source.path, size: 0, copied: source.copied }, target) }
+  } catch (error) {
+    return refuse(safeName(source.name), error instanceof Error ? error.message : String(error))
+  }
+}
+
 /** Checks one attachment and makes it ready to send; a refused one says why, and nothing is written for it. */
 export async function attach(source: AttachmentSource, target: AttachTarget): Promise<AttachResult> {
   try {
     if (source.kind === 'kept') return await attachKept(source, target)
+    if (source.kind === 'attached') return await attachedStill(source, target)
     return source.kind === 'path' ? await attachPath(source.path, target) : await attachBytes(source, target)
   } catch (error) {
     const name = safeName(source.kind === 'path' ? source.path : source.name)

@@ -503,12 +503,17 @@ registry that is there but cannot be read among them (a dangling link in its pla
 searched count as there), refuses a merge and a status write, and a push is judged by the
 main branch git names.
 
-**A scheduled run on Codex does not push.** With `WORFY_SCHEDULED_RUN=1`, which worfy sets for the Session of a
+**A scheduled run on Codex writes nothing to GitHub.** With `WORFY_SCHEDULED_RUN=1`, which worfy sets for the Session of a
 Schedule's run, a Codex Session is refused every `git push` and `gh pr create` (also as gh's alias `gh pr new`), in any
-folder, with the reason "A scheduled run does not push: it waits for a person" (`scheduled-push`). The guard reads a push
-as the rules above do, behind the same wrappers. On Claude Code worfy's own hook holds such a push until the owner
+folder, with the reason "A scheduled run does not push: it waits for a person" (`scheduled-push`), and every other write
+to GitHub — a comment, a review, a merge, an issue, a writing `gh api` or `curl` — with "A scheduled run does not write to
+GitHub: it waits for a person" (`scheduled-write`). Commands that only read go on. What a write is, is one rule with
+worfy's own hook on Claude Code ([Schedules](schedules.md)): the guard asks `harness/lib/scheduled-run-command.mjs`, a
+module built from the app's source, before any other rule. A command the rule cannot read, and any command when the
+module cannot be loaded, is refused as `scheduled-write`. On Claude Code worfy's hook holds a write until the owner
 answers, so the guard leaves it alone there. Codex runs a scheduled run in Full access with no such hook: without the
-Harness nothing holds its push. Autopilot (`WORFY_UNATTENDED` alone) pushes as before, on Codex and on Claude Code.
+Harness nothing holds its writes. Autopilot (`WORFY_UNATTENDED` alone) and a person's Session write as before, on Codex and
+on Claude Code.
 
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the

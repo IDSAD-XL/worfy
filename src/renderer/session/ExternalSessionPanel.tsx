@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
+import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { flattenSubagents, type SubagentStatus } from '../../shared/transcript/subagents'
@@ -16,10 +17,11 @@ import { ariaKeys, label, matches } from '../shortcuts/match'
 import { StatusChip, type Status } from '../theme/primitives'
 import { useFork } from './fork'
 import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession, type OpenedTurn } from './navigation'
-import { isRunning, useSessionNodeView } from './node-sessions'
+import { isRunning, useSessionNodeView, useSessionNodeViews } from './node-sessions'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
 import { SessionPicker } from './SessionPicker'
+import { sessionSource, useKnownSessions } from './session-source'
 import { SessionRail } from './SessionRail'
 import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
@@ -45,6 +47,11 @@ import './session.css'
 // Resume to continue» and Resume continues it on its Node through `sessions.resume`, with the Node's
 // Vendor and kind, then shows its live view; main's refusal (resume.ts) shows next to the button.
 // While worfy runs it, the line says so and Open shows the live view (read-only-line.ts).
+//
+// Where the Session was started goes by the rule of History (session-source.ts, worfy-polish ticket 375),
+// so a hit of the Command palette's «In transcripts», which has no Node, says the same as its row there: an
+// earlier conversation of the Orchestrator is worfy's and has Resume; its current one has Open, to the
+// Orchestrator. A Session of worfy that a process outside worfy runs says so and has no Resume meanwhile.
 //
 // A Subagent's window leads back to its parent (worfy-polish ticket 25): the arrow left of the title
 // (and ⌘[, Ctrl+[ elsewhere) goes to the Subagent that started it, or to its Session; the "of
@@ -143,6 +150,17 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   // A Session worfy started on a Session Node (worfy-polish ticket 75): shown here while it does not run, with Resume.
   const own = agentId === undefined ? worfyNodeOf(nodes, nodeId, sessionId) : undefined
   const ownRuns = isRunning(useSessionNodeView(projectId, own?.id ?? nodeId))
+  // The Session Node main runs it on may not name it yet: its id comes a little after the start.
+  const runView = Object.values(useSessionNodeViews()).find((view) => view.projectId === projectId && isRunning(view) && (view.sessionId === sessionId || view.sdkSessionId === sessionId))
+  // The Orchestrator's Node when this Session is its current conversation (ticket 375).
+  const orchestratorNode = nodes?.find((node) => node.kind === ORCHESTRATOR_KIND)
+  const orchestratorView = useOrchestratorView(orchestratorNode?.id ?? nodeId)
+  const orchestratorRuns = orchestratorNode !== undefined && orchestratorView !== undefined && orchestratorView.state !== 'closed'
+  const isOrchestrator = orchestratorNode?.data.sessionId === sessionId || (orchestratorRuns && orchestratorView.sessionId === sessionId)
+  const inWorfy = runView !== undefined || (own !== undefined && ownRuns) || (isOrchestrator && orchestratorRuns)
+  /** Where Open leads. */
+  const liveNodeId = runView?.nodeId ?? (isOrchestrator ? orchestratorNode?.id : own?.id)
+  const known = useKnownSessions(projectId, nodes, history, live)
   const readOnly = useReadOnly()
   // «Fork from here» (fork.ts) on a plain Session of worfy on Claude Code; a Session started elsewhere, a Subagent: none.
   const ownData = own === undefined ? null : readWorfySessionNodeData(own.data)
@@ -151,9 +169,10 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const [resuming, setResuming] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const session = live?.find((each) => each.sessionId === sessionId)
-  const sessionTitle = session?.name ?? history.find((each) => each.sessionId === sessionId)?.title ?? data?.name ?? `Session ${sessionId.slice(0, 8)}`
+  const recorded = history.find((each) => each.sessionId === sessionId)
+  const sessionTitle = session?.name ?? recorded?.title ?? data?.name ?? `Session ${sessionId.slice(0, 8)}`
   // The Vendor of a Session the Claude home does not record (a Codex thread): from its Node, else from the history.
-  const vendor = data?.vendor ?? history.find((each) => each.sessionId === sessionId)?.vendor
+  const vendor = data?.vendor ?? recorded?.vendor
   // The table of Masking is the Session's (worfy-prompt-privacy ticket 08): its Subagents' texts show its real values too.
   const maskedVendor = ownData?.vendor ?? vendor ?? UNNAMED_VENDOR
   const masking = isVendorId(maskedVendor) ? { vendor: maskedVendor, id: sessionId } : null
@@ -168,10 +187,21 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
     title = `Subagent ${subagent?.name ?? subagentTypeLabel(type) ?? agentId}`
     titleTooltip = `Subagent ${subagent?.name ?? type ?? agentId}`
   }
-  // The live entry says where it runs; once it is gone, the Node's data and the transcript do.
-  const desktop = session ? session.entrypoint === 'claude-desktop' : data?.source === 'desktop'
-  const cwd = session?.cwd ?? data?.cwd ?? history.find((each) => each.sessionId === sessionId)?.cwd
-  const line = readOnlyLine({ subagent: agentId !== undefined, worfy: own === undefined ? null : { running: ownRuns }, desktop })
+  const cwd = session?.cwd ?? data?.cwd ?? recorded?.cwd
+  // Where it was started, by the rule of History; null while neither a Node, the history nor the registry names it, and
+  // until the Layout and the live list came: without them the Orchestrator's current conversation, or a Session alive in
+  // a terminal, would look like one to resume, and main would start a second process over its transcript.
+  const named = recorded !== undefined || known.worfy.has(sessionId) || known.external.has(sessionId) || known.live.has(sessionId)
+  const startedIn = nodes === undefined || live === undefined || !named ? null : sessionSource({ sessionId, entrypoint: recorded?.entrypoint, vendor, origin: recorded?.origin }, known)
+  const line = readOnlyLine({
+    subagent: agentId !== undefined,
+    source: startedIn,
+    orchestrator: isOrchestrator,
+    running: inWorfy,
+    elsewhere: known.live.get(sessionId) ?? null,
+    // main continues a thread of another Vendor on the Node that names it (HistoryPopover.tsx makes one first).
+    resumable: own !== undefined || known.external.has(sessionId) || vendor === undefined || vendor === UNNAMED_VENDOR,
+  })
   // Transcript | Sequence (worfy-agent-turn ticket 05); opened on a turn, Sequence at it (ticket 08).
   const modes = useSessionMode(null, turn)
 
@@ -207,11 +237,9 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const source =
     agentId !== undefined
       ? [subagentTypeLabel(type), subagent?.model].filter((part) => part !== undefined && part !== null).join(' · ')
-      : own !== undefined
-        ? `worfy${cwd ? ` · ${cwd}` : ''}`
-        : desktop
-          ? 'Claude desktop'
-          : `terminal${cwd ? ` · ${cwd}` : ''}`
+      : startedIn === 'desktop'
+        ? 'Claude desktop'
+        : [startedIn, cwd].filter((part) => part !== null && part !== undefined && part !== '').join(' · ')
 
   return (
     <div className="w-session" data-testid="session-view" data-session-id={sessionId} data-node-id={nodeId} data-agent-id={agentId} data-read-only="true">
@@ -308,8 +336,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 {resuming ? 'Resuming…' : 'Resume'}
               </button>
             ) : null}
-            {line.action === 'open' && own !== undefined ? (
-              <button type="button" className="w-session__button" data-testid="session-open-live" title="Show the Session as worfy runs it" onClick={() => openSession({ nodeId: own.id, projectId })}>
+            {line.action === 'open' && liveNodeId !== undefined ? (
+              <button type="button" className="w-session__button" data-testid="session-open-live" title="Show the Session as worfy runs it" onClick={() => openSession({ nodeId: liveNodeId, projectId })}>
                 Open
               </button>
             ) : null}

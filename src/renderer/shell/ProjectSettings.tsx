@@ -431,7 +431,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       )}
 
       <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} onBuilt={() => {
-          if (edited) return false
+          // "Edit profile" may hold edits of its own, and it would close with this window.
+          if (edited || editingProfile) return false
           onClose()
           return true
         }}
@@ -754,7 +755,7 @@ interface TeamReviewerSectionProps {
   readOnly: boolean
   /**
    * "Build" or "Update" started the Session: the dialog closes, so the new Session Node is in sight, and answers
-   * true. A dialog with edits not saved stays open and answers false, so the edits are not lost.
+   * true. A dialog with edits not saved, or with "Edit profile" open, stays open and answers false, so the edits are not lost.
    */
   onBuilt: () => boolean
 }
@@ -774,6 +775,11 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [started, setStarted] = useState(false)
+  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press.
+  const builtNow = useRef(onBuilt)
+  useEffect(() => {
+    builtNow.current = onBuilt
+  })
 
   useEffect(() => {
     let active = true
@@ -799,7 +805,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
     // The other windows close their offer by main's event; this one does not wait for it, and an older main on a Linked
     // machine sends none. A Project of another Machine than the window's has no offer here.
     if (machine === undefined || machine === windowMachine()) closeReviewOffer(projectId)
-    if (!onBuilt()) setStarted(true)
+    if (!builtNow.current()) setStarted(true)
   }
 
   const remove = async (): Promise<void> => {

@@ -2054,6 +2054,13 @@
   object-fit: cover;
 }
 
+/* An attachment of a draft that is gone (worfy-polish ticket 368): the reason stands under the field. */
+.w-attachment[data-gone],
+.w-attachment-thumb[data-gone] .w-attachment-thumb__open {
+  border-color: var(--blocked-ring);
+  border-style: dashed;
+}
+
 /* The name and the size, for a screen reader only: the eye has the title on hover. */
 .w-attachment-thumb__label {
   position: absolute;
@@ -2083,6 +2090,60 @@
 
 .w-composer__error {
   white-space: pre-line;
+}
+
+/* The messages that were not sent and wait beside the field (worfy-polish ticket 377, ApartMessage.tsx). */
+.w-aparts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+/* On a Node: more of them than there is room for scroll, and the field stays. */
+.w-aparts[data-compact] {
+  flex: 0 1 auto;
+  gap: var(--space-1);
+  min-height: 0;
+  margin: 0 var(--space-3) var(--space-2);
+  overflow: auto;
+}
+.w-apart {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  font-size: var(--text-12);
+}
+.w-aparts[data-compact] .w-apart {
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  font-size: var(--text-11);
+}
+.w-apart__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.w-apart__why,
+.w-apart__files {
+  color: var(--text-secondary);
+}
+.w-apart__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-button.w-apart__back {
+  --button-height: var(--button-height-m);
+  font-size: var(--text-12);
+}
+.w-aparts[data-compact] .w-apart__back {
+  --button-height: var(--button-height-s);
+  font-size: var(--text-11);
 }
 
 .w-slash {

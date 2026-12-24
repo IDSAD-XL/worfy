@@ -490,7 +490,10 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
     // And the Masking choices of a message not sent yet (worfy-polish ticket 309).
     draftMaskingRenamed(event.from, sessionId)
     // And its comments and the one being written, while the conversation is the same (worfy-polish ticket 359).
-    quotesRenamed(event.from, sessionId, event.newConversation === undefined ? sameConversationGuess(event.from) : !event.newConversation)
+    // The rounds that wait in its queue go with the queue, whichever conversation it is (ticket 368).
+    const { logs } = useSessionLogs.getState()
+    const waiting = (logs[sessionId]?.queue ?? logs[event.from]?.queue)?.items ?? []
+    quotesRenamed(event.from, sessionId, event.newConversation === undefined ? sameConversationGuess(event.from) : !event.newConversation, waiting.map((each) => typedText(each.text)))
     useSessionLogs.setState(({ logs }) => {
       const from = logs[event.from]
       if (from === undefined) return { logs }

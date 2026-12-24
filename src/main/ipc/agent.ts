@@ -8,7 +8,7 @@
 // Attachments (ticket 20) are checked here: agent.attach and agent.attachPick make them (copies of
 // files from outside the Project go into the Project's data folder, attachments.ts, ADR-0005), and
 // agent.send checks again what the renderer hands back before the Session gets it (recheck), and
-// keeps a copy of each image it sends (storeImages, worfy-ui ticket 28).
+// keeps a copy of each image it sends (keepImages, worfy-ui ticket 28).
 //
 // An Autopilot command typed in a chat (`/worfy:epic-wave …`, worfy-flight-recorder ticket 22,
 // src/shared/autopilot/chat-command.ts) does not reach the agent: agent.send starts Autopilot through
@@ -34,8 +34,9 @@ import * as nativePath from 'node:path'
 import { basename, join } from 'node:path'
 import type { WebContents } from 'electron'
 import { sharedRegistry } from '../agent/app-registry'
-import { attach, attachmentImagesDir, recheck, storeImages, type AttachTarget } from '../agent/attachments'
+import { attach, attachmentImagesDir, recheck, type AttachTarget } from '../agent/attachments'
 import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
+import { dropDraftImages, keepDraftImage, keepImages } from '../agent/draft-images'
 import { closeRefusal } from '../agent/resume'
 import type { Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
@@ -54,6 +55,7 @@ import {
   agentAnswerQuestion,
   agentAttach,
   agentAttachPick,
+  agentDraftImages,
   agentCapabilities,
   agentClose,
   agentCommands,
@@ -298,17 +300,27 @@ export function agentHandlers(
   /** The MCP servers a caller names, as the Session has them: a Linked machine was shown their names masked. */
   const serversOf = async (event: { readonly sender?: unknown }, session: Session, names: readonly string[]): Promise<readonly string[]> =>
     isRemoteCall(event) ? serversFromLinked(registry(), session, names) : names
-  const attachAll = async (sessionId: string, sources: Parameters<typeof attach>[0][], keep = false) => {
+  const attachAll = async (sessionId: string, sources: Parameters<typeof attach>[0][], { keep = false, holder }: { keep?: boolean; holder?: string | undefined } = {}) => {
     const imagesDir = attachments.imagesDir()
     const target = { ...attachments.target(registry().get(sessionId).cwd), imagesDir }
     // One at a time: a refused file must not hide what the others became.
     const results: AttachResult[] = []
     for (const source of sources) {
       const result = await attach(source, target)
+      if (!result.ok || result.attachment.kind !== 'image' || (!keep && holder === undefined)) {
+        results.push(result)
+        continue
+      }
+      const { name } = result.attachment
+      if (!keep && holder !== undefined) {
+        const ref = await keepDraftImage(result.attachment, imagesDir, holder)
+        results.push(ref === null ? result : { ...result, ref })
+        continue
+      }
       // An image to keep (`keep`) is refused when its copy could not be written: nothing could bring it back.
       let failed: unknown = null
-      if (keep && result.ok && result.attachment.kind === 'image') await storeImages([result.attachment], imagesDir, (error) => (failed = error))
-      results.push(failed === null || !result.ok ? result : { ok: false as const, name: result.attachment.name, error: `${result.attachment.name} could not be kept: ${failed instanceof Error ? failed.message : String(failed)}` })
+      await keepImages([result.attachment], imagesDir, (error) => (failed = error))
+      results.push(failed === null ? result : { ok: false as const, name, error: `${name} could not be kept: ${failed instanceof Error ? failed.message : String(failed)}` })
     }
     return { results }
   }
@@ -369,7 +381,7 @@ export function agentHandlers(
           let list: Attachment[]
           try {
             list = await checked
-            await storeImages(list, attachments.imagesDir())
+            await keepImages(list, attachments.imagesDir())
           } finally {
             // Told when the message reaches the Session, refused or not, not when it is typed: behind a
             // command the message reaches the run that command starts, and that run journals it.
@@ -393,21 +405,26 @@ export function agentHandlers(
       })
       return { refused: null }
     }),
-    defineHandler(agentAttach, ({ sessionId, sources, keep }, { event }) => {
+    defineHandler(agentAttach, ({ sessionId, sources, keep, holder }, { event }) => {
       // A file named by its path is read on this Machine: from a Linked machine, only inside its Projects.
       const checked = sources.map((source) => (source.kind === 'path' ? { ...source, path: insideProjects(event, source.path, projects, 'the file') } : source))
-      return attachAll(sessionId, checked, keep)
+      return attachAll(sessionId, checked, { keep, holder })
     }),
-    defineHandler(agentAttachPick, async ({ sessionId }, { event }) => {
+    defineHandler(agentAttachPick, async ({ sessionId, holder }, { event }) => {
       registry().get(sessionId)
       const paths = await attachments.pickFiles(event.sender)
       // One message takes MAX_ATTACHMENTS at most: the files past that are neither read nor copied.
       const { results } = await attachAll(
         sessionId,
         paths.slice(0, MAX_ATTACHMENTS).map((path) => ({ kind: 'path', path })),
+        { holder },
       )
       const left = paths.slice(MAX_ATTACHMENTS).map((path) => basename(path))
       return { results: left.length === 0 ? results : [...results, { ok: false as const, name: left.join(', '), error: tooManyAttachments(left) }] }
+    }),
+    defineHandler(agentDraftImages, async ({ holder, refs }) => {
+      await dropDraftImages(attachments.imagesDir(), holder, refs)
+      return {}
     }),
     defineHandler(agentCommands, async ({ sessionId }) => ({ commands: await registry().get(sessionId).commands() })),
     // `local`: the link adapter never registers it. The check here keeps the values in, should a client without a

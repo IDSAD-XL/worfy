@@ -525,9 +525,14 @@ holds worfy up. Removing the Project from the list does not end its pause.
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
   "Change account…" opens the GitHub account step of "Add project": it lists the accounts gh knows with their push
   access and marks the Profile's account while gh lists it. Loading the list changes nothing; only an account picked
-  there sets the account and its finish, and Save waits while the accounts load. A list field the Profile does not have
-  stays absent when left empty; one it has, emptied, is written as an empty list, which for the MCP servers and the
-  skills allowed means "none". Under "MCP servers" each name of the list shows its status in the Session of the Project
+  there sets the account and its finish, and Save waits while the accounts load. The review lenses, the ticket lenses and the skills allowed
+  stay absent when the Profile does not have them and they are left empty; one it has, emptied, is written as an empty
+  list, which for the skills allowed means "none". "MCP servers" of a Profile without the list shows the default servers
+  its Sessions get, `plugin_worfy_qmd` and `worfy-canvas`: left as it is, the list stays absent, a name typed after them
+  is saved with them, and emptied, it is written as an empty list, "none". Under a list without one of the two a line says
+  what new Sessions lack, and "Add to the list" puts the missing names into the field; only Save writes them. With
+  unsaved edits a press beside the form does not close it, and Esc and Cancel ask "Close without saving your edits?":
+  "Discard edits" closes the form, "Keep editing", Esc or a further edit goes back to it. Under "MCP servers" each name of the list shows its status in the Session of the Project
   on this Machine, its Orchestrator or a Session Node, whose rows reached this window last; a name that Session does not
   have shows none, and with no
   such Session, or for a Project of a Linked machine, nothing shows. A claude.ai connector the Session's popover may not

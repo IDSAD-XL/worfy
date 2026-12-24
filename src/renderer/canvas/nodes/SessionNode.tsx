@@ -24,12 +24,14 @@ import { useInFocusTile } from '../../focus/focus-tile'
 import { invoke } from '../../ipc'
 import { writeAction, writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
-import { checkFiles, readFiles, roomFor, takeAttached } from '../../session/attach-files'
+import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
-import { clearDraft, draftKey, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from '../../session/drafts'
+import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
+import { ApartMessages } from '../../session/ApartMessage'
+import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
-import { AttachmentChips, type Chip } from '../../session/MessageInput'
+import { AttachmentChips } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
@@ -215,6 +217,9 @@ const productSessionLabel = (title: string): string => {
 
 /** What a Product Session's Node is called before its Session has an id, where a plain one says «New session». */
 const NEW_PRODUCT_SESSION = 'New Product Session'
+
+/** The field of a Node has one line: a space parts the texts in it. */
+const BETWEEN = ' '
 
 /** A drag that carries files, not text or a Node. */
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
@@ -567,14 +572,17 @@ function LiveSessionNode({
   // Its text may have been sent already: the link lost the answer to its send (worfy-polish ticket 319).
   const doubted = useMayBeSent(draftId)
   const [problem, setProblem] = useFieldProblem(draft)
-  const [chips, setChips] = useState<Chip[]>([])
+  // The attachments are the draft's too (worfy-polish ticket 368).
+  const files = useAttachments(draftId)
+  const { chips, check } = files
   const [dragging, setDragging] = useState(false)
-  const nextKey = useRef(1)
-  // The chips as they are now, ahead of the next render: attaching and sending are async, and each
-  // counts against the chips there are by then. Every change of the chips goes through changeChips.
-  const chipsNow = useRef<Chip[]>([])
-  // The attachments of a message being sent; set while one is on its way, so it goes once.
-  const sendingNow = useRef<Chip[] | null>(null)
+  // A message of this field is on its way: it goes once.
+  const sending = useRef(false)
+  // Main says which attachments of a draft read back are still there, and gives the images' bytes.
+  const live = running && readOnly === null ? view.sessionId : null
+  useEffect(() => {
+    if (live !== null) void check(live)
+  }, [live, check])
 
   const saved = info.sessionId
   const recorded = saved === undefined ? undefined : history.find((each) => each.sessionId === saved)
@@ -617,35 +625,32 @@ function LiveSessionNode({
     return null
   }
 
-  const changeChips = (change: (current: Chip[]) => Chip[]) => {
-    chipsNow.current = change(chipsNow.current)
-    setChips(chipsNow.current)
-  }
-
-  /** How many more attachments the message takes, counting those of a message on its way. */
-  const room = () => roomFor(chipsNow.current.length + (sendingNow.current?.length ?? 0))
-
   const send = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     const text = draft.trim()
-    const attached = chipsNow.current
-    if (readOnly !== null || sendingNow.current !== null || (text === '' && attached.length === 0)) return
+    if (readOnly !== null || sending.current || (text === '' && files.now().length === 0)) return
     // A side question (worfy-polish ticket 181) is refused before anything is started for it; main refuses it too.
     if (sideQuestionIn(text) !== null) return setProblem(SIDE_QUESTION_ELSEWHERE)
     // The message leaves the field at once, as in the Session view's field: what is typed, dropped
     // or removed while it is on its way (Resume can take a while) belongs to the next message.
-    sendingNow.current = attached
+    sending.current = true
     setProblem(null)
     // The doubt about an earlier send of this text: it stays when this one is refused.
     const earlier = readMayBeSent(draftId)
     setDraft('')
+    const outgoing = files.take()
+    let attached = outgoing.chips
     clearDraft(draftId)
-    changeChips(() => [])
     // Why the message was not sent; null when it was. `named: true` — ensure() has shown why.
     let failure: { named: true } | { named: false; problem: string } | null = null
     try {
       const sessionId = await ensure()
+      if (sessionId !== null && attached.some(mustRead)) {
+        const read = await readChips(attached, sessionId, invoke)
+        attached = attached.map((chip) => read.get(chip.key) ?? chip)
+      }
       if (sessionId === null) failure = { named: true }
+      else if (attached.some(mustRead)) failure = { named: false, problem: GONE_NOT_SENT }
       else {
         // The transcript shows the message when main gives it to Claude Code (a `prompt` event).
         const result = await invoke('agent.send', { sessionId, text, attachments: attached.map((chip) => chip.attachment) })
@@ -656,29 +661,38 @@ function LiveSessionNode({
     } catch (error) {
       failure = { named: false, problem: error instanceof Error ? error.message : String(error) }
     } finally {
-      sendingNow.current = null
+      sending.current = false
     }
-    if (failure === null) return
+    // With the Node gone meanwhile nothing comes back: its drafts went with it.
+    if (failure === null || outgoing.gone()) return outgoing.settle()
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
-    const typed = readDraft(draftId)
-    setDraft((current) => (current === '' ? text : current))
-    changeChips((current) => [...attached, ...current])
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
-    const marked = (lost || earlier !== undefined) && markMayBeSent(draftId, text, lost ? undefined : earlier)
-    if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : text !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
+    const back = whereBack(draftId, text, lost)
+    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier, between: BETWEEN })
+    outgoing.settle()
+    if (!failure.named) setProblem(!lost ? failure.problem : text !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
 
   /** Dropped files: read here; the Session started if it is not running; checked in main. */
-  const attachDropped = async (files: readonly File[]): Promise<void> => {
+  const attachDropped = async (dropped: readonly File[]): Promise<void> => {
     if (readOnly !== null) return setProblem(readOnly)
     setProblem(null)
-    const read = await readFiles(files, 'dropped', room())
+    const into = files.attach()
+    try {
+      await attachRead(into, dropped)
+    } finally {
+      into.end()
+    }
+  }
+
+  const attachRead = async (into: ReturnType<FieldAttachments['attach']>, dropped: readonly File[]): Promise<void> => {
+    const read = await readFiles(dropped, 'dropped', files.room())
     // Nothing to attach: no reason to start the Session.
     const sessionId = read.sources.length === 0 ? null : await ensure()
     if (read.sources.length > 0 && sessionId === null) return
-    const outcome = sessionId === null ? { results: [], refused: read.refused } : await checkFiles(read, sessionId, invoke)
-    const { taken, problem: refused } = takeAttached(outcome, room())
-    if (taken.length > 0) changeChips((current) => [...current, ...taken.map((attachment) => ({ key: nextKey.current++, attachment }))])
+    const outcome = sessionId === null ? { results: [], refused: read.refused } : await checkFiles(read, sessionId, invoke, draftHolder())
+    const { taken, problem: refused } = takeAttached(outcome, files.room())
+    if (taken.length > 0) into.add(taken.map(chipOf))
     setProblem(refused)
   }
 
@@ -704,7 +718,9 @@ function LiveSessionNode({
     void attachDropped([...event.dataTransfer.files])
   }
 
-  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, problem].filter((each) => each !== null)
+  const gone = chips.flatMap((each) => (each.problem === undefined ? [] : [each.problem]))
+  // The line of the previous message speaks of its files too.
+  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
 
   const act = (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setProblem(null)
@@ -838,9 +854,10 @@ function LiveSessionNode({
       </div>
       {chips.length > 0 ? (
         <div className="nodrag nowheel" style={styles.chips}>
-          <AttachmentChips chips={chips} onRemove={(key) => changeChips((current) => current.filter((chip) => chip.key !== key))} />
+          <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
+      <ApartMessages draft={draftId} between={BETWEEN} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
         <input
           style={styles.input}
