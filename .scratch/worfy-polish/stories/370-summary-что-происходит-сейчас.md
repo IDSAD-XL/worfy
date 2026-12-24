@@ -10,16 +10,16 @@ Kind: pr · Epic: worfy-polish · Ticket: 370 · PR: - · Language: ru
 
 ## 2. Когда идёт запрос
 
-Code: `src/main/assistant/summary/teller.ts:167-188` · key lines: 167, 174, 175, 177, 182
+Code: `src/main/assistant/summary/teller.ts:168-189` · key lines: 168, 169, 175, 176, 178, 183
 
 ```ts
+    if (marks.length === 0) return this.nothing()
     if (!this.stale(marks, now)) {
       this.unplan()
       this.failed = null
       this.problem = null
       return
     }
-    if (marks.length === 0) return this.nothing()
     if (this.out !== null) return
     if (this.failed !== null && !marksChanged(this.failed, marks, now)) return this.unplan()
     if (!this.allowed(false, marks)) return this.unplan()
@@ -45,14 +45,14 @@ Code: `src/main/assistant/summary/teller.ts:167-188` · key lines: 167, 174, 175
 
 ## 3. Вопрос, на который уже ответили
 
-Code: `src/main/assistant/summary/sessions.ts:142-147` · key lines: 144, 146
+Code: `src/main/assistant/summary/sessions.ts:167-172` · key lines: 169, 171
 
 ```ts
       case 'question_resolved': {
         const note = this.of(id)
         const mine = event.outcome === 'cancelled' ? [] : note.open.filter((each) => each.id === event.requestId)
         const done = mine.map((each): AnsweredNote => ({ question: each.text, answer: event.outcome === 'declined' ? null : kept(answerOf(event.answers, each.text)), at }))
-        return change({ open: note.open.filter((each) => each.id !== event.requestId), answered: [...note.answered, ...done].slice(-ANSWERED_KEEP) })
+        return change({ open: note.open.filter((each) => each.id !== event.requestId), settled: [...note.settled, ...done], answered: [...note.answered, ...done].slice(-ANSWERED_KEEP) })
       }
 ```
 
@@ -62,7 +62,28 @@ Code: `src/main/assistant/summary/sessions.ts:142-147` · key lines: 144, 146
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: заметки живут в памяти: после restart-а worfy знает о Session-е только то, что услышал с тех пор.
 
-## 4. Masking сводки
+## 4. Ход, который агент начал сам
+
+Code: `src/main/assistant/summary/sessions.ts:123-130` · key lines: 126, 127
+
+```ts
+  private turn(id: string, state: SessionState, at: number): boolean {
+    const note = this.of(id)
+    const works = note.state === 'works'
+    if (state === 'busy' && !works) Object.assign(note, { state: 'works', byItself: true, saidLast: note.said ?? note.saidLast, said: null, settled: [], at })
+    else if (state === 'idle' && works) Object.assign(note, { state: 'ended', open: [], at })
+    else return false
+    return true
+  }
+```
+
+- Что делает: `busy` без сообщения перед ним значит, что агент работает дальше сам: последние слова прошлого хода остаются отдельно, новых ещё нет. `idle` кончает ход, у которого не было `result`.
+- Почему здесь: у такого хода нет `prompt` (ADR-0029); найдено в review.
+- Без него: Orchestrator за работой назывался бы закончившим ход, а каждая его фраза просила бы нового текста.
+- Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
+- Риски и пробелы test-ов: события в test-ах посылает test; на настоящей Session порядок не проверен.
+
+## 5. Masking сводки
 
 Code: `src/main/assistant/summary/masks.ts:61-79` · key lines: 66, 69, 74, 76
 
@@ -94,38 +115,33 @@ Code: `src/main/assistant/summary/masks.ts:61-79` · key lines: 66, 69, 74, 76
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: настройки «не отправлять» у Masking нет. Не читаются настройки Project-а — он не входит в сводку целиком.
 
-## 5. Размер сводки
+## 6. Размер сводки
 
-Code: `src/main/assistant/summary/digest.ts:327-344` · key lines: 329, 333, 338
+Code: `src/main/assistant/summary/digest.ts:347-359` · key lines: 348, 350, 354
 
 ```ts
-  for (const entry of entries) {
-    const mask = maskOf(entry.owner)
-    if (mask === null) continue
-    const say: Say = (text, cut = DIGEST_TEXT_MAX) => {
-      if (text === null || text === undefined || text.trim() === '') return undefined
-      const masked = mask(text).replace(/\s+/gu, ' ').trim()
-      return masked.length > cut ? `${cutMasked(masked, cut - 1)}…` : masked
+  const kinds = new Map(made.map((each) => [each.kind, 0]))
+  const share = (max - size) / Math.max(1, kinds.size)
+  // Its share for each kind, then the room that is left, by weight.
+  for (const bound of [share, Number.POSITIVE_INFINITY]) {
+    for (const each of made) {
+      const length = each.line.length + 1
+      const own = kinds.get(each.kind)! + length
+      if (each.in || own > bound || size + length > max) continue
+      each.in = true
+      kinds.set(each.kind, own)
+      size += length
     }
-    const record = entry.record(say)
-    // The name of a Project may hold a word it hides, as any other text of it.
-    const line = JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
-    if (size + line.length + 1 > max) {
-      leftOut += 1
-      continue
-    }
-    lines.push(line)
-    size += line.length + 1
   }
 ```
 
-- Что делает: маскирует и режет каждый текст, кладёт записи по важности, пока они помещаются в 16 000 знаков, и считает, сколько не вошло.
-- Почему здесь: размер ограничен по ticket-у; число 16 000 выбрал исполнитель.
-- Без него: много Session-ов дали бы запрос без предела.
+- Что делает: сначала даёт каждому виду записей равную долю от 16 000 знаков, потом отдаёт оставшееся место по важности.
+- Почему здесь: размер ограничен по ticket-у; число 16 000 выбрал исполнитель, доли добавлены после review.
+- Без него: шестьдесят длинных сообщений Slack вытеснили бы из запроса все Session-ы и ответы человека.
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: длинное сообщение видно модели только началом, 400 знаков.
 
-## 6. Расход и предел
+## 7. Расход и предел
 
 Code: `src/main/assistant/budget/wake-gate.ts:59-65` · key lines: 60, 62, 63
 
@@ -145,7 +161,7 @@ export function assistantSummaryGate({ limits, byHand, wakesToday, requestsToday
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: настоящая цена запроса не измерена.
 
-## 7. Утро без пунктов не будит модель
+## 8. Утро без пунктов не будит модель
 
 Code: `src/main/assistant/wake/planner.ts:199-203` · key lines: 200, 202
 
@@ -163,9 +179,9 @@ Code: `src/main/assistant/wake/planner.ts:199-203` · key lines: 200, 202
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: пункт, пришедший после начала рабочих часов, ждёт обычной пачки.
 
-## 8. Что видит человек
+## 9. Что видит человек
 
-Code: `src/renderer/assistant/SummaryText.tsx:54-74` · key lines: 55, 59, 64, 70
+Code: `src/renderer/assistant/SummaryText.tsx:61-88` · key lines: 62, 66, 71, 83
 
 ```tsx
       <div className="w-asst-now__state">
@@ -181,10 +197,17 @@ Code: `src/renderer/assistant/SummaryText.tsx:54-74` · key lines: 55, 59, 64, 7
               {shown === null ? null : `Not updated since ${momentText(shown.at)}. `}
               {reasonText(problem)}
             </>
-          ) : null}
+          ) : shown === null ? null : (
+            // Heard, not seen: the new text took the place of the old one.
+            <span className="w-asst-now__heard">Up to date.</span>
+          )}
         </span>
         {old && problem.kind !== 'off' ? (
-          <button type="button" className="w-asst-button" data-action="update-summary" onClick={() => void updateSummary()}>
+          <button type="button" className="w-asst-button" data-action="update-summary" onClick={() => {
+              // The button goes once the request is out: the focus stays at the text, not lost with it.
+              card.current?.focus()
+              void updateSummary()
+            }}>
             Update now
           </button>
         ) : null}
@@ -197,22 +220,22 @@ Code: `src/renderer/assistant/SummaryText.tsx:54-74` · key lines: 55, 59, 64, 7
 - Требование: [Что делаем](../issues/370-summary-что-происходит-сейчас.md#что-делаем)
 - Риски и пробелы test-ов: вид проверен снимками в Chromium, не в Electron.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Числа, «By Project» и «What to take first» по-прежнему считает worfy без модели.
 - Чат и Session Assistant-а: в `runner.ts` изменена одна строка — причина утреннего пробуждения. Чат меняет ticket 371.
 - `harness/hooks/rules/assistant.md` ещё говорит «the morning summary»: папка принадлежит ticket-у 373.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- Test-ы модуля и его прямых пользователей: 111 файлов, exit 0. Изменённые — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0.
-- 27 mutant-ов красные; два одиночных guard-а в `teller.ts` повторяют друг друга, и красным test становится, когда сняты оба. gate fast не запускался: полный run — CI. Настоящих запросов к модели не было.
+- Test-ы модуля и его прямых пользователей: 121 файл, exit 0. Изменённые — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0.
+- 62 mutant-а красные; два одиночных guard-а в `teller.ts` повторяют друг друга, и красным test становится, когда сняты оба. gate fast не запускался: полный run — CI. Настоящих запросов к модели не было.
 
 ## Проверить себя
 
 ### 1. Запрос не удался, вкладка открыта, ничего не меняется. Когда будет следующий?
 Ответ: сам — никогда. Состояние сбоя запомнено, и запрос идёт только после другого изменения или по кнопке.
-Строки: `src/main/assistant/summary/teller.ts:167-188`
+Строки: `src/main/assistant/summary/teller.ts:168-189`
 
 ### 2. Два Session-а прячут разные адреса под именем `‹EMAIL_1›`. Почему в тексте Summary они не путаются?
 Ответ: сводка открывает значение таблицей своего Session-а и даёт ему имя в собственной таблице, одной на запрос.
