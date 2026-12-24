@@ -145,8 +145,16 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     // What was typed last counts too.
     send()
     const mine = unsavedNote(key)
-    if (mine === undefined) return
-    keepUnsaved(key, { text: withReturned(text, mine.text), known: [text] })
+    const element = textarea.current
+    if (mine === undefined || element === null) return
+    const both = withReturned(text, mine.text)
+    // At once, not when main has answered: what is typed next, and a refusal still on its way, go by the two texts.
+    last.current = both
+    const above = both.length - mine.text.length
+    const { selectionStart, selectionEnd } = element
+    element.value = both
+    element.setSelectionRange(above + selectionStart, above + selectionEnd)
+    keepUnsaved(key, { text: both, known: [text] })
     void resendUnsaved(projectId)
   }
 

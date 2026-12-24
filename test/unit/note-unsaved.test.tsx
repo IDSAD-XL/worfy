@@ -831,6 +831,51 @@ describe('a note of this Machine', () => {
     expect(mark()).toBeNull()
   })
 
+  /** Two texts are on their way as someone else writes the note; the first is refused. Returns what lets the second be answered. */
+  async function secondOnItsWay() {
+    await load()
+    main.held = []
+    await type('mine')
+    await type('mine, longer')
+    const answers = main.held
+    main.held = null
+    main.other('theirs')
+    act(() => main.tell())
+    answers[0]!()
+    await pass(0)
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+    return answers[1]!
+  }
+
+  it('Keep both holds when an earlier write is refused after it', async () => {
+    const answer = await secondOnItsWay()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
+    await pass(0)
+    expect(main.text).toBe('theirs\n\nmine, longer')
+    answer()
+    await pass(0)
+    await pass(2 * RESEND_MS)
+    expect(main.text).toBe('theirs\n\nmine, longer')
+    expect(field().value).toBe('theirs\n\nmine, longer')
+    expect(mark()).toBeNull()
+  })
+
+  it('Keep both shows the two at once, with the caret where it was, and typing goes on in them', async () => {
+    const answer = await secondOnItsWay()
+    field().setSelectionRange(1, 4)
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
+    const both = 'theirs\n\nmine, longer'
+    expect(field().value).toBe(both)
+    expect(both.slice(field().selectionStart, field().selectionEnd)).toBe('ine')
+    fireEvent.change(field(), { target: { value: `${field().value}, and on` } })
+    answer()
+    await pass(SEND_MS)
+    await pass(2 * RESEND_MS)
+    expect(main.text).toBe(`${both}, and on`)
+    expect(field().value).toBe(`${both}, and on`)
+    expect(mark()).toBeNull()
+  })
+
   it('does not take the texts of a Linked machine for its own', async () => {
     window.history.replaceState(null, '', `/?machine=${M}&project=${PROJECT}`)
     await load()
