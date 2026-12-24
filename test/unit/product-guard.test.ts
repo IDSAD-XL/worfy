@@ -760,6 +760,10 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ['gh api repos/acme/shop/issues/7/comments -f body=hi -H -XGET', 'gh api'],
     ['gh api graphql -f query="mutation { addComment(input: {}) { clientMutationId } }"', 'gh api'],
     ['gh api graphql -F query=@post.graphql', 'gh api'],
+    // One document of two operations, the second one run.
+    ['gh api graphql -f query="query A { viewer { login } } mutation B { x }" -f operationName=B', 'gh api'],
+    // An option worfy does not know: what comes after it cannot be read.
+    ['gh api --as-of-later-gh repos/acme/shop/issues/7/comments', 'gh api'],
     ['gh api graphql --input post.json', 'gh api'],
     ['gh api graphql -f query="query { viewer { login } }" -f query="mutation { x }"', 'gh api'],
     ['git push', 'git push'],
