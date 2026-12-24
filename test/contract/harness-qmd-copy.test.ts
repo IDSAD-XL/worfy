@@ -116,7 +116,7 @@ afterEach(() => {
 
 /** Nothing of the machine's own qmd, Harness and git settings, and no variable of a surrounding hook. */
 function env(): NodeJS.ProcessEnv {
-  const kept = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|GH_|GITHUB_|CLAUDE_|QMD_|XDG_|HARNESS_|EVAL_|PROJECT_CONNECT_|ELECTRON_RUN_AS_NODE$)/i.test(key)))
+  const kept = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|GCM_|GH_|GITHUB_|CLAUDE_|QMD_|XDG_|HARNESS_|EVAL_|PROJECT_CONNECT_|ELECTRON_RUN_AS_NODE$)/i.test(key)))
   return {
     ...withPath(kept, [join(root, 'bin'), NODE_DIR, ...(process.env.PATH ?? '').split(delimiter)]),
     HOME: home,
