@@ -547,6 +547,27 @@ describe('a refresh the service failed to answer', () => {
 
 // worfy-polish ticket 355: the service has ended the old refresh token by the time the new tokens are written, so a write
 // the system refuses must lose neither. What the file has not is answered from memory until a write goes through.
+describe('the tools asked for by a screen again (worfy-polish ticket 376)', () => {
+  it('while the list goes on, answers with that one; after it, or with another sign-in, asks the service anew', async () => {
+    await stub.close()
+    let lists = 0
+    stub = await startOAuthStub({ mcpDelay: ({ method }) => (method === 'tools/list' ? (++lists, 60) : 0) })
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const [first, second] = await Promise.all([proxy.serviceToolsOf(id), proxy.serviceToolsOf(id)])
+    expect(second).toBe(first)
+    expect(lists).toBe(1)
+    await proxy.serviceToolsOf(id)
+    expect(lists).toBe(2)
+    // Signed in again meanwhile: a list asked with the sign-in before it is not the new one's.
+    const before = proxy.serviceToolsOf(id)
+    store.setSignIn(id, { account: null, site: null, at: '2027-01-01T00:00:00.000Z' })
+    const after = proxy.serviceToolsOf(id)
+    await Promise.all([before, after])
+    expect(lists).toBe(4)
+  })
+})
+
 describe('a refreshed sign-in the disk refuses to keep', () => {
   /** A signed-in Integration with an open Session, and what its secrets were before the refresh. */
   async function signedIn(): Promise<{ id: string; client: Client; before: Record<string, string> }> {
