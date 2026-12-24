@@ -57,7 +57,10 @@ The move is refused before anything is written, with the reason in the form's fo
   make (or `git init`) lies inside another git repository;
 - git ignores files under the workflow paths on the side they would leave (`.scratch/` or `*.png` in `.gitignore`): only
   tracked files move, and these would stay where worfy no longer reads them. The reason names the first five and the
-  number of the rest, and says to add them to git (`git add -f`) and commit, or to take them out of there;
+  number of the rest, and says to add them to git (`git add -f`) and commit, or to take them out of there. A repository
+  of its own among them (a clone inside `.scratch/`) can only be taken out;
+- a workflow path has files on that side and git lists none under it: its name in git differs in case (`docs/ADR` for
+  `docs/adr`), or a link that git ignores leads there;
 - a file of the move already exists at its new place;
 - a PR of a Ticket's branch is open, or gh cannot tell. A Ticket's branch is its `Branch:` line or the Profile's
   branch template for its Epic. gh is asked as the Profile's `github.account` (`gh auth token -u <account>`), and as the
@@ -79,13 +82,14 @@ Before it starts, the move writes a marker beside `profile.json` (`.move-in-prog
 Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move
 was stopped half-way. The next move rolls that one back first and then moves (or only removes the marker when the
 Profile had been written). It refuses, keeps the marker and names what it found when either side changed since: a
-commit, a reset, a new file, an edit of a moved file. A new `.DS_Store`, `Thumbs.db` or `desktop.ini` is no such change.
-Only the move's own commits, removals and copies (with the content they had where they came from) are put back, and the
-copies are deleted one by one by name: a folder goes only once it is empty, so a file anybody else put there stays. A
-marker that cannot be read is refused with what to do: check both sides, put back by hand what that move left, then
-delete the marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group
-(Ctrl+C in a terminal, an app that signals the group on quit) also stops the git it runs, and the move then rolls back
-as after any failure. worfy gives a move up to 30 minutes.
+commit, a reset, a new file (also one git ignores, at the place of a moved file), an edit of a moved file. A new
+`.DS_Store`, `Thumbs.db` or `desktop.ini` is no such change, unless it stands where a moved file was. Only the move's
+own commits, removals and copies (with the content they had where they came from) are put back, and the copies are
+deleted one by one by name: a folder goes only once it is empty, so a file anybody else put there stays. A marker that
+cannot be read is refused with what to do: check both sides, put back by hand what that move left, then delete the
+marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group (Ctrl+C in
+a terminal, an app that signals the group on quit) also stops the git it runs, and the move then rolls back as after any
+failure. worfy gives a move up to 30 minutes.
 
 worfy's watches of the Project close for the move and open again after it, where the files are now: the Tickets, the
 documents (ADRs, `HANDOFF.md`) and the cached layout of the Project are read again. When the form has unsaved edits the

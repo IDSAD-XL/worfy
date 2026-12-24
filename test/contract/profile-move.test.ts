@@ -308,6 +308,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(refused.reason).toContain('git ignores workflow files in the repository')
     expect(refused.reason).toContain('(.scratch/epic-a/issues/01-one.md, .scratch/epic-a/spec.md)')
     expect(refused.reason).toContain('git add -f')
+    expect(refused.reason).not.toContain('git lists no file')
     expect(refused.reason).toContain('nothing moved')
     expect(profileText()).toBe(before)
     expect(count(repo)).toBe(2)
@@ -333,6 +334,52 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(refused.reason).not.toContain('06.png')
     expect(refused.reason).not.toContain('x.png')
     expect(existsSync(workflow)).toBe(false)
+  })
+
+  it('a file ignored by .git/info/exclude, in the Product Session folder too, is named like any other', async () => {
+    mkdirSync(join(repo, 'docs/product'))
+    writeFileSync(join(repo, 'docs/product/draft.txt'), 'draft')
+    writeFileSync(join(repo, '.scratch/epic-a/note.txt'), 'note')
+    mkdirSync(join(repo, '.git/info'), { recursive: true })
+    writeFileSync(join(repo, '.git/info/exclude'), '*.txt\n')
+    const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('(.scratch/epic-a/note.txt, docs/product/draft.txt)')
+  })
+
+  it('an ignored repository inside the Tickets folder is to be taken out: git add -f would not add it', async () => {
+    const clone = join(repo, '.scratch/clone')
+    mkdirSync(clone)
+    git(clone, 'init', '-q')
+    writeFileSync(join(clone, 'a.txt'), 'theirs')
+    ignore(repo, '/.scratch/clone/\n')
+    const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('(.scratch/clone/): take these folders out of there')
+    expect(refused.reason).not.toContain('git add -f')
+  })
+
+  it('a workflow path behind a link git ignores is refused by name: git lists nothing under it', async () => {
+    git(repo, 'rm', '-r', '-q', '--', 'docs')
+    mkdirSync(join(scratch, 'elsewhere/adr'), { recursive: true })
+    writeFileSync(join(scratch, 'elsewhere/adr/0001-a.md'), '# a\n')
+    symlinkSync(join(scratch, 'elsewhere'), join(repo, 'docs'), 'junction')
+    ignore(repo, '/docs\n')
+    const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('git lists no file under docs/adr in the repository')
+    expect(existsSync(workflow)).toBe(false)
+  })
+
+  it('a workflow path whose name in git differs in case is refused where the disk takes both for one', async () => {
+    git(repo, 'mv', 'docs/adr', 'docs/other')
+    git(repo, 'mv', 'docs/other', 'docs/ADR')
+    git(repo, 'commit', '-q', '-m', 'case')
+    // On a case-sensitive disk there is no docs/adr at all, and nothing of it to leave behind.
+    const sameFolder = existsSync(join(repo, 'docs/adr'))
+    const answer = await move(handlers(), 'silent')
+    if (sameFolder) expect((answer as { reason: string }).reason).toContain('git lists no file under docs/adr in the repository')
+    else expect(answer).toMatchObject({ status: 'moved', files: 3 })
   })
 
   it('files the Workflow folder ignores stop the move back to Full mode the same way', async () => {
@@ -361,8 +408,9 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(git(repo, 'ls-files', '--', '.scratch', 'docs').trim().split('\n')).toEqual(['.scratch/epic-a/issues/01-one.md', '.scratch/epic-a/spec.md', 'docs/adr/0001-a.md'])
     expect(readFileSync(join(repo, '.scratch/.DS_Store'), 'utf8')).toBe('finder')
     expect(readFileSync(join(workflow, '.scratch/epic-a/Desktop.ini'), 'utf8')).toBe('explorer')
-    // And there once more, over the Desktop.ini left in the Workflow folder.
+    // And there once more, over the Desktop.ini left in the Workflow folder, which stays out of the commit.
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
+    expect(git(workflow, 'ls-files').toLowerCase()).not.toContain('desktop.ini')
   })
 
   it('a tracked system file moves with the rest, but not over one that stands there', async () => {
@@ -384,6 +432,17 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(readFileSync(join(repo, 'docs/adr/.DS_Store'), 'utf8')).toBe('theirs')
   })
 
+  it('a tracked system file is added by its literal name, not one that stood where the name reads as a pattern', async () => {
+    for (const dir of ['[x]', 'x']) mkdirSync(join(repo, '.scratch', dir))
+    writeFileSync(join(repo, '.scratch/[x]/.DS_Store'), 'tracked')
+    git(repo, 'add', '-f', '-A')
+    git(repo, 'commit', '-q', '-m', 'finder')
+    mkdirSync(join(workflow, '.scratch/x'), { recursive: true })
+    writeFileSync(join(workflow, '.scratch/x/.DS_Store'), 'theirs')
+    expect(await move(handlers(), 'silent')).toMatchObject({ status: 'moved', files: 5 })
+    expect(git(workflow, 'ls-files').split('\n').filter((file) => file.endsWith('.DS_Store'))).toEqual(['.scratch/[x]/.DS_Store'])
+  })
+
   it('an edit of a tracked system file is an uncommitted change like any other', async () => {
     writeFileSync(join(repo, '.scratch/.DS_Store'), 'tracked')
     git(repo, 'add', '-f', '-A')
@@ -394,16 +453,17 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(refused.reason).toContain('the repository has uncommitted changes')
   })
 
-  it('a link at the new place is taken, even when it leads to an empty folder', async () => {
+  it.each(['an empty folder', 'nowhere'])('a link at the new place is taken, even when it leads to %s', async (where) => {
     const module = handlers()
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
     ignore(repo, '/.scratch\n')
-    mkdirSync(join(scratch, 'elsewhere'))
+    if (where !== 'nowhere') mkdirSync(join(scratch, 'elsewhere'))
     symlinkSync(join(scratch, 'elsewhere'), join(repo, '.scratch'), 'junction')
     const refused = (await move(module, 'full')) as { status: string; reason: string }
     expect(refused.status).toBe('refused')
     expect(refused.reason).toContain('.scratch is already in the repository')
-    expect(readdirSync(join(scratch, 'elsewhere'))).toEqual([])
+    if (where === 'nowhere') expect(existsSync(join(scratch, 'elsewhere'))).toBe(false)
+    else expect(readdirSync(join(scratch, 'elsewhere'))).toEqual([])
   })
 
   it('a folder with a .DS_Store and a file deeper in it is still a taken place', async () => {

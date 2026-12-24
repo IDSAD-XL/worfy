@@ -492,6 +492,37 @@ check "a new system file where a moved one was: kept" grep -q new "$R/docs/adr/T
 rm -f "$R/docs/adr/Thumbs.db"
 recover_then_back "that system file removed by hand"
 
+# Tickets git ignores and tracks all the same (`git add -f`): git status is silent on a new file at the place of a
+# moved one. Written after the kill it is a person's: refused by name, not written over.
+printf '/.scratch\n' >"$R/.gitignore"
+g -C "$R" add .gitignore
+g -C "$R" commit -q -m "ignore the tickets"
+ONE=".scratch/epic-a/issues/01-one.md"
+kill_at profile
+mkdir -p "$R/.scratch/epic-a/issues"
+printf 'written anew\n' >"$R/$ONE"
+check "an ignored new file where a moved one was: git status is silent" clean "$R"
+refused "an ignored new file where a moved one was" "$ONE"
+check "an ignored new file where a moved one was: kept" grep -q "written anew" "$R/$ONE"
+rm -f "$R/$ONE"
+recover_then_back "that new file removed by hand"
+# Killed between the removal and its commit: the files are gone from git's index, and one is written anew.
+kill_at from-commit
+g -C "$R" rm -r -q -- .scratch
+mkdir -p "$R/.scratch/epic-a/issues"
+printf 'written anew\n' >"$R/$ONE"
+refused "an ignored new file before the commit of the removal" "$ONE"
+check "an ignored new file before the commit of the removal: kept" grep -q "written anew" "$R/$ONE"
+rm -f "$R/$ONE"
+recover_then_back "that new file removed by hand, before the commit"
+# A file (or a link) where a folder of the moved files was.
+kill_at profile
+printf 'a file\n' >"$R/.scratch"
+refused "a file where the tickets folder was" "(.scratch)"
+check "a file where the tickets folder was: kept" grep -q "a file" "$R/.scratch"
+rm -f "$R/.scratch"
+recover_then_back "that file removed by hand, the folder back"
+
 # A marker that cannot be read: refused with what to do.
 printf '{"to":' >"$MARKER"
 run "$SET" -C "$R" --expect "$(fp)" --move silent >"$T/out" 2>"$T/err"
