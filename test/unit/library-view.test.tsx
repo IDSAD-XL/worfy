@@ -19,6 +19,7 @@ import { useResultLists } from '../../src/renderer/project-panel/results-store'
 import { CLIP_IDLE_DEADLINE_MS, LibraryHost, LibraryView, MOUNT_PER_FRAME } from '../../src/renderer/results/Library'
 import { closeLibrary, openLibrary, useLibrary } from '../../src/renderer/results/library-store'
 import { nameHoldsVisibleText } from './accessible-name'
+import { chooseOption, optionLabels, valueOf } from './own-fields'
 
 // The picture of a tile, counted (worfy-polish ticket 225): a tile draws its picture every time it is drawn itself, so
 // the count is the number of times the tiles were drawn.
@@ -465,16 +466,16 @@ describe('Library: days, filter, search, origin', () => {
   it('the Epic field keeps the Results of one Epic, with the kind and the search; «All Epics» shows every one again', () => {
     mountLibrary([story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
     const dialog = library()!
-    const epic = within(dialog).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement
-    expect(epic.value).toBe('')
-    expect([...epic.options].map((option) => option.textContent)).toEqual(['All Epics', 'demo-cart', 'worfy-memory', 'worfy-results'])
-    fireEvent.change(epic, { target: { value: 'worfy-results' } })
+    const epic = within(dialog).getByRole('combobox', { name: 'Epic' })
+    expect(valueOf(epic)).toBe('')
+    expect(optionLabels(epic)).toEqual(['All Epics', 'demo-cart', 'worfy-memory', 'worfy-results'])
+    chooseOption(epic, 'worfy-results')
     expect(libraryTiles().map((tile) => tile.getAttribute('data-result'))).toEqual(['screenshot:worfy-results/evidence/s1.png'])
     expect(storyRows()).toEqual([])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cards' }))
     expect(screen.getByText('Nothing matches.')).not.toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'All' }))
-    fireEvent.change(epic, { target: { value: '' } })
+    chooseOption(epic, '')
     expect(libraryTiles()).toHaveLength(2)
     expect(storyRows()).toHaveLength(1)
   })
@@ -485,12 +486,12 @@ describe('Library: days, filter, search, origin', () => {
     act(() => openLibrary(PROJECT, 'all', 'demo-cart'))
     await settle()
     expect(useLibrary.getState().open).toEqual({ projectId: PROJECT, filter: 'all', epic: 'demo-cart' })
-    expect((within(library()!).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement).value).toBe('demo-cart')
+    expect(valueOf(within(library()!).getByRole('combobox', { name: 'Epic' }))).toBe('demo-cart')
     expect(storyRows().map((row) => row.getAttribute('data-result'))).toEqual(['story:demo-cart/stories/a.md'])
     expect(libraryTiles()).toEqual([])
     act(() => openLibrary(PROJECT, 'all', 'shop-none'))
     await settle()
-    expect((within(library()!).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement).value).toBe('shop-none')
+    expect(valueOf(within(library()!).getByRole('combobox', { name: 'Epic' }))).toBe('shop-none')
     expect(screen.getByText('Nothing matches.')).not.toBeNull()
   })
 

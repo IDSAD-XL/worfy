@@ -38,6 +38,7 @@ import type { WorkDetail } from '../project-panel/work-sections'
 import { openLibrary } from '../results/library-store'
 import { PrototypeViewer } from '../results/PrototypeViewer'
 import { SplitDivider } from '../session/SplitDivider'
+import { Select } from '../theme/Select'
 import { askAboutFile } from './ask-about'
 import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
 import { EditableDoc } from './SectionEditor'
@@ -269,19 +270,13 @@ function MaterialViewer({ projectId, read, material, beside, onBeside, onClose }
             </button>
           ) : null}
           {tickets.length > 0 ? (
-            <select
+            <Select
               className="w-eo-mat__select"
               aria-label="Beside a Ticket"
               value={beside?.kind === 'ticket' ? String(beside.num) : ''}
-              onChange={(event) => onBeside(event.target.value === '' ? null : { kind: 'ticket', num: Number(event.target.value) })}
-            >
-              <option value="">Beside a Ticket…</option>
-              {tickets.map((ticket) => (
-                <option key={ticket.num} value={ticket.num}>
-                  {nn(ticket.num)} {ticket.title}
-                </option>
-              ))}
-            </select>
+              options={[{ value: '', label: 'Beside a Ticket…' }, ...tickets.map((ticket) => ({ value: String(ticket.num), label: `${nn(ticket.num)} ${ticket.title}` }))]}
+              onChange={(value) => onBeside(value === '' ? null : { kind: 'ticket', num: Number(value) })}
+            />
           ) : null}
           <button type="button" className="w-action" onClick={() => say(askAboutFile(projectId, material.path))} title="Put the path of this file into the input field of the conversation with the Orchestrator; nothing is sent">
             Ask about this

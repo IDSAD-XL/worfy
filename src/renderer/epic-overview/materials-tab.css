@@ -82,14 +82,8 @@
   gap: 6px;
 }
 
-.w-eo-mat__select {
+.w-select.w-eo-mat__select {
   max-width: 220px;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-button);
-  background: var(--surface-raised);
-  color: var(--text);
-  font: inherit;
 }
 
 .w-eo-mat__problem {

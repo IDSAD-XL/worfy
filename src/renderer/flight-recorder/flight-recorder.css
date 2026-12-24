@@ -44,7 +44,6 @@
   font-weight: 600;
 }
 
-.w-fr-select,
 .w-fr-button {
   font: inherit;
   color: var(--text);
