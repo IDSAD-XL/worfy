@@ -13,6 +13,7 @@ import { IntegrationsSection } from '../../src/renderer/integrations/Integration
 import { acceptLinkState } from '../../src/renderer/machines/useMachines'
 import { acceptLinkedState } from '../../src/renderer/projects/useProjects'
 import { McpChip } from '../../src/renderer/session/McpChip'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 // jsdom's Uint8Array is not Node's, which the link's crypto asks for.
@@ -66,7 +67,7 @@ beforeEach(async () => {
   acceptLinkedState(linked())
   machines.onLinked(() => act(() => acceptLinkedState(linked())))
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-}, 20_000)
+}, ms(20_000))
 
 afterEach(async () => {
   cleanup()
@@ -74,12 +75,12 @@ afterEach(async () => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   window.history.replaceState(null, '', '/')
   vi.restoreAllMocks()
-}, 20_000)
+}, ms(20_000))
 
 const row = (): HTMLElement => screen.getByTestId('integration-row')
 const sub = (): string => within(row()).getByTestId('integration-sub').textContent ?? ''
 const count = (channel: string): number => asked.filter((each) => each === channel).length
-const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 5_000, interval: 10 })
+const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: ms(5_000), interval: 10 })
 
 async function openSection(): Promise<void> {
   render(<IntegrationsSection project={{ id: machines.projectId, name: 'alpha' }} machine={machines.machine} readOnly={null} />)
@@ -227,7 +228,7 @@ it('an answer the link lost is not told as the service`s; when the Machine is ba
   machines.releaseTools()
   await machines.restoreLink()
   await until(() => expect(row().dataset.status).toBe('signed-in'))
-}, 20_000)
+}, ms(20_000))
 
 it('a sign-in finished while the link was away: the row says the connection was lost, then Signed in', async () => {
   await openSection()
@@ -239,7 +240,7 @@ it('a sign-in finished while the link was away: the row says the connection was 
   await machines.restoreLink()
   await until(() => expect(row().dataset.status).toBe('signed-in'))
   expect(within(row()).queryByRole('alert')).toBeNull()
-}, 20_000)
+}, ms(20_000))
 
 it('refused while the link was away: once it is back the row says why', async () => {
   await openSection()
@@ -255,7 +256,7 @@ it('refused while the link was away: once it is back the row says why', async ()
   await until(() => expect(within(row()).getByRole('alert').textContent).toBe('Jira: the service did not sign you in: the sign-in was cancelled or refused on its page'))
   await until(() => expect(row().dataset.status).toBe('needs-sign-in'))
   expect(machines.pages).toHaveLength(1)
-}, 20_000)
+}, ms(20_000))
 
 it('a sign-in asked for while the Machine is away is not told an older refusal as its own', async () => {
   await openSection()
@@ -272,7 +273,7 @@ it('a sign-in asked for while the Machine is away is not told an older refusal a
   await until(() => expect(row().dataset.status).toBe('needs-sign-in'))
   expect(within(row()).queryByRole('alert')).toBeNull()
   expect(count('integrations.signInFollow')).toBe(0)
-}, 20_000)
+}, ms(20_000))
 
 it('a sign-in that still goes on when the link is back is followed again', async () => {
   await openSection()
@@ -285,4 +286,4 @@ it('a sign-in that still goes on when the link is back is followed again', async
   await machines.finish()
   await until(() => expect(row().dataset.status).toBe('signed-in'))
   expect(count('integrations.signIn')).toBe(1)
-}, 20_000)
+}, ms(20_000))

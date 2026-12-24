@@ -21,6 +21,7 @@ import type { LinkedState } from '../../src/shared/ipc/linked'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { firstVendorAccount } from '../../src/shared/vendors/account'
 import { startOAuthStub } from '../fixtures/integrations/oauth-stub'
+import { ms } from '../time-scale'
 import { LinkBench } from './link-bench'
 
 const PROJECT = 'alpha-0000000a'
@@ -96,7 +97,7 @@ export async function integrationsMachines() {
   const calls = new RemoteCalls(a.service, { continueWithinMs: 100 })
   let onBetaCalls = new RemoteCalls(b.service)
   if (!a.service.isConnected(machine)) await a.service.connect(machine)
-  const shared = (): Promise<void> => vi.waitFor(() => expect(calls.machines().find((each) => each.id === machine)).toMatchObject({ online: true, sharing: 'yes' }), { timeout: 5_000, interval: 5 })
+  const shared = (): Promise<void> => vi.waitFor(() => expect(calls.machines().find((each) => each.id === machine)).toMatchObject({ online: true, sharing: 'yes' }), { timeout: ms(5_000), interval: 5 })
   await shared()
 
   /** The person approves on the service's page: where the service sends the browser back. */
@@ -137,7 +138,7 @@ export async function integrationsMachines() {
     },
     dropLink: async (): Promise<void> => {
       await b.service.stop()
-      await vi.waitFor(() => expect(calls.machines().find((each) => each.id === machine)?.online).toBe(false), { timeout: 5_000, interval: 5 })
+      await vi.waitFor(() => expect(calls.machines().find((each) => each.id === machine)?.online).toBe(false), { timeout: ms(5_000), interval: 5 })
     },
     restoreLink: async (): Promise<void> => {
       await bench.restart(b)
