@@ -966,6 +966,15 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, refusing)).toMatchObject([{ branch: 'ep/07', headSha: '', error: 'git rev-parse failed: fatal: detected dubious ownership' }])
     })
 
+    it('left behind for another branch in the same folder: the commits of the Ticket’s branch are read', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      gitIn(tree, 'reset', '-q', '--hard')
+      gitIn(tree, 'checkout', '-q', '-b', 'other')
+      expect(readFileSync(join(gitIn(tree, 'rev-parse', '--absolute-git-dir'), 'rebase-merge', 'head-name'), 'utf8')).toContain('ep/07')
+      expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', branch: 'ep/07', error: null }])
+    })
+
     it('is nobody’s for another Ticket, and its deleted folder is not taken for the detached checkout', async () => {
       diverged('ep/07')
       stopped(tree)

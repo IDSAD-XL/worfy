@@ -208,7 +208,10 @@ export async function ticketSubjects(
     const held = (await rebasedWorktrees(checkout, run)).filter(({ branch }) => ours(branch))
     const rebased = held.find(isNamed) ?? (attached[0] ? undefined : held[0])
     const path = rebased ? await folderOf(rebased.path, 'HEAD', checkout) : null
-    return path === null ? attached[0] : { path, branch: rebased!.branch, head: (await run(path, ['rev-parse', 'HEAD'])).trim() }
+    if (path === null) return attached[0]
+    const [head, ref] = (await run(path, ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD'])).split(/\r?\n/u)
+    // Another branch was checked out there since: the rebase was left behind, though its files are still in place.
+    return ref === 'HEAD' || ref === `refs/heads/${rebased!.branch}` ? { path, branch: rebased!.branch, head: head! } : attached[0]
   }
 
   const found = await Promise.all(
