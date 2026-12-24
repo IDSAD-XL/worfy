@@ -20,7 +20,9 @@ import { invoke, invokeOn, windowMachine } from '../ipc'
 import { IntegrationsSection } from '../integrations/IntegrationsSection'
 import { EditProfile } from '../projects/EditProfile'
 import { ProjectAccountField } from '../projects/ProjectAccount'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { closeReviewOffer } from '../projects/review-offer'
+import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { useReadOnly } from '../projects/useProjects'
 import { SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
@@ -132,7 +134,9 @@ const VENDOR_OPTIONS: readonly { value: VendorChoice; label: string }[] = [
  * widens for it.
  *
  * A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc,
- * its backdrop, and the focus back on what opened it.
+ * its backdrop, and the focus back on what opened it. With edits of General not saved (worfy-polish ticket 400), on
+ * either tab, a press on the backdrop does not close it, and Esc, Cancel and Close ask first; what goes to main at once
+ * is no edit. While a Save runs nothing closes it: a refused one leaves the edits in it.
  */
 export function ProjectSettings({ project, machine, onClose }: ProjectSettingsProps) {
   // The calls go to the Project's Machine.
@@ -166,6 +170,11 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const [saving, setSaving] = useState(false)
   // "Edit profile" is open over the window; the line its Save left.
   const [editingProfile, setEditingProfile] = useState(false)
+  // As it is when main answers a Save: "Edit profile" may be opened after the press.
+  const editingProfileNow = useRef(editingProfile)
+  useEffect(() => {
+    editingProfileNow.current = editingProfile
+  })
   const [tab, setTab] = useState<'general' | 'integrations'>('general')
   const [profileSaved, setProfileSaved] = useState<string>()
   // The window gives the focus back to "Edit profile…" when it closes (theme/kit/Dialog.tsx).
@@ -219,6 +228,18 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const words = ownWordList(wordsText.split('\n'))
   const wordsEdited = loadedWords !== undefined && JSON.stringify(words) !== JSON.stringify(loadedWords)
   const edited = wordsEdited || (templates !== undefined && loadedFields !== undefined && fieldsKey(templates, terminalShell, vendor, folders, inbox, masking) !== loadedFields)
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
+  const close = (): void => {
+    if (!saving) closeOrAsk()
+  }
+  /** A field's setter as the person uses it: an edit answers the question. */
+  const byHand =
+    <T,>(set: (value: T) => void) =>
+    (value: T): void => {
+      answerByEdit()
+      set(value)
+    }
+
   useEffect(() => {
     if (loaded) firstField.current?.focus()
   }, [loaded])
@@ -227,7 +248,9 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const invalid = ACTIONS.some((action) => errors[action] !== undefined)
 
   const save = async (): Promise<void> => {
-    if (!templates || invalid || readOnly !== null) return
+    if (!templates || invalid || saving || readOnly !== null) return
+    // Enter in a field saves also while the question stands.
+    answerByEdit()
     setSaving(true)
     // The whole settings go back: the templates, and the shell when one is chosen or was saved before.
     // "Default vendor": a Vendor, or null to clear a saved one; nothing when none was saved or chosen,
@@ -251,11 +274,18 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       setFailure(result.error)
       return
     }
+    // Saved, whatever comes of the word list: what the fields say now is no edit any more.
+    setLoadedFields(fieldsKey(templates, terminalShell, vendor, folders, inbox, masking))
+    setSavedVendor(vendor === 'none' ? undefined : vendor)
+    setLoadedFolders(folders)
+    setLoadedInbox(inbox)
+    setLoadedMasking(masking)
     // The own word list goes on its own `local` channel to the Masking store, never with the settings.
     const wordsSaved = wordsEdited ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
     setSaving(false)
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
-    else onClose()
+    // "Edit profile" may hold edits of its own, and it would close with this window.
+    else if (!editingProfileNow.current) onClose()
   }
 
   // The defaults depend on the Harness on the machine (worfy-harness ticket 12): main says which.
@@ -269,11 +299,11 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   }
 
   return (
-    <Dialog open onClose={onClose} labelledBy={titleId} className="" style={tab === 'integrations' ? { ...styles.dialog, width: 820 } : styles.dialog} data-testid="project-settings">
+    <Dialog open onClose={close} closeOnBackdrop={!edited} labelledBy={titleId} className="" style={tab === 'integrations' ? { ...styles.dialog, width: 820 } : styles.dialog} data-testid="project-settings">
       <h2 id={titleId} style={styles.title}>
         Project settings
       </h2>
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={byHand(setTab)}>
       <TabList className="w-int-tabs" aria-label="Project settings">
         <Tab value="general" className="w-int-tab" data-testid="project-settings-tab-general">
           General
@@ -285,7 +315,13 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       <TabPanel value="integrations">
         <IntegrationsSection project={project} machine={machine} readOnly={readOnly} />
         <div style={{ ...styles.actions, justifyContent: 'flex-end', marginTop: 'var(--space-3)' }}>
-          <Button onClick={onClose}>Close</Button>
+          {asking ? (
+            <DiscardQuestion onKeep={keep} onDiscard={onClose} Answer={Button} />
+          ) : (
+            <Button ref={cancelButton} aria-disabled={saving} onClick={close}>
+              Close
+            </Button>
+          )}
         </div>
       </TabPanel>
       <TabPanel value="general">
@@ -313,7 +349,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
                   placeholder="Not configured"
                   aria-invalid={error !== undefined}
                   aria-describedby={error ? `${id}-error` : undefined}
-                  onChange={(event) => setTemplates({ ...templates, [action]: event.target.value })}
+                  onChange={(event) => byHand(setTemplates)({ ...templates, [action]: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') void save()
                   }}
@@ -339,7 +375,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
             style={styles.input}
             value={terminalShell ?? 'powershell'}
             options={shells.map((shell) => ({ value: shell.id, label: shell.found ? shell.label : `${shell.label} — not found on this machine` }))}
-            onChange={setTerminalShell}
+            onChange={byHand(setTerminalShell)}
             data-testid="project-settings-shell"
           />
           <span style={styles.hint}>Applies to the next shell: Restart a Terminal, or open a new one.</span>
@@ -352,7 +388,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
             Default vendor
           </label>
           {/* Named by the label above; Esc on its open list closes the list alone, not this window. */}
-          <Select<VendorChoice> id={vendorId} style={styles.input} value={vendor} options={VENDOR_OPTIONS} onChange={setVendor} data-testid="project-settings-vendor" />
+          <Select<VendorChoice> id={vendorId} style={styles.input} value={vendor} options={VENDOR_OPTIONS} onChange={byHand(setVendor)} data-testid="project-settings-vendor" />
           <span style={styles.hint}>
             Listed first in New session. The Orchestrator runs on it from its next start: New Orchestrator Session, or the next start of worfy. Ship ticket runs on {vendorLabel(SHIP_TICKET_VENDOR)}{' '}
             whatever is chosen here.
@@ -376,7 +412,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
                   <code className="w-mono" style={styles.folderPath} title={folder}>
                     {folder}
                   </code>
-                  <Button aria-label={`Remove ${folder}`} disabled={readOnly !== null} onClick={() => setFolders(folders.filter((each) => each !== folder))}>
+                  <Button aria-label={`Remove ${folder}`} disabled={readOnly !== null} onClick={() => byHand(setFolders)(folders.filter((each) => each !== folder))}>
                     Remove
                   </Button>
                 </li>
@@ -393,7 +429,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         <section style={styles.field} aria-label="Pull requests" data-testid="project-settings-pr-inbox">
           <div style={styles.toggle}>
             <span style={styles.label}>Read pull requests from GitHub</span>
-            <SettingSwitch label="Read pull requests from GitHub" checked={inbox} onChange={setInbox} disabled={readOnly !== null} title={readOnly ?? undefined} testId="project-settings-pr-inbox-switch" />
+            <SettingSwitch label="Read pull requests from GitHub" checked={inbox} onChange={byHand(setInbox)} disabled={readOnly !== null} title={readOnly ?? undefined} testId="project-settings-pr-inbox-switch" />
           </div>
           <span style={styles.hint}>
             The Pull requests view and its sidebar section: the open PRs and review requests of the Project&apos;s repositories, searched every 5 minutes. Off, worfy runs no gh for them.
@@ -404,9 +440,9 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       {templates ? (
         <MaskingSection
           masking={masking}
-          onChange={setMasking}
+          onChange={byHand(setMasking)}
           words={remote ? null : { text: wordsText, loaded: loadedWords !== undefined, failure: wordsFailure }}
-          onWordsChange={setWordsText}
+          onWordsChange={byHand(setWordsText)}
           readOnly={readOnly}
         />
       ) : null}
@@ -461,16 +497,22 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       ) : null}
 
       <div style={styles.actions}>
-        <Button disabled={!templates} onClick={() => void resetToDefault()}>
-          Reset to default
-        </Button>
-        <span style={{ flex: 1 }} />
-        <Button onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" disabled={!templates || invalid || saving || readOnly !== null} onClick={() => void save()}>
-          Save
-        </Button>
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={onClose} Answer={Button} />
+        ) : (
+          <>
+            <Button disabled={!templates} onClick={() => void resetToDefault()}>
+              Reset to default
+            </Button>
+            <span style={{ flex: 1 }} />
+            <Button ref={cancelButton} aria-disabled={saving} onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!templates || invalid || saving || readOnly !== null} onClick={() => void save()}>
+              Save
+            </Button>
+          </>
+        )}
       </div>
       </TabPanel>
       </Tabs>
@@ -491,9 +533,9 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   )
 }
 
-/** The editable fields of the dialog as one string, to tell whether any was edited since the load. */
+/** What the editable fields of the dialog say, as one string, to tell whether any was edited since the load; no shell saved shows PowerShell. */
 function fieldsKey(templates: ActionTemplates, terminalShell: TerminalShellSetting | undefined, vendor: VendorChoice, folders: readonly string[], inbox: boolean, masking: ProjectMasking): string {
-  return JSON.stringify([templates, terminalShell ?? null, vendor, folders, inbox, maskingKey(masking)])
+  return JSON.stringify([ACTIONS.map((action) => templates[action]), terminalShell ?? 'powershell', vendor, folders, inbox, maskingKey(masking)])
 }
 
 /** Masking as one string, whatever the order its categories were turned in. */
@@ -775,10 +817,14 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [started, setStarted] = useState(false)
-  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press.
+  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press. Closed
+  // meanwhile, nobody is told: the window open then is another one.
   const builtNow = useRef(onBuilt)
   useEffect(() => {
     builtNow.current = onBuilt
+    return () => {
+      builtNow.current = () => true
+    }
   })
 
   useEffect(() => {

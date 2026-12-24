@@ -1,5 +1,5 @@
-// When a dialog with fields asks before it closes (worfy-polish tickets 374 and 397): Esc or Cancel over unsaved edits.
-// Edit profile and the editor of a Schedule draw DiscardQuestion.tsx in place of their buttons while it asks.
+// When a dialog with fields asks before it closes (worfy-polish tickets 374, 397 and 400): Esc or Cancel over unsaved
+// edits. The dialog draws DiscardQuestion.tsx in place of its buttons while it asks.
 import { useEffect, useRef, useState, type Ref } from 'react'
 
 export interface DiscardQuestionState {
