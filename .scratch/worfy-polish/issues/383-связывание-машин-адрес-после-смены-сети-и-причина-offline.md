@@ -1,7 +1,8 @@
 # 383 — Связывание машин: адрес в открытом окне после смены сети, «Certificate changed» снимается, Offline называет причину
 
 Type: task
-Status: claimed 2026-12-24T09:08Z
+Status: done 2026-12-24T09:50Z
+PR: #3384
 Branch: worfy-polish/383
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24 (остаток проверки, из которой вышел 382); пункты 1 и 2 подтверждены красными test-ами
@@ -39,6 +40,7 @@ Source: чтение кода 2026-12-24 (остаток проверки, из 
   - evidence: commit pass · `worfy-polish/383: new addresses in the open window, "Certificate changed" goes with an incoming connection, a hint for another link protocol`; 15 mutant-ов красные · - - · af58ab46396e0d1de9878fae1a75047f3213f042
   - evidence: commit pass · `worfy-polish/383: a protocol refusal proves the certificate, does not end the search by name, and is forgotten once connected`; 22 mutant-а красные · - - · e2c0e332f7e57464314c48d642e7ed04a21fcc51
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3381 · - - · d892c6f8261694a32e41910c3f3230cdab1fe291
 
 ## Где в коде
 

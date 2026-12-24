@@ -1,7 +1,8 @@
 # 384 — Отправленный комментарий в Changes стоит под своей строкой, а не под тем же номером в другом diff
 
 Type: task
-Status: claimed 2026-12-24T09:08Z
+Status: done 2026-12-24T09:50Z
+PR: #3384
 Branch: worfy-polish/384
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24
@@ -42,6 +43,7 @@ Source: чтение кода 2026-12-24
   - evidence: gate pass · `gate fast` exit 0 · mac - · 37325663ae550bc5cb63a9d8cdea79ccae8ed9a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes- test/unit/quote test/unit/masking-quote test/contract/agent-quote test/contract/changes-` exit 0 · mac - · 0679849f6f34e4810f5f5514cbef40d58121c704
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3382 · - - · d892c6f8261694a32e41910c3f3230cdab1fe291
 
 ## Где в коде
 
