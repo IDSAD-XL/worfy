@@ -92,6 +92,9 @@ describe('Settings → Integrations', () => {
     main.answers['integrations.signIn'] = { ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } }
     render(<IntegrationsSection />)
     await flush()
+    // What the service answered stands on a line of its own; the status says Error alone (worfy-polish ticket 363).
+    expect(screen.getAllByTestId('settings-integration-error').map((line) => line.textContent)).toEqual([error.message, error.message])
+    expect(screen.getAllByTestId('settings-integration-status').map((flag) => flag.textContent)).toEqual(['Error', 'Error', 'Signed in'])
     // The only one: neither the token's row nor the signed-in one has it.
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await flush()
