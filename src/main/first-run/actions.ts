@@ -166,8 +166,8 @@ export class FirstRunActions {
     return this.last
   }
 
-  /** Runs one action after its dialog; one at a time. */
-  async run(action: RunnableAction, context: ActionContext = {}): Promise<ActionResult> {
+  /** Runs one action after its dialog; one at a time. `checking` — called when the checks after it begin, not when the last ones are given back. */
+  async run(action: RunnableAction, context: ActionContext = {}, checking: () => void = () => undefined): Promise<ActionResult> {
     if (this.running) throw new Error('another action is running: wait for it to finish')
     this.running = true
     try {
@@ -177,7 +177,9 @@ export class FirstRunActions {
       if (result.outcome === 'failed') this.failures.set(check ?? CHECK_OF[action], result.message ?? 'failed')
       // A confirmed gh-login goes on in the Terminal: checking now would only delay it, so the
       // screen keeps the last checks and the user checks again when signed in.
-      const report = result.outcome === 'confirmed' && this.last !== null ? this.last : await this.report()
+      const again = result.outcome === 'confirmed' ? this.last : null
+      if (again === null) checking()
+      const report = again ?? (await this.report())
       return { ...result, report }
     } finally {
       this.running = false

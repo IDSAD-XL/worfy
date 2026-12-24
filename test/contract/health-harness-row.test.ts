@@ -45,7 +45,7 @@ async function setup(first: HarnessStatus = SAME_SEMVER) {
     installed = listener
     return () => (installed = undefined)
   })
-  health.setChecks({ checks: [machineRow('git', 'ok'), await harnessCheck(deps)], checkedAt: new Date(now).toISOString() })
+  health.setChecks({ checks: [machineRow('git', 'ok'), await harnessCheck(deps)], checkedAt: new Date(now).toISOString() }, health.begin())
   reads = 0
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
   return {
@@ -94,7 +94,7 @@ describe('the Harness row after an install (onHarnessInstalled)', () => {
     installed?.(INSTALLED)
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(health.current()).toBeNull()
-    health.setChecks({ checks: [machineRow('git', 'ok'), await harnessCheck(deps)], checkedAt: new Date(0).toISOString() })
+    health.setChecks({ checks: [machineRow('git', 'ok'), await harnessCheck(deps)], checkedAt: new Date(0).toISOString() }, health.begin())
     expect(health.current()?.checks.filter((check) => check.id === 'harness').map((check) => check.status)).toEqual(['ok'])
     stop()
   })
@@ -104,6 +104,63 @@ describe('the Harness row after an install (onHarnessInstalled)', () => {
     s.stop()
     await s.install(INSTALLED)
     expect([s.row()?.status, s.item()]).toEqual(['warn', 'new'])
+  })
+})
+
+// worfy-polish 388: a full check reads the installer at its start and answers when its slowest row did; the install ends
+// in between, so the check brings back the state from before it.
+describe('an install that ends while a full check runs', () => {
+  const OLD = status({ kind: 'outdated', from: '1.1.0+0000000', to: BUILD, sameVersion: false })
+  /** The report, and a full check as localReport of src/main/ipc/first-run.ts runs it: `start` reads the installer, the function it returns ends the check. */
+  function world() {
+    let current = OLD
+    let installed: ((status: HarnessStatus) => void) | undefined
+    const health = new HealthReports(() => 1_000_000)
+    const deps = { harness: () => Promise.resolve(current) }
+    const stop = followHarnessRow(health, deps, (listener) => {
+      installed = listener
+      return () => undefined
+    })
+    return {
+      health,
+      stop,
+      start: async () => {
+        const began = health.begin()
+        const checks = [machineRow('git', 'ok'), await harnessCheck(deps)]
+        return () => health.setChecks({ checks, checkedAt: new Date(0).toISOString() }, began)
+      },
+      install: async () => {
+        current = INSTALLED
+        installed?.(INSTALLED)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      },
+      rows: () => health.current()?.checks.filter((check) => check.id === 'harness').map((check) => [check.status, check.detail]),
+    }
+  }
+
+  it('the first check of the start, the install meanwhile: one row, ok, and no report before the check ended', async () => {
+    const w = world()
+    const end = await w.start()
+    await w.install()
+    expect(w.health.current()).toBeNull()
+    expect(end().checks.map((check) => [check.id, check.status])).toEqual([
+      ['git', 'ok'],
+      ['harness', 'ok'],
+    ])
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.stop()
+  })
+
+  it('"Check again", the install meanwhile: the row stays ok', async () => {
+    const w = world()
+    ;(await w.start())()
+    expect(w.rows()?.[0]?.[0]).toBe('fail')
+    const end = await w.start()
+    await w.install()
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    end()
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.stop()
   })
 })
 
