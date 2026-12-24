@@ -19,9 +19,10 @@ import { MaskingSheet } from './MaskingSheet'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips, type Chip } from './draft-attachments'
 import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
-import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
+import { opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, draftHolder, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, withReturned, type FieldAttachments } from './drafts'
+import { ApartMessage } from './ApartMessage'
+import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
@@ -298,7 +299,8 @@ export function AttachmentChips({ chips, onRemove, onGone }: { chips: readonly C
 }
 
 export function MessageInput({ nodeId, sessionId, conversation = null, busy, history, recipient, draft, product = false, above = null, comments = 0, onSend, onInterrupt, ref }: MessageInputProps) {
-  const [text, setText] = useDraft(draft)
+  const key = useFieldKey(draft)
+  const [text, setText] = useDraft(key)
   // The field's selection, as the textarea reports it: a caret when both ends meet (the slash menu follows it).
   const [caret, setCaret] = useState(0)
   const [caretEnd, setCaretEnd] = useState(0)
@@ -308,12 +310,10 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [at, setAt] = useState<number | null>(null)
   const [error, setError] = useFieldProblem(text)
   // The text in the field may have been sent already: the link lost the answer to its send.
-  const doubted = useMayBeSent(draft)
+  const doubted = useMayBeSent(key)
   const [sending, setSending] = useState(false)
-  const files = useAttachments(draft)
+  const files = useAttachments(key)
   const { chips, check } = files
-  // How many characters came before the typed text since the field was made: a place in it kept meanwhile moves along.
-  const ahead = useRef(0)
   const field = useRef<HTMLTextAreaElement>(null)
   const chooser = useRef<HTMLInputElement>(null)
   // A window on a Linked machine picks files with this Machine's dialog (the hidden input). The
@@ -323,7 +323,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
   // A window on a Linked machine has no shield, and main there refuses a choice: it neither reads nor sends a kept one.
-  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : draft, { text: text !== '', files: chips.length > 0 })
+  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : key, { text: text !== '', files: chips.length > 0 })
   const preview = useMaskingPreview(sessionId, text, masking)
   // A field made again has the attachments of its draft: main says which are still there, and gives the images' bytes.
   const live = disabled ? null : sessionId
@@ -356,6 +356,17 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     setCaret(element.selectionStart)
     setCaretEnd(element.selectionEnd)
   }, [text])
+
+  // A refused message that comes back before the typed text, from whichever field sent it: the caret stays in its place.
+  useLayoutEffect(() => {
+    let since = keepPlace(key, 0)
+    return listen(key, () => {
+      const element = field.current
+      const now = keepPlace(key, 0)
+      if (element !== null && element.value !== '' && now.since > since.since) placeCaret.current = placeNow(key, { ...since, start: element.selectionStart, end: element.selectionStart }).start
+      since = now
+    })
+  }, [key])
 
   const edit = (value: string) => {
     setText(value)
@@ -449,15 +460,6 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     void attachFiles(picked, 'dropped')
   }
 
-  /** Puts a refused message before what was typed meanwhile (withReturned); the caret and a paste under way keep their place in it. */
-  const putBack = (message: string, typed: string) => {
-    const by = withReturned(message, typed).length - typed.length
-    ahead.current += by
-    if (typed !== '' && field.current !== null) placeCaret.current = field.current.selectionStart + by
-    setHeld((paste) => (paste === null ? null : { ...paste, start: paste.start + by, end: paste.end + by }))
-    setText((current) => withReturned(message, current))
-  }
-
   const send = async () => {
     const message = text
     if (disabled || sending || (message.trim() === '' && files.now().length === 0 && comments === 0)) return
@@ -468,12 +470,12 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     setSending(true)
     setError(null)
     // The doubt about an earlier send of this text: it stays when this one is refused.
-    const earlier = draft === undefined ? undefined : readMayBeSent(draft)
+    const earlier = readMayBeSent(key)
     // Its Masking choices go with it: what the person chooses from now on is the next message's.
     const taken = masking.take()
     setText('')
     const outgoing = files.take()
-    if (draft !== undefined) clearDraft(draft)
+    clearDraft(key)
     setAt(null)
     let attached = outgoing.chips
     // What the storage gave back and main has not looked at yet, or did not find, is asked for now.
@@ -485,24 +487,21 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       ? GONE_NOT_SENT
       : await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
     setSending(false)
-    if (failure === null) outgoing.settle(null)
-    else if (outgoing.gone()) {
-      // The Node went with its drafts, and nothing comes back to them.
-      outgoing.settle(null)
-      setError(failure)
-    } else {
-      // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
-      // They go into the draft, also with this field gone. A text that may have been sent does not join another one: Send would send it again.
-      const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
-      const lost = mayHaveBeenSent(failure)
-      const back = message !== '' && (typed === '' || !lost)
-      taken.giveBack({ text: back, files: (field.current !== null || draft !== undefined) && attached.length > 0, typed: typed !== '', stands: typed !== '' || files.now().length > 0 || files.awaited() })
-      if (back) putBack(message, typed)
-      if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
-      outgoing.settle(attached)
-      const marked = (lost || earlier !== undefined) && draft !== undefined && (back || message === '') && markMayBeSent(draft, message, lost ? undefined : earlier, attached)
-      setError(!lost ? failure : marked ? null : message !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
+    // With the Node gone its drafts went, and nothing comes back to them.
+    if (failure === null || outgoing.gone()) {
+      outgoing.settle()
+      if (failure !== null) setError(failure)
+      return
     }
+    // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
+    // They go into the draft, also with this field gone.
+    const lost = mayHaveBeenSent(failure)
+    const back = whereBack(key, message, lost)
+    taken.giveBack({ ...back, files: attached.length > 0 })
+    const marked = giveBack(back, { text: message, chips: attached, turn: outgoing.turn, lost, earlier })
+    outgoing.settle()
+    if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
+    setError(!lost ? failure : message !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -548,19 +547,18 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       const { selectionStart: start, selectionEnd: end } = event.currentTarget
       // A long one waits in the review sheet, the selection with it: the sheet puts it in, or nothing.
       if (sessionId !== null && opensSheet(pasted, masking)) {
-        setHeld({ text: pasted, start, end })
+        setHeld({ text: pasted, ...keepPlace(key, start, end) })
         return
       }
       if (start !== end) {
         placeCaret.current = start
         setText((current) => current.slice(0, start) + current.slice(end))
       }
-      const aheadThen = ahead.current
+      const place = keepPlace(key, start)
       void masking.paste(pasted).then((masked) => {
-        const place = start + ahead.current - aheadThen
-        const caretNow = field.current?.selectionStart ?? place
-        placeCaret.current = caretNow >= place ? caretNow + masked.length : caretNow
-        setText((current) => insertAt(current, place, masked))
+        const caretNow = field.current?.selectionStart ?? 0
+        const put = putAt(key, place, masked)
+        placeCaret.current = caretNow >= put.start ? caretNow + put.end - put.start : caretNow
         setAt(null)
       })
       return
@@ -660,8 +658,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         }}
         onInsert={(inserted) => {
           setHeld(null)
-          placeCaret.current = held.start + inserted.length
-          setText((current) => insertAt(current.slice(0, held.start) + current.slice(held.end), held.start, inserted))
+          placeCaret.current = putAt(key, held, inserted).end
           setAt(null)
           field.current?.focus()
         }}
@@ -710,13 +707,15 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   )
 
   const gone = chips.flatMap(({ problem }) => (problem === undefined ? [] : [problem]))
-  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, ...gone, error === GONE_NOT_SENT && gone.length === 0 ? null : error].filter((each) => each !== null)
+  // The line of the previous message speaks of its files too.
+  const problems = [doubted && error !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, error === GONE_NOT_SENT && gone.length === 0 ? null : error].filter((each) => each !== null)
   const errorLine =
     problems.length > 0 ? (
       <div className="w-composer__error" role="alert" data-testid="input-error">
         {problems.join('\n')}
       </div>
     ) : null
+  const apart = <ApartMessage draft={key} onPutBack={masking.putBack} />
   const attachments = chips.length > 0 ? <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} /> : null
   const fieldElement = (
     <textarea
@@ -771,6 +770,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
           </div>
         </div>
         {errorLine}
+        {apart}
       </div>
     )
   }
@@ -816,6 +816,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         </div>
       </div>
       {errorLine}
+      {apart}
     </div>
   )
 }

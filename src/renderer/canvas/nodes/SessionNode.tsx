@@ -28,7 +28,8 @@ import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
-import { clearDraft, draftHolder, draftKey, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, withReturned, type FieldAttachments } from '../../session/drafts'
+import { ApartMessage } from '../../session/ApartMessage'
+import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
@@ -216,6 +217,9 @@ const productSessionLabel = (title: string): string => {
 
 /** What a Product Session's Node is called before its Session has an id, where a plain one says «New session». */
 const NEW_PRODUCT_SESSION = 'New Product Session'
+
+/** The field of a Node has one line: a space parts the texts in it. */
+const BETWEEN = ' '
 
 /** A drag that carries files, not text or a Node. */
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
@@ -660,16 +664,13 @@ function LiveSessionNode({
       sending.current = false
     }
     // With the Node gone meanwhile nothing comes back: its drafts went with it.
-    if (failure === null || outgoing.gone()) return outgoing.settle(null)
+    if (failure === null || outgoing.gone()) return outgoing.settle()
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
-    // A text that may have been sent does not join another one: Send would send it again. The field has one line, so a space parts the two.
-    const typed = readDraft(draftId)
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
-    const back = typed === '' || !lost
-    if (back) setDraft((current) => withReturned(text, current, ' '))
-    outgoing.settle(attached)
-    const marked = (lost || earlier !== undefined) && (back || text === '') && markMayBeSent(draftId, text, lost ? undefined : earlier, attached)
-    if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : text !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
+    const back = whereBack(draftId, text, lost)
+    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier, between: BETWEEN })
+    outgoing.settle()
+    if (!failure.named) setProblem(!lost ? failure.problem : text !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
 
   /** Dropped files: read here; the Session started if it is not running; checked in main. */
@@ -718,7 +719,8 @@ function LiveSessionNode({
   }
 
   const gone = chips.flatMap((each) => (each.problem === undefined ? [] : [each.problem]))
-  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
+  // The line of the previous message speaks of its files too.
+  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
 
   const act = (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setProblem(null)
@@ -855,6 +857,7 @@ function LiveSessionNode({
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
+      <ApartMessage draft={draftId} between={BETWEEN} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
         <input
           style={styles.input}

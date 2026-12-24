@@ -268,6 +268,66 @@ describe('what is attached to a message not sent yet', () => {
     expect(line()).toBeNull()
   })
 
+  // worfy-polish ticket 377.
+  it('files whose send lost its answer join a text typed meanwhile, marked: also after a reload, until the last is removed', async () => {
+    const MAY = 'May have been sent: check the transcript before sending again'
+    let answer: (failure: string) => void = () => undefined
+    await mount(ONE, { onSend: () => new Promise((done) => (answer = done)) })
+    await attach(png('shot.png', 1), text('notes.txt'))
+    await type('look')
+    await send()
+    await type('the next one')
+    await act(async () => answer('agent.send: Mini is unreachable'))
+    expect(field().value).toBe('the next one')
+    expect(names()).toEqual(['shot.png', 'notes.txt'])
+    expect(line()).toBe(`Previous message: ${MAY}`)
+    reload()
+    await mount()
+    expect(line()).toBe(MAY)
+    await type('another text')
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' })))
+    expect(line()).toBe(MAY)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove notes.txt' })))
+    expect(line()).toBeNull()
+  })
+
+  it('files of two refused messages come back in the order they were sent', async () => {
+    const refusals: (() => void)[] = []
+    const onSend: Send = () => new Promise((done) => refusals.push(() => done('The Session is not running')))
+    for (const name of ['one.txt', 'two.txt']) {
+      await mount(ONE, { onSend })
+      await attach(text(name))
+      await send()
+      leave()
+    }
+    await mount(ONE)
+    await attach(text('three.txt'))
+    for (const refuse of refusals) await act(async () => refuse())
+    expect(names()).toEqual(['one.txt', 'two.txt', 'three.txt'])
+  })
+
+  it('files of a message refused while a command was typed do not go with it: they wait beside the field, count against the 20, and come back by the button', async () => {
+    let answer: ((failure: string) => void) | null = null
+    await mount(ONE, { onSend: (message) => (answer === null ? new Promise((done) => (answer = done)) : accepts(message)) })
+    await attach(png('shot.png', 1), text('notes.txt'))
+    await send()
+    await type('/compact')
+    await act(async () => answer?.('The Session is not running'))
+    expect(names()).toEqual([])
+    expect(screen.getByTestId('apart-message-files').textContent).toBe('shot.png, notes.txt')
+    // Main keeps the image for the message that waits.
+    ;(await drafts()).flushDrafts()
+    expect(told()).toHaveLength(1)
+    await send()
+    expect(sentAll.map(({ text, attachments }) => ({ text, attachments }))).toEqual([{ text: '/compact', attachments: [] }])
+    await act(async () => handle.current?.drop(Array.from({ length: 20 }, (_, index) => text(`b${index}.txt`))))
+    await vi.waitFor(() => expect(chips()).toHaveLength(18))
+    await act(async () => void fireEvent.click(screen.getByTestId('apart-message-back')))
+    expect(names().slice(0, 3)).toEqual(['shot.png', 'notes.txt', 'b0.txt'])
+    expect(chips()).toHaveLength(20)
+    expect(screen.queryByTestId('apart-message')).toBeNull()
+  })
+
   it.each([
     ['not JSON', '{not json', []],
     ['no list', '{"kind":"file"}', []],

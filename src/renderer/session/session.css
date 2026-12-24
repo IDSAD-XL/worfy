@@ -2092,6 +2092,48 @@
   white-space: pre-line;
 }
 
+/* A message that was not sent and waits beside the field (worfy-polish ticket 377, ApartMessage.tsx). */
+.w-apart {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  font-size: var(--text-12);
+}
+.w-apart[data-compact] {
+  flex: none;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  font-size: var(--text-11);
+}
+.w-apart__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.w-apart__why,
+.w-apart__files {
+  color: var(--text-secondary);
+}
+.w-apart__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-button.w-apart__back {
+  --button-height: var(--button-height-m);
+  font-size: var(--text-12);
+}
+.w-apart[data-compact] .w-apart__back {
+  --button-height: var(--button-height-s);
+  font-size: var(--text-11);
+}
+
 .w-slash {
   position: absolute;
   left: 0;

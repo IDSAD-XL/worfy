@@ -4,7 +4,7 @@ import { CATEGORIES, enabledCategories, LEVELS, VALUE_TYPES, type MaskingCategor
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke, showSubscribeError, subscribe } from '../../ipc'
-import { draftKey, useDraftMasking, type DraftMasking, type DraftSession } from '../drafts'
+import { draftKey, keepDraftMasking, readDraftMasking, useDraftMasking, type Back, type DraftMasking, type DraftSession, type KeptPlace } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
@@ -90,12 +90,6 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
   return masked + text.slice(from).split(value).join(placeholder)
 }
 
-/** `text` with `inserted` put in at `at`, or at its end when the text got shorter meanwhile. */
-export function insertAt(text: string, at: number, inserted: string): string {
-  const place = Math.min(at, text.length)
-  return text.slice(0, place) + inserted + text.slice(place)
-}
-
 /** The field's Masking: what the shield, the menu of a masked piece and the send work with. */
 export interface InputMasking {
   /** Main answered for this Session: the field masks its pastes and shows the shield. */
@@ -129,7 +123,12 @@ export interface InputMasking {
   choice(): MessageMaskingChoice | undefined
   /** The message goes: takes its choices out of the field, which goes by the Project's settings again, with no preview. */
   take(): TakenChoice
+  /** The message that waited beside the field comes back into it with `choices`, its own: joined as TakenChoice.giveBack joins them. */
+  putBack(choices: DraftMasking | null, back: BackInField): void
 }
+
+/** What comes back of a message, and what is there by then (drafts.ts, Back). */
+type BackInField = Pick<Back, 'text' | 'typed' | 'stands'> & { files: boolean }
 
 /** The choices of a message on its way. */
 export interface TakenChoice {
@@ -138,9 +137,10 @@ export interface TakenChoice {
    * The message was not sent, and its text, its files or both are back in the field: so are its choices, and with
    * neither back none are. When something `stands` in the field by then, or a level was chosen in it meanwhile, the level
    * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back only
-   * with a text that finds none `typed` there, since the next message's text did not ask for it.
+   * with a text that finds none `typed` there, since the next message's text did not ask for it. A message that waits
+   * beside the field keeps its choices there, as its draft's.
    */
-  giveBack(back: { text: boolean; files: boolean; typed: boolean; stands: boolean }): void
+  giveBack(back: Back & { files: boolean }): void
 }
 
 /** What main answered for a Session. */
@@ -171,16 +171,17 @@ function byLevel(categories: ReadonlySet<MaskingCategory>): ProjectMasking {
 
 /**
  * The level that hides what `now` or `back` hides, each the Project's when none was chosen: one of the two when it does
- * alone. `project` null: main has not told it, so it counts as the strictest, and a level that hides something is not
- * left to it either.
+ * alone. A level the person chose is never left to the Project, though that hides as much now: its settings may hide less
+ * by the time the message goes (worfy-polish ticket 377). `project` null: main has not told it, so it counts as the
+ * strictest.
  */
 function hidingBoth(now: ProjectMasking | undefined, back: ProjectMasking | undefined, project: ProjectMasking | null): ProjectMasking | undefined {
   const everything = byLevel(new Set(CATEGORIES))
   const [byNow, byBack] = [hidden(now ?? project ?? everything), hidden(back ?? project ?? everything)]
   if (project === null && (now === undefined) !== (back === undefined)) return Math.min(byNow.size, byBack.size) === 0 ? undefined : everything
   const both = new Set([...byNow, ...byBack])
-  if (both.size === byNow.size) return now
-  return both.size === byBack.size ? back : byLevel(both)
+  const one = both.size === byNow.size ? now : both.size === byBack.size ? back : byLevel(both)
+  return one === undefined && [now, back].some((each) => each !== undefined && hidden(each).size > 0) ? byLevel(both) : one
 }
 
 const sameSession = (one: DraftSession, other: DraftSession): boolean => one.sessionId === other.sessionId || one.conversation === other.conversation
@@ -205,6 +206,15 @@ function levelBack({ now, back, standing, here, project }: {
   }
   // What came back, a text or files, takes its level to whichever Session has the draft.
   return { override: back, levelOf: null }
+}
+
+/** The choices of a draft once a message is back in it: `now` are the draft's, `was` the message's, `override` the level it went at. */
+function choicesBack(now: DraftMasking | null, was: DraftMasking | null, override: ProjectMasking | undefined, { text, typed, stands }: BackInField, here: DraftSession | null, project: ProjectMasking | null): DraftMasking | null {
+  const level = levelBack({ now, back: override, standing: stands, here, project })
+  if (was === null) return now === null ? null : { ...now, ...level }
+  // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
+  const same = now === null || now.reveal.length === 0 || sameSession(now, was)
+  return same ? { ...was, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text && !typed ? was.reveal : [])])] } : { ...now, ...level }
 }
 
 /**
@@ -327,19 +337,19 @@ export function useInputMasking(sessionId: string | null, conversation: string |
       setPreviewOf(null)
       return {
         choice: choice(),
-        giveBack: ({ text, files, typed, stands }) => {
-          if (text && preview) setPreviewOf(sessionId)
-          if (!text && !files) return
+        giveBack: (back) => {
+          if (back.text && !back.apart && preview) setPreviewOf(sessionId)
+          if (!back.text && !back.files) return
           const [hereThen, byProject] = [hereNow.current, projectNow.current]
-          setStored((now) => {
-            const level = levelBack({ now, back: override ?? undefined, standing: stands, here: hereThen, project: byProject })
-            if (stored === null) return now === null ? null : { ...now, ...level }
-            // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
-            const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
-            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text && !typed ? stored.reveal : [])])] } : { ...now, ...level }
-          })
+          const joined = (now: DraftMasking | null) => choicesBack(now, stored, override ?? undefined, back, hereThen, byProject)
+          if (back.apart) keepDraftMasking(back.key, joined(readDraftMasking(back.key)))
+          else setStored(joined)
         },
       }
+    },
+    putBack: (choices, back) => {
+      const [hereThen, byProject] = [hereNow.current, projectNow.current]
+      setStored((now) => choicesBack(now, choices, choices?.override, back, hereThen, byProject))
     },
   }
 }
@@ -369,10 +379,8 @@ export function useMaskingPreview(sessionId: string | null, text: string, maskin
 export const LONG_PASTE = 300
 
 /** A paste the review sheet holds: its text, and the selection of the field it goes in place of. */
-export interface HeldPaste {
+export interface HeldPaste extends KeptPlace {
   text: string
-  start: number
-  end: number
 }
 
 /** A paste of `text` opens the review sheet: it is long, and Masking of this message turns a category on. */
