@@ -111,6 +111,9 @@ describe('the token summary', () => {
     expect(day.total.tokens).toBe(330)
     expect(day.wakes).toMatchObject({ count: 0, total: { tokens: 0, calls: 0 } })
     expect(ledger.automaticWakesToday()).toBe(0)
+    // Its own requests alone: a check, a wake or an answer of the Chat is none.
+    ledger.noteCall(call({ kind: 'conversation' }, 100))
+    ledger.noteCall(call({ kind: 'source-check', source: 'slack' }, 100))
     expect(ledger.summaryRequestsToday()).toBe(2)
   })
 

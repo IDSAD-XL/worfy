@@ -4,12 +4,13 @@
 //
 // The text is plain: no Markdown, no link and no command of it works. It was written from texts of Sessions, Tickets and
 // strangers, so nothing in it may be more than words.
-import { useEffect, type ReactElement } from 'react'
+import { useEffect, useRef, type ReactElement } from 'react'
 import type { AssistantView, SummaryProblem } from '../../shared/assistant/window'
+import { useSidebarScope } from '../shell/sidebar-scope'
 import { momentText } from './format'
 import { Icon, Spark } from './icons'
 import { RateButtons } from './parts'
-import { showSummary, updateSummary } from './useAssistant'
+import { ASSISTANT_SECTION, showSummary, updateSummary } from './useAssistant'
 
 function reasonText(problem: SummaryProblem): string {
   switch (problem.kind) {
@@ -26,9 +27,14 @@ function reasonText(problem: SummaryProblem): string {
   }
 }
 
-/** Tells main that the tab is on the screen, until it leaves or the window is hidden: a text is written only then. */
+/**
+ * Tells main that the tab is on the screen, until it leaves, another section takes the panel or the window is hidden: a text
+ * is written only then. The sidebar keeps a section it does not show mounted, only hidden (shell/Sidebar.tsx).
+ */
 function useShown(): void {
+  const inFront = useSidebarScope((state) => state.section === ASSISTANT_SECTION)
   useEffect(() => {
+    if (!inFront) return
     const tell = (): void => showSummary(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', tell)
     tell()
@@ -36,16 +42,17 @@ function useShown(): void {
       document.removeEventListener('visibilitychange', tell)
       showSummary(false)
     }
-  }, [])
+  }, [inFront])
 }
 
 export function SummaryText({ text }: { text: AssistantView['summary']['text'] }): ReactElement {
   useShown()
+  const card = useRef<HTMLDivElement>(null)
   const { shown, writing, problem } = text
   const old = !writing && problem !== null
   const state = writing ? 'updating' : old ? 'old' : shown === null ? 'empty' : 'ready'
   return (
-    <div className="w-asst-card w-asst-now" data-testid="assistant-now" data-state={state} aria-busy={writing}>
+    <div ref={card} tabIndex={-1} className="w-asst-card w-asst-now" data-testid="assistant-now" data-state={state} aria-busy={writing}>
       <h4>
         <Spark size={12} />
         What goes on now
@@ -64,10 +71,17 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
               {shown === null ? null : `Not updated since ${momentText(shown.at)}. `}
               {reasonText(problem)}
             </>
-          ) : null}
+          ) : shown === null ? null : (
+            // Heard, not seen: the new text took the place of the old one.
+            <span className="w-asst-now__heard">Up to date.</span>
+          )}
         </span>
         {old && problem.kind !== 'off' ? (
-          <button type="button" className="w-asst-button" data-action="update-summary" onClick={() => void updateSummary()}>
+          <button type="button" className="w-asst-button" data-action="update-summary" onClick={() => {
+              // The button goes once the request is out: the focus stays at the text, not lost with it.
+              card.current?.focus()
+              void updateSummary()
+            }}>
             Update now
           </button>
         ) : null}

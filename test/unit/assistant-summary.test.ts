@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS, SUMMARY_TIMEOUT_MS } from '../../src/main/assistant/summary/teller'
+import { LOOK_BACK_MS } from '../../src/main/assistant/summary/digest'
+import { SUMMARY_LOOK_MS } from '../../src/main/assistant/summary/install'
 import { removeTestTree } from '../remove'
-import { answers, asks, ends, prompt, says, SHOP, summaryWorld, waits, type SummaryWorld } from '../summary-world'
+import { answers, asks, ends, prompt, says, SHOP, summaryWorld, turns, waits, type SummaryWorld } from '../summary-world'
 
 const NIGHT = Date.UTC(2026, 11, 24, 1, 10)
 const MINUTE = 60_000
@@ -75,6 +77,67 @@ describe('the answer of the person while the tab is open (the owner’s case)', 
     expect(w.teller.view()).toMatchObject({ shown: { id: 'text-2', text: 'You decided to charge VAT on the shipping; the agent works on it.' }, writing: false, problem: null })
     await vi.advanceTimersByTimeAsync(HOUR)
     expect(w.asked).toHaveLength(2)
+  })
+
+  it('the record of the Session says that its question was answered, until the agent speaks again', async () => {
+    const w = await world()
+    w.event('s1', answers('q1', QUESTION, 'No'))
+    w.event('s1', says('The prices come from one place. I need an answer about the shipping.'))
+    w.event('s1', asks('q2', 'And on the gift wrap?'))
+    w.event('s1', answers('q2', 'And on the gift wrap?', 'Yes'))
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    const session = w.asked[0]!.records.find((each) => each.kind === 'session')!
+    expect(session).toMatchObject({ state: 'works now', then_the_agent_said: expect.stringContaining('I need an answer'), then_the_person_answered: [{ question: 'And on the gift wrap?', answer: 'Yes' }] })
+    // In the order of time: the answer comes after the words it answers.
+    const fields = Object.keys(session)
+    expect(fields.indexOf('then_the_person_answered')).toBeGreaterThan(fields.indexOf('then_the_agent_said'))
+    expect(w.asked[0]!.instructions).toContain('never say that the agent waits for it')
+    await w.asked[0]!.answer('The agent works.')
+    w.event('s1', says('The gift wrap has VAT now.'))
+    w.event('s1', ends())
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+    expect(w.asked[1]!.records.find((each) => each.kind === 'session')).not.toHaveProperty('then_the_person_answered')
+  })
+
+  it('a turn the agent begins by itself: it works now, once, however much it says; its open question stays open', async () => {
+    const w = await world()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    w.event('s1', says('Four agents work in the background. Shall I drop the old price list?'))
+    w.event('s1', ends())
+    w.event('s1', turns('idle'))
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked[0]!.records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'ended its turn' }))
+    await w.asked[0]!.answer('Four agents work.')
+
+    w.event('s1', turns('busy'))
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+    expect(w.asked).toHaveLength(2)
+    const session = w.asked[1]!.records.find((each) => each.kind === 'session')!
+    expect(session).toMatchObject({ state: 'works now', that_turn_ended_with: expect.stringContaining('Shall I drop'), then_the_agent_went_on: expect.stringContaining('by itself') })
+    expect(session).not.toHaveProperty('then_the_agent_said')
+    await w.asked[1]!.answer('The agent works on.')
+
+    // Twenty minutes of one turn, a phrase a minute.
+    for (let n = 0; n < 20; n++) {
+      w.event('s1', says(`Agent ${n} reported.`))
+      await vi.advanceTimersByTimeAsync(MINUTE)
+    }
+    expect(w.asked).toHaveLength(2)
+    w.event('s1', ends())
+    w.event('s1', turns('idle'))
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+    expect(w.asked).toHaveLength(3)
+    expect(w.asked[2]!.records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'ended its turn', then_the_agent_said: 'Agent 19 reported.' }))
+  })
+
+  it('a new Session, whose message comes before its folder is known, is a change once the folder is', async () => {
+    const w = await shown()
+    w.event('s9', prompt('Fix the login'))
+    w.session('s9')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.teller.view().writing).toBe(true)
   })
 
   it('an answer written as a plain message counts too: the request says what the agent asked and what it was told after', async () => {
@@ -223,6 +286,41 @@ describe('how many requests', () => {
     expect(w.kept.value).toBeUndefined()
   })
 
+  it('an answer that leaves by its age does not rename the ones that stay', async () => {
+    const w = await world()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    await vi.advanceTimersByTimeAsync(HOUR)
+    w.event('s1', asks('q2', 'And on the gift wrap?'))
+    w.event('s1', answers('q2', 'And on the gift wrap?', 'No'))
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[0]!.answer('Both are decided.')
+    await vi.advanceTimersByTimeAsync(LOOK_BACK_MS - MINUTE)
+    expect(w.asked).toHaveLength(1)
+  })
+
+  it('once all it told of left by its age, the text goes too, with no request', async () => {
+    const w = await world()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    w.event('s1', says('Done.'))
+    w.event('s1', ends())
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[0]!.answer('The cart is done.')
+    await vi.advanceTimersByTimeAsync(LOOK_BACK_MS + MINUTE)
+    expect(w.teller.view()).toEqual({ shown: null, writing: false, problem: null })
+    expect(w.kept.value).toBeUndefined()
+    expect(w.asked).toHaveLength(1)
+  })
+
+  it('what changed with no word of it is found within a minute', async () => {
+    const w = await shown()
+    w.schedules.push({ id: 'sch', projectId: SHOP.id, name: 'Nightly audit' } as SummaryWorld['schedules'][number])
+    w.runs.push({ id: 'r', plannedAt: NIGHT, kind: 'scheduled', startedAt: NIGHT, endedAt: null, outcome: null } as SummaryWorld['runs'][number])
+    await vi.advanceTimersByTimeAsync(SUMMARY_LOOK_MS)
+    expect(w.teller.view().writing).toBe(true)
+  })
+
   it('a text of the process before is shown at once; a state that is the same asks for nothing', async () => {
     const before = await shown()
     const kept = before.kept.value!
@@ -271,6 +369,19 @@ describe('a request that gives no text', () => {
     expect(w.teller.view().writing).toBe(true)
     await w.asked[2]!.answer('One pull request waits.')
     expect(w.teller.view()).toMatchObject({ shown: { text: 'One pull request waits.' }, problem: null })
+  })
+
+  it('the button goes where worfy itself may not: past the daily limit and the 80 % of the 5-hour window', async () => {
+    const w = await shown()
+    w.verdict = { ok: false, reason: 'daily-limit', wakes: 20, limit: 20, until: NIGHT + HOUR }
+    w.handVerdict = { ok: true }
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(1)
+    w.teller.again()
+    expect(w.asked).toHaveLength(2)
+    expect(w.teller.view()).toMatchObject({ writing: true })
   })
 
   it('the Limits hold it: no request, the reason and when they let go; not tried when they do, only at a change', async () => {

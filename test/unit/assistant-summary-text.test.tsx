@@ -18,7 +18,11 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 }))
 
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
-const { followAssistant, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { ASSISTANT_SECTION, followAssistant, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
+const { SidebarView } = await import('../../src/renderer/shell/Sidebar')
+const { collectExtensions } = await import('../../src/renderer/shell/registry')
+const AssistantSection = await import('../../src/renderer/shell/sidebar/AssistantSection')
 
 const NOW = new Date(2026, 11, 24, 3, 40).getTime()
 const AT = new Date(2026, 11, 24, 3, 10).getTime()
@@ -58,6 +62,7 @@ beforeEach(() => {
   ipc.heard.clear()
   ipc.invoke.mockReset()
   ipc.invoke.mockResolvedValue({ ok: true, value: {} })
+  useSidebarScope.setState({ section: ASSISTANT_SECTION })
   useAssistant.setState({ view: null, tab: 'summary', focus: null, closed: [], gone: [], prepare: null })
 })
 afterEach(() => vi.restoreAllMocks())
@@ -70,7 +75,7 @@ describe('the text of Summary on the screen', () => {
     send(text())
     render(<Panel />)
     expect(card().dataset['state']).toBe('ready')
-    expect(within(card()).getByRole('status').textContent).toBe('')
+    expect(within(card()).getByRole('status').textContent).toBe('Up to date.')
     expect(moment()).toBe('As of 03:10')
     send(text({ writing: true }))
     expect(card().dataset['state']).toBe('updating')
@@ -82,6 +87,9 @@ describe('the text of Summary on the screen', () => {
     expect(card().textContent).toContain(OLD)
     send(text({ shown: { id: 'text-2', at: NOW, text: 'The VAT question is answered.\n\nshop-api goes on with the cart.' } }))
     expect(card().dataset['state']).toBe('ready')
+    // The one live region of the card, so the new text is told of to a person who does not see it.
+    expect(within(card()).getByRole('status')).toBe(mark)
+    expect(mark.textContent).toBe('Up to date.')
     expect(card().textContent).not.toContain(OLD)
     expect([...card().querySelectorAll('.w-asst-now__text p')].map((each) => each.textContent)).toEqual(['The VAT question is answered.', 'shop-api goes on with the cart.'])
     expect(moment()).toBe('As of 03:40')
@@ -101,6 +109,16 @@ describe('the text of Summary on the screen', () => {
     expect(within(card()).getByRole('status').textContent).toBe(`Not updated since 03:10. ${reason}`)
     fireEvent.click(within(card()).getByRole('button', { name: 'Update now' }))
     await waitFor(() => expect(told()).toEqual(['open', 'again']))
+  })
+
+  it('«Update now» pressed from the keyboard leaves the focus at the text, though the button goes', () => {
+    const { rerender } = render(<AssistantPanel view={view(text({ problem: { kind: 'failed', until: null } }))} />)
+    const button = within(card()).getByRole('button', { name: 'Update now' })
+    button.focus()
+    fireEvent.click(button)
+    rerender(<AssistantPanel view={view(text({ writing: true }))} />)
+    expect(within(card()).queryByRole('button', { name: 'Update now' })).toBeNull()
+    expect(document.activeElement).toBe(card())
   })
 
   it('with the Assistant off the text says so, and there is nothing to press', () => {
@@ -156,6 +174,28 @@ describe('main hears whether the tab is on the screen', () => {
     act(() => useAssistant.setState({ tab: 'summary' }))
     unmount()
     expect(told()).toEqual(['open', 'close', 'open', 'close', 'open', 'close'])
+  })
+
+  it('another section of the sidebar closes it: the sidebar keeps the tab mounted, only hidden', () => {
+    // The rest of the sidebar asks for its own: here main has nothing for it.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'assistant.summary' ? { ok: true, value: {} } : { ok: false, error: 'not here' }))
+    useAssistant.setState({ view: view(text()) })
+    const sections = collectExtensions({
+      './sidebar/AssistantSection.tsx': AssistantSection,
+      './sidebar/ProjectsSection.tsx': { default: () => <p>Projects body</p>, order: 10, railTitle: 'Projects' },
+    })
+    render(<SidebarView sections={sections} />)
+    expect(told()).toEqual(['open'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Projects' }))
+    // Mounted still, and not on the screen.
+    expect(card().closest('[hidden]')).not.toBeNull()
+    expect(told()).toEqual(['open', 'close'])
+    visibility('hidden')
+    visibility('visible')
+    expect(told()).toEqual(['open', 'close'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant' }))
+    expect(told()).toEqual(['open', 'close', 'open'])
   })
 
   it('a tab shown before main follows the window is told of again after it does', async () => {

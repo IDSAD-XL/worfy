@@ -33,8 +33,15 @@ export interface SessionNote {
   /** The last message given to the agent: the person's, or worfy's for a Run or a Schedule. */
   asked: string | null
   saidBefore: string | null
+  /** The last words of the turn before, when the agent began this one by itself (a background task of it ended, ADR-0029). */
+  saidLast: string | null
+  /** Whether the agent began this turn by itself. */
+  byItself: boolean
+  /** What the agent said last in this turn. */
   said: string | null
   open: OpenRequestNote[]
+  /** What the person answered since the agent last spoke. */
+  settled: AnsweredNote[]
   answered: AnsweredNote[]
   /** The time of its last change. */
   at: number
@@ -55,6 +62,8 @@ export interface SessionNotesDeps {
   /** Told of a change a text may tell of: not of each piece an agent writes. */
   changed(): void
 }
+
+const FRESH = { asked: null, saidBefore: null, saidLast: null, byItself: false, said: null, open: [], settled: [], answered: [] } satisfies Partial<SessionNote>
 
 const kept = (text: string): string => text.slice(0, NOTE_TEXT_MAX)
 
@@ -94,7 +103,7 @@ export class SessionNotes {
   private of(id: string): SessionNote {
     let note = this.notes.get(id)
     if (note === undefined) {
-      note = { id, projectId: null, cwd: null, state: 'ended', asked: null, saidBefore: null, said: null, open: [], answered: [], at: this.deps.now() }
+      note = { id, projectId: null, cwd: null, state: 'ended', ...FRESH, at: this.deps.now() }
       if (this.notes.size >= SESSIONS_KEEP) this.notes.delete([...this.notes.values()].reduce((a, b) => (b.at < a.at ? b : a)).id)
       this.notes.set(id, note)
     }
@@ -107,21 +116,37 @@ export class SessionNotes {
     note.projectId = this.deps.projectOf(cwd)
   }
 
+  /**
+   * The state alone tells of a turn Claude Code begins by itself: no message comes before it (ADR-0029). A turn of a
+   * message is known from its `prompt` already, and the end of a turn from its `result`.
+   */
+  private turn(id: string, state: SessionState, at: number): boolean {
+    const note = this.of(id)
+    const works = note.state === 'works'
+    if (state === 'busy' && !works) Object.assign(note, { state: 'works', byItself: true, saidLast: note.said ?? note.saidLast, said: null, settled: [], at })
+    else if (state === 'idle' && works) Object.assign(note, { state: 'ended', open: [], at })
+    else return false
+    return true
+  }
+
   /** Takes an event; answers whether it is news for the text. */
   private take(id: string, event: AgentEvent): boolean {
     if (event.type === 'renamed') {
       const note = this.of(event.from)
       this.notes.delete(event.from)
       const anew = event.newConversation === true
-      this.notes.set(id, anew ? { ...note, id, asked: null, saidBefore: null, said: null, open: [], answered: [] } : { ...note, id })
+      this.notes.set(id, anew ? { ...note, id, ...FRESH } : { ...note, id })
       return anew
     }
     if (event.type === 'init') {
-      this.place(this.of(id), event.cwd)
-      return false
+      // The first message of a new Session comes before its folder is known: only now can the text tell of it.
+      const note = this.of(id)
+      const unplaced = note.projectId === null
+      this.place(note, event.cwd)
+      return unplaced && note.projectId !== null
     }
     if (event.type === 'text') {
-      if (event.parentToolUseId === null && !event.synthetic && event.text.trim() !== '') this.of(id).said = kept(event.text)
+      if (event.parentToolUseId === null && !event.synthetic && event.text.trim() !== '') Object.assign(this.of(id), { said: kept(event.text), settled: [] })
       return false
     }
     const at = event.at ?? this.deps.now()
@@ -132,7 +157,7 @@ export class SessionNotes {
     switch (event.type) {
       case 'prompt': {
         const note = this.of(id)
-        return change({ state: 'works', saidBefore: note.said ?? note.saidBefore, said: null, asked: kept(event.text) })
+        return change({ state: 'works', saidBefore: note.said ?? note.saidLast ?? note.saidBefore, saidLast: null, byItself: false, said: null, settled: [], asked: kept(event.text) })
       }
       case 'question_request':
       case 'permission_request':
@@ -143,14 +168,14 @@ export class SessionNotes {
         const note = this.of(id)
         const mine = event.outcome === 'cancelled' ? [] : note.open.filter((each) => each.id === event.requestId)
         const done = mine.map((each): AnsweredNote => ({ question: each.text, answer: event.outcome === 'declined' ? null : kept(answerOf(event.answers, each.text)), at }))
-        return change({ open: note.open.filter((each) => each.id !== event.requestId), answered: [...note.answered, ...done].slice(-ANSWERED_KEEP) })
+        return change({ open: note.open.filter((each) => each.id !== event.requestId), settled: [...note.settled, ...done], answered: [...note.answered, ...done].slice(-ANSWERED_KEEP) })
       }
       case 'result':
         return change({ state: event.isError ? 'error' : 'ended', open: [] })
       case 'state':
         if (event.state === 'error') return change({ state: 'error', open: [] })
         if (event.state === 'closed') return change({ state: 'closed', open: [] })
-        return false
+        return this.turn(id, event.state, at)
       default:
         return false
     }

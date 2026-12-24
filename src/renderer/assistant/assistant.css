@@ -569,6 +569,7 @@
 /* What goes on now (SummaryText.tsx, worfy-polish 370): the mark of an old text, its paragraphs, the moment they hold for. */
 .w-asst-now__state,
 .w-asst-now__foot {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -578,7 +579,23 @@
 .w-asst-now:is([data-state='updating'], [data-state='old']) .w-asst-now__state {
   padding: 0 8px 8px 10px;
 }
-.w-asst-now__state span {
+/* The focus comes here from «Update now», which leaves. */
+.w-asst-now:focus {
+  outline: none;
+}
+.w-asst-now:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.w-asst-now__heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.w-asst-now__state > span {
   flex: 1;
   min-width: 0;
   line-height: 15px;

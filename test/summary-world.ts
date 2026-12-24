@@ -41,6 +41,10 @@ export interface SummaryWorld {
   answers: TicketAnswerSent[]
   on: boolean
   verdict: WakeVerdict
+  /** What the gate says to the button; the verdict of the rest when undefined. */
+  handVerdict: WakeVerdict | undefined
+  /** The next run of every Schedule. */
+  next: number | null
   /** How many times the view was told to have changed. */
   told: number
   session(id: string, project?: { path: string }): void
@@ -70,7 +74,7 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
   const model = (path: string): WorkflowModel => ({ root: path, epics: [], tickets: [], error: null, branchErrors: [] })
   let revision = 0
   let id = 0
-  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], on: true, verdict: { ok: true }, told: 0 } as unknown as SummaryWorld
+  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], on: true, verdict: { ok: true }, handVerdict: undefined, next: null, told: 0 } as unknown as SummaryWorld
   const { teller, stop } = installSummary({
     now: () => Date.now(),
     on: () => w.on,
@@ -113,7 +117,7 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
         return () => void schedulesChanged.delete(listener)
       },
       list: () => w.schedules,
-      nextOf: () => null,
+      nextOf: () => w.next,
       history: () => w.runs,
     },
     ticketAnswers: () => w.answers,
@@ -140,7 +144,7 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
           },
         })
       }),
-    gate: () => w.verdict,
+    gate: (byHand) => (byHand ? (w.handVerdict ?? w.verdict) : w.verdict),
     ledger: { noteCall: (call) => void w.calls.push(call) },
     language: () => 'Russian',
     store: { kept: () => w.kept.value, keep: (text) => void (w.kept.value = text) },
@@ -179,6 +183,8 @@ export const asks = (requestId: string, question: string): AgentEvent => ({ type
 export const answers = (requestId: string, question: string, answer: string): AgentEvent => ({ type: 'question_resolved', requestId, outcome: 'answered', answers: { [question]: answer } }) as AgentEvent
 export const prompt = (text: string): AgentEvent => ({ type: 'prompt', text }) as AgentEvent
 export const says = (text: string): AgentEvent => ({ type: 'text', text, messageId: 'm', parentToolUseId: null, synthetic: false }) as AgentEvent
+/** The state alone: how a turn the agent begins by itself starts, with no message before it. */
+export const turns = (state: SessionState): AgentEvent => ({ type: 'state', state, error: null })
 export const ends = (): AgentEvent => ({ type: 'result', isError: false, interrupted: false, error: null }) as unknown as AgentEvent
 
 export function waits(over: Partial<AttentionItem> & { id: string }): AttentionItem {

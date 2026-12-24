@@ -40,7 +40,7 @@ import type { SummaryTeller } from '../assistant/summary/teller'
 import { appAssistantReveal, appAssistantWindow } from '../assistant/window/app'
 import type { AssistantReveal } from '../assistant/window/reveal'
 import type { AssistantWindow } from '../assistant/window/view'
-import { clientOf, type Client } from '../clients'
+import { clientOf, onPageGone, type Client, type NavigatingClient } from '../clients'
 import { isRemoteCall } from '../link/caller'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -66,6 +66,7 @@ export function assistantHandlers(
           if (!client.isDestroyed()) emit(client, assistantChanged, section().view())
         })
         const unfollow = reveal().follow(client)
+        onPageGone(client as NavigatingClient, () => summary()?.close(client))
         client.once('destroyed', () => {
           unsubscribe()
           unfollow()

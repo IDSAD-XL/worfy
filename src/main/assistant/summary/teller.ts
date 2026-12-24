@@ -164,13 +164,14 @@ export class SummaryTeller {
     const now = this.deps.now()
     const entries = this.deps.entries()
     const marks = marksOf(entries)
+    // Before the look at the marks: once all it told of left by its age, no change says that the text is old.
+    if (marks.length === 0) return this.nothing()
     if (!this.stale(marks, now)) {
       this.unplan()
       this.failed = null
       this.problem = null
       return
     }
-    if (marks.length === 0) return this.nothing()
     if (this.out !== null) return
     if (this.failed !== null && !marksChanged(this.failed, marks, now)) return this.unplan()
     if (!this.allowed(false, marks)) return this.unplan()
@@ -202,7 +203,7 @@ export class SummaryTeller {
   }
 
   private stale(marks: readonly SummaryMark[], now: number): boolean {
-    return this.text === null ? marks.length > 0 : this.text.lost || marksChanged(this.text.kept.marks, marks, now)
+    return this.text === null || this.text.lost || marksChanged(this.text.kept.marks, marks, now)
   }
 
   /** Nothing goes on: no request, and no text about what is gone. */
@@ -210,6 +211,7 @@ export class SummaryTeller {
     this.unplan()
     this.failed = null
     this.problem = null
+    if (this.text === null) return
     this.text = null
     this.keep(undefined)
   }

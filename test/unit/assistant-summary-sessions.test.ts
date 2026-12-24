@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { ANSWERED_KEEP, SESSIONS_KEEP, SessionNotes, type NotedSessions } from '../../src/main/assistant/summary/sessions'
-import { answers, asks, ends, prompt, says } from '../summary-world'
+import { answers, asks, ends, prompt, says, turns } from '../summary-world'
 
 let now: number
 let news: number
@@ -58,6 +58,28 @@ describe('SessionNotes', () => {
     send('a', ends())
     expect(news).toBe(2)
     expect(notes.list()[0]).toMatchObject({ state: 'ended', said: 'Two' })
+  })
+
+  it('the words of a Subagent, and the ones worfy puts in, are not what the agent said', () => {
+    notes.start()
+    send('a', prompt('Go'))
+    send('a', says('Mine'))
+    send('a', { ...says('Of a Subagent'), parentToolUseId: 'toolu_1' } as AgentEvent)
+    send('a', { ...says('Put in'), synthetic: true } as AgentEvent)
+    expect(notes.list()[0]).toMatchObject({ said: 'Mine' })
+  })
+
+  it('a turn stopped with no result has ended all the same; a message during one of its own begins a new one', () => {
+    notes.start()
+    send('a', prompt('Go'))
+    send('a', turns('busy'))
+    send('a', says('One'))
+    send('a', turns('idle'))
+    expect(notes.list()[0]).toMatchObject({ state: 'ended', byItself: false, said: 'One' })
+    send('a', turns('busy'))
+    expect(notes.list()[0]).toMatchObject({ state: 'works', byItself: true, saidLast: 'One', said: null })
+    send('a', prompt('Stop that'))
+    expect(notes.list()[0]).toMatchObject({ state: 'works', byItself: false, saidBefore: 'One', saidLast: null, asked: 'Stop that' })
   })
 
   it('a turn that ends leaves nothing it asked, and a stopped question is not an answered one', () => {

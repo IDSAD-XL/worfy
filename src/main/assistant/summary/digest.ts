@@ -9,7 +9,8 @@
 //   stranger wrote can pose as another record or as the instructions, which go apart (instructions.ts). What other people
 //   wrote — Slack, Jira, the title of a pull request — stands in `from_other_people`.
 // - Its size is bounded: each text is cut (after the masking, never inside a placeholder), and records go in by their
-//   weight — what waits and what was answered first — while they fit in DIGEST_MAX characters.
+//   weight — what waits and what was answered first — while they fit in DIGEST_MAX characters. Each kind of record has an
+//   equal share first, so a flood of one, such as messages of Slack, never leaves the others out.
 // - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
@@ -37,6 +38,7 @@ export type EntryOwner = { kind: 'session'; id: string; cwd: string | null; proj
 export type Say = (text: string | null | undefined, max?: number) => string | undefined
 
 export interface SummaryEntry {
+  /** Begins with the kind of the record and a colon: each kind has its share of the digest. */
   id: string
   owner: EntryOwner
   /** Lower goes into the digest first. */
@@ -77,6 +79,7 @@ const RANK = { waits: 0, answered: 1, works: 2, ticket: 3, over: 4 } as const
 
 const WAITS = 'waits for the person'
 const ANSWERED = 'question the person has already answered'
+const DECLINED = 'the person declined to answer'
 
 /** The item kinds of a Session its own record tells already. */
 const TOLD_BY_SESSION: ReadonlySet<string> = new Set(['question', 'permission', 'waiting', 'turn-end', 'error'])
@@ -93,20 +96,21 @@ function sessionEntries(note: SessionNote, projectId: string, project: string, n
   const owner: EntryOwner = { kind: 'session', id: note.id, cwd: note.cwd, projectId }
   const out: SummaryEntry[] = note.answered
     .filter((each) => each.at > now - LOOK_BACK_MS)
-    .map((each, index) => ({
-      id: `answered:${note.id}:${index}`,
+    .map((each) => ({
+      // By the question, not its place in the list: an old one that leaves must not rename the others.
+      id: `answered:${note.id}:${each.at}:${each.question}`,
       owner,
       rank: RANK.answered,
       at: each.at,
       until: each.at + LOOK_BACK_MS,
       mark: [each.question, each.answer, each.at],
-      record: (say) => ({ kind: ANSWERED, project, question: say(each.question), answer: each.answer === null ? 'the person declined to answer' : say(each.answer), answered_at: clockText(each.at) }),
+      record: (say) => ({ kind: ANSWERED, project, question: say(each.question), answer: each.answer === null ? DECLINED : say(each.answer), answered_at: clockText(each.at) }),
     }))
   const waits = note.open.length > 0
   const works = note.state === 'works'
   const over = !waits && !works
   // Nothing was heard of it since worfy started, or it is long over.
-  if (over && ((note.asked === null && note.said === null) || note.at <= now - LOOK_BACK_MS)) return out
+  if (over && ((note.asked === null && note.said === null && note.saidLast === null) || note.at <= now - LOOK_BACK_MS)) return out
   const state = waits ? WAITS : works ? 'works now' : note.state === 'error' ? 'stopped with an error' : note.state === 'closed' ? 'finished and closed' : 'ended its turn'
   const asks = (kind: 'question' | 'permission', say: Say): (string | undefined)[] | undefined => {
     const own = note.open.filter((each) => each.kind === kind)
@@ -119,7 +123,7 @@ function sessionEntries(note: SessionNote, projectId: string, project: string, n
     at: note.at,
     until: over ? note.at + LOOK_BACK_MS : null,
     // What the agent writes counts once its turn is over.
-    mark: [state, note.open, note.asked, over ? note.said : null],
+    mark: [state, note.open, note.asked, over ? (note.said ?? note.saidLast) : null],
     record: (say) => ({
       kind: 'session',
       project,
@@ -128,7 +132,10 @@ function sessionEntries(note: SessionNote, projectId: string, project: string, n
       asks_permission_for: asks('permission', say),
       agent_said_before: say(note.saidBefore),
       then_the_agent_was_told: say(note.asked),
+      that_turn_ended_with: say(note.saidLast),
+      ...(note.byItself ? { then_the_agent_went_on: 'by itself, with no new message: most often work it had started in the background ended' } : {}),
       then_the_agent_said: say(note.said),
+      then_the_person_answered: note.settled.length === 0 ? undefined : note.settled.map((each) => ({ question: say(each.question), answer: each.answer === null ? DECLINED : say(each.answer) })),
       since: clockText(note.at),
     }),
   })
@@ -148,7 +155,7 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
     return { text: say(text) }
   }
   return {
-    id: `item:${item.id}`,
+    id: `item-${item.source}:${item.id}`,
     owner,
     rank: answeredAt === null ? RANK.waits : RANK.answered,
     at: answeredAt ?? at,
@@ -323,7 +330,7 @@ export function digestText(entries: readonly SummaryEntry[], now: number, maskOf
   const lines = [JSON.stringify({ kind: 'now', time: clockText(now), zone: Intl.DateTimeFormat().resolvedOptions().timeZone })]
   const rest = (count: number): string => JSON.stringify({ kind: 'left out', records: count, why: 'they do not fit here; the tab Waits for you shows everything that waits' })
   let size = lines[0]!.length + 1 + rest(entries.length).length
-  let leftOut = 0
+  const made: { kind: string; line: string; in: boolean }[] = []
   for (const entry of entries) {
     const mask = maskOf(entry.owner)
     if (mask === null) continue
@@ -335,13 +342,23 @@ export function digestText(entries: readonly SummaryEntry[], now: number, maskOf
     const record = entry.record(say)
     // The name of a Project may hold a word it hides, as any other text of it.
     const line = JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
-    if (size + line.length + 1 > max) {
-      leftOut += 1
-      continue
-    }
-    lines.push(line)
-    size += line.length + 1
+    made.push({ kind: entry.id.slice(0, entry.id.indexOf(':')), line, in: false })
   }
+  const kinds = new Map(made.map((each) => [each.kind, 0]))
+  const share = (max - size) / Math.max(1, kinds.size)
+  // Its share for each kind, then the room that is left, by weight.
+  for (const bound of [share, Number.POSITIVE_INFINITY]) {
+    for (const each of made) {
+      const length = each.line.length + 1
+      const own = kinds.get(each.kind)! + length
+      if (each.in || own > bound || size + length > max) continue
+      each.in = true
+      kinds.set(each.kind, own)
+      size += length
+    }
+  }
+  lines.push(...made.filter((each) => each.in).map((each) => each.line))
+  const leftOut = made.filter((each) => !each.in).length
   if (leftOut > 0) lines.push(rest(leftOut))
   return lines.join('\n')
 }

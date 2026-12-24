@@ -364,6 +364,17 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(nextWorkHoursAfter(Date.parse('2026-11-27T19:00:00Z'), { ...WORK, days: [...WORK.days] })).toBe(Date.parse('2026-11-30T09:00:00Z'))
   })
 
+  it('what waits, as the text of Summary reads it, holds no snoozed item and none a rule hides (worfy-polish 370)', () => {
+    w.core.ingest(question())
+    w.core.ingest(ciRed())
+    expect(w.window.openItems()).toHaveLength(3)
+    w.window.snooze(id, 'hour')
+    const ci = byTitle(w.window.view(), 'CI of main is red for 52 min')!
+    w.window.rate({ kind: 'item', id: ci.id }, 'dislike')
+    expect(w.window.view().hidden).toHaveLength(1)
+    expect(w.window.openItems().map((item) => item.text)).toEqual(['Asks: Use payments SDK v4 now?'])
+  })
+
   it('Wake now brings a snoozed item back at once', () => {
     w.window.snooze(id, 'three-hours')
     w.window.item(id, 'wake')

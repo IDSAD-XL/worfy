@@ -42,6 +42,7 @@ export interface Client {
 export type NavigatingClient = Client & {
   on?(event: 'did-navigate', listener: () => void): unknown
   on?(event: 'did-fail-provisional-load', listener: (event: unknown, errorCode: number, errorDescription: string, validatedURL: string, isMainFrame: boolean) => void): unknown
+  on?(event: 'render-process-gone', listener: () => void): unknown
 }
 
 /** Chromium's net::ERR_ABORTED: the load stopped and no error page replaced the document. */
@@ -73,6 +74,11 @@ export function onNewDocument(client: Pick<NavigatingClient, 'on'>, reset: () =>
   client.on?.('did-fail-provisional-load', (_event, errorCode, _errorDescription, _validatedURL, isMainFrame) => {
     if (isMainFrame && errorCode !== ERR_ABORTED) reset()
   })
+}
+
+/** Calls `gone` each time the page of `client` crashed: the webContents stays, so `destroyed` does not fire. Once per client object. */
+export function onPageGone(client: Pick<NavigatingClient, 'on'>, gone: () => void): void {
+  client.on?.('render-process-gone', () => gone())
 }
 
 /** Whether `id` is a window's: its webContents id, a number. A string is a client without a window. */

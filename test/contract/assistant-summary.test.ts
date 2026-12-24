@@ -67,6 +67,14 @@ describe('assistant.summary', () => {
     expect(shown.size).toBe(0)
   })
 
+  it('a page that crashed shows nothing, though its window is not gone', async () => {
+    const window = new Window()
+    await call(window, 'assistant.open')
+    await call(window, 'assistant.summary', { op: 'open' })
+    window.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(shown.size).toBe(0)
+  })
+
   it('a window main does not follow is not counted: its end would not be known', async () => {
     await call(new Window(), 'assistant.summary', { op: 'open' })
     expect(shown.size).toBe(0)
