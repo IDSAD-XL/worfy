@@ -91,6 +91,10 @@ let files = new Map<string, EpicFile>()
 let calls: { channel: string; input: unknown }[] = []
 /** When set, `epic.edit` refuses with this reason, as main does for a file changed on disk. */
 let editRefusal: string | null = null
+/** The same of `epic.undo` and `epic.discard`. */
+let undoRefusal: string | null = null
+/** What `epic.undo` answers instead of the fixture's text. */
+let undoAnswer: EpicFile | null = null
 
 const ok = (value: unknown) => Promise.resolve({ ok: true as const, value })
 
@@ -111,8 +115,10 @@ function install(): void {
         files.set(path!, after)
         return ok(after)
       }
+      if ((channel === 'epic.undo' || channel === 'epic.discard') && undoRefusal !== null) return Promise.resolve({ ok: false, error: undoRefusal })
+      if (channel === 'epic.discard') return ok({ ...files.get(path!)!, text: '', version: null, pending: null, undo: true })
       if (channel === 'epic.undo') {
-        const back = { ...files.get(path!)!, text: path === SPEC_PATH ? SPEC : TICKET, pending: null, undo: false }
+        const back = undoAnswer ?? { ...files.get(path!)!, text: path === SPEC_PATH ? SPEC : TICKET, pending: null, undo: false }
         files.set(path!, back)
         return ok(back)
       }
@@ -128,13 +134,14 @@ function install(): void {
 
 const callsOf = (channel: string) => calls.filter((call) => call.channel === channel)
 
-function setup(options: Parameters<typeof readOf>[0] = {}) {
+function setup(options: NonNullable<Parameters<typeof readOf>[0]> = {}, more: readonly EpicFile[] = []) {
   mode = options.mode ?? 'full'
   const read = readOf(options)
   files = new Map([
     [SPEC_PATH, { ...read.specFile!, text: read.spec! }],
     [TICKET_PATH, fileOf(TICKET_PATH, TICKET, mode)],
     [NOTE_PATH, fileOf(NOTE_PATH, NOTE, mode)],
+    ...more.map((file) => [file.path, file] as const),
   ])
   const onEdited = vi.fn()
   const rendered = render(<EpicOverviewView projectId={PROJECT} read={read} onBack={() => {}} onEdited={onEdited} />)
@@ -144,6 +151,8 @@ function setup(options: Parameters<typeof readOf>[0] = {}) {
 beforeEach(() => {
   calls = []
   editRefusal = null
+  undoRefusal = null
+  undoAnswer = null
   state.readOnly = null
   resetEdits()
   install()
@@ -202,7 +211,7 @@ describe('«Edit» and «Done»', () => {
     type(view, '## Result\n\nThe till takes cards and cash.\n')
     fireEvent.click(done())
     await waitFor(() => expect(callsOf('epic.edit')).toHaveLength(1))
-    expect(callsOf('epic.edit')[0]!.input).toEqual({ projectId: PROJECT, epic: EPIC, path: TICKET_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Result', text: '## Result\n\nThe till takes cards and cash.\n' })
+    expect(callsOf('epic.edit')[0]!.input).toEqual({ projectId: PROJECT, epic: EPIC, path: TICKET_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Result', text: '## Result\n\nThe till takes cards and cash.\n', was: '## Result\n\nThe till takes cards.\n' })
     await waitFor(() => expect(within(body).getByText('The till takes cards and cash.')).toBeTruthy())
   })
 
@@ -233,7 +242,7 @@ describe('Full mode', () => {
     type(view, '## Decision\n\nTwo tills per shop.\n')
     fireEvent.click(done())
     await waitFor(() => expect(within(specText()).getByText('Two tills per shop.')).toBeTruthy())
-    expect(callsOf('epic.edit').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: SPEC_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Decision', text: '## Decision\n\nTwo tills per shop.\n' }])
+    expect(callsOf('epic.edit').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: SPEC_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Decision', text: '## Decision\n\nTwo tills per shop.\n', was: '## Decision\n\nOne till per shop.\n' }])
     const section = within(specText()).getByText('Two tills per shop.').closest<HTMLElement>('[data-testid="epic-section"]')!
     expect(within(section).getByText('not in main yet')).toBeTruthy()
     const problem = within(specText()).getByText('The till is slow.').closest<HTMLElement>('[data-testid="epic-section"]')!
@@ -254,6 +263,27 @@ describe('Full mode', () => {
     expect(onEdited).toHaveBeenCalled()
   })
 
+  it('«Save» counts only what it would send, and is inactive when main has none of the files any more', () => {
+    const spec = { path: SPEC_PATH, shown: 'spec.md', conflict: false }
+    const moved = { path: TICKET_PATH, shown: '01-t1.md', conflict: true }
+    const lost = { path: `${FOLDER}/issues/02-old.md`, shown: '02-old.md', conflict: true, gone: true }
+    const { rerender } = setup({ edits: [spec, moved, lost] })
+    const again = (edits: EpicRead['edits']) => rerender(<EpicOverviewView projectId={PROJECT} read={readOf({ edits })} onBack={() => {}} />)
+    expect(screen.getByRole('button', { name: /^Save/u }).getAttribute('aria-label')).toBe('Save 1 unsaved edit')
+    // Nothing to send, but «Save» still takes away an edit main carried before it changed the file.
+    again([moved, lost])
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save.textContent).toBe('Save')
+    fireEvent.click(save)
+    expect(callsOf('epic.save')).toHaveLength(1)
+    again([lost])
+    const off = screen.getByRole('button', { name: 'Save' })
+    expect(off.getAttribute('aria-disabled')).toBe('true')
+    expect(off.title).toContain('main no longer has the files')
+    fireEvent.click(off)
+    expect(callsOf('epic.save')).toHaveLength(1)
+  })
+
   it('no unsaved edit: no «Save»', () => {
     setup()
     expect(screen.queryByRole('button', { name: /^Save/u })).toBeNull()
@@ -269,6 +299,247 @@ describe('Full mode', () => {
     expect(within(both).getByText(/Two tills per shop\./u)).toBeTruthy()
     expect(within(both).getByText(/Three tills per shop\./u)).toBeTruthy()
     expect(within(both).queryByText(/The till is slow\./u)).toBeNull()
+  })
+})
+
+describe('Full mode, two windows', () => {
+  const OTHER = 'f'.repeat(64)
+  const STALE = `${SPEC_PATH}: the unsaved edit changed since it was read: nothing was kept or taken away; read it again to see both versions`
+  /** Another window kept an edit of «Problem» meanwhile. */
+  const otherWindow = () => files.set(SPEC_PATH, fileOf(SPEC_PATH, SPEC.replace('The till is slow.', 'The other window says.'), 'full', { version: { kind: 'main', blob: MAIN, edit: OTHER }, pending: { base: MAIN, main: null }, undo: true }))
+
+  it('an edit over another window’s is refused: both texts are shown, and «Edit again» goes over the version read now', async () => {
+    const { onEdited } = setup()
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    type((await editorOf('Problem')).view, '## Problem\n\nMine.\n')
+    otherWindow()
+    editRefusal = STALE
+    fireEvent.click(done())
+    const both = await screen.findByRole('region', { name: 'Both versions of «Problem»' })
+    expect(within(both).getByRole('alert').textContent).toContain('your text is not kept yet')
+    expect(within(both).getByText('The unsaved edit now')).toBeTruthy()
+    expect(within(both).getByText(/Mine\./u)).toBeTruthy()
+    expect(within(both).getByText(/The other window says\./u)).toBeTruthy()
+    expect(onEdited).toHaveBeenCalled()
+    editRefusal = null
+    fireEvent.click(within(both).getByRole('button', { name: 'Edit again over that version' }))
+    expect((await editorOf('Problem')).view.state.doc.toString()).toBe('## Problem\n\nMine.\n')
+    fireEvent.click(done())
+    await waitFor(() => expect(callsOf('epic.edit')).toHaveLength(2))
+    expect(callsOf('epic.edit')[1]!.input).toMatchObject({ version: { kind: 'main', blob: MAIN, edit: OTHER }, text: '## Problem\n\nMine.\n' })
+  })
+
+  it('the other window took its edit away: the typed text stands beside main', async () => {
+    setup({ specFile: { version: { kind: 'main', blob: MAIN, edit: OTHER }, pending: { base: MAIN, main: null } } })
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    type((await editorOf('Problem')).view, '## Problem\n\nMine.\n')
+    files.set(SPEC_PATH, fileOf(SPEC_PATH, SPEC, 'full'))
+    editRefusal = STALE
+    fireEvent.click(done())
+    const both = await screen.findByRole('region', { name: 'Both versions of «Problem»' })
+    expect(within(both).getByText('main now')).toBeTruthy()
+    expect(within(both).getByText(/Mine\./u)).toBeTruthy()
+  })
+
+  it('an «Undo» refused because of a newer edit shows that edit, and says why nothing was undone', async () => {
+    const { onEdited } = setup({ specFile: { undo: true, pending: { base: MAIN, main: null } } })
+    openSpec()
+    otherWindow()
+    undoRefusal = STALE
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
+    await waitFor(() => expect(within(specText()).getByText('The other window says.')).toBeTruthy())
+    expect(screen.getByRole('alert').textContent).toContain('since it was read')
+    expect(onEdited).toHaveBeenCalled()
+  })
+})
+
+describe.each(['full', 'silent'] as const)('refused writes and Undo in %s mode', (each) => {
+  const other = (n: number): Partial<EpicFile> => ({
+    version: each === 'full' ? { kind: 'main', blob: MAIN, edit: `${n}`.repeat(64) } : { kind: 'disk', sha256: `${n}`.repeat(64), mtimeMs: n },
+    pending: each === 'full' ? { base: MAIN, main: null } : null,
+    undo: true,
+  })
+  const again = each === 'full' ? 'Edit again over that version' : 'Edit again over the version on disk'
+  const both = (title: string) => screen.findByRole('region', { name: `Both versions of «${title}»` })
+
+  /** «Done» on `title` with `text`, refused because the file is now `now`. */
+  async function refuse(title: string, text: string, now: EpicFile): Promise<void> {
+    fireEvent.click(editButton(title))
+    type((await editorOf(title)).view, text)
+    files.set(SPEC_PATH, now)
+    editRefusal = `${SPEC_PATH} changed since it was read`
+    fireEvent.click(done())
+    await both(title)
+    editRefusal = null
+  }
+
+  it('a second refused section keeps the typed text of the first; each goes by its own choice', async () => {
+    setup({ mode: each })
+    openSpec()
+    await refuse('Problem', '## Problem\n\nMy problem.\n', fileOf(SPEC_PATH, SPEC.replace('The till is slow.', 'Their problem.'), each, other(1)))
+    const theirs = SPEC.replace('The till is slow.', 'Their newer problem.').replace('One till per shop.', 'Their decision.')
+    await refuse('Decision', '## Decision\n\nMy decision.\n', fileOf(SPEC_PATH, theirs, each, other(2)))
+    expect(within(await both('Problem')).getByText(/My problem\./u)).toBeTruthy()
+    expect(within(await both('Problem')).getByText(/Their newer problem\./u)).toBeTruthy()
+    expect(within(await both('Decision')).getByText(/My decision\./u)).toBeTruthy()
+
+    // One opened again goes into the editor with its text, over the file read last; the other stays.
+    fireEvent.click(within(await both('Problem')).getByRole('button', { name: again }))
+    expect((await editorOf('Problem')).view.state.doc.toString()).toBe('## Problem\n\nMy problem.\n')
+    expect(within(await both('Decision')).getByText(/My decision\./u)).toBeTruthy()
+    fireEvent.click(done())
+    await waitFor(() => expect(callsOf('epic.edit').at(-1)!.input).toMatchObject({ heading: '## Problem', version: other(2).version, text: '## Problem\n\nMy problem.\n' }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Markdown of «Problem»' })).toBeNull())
+    expect(within(await both('Decision')).getByText(/My decision\./u)).toBeTruthy()
+    fireEvent.click(within(await both('Decision')).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Both versions of «Decision»' })).toBeNull()
+  })
+
+  it('«Discard your text» of one refused section leaves the other', async () => {
+    setup({ mode: each })
+    openSpec()
+    await refuse('Problem', '## Problem\n\nMy problem.\n', fileOf(SPEC_PATH, SPEC, each, other(1)))
+    await refuse('Decision', '## Decision\n\nMy decision.\n', fileOf(SPEC_PATH, SPEC, each, other(2)))
+    fireEvent.click(within(await both('Decision')).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Both versions of «Decision»' })).toBeNull()
+    expect(within(await both('Problem')).getByText(/My problem\./u)).toBeTruthy()
+  })
+
+  it.each([
+    ['is edited over the file as Undo left it when its text is the same', SPEC, 4],
+    ['keeps the version it was opened over when its own text changed', SPEC.replace('One till per shop.', 'Another till.'), 3],
+  ] as const)('a section open during an Undo %s', async (_, undone, version) => {
+    setup({ mode: each, specFile: { text: SPEC.replace('The till is slow.', 'Edited.'), ...other(3) } })
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nMine.\n')
+    undoAnswer = fileOf(SPEC_PATH, undone, each, other(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
+    await waitFor(() => expect(within(specText()).queryByText('Edited.')).toBeNull())
+    fireEvent.click(done())
+    await waitFor(() => expect(callsOf('epic.edit')).toHaveLength(1))
+    expect(callsOf('epic.edit')[0]!.input).toMatchObject({ version: other(version).version, text: '## Decision\n\nMine.\n' })
+  })
+})
+
+// ── an edit whose file main no longer has (worfy-polish ticket 410) ──────────
+
+describe('an edit whose file main no longer has', () => {
+  const OLD_PATH = `${FOLDER}/issues/02-old-name.md`
+  const OLD_SHOWN = `.scratch/${EPIC}/issues/02-old-name.md`
+  const EDITED = '# 02: old\n\n## Result\n\nAn hour of typing.\n'
+  const GONE: EpicRead['edits'] = [{ path: OLD_PATH, shown: OLD_SHOWN, conflict: true, gone: true }]
+  const VERSION = { kind: 'main' as const, blob: MAIN, edit: 'e'.repeat(64) }
+  const copied = vi.fn<(text: string) => Promise<void>>()
+
+  beforeEach(() => {
+    copied.mockReset().mockResolvedValue(undefined)
+    Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: copied } })
+  })
+  afterEach(() => {
+    delete (globalThis.navigator as { clipboard?: unknown }).clipboard
+  })
+
+  function gone() {
+    const result = setup({ edits: GONE }, [fileOf(OLD_PATH, EDITED, 'full', { version: VERSION, pending: { base: MAIN, main: null, gone: true }, undo: true })])
+    return { ...result, again: (edits: EpicRead['edits']) => result.rerender(<EpicOverviewView projectId={PROJECT} read={readOf({ edits })} onBack={() => {}} onEdited={result.onEdited} />) }
+  }
+  const panel = () => screen.getByRole('region', { name: 'Edits of files main no longer has' })
+  const button = (name: string) => within(panel()).findByRole('button', { name })
+
+  it('says what happened over every tab, shows the text and copies it', async () => {
+    gone()
+    const show = await button('Show text of your edit of 02-old-name.md')
+    expect(panel().textContent).toContain(`main has no ${OLD_SHOWN} any more`)
+    expect(within(panel()).queryByText(/An hour of typing\./u)).toBeNull()
+    fireEvent.click(show)
+    expect(within(panel()).getByText(/An hour of typing\./u)).toBeTruthy()
+    fireEvent.click(await button('Copy text of your edit of 02-old-name.md'))
+    expect((await within(panel()).findByRole('status')).textContent).toBe('Copied')
+    expect(copied.mock.calls).toEqual([[EDITED]])
+    fireEvent.click(await button('Hide text of your edit of 02-old-name.md'))
+    expect(within(panel()).queryByText(/An hour of typing\./u)).toBeNull()
+    expect(within(panel()).queryByRole('status')).toBeNull()
+    openSpec()
+    expect(panel()).toBeTruthy()
+    expect(callsOf('epic.discard')).toEqual([])
+  })
+
+  it('a refused clipboard opens the text to select', async () => {
+    gone()
+    copied.mockRejectedValue(new Error('no'))
+    fireEvent.click(await button('Copy text of your edit of 02-old-name.md'))
+    expect((await within(panel()).findByRole('alert')).textContent).toContain('could not be copied')
+    expect(within(panel()).getByText(/An hour of typing\./u)).toBeTruthy()
+  })
+
+  it('«Discard edit» takes it away with the version shown; «Undo» brings it back, with the focus', async () => {
+    const { again, onEdited } = gone()
+    fireEvent.click(await button('Discard edit of 02-old-name.md'))
+    const back = await button('Undo the discard of 02-old-name.md')
+    expect(callsOf('epic.discard').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: OLD_PATH, version: VERSION }])
+    expect(onEdited).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(back)
+    again([])
+    expect(within(panel()).queryByTestId('epic-gone-edit')).toBeNull()
+    const kept = files.get(OLD_PATH)!
+    fireEvent.click(back)
+    await waitFor(() => expect(callsOf('epic.undo').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: OLD_PATH, version: { kind: 'main', blob: MAIN, edit: null } }]))
+    await waitFor(() => expect(onEdited).toHaveBeenCalledTimes(2))
+    files.set(OLD_PATH, kept)
+    again([...GONE])
+    const show = await button('Show text of your edit of 02-old-name.md')
+    await waitFor(() => expect(document.activeElement).toBe(show))
+    expect(screen.queryByTestId('epic-discarded-edit')).toBeNull()
+  })
+
+  it('a refused «Discard edit» leaves the edit and says why; one of a newer edit reads again', async () => {
+    const { onEdited } = gone()
+    undoRefusal = 'no room on the disk'
+    fireEvent.click(await button('Discard edit of 02-old-name.md'))
+    expect((await within(panel()).findByRole('alert')).textContent).toContain('no room on the disk')
+    expect(onEdited).not.toHaveBeenCalled()
+    undoRefusal = `${OLD_PATH}: the unsaved edit changed since it was read: nothing was kept or taken away`
+    fireEvent.click(await button('Discard edit of 02-old-name.md'))
+    await waitFor(() => expect(onEdited).toHaveBeenCalled())
+    expect(screen.queryByTestId('epic-discarded-edit')).toBeNull()
+  })
+
+  it('a refused «Undo» of a discard keeps the way back and says why', async () => {
+    gone()
+    fireEvent.click(await button('Discard edit of 02-old-name.md'))
+    undoRefusal = 'no room on the disk'
+    fireEvent.click(await button('Undo the discard of 02-old-name.md'))
+    expect((await within(panel()).findByRole('alert')).textContent).toContain('no room on the disk')
+    expect(await button('Undo the discard of 02-old-name.md')).toBeTruthy()
+  })
+
+  it('an «Undo» refused because another window brought the edit back shows the edit', async () => {
+    const { onEdited } = gone()
+    fireEvent.click(await button('Discard edit of 02-old-name.md'))
+    undoRefusal = `${OLD_PATH}: the unsaved edit changed since it was read: nothing was kept or taken away`
+    fireEvent.click(await button('Undo the discard of 02-old-name.md'))
+    expect(await button('Show text of your edit of 02-old-name.md')).toBeTruthy()
+    expect(screen.queryByTestId('epic-discarded-edit')).toBeNull()
+    expect(onEdited).toHaveBeenCalledTimes(2)
+  })
+
+  it('a Linked machine without full access shows and copies the text, and discards nothing', async () => {
+    state.readOnly = 'The Mac gives this Machine read-only access'
+    gone()
+    expect(await button('Copy text of your edit of 02-old-name.md')).toBeTruthy()
+    expect(within(panel()).queryByRole('button', { name: /^Discard/u })).toBeNull()
+  })
+
+  it('no such edit: nothing over the tabs; axe finds no violation with one', async () => {
+    const plain = setup({ edits: [{ path: SPEC_PATH, shown: `.scratch/${EPIC}/spec.md`, conflict: true }] })
+    expect(screen.queryByRole('region', { name: 'Edits of files main no longer has' })).toBeNull()
+    plain.unmount()
+    const { container } = gone()
+    fireEvent.click(await button('Show text of your edit of 02-old-name.md'))
+    expect(await axeViolations(container)).toEqual([])
   })
 })
 
@@ -514,6 +785,6 @@ describe('a document of the Materials tab', () => {
     type(view, '## Notes\n\nCards and cash.\n')
     fireEvent.click(done())
     await waitFor(() => expect(screen.getByText('Cards and cash.')).toBeTruthy())
-    expect(callsOf('epic.edit').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: NOTE_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Notes', text: '## Notes\n\nCards and cash.\n' }])
+    expect(callsOf('epic.edit').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: NOTE_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Notes', text: '## Notes\n\nCards and cash.\n', was: '## Notes\n\nCards only.\n' }])
   })
 })

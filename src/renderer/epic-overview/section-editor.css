@@ -1,7 +1,7 @@
 /*
  * The edit in place of the Epic overview (epic-overview/SectionEditor.tsx, worfy-epic-overview ticket 12): «Edit» at the
  * top right of each section, the editor in the section's place with «Done» under it, the mark «not in main yet», «Undo»,
- * both versions side by side, and «Save» in the header. On the tokens of theme/tokens.css. The mark is a word, not only
+ * both versions side by side, «Save» in the header, and the edits whose file main no longer has over the tabs. On the tokens of theme/tokens.css. The mark is a word, not only
  * a colour.
  */
 .w-eo-ed__section {
@@ -61,8 +61,11 @@
   text-align: center;
 }
 
-.w-eo-ed__save {
+.w-button.w-eo-ed__save {
+  --button-height: var(--button-height-m);
   margin-left: var(--space-2);
+  padding: 0 8px;
+  font-size: var(--text-12);
 }
 
 .w-eo-ed__mark {
@@ -136,4 +139,56 @@
   font-size: var(--text-12);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The edits whose file main no longer has (GoneEdits.tsx): between the header and the tabs, at the header's side padding. */
+.w-eo-ed__gone {
+  flex: none;
+  max-height: 45%;
+  padding: var(--space-3) var(--space-4) 0;
+  overflow: auto;
+}
+
+.w-eo-ed__gone-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.w-eo-ed__gone-item {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface-raised);
+  font-size: var(--text-12);
+}
+
+.w-eo-ed__gone-text {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.w-eo-ed__gone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.w-eo-ed__gone-actions .w-eo-ed__error {
+  margin: 0;
+}
+
+.w-eo-ed__gone-actions .w-button {
+  --button-height: var(--button-height-s);
+  font-size: var(--text-12);
+}
+
+.w-eo-ed__gone-item .w-eo-ed__pre {
+  max-height: 24vh;
+  margin-top: var(--space-2);
+  background: var(--surface);
 }
