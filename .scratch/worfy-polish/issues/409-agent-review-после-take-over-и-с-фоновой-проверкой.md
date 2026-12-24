@@ -24,8 +24,10 @@ Source: scan Agent review (2026-12-24), красные test-ы
 
 - [x] Test-ы на оба пункта, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-agent.test.ts test/contract/agent-controls.test.ts --repeats 9` exit 0; 12 of them red before the fix · mac - · 2166e7e3edd33f30ad5cbc30089eae80f1c9db8a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-agent.test.ts test/contract/agent-controls.test.ts --repeats 9` exit 0 after review round 1; its 3 defect tests red before the fix · mac - · a779031a9c74a93ab6a0594b29388c1a5812cb34
 - [x] Прежние test-ы Agent review, Autopilot и Session зелёные, mutant-ы красные. Страница PR review говорит то же, что код.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 2166e7e3edd33f30ad5cbc30089eae80f1c9db8a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 165 files of Session, Autopilot, Schedules and PR review exit 0 · mac - · a779031a9c74a93ab6a0594b29388c1a5812cb34
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
