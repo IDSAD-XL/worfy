@@ -16,13 +16,22 @@
 // - the password of a `user:pass@` URL;
 // - a PEM private key block;
 // - after all these, the forms of src/shared/masking/command-forms.ts: a URL with a password and no user, another
-//   scheme of `Authorization:`, `curl -uuser:pass` and `-su`, a quoted password of curl and mysql, a value with an
-//   escaped character. They only hide more of what the patterns above left.
+//   scheme of `Authorization:`, `curl -uuser:pass` and `-su`, `curl -U user:pass`, a quoted password of curl and mysql, a
+//   value with an escaped character, `"token":"…"` of JSON, escaped too. They only hide more of what the patterns above left.
 //
 // It errs on the side of hiding: a command that only looks like a secret loses a word, a secret that
 // does not look like one still goes out. Environment variables are never part of the context at all.
 
-import { AUTHORIZATION_SCHEME, CURL_PASSWORD, ESCAPED_VALUES, MYSQL_QUOTED_PASSWORD, URL_WITHOUT_USER } from '../masking/command-forms'
+import {
+  AUTHORIZATION_SCHEME,
+  COMMAND_START,
+  CURL_PASSWORD,
+  CURL_PROXY_PASSWORD,
+  ESCAPED_VALUES,
+  JSON_VALUES,
+  MYSQL_QUOTED_PASSWORD,
+  URL_WITHOUT_USER,
+} from '../masking/command-forms'
 
 export const REDACTED = '[redacted]'
 
@@ -74,14 +83,15 @@ const SECRET_OPTION = /(--(?:password|passwd|token|secret|api-key|apikey)(?:=|\s
  * `curl -u user:password`, `wget --user user:password`, httpie's `http -a user:password`: the part
  * after the first colon goes. Only in the arguments of those commands, so `docker run -u 1000:1000`
  * or `sort -u a:b` keep theirs:
- * - the command word starts the line or follows a space, `;`, `&`, `|`, `(` (also `$(`), a quote or a
- *   backtick (`bash -c "curl …"`, `` `curl …` ``), and may carry a path (`/usr/bin/curl`, `./curl`);
- *   not `my-curl` or `https://x.io/curl`;
+ * - the command word stands where a command starts (COMMAND_START): also in `$(curl …)`, `bash -c "curl …"`,
+ *   `` `curl …` `` and a line `+curl …` of a diff, and may carry a path (`/usr/bin/curl`, `./curl`);
  * - between the command and the option: arguments up to a `;`, `&`, `|` or line end that ends the
  *   command; one inside quotes (`-H "Content-Type: a; b"`, `"https://x?a=1&b=2"`) does not.
  */
-const USER_OPTION =
-  /((?<![^\s;&|("'`])(?:[A-Za-z0-9_.~/-]*\/)?(?:curl|wget|https?)(?=\s)(?:"[^"\n]*"|'[^'\n]*'|[^\n;&|"'])*?\s(?:-u|--user|-a|--auth)(?:=|\s+))(["']?)([^\s:'"]+):([^\s'"]+)\2/g
+const USER_OPTION = new RegExp(
+  String.raw`(${COMMAND_START}(?:[A-Za-z0-9_.~/-]*\/)?(?:curl|wget|https?)(?=\s)(?:"[^"\n]*"|'[^'\n]*'|[^\n;&|"'])*?\s(?:-u|--user|-a|--auth)(?:=|\s+))(["']?)([^\s:'"]+):([^\s'"]+)\2`,
+  'g',
+)
 /** `mysql -pSecret` (and mysqldump, mysqladmin, mariadb): the password glued to `-p`. */
 const MYSQL_PASSWORD = /(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;&]*?\s-p)([^\s'"]+)/g
 
@@ -134,8 +144,11 @@ export function redactSecrets(text: string): string {
   result = result.replace(USER_OPTION, (_match, option: string, quote: string, user: string) => `${option}${quote}${user}:${REDACTED}${quote}`)
   result = result.replace(MYSQL_PASSWORD, (_match, head: string) => `${head}${REDACTED}`)
   result = hideTails(text, result)
-  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, MYSQL_QUOTED_PASSWORD]) {
-    result = result.replace(pattern, (...match) => match[0].slice(0, -(match.at(-1) as { value: string }).value.length) + REDACTED)
+  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...JSON_VALUES]) {
+    result = result.replace(pattern, (...match) => {
+      const { name, value } = match.at(-1) as { name?: string; value: string }
+      return name === undefined || isSecretName(name) ? match[0].slice(0, -value.length) + REDACTED : match[0]
+    })
   }
   return result
 }

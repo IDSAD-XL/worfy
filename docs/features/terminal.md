@@ -317,10 +317,11 @@ A window whose reset time has passed does not count, and unknown Limits let ever
 
 Every field is trimmed, and secrets of known shapes are replaced with `[redacted]`: tokens and keys, passwords in options
 and URLs, values of variables whose name says they are secrets, private key blocks. The patterns for a quoted password, one
-glued to `curl -u` and a value with an escaped character are the same as in [Masking](masking.md). A line or command that
-starts with a space stays out of the context, a command of several lines as a whole. Nothing goes out while a command runs,
-because what is typed then may be a password, or while a full-screen program holds the Terminal. The log names each process
-start and the function and model of each request. It never has the words, the line, the context or the answer.
+glued to `curl -u`, the proxy password of curl, a value with an escaped character and `"token": "…"` of JSON are the same
+as in [Masking](masking.md). A line or command that starts with a space stays out of the context, a command of several
+lines as a whole. Nothing goes out while a command runs, because what is typed then may be a password, or while a
+full-screen program holds the Terminal. The log names each process start and the function and model of each request. It
+never has the words, the line, the context or the answer.
 
 **Linked machines.** The settings and the state are local to each Machine, and a Linked machine does not reach them. From a
 Linked machine's screen with write access, Fix works on any system, and the panel works only on a macOS screen, because ⌘I
