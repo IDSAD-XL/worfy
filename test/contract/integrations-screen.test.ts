@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GhRunner } from '../../src/main/github/prs'
+import { checkSignIn, type SignInCheck } from '../../src/main/integrations/auth/tokens'
 import { filterTools, IntegrationProxy, toolsCost, type ServiceTool } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
@@ -49,12 +50,13 @@ const gh: GhRunner = async (args) => {
   throw new Error(`unexpected gh ${args.join(' ')}`)
 }
 
-function handlers(account: string | null = 'alice') {
+function handlers(account: string | null = 'alice', check?: SignInCheck) {
   const module = integrationsHandlers({
     store: () => store,
     projects: { list: () => PROJECTS, dataDir },
     proxy: () => proxy,
     closeConnections: async (id) => void closed.push(id),
+    ...(check === undefined ? {} : { check }),
     gh: () => ({ account: () => Promise.resolve(account), run: gh }),
   })
   return async (channel: string, input?: unknown): Promise<unknown> => {
@@ -120,13 +122,19 @@ describe('integrations.tools and the price of the tools', () => {
     expect(stub.log).toEqual([])
   })
 
-  it('asks the service nothing for a token kept but never checked: the sign-in comes first', async () => {
+  // worfy-polish ticket 356: a kept token is asked about; a stdio server's sign-in is its secret variables too.
+  it('starts nothing for a stdio server without its secret variable, whatever else is kept', async () => {
     const call = handlers()
-    const id = await added(call, 'Stub — unchecked', null)
-    // Kept without the check of setSecret, as a sign-in cut short leaves it.
-    store.setSecret(id, 'access', TOKEN_A)
-    expect(await call('integrations.tools', { projectId: 'p1', id })).toEqual({ status: { state: 'needs-sign-in' }, tools: null, hidden: [] })
-    expect(stub.log).toEqual([])
+    const { integration } = (await call('integrations.add', {
+      projectId: 'p1',
+      service: 'custom',
+      label: 'Stdio',
+      auth: 'bearer',
+      transport: { kind: 'stdio', command: 'worfy-no-such-command', args: [], env: {}, secretEnv: ['KEY'] },
+    })) as { integration: { id: string } }
+    store.setSecret(integration.id, 'access', TOKEN_A)
+    expect(await call('integrations.tools', { projectId: 'p1', id: integration.id })).toEqual({ status: { state: 'needs-sign-in' }, tools: null, hidden: [] })
+    expect(proxy.status(integration.id)).toBeNull()
   })
 
   it('a token the service refuses gives needs-sign-in and no tools', async () => {
@@ -145,6 +153,119 @@ describe('integrations.tools and the price of the tools', () => {
     await call('integrations.tools', { projectId: 'p1', id: a })
     await call('integrations.tools', { projectId: 'p2', id: b })
     expect(stub.log.filter((entry) => entry.method === 'tools/list').map((entry) => entry.dataset)).toEqual(['alpha', 'beta'])
+  })
+})
+
+// worfy-polish ticket 356: the check of a new token met a service that was away (503), so no sign-in is kept; the first
+// tools the service lists with that token are the check it lacked, and it outlives a restart.
+describe('a token entered while the service was away', () => {
+  type Call = ReturnType<typeof handlers>
+  let away: boolean
+
+  beforeEach(() => {
+    away = true
+  })
+
+  const start = (): Call => handlers('alice', (integration, headers) => checkSignIn(integration, headers, away ? { fetch: async () => new Response('busy', { status: 503 }) } : {}))
+  /** worfy started anew on the same data folder: another store, another proxy, no error remembered. */
+  const restarted = async (): Promise<Call> => {
+    await proxy.close()
+    store = new IntegrationStore(join(root, 'worfy-data', 'integrations'))
+    proxy = new IntegrationProxy({ store })
+    return start()
+  }
+  const inProject = async (call: Call): Promise<unknown> => ((await call('integrations.status', { projectId: 'p1' })) as { statuses: unknown[] }).statuses[0]
+  const inSettings = async (call: Call): Promise<unknown> => ((await call('integrations.machine')) as { items: unknown[] }).items[0]
+  const tested = async (call: Call, id: string): Promise<{ status: unknown; tools: unknown[] | null }> =>
+    (await call('integrations.tools', { projectId: 'p1', id })) as { status: unknown; tools: unknown[] | null }
+
+  it('is «Signed in» on both screens once the service listed its tools, and after a restart', async () => {
+    const call = start()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    expect(await inProject(call)).toMatchObject({ status: { state: 'error' } })
+    expect(store.get(id)?.signIn).toBeNull()
+
+    expect((await tested(call, id)).status).toEqual({ state: 'signed-in' })
+    expect(await inProject(call)).toEqual({ id, status: { state: 'signed-in' } })
+
+    const again = await restarted()
+    expect(await inProject(again)).toEqual({ id, status: { state: 'signed-in' } })
+    expect(await inSettings(again)).toMatchObject({ status: { state: 'signed-in' } })
+  })
+
+  it('restarted before any check, is «Sign-in needed» with something kept; the Test the service answers signs it in', async () => {
+    const id = await added(start(), 'Stub — A', TOKEN_A)
+    const call = await restarted()
+    expect(await inProject(call)).toEqual({ id, status: { state: 'needs-sign-in' }, kept: true })
+    const answer = await tested(call, id)
+    expect(answer.status).toEqual({ state: 'signed-in' })
+    expect(answer.tools).toHaveLength(STUB_TOOLS.length)
+    const again = await restarted()
+    expect(await inProject(again)).toEqual({ id, status: { state: 'signed-in' } })
+    expect(await inSettings(again)).toMatchObject({ status: { state: 'signed-in' } })
+  })
+
+  it('restarted before any check and refused by the service with 401, stays «Sign-in needed»', async () => {
+    const id = await added(start(), 'Stub — A', TOKEN_A)
+    stub.revoke(TOKEN_A)
+    const call = await restarted()
+    expect(await tested(call, id)).toEqual({ status: { state: 'needs-sign-in' }, tools: null, hidden: [] })
+    // The service was asked: the refusal is its own.
+    expect(proxy.status(id)?.status).toEqual({ state: 'needs-sign-in' })
+    expect(store.get(id)?.signIn).toBeNull()
+    expect(await inProject(call)).toEqual({ id, status: { state: 'needs-sign-in' }, kept: true })
+    expect(await inSettings(call)).toMatchObject({ status: { state: 'needs-sign-in' } })
+  })
+
+  it('keeps the account of a Basic token with the sign-in', async () => {
+    const call = start()
+    const { integration } = (await call('integrations.add', { projectId: 'p1', service: 'custom', label: 'Basic', auth: 'basic', transport: { kind: 'http', url: stub.url } })) as { integration: { id: string } }
+    await call('integrations.setSecret', { id: integration.id, part: 'access', value: 'person@example.com:stand-in' })
+    vi.spyOn(proxy, 'serviceToolsOf').mockResolvedValue([])
+    vi.spyOn(proxy, 'status').mockReturnValue({ status: { state: 'signed-in' }, tools: null, hidden: [] })
+    await tested(call, integration.id)
+    expect(store.get(integration.id)?.signIn?.account).toBe('person@example.com')
+  })
+
+  it.each([
+    ['another token came in meanwhile', TOKEN_B, 'signed-in' as const],
+    ['the list is one kept from before a refusal', TOKEN_A, 'needs-sign-in' as const],
+  ])('tools listed prove nothing when %s: no sign-in is kept', async (_name, then, state) => {
+    const call = start()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    vi.spyOn(proxy, 'serviceToolsOf').mockImplementation(async () => {
+      store.setSecret(id, 'access', then)
+      return []
+    })
+    vi.spyOn(proxy, 'status').mockReturnValue({ status: { state }, tools: null, hidden: [] })
+    await tested(call, id)
+    expect(store.get(id)?.signIn).toBeNull()
+    expect(await inProject(call)).toMatchObject({ status: { state: 'error' } })
+  })
+
+  it('a sign-in that could not be written leaves the answer of the service as it is', async () => {
+    const call = start()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    vi.spyOn(store, 'setSignIn').mockImplementation(() => {
+      throw new Error('The disk is full.')
+    })
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect((await tested(call, id)).status).toEqual({ state: 'signed-in' })
+      expect(warned).toHaveBeenCalledTimes(1)
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  it('a sign-in already kept is not written again', async () => {
+    away = false
+    const call = start()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    expect(store.get(id)?.signIn).not.toBeNull()
+    const written = vi.spyOn(store, 'setSignIn')
+    expect((await tested(call, id)).status).toEqual({ state: 'signed-in' })
+    expect(written).not.toHaveBeenCalled()
   })
 })
 

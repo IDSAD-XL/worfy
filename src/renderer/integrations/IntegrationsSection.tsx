@@ -14,7 +14,8 @@
 //
 // worfy-integrations ticket 09: an Integration that signs in with OAuth has Sign in on its row while it needs one, and
 // Re-sign in in «…» — integrations.signIn, whose window opens on the Project's Machine, so a Linked machine with full
-// access may press it too; the row reads checking meanwhile, then the site of the sign-in and the tools.
+// access may press it too; the row reads checking meanwhile, then the site of the sign-in and the tools. A sign-in that
+// failed or whose window was closed puts back what the row showed before it (worfy-polish ticket 356).
 //
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
@@ -41,7 +42,7 @@ import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
-import { accountsHintNeeded, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
+import { accountsHintNeeded, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
 import './integrations.css'
 
 export const ONLY_ON_PROJECT_MACHINE = "On the Project's machine only: a token never crosses the link."
@@ -163,7 +164,10 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   /** The reads of the list after «On in» or «Accounts», counted: an older answer never replaces a newer one. */
   const rereads = useRef(0)
   const [statuses, setStatuses] = useState<Record<string, IntegrationStatus>>({})
-  /** The Integrations at «Sign-in needed» with something of a sign-in kept: what Sign out erases (worfy-polish ticket 330). */
+  /**
+   * The Integrations at «Sign-in needed» with something of a sign-in kept: what Sign out erases (worfy-polish ticket 330),
+   * and a token Test can ask about (ticket 356).
+   */
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
   const [tools, setTools] = useState<Record<string, ToolsAnswer>>({})
   const [machineItems, setMachineItems] = useState<MachineIntegration[]>([])
@@ -263,11 +267,17 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
 
   /** OAuth sign-in of Integration `id` in worfy's window (ticket 09): checking meanwhile, then its tools are asked. */
   const signIn = async (id: string): Promise<void> => {
+    const before = tools[id]
     setTools((was) => ({ ...was, [id]: { state: 'checking' } }))
     const result = await call('integrations.signIn', { projectId: project.id, id })
     if (!result.ok) {
       setProblem(result.error)
-      setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
+      setTools((was) => {
+        // An answer of the service that came meanwhile is newer than the one from before.
+        if (was[id]?.state === 'known') return was
+        const rest = Object.fromEntries(Object.entries(was).filter(([key]) => key !== id))
+        return before?.state === 'known' ? { ...rest, [id]: before } : rest
+      })
       return
     }
     setProblem(undefined)
@@ -493,7 +503,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       </button>
                     }
                   >
-                    <MenuItem disabled={!entry.enabled || statusOf(id).state === 'needs-sign-in'} onClick={() => void test(id)} testId="integration-test">
+                    <MenuItem disabled={!entry.enabled || (status.state === 'needs-sign-in' && !(checksToken(integration) && kept.has(id)))} onClick={() => void test(id)} testId="integration-test">
                       Test
                     </MenuItem>
                     <MenuItem disabled={locked} onClick={() => setOpen({ kind: 'rename', id })} testId="integration-rename">
@@ -591,6 +601,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             setStatuses((was) => ({ ...was, [open.id]: status }))
             if (status.state !== 'needs-sign-in') void test(open.id)
           }}
+          onKept={() => setKept((was) => new Set(was).add(open.id))}
         />
       ) : null}
     </section>

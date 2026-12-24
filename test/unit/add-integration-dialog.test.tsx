@@ -441,7 +441,7 @@ describe('a row that does not say how it signs in', () => {
 
   it('a later sign-in with a token shows the row`s hint and its plugin page', () => {
     main.answers['shell.openExternal'] = { ok: true, value: { url: row.pluginUrl ?? '' } }
-    render(<TokenDialog integration={integration(NEW_ID, 'Plugin — client A', row.key)} onClose={() => undefined} onSignedIn={() => undefined} />)
+    render(<TokenDialog integration={integration(NEW_ID, 'Plugin — client A', row.key)} onClose={() => undefined} onSignedIn={() => undefined} onKept={() => undefined} />)
     const dialog = screen.getByTestId('integration-token-dialog')
     expect(dialog.textContent).toContain(row.tokenHint ?? '')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Plugin page' }))

@@ -297,6 +297,56 @@ describe('the ticks and the menu «…»', () => {
   })
 })
 
+// worfy-polish ticket 356: a token the service never answered for (it was away) can be tested without typing it again.
+describe('Test of a token at «Sign-in needed»', () => {
+  const testItem = async (): Promise<HTMLElement> => {
+    fireEvent.click(within(row(A.id)).getByTestId('integration-more'))
+    return screen.findByTestId('integration-test')
+  }
+  const needsSignIn = (each: Integration, kept: boolean): void => {
+    project([{ integration: each, project: entry(each.id), status: { state: 'needs-sign-in' }, tools: { ok: true, value: { status: { state: 'signed-in' }, tools: TOOLS, hidden: [] } } }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: each.id, status: { state: 'needs-sign-in' }, ...(kept ? { kept } : {}) }] } }
+  }
+  const untried: Integration = { ...A, signIn: null }
+
+  it('is offered while the token is kept, asks nothing by itself, and its success gives «Signed in»', async () => {
+    needsSignIn(untried, true)
+    await open()
+    expect(asked('integrations.tools')).toEqual([])
+    const item = await testItem()
+    expect(item.getAttribute('aria-disabled')).not.toBe('true')
+    fireEvent.click(item)
+    await flush()
+    expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: A.id }])
+    expect(within(row(A.id)).getByTestId('integration-status').textContent).toBe('Signed in')
+  })
+
+  it.each<[string, Integration, boolean]>([
+    ['no token is kept', untried, false],
+    ['only a client of OAuth is kept', { ...untried, auth: 'oauth' }, true],
+    ['a variable of a stdio server is missing', { ...untried, transport: { kind: 'stdio', command: 'server', args: [], env: {}, secretEnv: ['ONE', 'TWO'] } }, true],
+  ])('is off when %s', async (_name, each, kept) => {
+    needsSignIn(each, kept)
+    await open()
+    expect((await testItem()).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('is offered at once after the service did not answer for the token typed on the row', async () => {
+    needsSignIn(untried, false)
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'error', message: 'the service answered 503' } } }
+    await open()
+    fireEvent.click(within(row(A.id)).getByTestId('integration-sign-in'))
+    const dialog = await screen.findByTestId('integration-token-dialog')
+    fireEvent.change(within(dialog).getByLabelText('API token'), { target: { value: 'typed-value' } })
+    fireEvent.click(within(dialog).getByTestId('integration-token-save'))
+    await flush()
+    expect(dialog.textContent).toContain('the service answered 503')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    expect((await testItem()).getAttribute('aria-disabled')).not.toBe('true')
+  })
+})
+
 describe('«From Claude Code»', () => {
   const jira = integration('eeee0005', 'Jira — client A', { service: 'atlassian', transport: { kind: 'http', url: 'https://mcp.atlassian.com/v2/mcp' }, auth: 'basic' })
   const server = (name: string, source: McpServerRow['source']): McpServerRow => ({ name, status: 'connected', tools: 3, error: null, source, sourceWord: null, actions: [] })
@@ -517,6 +567,54 @@ describe('Sign in with OAuth', () => {
     fireEvent.click(within(row(O.id)).getByTestId('integration-sign-in'))
     await flush()
     expect(screen.getByTestId('integrations-problem').textContent).toContain('access_denied')
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+  })
+
+  // worfy-polish ticket 356: main knows only that tokens are kept (integrations.status); the service said more (integrations.tools).
+  it.each([
+    ['a sign-in window closed', 'Jira — client A: The sign-in window was closed before the sign-in finished.'],
+    ['a sign-in the service refused', 'Jira — client A: the service did not sign you in: access_denied'],
+  ])('%s after the service refused the kept sign-in leaves «Sign-in needed» with Sign in', async (_name, error) => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' }, tools: { ok: true, value: { status: { state: 'needs-sign-in' }, tools: null, hidden: [] } } }])
+    main.answers['integrations.signIn'] = { ok: false, error }
+    await open()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    fireEvent.click(within(row(O.id)).getByTestId('integration-sign-in'))
+    await flush()
+    expect(screen.getByTestId('integrations-problem').textContent).toContain(error)
+    expect(within(row(O.id)).getByTestId('integration-status').textContent).toBe('Sign-in needed')
+    expect(within(row(O.id)).getByTestId('integration-sign-in')).toBeTruthy()
+  })
+
+  it('Re-sign in closed on a signed-in row leaves its tools and their price as they were', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    main.answers['integrations.signIn'] = { ok: false, error: 'Jira — client A: The sign-in window was closed before the sign-in finished.' }
+    await open()
+    const cost = within(row(O.id)).getByTestId('integration-cost').textContent
+    expect(cost).toContain('3 tools')
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Re-sign in' }))
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(within(row(O.id)).getByTestId('integration-cost').textContent).toBe(cost)
+  })
+
+  it('an answer of the service that comes while the sign-in window is open stays when the window closes', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    await open()
+    let answerTools: (answer: Answer) => void = () => undefined
+    let closeWindow: (answer: Answer) => void = () => undefined
+    main.answers['integrations.tools'] = () => new Promise<Answer>((resolve) => (answerTools = resolve))
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (closeWindow = resolve))
+    for (const name of ['Re-sign in', 'Test']) {
+      fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+      await flush()
+    }
+    answerTools({ ok: true, value: { status: { state: 'needs-sign-in' }, tools: null, hidden: [] } })
+    await flush()
+    closeWindow({ ok: false, error: 'The sign-in window was closed before the sign-in finished.' })
+    await flush()
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
   })
 
