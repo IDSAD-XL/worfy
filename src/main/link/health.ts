@@ -5,10 +5,12 @@
 // file it starts on the other Machine: this one has a new certificate, and a Linked machine refuses its id
 // with another certificate until it is removed there (service.ts, checkPeerId), one failed attempt each time.
 //
-// What takes a problem off: a Machine linked again by code, or a connection that opens to it; a Machine
-// that is no longer linked. The secrets problem goes with the first Machine linked again or connected
-// after it: the store holds a working token again. Non-critical (src/shared/health/severity.ts): one
-// Linked machine is gone, the rest of worfy works. The row names Machines and a file name, never a token.
+// What takes a problem off: a Machine linked again by code, a connection that opens to it or comes from it
+// (the server takes one only with the remembered certificate), or its refusal of another link protocol, which
+// it gives after showing that certificate; a Machine that is no longer linked. The secrets problem goes with
+// the first Machine linked again or dialled with success after it: the store holds a working token again.
+// Non-critical (src/shared/health/severity.ts): one Linked machine is gone, the rest of worfy works. The row
+// names Machines and a file name, never a token.
 import type { HealthReports } from '../first-run/health-reports'
 
 /** The part of the Health check report the link tells. */
@@ -43,8 +45,11 @@ export class LinkHealth {
     if (this.problems.delete(SECRETS) || had) this.tell()
   }
 
-  /** Machine `id` is no longer linked: nothing to fix there any more. */
-  forgotten(id: string): void {
+  /**
+   * Nothing to fix with Machine `id` any more: it is no longer linked, or it showed the
+   * remembered certificate (service.ts, certificateProved). The secrets problem stays: neither shows that a token of this side works.
+   */
+  settled(id: string): void {
     if (this.problems.delete(id)) this.tell()
   }
 

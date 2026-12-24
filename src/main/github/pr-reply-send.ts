@@ -132,8 +132,9 @@ function parseFile(text: string, file: string, repo: string, pr: number): RawFil
   try {
     // A UTF-8 byte order mark at the start is dropped, as pr-reply-draft does.
     json = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
-  } catch (error) {
-    throw new DraftRefusal(`The draft file ${file} is not JSON: ${messageOf(error)}`)
+  } catch {
+    // Without the parser's own reason: it quotes the text, and the view shows this one.
+    throw new DraftRefusal(`The draft file ${file} is not JSON (${text.length} characters)`)
   }
   const parsed = rawFileSchema.safeParse(json)
   if (!parsed.success) throw new DraftRefusal(`The draft file ${file} is not a draft of replies: ${parsed.error.issues[0]?.message ?? 'wrong shape'}`)

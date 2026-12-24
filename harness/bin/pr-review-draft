@@ -185,8 +185,9 @@ function parse(text) {
     let draft
     try {
         draft = JSON.parse(text.replace(/^﻿/, ""))
-    } catch (e) {
-        die(2, `the review draft ${file} is not JSON (${e.message}): nothing written`)
+    } catch {
+        // Without the parser's own reason: it quotes the text, and this line stays in the transcript.
+        die(2, `the review draft ${file} is not JSON (${text.length} characters): nothing written`)
     }
     const shape =
         isObject(draft) && draft.schema === 1 && isObject(draft.payload) && Array.isArray(draft.payload.comments) && typeof draft.payload.body === "string" && Array.isArray(draft.anchors) && draft.anchors.length === draft.payload.comments.length && typeof draft.state === "string"

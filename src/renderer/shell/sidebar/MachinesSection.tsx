@@ -149,8 +149,8 @@ function MachineMenu({ machine, x, y, onReconnect, onChangeAddress, onRemove, on
 }
 
 /**
- * The details under a Machine's row (worfy-link ticket 37): the access both ways, the Windows
- * firewall hint main gives (worfy-link ticket 36), and for a Machine without a connection the
+ * The details under a Machine's row (worfy-link ticket 37): the access both ways, the hint main gives
+ * (another version of worfy, or the Windows firewall), and for a Machine without a connection the
  * buttons Reconnect, Change address… and Remove. Reconnect is inactive while worfy dials it.
  */
 function MachineDetails({ machine, access, onReconnect }: { machine: LinkedMachineView; access: string[]; onReconnect: () => void }) {

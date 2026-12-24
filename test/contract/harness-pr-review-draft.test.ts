@@ -241,6 +241,15 @@ describe('pr-review-draft', () => {
     expect(draftCli([SLUG, 'done'], undefined, RUN).stderr).toContain('start it with the tool review_draft_start first')
   })
 
+  // worfy-polish ticket 385: the parser quotes what it stopped at.
+  it('names the draft file that is not JSON and its size, never its text', { timeout: ms(30_000) }, () => {
+    reset('Private words of a comment')
+    const run = draftCli([SLUG, 'done'])
+    expect(run.status, run.stdout + run.stderr).toBe(2)
+    expect(run.stderr).toBe(`pr-review-draft: the review draft ${file} is not JSON (26 characters): nothing written\n`)
+    expect(run.stdout + run.stderr).not.toMatch(/Private|words/u)
+  })
+
   it('refuses a broken draft file, a draft of another PR, bad arguments and a folder of no project', { timeout: ms(30_000) }, () => {
     reset('{ half')
     expect(draftCli([SLUG, 'done']).stderr).toContain('is not JSON')

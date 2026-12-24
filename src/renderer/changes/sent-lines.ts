@@ -9,11 +9,24 @@ import { ticketKey } from './ticket-key'
 // - Kept like the comments not sent yet: in this window's localStorage, which lives in worfy's data folder (ADR-0005),
 //   so they stay dim after a restart; nothing is written into the repository.
 // - SENT_LINES_KEPT per Ticket, the newest; an entry that does not read as one reads as none.
+// - With the commit and the text of its lines (worfy-polish ticket 384), so that it is looked for after a Refresh by the
+//   rules of a comment not sent yet (line-comments.tsx, onFileRead). The text is bounded (sentCode): a Ticket keeps up to
+//   SENT_LINES_KEPT of them. An entry of a build before has neither; it reads, and is drawn by its line's number.
 
 const PREFIX = 'worfy.changes-sent:'
 
 /** The sent comments kept per Ticket. */
 export const SENT_LINES_KEPT = 200
+
+/** What is kept of the text of a sent comment's lines: so many of its last lines, and so many characters of each. */
+export const SENT_CODE_LINES = 20
+export const SENT_LINE_CHARS = 200
+
+/** A line of code as a sent comment keeps it. */
+export const sentCodeLine = (line: string): string => line.slice(0, SENT_LINE_CHARS)
+
+/** The text of a comment's lines as a sent one keeps it: the last ones, since the comment stands under the last of them. */
+export const sentCode = (code: string): string => code.split(/\r?\n/u).slice(-SENT_CODE_LINES).map(sentCodeLine).join('\n')
 
 const sentSchema = z.object({
   id: z.string(),
@@ -22,6 +35,12 @@ const sentSchema = z.object({
   side: z.enum(['old', 'new']),
   startLine: z.number().int().positive(),
   endLine: z.number().int().positive(),
+  /** The text of its lines (sentCode); absent, as the commit, in an entry of a build before ticket 384. */
+  code: z.string().optional(),
+  /** The commit the lines were read at; null for the work tree. */
+  commit: z.string().nullable().optional(),
+  /** The last search after a Refresh showed the lines' place without them. */
+  lost: z.boolean().optional(),
   text: z.string(),
   images: z.number().int().nonnegative(),
   /** Whom it went to, as the list «To» named the Session. */
@@ -65,7 +84,17 @@ export function readSentLines(key: string): readonly SentLine[] {
 export function addSentLines(key: string, sent: readonly SentLine[]): void {
   if (sent.length === 0) return
   const ids = new Set(sent.map((each) => each.id))
-  const next = [...read(key).filter((each) => !ids.has(each.id)), ...sent].slice(-SENT_LINES_KEPT)
+  keep(key, [...read(key).filter((each) => !ids.has(each.id)), ...sent].slice(-SENT_LINES_KEPT))
+}
+
+/** Changes the Ticket's sent comments in their order; `change` answers the same object for one that stays as it is. */
+export function changeSentLines(key: string, change: (sent: SentLine) => SentLine): void {
+  const was = read(key)
+  const next = was.map(change)
+  if (next.some((each, index) => each !== was[index])) keep(key, next)
+}
+
+function keep(key: string, next: readonly SentLine[]): void {
   memory.set(key, next)
   try {
     globalThis.localStorage.setItem(PREFIX + key, JSON.stringify(next))

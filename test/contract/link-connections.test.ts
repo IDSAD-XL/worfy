@@ -298,7 +298,7 @@ describe('an address announced by Bonjour', () => {
     await b.service.stop()
     await until(() => !online(a, b))
     keeper.seen(b.service.machine.id, '127.0.0.1', bench.portOf(impostor))
-    await until(() => keeper.lastError(b.service.machine.id)?.includes('is not Machine') === true)
+    await until(() => keeper.lastError(b.service.machine.id)?.message.includes('is not Machine') === true)
     expect(recordOf(a, b)).toEqual({ ...before, connected: false })
     expect(recordOf(a, b)?.certificateChanged).toBe(false)
   })
