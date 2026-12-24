@@ -80,13 +80,14 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | Harness | Old Harness in ~/.claude | Files of the old Harness | Warning, with "Move…" |
 | qmd | qmd | Version 2.8.3 | Warning when another version is there, or when it is not installed: "Install…", or a command to install node first when node is missing or older than 22.14 (or 23.0 to 23.5) (`brew install node`, on Windows `winget install OpenJS.NodeJS.LTS`). An installed qmd on such a node warns too |
 | qmd | qmd models | Whether the question of the models was answered | Warning with the size and "Skip…", and "Download…" once qmd is installed. After a skip the row is OK, and "Download…" stays while qmd is installed |
-| qmd | qmd collections | The collections of each connected Project that has a Profile | Warning with "Set up…", or with what to install first |
+| qmd | qmd collections | The collections of each connected Project that has a Profile, and the folders of all collections that have a command to update them | Warning with "Set up…", or with what to install first. Warning for a collection whose folder is gone, which qmd does not update, a removed Project's too: the row names it with the command that clones the copy again or removes the collection |
 
 Codex has no row: it is an optional [Vendor](vendors.md), and its sign-in is in Settings → Vendors.
 
 The size of the models is 2.4 GiB, or 2.2 GiB when a Profile has its documents in Russian. The qmd rows report what they find
-only as a warning, because the Harness searches with grep without qmd. A tool gets 15 s to answer. A check that throws is
-Failed with the error, and the other rows still run.
+only as a warning, because the Harness searches with grep without qmd. They look for qmd on the PATH, then in the global folder
+of npm (`npm prefix -g`), as the Harness scripts do, so that folder need not be on the PATH. A tool gets 15 s to answer. A
+check that throws is Failed with the error, and the other rows still run.
 
 **Actions.** An action that changes something first shows a native dialog with "Confirm" and "Cancel" that names what will
 happen: the command, the folder and the download. Only "Confirm" runs it. Actions run one at a time, and the First run dialog
@@ -95,9 +96,13 @@ attempt failed: …", until the next attempt or until the check itself passes.
 
 - "Install", "Update", "Replace", "Retry" and "Install…" on the Harness rows run the Harness installer. A development build
   shows the state and offers no such button, unless `WORFY_CLAUDE_HOME` points it at a sandbox.
-- "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step.
+- "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step. When npm ends
+  well and qmd is neither on the PATH nor in the global folder of npm, the action fails and names that folder.
 - "Download…" and "Skip…" answer the question of the models. "Set up…" runs the collections script for each Project that lacks
-  them.
+  them. The install has 10 minutes and the download 2 hours: at the limit worfy ends the command with everything it started,
+  and the row says which limit passed. Quitting worfy asks them to end: a program that ignores SIGTERM may outlive it, and so may
+  one on Windows when `taskkill` does not start in time. After the limit or a quit the models already downloaded stay, and the
+  next "Download…" takes a model cut off in the middle from its start, up to 1.2 GiB.
 - "Sign in…" asks, then puts a Terminal Node on the Canvas of the active Project with `gh auth login` typed in, and the dialog
   closes. The user answers gh's questions there and checks again. Without a Project the row has no button and shows the command
   to copy. In a window that shows a Linked machine it opens nothing, see [On a Linked machine](#on-a-linked-machine).
@@ -116,6 +121,10 @@ network. One check of that row follows, at most once a minute per Project. The s
 back to `ok` without a check. When a worfy window gets the focus, the rows not in `ok` whose last check is over 5 minutes
 old are checked again. Only a row with a check of its own is checked this way; the Machine's rows wait for "Check again"
 or Settings → Health. There is no timer. Every change of the report goes to the windows.
+
+The Harness row is also checked again after each install of the Harness from worfy. Of two answers for a row the one whose
+check began later stays: a check of all rows that began before the install does not put the old version back, at the start
+of worfy and after "Check again" alike. The rows checked over the network follow the same rule.
 
 **"Start Getting started"** stands beside "Close" for a new user until step 6 of Getting started is marked. It closes First run
 like "Close" and shows the Getting started panel, expanded and with the focus on its heading.

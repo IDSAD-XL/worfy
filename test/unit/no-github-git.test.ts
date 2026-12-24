@@ -48,6 +48,8 @@ const ALLOWED: Record<string, string> = {
     'the github.com origins only tell the guard whose repository a gh api write goes to; the `git fetch` and `git stash push` lines are command text the guard under test reads, nothing runs them',
   'test/e2e/projects-connect.spec.ts':
     'the github.com origins are read for the account step through a stand-in gh; the Project is connected in the default silent mode, where the bin/project-connect it names runs a qmd-collections that clones nothing',
+  'test/contract/harness-qmd-copy.test.ts':
+    'the github.com origins are compared with one another or handed to `git credential fill`, which goes nowhere; every git there runs with GIT_ALLOW_PROTOCOL=file:http, which refuses https and ssh, so nothing is fetched from them',
   'test/contract/projects-connect.test.ts':
     'the github.com origins are read for the account step, and the Projects connected with them are in silent mode, where qmd-collections clones nothing',
 }

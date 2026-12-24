@@ -1,8 +1,9 @@
 // The channel of this screen's recorded gestures (canvas/useLayout.ts screenChannel), which the
 // Canvas and the gestures outside it (Show, "Archive finished sessions now") share: sent with the
 // screen's id; a refusal reaches the Canvas's own answer to it; the Layout is main's latest answer.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { EMPTY_LAYOUT, type Layout, type LayoutOpInput, type LayoutState } from '../../src/shared/layout/types'
 
 let answer: { ok: true; value: LayoutState } | { ok: false; error: string }
@@ -61,5 +62,25 @@ describe('screenChannel', () => {
     const mains = layoutWith('from-main')
     acceptLayoutState({ projectId: 'p2', layout: mains, revision: 1 })
     expect(screenChannel('p2', { fallback: () => own }).layout()).toBe(mains)
+  })
+
+  it('titleOf gives a Session the title its Node shows, and nothing for a Node of another kind', async () => {
+    const live = [{ sessionId: 'S-live-1234', name: 'Runs in a terminal' }]
+    const history = [{ sessionId: 'S-own-12345', title: 'Fix the login' }, { sessionId: 'S-past-1234', title: 'Ended in a terminal' }, { sessionId: 'S-untitled-1' }]
+    vi.doMock('../../src/renderer/claude-home/useClaudeHome', () => ({ claudeHomeNow: (root: string) => (root === '/repo' ? { live, history } : { live: undefined, history: [] }) }))
+    onTestFinished(() => vi.doUnmock('../../src/renderer/claude-home/useClaudeHome'))
+    const { screenChannel } = await import('../../src/renderer/canvas/useLayout')
+    const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+    acceptProjectsState({ projects: [{ id: 'p1', path: '/repo' }], activeId: 'p1', revision: 1 } as unknown as ProjectsState)
+    const titleOf = (data: Record<string, unknown>, kind = 'session') => screenChannel('p1').titleOf?.({ ...layoutWith('n').nodes[0]!, kind, data })
+    const outside = (sessionId: string, name?: string) => ({ origin: 'external', source: 'terminal', cwd: '/repo', sessionId, ...(name === undefined ? {} : { name }) })
+
+    expect(titleOf({ origin: 'worfy', sessionId: 'S-own-12345' })).toBe('Fix the login')
+    expect(titleOf(outside('S-live-1234', 'Old name'))).toBe('Runs in a terminal')
+    expect(titleOf(outside('S-past-1234', 'Old name'))).toBe('Ended in a terminal')
+    expect(titleOf(outside('S-none-1234', 'Old name'))).toBe('Old name')
+    expect(titleOf(outside('S-untitled-1', 'Old name'))).toBe('Old name')
+    expect(titleOf(outside('S-none-1234'))).toBe('Session S-none-1')
+    expect(titleOf({ sessionId: 'S-own-12345' }, 'note')).toBeNull()
   })
 })

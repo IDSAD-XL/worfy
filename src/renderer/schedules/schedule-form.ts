@@ -1,9 +1,9 @@
 // The form of a Schedule (worfy-schedules tickets 08 and 09): what the person fills in, the rule it makes, the three
 // dates main counts for it (`schedules.nextRuns`) and the fields Accept or Save sends. The editor of the Schedules view
 // (ScheduleEditor.tsx) and the card of a new Schedule in the Assistant's chat (src/renderer/assistant/
-// ScheduleProposalCard.tsx) both hold one; ScheduleFormFields draws it. A card's Edit… hands its fields to the editor
-// through useScheduleDraft. Where a run of the Project would work, or why none can, is main's answer (`schedules.place`,
-// useSchedulePlace; worfy-polish ticket 343).
+// ScheduleProposalCard.tsx) both hold one; ScheduleFormFields draws it. A card's Edit… hands what is filled in on it to
+// the editor through useScheduleDraft, a wrong field too (worfy-polish ticket 397). Where a run of the Project would work,
+// or why none can, is main's answer (`schedules.place`, useSchedulePlace; worfy-polish ticket 343).
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import type { ScheduleView } from '../../shared/ipc/schedules'
@@ -154,10 +154,12 @@ export function useSchedulePlace(project: Pick<ProjectView, 'id' | 'branch'> | u
   return place
 }
 
-/** A Schedule the Assistant proposed (worfy-schedules ticket 09): its fields as the card holds them, and its proposal. */
+/** A Schedule the Assistant proposed (worfy-schedules ticket 09): its fields as the Assistant left them, and its proposal. */
 export interface ScheduleDraft {
   fields: ScheduleFields
   proposalId: string
+  /** What the person made of the fields on the card, right or wrong; undefined on the card itself. */
+  filled?: { form: Form; ruleTouched: boolean } | undefined
 }
 
 export interface ScheduleFormOptions {
@@ -198,12 +200,17 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
   const projects = useProjects()
   const openProject = projects?.projects.find(({ id }) => id === projects.activeId)?.id ?? projects?.projects[0]?.id ?? ''
   const base: ScheduleFields | undefined = schedule ?? draft?.fields
-  const [form, setForm] = useState<Form>(() => formOf(base, timeZone, openProject))
+  const [opened] = useState<Form>(() => draft?.filled?.form ?? formOf(base, timeZone, openProject))
+  const [form, setForm] = useState(opened)
   // A rule the person has not touched stays the Schedule's own, as it was written.
-  const [ruleTouched, setRuleTouched] = useState(base === undefined)
+  const [ruleTouched, setRuleTouched] = useState(draft?.filled?.ruleTouched ?? base === undefined)
 
   // The Projects may come after the editor opened: until the person picks one, a new Schedule takes the open one.
-  const projectId = form.projectId === '' ? openProject : form.projectId
+  const projectOf = (of: Form): string => (of.projectId === '' ? openProject : of.projectId)
+  const projectId = projectOf(form)
+  /** The fields say something else than the form opened with; an RRULE counts only while Custom shows it. */
+  const saysOf = (of: Form): string => JSON.stringify({ ...of, projectId: projectOf(of), rrule: of.preset === 'custom' ? of.rrule : '' })
+  const edited = saysOf(form) !== saysOf(opened)
 
   const set = <K extends keyof Form>(name: K, value: Form[K], rule = false): void => {
     setForm((before) => ({ ...before, [name]: value }))
@@ -248,7 +255,7 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
       : (scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, accepted, { accepts, ruleChanged }) ?? reading)
   /** Accept or Save may go, once nothing is under way: no reason against it, main has counted the dates, and for an Accept it found where a run works. */
   const complete = refusal === null && fields !== null && answer?.ok === true && (!accepts || place !== null)
-  return { form, set, projectId, projects: projects?.projects ?? [], project, place, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }
+  return { form, set, edited, projectId, projects: projects?.projects ?? [], project, place, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }
 }
 
 export type ScheduleForm = ReturnType<typeof useScheduleForm>
@@ -256,7 +263,7 @@ export type ScheduleForm = ReturnType<typeof useScheduleForm>
 /** A draft the editor opens with: Edit… on a card of the Assistant's chat (ticket 09), and what to do after its Accept. */
 export const useScheduleDraft = create<{ draft: (ScheduleDraft & { onAccepted: () => void }) | null }>(() => ({ draft: null }))
 
-/** Edit… on a card of a new Schedule in the Assistant's chat: the Schedules view opens, its editor holding the card's fields. */
+/** Edit… on a card of a new Schedule in the Assistant's chat: the Schedules view opens, its editor holding what is filled in on the card. */
 export function editScheduleDraft(draft: ScheduleDraft & { onAccepted: () => void }): void {
   useScheduleDraft.setState({ draft })
   setView('schedules')

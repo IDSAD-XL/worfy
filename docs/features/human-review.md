@@ -102,7 +102,8 @@ Claude Code loads the `.claude/skills/` of an added directory, so `/human-review
 `Too little history: <N> of 30`, or `Not available: <reason>` when the Profile folder cannot be read. The date is when the person kept the result, else the last whole read of the
 history; after an update the person accepted, it is the date of that update, and `<N>` adds the pull requests the
 update read. "Build" starts the generator's Session and closes the dialog, unless a field of the dialog was edited or "Edit profile" is open over it: then the
-dialog stays open and says the Session has started. Once the reviewer is built, "Update" takes its
+dialog stays open and says the Session has started. With the tab Integrations open by then the dialog stays too: a toast
+says that the Session has started, or why it has not, and General shows the same line. Once the reviewer is built, "Update" takes its
 place. "Delete" asks first, then erases the private folder and nothing else.
 
 **The monthly update.** Each time a window makes a Project active, it asks main whether a reminder is due. It is due

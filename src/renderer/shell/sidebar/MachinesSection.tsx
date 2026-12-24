@@ -1,7 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { LinkedMachineView } from '../../../shared/ipc/link'
-import { LinkMachineDialog } from '../../machines/LinkMachineDialog'
-import { askRemoveMachine, openChangeAddress } from '../../machines/machine-dialogs'
+import { askRemoveMachine, openChangeAddress, openLinkMachine } from '../../machines/machine-dialogs'
 import { machinesDot } from '../../machines/machines-dot'
 import '../../machines/machines.css'
 import { machineAccessLines, reconnectMachine, useMachines } from '../../machines/useMachines'
@@ -149,8 +148,8 @@ function MachineMenu({ machine, x, y, onReconnect, onChangeAddress, onRemove, on
 }
 
 /**
- * The details under a Machine's row (worfy-link ticket 37): the access both ways, the Windows
- * firewall hint main gives (worfy-link ticket 36), and for a Machine without a connection the
+ * The details under a Machine's row (worfy-link ticket 37): the access both ways, the hint main gives
+ * (another version of worfy, or the Windows firewall), and for a Machine without a connection the
  * buttons Reconnect, Change address… and Remove. Reconnect is inactive while worfy dials it.
  */
 function MachineDetails({ machine, access, onReconnect }: { machine: LinkedMachineView; access: string[]; onReconnect: () => void }) {
@@ -205,7 +204,6 @@ function MachineDetails({ machine, access, onReconnect }: { machine: LinkedMachi
 export default function MachinesSection() {
   const state = useMachines()
   const linked = useLinked()
-  const [dialogOpen, setDialogOpen] = useState(false)
   const [menu, setMenu] = useState<{ machine: LinkedMachineView; x: number; y: number }>()
   const [error, setError] = useState<string>()
   const dot = machinesDot(state?.linked ?? [])
@@ -235,30 +233,27 @@ export default function MachinesSection() {
         ) : null
       }
       overlay={
-        <>
-          {menu ? (
-            <MachineMenu
-              machine={menu.machine}
-              x={menu.x}
-              y={menu.y}
-              onClose={() => setMenu(undefined)}
-              onReconnect={() => {
-                const id = menu.machine.id
-                setMenu(undefined)
-                void run(reconnectMachine(id))
-              }}
-              onChangeAddress={() => {
-                setMenu(undefined)
-                openChangeAddress(menu.machine.id)
-              }}
-              onRemove={() => {
-                setMenu(undefined)
-                askRemoveMachine(menu.machine.id)
-              }}
-            />
-          ) : null}
-          {dialogOpen ? <LinkMachineDialog onClose={() => setDialogOpen(false)} /> : null}
-        </>
+        menu ? (
+          <MachineMenu
+            machine={menu.machine}
+            x={menu.x}
+            y={menu.y}
+            onClose={() => setMenu(undefined)}
+            onReconnect={() => {
+              const id = menu.machine.id
+              setMenu(undefined)
+              void run(reconnectMachine(id))
+            }}
+            onChangeAddress={() => {
+              setMenu(undefined)
+              openChangeAddress(menu.machine.id)
+            }}
+            onRemove={() => {
+              setMenu(undefined)
+              askRemoveMachine(menu.machine.id)
+            }}
+          />
+        ) : null
       }
     >
       <ul style={styles.list} aria-label="Linked machines">
@@ -285,7 +280,7 @@ export default function MachinesSection() {
       </ul>
 
       <div style={styles.footer}>
-        <button type="button" style={styles.linkButton} data-testid="link-machine-button" onClick={() => setDialogOpen(true)}>
+        <button type="button" style={styles.linkButton} data-testid="link-machine-button" onClick={openLinkMachine}>
           Link a machine…
         </button>
       </div>

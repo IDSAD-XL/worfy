@@ -20,6 +20,7 @@ const ipc = vi.hoisted(() => ({
   invoke: vi.fn(),
   subscribe: vi.fn(),
   hasPreloadBridge: () => true,
+  windowMachine: () => null,
 }))
 vi.mock('../../src/renderer/ipc', () => ipc)
 

@@ -103,8 +103,8 @@ async function mount(linked: Linked[], answers?: Record<string, (input: unknown)
   const projects = await import('../../src/renderer/projects/useProjects')
   load = vi.fn<(url: string) => void>()
   projects.navigation.load = load
-  const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-  render(<ProjectsSection />)
+  const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+  render(<><ProjectsSection /><ProjectWindows /></>)
   await waitFor(() => expect(screen.getAllByTestId('project-row').length).toBeGreaterThan(0))
   return fake
 }
@@ -285,6 +285,86 @@ describe('"Add project" with Linked machines: the Machine first', () => {
     await waitFor(() => expect(screen.getByTestId('folder-browser').getAttribute('data-loading')).toBe('no'))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Choose' })))
     await waitFor(() => expect(screen.getByTestId('projects-error').textContent).toBe('Mini is unreachable'))
+  })
+})
+
+// A Machine that answers slowly (worfy-polish ticket 402): the step was closed, or another Machine chosen, meanwhile.
+describe('"Add project" with Linked machines: a late answer about the accounts', () => {
+  const ACCOUNTS = { vendors: [{ vendor: 'claude', accounts: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }] }] }
+
+  /** The Machine step with Mini chosen, its answer about the accounts still to come. */
+  async function miniChosen(): Promise<(value: unknown) => Promise<void>> {
+    const { bridge } = await mount(MACHINES)
+    let give: (value: unknown) => void = () => undefined
+    const held = new Promise((resolve) => (give = resolve))
+    const invoke = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'linked.invoke' && (input as { channel: string }).channel === 'projects.accounts.choices' ? (held as never) : invoke(channel, input))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await screen.findByTestId('add-project-machine')
+    fireEvent.click(option(MINI))
+    return (value) => act(async () => give({ ok: true, value: { ok: true, value } }))
+  }
+
+  it.each([
+    ['accounts to choose from', ACCOUNTS],
+    ['no account to choose', { vendors: [] }],
+  ])('the Machine step cancelled: %s open nothing', async (_what, answer) => {
+    const give = await miniChosen()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await give(answer)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('this Machine chosen after it: Mini\'s accounts do not open', async () => {
+    const give = await miniChosen()
+    await act(async () => void fireEvent.click(option(null)))
+    await give(ACCOUNTS)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('another Linked machine chosen after it: its accounts stay, Mini\'s do not take their place', async () => {
+    const BARN = '55555555-5555-4555-8555-555555555555'
+    const { bridge } = await mount([...MACHINES, { id: BARN, name: 'Barn' }], { 'projects.accounts.choices': () => ({ vendors: [{ vendor: 'claude', accounts: [{ id: 'three', label: 'Three' }, { id: 'four', label: 'Four' }] }] }) })
+    let give: (value: unknown) => void = () => undefined
+    const held = new Promise((resolve) => (give = resolve))
+    const invoke = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'linked.invoke' && (input as { machine: string; channel: string }).machine === MINI && (input as { channel: string }).channel === 'projects.accounts.choices' ? (held as never) : invoke(channel, input))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await screen.findByTestId('add-project-machine')
+    fireEvent.click(option(MINI))
+    await act(async () => void fireEvent.click(option(BARN)))
+    expect(screen.getByRole('dialog').textContent).toContain('Three')
+    await act(async () => give({ ok: true, value: { ok: true, value: ACCOUNTS } }))
+    expect(screen.getByRole('dialog').textContent).toContain('Three')
+  })
+
+  it('a Project added there that could not be opened after "Add project" was pressed anew says nothing', async () => {
+    const { bridge } = await mount(MACHINES, {})
+    const invoke = bridge.invoke
+    let refuse: (value: unknown) => void = () => undefined
+    const held = new Promise((resolve) => (refuse = resolve))
+    // The window is on Mini, so this Machine's Project opens by "projects.select", which may be refused.
+    const projects = await import('../../src/renderer/projects/useProjects')
+    window.history.replaceState(null, '', projects.addressFor(MINI, 'mini-00000001'))
+    bridge.invoke = (channel, input) => {
+      if (channel === 'projects.pickFolder') return Promise.resolve({ ok: true, value: { path: '/repos/late' } }) as never
+      if (channel === 'projects.connect.inspect') return Promise.resolve({ ok: true, value: { status: 'added', project: own.projects[0], notice: null, state: { ...own, revision: 2 } } }) as never
+      if (channel === 'projects.select') return held as never
+      return invoke(channel, input)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await screen.findByTestId('add-project-machine')
+    await act(async () => void fireEvent.click(option(null)))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await act(async () => refuse({ ok: false, error: 'the Project is gone' }))
+    expect(screen.queryByTestId('projects-error')).toBeNull()
+    expect(screen.getByTestId('add-project-machine')).toBeTruthy()
+  })
+
+  it('nothing else pressed: the accounts of Mini are asked', async () => {
+    const give = await miniChosen()
+    await give(ACCOUNTS)
+    expect(screen.getByRole('dialog').textContent).toContain('Claude account')
   })
 })
 

@@ -359,6 +359,16 @@ describe('Remove project of a Full mode repository', () => {
     expect(await removeProject(deps(), project.id)).toStrictEqual({ status: 'removed', notes: ['The qmd collections shop-docs, shared stay: qmd is not installed.'] })
   })
 
+  it('the git copy qmd read the documents from stays and is named in the notes', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    await connect('shop', 'full', null, [shop])
+    const copy = join(home, '.cache', 'qmd', 'shop-main')
+    makeRepo(copy)
+    const project = await listed(shop)
+    expect(await removeProject(deps(), project.id)).toStrictEqual({ status: 'removed', notes: [`The Harness kept ${copy}; delete it by hand once you no longer need it.`] })
+    expect(existsSync(join(copy, 'package.json'))).toBe(true)
+  })
+
   it('another listed Project inside the folder shares the Profile: its Orchestrator is held too, and it stays in the list, named in the notes', async () => {
     const code = join(scratch, 'code')
     const m1 = makeRepo(join(code, 'm1'))

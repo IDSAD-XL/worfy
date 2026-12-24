@@ -19,8 +19,10 @@
 //   it keeps the consent. New schedule and a Schedule in Needs Accept always Accept.
 // - What is written is what main answers: the view reads the list again, the editor closes. A refusal stays in it.
 // - The card of a new Schedule in the Assistant's chat (worfy-schedules ticket 09) has the same fields: the form is
-//   useScheduleForm (schedule-form.ts) and ScheduleFormFields, which both draw. Its Edit… opens this editor with the
-//   card's fields (editScheduleDraft), and its Accept names the proposal (`from: chat`).
+//   useScheduleForm (schedule-form.ts) and ScheduleFormFields, which both draw. Its Edit… opens this editor with
+//   what is filled in on the card (editScheduleDraft), and its Accept names the proposal (`from: chat`).
+// - Esc and Cancel over unsaved edits ask first, as Edit profile does (projects/useDiscardQuestion.ts; worfy-polish
+//   ticket 397); without edits they close at once. A press beside the window never closes it.
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { codexSkillsLine, NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
@@ -29,6 +31,8 @@ import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type Schedul
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
 import { VENDOR_IDS, vendorLabel } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
+import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { useAppSettings } from '../settings/useAppSettings'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
@@ -259,26 +263,32 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
         : accepts
           ? (['schedules.accept', await invoke('schedules.accept', { id: schedule.id, fields, from: FORM })] as const)
           : (['schedules.update', await invoke('schedules.update', { id: schedule.id, fields: changes(fields, schedule) })] as const)
-    setPending(false)
     if (!result.ok) {
+      setPending(false)
       setRefused(reasonOf(channel, result.error))
       return
     }
+    // Under way until it closes: Esc has nothing to ask about, and a second press would send it twice.
     await readSchedules()
     onAccepted?.()
     onClose()
   }
 
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited: state.edited, onClose })
   const close = (): void => {
     // Under way: closing would look like a Cancel.
-    if (!pending) onClose()
+    if (!pending) closeOrAsk()
+  }
+  const set: ScheduleForm['set'] = (...change) => {
+    answerByEdit()
+    state.set(...change)
   }
 
   const title = schedule === undefined ? 'New schedule' : 'Edit schedule'
   return (
     <Dialog open onClose={close} label={title} className="w-sch-dialog w-sch-editor" closeOnBackdrop={false} initialFocus={(dialog) => dialog.querySelector('input')}>
       <h2 className="w-sch-editor__title">{title}</h2>
-      <ScheduleFormFields state={state} timeZone={timeZone} />
+      <ScheduleFormFields state={{ ...state, set }} timeZone={timeZone} />
       {refused !== null ? (
         <p className="w-sch-error" role="alert">
           {refused}
@@ -286,12 +296,18 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
       ) : null}
       <WhyInactive id={whyId} text={refusal} />
       <div className="w-sch-dialog__buttons">
-        <Button aria-disabled={pending} onClick={close}>
-          Cancel
-        </Button>
-        <Button variant="primary" aria-disabled={!ready} aria-describedby={refusal === null ? undefined : whyId} onClick={() => void submit()}>
-          {accepts ? 'Accept' : 'Save'}
-        </Button>
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={onClose} Answer={Button} />
+        ) : (
+          <>
+            <Button ref={cancelButton} aria-disabled={pending} onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="primary" aria-disabled={!ready} aria-describedby={refusal === null ? undefined : whyId} onClick={() => void submit()}>
+              {accepts ? 'Accept' : 'Save'}
+            </Button>
+          </>
+        )}
       </div>
     </Dialog>
   )

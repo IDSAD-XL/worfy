@@ -4,14 +4,46 @@
 // file is written atomically as compact JSON, the form the limit counts (src/main/storage/json-file.ts).
 // A write is held to CARD_DATA_LIMIT_LEVELS too; a file is read whatever its depth, so data an older
 // build saved is never set aside for it (worfy-polish ticket 267).
+// A write needs the Card's folder: a page still open for a moment after its Card went to the trash
+// must not leave new data behind, or the Card could not be restored (worfy-polish ticket 393).
+import { lstatSync, readFileSync } from 'node:fs'
+import * as nativePath from 'node:path'
 import { join } from 'node:path'
 import { cardDataSchema, jsonByteLength, newCardDataSchema, type CardData } from '../../shared/cards/bridge'
 import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { projectStore } from '../projects/store'
+import { leadsToRemoteSync, type RemoteLinkSyncOptions } from '../remote-links'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 
 /** The folder of the Cards' data, inside a Project's data folder. */
 export const CARD_DATA_DIR = 'card-data'
+
+/** The folder of a Project's Cards, inside its data folder. */
+export const CARDS_DIR = 'cards'
+
+/**
+ * Whether the Card's folder is there, by lstat: a folder that is a link counts, and is not followed. Behind a link that
+ * leads off the machine the Card is missing and the folder is not looked at, as in src/main/cards/store.ts and the trash.
+ * `links` and `there` are replaced in tests.
+ */
+export function cardThere(
+  dataDir: string,
+  cardId: string,
+  links: RemoteLinkSyncOptions = { paths: nativePath },
+  there = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined,
+): boolean {
+  const cards = links.paths.join(dataDir, CARDS_DIR)
+  return !leadsToRemoteSync(cards, [dataDir], links) && there(links.paths.join(cards, cardId))
+}
+
+/** The text of a data file, that of null when there is none; undefined when it cannot be read. */
+function textOf(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'null\n' : undefined
+  }
+}
 
 export class CardDataStore {
   /** `dataDirOf` throws for a Project that is not in the list. Does no I/O. */
@@ -28,9 +60,14 @@ export class CardDataStore {
     return readJsonFile(this.file(projectId, cardId), cardDataSchema) ?? null
   }
 
-  /** Replaces the Card's data. A value over a limit or not JSON throws before anything is written. Returns its size. */
-  set(projectId: string, cardId: string, value: CardData): number {
+  /**
+   * Replaces the Card's data. A value over a limit or not JSON, and a Card whose folder is gone, throw before anything is
+   * written. Returns the value's size, and whether it differs from the data there was: no data counts as null.
+   */
+  set(projectId: string, cardId: string, value: CardData): { bytes: number; changed: boolean } {
     const file = this.file(projectId, cardId)
+    if (!cardThere(this.dataDirOf(projectId), cardId)) throw new Error(`Card ${cardId} was deleted: its data is not saved`)
+    const before = textOf(file)
     writeJsonFile(file, newCardDataSchema, value, { compact: true })
     for (const listener of [...dataListeners]) {
       try {
@@ -39,7 +76,7 @@ export class CardDataStore {
         console.error('[cards] a listener of Card data failed', error)
       }
     }
-    return jsonByteLength(value)
+    return { bytes: jsonByteLength(value), changed: before !== `${JSON.stringify(value)}\n` }
   }
 }
 

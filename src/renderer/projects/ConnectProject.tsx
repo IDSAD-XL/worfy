@@ -19,7 +19,10 @@
 //
 // A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc
 // and its backdrop. A press on the backdrop closes it only on the first step, Esc on every step but
-// while Connect writes. FolderBrowser is drawn inside it and over it.
+// while Connect writes. FolderBrowser is drawn inside it and over it. Once an answer or a field of the
+// draft is changed (worfy-polish ticket 400), the backdrop does not close it, and Esc and Cancel ask in
+// the footer first (useDiscardQuestion.ts); so do "Choose another folder…" and "First-run checks…", and all of them
+// over a draft nobody changed, in words about the draft (ticket 402).
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import '../canvas/actions/actions.css'
 import './connect-project.css'
@@ -33,10 +36,12 @@ import { Chip, type ChipVariant } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { StatusChip } from '../theme/primitives'
+import { DiscardQuestion } from './DiscardQuestion'
 import { FolderBrowser } from './FolderBrowser'
 import { GithubAccount } from './GithubAccount'
 import { fieldStyles, getAt, isJson, issuesAt, list, setAt, text, words } from './profile-fields'
 import { Field, ListField, SelectField, TextField } from './ProfileFields'
+import { useDiscardQuestion } from './useDiscardQuestion'
 
 export interface ConnectedProject {
   project: ProjectView
@@ -152,6 +157,15 @@ function formPaths(draft: ProfileDraft): string[] {
   ]
 }
 
+const accountOf = (draft: ProfileDraft): string => text(getAt(draft, ['profile', 'github', 'account']))
+
+/** What the fields of the form say: a field left out and one emptied again say the same. */
+function fieldsSay(draft: ProfileDraft): string {
+  const fields = formPaths(draft).filter((path) => !path.startsWith('gate['))
+  const values = [...fields.map((path) => getAt(draft, path.split('.'))), ...draft.gate.flatMap((entry) => [getAt(entry, ['root', 'fast']), getAt(entry, ['root', 'full'])])]
+  return JSON.stringify([accountOf(draft), ...values.map((value) => (Array.isArray(value) ? list(value, ', ') : text(value).replace(/\r\n?/g, '\n')))])
+}
+
 type ChipTone = 'working' | 'blocked' | 'neutral'
 
 /** The chips of the steps: Running… working, Failed blocked inside its ring, the repository kind neutral with a border and no icon. */
@@ -177,6 +191,8 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const [mode, setMode] = useState<ConnectMode>('silent')
   const [workflowFolder, setWorkflowFolder] = useState<string | null>(null)
   const [draft, setDraft] = useState<ProfileDraft | null>(null)
+  /** The draft before the person's edits: as the Session wrote it, with the account the account step chose by itself. */
+  const [drafted, setDrafted] = useState<ProfileDraft | null>(null)
   const [issues, setIssues] = useState<DraftIssue[]>([])
   const [checking, setChecking] = useState(false)
   /** Why the last check could not run: Connect waits for a check that ran. */
@@ -209,10 +225,20 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     void call('projects.connect.stop', { draftId: step.draftId })
   }
 
-  const close = (): void => {
-    if (writing) return
+  const stopAndClose = (): void => {
     if (step.kind === 'drafting') void call('projects.connect.stop', { draftId: step.draftId })
     onClose()
+  }
+  const answered = mode !== 'silent' || workflowFolder !== null
+  const draftEdited = draft !== null && drafted !== null && fieldsSay(draft) !== fieldsSay(drafted)
+  /** What closing would lose: the draft a Session wrote is its work, also when nobody changed it. */
+  const unsaved = draftEdited ? 'edits' : draft !== null ? 'draft' : answered ? 'edits' : undefined
+  const { asking, close: closeOrAsk, leave, discard, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited: unsaved !== undefined, onClose: stopAndClose })
+  const close = (): void => {
+    if (!writing) closeOrAsk()
+  }
+  const toFirstRun = (): void => {
+    if (!writing) leave(onFirstRun)
   }
 
   const startDraft = async (): Promise<void> => {
@@ -228,6 +254,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     switch (answer.status) {
       case 'draft':
         setDraft(answer.draft)
+        setDrafted(answer.draft)
         setIssues(answer.issues)
         setStep({ kind: 'form' })
         return
@@ -271,6 +298,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     }
     const next = path[0] === 'rules' ? { ...draft, rules: String(value) } : { ...draft, profile, gate }
     setDraft(next)
+    answerByEdit()
     // An edit makes the last write's failure stale: what the footer says next is this draft's check.
     setMessage(null)
     void check(next)
@@ -279,6 +307,9 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const chooseAccount = (choice: GithubChoice): void => {
     if (draft === null) return
     const next = withGithubAccount(draft, choice)
+    // While the accounts are read the choice is the step's own, no edit, unless the person picked an account before.
+    if (!readingAccounts) answerByEdit()
+    else if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
     setDraft(next)
     setMessage(null)
     void check(next)
@@ -289,6 +320,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     const gate = draft.gate.map((entry, at) => (at === index ? { ...entry, root: { ...(isJson(entry.root) ? entry.root : {}), [key]: words(input, /\s+/) } } : entry))
     const next = { ...draft, gate }
     setDraft(next)
+    answerByEdit()
     setMessage(null)
     void check(next)
   }
@@ -317,7 +349,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     }
     const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'workflow-folder' })
     if (!picked.ok) setMessage({ error: true, text: picked.error })
-    else if (picked.value.path !== null) setWorkflowFolder(picked.value.path)
+    else if (picked.value.path !== null) {
+      answerByEdit()
+      setWorkflowFolder(picked.value.path)
+    }
   }
 
   const current = step.kind === 'mode' ? 'Mode' : step.kind === 'harness' ? 'Harness' : step.kind === 'form' ? 'Review' : 'Draft'
@@ -352,6 +387,11 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     </section>
   )
 
+  const chooseMode = (value: ConnectMode): void => {
+    answerByEdit()
+    setMode(value)
+  }
+
   const modeCard = (value: ConnectMode, title: string, about: string, disabledReason: string | null) => (
     <div style={styles.modeCard} data-testid={`connect-mode-${value}`}>
       <RadioOption card value={value} disabled={disabledReason !== null || step.kind !== 'mode'}>
@@ -365,7 +405,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const modeSection = (
     <section style={styles.section} aria-label="Mode">
       <h3 style={styles.sectionTitle}>Mode</h3>
-      <RadioGroup aria-label="Mode" style={styles.modes} value={mode} onValueChange={setMode}>
+      <RadioGroup aria-label="Mode" style={styles.modes} value={mode} onValueChange={chooseMode}>
         {modeCard('silent', 'Silent mode', 'Tickets, specs, ADRs and the state file live in a Workflow folder outside the repository. The repository gets no trace of the workflow.', null)}
         {modeCard(
           'full',
@@ -387,7 +427,14 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
                   Choose…
                 </button>
                 {workflowFolder !== null ? (
-                  <button type="button" className="w-action" onClick={() => setWorkflowFolder(null)}>
+                  <button
+                    type="button"
+                    className="w-action"
+                    onClick={() => {
+                      answerByEdit()
+                      setWorkflowFolder(null)
+                    }}
+                  >
                     Use default
                   </button>
                 ) : null}
@@ -422,10 +469,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" onClick={onPickAnother}>
+          <button type="button" className="w-action" onClick={() => leave(onPickAnother)}>
             Choose another folder…
           </button>
-          <button type="button" className="w-action" onClick={close}>
+          <button ref={cancelButton} type="button" className="w-action" onClick={close}>
             Cancel
           </button>
           <button type="button" className="w-action w-action--primary" onClick={() => void startDraft()}>
@@ -453,7 +500,8 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" aria-disabled={step.stopping ? 'true' : undefined} onClick={stop}>
+          {/* No Cancel here: the focus comes back to Stop, and to Back below. */}
+          <button ref={cancelButton} type="button" className="w-action" aria-disabled={step.stopping ? 'true' : undefined} onClick={stop}>
             Stop
           </button>
         </>
@@ -478,11 +526,11 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" onClick={() => setStep({ kind: 'mode' })}>
+          <button ref={cancelButton} type="button" className="w-action" onClick={() => setStep({ kind: 'mode' })}>
             Back
           </button>
           {remote ? null : (
-            <button type="button" className="w-action w-action--primary" onClick={onFirstRun}>
+            <button type="button" className="w-action w-action--primary" onClick={toFirstRun}>
               First-run checks…
             </button>
           )}
@@ -516,7 +564,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" onClick={() => setStep({ kind: 'mode' })}>
+          <button ref={cancelButton} type="button" className="w-action" onClick={() => setStep({ kind: 'mode' })}>
             Back
           </button>
           <button type="button" className="w-action w-action--primary" onClick={() => void startDraft()}>
@@ -545,7 +593,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
               ))}
             </ul>
           ) : null}
-          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={onFirstRun} />
+          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={toFirstRun} />
           <section style={styles.section} aria-label="Profile">
             <h3 style={styles.sectionTitle}>Profile</h3>
             <div style={styles.grid}>
@@ -639,7 +687,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" aria-disabled={writing ? 'true' : undefined} onClick={() => !writing && close()}>
+          <button ref={cancelButton} type="button" className="w-action" aria-disabled={writing ? 'true' : undefined} onClick={close}>
             Cancel
           </button>
           <button type="button" className="w-action w-action--primary" disabled={!canConnect} aria-disabled={canConnect ? undefined : 'true'} onClick={() => void connect()}>
@@ -657,8 +705,8 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       onClose={close}
       labelledBy={titleId}
       className=""
-      // On the first step only, as the window always did.
-      closeOnBackdrop={step.kind === 'mode'}
+      // On the first step only, as the window always did, and not over a changed answer.
+      closeOnBackdrop={step.kind === 'mode' && unsaved === undefined}
       style={styles.dialog}
       data-testid="connect-project"
       data-step={step.kind}
@@ -681,7 +729,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
         </ol>
       </div>
       <div style={styles.body}>{body}</div>
-      <div style={styles.footer}>{footer}</div>
+      <div style={styles.footer}>{asking ? <DiscardQuestion about={unsaved} onKeep={keep} onDiscard={discard} /> : footer}</div>
       {/* A window of its own, drawn inside this one in the React tree: Esc there closes it alone. */}
       {browsing && typeof machine === 'string' ? (
         <FolderBrowser
@@ -692,6 +740,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
           onCancel={() => setBrowsing(false)}
           onChoose={(path) => {
             setBrowsing(false)
+            answerByEdit()
             setWorkflowFolder(path)
           }}
         />

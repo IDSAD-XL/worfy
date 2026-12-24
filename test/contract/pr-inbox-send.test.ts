@@ -299,6 +299,21 @@ describe('no write without Send', () => {
     expect(readFileSync(s.file, 'utf8')).toBe(before)
     expect(writes(s.gh)).toEqual([])
   })
+
+  // worfy-polish ticket 385: the parser quotes what it stopped at.
+  it('a draft file that is not JSON: the view, a save and a Send name it and its size, never its text', async () => {
+    const s = await setup([threadItem('The server drops one try.')])
+    writeFileSync(s.file, 'Private words of a comment')
+    const reason = `The draft file ${s.file} is not JSON (26 characters)`
+    expect(prReplyDraftsSchema.parse(ok(await s.call('prInbox.drafts', pull))).problem).toBe(reason)
+    const save = await s.call('prInbox.saveDraft', { ...pull, item: threadRef(), body: 'x' })
+    const answer = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef(), body: 'x' }] }))
+    expect(answer.results[0]).toMatchObject({ outcome: 'refused', reason })
+    expect(save.ok).toBe(false)
+    expect(JSON.stringify([save, answer])).not.toMatch(/Private|words/u)
+    expect(readFileSync(s.file, 'utf8')).toBe('Private words of a comment')
+    expect(writes(s.gh)).toEqual([])
+  })
 })
 
 describe('the check before Send', () => {

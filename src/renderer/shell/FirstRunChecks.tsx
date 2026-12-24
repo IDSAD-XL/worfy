@@ -24,7 +24,7 @@ import { focusCanvasNode } from '../find/canvas-requests'
 import MigrationForm from '../harness/MigrationForm'
 import { useSignIns } from '../integrations/sign-in'
 import { invoke, invokeOn } from '../ipc'
-import { LinkMachineDialog } from '../machines/LinkMachineDialog'
+import { openLinkMachine, useMachineDialog } from '../machines/machine-dialogs'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { setView } from '../session/navigation'
 import { openAccountSignInTerminal, signInTerminalRefusal } from '../settings/sign-in-terminal'
@@ -457,7 +457,7 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
   const [message, setMessage] = useState<{ error: boolean; text: string; integration?: string } | null>(null)
   const signIns = useSignIns(here)
   const [migrating, setMigrating] = useState(false)
-  const [linking, setLinking] = useState(false)
+  const linking = useMachineDialog((state) => state.dialog?.kind === 'link')
   const shown = useRef(false)
 
   useEffect(() => {
@@ -495,9 +495,9 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       setMigrating(true)
       return
     }
-    // "Link a machine…" of the Linked machine row (worfy-auth-check ticket 08): its dialog, over this place.
+    // "Link a machine…" of the Linked machine row (worfy-auth-check ticket 08): its dialog, which the shell draws over this place.
     if (action === 'link-machine') {
-      setLinking(true)
+      openLinkMachine()
       return
     }
     // "Copy details" of a row "Harness on Claude Code" (worfy-harness-guarantees ticket 09): the whole answer behind
@@ -656,8 +656,6 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       }}
       onMoved={() => void checkAgain()}
     />
-  ) : linking ? (
-    <LinkMachineDialog onClose={() => setLinking(false)} />
   ) : null
 
   return (

@@ -9,10 +9,12 @@
 //   the window and the share. A run of the Schedule under way skips the date: «previous run still in progress».
 // - The worktree (gitWorktrees; the exception of ADR-0005): `git fetch origin <default branch>`, then
 //   `git worktree add --no-track -b schedule/<slug>/<YYYY-MM-DD-HHmm> <Project>/.claude/worktrees/schedule-<slug>-
-//   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. Without the
-//   network the base is the local default branch, and the line says so (`offline`). No upstream, so a plain `git push`
-//   leads nowhere by itself. No git command of the run starts a hook of the repository (core.hooksPath points
-//   nowhere); the repository's filters still run (ADR-0118, open question 1, decided the hooks only).
+//   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. A default branch
+//   renamed on the server gives way to the new one (startOf; worfy-polish 398). While the server cannot be reached
+//   (reach.ts) the base is the local default branch, and the line says so (`offline`); a server that is there and does
+//   not say what it has is an Error. No upstream, so a plain `git push` leads nowhere by itself. No git command of the
+//   run starts a hook of the repository (core.hooksPath points nowhere); the repository's filters still run (ADR-0118,
+//   open question 1, decided the hooks only).
 // - A Project over several repositories, whose folder is none itself (worfy-polish 342; repositories.ts): the run's folder
 //   `schedule-<slug>-<YYYYMMDD-HHmm>` is a plain one with a worktree of each repository in it, all on one branch name, and
 //   the Session starts in the folder. All or nothing: one that fails takes the others back, and the run is Error with its
@@ -33,7 +35,8 @@
 //   lives, the end of a turn is not the end of the run, an error's neither. The turn that the end of a task starts judges
 //   the run again; with no task left and no such turn within TASKS_GRACE_MS the last turn's end is the run's. A task that
 //   ended inside a turn may start one after it as well: the same wait. A task that never ends runs into the 2 hours. A
-//   restart meanwhile is a run cut off, as in a turn.
+//   restart while a task lives is a run cut off, as in a turn; one in the wait after the last task finds the run over, by
+//   its last turn (worfy-polish ticket 403).
 // - A person takes the run over (worfy-polish 316): their Interrupt, a message of theirs that waits in the queue at the end
 //   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
@@ -44,6 +47,15 @@
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
 //   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base, no commit in its reflog
 //   that no branch or tag holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
+//   How the run ended goes on its line before any of that is waited for (ScheduledRun.closing, worfy-polish ticket 396),
+//   and becomes the outcome of the same line at the end. A start of worfy that finds it there puts away what is left and
+//   tells of it (afterRestart): a quit, an Update or a crash meanwhile makes no finished run Interrupted, nor continues
+//   it. It removes no worktree somebody still works in (worktreeInUse).
+// - A last line that cannot be written (a full disk, worfy-polish ticket 403) is tried again until it is, after a pause
+//   that grows to WRITE_RETRY_MAX_MS (settle). The tries hold up nothing: the run is over meanwhile, for its next date and
+//   for an Update; that date itself waits until it can be marked (scheduler.ts). The person is told once it is written:
+//   worfy gone before that, the next start finds the unfinished line and tells of it. As worfy goes, how the run ended is
+//   tried once more (recordUnwritten), so that the start does not take it for cut off.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -63,28 +75,31 @@
 // The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { realpath, stat } from 'node:fs/promises'
+import { lstat, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
+import { within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
-import { removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees } from './repositories'
+import { reaches } from './reach'
+import { namedAfter, removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
 import type { ReviewingRun, RunReviews } from './reviews'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
 import type { ProjectSkills } from './skills'
+import { causeOf } from './scheduler'
 import type { ScheduleStore } from './store'
 
 /** What a run ended with: the outcome of its line. */
@@ -95,11 +110,32 @@ export type ScheduleRunNote = ScheduleNote
 
 /** How long one git command of the run may take: a fetch over a slow network too. */
 const GIT_TIMEOUT_MS = 120_000
+/** How long the server may take to say which branches it has. */
+const ASK_TIMEOUT_MS = 30_000
+/** How long all the talk of one start with its server may take, and what each command of it gets at least. */
+const START_TIMEOUT_MS = 180_000
+const START_LEAST_MS = 10_000
+/** How much of git's words an error keeps. */
+const GIT_WORDS_MAX = 1_000
 
 // --- The worktree ----------------------------------------------------------------------------------------------------
 
-/** Runs git in `cwd`; answers its output, rejects with its first line of error. */
-export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
+/** Runs git in `cwd` for `limitMs` at most (GIT_TIMEOUT_MS without one); answers its output, rejects with what it says of the error. */
+export type GitRun = (cwd: string, args: readonly string[], limitMs?: number) => Promise<string>
+
+/**
+ * git's words as an error carries them to the history, a notification and the log: its lines in one, none that is only the
+ * frame of ssh's warnings, cut to a length. The user part of an address goes first: a token may stand there, with or
+ * without a password, and git names the whole address when it has nobody to ask for the rest.
+ */
+const gitWords = (text: string): string =>
+  text
+    .replace(/:\/\/[^/\s]*@/gu, '://')
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => !/^@*$/u.test(line))
+    .join(' ')
+    .slice(0, GIT_WORDS_MAX)
 
 /**
  * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
@@ -108,16 +144,16 @@ export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
  */
 export function gitRun(env: NodeJS.ProcessEnv): GitRun {
   const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0' }
-  return (cwd, args) =>
+  return (cwd, args, limitMs = GIT_TIMEOUT_MS) =>
     new Promise((resolve, reject) => {
-      execFile('git', [...args], { cwd, env: environment, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile('git', [...args], { cwd, env: environment, timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (error === null) resolve(stdout)
-        else reject(new Error((stderr.trim().split('\n')[0] ?? '') || error.message))
+        else reject(new Error(gitWords(stderr) || gitWords(error.message)))
       })
     })
 }
 
-/** The worktree a run made: its folder, its branch, the commit it started from, and whether `git fetch` failed. */
+/** The worktree a run made: its folder, its branch, the commit it started from, and whether the server of origin could not be reached. */
 export interface MadeWorktree {
   path: string
   branch: string
@@ -131,8 +167,12 @@ export interface RunWorktrees {
   isRepository(root: string): Promise<boolean>
   /** Makes the run's worktree; rejects with git's reason. */
   make(root: string, slug: string, plannedAt: number, timeZone: string): Promise<MadeWorktree>
-  /** Removes the worktree and its branch when nothing of the run is in them; answers whether it did. Never rejects. */
-  removeIfClean(root: string, made: Pick<MadeWorktree, 'path' | 'branch' | 'base'>): Promise<boolean>
+  /**
+   * Removes the worktree and its branch when nothing of the run is in them; answers whether it did, `branch kept` when the
+   * worktree is gone and its branch stays. A worktree whose folder is gone and which git lists no more is removed already
+   * (worfy went while git removed it): its branch goes while it is at its base. Never rejects.
+   */
+  removeIfClean(root: string, made: Pick<MadeWorktree, 'path' | 'branch' | 'base'>): Promise<WorktreeRemoved>
 }
 
 /** A worktree a run left, as its line names it; no base on a line of a build before worfy-schedules ticket 06. */
@@ -180,12 +220,34 @@ export function runWorktreePath(root: string, slug: string, at: number, timeZone
 
 const isFolder = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() === true
 const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null
+/** Whether nothing is at `path`; one that cannot be looked at is not known to be gone. */
+const isGone = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => false,
+    (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
+  )
 
 /** How many names a run tries in one minute: `-2` … `-20`. */
 const NAME_TRIES = 20
 
 /** Remove worktree's refusal of a worktree whose HEAD no branch holds (worfy-polish 218, round 2). */
 export const DETACHED_COMMITS = 'The worktree has commits no branch holds (a detached HEAD, or a rebase stopped midway): it stays. Put them on a branch in the worktree first.'
+
+/**
+ * The branch to start from by the answer of `ls-remote --symref origin HEAD refs/heads/<branch>`, by its full name, which
+ * git reads as no option: `branch` while the server has it, else the one its HEAD names; null when it has neither.
+ */
+function branchNow(answer: string, branch: string): { ref: string; sha: string } | null {
+  const lines = answer.split(/\r?\n/u).map((line) => line.split('\t'))
+  // Exact names: a pattern of ls-remote matches the end of a name too.
+  const shaOf = (name: string): string | undefined => lines.find(([value, of]) => of === name && value?.startsWith('ref: ') === false)?.[0]
+  const own = `refs/heads/${branch}`
+  const sha = shaOf(own)
+  if (sha !== undefined) return { ref: own, sha }
+  const head = shaOf('HEAD')
+  const ref = lines.find(([value, of]) => of === 'HEAD' && value?.startsWith('ref: refs/heads/'))?.[0]?.slice('ref: '.length)
+  return head === undefined || ref === undefined ? null : { ref, sha: head }
+}
 
 /** The ssh of a fetch where neither the Project nor the Machine names one: it never asks for a password or a host key. */
 const BATCH_SSH = 'ssh -o BatchMode=yes'
@@ -200,7 +262,7 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  * shared `.git/config` too — a `core.sshCommand`, a filter — and main's next fetch or checkout runs what it names.
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
-  const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+  const git: GitRun = (cwd, args, limitMs) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args], limitMs)
   const placeInRepository = (root: string): Promise<string | null> =>
     git(root, ['rev-parse', '--show-prefix']).then(
       (prefix) => prefix.trim(),
@@ -245,6 +307,18 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     await git(root, ['update-ref', '-d', ref, base])
   }
 
+  /** What removeIfClean answers once the worktree of `made` is gone: its branch goes, or is named as kept. */
+  const withoutBranch = async (root: string, { branch, base }: Pick<MadeWorktree, 'branch' | 'base'>): Promise<WorktreeRemoved> => {
+    if ((await git(root, ['for-each-ref', '--format=%(refname)', `refs/heads/${branch}`])).trim() === '') return true
+    return dropBranch(root, branch, base).then(
+      () => true,
+      (error: unknown) => {
+        log(`[schedules] the branch ${branch} stays`, error)
+        return 'branch kept'
+      },
+    )
+  }
+
   /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
   const defaultBranch = async (root: string): Promise<string> => {
     const head = (await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim()
@@ -255,26 +329,54 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     return (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
   }
 
-  /** The commit a run starts from: the default branch as origin has it now, or as this clone has it (`offline`). */
+  /**
+   * The commit a run starts from: the default branch as origin has it now, or, while its server cannot be reached, as this
+   * clone has it (`offline`). A fetch that fails asks the server, once: a branch it no longer has gives way to its default
+   * branch now, one it has is fetched again. No answer from a server that is there, asked twice, or a second failure of the
+   * fetch rejects with the name of the branch. The person's origin/HEAD stays as it is. The talk with the server ends within
+   * START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
+   */
   const startOf = async (root: string): Promise<{ base: string; offline: boolean }> => {
     const branch = await defaultBranch(root)
     // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
     const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
     const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
-    const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
-      () => false,
-      (error: unknown) => {
-        log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
-        return true
-      },
-    )
+    const until = performance.now() + START_TIMEOUT_MS
+    const atMost = (most: number): number => Math.min(most, Math.max(START_LEAST_MS, Math.round(until - performance.now())))
+    // By its full name: a tag of the same name would win over the short one.
+    const fetch = (ref: string, ...options: string[]): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', ...options, 'origin', ref], atMost(GIT_TIMEOUT_MS))
+    const commitOf = async (rev: string): Promise<string> => (await git(root, ['rev-parse', '--verify', `${rev}^{commit}`])).trim()
     const remote = `refs/remotes/origin/${branch}`
     const local = `refs/heads/${branch}`
-    const order = offline ? [local, remote] : [remote, local]
-    let from: string | undefined
-    for (const ref of order) if (from === undefined && (await refExists(root, ref))) from = ref
-    if (from === undefined) throw new Error(`no branch ${branch} to start from`)
-    return { base: (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim(), offline }
+    const firstOf = async (order: readonly string[]): Promise<string> => {
+      for (const ref of order) if (await refExists(root, ref)) return commitOf(ref)
+      throw new Error(`no branch ${branch} to start from`)
+    }
+    try {
+      await fetch(local)
+    } catch (error) {
+      log(`[schedules] git fetch of ${branch} failed; its server is asked what it has`, error)
+      const ask = (): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', 'origin', 'HEAD', local], atMost(ASK_TIMEOUT_MS))
+      const answer = await ask().catch(async () => {
+        // Without an origin there is no server to reach.
+        const url = (await git(root, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
+        if (url === '' || !(await reaches(root, url))) return null
+        // The network may have come back since the question.
+        return ask().catch((refusal: unknown) => {
+          throw new Error(`${branch} could not be fetched, and origin did not say what its default branch is: ${messageOf(refusal)}`)
+        })
+      })
+      if (answer === null) return { base: await firstOf([local, remote]), offline: true }
+      const now = branchNow(answer, branch)
+      if (now === null) throw new Error(`origin has no branch ${branch}, and names no other default branch`, { cause: error })
+      // Into no origin/<branch>: an old origin/main there leaves no room for origin/main/v2.
+      await fetch(now.ref, '--refmap=').catch((again: unknown) => {
+        throw new Error(`${now.ref.slice('refs/heads/'.length)} could not be fetched from origin: ${messageOf(again)}`)
+      })
+      // The commit the server named: that fetch moves no branch of the clone.
+      return { base: await commitOf(now.sha), offline: false }
+    }
+    return { base: await firstOf([remote, local]), offline: false }
   }
 
   return {
@@ -331,6 +433,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
 
     removeIfClean: async (root, made) => {
       try {
+        // Listed still, it is not known what the folder held: it stays on the line, for Remove worktree.
+        if (await isGone(made.path)) return (await headOf(root, made.path)) === null ? await withoutBranch(root, made) : false
         const [status, head, onBranch, tip] = await Promise.all([
           // Ignored files too: a fresh worktree has none, so any is the run's work, and `worktree remove` would delete it.
           git(made.path, ['status', '--porcelain', '--untracked-files=all', '--ignored']),
@@ -346,8 +450,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
         for (const sha of been) if (!(await held(root, sha))) return false
         // Without --force: git itself refuses a worktree that is not clean.
         await git(root, ['worktree', 'remove', made.path])
-        await dropBranch(root, made.branch, made.base).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
-        return true
+        // Not to the catch below: the worktree is gone, whatever git says of its branch.
+        return await withoutBranch(root, made).catch(() => 'branch kept' as const)
       } catch (error) {
         // Not known to be clean: it stays.
         log(`[schedules] the worktree ${made.path} is kept`, error)
@@ -386,6 +490,19 @@ export type RunSignal = { kind: 'needs-you'; reason: string } | { kind: 'answere
 /** Why a run a person took over needs them: the reasons of its Needs you. */
 const INTERRUPTED = 'its turn was interrupted'
 const WROTE = 'you wrote in its Session'
+
+/**
+ * How long the end of a run waits for its Session to become a person's (RunSession.giveBack): an agent that hangs never
+ * answers it. The run is over then all the same: neither the next date nor an Update waits for that agent.
+ */
+export const GIVE_BACK_WAIT_MS = 60_000
+
+/** The pause before the end of a run that could not be written is tried again: doubled each time, up to the longest. */
+export const WRITE_RETRY_MS = 5_000
+export const WRITE_RETRY_MAX_MS = 10 * 60_000
+
+/** The words of a failure; `otherwise` for one that gives none, or an empty text, which a line does not take. */
+const wordsOf = (error: string | null, otherwise: string): string => (error === null || error.trim() === '' ? otherwise : error)
 
 /** How much early by the Machine's clock the timer of a park may fire and still be its 60 minutes. */
 const PARK_SLACK_MS = 1_000
@@ -465,7 +582,7 @@ export class RunWatch {
         return this.end({ kind: 'done' })
       case 'result': {
         if (event.interrupted) this.needs ??= INTERRUPTED
-        const outcome: RunOutcome = event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' }
+        const outcome: RunOutcome = event.isError ? { kind: 'error', reason: wordsOf(event.error, 'The turn ended with an error') } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
         if ((this.tasks === 0 && !this.taskEnded) || this.needsPerson(outcome) || this.queued > 0) return this.end(outcome)
         this.kept = outcome
@@ -478,7 +595,7 @@ export class RunWatch {
           this.kept = null
         }
         this.asking = event.state === 'needs_permission'
-        if (event.state === 'error') return this.end({ kind: 'error', reason: event.error ?? 'The Session stopped with an error' })
+        if (event.state === 'error') return this.end({ kind: 'error', reason: wordsOf(event.error, 'The Session stopped with an error') })
         if (event.state !== 'closed') return []
         // Nobody can go on in a closed Session, whatever its queue holds.
         this.queued = 0
@@ -653,6 +770,11 @@ export interface ScheduledRunDeps {
   /** The worktrees of a run in a Project over several repositories (repositories.ts). Without it such a Project is not found. */
   several?: SeveralWorktrees
   /**
+   * Why the worktree of a run that was over as worfy went stays at the start after: the process of its Session runs still
+   * (waited for, and stopped, as for a run that goes on), or a Session works in it. Null when nobody is in it (worktreeInUse).
+   */
+  worktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null>
+  /**
    * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
    * over several, whose folder `worktree` then is.
    */
@@ -709,6 +831,9 @@ export function scheduleLaunch(approval: ScheduleApproval, privateSkills: string
   }
 }
 
+/** The line of a run that is over, while what it leaves is put away. */
+type ClosingRun = ScheduledRun & Required<Pick<ScheduledRun, 'closing'>>
+
 /** One run under way. */
 interface Running {
   schedule: Schedule
@@ -730,6 +855,8 @@ interface Running {
   timingOut: (() => void) | null
   /** While the turn after the last background task is due (RunWatch.turnDue): the end of the wait for it. */
   grace: ReturnType<typeof setTimeout> | null
+  /** Whether that turn is due only since the quit ended the last tasks (Session.close does): they were work under way. */
+  tasksKilled: boolean
   /** When the line was last written with the time of the Session's last event. */
   touchedAt: number
   unobserve: () => void
@@ -743,6 +870,15 @@ interface Running {
 function severalOf(line: ScheduledRun): { repository: string; worktree: string }[] | null {
   const kept = line.repositories?.flatMap(({ repository, worktree }) => (worktree === null ? [] : [{ repository, worktree }]))
   return kept === undefined || kept.length !== line.repositories?.length ? null : kept
+}
+
+/** The ends of runs of one Schedule that wait for the disk, by the run: the line, and the word to the person that follows it. */
+interface UnwrittenEnds {
+  /** `tell`: null when the person was told already, as no line of the run is on the disk. */
+  lines: Map<string, { line: ScheduledRun; tell: (() => void) | null }>
+  pause: number
+  /** Why the last write failed (causeOf): the log has it. */
+  cause: string
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -762,6 +898,8 @@ export class ScheduledRuns {
   /** The Schedules with a run under way, from the first check to the end. */
   private readonly busy = new Set<string>()
   private readonly runs = new Map<string, Running>()
+  /** By Schedule: the ends that could not be written yet (settle). */
+  private readonly unwritten = new Map<string, UnwrittenEnds>()
 
   constructor(private readonly deps: ScheduledRunDeps) {}
 
@@ -813,9 +951,11 @@ export class ScheduledRuns {
   }
 
   /**
-   * A line a restart of worfy cut off (no outcome). `resume` continues the run's Session by ADR-0108 with the launch it
-   * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
-   * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
+   * A line a restart of worfy cut off (no outcome). One whose run was over already, and only closed (`closing`), gets that
+   * outcome: once nobody works in its worktree, what is left is put away; else the worktree stays. Nothing is continued.
+   *
+   * For any other, `resume` continues the run's Session by ADR-0108 with the launch it is given (canvasRunResume): the run
+   * opens its policy again for the same worktree and run, and the Session goes on unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
    * any other way: without `resume` (the scheduler's checks said no: ADR-0108's, the 2 hours, a paused Project),
    * without the worktree on the line (of several, each) or the Project, with a policy that cannot be opened again or a
    * continuation that fails, the run ends Interrupted, with a notification, and its worktree stays as it is. A continuation is counted on
@@ -826,6 +966,12 @@ export class ScheduledRuns {
     const schedule = this.deps.store.get(scheduleId)
     const project = this.deps.project(schedule.projectId)
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
+    if (line.closing !== undefined) {
+      // Before the wait: a view that reads one of its drafts meanwhile must not find it left by nobody (PrReviewAgent.settled).
+      const reviews = this.leftReviews(schedule, project, line)
+      const free = line.closing.outcome.kind === 'needs-you' || line.worktree === null || (await this.nobodyIn(schedule, line))
+      return ended(await this.putAway(schedule, project, { ...line, closing: line.closing }, made, reviews, line.sessionId, { keep: !free }))
+    }
     const several = severalOf(line)
     const cwd = several === null ? made?.path : line.worktree
     if (resume === null || project === null || cwd === undefined || cwd === null || this.busy.has(scheduleId)) return ended(await this.interrupted(schedule, project, line))
@@ -861,15 +1007,28 @@ export class ScheduledRuns {
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session, reviews) }
   }
 
+  /** Whether nobody works in the worktree of a run that was over as worfy went; not known, somebody may. */
+  private async nobodyIn(schedule: Schedule, line: ScheduledRun): Promise<boolean> {
+    const reason = await this.deps.worktreeInUse(schedule, line).catch((error: unknown) => `it could not be looked at: ${messageOf(error)}`)
+    if (reason !== null) this.log(`[schedules] ${schedule.id}: the worktree of run ${line.id} stays: ${reason}`)
+    return reason === null
+  }
+
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
-    // Without a Project there is no folder to look for them in: a view that reads one marks it (PrReviewAgent.settled).
-    const reviews = opened ?? (project === null || line.reviews === undefined ? null : this.reviewsOf(schedule, project, line, () => line.sessionId ?? ''))
+    const reviews = opened ?? this.leftReviews(schedule, project, line)
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
-    this.put(schedule, ended)
     this.closeItem(schedule, line.id)
-    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews))
+    this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
     return ended
+  }
+
+  /**
+   * The review drafts on a line a restart left; null when it has none. Without a Project there is no folder to look for them
+   * in: a view that reads one marks it (PrReviewAgent.settled).
+   */
+  private leftReviews(schedule: Schedule, project: RunProject | null, line: ScheduledRun): RunReviews | null {
+    return project === null || line.reviews === undefined ? null : this.reviewsOf(schedule, project, line, () => line.sessionId ?? '')
   }
 
   /** The review drafts of the run of `line`; null on Codex, whose Sessions get no server of a run, and without the part of worfy that keeps them. */
@@ -960,7 +1119,8 @@ export class ScheduledRuns {
       const repositories = severalOf(current)
       approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(repositories === null ? {} : { repositories }) })
     } catch (error) {
-      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The approval policy could not be opened: ${messageOf(error)}`)
+      const reason = `The approval policy could not be opened: ${messageOf(error)}`
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, this.closing(schedule, current, { kind: 'error', reason }), made), reason)
     }
     const skills = await this.skillsOf(schedule, project)
     current = { ...current, ...skills.missing }
@@ -970,9 +1130,11 @@ export class ScheduledRuns {
       // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
       session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval, skills.folder, launchedReviews(line, reviews)), text: schedule.prompt })
     } catch (error) {
+      const reason = `The Session could not start: ${messageOf(error)}`
+      current = this.closing(schedule, current, { kind: 'error', reason })
       await this.endReviews(current, reviews, 'stopped')
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
-      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), reason)
     }
     // The account its Session runs under (worfy-accounts ticket 06), beside the Vendor of the Schedule.
     current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now(), ...sessionAccountFields(session.account) }
@@ -1016,6 +1178,7 @@ export class ScheduledRuns {
         finishing: false,
         timingOut: null,
         grace: null,
+        tasksKilled: false,
         touchedAt: line.lastEventAt ?? this.deps.now(),
         unobserve: () => undefined,
         done,
@@ -1056,6 +1219,8 @@ export class ScheduledRuns {
       return
     }
     this.follow(run, sessionId, run.watch.take(event))
+    if (!run.watch.turnDue) run.tasksKilled = false
+    else if (event.type === 'background_tasks' && this.deps.departing?.() === true) run.tasksKilled = true
     if (!run.watch.turnDue) this.stopGrace(run)
     else run.grace ??= setTimeout(() => this.follow(run, run.session.sessionId(), run.watch.noTurnCame()), this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
   }
@@ -1073,7 +1238,10 @@ export class ScheduledRuns {
     run.grace = null
   }
 
-  /** Ends the run: the policy closes, the Session goes to a person or closes, a clean worktree goes, the line is written. */
+  /**
+   * Ends the run: how it ended goes on its line at once, then the policy closes, the Session goes to a person or closes,
+   * and the rest is put away (putAway).
+   */
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
     if (run.finishing) return
     run.finishing = true
@@ -1082,6 +1250,8 @@ export class ScheduledRuns {
     // No review starts past this moment, however long the Session takes to close or a person goes on in it.
     run.reviews?.seal()
     const { schedule, session } = run
+    // Before anything is awaited: worfy may be gone before the Session has closed.
+    const line = this.closing(schedule, run.line, outcome)
     let given: Promise<void> | null = null
     if (outcome.kind === 'needs-you') {
       // A person goes on in the Session and its worktree: it is no scheduled run any more. Asked for before anything is
@@ -1091,29 +1261,51 @@ export class ScheduledRuns {
     }
     await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${run.line.id} did not close`, error))
     unmarkRunSession(...run.ids)
-    let line: ScheduledRun = { ...run.line, endedAt: this.deps.now(), outcome }
-    if (given !== null) {
-      await given
-    } else {
-      await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
-      if (run.project !== null) line = await this.cleanUp(run.project, line, run.made)
-    }
+    if (given === null) await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
+    else if (!(await within(given, GIVE_BACK_WAIT_MS))) this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not answer the give-back: the run ends without it`)
     // After the Session closed: the last command of its agent is in the drafts by then.
-    line = await this.endReviews(line, run.reviews, outcome.kind === 'done' ? 'done' : 'stopped')
-    this.put(schedule, line)
-    // Ended Needs you, it waits for a person still: its item stays, and says so.
-    if (run.raised > 0 && outcome.kind !== 'needs-you') this.closeItem(schedule, line.id)
-    this.alert(schedule, run.project, outcome, session.sessionId(), line.id, line.id, draftsLeft(line.reviews))
-    this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
+    const last = await this.putAway(schedule, run.project, line, run.made, run.reviews, session.sessionId(), { asked: run.raised > 0 })
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
-    run.done(line)
+    run.done(last)
+  }
+
+  /** The line of a run that ended with `outcome`, while what it leaves is put away: written at once. */
+  private closing(schedule: Schedule, line: ScheduledRun, outcome: RunOutcome): ClosingRun {
+    const closing: ClosingRun = { ...line, closing: { at: this.deps.now(), outcome } }
+    this.put(schedule, closing)
+    return closing
+  }
+
+  /**
+   * What a run whose Session closed, or is a person's, leaves: a clean worktree goes, its review drafts end, and the same
+   * line gets the outcome; then the person is told. `asked`: whether an Attention item of the run may be open; `keep`: the
+   * worktree stays, clean or not. Never rejects.
+   */
+  private async putAway(schedule: Schedule, project: RunProject | null, line: ClosingRun, made: Running['made'], reviews: RunReviews | null, sessionId: string | null, { asked = true, keep = false }: { asked?: boolean; keep?: boolean } = {}): Promise<ScheduledRun> {
+    const { at, outcome } = line.closing
+    let last: ScheduledRun = line
+    if (outcome.kind !== 'needs-you' && project !== null && !keep) {
+      last = await this.cleanUp(project, line, made)
+      // At once: a crash while the drafts end leaves no line that names a worktree which is gone.
+      if (last !== line) this.put(schedule, last)
+    }
+    last = { ...(await this.endReviews(last, reviews, outcome.kind === 'done' ? 'done' : 'stopped')), endedAt: at, outcome }
+    delete last.closing
+    // Ended Needs you, it waits for a person still: its item stays, and says so.
+    if (asked && outcome.kind !== 'needs-you') this.closeItem(schedule, last.id)
+    const { id, reviews: left } = last
+    this.settle(schedule, last, () => this.alert(schedule, project, outcome, sessionId, id, id, draftsLeft(left)))
+    this.log(`[schedules] ${schedule.id}: run ${last.id} ended: ${outcome.kind}`)
+    return last
   }
 
   /**
    * worfy quits under the run (ADR-0108): no outcome, no notice — the line stays cut off, with the time of the Session's
    * last event, for the start after to decide on (ScheduleScheduler.start). The policy closes; the Session stays a
-   * run's, so that the record of live Sessions never takes it for a person's; its worktree stays.
+   * run's, so that the record of live Sessions never takes it for a person's; its worktree stays. A run past its 2 hours,
+   * whose turn was being interrupted (timeOut), is over: its line says Timed out for the start after to end (closing). So is
+   * one whose last turn and last task had ended, and which only waited for a turn that task might start (RunWatch.turnDue).
    */
   private async cutOff(run: Running): Promise<void> {
     if (run.finishing) return
@@ -1122,7 +1314,10 @@ export class ScheduledRuns {
     this.stopGrace(run)
     // Its drafts stay as they are: the start after goes on with them, or ends them (afterRestart).
     run.reviews?.seal()
-    const { schedule, line } = run
+    const { schedule } = run
+    const [end] = run.tasksKilled ? [] : run.watch.noTurnCame()
+    const outcome: RunOutcome | null = run.timingOut !== null ? { kind: 'timed-out' } : end?.kind === 'end' ? end.outcome : null
+    const line = outcome === null ? run.line : this.closing(schedule, run.line, outcome)
     await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
     this.put(schedule, line)
     this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the quit`)
@@ -1130,19 +1325,25 @@ export class ScheduledRuns {
     this.busy.delete(schedule.id)
   }
 
-  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. */
+  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it. */
   private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
     const { repositories } = line
-    if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
-    if (made === null) return line
-    return (await this.deps.worktrees.removeIfClean(project.root, made)) ? { ...line, worktree: null, branch: null } : line
+    try {
+      if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
+      if (made === null) return line
+      const removed = await this.deps.worktrees.removeIfClean(project.root, made)
+      return removed === false ? line : { ...line, ...namedAfter(removed) }
+    } catch (error) {
+      this.log(`[schedules] what run ${line.id} left was not cleaned up`, error)
+      return line
+    }
   }
 
   /** The run ended with an Error before any Session: no Session to open, the Schedule is free. */
   private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string): RunStarted {
-    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: this.deps.now(), outcome: { kind: 'error', reason } }
-    this.put(schedule, ended)
-    this.alert(schedule, project, { kind: 'error', reason }, null, ended.id)
+    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: line.closing?.at ?? this.deps.now(), outcome: { kind: 'error', reason } }
+    delete ended.closing
+    this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'error', reason }, null, ended.id))
     this.log(`[schedules] ${schedule.id}: run ${ended.id} failed to start`)
     this.busy.delete(schedule.id)
     return { line: ended, ended: Promise.resolve(ended) }
@@ -1176,12 +1377,104 @@ export class ScheduledRuns {
     }
   }
 
-  /** Writes the line; a Schedule deleted meanwhile keeps none. */
-  private put(schedule: Schedule, line: ScheduledRun): void {
+  /**
+   * Writes the line; a Schedule deleted meanwhile keeps none. Answers null once it is written, else the cause of the
+   * failure (causeOf), which is logged unless it is `known`.
+   */
+  private put(schedule: Pick<Schedule, 'id'>, line: ScheduledRun, known: string | null = null): string | null {
     try {
       this.deps.store.putRun(schedule.id, line)
+      return null
     } catch (error) {
-      this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+      const cause = causeOf(error)
+      if (cause !== known) this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+      return cause
+    }
+  }
+
+  /**
+   * Writes the last line of a run, and tells the person of it (`tell`) once. A write that fails is tried again (writeAgain),
+   * and the word waits for it while the disk holds the run unfinished: a start of worfy before that ends the line, and
+   * tells of it, itself. Without such a line nobody else would, so the word goes now. Holds up nothing.
+   */
+  private settle(schedule: Schedule, line: ScheduledRun, tell: () => void): void {
+    const cause = this.put(schedule, line)
+    if (cause === null) return tell()
+    const later = this.unfinishedOnDisk(schedule, line.id)
+    const ends = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule, cause)
+    ends.cause = cause
+    ends.lines.set(line.id, { line, tell: later ? tell : null })
+    // No more than the history holds: the next start ends the ones left out.
+    const [oldest] = ends.lines.keys()
+    if (ends.lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) ends.lines.delete(oldest)
+    if (!later) tell()
+  }
+
+  private waitForDisk(schedule: Schedule, cause: string): UnwrittenEnds {
+    const ends: UnwrittenEnds = { lines: new Map(), pause: WRITE_RETRY_MS, cause }
+    this.unwritten.set(schedule.id, ends)
+    this.writeLater(schedule, ends)
+    return ends
+  }
+
+  private writeLater(schedule: Schedule, ends: UnwrittenEnds): void {
+    setTimeout(() => this.writeAgain(schedule, ends), ends.pause).unref()
+  }
+
+  /** Tries the ends of runs of `schedule` that wait for the disk again; what is left waits twice as long. */
+  private writeAgain(schedule: Schedule, ends: UnwrittenEnds): void {
+    const deleted = this.deleted(schedule)
+    for (const [id, { line, tell }] of ends.lines) {
+      const cause = deleted ? null : this.put(schedule, line, ends.cause)
+      if (cause !== null) {
+        ends.cause = cause
+        continue
+      }
+      ends.lines.delete(id)
+      if (!deleted) this.log(`[schedules] ${schedule.id}: the end of run ${id} is written now`)
+      tell?.()
+    }
+    if (ends.lines.size === 0) {
+      this.unwritten.delete(schedule.id)
+      return
+    }
+    ends.pause = Math.min(2 * ends.pause, WRITE_RETRY_MAX_MS)
+    this.writeLater(schedule, ends)
+  }
+
+  /**
+   * worfy goes (will-quit): the ends that wait for the disk are tried once more, and no more after that. Nobody can be told
+   * any more — the notifications and the attention core stopped before the scheduler — so a run the person was not told of
+   * gets how it ended as `closing`: the next start ends it so, and tells of it. Interrupted is the start's to judge again.
+   */
+  recordUnwritten(): void {
+    for (const [scheduleId, ends] of this.unwritten) {
+      for (const { line, tell } of ends.lines.values()) {
+        const { outcome, endedAt } = line
+        if (outcome === null || outcome.kind === 'interrupted') continue
+        const last = tell === null ? line : { ...line, endedAt: null, outcome: null, closing: { at: endedAt ?? this.deps.now(), outcome } }
+        ends.cause = this.put({ id: scheduleId }, last, ends.cause) ?? ends.cause
+      }
+      ends.lines.clear()
+    }
+  }
+
+  /** Whether the store has the Schedule no more; a list that cannot be read (an error of the file system, with its code) does not say so. */
+  private deleted({ id }: Schedule): boolean {
+    try {
+      this.deps.store.get(id)
+      return false
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === undefined
+    }
+  }
+
+  /** Whether the history holds the run `id` without its outcome, as a start of worfy looks for it. */
+  private unfinishedOnDisk({ id: scheduleId }: Schedule, id: string): boolean {
+    try {
+      return this.deps.store.history(scheduleId).some((line) => line.id === id && line.outcome === null)
+    } catch {
+      return false
     }
   }
 
@@ -1260,6 +1553,30 @@ export function runRecord(line: ScheduledRun, vendor: VendorId): LiveSession | n
     continuedAt: line.continuedAt ?? [],
   }
 }
+
+/** What worktreeInUse asks of the machine. */
+export interface WorktreeUse {
+  /** Waits for every previous process of the Session of `record` and stops those worfy left (allPreviousGone of continuity.ts); why one runs still, null when none does. */
+  previousGone(record: LiveSession): Promise<string | null>
+  /** Whether a live Session works in the folder. */
+  sessionLiveIn(path: string): boolean
+}
+
+/** Why the worktree of `line` stays (ScheduledRunDeps.worktreeInUse); null when nobody is in it. */
+export async function worktreeInUse({ previousGone, sessionLiveIn }: WorktreeUse, vendor: VendorId, line: ScheduledRun): Promise<string | null> {
+  // No Session: nobody was ever in it.
+  if (line.sessionId !== null) {
+    const record = runRecord(line, vendor)
+    if (record === null) return 'its Session had no id yet, so its process is not known'
+    const reason = await previousGone(record)
+    if (reason !== null) return reason
+  }
+  // After the wait: a person may have opened the Session meanwhile.
+  return foldersOf(line).some(sessionLiveIn) ? 'a Session works in it' : null
+}
+
+/** The folders of the worktrees `line` names. */
+const foldersOf = (line: ScheduledRun): string[] => [line.worktree, ...(line.repositories ?? []).map(({ worktree }) => worktree)].flatMap((folder) => folder ?? [])
 
 /** Where the Session of a run a restart cut off is, and the message it goes on with (continuity.ts, restartText). */
 export interface RunResumed {
@@ -1383,8 +1700,7 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   if (!(await straightBelow(dirname(line.worktree), line.worktree))) throw new Error(`${line.worktree} is a link, not the worktree of the run: it stays`)
   if (line.branch !== null && !line.branch.startsWith('schedule/')) throw new Error(`${line.branch} is not a branch of a scheduled run: it stays`)
   const { repositories } = line
-  const folders = [line.worktree, ...(repositories ?? []).flatMap((each) => each.worktree ?? [])]
-  if (folders.some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
+  if (foldersOf(line).some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
   if (repositories !== undefined) {
     const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
     const kept: ScheduledRun = { ...line, ...places }

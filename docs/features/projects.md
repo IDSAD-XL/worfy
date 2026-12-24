@@ -55,6 +55,12 @@ The move is refused before anything is written, with the reason in the form's fo
   says), is no git repository of its own, or has no branch checked out (a detached HEAD);
 - the Workflow folder lies inside the repository, also when a link on its path leads there, or a folder the move would
   make (or `git init`) lies inside another git repository;
+- git ignores files under the workflow paths on the side they would leave (`.scratch/` or `*.png` in `.gitignore`): only
+  tracked files move, and these would stay where worfy no longer reads them. The reason names the first five and the
+  number of the rest, and says to add them to git (`git add -f`) and commit, or to take them out of there. A repository
+  of its own among them (a clone inside `.scratch/`) can only be taken out;
+- a workflow path has files on that side and git lists none under it: its name in git differs in case (a folder
+  `ADR` for `adr`), or a link that git ignores leads there;
 - a file of the move already exists at its new place;
 - a PR of a Ticket's branch is open, or gh cannot tell. A Ticket's branch is its `Branch:` line or the Profile's
   branch template for its Epic. gh is asked as the Profile's `github.account` (`gh auth token -u <account>`), and as the
@@ -63,20 +69,27 @@ The move is refused before anything is written, with the reason in the form's fo
 - a Session of the Project in worfy is starting, busy or waiting for a permission (worfy checks this before it calls the
   script). An idle Session does not stop the move.
 
+The files Finder and Windows Explorer leave in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) do not count when git
+ignores or does not track them: they stop no move, a folder with nothing else in it is free, and they stay where they
+are. One that git tracks moves with the rest, and the move is refused when a file of that name already stands at its new
+place.
+
 A file the receiving side's `.gitignore` ignores moves too (`git add -f`), and the footer names it. A failure half-way
 puts both sides back as they were, and the Profile stays in its mode. When the rollback cannot undo everything, the footer
 says the move failed and lists what is left to put right by hand.
 
-Before it starts, the move writes a marker beside `profile.json` (`.move-in-progress.json`). It is removed once the Profile
-is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move was
-stopped half-way. The next move rolls that one back first and then moves (or only removes the marker when the Profile
-had been written). It refuses, keeps the marker and names what it found when either side changed since: a commit, a
-reset, a new file, an edit of a moved file. Only the move's own commits, removals and copies (with the content they
-had where they came from) are put back, and the copies are deleted one by one by name: a folder goes only once it is
-empty, so a file anybody else put there stays. A marker that cannot be read is refused with what to do: check both
-sides, put back by hand what that move left, then delete the marker. A signal to the script alone does not stop it
-between two steps; one sent to its whole process group (Ctrl+C in a terminal, an app that signals the group on quit)
-also stops the git it runs, and the move then rolls back as after any failure. worfy gives a move up to 30 minutes.
+Before it starts, the move writes a marker beside `profile.json` (`.move-in-progress.json`). It is removed once the
+Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move
+was stopped half-way. The next move rolls that one back first and then moves (or only removes the marker when the
+Profile had been written). It refuses, keeps the marker and names what it found when either side changed since: a
+commit, a reset, a new file (also one git ignores, at the place of a moved file), an edit of a moved file. A new
+`.DS_Store`, `Thumbs.db` or `desktop.ini` is no such change, unless it stands where a moved file was. Only the move's
+own commits, removals and copies (with the content they had where they came from) are put back, and the copies are
+deleted one by one by name: a folder goes only once it is empty, so a file anybody else put there stays. A marker that
+cannot be read is refused with what to do: check both sides, put back by hand what that move left, then delete the
+marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group (Ctrl+C in
+a terminal, an app that signals the group on quit) also stops the git it runs, and the move then rolls back as after any
+failure. worfy gives a move up to 30 minutes.
 
 worfy's watches of the Project close for the move and open again after it, where the files are now: the Tickets, the
 documents (ADRs, `HANDOFF.md`) and the cached layout of the Project are read again. When the form has unsaved edits the
@@ -155,7 +168,22 @@ and closing the toast only close it. The reminder reads the private folder and n
 GitHub, no model. A read-only screen of a Linked machine does not ask.
 
 Esc and Cancel close the dialog and stop a running draft, but not while Connect writes. A click outside closes it only on
-the Mode step.
+the Mode step. Once the mode, the Workflow folder or a field of the draft is changed, a click outside does not close it,
+and Esc and Cancel ask "Close without saving your edits?" first, on every step: "Discard edits" closes the dialog, "Keep
+editing", Esc or a further edit goes back to it. A draft nobody changed is lost work of its Session too, with the account
+the form chose by itself or a change taken back: there the question is "Close without connecting? The draft Claude wrote
+will be lost.", with "Keep draft" and "Discard draft". "Choose another folder…" and "First-run checks…" ask the same, and
+go on once the edits or the draft are discarded.
+
+A step that answers late, for example of a slow Linked machine, changes nothing on screen once "Add project" was closed or
+started anew: it opens no window, and the open one keeps its folder and answers. A Project the late step did add joins the
+list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it.
+Another folder always starts the form from its first step.
+
+Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
+"Remove project…" stay with what was typed in them. While the Projects section is not on screen, with the sidebar hidden
+or another section in it, a toast says why something failed, a folder that does not fit for example. Any other message
+waits above the list.
 
 **The GitHub account.** The form lists the accounts gh knows for the hosts of the folder's `origin` remotes, each with its
 write access. Preselected is the active account with write access, else the first account with it, else none. The choice
@@ -458,6 +486,11 @@ holds worfy up. Removing the Project from the list does not end its pause.
   "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
   the Project's [Schedules](schedules.md) does not change with the account.
+- With edits of General not saved a press beside "Project settings…" does not close it, and Esc, Cancel and, on the
+  Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
+  written at once is no edit. While a Save runs nothing closes the dialog, and an "Edit profile…" opened meanwhile keeps
+  it open after the Save. When the settings are saved and only the own word list is refused, only the words are still an
+  edit.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to
@@ -470,7 +503,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   `fetched_at`, the last read of the history, and only without either the time the skill file was written. `<N> PRs`
   and the short history come from `meta.json` of `review-history`. After an update the person accepted, the date is
   that of the update and `<N>` adds the pull requests it read (`analysed_pull_requests`), until a whole build reads the
-  history again. "Build" starts the same Session as the offer and closes the dialog. Once built, "Update" takes its place and starts the
+  history again. "Build" starts the same Session as the offer and closes the dialog, or says so in it and in a toast when
+  the tab Integrations is open by then. Once built, "Update" takes its place and starts the
   Session of the reminder, with `--refresh`. "Delete"
   asks first, then erases that folder and nothing else. A read-only Linked machine sees the state without the buttons.
   Once built, the reviewer reaches every Claude Code Session of the Project that a person is at, as `/human-review`: the
@@ -574,7 +608,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   Profile, which the dialog and the notice after the removal say. A listed Project inside the folder that has a Profile
 of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
-  Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
+  Profile names them) are named in that notice, and so is the git copy of the main branch that qmd read (`~/.cache/qmd/<profile>-<branch>`,
+  or the folder in `qmd.mirror.path`), which the Harness does not delete; a copy that another Project reads is not named, nor one whose readers cannot be told. Moving a Project between Full and Silent mode is not part of it.
 - "Remove project…" also works when the Project's folder is not there: moved, deleted, or on a disk that is not connected.
   `bin/profile` cannot open such a folder, so worfy looks for its path in the gate registry of this Machine, by the rules
   `bin/profile` has: the nearest entry of the folder or above it, else the Profile over several repositories whose common
@@ -673,8 +708,9 @@ it is refused.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
   for the Machines, and `useReadOnly`.
-- `src/renderer/shell/sidebar/ProjectsSection.tsx`: the section and the menu. `src/renderer/shell/ProjectSettings.tsx`: the
-  settings dialog and its tabs General and Integrations. `src/renderer/projects/read-only.ts`: how an inactive write action looks.
+- `src/renderer/shell/sidebar/ProjectsSection.tsx`: the section, the menu, and its windows, which the shell draws.
+  `src/renderer/shell/ProjectSettings.tsx`: the settings dialog and its tabs General and Integrations.
+  `src/renderer/projects/read-only.ts`: how an inactive write action looks.
 - `src/renderer/projects/EditProfile.tsx`: "Edit profile". `src/renderer/projects/ProfileFields.tsx` and
   `src/renderer/projects/profile-fields.ts`: the fields it shares with the Review step of "Add project".
   `src/main/ipc/profile-edit.ts`, `src/shared/ipc/profile-edit.ts`: `profileEdit.read`, `profileEdit.check` and

@@ -558,6 +558,30 @@ describe('Edit profile', () => {
       expect(save(form).disabled).toBe(false)
     })
 
+    it.each([
+      ['"Keep editing"', () => fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))],
+      ['Escape', () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })],
+    ])('%s goes back to the form also when a refused Save has the Profile read again meanwhile (worfy-polish 397)', async (_what, back) => {
+      const again = later()
+      const form = await openEdited()
+      main.answers['profileEdit.write'] = { ok: true, value: { status: 'conflict' } }
+      main.answers['profileEdit.read'] = again.answer
+      await act(async () => {
+        fireEvent.click(save(form))
+      })
+      fireEvent.keyDown(input(form, 'verify'), { key: 'Escape' })
+      expect(question()).not.toBeNull()
+      // The form shows the Profile as it is now: there are no edits any more.
+      await act(async () => {
+        again.settle({ ok: true, value: { ...READ, fingerprint: FP2 } })
+      })
+      expect(input(form, 'verify').value).toBe('make check')
+      back()
+      expect(question()).toBeNull()
+      expect(screen.getByTestId('edit-profile')).toBe(form)
+      expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The profile changed since you opened it')
+    })
+
     it('without edits Cancel closes at once', async () => {
       const form = await openForm()
       fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
@@ -576,6 +600,8 @@ describe('Edit profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit profile…' }))
     const form = await vi.waitFor(() => screen.getByTestId('edit-profile'))
     await vi.waitFor(() => within(form).getByLabelText('Title'))
+    // The edit's check waits on the fake clock: on the real one it would come during a later test.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fireEvent.change(input(form, 'Title'), { target: { value: 'Shop 2' } })
     await act(async () => {
       build.settle({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })

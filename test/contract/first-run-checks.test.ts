@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FirstRunActions, type Confirmation } from '../../src/main/first-run/actions'
 import { askAccount, HARNESS_SCRIPT_HINTS, oldHarnessPresent, runChecks, runTool, type AccountQuery, type CheckDeps, type ProjectProfile } from '../../src/main/first-run/checks'
@@ -740,6 +740,32 @@ describe('first-run checks', () => {
     expect(checkOf(report, 'qmd-collections').status).toBe('ok')
   })
 
+  it('qmd collections: a collection whose folder is gone is named with the command, by the script of the Harness itself; one of an older Harness changes nothing', async () => {
+    tools(...ALL_TOOLS, 'qmd')
+    const script = join(harnessHome, 'plugin', 'bin', 'qmd-collections')
+    mkdirSync(join(harnessHome, 'plugin', 'bin'), { recursive: true })
+    const config = join(home, '.config', 'qmd')
+    mkdirSync(config, { recursive: true })
+    const disk = join(home, 'disk')
+    writeFileSync(join(config, 'index.yml'), `collections:\n  disk:\n    path: ${JSON.stringify(disk)}\n    update: git pull\n`)
+    // The node of this run, not the stand-in, starts the script.
+    const env = loginEnv({ HOME: home, USERPROFILE: home, PATH: [NODE_DIR, bin].join(delimiter) })
+    const none = { projects: () => Promise.resolve([]) }
+    writeFileSync(script, nodeScript(`require(${JSON.stringify(join(REPO, 'harness', 'bin', 'qmd-collections'))})`))
+    const row = checkOf(await runChecks(deps(env, none)), 'qmd-collections')
+    expect(row).toMatchObject({ status: 'warn', detail: 'no connected Projects; no folder for disk', command: 'qmd collection remove disk' })
+    expect(row.hint).toContain(`disk: its folder ${disk} is not there`)
+    // Beside a Project without collections: its hint and its button stay.
+    const both = checkOf(await runChecks(deps(env, { projects: () => Promise.resolve([{ name: 'alpha', profile: 'alpha', collections: [] }]) })), 'qmd-collections')
+    expect(both).toMatchObject({ status: 'warn', detail: 'none for alpha; no folder for disk', actions: [{ id: 'qmd-collections' }] })
+    expect(both.hint).toMatch(/^Set them up: .*\. disk: its folder /)
+    // The usage error of an older Harness, and JSON of another form.
+    for (const answer of ['console.error("usage: qmd-collections <project>"); process.exit(2)', 'console.log(JSON.stringify({ missing: [] }))']) {
+      writeFileSync(script, nodeScript(answer))
+      expect(checkOf(await runChecks(deps(env, none)), 'qmd-collections')).toMatchObject({ status: 'ok', command: null })
+    }
+  })
+
   it('write nothing: every file in HOME, the Claude home and the Project keeps its mtime, and no file comes or goes', async () => {
     tools(...ALL_TOOLS, 'qmd')
     // A plugin folder, so the Harness check runs `claude plugin list` too.
@@ -961,7 +987,8 @@ describe('first-run actions', () => {
     expect(shown[0]?.message).toContain('alpha')
     expect(shown[0]?.detail).toContain(`${script} alpha`)
     expect(shown[0]?.detail).toContain('index.yml')
-    expect(calls().filter((line) => line.startsWith('qmd-collections'))).toEqual([])
+    // The row itself asks the script what is missing, which writes nothing.
+    expect(calls().filter((line) => line.startsWith('qmd-collections') && !line.startsWith('qmd-collections --missing'))).toEqual([])
   })
 
   it('qmd collections: Confirm runs the script for each Project without collections, then the checks run again', async () => {
@@ -970,7 +997,7 @@ describe('first-run actions', () => {
     const result = await actions(collectionsEnv(), [true], [], [ALPHA, { name: 'beta', profile: 'beta', collections: ['beta-docs'] }]).run('qmd-collections')
     expect(result.outcome).toBe('done')
     const log = calls()
-    const ran = log.filter((line) => line.startsWith('qmd-collections'))
+    const ran = log.filter((line) => line.startsWith('qmd-collections') && !line.startsWith('qmd-collections --missing'))
     expect(ran).toEqual([`qmd-collections alpha home=${harnessHome}`])
     // The checks ran again after the script.
     expect(log.slice(log.indexOf(ran[0] ?? '') + 1)).toEqual(expect.arrayContaining(['node --version', 'qmd --version']))
@@ -1009,6 +1036,35 @@ describe('first-run actions', () => {
     // The checks ran again after npm: qmd is found now.
     expect(log.slice(installed + 1)).toContain('qmd --version')
     expect(checkOf(result.report, 'qmd').status).toBe('ok')
+  })
+
+  // worfy-polish ticket 387: `npm config set prefix` to a folder that is not on the PATH.
+  it("npm's global folder is not on the PATH: after Install the row is ok with the path there, and Download and Set up work with that qmd", async () => {
+    tools(...ALL_TOOLS)
+    collectionsScript()
+    const prefix = join(root, 'npm-prefix')
+    const commands = WINDOWS ? prefix : join(prefix, 'bin')
+    mkdirSync(commands, { recursive: true })
+    const runner = actions(collectionsEnv({ FAKE_NPM_BIN: commands }), [true, true, true], [], [ALPHA])
+    const installed = await runner.run('qmd-install')
+    expect(installed).toMatchObject({ outcome: 'done', message: null })
+    expect(checkOf(installed.report, 'qmd')).toMatchObject({ status: 'ok', detail: `2.8.3 (${join(commands, WINDOWS ? 'qmd.cmd' : 'qmd')})`, actions: [] })
+    expect(checkOf(installed.report, 'qmd').hint ?? '').not.toContain('grep')
+    expect(checkOf(installed.report, 'qmd-models').actions.map((each) => each.id)).toEqual(['qmd-models-download', 'qmd-models-skip'])
+    expect(checkOf(installed.report, 'qmd-collections').actions.map((each) => each.id)).toEqual(['qmd-collections'])
+    expect((await runner.run('qmd-models-download')).outcome).toBe('done')
+    expect(calls()).toContain('qmd pull')
+    expect((await runner.run('qmd-collections')).outcome).toBe('done')
+  })
+
+  it('npm puts qmd where it is not found: the row fails and names the global folder of npm', async () => {
+    tools(...ALL_TOOLS)
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    const result = await actions(loginEnv({ FAKE_NPM_BIN: elsewhere }), [true]).run('qmd-install')
+    expect(result.outcome).toBe('failed')
+    expect(result.message).toContain(WINDOWS ? join(root, 'npm-prefix') : join(root, 'npm-prefix', 'bin'))
+    expect(checkOf(result.report, 'qmd')).toMatchObject({ status: 'fail', hint: `The last attempt failed: ${result.message ?? ''}`, actions: [{ id: 'qmd-install' }] })
   })
 
   it('a failed action makes its row fail with the error, until the next attempt', async () => {
@@ -1300,6 +1356,7 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
    * rows of `others()`, when given) and the Harness install failing with "no network".
    */
   async function handlers(harness: () => CheckStatus, others?: () => Check[]): Promise<{ startup: () => Promise<unknown>; run: (input: unknown) => Promise<unknown>; close: () => Promise<unknown> }> {
+    const installer = { install: () => Promise.reject(new Error('no network')), status: () => Promise.reject(new Error('not read in this test')) }
     vi.doMock('electron', () => ({
       app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined, quit: () => undefined },
       BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -1312,7 +1369,7 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
     }))
     vi.doMock('../../src/main/ipc/harness', async (original) => ({
       ...(await original<object>()),
-      appInstaller: () => ({ install: () => Promise.reject(new Error('no network')), status: () => Promise.reject(new Error('not read in this test')) }),
+      appInstaller: () => installer,
     }))
     vi.doMock('../../src/main/ipc/workflow', () => ({ workflowHub: { retryFailedLayouts: () => Promise.resolve(0) } }))
     vi.doMock('../../src/main/first-run/checks', async (original) => ({
@@ -1366,6 +1423,65 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
     const fixed = (await app.startup()) as { show: boolean; report: FirstRunReport }
     expect(fixed.show).toBe(false)
     expect(checkOf(fixed.report, 'harness')).toMatchObject({ status: 'ok', hint: '' })
+  })
+
+  // worfy-polish 388: what is checked again while the checks run is newer than they are, at the start and after an action.
+  describe('the Harness row checked again during the checks', () => {
+    const harness = (status: CheckStatus, detail: string): Check => ({ id: 'harness', group: 'Harness', title: 'Harness', status, severity: 'critical', detail, hint: 'Update it', command: null, actions: [] })
+    /** The handlers, with checks that read the row `old`; `meanwhile` runs once, while the checks after the action do. */
+    async function world(meanwhile: () => void) {
+      let next: (() => void) | null = null
+      const app = await handlers(() => 'ok', () => {
+        next?.()
+        next = null
+        return [harness('fail', 'old')]
+      })
+      const { healthReports } = await import('../../src/main/first-run/health-reports')
+      return { app, health: healthReports(), arm: () => (next = meanwhile), row: () => healthReports().current()?.checks.find((check) => check.id === 'harness') }
+    }
+
+    it('the Harness installed while the checks of the start run: the report has the new answer', async () => {
+      writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
+      const w = await world(() => void w.health.recheckNow('harness', undefined, () => Promise.resolve(harness('ok', 'installed'))))
+      w.arm()
+      const started = (await w.app.startup()) as { report: FirstRunReport }
+      expect(started.report.checks.map((check) => check.detail)).toEqual(['installed'])
+    })
+
+    it('the Harness installed from the version popover during the checks after an action: the row keeps the new answer', async () => {
+      const w = await world(() => void w.health.recheckNow('harness', undefined, () => Promise.resolve(harness('ok', 'installed'))))
+      w.arm()
+      const result = (await w.app.run({ action: 'harness-install' })) as { outcome: string; report: FirstRunReport }
+      expect(result.outcome).toBe('failed')
+      expect(checkOf(result.report, 'harness')).toMatchObject({ status: 'ok', detail: 'installed' })
+      expect(w.row()).toMatchObject({ status: 'ok', detail: 'installed' })
+    })
+
+    it('a row checked again before those checks, while the action ran, gives way to them: the failure of the action shows', async () => {
+      const w = await world(() => undefined)
+      const { appInstaller } = await import('../../src/main/ipc/harness')
+      vi.spyOn(appInstaller(), 'install').mockImplementation(async () => {
+        await w.health.recheckNow('harness', undefined, () => Promise.resolve(harness('fail', 'after the install')))
+        throw new Error('no network')
+      })
+      const result = (await w.app.run({ action: 'harness-install' })) as { report: FirstRunReport }
+      expect(checkOf(result.report, 'harness')).toMatchObject({ status: 'fail', detail: 'old', hint: 'The last attempt failed: no network' })
+    })
+
+    it('"Sign in…" of the gh row checks nothing: it brings no old row back and clears no message', async () => {
+      const w = await world(() => undefined)
+      const { dialog } = await import('electron')
+      vi.spyOn(dialog, 'showMessageBox').mockResolvedValue({ response: 0, checkboxChecked: false })
+      await w.app.run({ action: 'harness-install' })
+      await w.health.recheckNow('harness', undefined, () => Promise.resolve(harness('ok', 'installed')))
+      w.health.reportFailure('codex-login', undefined, 'Codex is not signed in', 'Sign in to Codex')
+      const result = (await w.app.run({ action: 'gh-login', projectName: 'alpha' })) as { outcome: string; report: FirstRunReport }
+      expect(result.outcome).toBe('confirmed')
+      expect(result.report.checks.map((check) => [check.id, check.detail])).toEqual([
+        ['harness', 'installed'],
+        ['codex-login', 'Codex is not signed in'],
+      ])
+    })
   })
 
   // worfy-update ticket 08, spec R9: the Update signals are a toast at the start, not this dialog.

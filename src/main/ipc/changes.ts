@@ -7,7 +7,7 @@
 // (src/main/changes/targets.ts).
 //
 // A pull request (worfy-pr-review ticket 06; ADR-0110, Amendment): read with the same git when its repository is one of
-// the Project's (the `origin` of a checkout) and both its commits are there (`cat-file -e`), else from GitHub through
+// the Project's (the `origin` of a checkout) and every commit the request names is there (`cat-file -e`), else from GitHub through
 // src/main/changes/github.ts — GETs of `gh api` as the Project's account, kept in memory by head. Never a fetch.
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { changesCommits, changesFile, changesList, changesScopes, changesTargets } from '../../shared/ipc/changes'
@@ -72,10 +72,11 @@ async function contexts(deps: ChangesDeps, projectId: string, ticket: TicketSubj
   }))
 }
 
-/** The context of the repository named `repo`; throws when the Ticket has nothing there. */
+/** The context of the repository named `repo`; throws when the Ticket has nothing there, or git could not read it. */
 async function contextOf(deps: ChangesDeps, projectId: string, ticket: TicketSubjectRef, repo: string): Promise<ChangesContext> {
   const found = (await contexts(deps, projectId, ticket)).find((context) => context.subject.repo === repo)
   if (!found) throw new Error(`Ticket ${ticket.epic}/${String(ticket.num).padStart(2, '0')} has no worktree or branch in ${repo}`)
+  if (found.subject.error !== undefined) throw new Error(found.subject.error)
   return found
 }
 
@@ -83,17 +84,26 @@ async function contextOf(deps: ChangesDeps, projectId: string, ticket: TicketSub
 type PrSource = { kind: 'git'; context: ChangesContext } | { kind: 'github'; reader: GhReader }
 
 /**
- * The checkout whose `origin` is the PR's repository and which has both its commits: the PR is read there, as a branch
- * checked out nowhere whose base is the PR's. Else GitHub: the commits are never fetched.
+ * The commits a read of the PR needs: its head and its base, and the one its scope names — the commit of Commit, the
+ * reviewed one of Since my review, which after a force-push is often in no checkout.
  */
-async function prSource(deps: ChangesDeps, projectId: string, pr: ChangesPrRef): Promise<PrSource> {
+function prCommits(pr: ChangesPrRef, scope: ChangesScope): string[] {
+  const named = scope.kind === 'commit' ? [scope.sha] : scope.kind === 'compare' && SHA.test(scope.ref) ? [scope.ref] : []
+  return [pr.headOid, pr.baseOid, ...named]
+}
+
+/**
+ * The checkout whose `origin` is the PR's repository and which has every commit the request names (prCommits): the PR is
+ * read there, as a branch checked out nowhere whose base is the PR's. Else GitHub: the commits are never fetched.
+ */
+async function prSource(deps: ChangesDeps, projectId: string, pr: ChangesPrRef, scope: ChangesScope = { kind: 'all' }): Promise<PrSource> {
   const { layout, checkouts } = await checkoutsOf(deps, projectId)
   const remotes = deps.remotes ?? (async (folder: string) => (await import('../github/inbox')).remoteRepos([folder]))
   for (const { path } of checkouts) {
     const slugs = await remotes(path).catch((): string[] => [])
     if (!slugs.some((slug) => slug.toLowerCase() === pr.repo.toLowerCase())) continue
     const probe = gitProbe(path, deps.git)
-    if (!(await probe.exists(pr.headOid)) || !(await probe.exists(pr.baseOid))) continue
+    if ((await Promise.all(prCommits(pr, scope).map((sha) => probe.exists(sha)))).includes(false)) continue
     const subject: RepoSubject = { repo: pr.repo, checkout: path, cwd: path, kind: 'pr', branch: `#${pr.number}`, head: pr.headOid, headSha: pr.headOid }
     return { kind: 'git', context: { subject, git: deps.git, facts: {}, workflowPrefix: workflowPrefixOf(layout, path), base: pr.baseOid } }
   }
@@ -121,8 +131,10 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /** The Ticket of a subject as src/main/changes/subjects.ts takes it. */
 const ticketOf = ({ epic, num, branch, repos }: Extract<ChangesSubjectRef, { kind: 'ticket' }>): TicketSubjectRef => ({ epic, num, branch, repos })
 
-/** One repository's entry of `changes.scopes`, read with git. */
+/** One repository's entry of `changes.scopes`, read with git. One git could not read has its reason and nothing to pick. */
 async function gitScopes(context: ChangesContext) {
+  const { repo, kind, branch, headSha, checkout, error } = context.subject
+  if (error !== undefined) return { repo, kind, branch, headSha, base: null, scopes: ['all' as const], branches: [], error, checkout, worktree: '', source: 'git' as const }
   const base = await resolveBase(context).then(
     (value) => ({ value, error: null }),
     (error: unknown) => ({ value: null, error: message(error) }),
@@ -142,6 +154,13 @@ async function gitScopes(context: ChangesContext) {
     worktree: worktreeOf(subject),
     source: 'git' as const,
   }
+}
+
+/** One repository's entry of `changes.list`: a Ticket's, read with git. Never throws. */
+async function gitList(context: ChangesContext, scope: ChangesScope, hideWhitespace: boolean | undefined) {
+  const { repo, kind, branch, headSha, error } = context.subject
+  if (error !== undefined) return { repo, kind, branch, scope: scope.kind, base: null, headSha, workTree: false, files: [], additions: 0, deletions: 0, error, source: 'git' as const }
+  return { ...(await listChanges(context, scope, { hideWhitespace })), source: 'git' as const }
 }
 
 export function changesHandlers(deps: ChangesDeps): HandlerModule {
@@ -177,15 +196,15 @@ export function changesHandlers(deps: ChangesDeps): HandlerModule {
     defineHandler(changesList, async ({ projectId, subject, scope, hideWhitespace }) => {
       if (subject.kind === 'pr') {
         if ((scope.kind === 'commit' || scope.kind === 'compare') && !isPrRepo(subject, scope.repo)) return { repos: [] }
-        return { repos: [await prList(await prSource(deps, projectId, subject), subject, scope, hideWhitespace)] }
+        return { repos: [await prList(await prSource(deps, projectId, subject, scope), subject, scope, hideWhitespace)] }
       }
       const found = scoped(await contexts(deps, projectId, ticketOf(subject)), scope)
-      return { repos: await Promise.all(found.map(async (context) => ({ ...(await listChanges(context, scope, { hideWhitespace })), source: 'git' as const }))) }
+      return { repos: await Promise.all(found.map((context) => gitList(context, scope, hideWhitespace))) }
     }),
     defineHandler(changesFile, async ({ projectId, subject, repo, scope, path, oldPath, untracked, whole, expand, hideWhitespace }) => {
       if (subject.kind === 'pr') {
         samePrRepo(subject, repo)
-        const source = await prSource(deps, projectId, subject)
+        const source = await prSource(deps, projectId, subject, scope)
         // A pull request has no file outside git: `untracked` has no meaning for it.
         if (source.kind === 'git') return { file: await fileDiff(source.context, scope, { path, oldPath }, { whole, expand, hideWhitespace }) }
         const entry = (await diffs.files(source.reader, subject, scope)).files.find((each) => each.file.path === path)

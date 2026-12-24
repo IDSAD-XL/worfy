@@ -1,7 +1,8 @@
 # 372 — Schedules: ежедневное review кладёт черновики в Review mode, а не только в текст Session
 
 Type: task
-Status: claimed 2026-12-24T02:05Z
+Status: done 2026-12-24T05:16Z
+PR: #3372
 Branch: worfy-polish/372
 Blocked by: 369
 Source: сообщение владельца, 2026-12-24 («ежедневное ревью с помощью human-review»), и находка review тикета 369
@@ -58,6 +59,7 @@ Source: сообщение владельца, 2026-12-24 («ежедневно�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 77 mutant-ов, все красные · mac - · 0c3d6f75a5bdb025fe927e763872f4c6109eb8bd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 93 mutant-а, все красные · mac - · 7dd92f27134f3bff22730f65ecc73f3cdf38c4a8
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3367 · - - · cf387abb9b488ed728999dbc7ff40580e7a07519
 - [ ] (вручную) Mac Stable: расписание с `/human-review`, Run now; черновики видны в PR inbox.
   - needs: mac stable
 

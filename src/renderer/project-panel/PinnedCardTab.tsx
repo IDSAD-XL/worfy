@@ -5,7 +5,7 @@
 // the same rights. The Card's Nodes on the Canvas do not change. Unpin takes the tab away; a window of a Linked machine
 // shows the Card but does not unpin, and says why.
 import { useState } from 'react'
-import { CARD_SANDBOX, frameUrl, useCard } from '../canvas/nodes/card-frame'
+import { CARD_SANDBOX, frameUrl, useCard, useFrameReloads } from '../canvas/nodes/card-frame'
 import { windowMachine } from '../ipc'
 import { pinRefusal, setPinnedCard } from './pinned-card'
 
@@ -47,6 +47,7 @@ export function PinnedCardTab({ projectId, cardId }: PinnedCardTabProps) {
   const { info, error } = useCard(projectId, cardId)
   const [failed, setFailed] = useState<string | null>(null)
   const refusal = pinRefusal()
+  const { reloads, frameRef } = useFrameReloads()
   const title = info?.title ?? 'Card'
   const src = info === undefined ? null : frameUrl(info.url, windowMachine())
 
@@ -63,8 +64,9 @@ export function PinnedCardTab({ projectId, cardId }: PinnedCardTabProps) {
   else
     body = (
       <iframe
-        // A new frame for every revision, as on the Canvas: reloading means a fresh document from the protocol.
-        key={`${src}#${info.revision}`}
+        // A new frame for every revision and reload, as on the Canvas: reloading means a fresh document from the protocol.
+        key={`${src}#${info.revision}#${reloads}`}
+        ref={frameRef}
         className="w-pinned-card__frame"
         src={src}
         sandbox={CARD_SANDBOX}

@@ -3,7 +3,8 @@
 // scheduler (scheduler.ts) over main's clock and the system's sleep. src/main/index.ts starts it after the attention
 // core, whose items it raises, and stops it on will-quit. A run a restart cut off goes on after the checks of
 // continuity.ts, over the same parts of the machine as a person's Session (restartCheckParts; ticket 16, ADR-0108), and
-// a Session the quit closes leaves its run cut off (the registry's isDeparting). worfy-polish 218: the model of a Codex
+// a Session the quit closes leaves its run cut off (the registry's isDeparting; by it the scheduler takes no date then,
+// worfy-polish 403). worfy-polish 218: the model of a Codex
 // run is checked against the models a live Codex Session lists, Remove worktree of the history comes here, and each
 // change of a Project's PR inbox puts the PR of a run's branch on its line. worfy-polish 342: the repositories of a
 // Project over several are those its Profile names at the start of the run (projectRepositories), and a PR of such a run
@@ -17,7 +18,7 @@ import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
-import { runRestartChecks } from '../agent/continuity'
+import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
 import { clockText } from '../agent/orchestrator-continue'
 import { appAttentionCore } from '../assistant/core/app'
@@ -48,6 +49,7 @@ import {
   runRecord,
   ScheduledRuns,
   vendorModel,
+  worktreeInUse,
   type GitRun,
   type RunProject,
   type RunResume,
@@ -58,7 +60,7 @@ import { projectSkills, type ProjectSkills } from './skills'
 import { consentHolds, scheduleStore } from './store'
 
 /** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs. */
-const shellGit: GitRun = async (cwd, args) => gitRun((await agentEnv()).env)(cwd, args)
+const shellGit: GitRun = async (cwd, args, limitMs) => gitRun((await agentEnv()).env)(cwd, args, limitMs)
 
 let runs: ScheduledRuns | null = null
 
@@ -107,6 +109,7 @@ export function appScheduledRuns(): ScheduledRuns {
     mayStart: (schedule) => mayStart(schedule),
     worktrees: appWorktrees(),
     several: appSeveral(),
+    worktreeInUse: appWorktreeInUse,
     approval: async ({ projectId, ...run }) =>
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     skills: appSkills,
@@ -147,6 +150,20 @@ async function restartRun(schedule: Schedule, line: ScheduledRun, startedAt: num
   return canvasRunResume(sharedNodeSessions(), { projectId: project.id, nodeId: record.nodeId, sessionId: line.sessionId, cwd: line.worktree, vendor: schedule.vendor, text: verdict.text })
 }
 
+/** Whether a live Session of this worfy works in the folder `path`. */
+function sessionLiveIn(path: string): boolean {
+  const same = (each: string): string => (process.platform === 'win32' ? resolve(each).toLowerCase() : resolve(each))
+  return sharedRegistry().list().some((session) => same(session.cwd) === same(path))
+}
+
+/** Why the worktree of a run that was over as worfy went stays (worktreeInUse), by the same look for its process as restartRun. */
+async function appWorktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null> {
+  const project = projectStore().find(schedule.projectId)
+  if (project === undefined) return 'its Project is gone'
+  const where = { id: project.id, root: project.path, dataDir: projectStore().dataDir(project.id) }
+  return worktreeInUse({ previousGone: (record) => allPreviousGone(restartCheckParts(), record, where), sessionLiveIn }, schedule.vendor, line)
+}
+
 /** Whether the Project is paused; one this Machine does not list is not: its run says «Project not found». */
 function projectPaused(projectId: string): boolean {
   const store = projectStore()
@@ -170,8 +187,6 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
  * goes on (removeKeptWorktree).
  */
 export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
-  const same = (path: string): string => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
-  const sessionLiveIn = (path: string): boolean => sharedRegistry().list().some((session) => same(session.cwd) === same(path))
   await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn }, scheduleId, runId)
 }
 
@@ -198,6 +213,7 @@ export function startSchedules(power: PowerEvents): () => void {
     runs: appScheduledRuns(),
     projectPaused,
     keepAwake: () => new KeepAwake(electronPowerDeps(), 'prevent-app-suspension'),
+    departing: () => sharedRegistry().isDeparting(),
     now: appNow,
     restart: restartRun,
     onChange: (listener) => {
@@ -211,6 +227,7 @@ export function startSchedules(power: PowerEvents): () => void {
   appScheduler = scheduler
   return () => {
     scheduler.stop()
+    appScheduledRuns().recordUnwritten()
     stopPower()
     stopPrs()
   }

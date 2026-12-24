@@ -363,17 +363,39 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     ['a closing angle quotation mark', '\u00bb'],
     ['the end of inline code in bold', '`**'],
     ['the end of inline code and an exclamation mark', '`!'],
-  ])('leaves the word alone when the detector took %s into the value', (_name, marks) => {
-    const b = bench(() => ({ level: 'secrets' }))
-    const commands = [`curl -u bob:${RU_WORD}${marks}`, `curl -u user:password${marks}`]
-    const first = b.maskers(SESSION)
-    expect(commands.map((command) => first.text(command))).toEqual(['curl -u bob:‹PASSWORD_1›', 'curl -u user:‹PASSWORD_2›'])
-    first.save()
-    // The table holds the marks too, as one an earlier version wrote.
-    expect(Object.values(b.values())).toEqual([`${RU_WORD}${marks}`, `password${marks}`])
+    ['the end of inline code and a bar', '`|'],
+    ['the end of inline code and a brace', '`}'],
+    ['the end of inline code and an angle bracket', '`>'],
+    ['the end of inline code and an ellipsis', '`\u2026'],
+    ['the end of inline code and a slash', '`/'],
+  ])('leaves the word alone when the table of an earlier version holds %s in the value', (_name, marks) => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      (table) => {
+        table.placeholderFor('PASSWORD', `${RU_WORD}${marks}`)
+        table.placeholderFor('PASSWORD', `password${marks}`)
+      },
+    )
     const prose = `The ${RU_WORD}${marks} and old_password${marks} next`
     expect(b.maskers(SESSION).text(prose)).toBe(prose)
-    expect(b.maskers(SESSION).text(commands[1]!)).toBe('curl -u user:‹PASSWORD_2›')
+    expect(b.maskers(SESSION).text(`curl -u user:password${marks}`)).toMatch(/^curl -u user:‹PASSWORD_[23]›/)
+  })
+
+  it.each([
+    ['the end of inline code', '`curl -u bob:hunter2madeup`, then'],
+    ['the end of inline code and a slash', '`curl -u bob:hunter2madeup`/`wget`'],
+    ['the end of a table cell', '|curl -u bob:hunter2madeup|'],
+    ['a brace', '{ curl -u bob:hunter2madeup}'],
+    ['an angle bracket', '< curl -u bob:hunter2madeup>'],
+    ['an ellipsis', 'curl -u bob:hunter2madeup\u2026'],
+    ['a slash', 'curl -u bob:hunter2madeup/'],
+  ])('hides a password anywhere in the chat after a command where %s stands right behind it (worfy-polish ticket 379)', (_name, command) => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    expect(first.text(command)).toBe(command.replace('hunter2madeup', '‹PASSWORD_1›'))
+    first.save()
+    expect(b.values()).toEqual({ '‹PASSWORD_1›': 'hunter2madeup' })
+    expect(b.maskers(SESSION).text('It answers to hunter2madeup now.')).toBe('It answers to ‹PASSWORD_1› now.')
   })
 
   it('leaves the word alone after `--password password.` at the end of a sentence', () => {

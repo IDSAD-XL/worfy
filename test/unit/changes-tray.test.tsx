@@ -9,13 +9,14 @@
 // - Send sends one message with the section of the comments on lines;
 // - a read-only screen has no «+», no c and no tray, and its diff reads;
 // - what is written and not saved or sent stays with its Ticket while another one is shown, and a comment is saved on the
-//   commit and the lines its popover was opened on (worfy-polish ticket 340).
+//   commit and the lines its popover was opened on (worfy-polish ticket 340);
+// - a comment, sent or not, stands under its own line, not under the same number of another commit (worfy-polish ticket 384).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangesScreen, ChangesView } from '../../src/renderer/changes/ChangesView'
 import { closeChanges, openChanges, useChangesView } from '../../src/renderer/changes/open'
 import { addSeenHeads, forgetSeenHeadsInMemory, seenHead, seenHeadsKey } from '../../src/renderer/changes/seen-heads'
-import { addSentLines, forgetSentLinesInMemory, readSentLines, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
+import { addSentLines, changeSentLines, forgetSentLinesInMemory, readSentLines, SENT_CODE_LINES, SENT_LINE_CHARS, SENT_LINES_KEPT, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
 import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { addDraft, bringCode, forgetQuotesInMemory, quoteKey, quotesRenamed, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
@@ -772,6 +773,307 @@ describe('after a Refresh', () => {
     expect(calls.filter((call) => call.channel === 'changes.file').length).toBeGreaterThan(1)
     expect(chipText()).not.toContain('Line changed')
     expect(readQuotes(KEY_A).drafts).toMatchObject([{ id: 'c-old', startLine: 3 }])
+  })
+})
+
+// worfy-polish ticket 384: a comment was drawn under any line of its number, whatever commit the view shows, and one
+// that went stayed at its number after a Refresh.
+describe('a comment stands under its own line, sent or not', () => {
+  const DEL = line('del', '  taxRate: number', 2, null)
+  /** `const MAX = 0.5` two lines lower: at line 5. */
+  const TWO_LOWER = hunks('@@ -1,3 +1,6 @@', [line('context', "import { sum } from './money'", 1, 1), DEL, line('add', '  discount?: Discount', null, 2), line('add', 'const MIN = 0', null, 3), line('add', 'const STEP = 0.1', null, 4), line('add', 'const MAX = 0.5', null, 5), line('context', '}', 3, 6)])
+  /** A comment that went from line 3, made on the work tree. */
+  const wentFrom = (over: Partial<SentLine> = {}): SentLine => ({ id: 'c-sent', repository: ROOT, path: PATH, side: 'new', startLine: 3, endLine: 3, code: 'const MAX = 0.5', commit: null, text: 'Why 0.5?', images: 0, to: 'Session sdk-a', at: 1, ...over })
+  const went = () => readSentLines(sentLinesKey(PROJECT, 'demo', 3))
+  const keepSent = (...sent: SentLine[]) => addSentLines(sentLinesKey(PROJECT, 'demo', 3), sent)
+  /** The numbers of the lines the boxes of a kind stand under. */
+  const under = (testId: 'changes-comment' | 'changes-comment-sent') =>
+    screen.queryAllByTestId(testId).map((box) => {
+      let at = box.previousElementSibling
+      while (at !== null && at.getAttribute('data-testid') !== 'changes-line') at = at.previousElementSibling
+      return Number((at as HTMLElement | null)?.dataset.line)
+    })
+  const committed = () => [{ ...changed(PATH), uncommitted: false }]
+  const pickScope = async (name: RegExp) => {
+    fireEvent.click(screen.getByTestId('changes-scope'))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }))
+    await settle()
+    await settle()
+  }
+  /** Clicks the chip in the tray; whether a line flashes then. */
+  const goes = async () => {
+    // The view goes to a line only while it has a size, which jsdom gives nothing.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    fireEvent.click(within(screen.getByTestId('changes-tray-chip')).getByRole('button', { name: /Show it/u }))
+    await settle()
+    return screen.getAllByTestId('changes-line').some((each) => each.dataset.flash === 'true')
+  }
+  const restart = () => {
+    cleanup()
+    forgetQuotesInMemory()
+    forgetSentLinesInMemory()
+    forgetSeenHeadsInMemory()
+  }
+
+  it('one that went moves two lines down with its line at a Refresh; its line deleted, it is not drawn, after a restart neither; the line back, it is', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    expect(under('changes-comment-sent')).toEqual([3])
+    // The agent changed the file and committed it.
+    head = 'c0ffee2'
+    listed = committed
+    fileDiff = () => TWO_LOWER
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([5])
+    expect(went()).toMatchObject([{ startLine: 5, endLine: 5, commit: 'c0ffee2' }])
+    head = 'c0ffee3'
+    fileDiff = () => hunks('@@ -1,3 +1,6 @@', TWO_LOWER.kind === 'hunks' ? TWO_LOWER.hunks[0]!.lines.map((each) => (each.newLine === 5 ? { ...each, text: 'const CAP = 1' } : each)) : [])
+    await refresh()
+    expect(row(5)).toBeDefined()
+    expect(under('changes-comment-sent')).toEqual([])
+    restart()
+    await open()
+    expect(row(5)).toBeDefined()
+    expect(under('changes-comment-sent')).toEqual([])
+    // Put back, and not committed yet.
+    listed = () => [{ ...changed(PATH), uncommitted: true }]
+    fileDiff = () => CART_DIFF
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([3])
+  })
+
+  it('one on the commit the view shows is not looked for: the same text on another line is not its line', async () => {
+    addDraft(KEY_A, codeComment({ startLine: 40, endLine: 40, code: '}', commit: 'c0ffee1' }))
+    keepSent(wentFrom({ startLine: 40, endLine: 40, code: '}', commit: 'c0ffee1' }))
+    listed = committed
+    await open()
+    await refresh()
+    expect(row(4).textContent).toContain('}')
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[], []])
+    expect([readQuotes(KEY_A).drafts, went()]).toMatchObject([[{ startLine: 40 }], [{ startLine: 40 }]])
+  })
+
+  it('in Commit no comment on the work tree is under its number, sent or not; the one not sent is in the tray, and a click on it goes nowhere', async () => {
+    scopeKinds = ['all', 'uncommitted', 'commit']
+    commits = [COMMIT]
+    addDraft(KEY_A, codeComment())
+    keepSent(wentFrom())
+    await open()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[3], [3]])
+    expect(await goes()).toBe(true)
+    await pickCommit()
+    expect(row(3)).toBeDefined()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[], []])
+    expect(screen.getAllByTestId('changes-tray-chip')).toHaveLength(1)
+    expect(await goes()).toBe(false)
+    await pickScope(/^All changes/u)
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[3], [3]])
+  })
+
+  it('one made on a commit is under its line in that Commit, not in All changes', async () => {
+    scopeKinds = ['all', 'uncommitted', 'commit']
+    commits = [COMMIT]
+    addDraft(KEY_A, codeComment({ commit: COMMIT.sha }))
+    keepSent(wentFrom({ commit: COMMIT.sha }))
+    await open()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[], []])
+    await pickCommit()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[3], [3]])
+  })
+
+  it('one on the old side of a Commit is not on the old side of Uncommitted at that commit: those are other lines', async () => {
+    scopeKinds = ['all', 'uncommitted', 'commit']
+    commits = [COMMIT]
+    head = COMMIT.sha
+    const old = { side: 'old' as const, startLine: 2, endLine: 2, code: '  taxRate: number', commit: COMMIT.sha }
+    addDraft(KEY_A, codeComment(old))
+    keepSent(wentFrom(old))
+    const spaced = (text: string) => hunks('@@ -1,2 +1,1 @@', [line('context', 'a', 1, 1), line('del', text, 2, null)])
+    fileDiff = (input) => ((input.scope as { kind: string }).kind === 'uncommitted' ? spaced('  another: string') : spaced('taxRate:  number'))
+    await open()
+    await pickCommit()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[2], [2]])
+    await pickScope(/^Uncommitted/u)
+    expect(row(2, 'old').textContent).toContain('another')
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[], []])
+    expect(await goes()).toBe(false)
+    // A Refresh here says nothing of the lines of that Commit.
+    await refresh()
+    expect([drafts()[0], went()[0]]).toMatchObject([{ startLine: 2 }, { startLine: 2 }])
+    expect(chipText()).not.toContain('Line changed')
+    // The Commit's lines not read yet: the click goes by the commit, and to the line once it is read.
+    const release = hold('changes.file')
+    await pickCommit()
+    fireEvent.click(within(screen.getByTestId('changes-tray-chip')).getByRole('button', { name: /Show it/u }))
+    await release()
+    expect(row(2, 'old').dataset.flash).toBe('true')
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[2], [2]])
+  })
+
+  it('on the old side of All changes it stays under its line when the merge-base is another commit, while its text is there', async () => {
+    const long = `const row = '${'x'.repeat(300)}'`
+    const old = { side: 'old' as const, startLine: 2, endLine: 2, commit: 'beef001' }
+    addDraft(KEY_A, codeComment({ ...old, code: long }))
+    keepSent(wentFrom({ ...old, code: long.slice(0, SENT_LINE_CHARS) }))
+    const deleted = (text: string) => hunks('@@ -1,2 +1,1 @@', [line('context', 'a', 1, 1), line('del', text, 2, null)])
+    fileDiff = () => deleted(long)
+    await open()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[2], [2]])
+    fileDiff = () => deleted('const other = 1')
+    await refresh()
+    expect(row(2, 'old').textContent).toContain('other')
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[], []])
+  })
+
+  it('a file listed as clean and read after the agent edited it: both move with their line; the line gone, one is marked and the other not drawn', async () => {
+    addDraft(KEY_A, codeComment({ commit: 'c0ffee1' }))
+    keepSent(wentFrom({ commit: 'c0ffee1' }))
+    listed = committed
+    await open()
+    fileDiff = () => TWO_LOWER
+    await refresh()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[5], [5]])
+    fileDiff = () => hunks('@@ -1,3 +1,6 @@', [1, 2, 3, 4, 5, 6].map((number) => line('add', `other ${String(number)}`, null, number)))
+    await refresh()
+    expect(chipText()).toContain('Line changed')
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[5], []])
+  })
+
+  it('one that went moves with no Session to send to', async () => {
+    targets = { targets: [], defaultNodeId: null, autopilot: false }
+    keepSent(wentFrom())
+    await open()
+    fileDiff = () => TWO_LOWER
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([5])
+  })
+
+  it('one that waits to be sent again is not drawn as sent too, on another line either', async () => {
+    addDraft(KEY_A, codeComment({ id: 'c-sent', startLine: 4, endLine: 4, code: '}' }))
+    keepSent(wentFrom())
+    await open()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[4], []])
+  })
+
+  it('a long range is gone when the place of the lines kept shows others, its first lines not shown', async () => {
+    const kept = Array.from({ length: SENT_CODE_LINES }, (_, index) => `row ${String(31 + index)}`)
+    keepSent(wentFrom({ startLine: 1, endLine: 50, code: kept.join('\n') }))
+    const shown = (lines: string[]) => hunks('@@ -31,20 +31,20 @@', lines.map((each, index) => line('add', each, null, 31 + index)))
+    fileDiff = () => shown(kept)
+    await open()
+    expect(under('changes-comment-sent')).toEqual([50])
+    fileDiff = () => shown([...kept.slice(0, -1), 'other'])
+    await refresh()
+    expect(row(50).textContent).toContain('other')
+    expect(under('changes-comment-sent')).toEqual([])
+    // Its last line alone is not the range.
+    fileDiff = () => shown(['other', ...kept.slice(1)])
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([])
+  })
+
+  it('on a head read before, it is drawn before any Refresh: the search has not run yet', async () => {
+    addSeenHeads(seenHeadsKey(PROJECT, 'demo', 3), [{ repo: 'demo', sha: 'c0ffee1' }])
+    addDraft(KEY_A, codeComment({ commit: 'c0ffee1' }))
+    keepSent(wentFrom({ commit: 'c0ffee1' }))
+    head = 'c0ffee2'
+    listed = committed
+    await open()
+    expect([under('changes-comment'), under('changes-comment-sent')]).toEqual([[3], [3]])
+  })
+
+  it('one whose line is gone from the file is under it in the Commit it was made on; a Refresh there does not bring it back to All changes', async () => {
+    scopeKinds = ['all', 'uncommitted', 'commit']
+    commits = [COMMIT]
+    addSeenHeads(seenHeadsKey(PROJECT, 'demo', 3), [{ repo: 'demo', sha: COMMIT.sha }])
+    keepSent(wentFrom({ commit: COMMIT.sha }))
+    listed = committed
+    fileDiff = (input) => ((input.scope as { kind: string }).kind === 'commit' ? CART_DIFF : GONE_DIFF)
+    await open()
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([])
+    await pickCommit()
+    expect(under('changes-comment-sent')).toEqual([3])
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([3])
+    await pickScope(/^All changes/u)
+    expect(row(3)).toBeDefined()
+    expect(under('changes-comment-sent')).toEqual([])
+  })
+
+  it('one sent marked «Line changed» is not drawn: its line is gone already', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    fileDiff = () => GONE_DIFF
+    await refresh()
+    expect(under('changes-comment')).toEqual([3])
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    expect(went()).toHaveLength(1)
+    expect(under('changes-comment-sent')).toEqual([])
+  })
+
+  it('a Refresh while Send runs: it stands where its line went', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    const release = hold('agent.send')
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    head = 'c0ffee2'
+    listed = committed
+    fileDiff = () => TWO_LOWER
+    await refresh()
+    expect(under('changes-comment')).toEqual([5])
+    await release()
+    expect(under('changes-comment')).toEqual([])
+    expect(under('changes-comment-sent')).toEqual([5])
+    expect(went()).toMatchObject([{ commit: 'c0ffee2' }])
+  })
+
+  it('an entry of a build before, without a commit, reads and is drawn by its number in every scope', async () => {
+    scopeKinds = ['all', 'uncommitted', 'commit']
+    commits = [COMMIT]
+    const before = wentFrom({ code: undefined, commit: undefined })
+    globalThis.localStorage.setItem(`worfy.changes-sent:${PROJECT}/demo/3`, JSON.stringify([before]))
+    await open()
+    expect(went()).toEqual([before])
+    expect(under('changes-comment-sent')).toEqual([3])
+    fileDiff = () => TWO_LOWER
+    await refresh()
+    expect(under('changes-comment-sent')).toEqual([3])
+    await pickCommit()
+    expect(under('changes-comment-sent')).toEqual([3])
+  })
+
+  it('a long range keeps the last lines alone, cut, and moves by them', async () => {
+    const text = (number: number) => `const row${String(number)} = '${'x'.repeat(500)}'`
+    const numbers = (count: number, from = 1) => Array.from({ length: count }, (_, index) => from + index)
+    const file = (lines: string[]) => hunks(`@@ -0,0 +1,${String(lines.length)} @@`, lines.map((each, index) => line('add', each, null, index + 1)))
+    fileDiff = () => file(numbers(60).map(text))
+    addDraft(KEY_A, codeComment({ startLine: 1, endLine: 50, code: numbers(50).map(text).join('\n') }))
+    await open()
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    expect(went()[0]!.code!.split('\n')).toEqual(numbers(SENT_CODE_LINES, 31).map((each) => text(each).slice(0, SENT_LINE_CHARS)))
+    // The first ten lines deleted: the range starts at the first line still.
+    fileDiff = () => file(numbers(50, 11).map(text))
+    await refresh()
+    expect(went()).toMatchObject([{ startLine: 1, endLine: 40, lost: false }])
+    expect(under('changes-comment-sent')).toEqual([40])
+  })
+
+  it('a comment moved keeps its place in the order: the oldest goes first past the limit', () => {
+    const key = sentLinesKey(PROJECT, 'demo', 3)
+    keepSent(...Array.from({ length: SENT_LINES_KEPT }, (_, index) => wentFrom({ id: `c-${String(index)}` })))
+    changeSentLines(key, (each) => (each.id === 'c-0' ? { ...each, endLine: 9 } : each))
+    expect(went()[0]).toMatchObject({ id: 'c-0', endLine: 9 })
+    forgetSentLinesInMemory()
+    expect(went()[0]).toMatchObject({ id: 'c-0', endLine: 9 })
+    keepSent(wentFrom({ id: 'c-new' }))
+    expect(went()).toHaveLength(SENT_LINES_KEPT)
+    expect([went()[0]!.id, went().at(-1)!.id]).toEqual(['c-1', 'c-new'])
   })
 })
 

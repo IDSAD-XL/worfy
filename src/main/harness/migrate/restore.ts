@@ -101,7 +101,7 @@ const SOURCE = String.raw`#!/usr/bin/env node
 // version takes its place. Once restored, a second run changes nothing. Exit code 0: restored.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -351,6 +351,13 @@ function revert(dir, sha, log) {
   log('Could not revert ' + sha.slice(0, 8) + ' in ' + dir + ' (' + String(run.stderr || '').trim().split('\n')[0] + '); the files are restored from the backup anyway.')
 }
 
+// Copies a file, a folder or a link, a link as a link. cpSync itself stops with ENOENT at a link that
+// leads nowhere, as a relative one does from the backup folder.
+function copyAsIs(from, to) {
+  if (lstatSync(from).isSymbolicLink() && !existsSync(from)) symlinkSync(readlinkSync(from), to)
+  else cpSync(from, to, { recursive: true, verbatimSymlinks: true })
+}
+
 // Copies a path into <afterDir>/<area>/<rel>; with move, moves it there. Never deletes it.
 function keepAside(afterDir, area, rel, path, log, move) {
   const target = join(afterDir, area, rel)
@@ -365,7 +372,7 @@ function keepAside(afterDir, area, rel, path, log, move) {
     }
   }
   if (!moved) {
-    cpSync(path, target, { recursive: true, verbatimSymlinks: true })
+    copyAsIs(path, target)
     if (move) removeTree(path)
   }
   log('Changed after the move, kept in ' + target)
@@ -407,7 +414,8 @@ export function restore(backupDir, options = {}) {
 
   // Every path first: one outside the two homes stops the restore before anything changes.
   const claude = manifest.claude.map((rel) => ({ rel, target: within(claudeHome, rel), source: within(join(backupDir, 'claude'), rel) }))
-  for (const entry of claude) if (!existsSync(entry.source)) throw new Error('the backup has no ' + entry.source)
+  // A link counts by itself: a relative one leads nowhere from the backup folder.
+  for (const entry of claude) if (lstatSync(entry.source, { throwIfNoEntry: false }) === undefined) throw new Error('the backup has no ' + entry.source)
   const created = manifest.created.map((rel) => ({ rel, path: within(harnessHome, rel) }))
   const createdDirs = manifest.createdDirs.map((rel) => ({ rel, path: within(harnessHome, rel) }))
   const harnessGit = within(harnessHome, '.git')
@@ -439,7 +447,7 @@ export function restore(backupDir, options = {}) {
   for (const { target, source } of touched) {
     removeTree(target)
     mkdirSync(dirname(target), { recursive: true })
-    cpSync(source, target, { recursive: true, verbatimSymlinks: true })
+    copyAsIs(source, target)
   }
   for (const { path } of created) removeFile(path)
   if (manifest.harnessGitInit && existsSync(harnessGit)) keepAside(afterDir, 'harness-git', '.git', harnessGit, log, true)

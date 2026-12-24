@@ -132,8 +132,9 @@ function merge(oldText) {
     if (oldText !== null) {
         try {
             old = JSON.parse(oldText.replace(/^﻿/, ""))
-        } catch (e) {
-            die(2, `the draft file ${file} is not JSON (${e.message}): nothing written`)
+        } catch {
+            // Without the parser's own reason: it quotes the text, and this line stays in the transcript.
+            die(2, `the draft file ${file} is not JSON (${oldText.length} characters): nothing written`)
         }
         if (!isObject(old) || !Array.isArray(old.items) || old.items.some((it) => !isObject(it) || !STATES.includes(it.state)))
             die(2, `the draft file ${file} is not a draft of replies: nothing written`)

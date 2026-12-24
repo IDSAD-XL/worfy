@@ -350,6 +350,12 @@ const pake6 = z.object({ t: z.literal('pake6') })
 /** Close code of a pairing that failed; the reason is PAIRING_FAILED or a timeout. */
 export const PAIRING_CLOSE_FAILED = 4001
 
+/**
+ * Close code of A whose "Link a machine" closed during the attempt. A build before worfy-polish
+ * ticket 382 takes it for any other close: "the other Machine closed the connection while linking".
+ */
+export const PAIRING_CLOSE_CANCELLED = 4002
+
 /** A fresh device token: 32 random bytes, base64url. */
 export function newToken(): string {
   return randomBytes(32).toString('base64url')
@@ -451,6 +457,16 @@ function checkPeer(ws: WebSocket, side: PairingSide, peer: Hello): void {
   }
 }
 
+/** Stores the link; when that fails the other side is told, so it keeps no link of its own. */
+function commitOrClose(ws: WebSocket, side: PairingSide, result: PairingResult): void {
+  try {
+    side.commit(result)
+  } catch (error) {
+    ws.close(PAIRING_CLOSE_FAILED, 'pairing failed')
+    throw error
+  }
+}
+
 /** A's side: runs SPAKE2 as A with the code typed by the user. */
 export async function initiatePairing(ws: WebSocket, code: string, side: PairingSide): Promise<PairingResult> {
   const { local: ownHello } = side
@@ -487,7 +503,8 @@ export async function initiatePairing(ws: WebSocket, code: string, side: Pairing
   sendFrame(ws, { t: 'pake5' })
   await nextFrame(ws, pake6, timeout)
   const result: PairingResult = { peer: fourth.machine, outgoingToken: fourth.token, incomingToken }
-  side.commit(result)
+  commitOrClose(ws, side, result)
+  // B waits for this close: it says that A stored the link and knows the token B presents.
   ws.close(1000, 'linked')
   return result
 }
@@ -530,12 +547,7 @@ export async function respondToPairing(ws: WebSocket, takeCode: () => string | n
   sendFrame(ws, { t: 'pake4', machine: ownHello, token: incomingToken })
   await nextFrame(ws, pake5, timeout)
   const result: PairingResult = { peer: third.machine, outgoingToken: third.token, incomingToken }
-  try {
-    side.commit(result)
-  } catch (error) {
-    ws.close(PAIRING_CLOSE_FAILED, 'pairing failed')
-    throw error
-  }
+  commitOrClose(ws, side, result)
   sendFrame(ws, { t: 'pake6' })
   return result
 }

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { TRASH_KEEP_MS, type TrashEntry } from '../../src/shared/ipc/trash'
 import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
+import { CardDataStore } from '../../src/main/cards/data'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { TrashStore } from '../../src/main/layout/trash'
 import { MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
@@ -205,6 +206,18 @@ describe('trash: a Card and its data', () => {
   // antivirus, the indexer or the Card's own page being read again holds one for a moment. The
   // Delete key right after a Restore met that on the GitHub runner (trash-undo.spec.ts). The busy
   // file is a rename that answers EPERM twice, so the case runs on every system and waits for no clock.
+  // Its page may live on for a moment: in the tab Pinned Card, or in another window (worfy-polish ticket 393).
+  it('a Card whose page saves once more after the deletion leaves no data behind, and is restored as it was', async () => {
+    makeCard('c1')
+    const { label } = await put('c1')
+    expect(() => new CardDataStore(projectDir).set(PROJECT, 'c1', { count: 8 })).toThrow(/was deleted/)
+    expect(existsSync(cardDataFile('c1'))).toBe(false)
+
+    await restore(label)
+    expect(existsSync(join(cardDir('c1'), 'index.html'))).toBe(true)
+    expect(JSON.parse(readFileSync(cardDataFile('c1'), 'utf8'))).toEqual({ count: 7, items: ['a', 'b'] })
+  })
+
   it('a Card whose folder is busy for a moment is still deleted: its move is tried again', () => {
     makeCard('c1')
     let busy = 2

@@ -19,15 +19,15 @@
 // and `confirm` saying yes; every path written or removed is checked to be inside the Claude home
 // or the Harness home, and .claude.json is the one file outside them.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, parse, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { HarnessState } from '../../../shared/ipc/harness'
 import type { MigrationChoice, MigrationResult, MigrationSelection, MigrationStep, ProfileFields } from '../../../shared/ipc/harness-migration'
 import { HARNESS_PLUGIN_ID } from '../install'
-import { buildPlan, hookRecords, inside, LEGACY_MARKER, type HookRef, type Operation, type PlanOptions } from './plan'
-import { jsonText, profileToSchema2, rewriteHarnessPaths } from './profiles'
+import { buildPlan, hookRecords, inside, LEGACY_MARKER, QMD_BINS, type HookRef, type Operation, type PlanOptions } from './plan'
+import { jsonText, profileToSchema2, rewriteHarnessPaths, type Homes } from './profiles'
 import { BACKUP_AFTER_DIR, BACKUP_CLAUDE_DIR, PENDING, restoreCommand, RESTORE_SCRIPT, treeHash, writeManifest, writeRestoreFiles, type Manifest } from './restore'
 import { realpathOnDisk } from '../../projects/real-path'
 import { removeFile, removeTree } from '../../storage/remove'
@@ -87,6 +87,15 @@ class Refusal extends Error {}
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Whether something is at `path`: a link counts by itself, wherever it leads (a relative one copied into the backup leads nowhere). */
+const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined
+
+/** Copies a file, a folder or a link, a link as a link. cpSync itself stops with ENOENT at a link that leads nowhere. restore.mjs has a copy of this. */
+function copyAsIs(from: string, to: string): void {
+  if (lstatSync(from).isSymbolicLink() && !existsSync(from)) symlinkSync(readlinkSync(from), to)
+  else cpSync(from, to, { recursive: true, verbatimSymlinks: true })
+}
 
 /** JSON in the shape the file had: its indent, its line ends (LF or CRLF) and its final newline. */
 export function stringifyLike(original: string, value: unknown): string {
@@ -351,7 +360,9 @@ async function run(selection: MigrationSelection, options: ApplyOptions): Promis
     harnessHome = checkHome(options.harnessHome, 'the Harness home')
     if (basename(options.claudeJson) !== '.claude.json') throw new Refusal(`${options.claudeJson} is not a .claude.json`)
     const pluginState = await options.pluginStatus()
-    const built = buildPlan({ ...options, claudeHome, harnessHome, pluginState })
+    // The plan the form showed: built from the same spelling of the two homes, the one settings.json and the
+    // Profiles name. Its operations hold relative paths; everything is written under the real folders of checkHome().
+    const built = buildPlan({ ...options, pluginState })
     if (!built.view.available) throw new Refusal(built.view.missing.join('; '))
     actions = resolveActions(selection, built.view, built.operations)
     refuseLinks(claudeHome, options.claudeJson, actions)
@@ -430,7 +441,7 @@ async function run(selection: MigrationSelection, options: ApplyOptions): Promis
     await step('claude-md', () => {
       if (writeClaudeMd(claudeHome, actions, () => touching('CLAUDE.md'))) left('CLAUDE.md')
     })
-    await step('state', () => moveState(backupDir, manifest, fixed.copies))
+    await step('state', () => moveState(backupDir, manifest, fixed.copies, options))
     await step('files', () => {
       const roots = [...actions.states.map((state) => state.from), ...actions.profiles.map((profile) => profile.from)]
       touching(...actions.removeFiles, ...roots)
@@ -476,7 +487,7 @@ function resolveActions(selection: MigrationSelection, view: ReturnType<typeof b
     profiles: [],
   }
   const removedFiles = new Set<string>()
-  const keptHooks: { label: string; target: string }[] = []
+  const keptHooks: { label: string; targets: string[] }[] = []
   for (const value of rows) {
     const operation = operations.get(value.id)
     if (operation === undefined) continue
@@ -490,7 +501,7 @@ function resolveActions(selection: MigrationSelection, view: ReturnType<typeof b
         break
       case 'hook':
         if (remove) actions.hooks.push(operation.hook)
-        else keptHooks.push({ label: value.label, target: operation.target })
+        else keptHooks.push({ label: value.label, targets: operation.targets })
         break
       case 'status-line':
         if (remove) actions.statusLine = operation.command
@@ -498,6 +509,7 @@ function resolveActions(selection: MigrationSelection, view: ReturnType<typeof b
       case 'qmd':
         if (!remove) break
         actions.removeFiles.push(...operation.bins)
+        for (const rel of operation.bins) removedFiles.add(rel)
         actions.hooks.push(...operation.hooks)
         actions.qmdRecord = operation.mcp
         break
@@ -516,8 +528,8 @@ function resolveActions(selection: MigrationSelection, view: ReturnType<typeof b
       }
     }
   }
-  const broken = keptHooks.find((hook) => removedFiles.has(hook.target))
-  if (broken !== undefined) throw new Refusal(`the hook "${broken.label}" runs ${broken.target}, which would be removed: keep the file or remove the hook`)
+  const broken = keptHooks.flatMap(({ label, targets }) => targets.filter((target) => removedFiles.has(target)).map((target) => ({ label, target })))[0]
+  if (broken !== undefined) throw new Refusal(`the hook "${broken.label}" runs ${broken.target}, which would be removed: keep the ${QMD_BINS.some((name) => broken.target === join('bin', name)) ? 'qmd row' : 'file'}, remove the hook, or change its command in settings.json`)
   const nothing =
     actions.removeFiles.length === 0 &&
     !actions.removeMarker &&
@@ -573,12 +585,12 @@ function backup(backupDir: string, manifest: Manifest, actions: Actions): Fixed 
   const fixed = stateCopies(claudeHome, harnessHome, actions)
   for (const rel of manifest.claude) {
     const source = join(claudeHome, rel)
-    if (!existsSync(source)) continue
+    if (!present(source)) continue
     const target = join(backupDir, BACKUP_CLAUDE_DIR, rel)
     mkdirSync(dirname(target), { recursive: true })
-    cpSync(source, target, { recursive: true, verbatimSymlinks: true })
+    copyAsIs(source, target)
   }
-  manifest.claude = manifest.claude.filter((rel) => existsSync(join(backupDir, BACKUP_CLAUDE_DIR, rel)))
+  manifest.claude = manifest.claude.filter((rel) => present(join(backupDir, BACKUP_CLAUDE_DIR, rel)))
 
   const created = fixed.copies.map((copy) => copy.to)
   const willInit = (actions.profiles.length > 0 || actions.states.some((state) => !state.merge)) && !isRepoRoot(harnessHome)
@@ -675,10 +687,12 @@ function writeClaudeMd(claudeHome: string, actions: Actions, touching: () => voi
   return true
 }
 
-/** Writes the state copies fixed by the backup step; each file's fingerprint goes into the manifest as it is written. */
-function moveState(backupDir: string, manifest: Manifest, copies: StateCopy[]): void {
-  const { claudeHome, harnessHome } = manifest
-  const homes = { claudeHome, harnessHome }
+/**
+ * Writes the state copies fixed by the backup step; each file's fingerprint goes into the manifest as it is written.
+ * `homes` are spelled as in the form, so the Profiles get the text its diff showed.
+ */
+function moveState(backupDir: string, manifest: Manifest, copies: StateCopy[], homes: Homes): void {
+  const { harnessHome } = manifest
   for (const copy of copies) {
     const target = under(harnessHome, copy.to)
     if (existsSync(target)) throw new Error(`${target} appeared during the move`)

@@ -6,7 +6,8 @@
 # the caller's config (GIT_CONFIG_GLOBAL kept, so a rollback writes the bytes the caller's git expects), and a
 # move killed at each step: the marker it leaves (the Product Session folder docs/product, at another path in the
 # Workflow folder, among its files), `--read` printing interrupted, the next move rolling it back
-# (or closing it when the profile was written), and a refusal naming the marker once a side moved on since.
+# (or closing it when the profile was written), a refusal naming the marker once a side moved on since, and system
+# files (.DS_Store, Thumbs.db) left on either side, which stop nothing.
 # Run: bash harness/bin/tests/profile-set-move-recover.test.sh; exit code 0 — everything passed.
 #
 # Everything runs in a temporary HOME and HARNESS_HOME; gh is always a node stand-in ($PROFILE_SET_GH) that
@@ -453,6 +454,74 @@ refused "the repository not at the marker's commit" "is not at the commit"
 check "the repository not at the marker's commit: not called commits since" bash -c "! grep -q 'has commits since' '$T/err'"
 g -C "$R" reset -q --hard "$base"
 recover_then_back "the repository put back by hand"
+
+# System files (.DS_Store, Thumbs.db) are nobody's change: ones already on both sides, and ones that appear after the
+# kill, untracked or ignored, stay where they are, and the rollback goes on. The Workflow folder is a new one here.
+mkdir -p "$T/sys"
+printf 'finder\n' >"$T/sys/.DS_Store"
+for at in copy to-commit from-commit profile; do
+    kill_at "$at" --folder "$T/sys"
+    printf 'finder\n' >"$R/docs/.DS_Store"
+    mkdir -p "$T/sys/.scratch"
+    printf 'explorer\n' >"$T/sys/.scratch/Thumbs.db"
+    out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/sys" 2>"$T/err")"
+    check "system files, killed at $at: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
+    check "system files, killed at $at: they stay" present "$R/docs/.DS_Store" "$T/sys/.DS_Store" "$T/sys/.scratch/Thumbs.db"
+    check "system files, killed at $at: in no commit" [ -z "$(git -C "$T/sys" ls-files | grep -e DS_Store -e Thumbs)" ]
+    back_to_full "system files, killed at $at"
+    check "system files, killed at $at: the files back over the folders they left" present "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
+done
+rm -f "$R/docs/.DS_Store"
+# A kill before `git init` of a folder that held only a .DS_Store (the repository made there taken away by hand).
+mkdir -p "$T/sys0"
+printf 'finder\n' >"$T/sys0/.DS_Store"
+kill_at copy --folder "$T/sys0"
+rm -rf "$T/sys0/.git"
+out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/sys0" 2>"$T/err")"
+check "a .DS_Store, killed before git init: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
+back_to_full "a .DS_Store, killed before git init"
+# A system file git tracked is the move's: a new one in its place would be written over, so nothing is touched.
+printf 'tracked\n' >"$R/docs/adr/Thumbs.db"
+g -C "$R" add -f docs/adr/Thumbs.db
+g -C "$R" commit -q -m thumbs
+kill_at profile
+mkdir -p "$R/docs/adr"
+printf 'new\n' >"$R/docs/adr/Thumbs.db"
+refused "a new system file where a moved one was" "has changes since the marker"
+check "a new system file where a moved one was: kept" grep -q new "$R/docs/adr/Thumbs.db"
+rm -f "$R/docs/adr/Thumbs.db"
+recover_then_back "that system file removed by hand"
+
+# Tickets git ignores and tracks all the same (`git add -f`): git status is silent on a new file at the place of a
+# moved one. Written after the kill it is a person's: refused by name, not written over.
+printf '/.scratch\n' >"$R/.gitignore"
+g -C "$R" add .gitignore
+g -C "$R" commit -q -m "ignore the tickets"
+ONE=".scratch/epic-a/issues/01-one.md"
+kill_at profile
+mkdir -p "$R/.scratch/epic-a/issues"
+printf 'written anew\n' >"$R/$ONE"
+check "an ignored new file where a moved one was: git status is silent" clean "$R"
+refused "an ignored new file where a moved one was" "$ONE"
+check "an ignored new file where a moved one was: kept" grep -q "written anew" "$R/$ONE"
+rm -f "$R/$ONE"
+recover_then_back "that new file removed by hand"
+# Killed between the removal and its commit: the files are gone from git's index, and one is written anew.
+kill_at from-commit
+g -C "$R" rm -r -q -- .scratch
+mkdir -p "$R/.scratch/epic-a/issues"
+printf 'written anew\n' >"$R/$ONE"
+refused "an ignored new file before the commit of the removal" "$ONE"
+check "an ignored new file before the commit of the removal: kept" grep -q "written anew" "$R/$ONE"
+rm -f "$R/$ONE"
+recover_then_back "that new file removed by hand, before the commit"
+# A file (or a link) where a folder of the moved files was.
+kill_at profile
+printf 'a file\n' >"$R/.scratch"
+refused "a file where the tickets folder was" "(.scratch)"
+check "a file where the tickets folder was: kept" grep -q "a file" "$R/.scratch"
+rm -f "$R/.scratch"
+recover_then_back "that file removed by hand, the folder back"
 
 # A marker that cannot be read: refused with what to do.
 printf '{"to":' >"$MARKER"

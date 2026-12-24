@@ -134,6 +134,7 @@ describe('a scheduled run on Codex', () => {
         make: () => Promise.resolve({ path: worktree, branch: 'schedule/review/2026-12-04-0740', base: 'abc', offline: false }),
         removeIfClean: () => Promise.resolve(false),
       },
+      worktreeInUse: () => Promise.resolve(null),
       approval: () => Promise.resolve(approval),
       startSession: canvasRunSessions(sessions),
       attention: { raise: () => undefined, resolve: () => undefined },

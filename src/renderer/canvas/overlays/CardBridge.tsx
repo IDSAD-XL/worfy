@@ -5,14 +5,18 @@
 // (useWorkflow, useChecks). The workflow is read only after a Card first asks for it. Draws nothing.
 // On a read-only screen (worfy-link ticket 25) a Card's writes — its data, `session.ask` — fail at
 // once with the read-only hint and are not sent; reading goes on.
+// It also has a copy of a Card whose data another copy wrote loaded again as the person comes to it (../card-copies.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardOriginOf, failedSnapshot, workflowSnapshot, type WorkflowSnapshot } from '../../../shared/cards/bridge'
 import type { IpcResult } from '../../../shared/ipc/channels'
-import { invoke } from '../../ipc'
+import { invoke, subscribe } from '../../ipc'
 import { activeProject, readOnlyNow, useProjects } from '../../projects/useProjects'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { useChecks } from '../badges/use-checks'
-import { createCardBridge, setCurrentCardBridge, type CardBridge, type CardFrame } from '../card-bridge'
+import { createCardBridge, setCurrentCardBridge, type CardBridge } from '../card-bridge'
+import { watchCardCopies, type CardCopy } from '../card-copies'
+import { reloadCardFrame } from '../nodes/card-frame'
+import { screenId } from '../screen'
 
 export const order = 90
 
@@ -25,14 +29,14 @@ export const WORKFLOW_WAIT_MS = 15_000
  * (project-panel/PinnedCardTab.tsx, worfy-results ticket 09), with the origin of the address it
  * loads. A frame whose address names another Card than its holder is left out.
  */
-function cardFrames(): CardFrame[] {
-  const frames: CardFrame[] = []
+function cardFrames(): CardCopy[] {
+  const frames: CardCopy[] = []
   for (const element of document.querySelectorAll<HTMLIFrameElement>('[data-card-id] iframe')) {
     const address = cardOriginOf(element.src)
     const holder = element.closest<HTMLElement>('[data-card-id]')
     const target = element.contentWindow
     if (address === null || target === null || holder?.dataset.cardId !== address.cardId) continue
-    frames.push({ cardId: address.cardId, origin: address.origin, window: target })
+    frames.push({ cardId: address.cardId, origin: address.origin, window: target, element, holder })
   }
   return frames
 }
@@ -107,11 +111,13 @@ export default function CardBridgeOverlay() {
     const pending = waiters.current
     const current = createCardBridge({
       frames: cardFrames,
+      onMaybeStale: () => copies.look(),
       backend: {
         dataGet: async (cardId) => unwrap(await invoke('cardApi.dataGet', { projectId, cardId })).value,
         dataSet: async (cardId, value) => {
           refuseOnReadOnly()
-          unwrap(await invoke('cardApi.dataSet', { projectId, cardId, value }))
+          const { changed } = unwrap(await invoke('cardApi.dataSet', { projectId, cardId, value, screen: screenId() }))
+          return { changed: changed !== false }
         },
         ask: async (cardId, text) => {
           refuseOnReadOnly()
@@ -134,12 +140,25 @@ export default function CardBridgeOverlay() {
         },
       },
     })
+    const copies = watchCardCopies({
+      copies: cardFrames,
+      staleness: (copy) => current.staleness(copy),
+      reload: (copy) => {
+        current.retire(copy.window)
+        reloadCardFrame(copy.element)
+      },
+    })
+    const unsubscribe = subscribe('cardApi.dataChanged', ({ projectId: changedIn, cardId, screen }) => {
+      if (changedIn === projectId && screen !== screenId()) current.dataWrittenElsewhere(cardId)
+    })
     bridge.current = current
     setCurrentCardBridge(current)
     const onMessage = (event: MessageEvent) => void current.receive(event)
     window.addEventListener('message', onMessage)
     return () => {
       window.removeEventListener('message', onMessage)
+      unsubscribe()
+      copies.stop()
       current.dispose()
       setCurrentCardBridge(null)
       bridge.current = null

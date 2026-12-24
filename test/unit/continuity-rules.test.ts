@@ -16,6 +16,7 @@ import {
   queueEntries,
   restartCause,
   restartSubagents,
+  allPreviousGone,
   runRestartChecks,
   type ContinuityDeps,
   type ContinuityProject,
@@ -433,5 +434,21 @@ describe('runRestartChecks: the checks of a scheduled run a restart cut off (wor
     expect(kill).toHaveBeenCalledTimes(1)
     const stubborn = await runRestartChecks(checks({ previous: () => Promise.resolve({ pid: 4242, orphan: true }), exited: () => Promise.resolve(false) }), PROJECT, RECORD, START, '14:05')
     expect(stubborn).toEqual({ go: false, reason: 'its previous Claude Code process (pid 4242) did not exit' })
+  })
+
+  it('every previous process, for the clean-up of a worktree: after the orphan is stopped, the terminal of a person is seen', async () => {
+    const orphan = { pid: 4242, orphan: true }
+    const terminal = { pid: 77, orphan: false }
+    const kill = vi.fn()
+    /** The processes one after the other, each named until it is gone. */
+    const looks = (...found: ({ pid: number; orphan: boolean } | null)[]) => checks({ previous: () => Promise.resolve(found.shift() ?? null), exited: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true), kill })
+    expect(await allPreviousGone(looks(orphan, terminal), RECORD, PROJECT)).toBe('it runs in another program (pid 77)')
+    expect(kill).toHaveBeenCalledExactlyOnceWith(orphan)
+    expect(await allPreviousGone(looks(orphan, { pid: 4243, orphan: true }), RECORD, PROJECT)).toBeNull()
+    expect(await allPreviousGone(looks(), RECORD, PROJECT)).toBeNull()
+    // One that is named again and again: the look ends, and the worktree stays.
+    expect(await allPreviousGone(checks({ previous: () => Promise.resolve(orphan) }), RECORD, PROJECT)).toBe('its previous processes keep coming')
+    // A continuation (ADR-0108) looks once, as before.
+    expect((await runRestartChecks(looks(orphan, terminal), PROJECT, RECORD, START, '14:05')).go).toBe(true)
   })
 })

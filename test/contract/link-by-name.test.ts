@@ -5,12 +5,15 @@
 // names are `beta` and `beta.<tailnet>.ts.net`. Services run over temporary data folders on 127.0.0.1
 // (test/contract/link-bench.ts); `localhost` stands in for a MagicDNS name the resolver knows.
 import { randomBytes, randomUUID } from 'node:crypto'
+import dns from 'node:dns'
 import { request } from 'node:https'
+import { createServer, type Server, type Socket } from 'node:net'
 import tls from 'node:tls'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LinkConnectError, openLinkSocket } from '../../src/main/link/client'
 import { generateCertificate } from '../../src/main/link/identity'
 import { CONNECT_PATH, LINK_PROTOCOL_VERSION } from '../../src/main/link/messages'
+import type { SocketAddresses } from '../../src/main/link/checks'
 import { LinkService } from '../../src/main/link/service'
 import { LinkBench, type BenchMachine } from './link-bench'
 
@@ -20,7 +23,11 @@ const errors: string[] = []
 // (scripts/check-personal.mjs) reads a *.local name in the source as a real machine.
 const BETA_HOST = ['beta', 'local'].join('.')
 
+const servers: Server[] = []
+
 afterEach(async () => {
+  vi.restoreAllMocks()
+  for (const server of servers.splice(0)) server.close()
   if (bench === undefined) return
   // No token and no pairing code in the console output or in an error text a test met.
   expect(bench.leakedSecrets(errors)).toEqual([])
@@ -191,4 +198,129 @@ describe('a Machine reached by name', () => {
       server.close()
     }
   })
+})
+
+describe('a name with several addresses (worfy-polish ticket 382)', () => {
+  const NAME = BETA_HOST
+  /** On a home network with public IPv6: ::1 stands for the other Machine's public address, 127.0.0.1 for its local one. */
+  const PUBLIC = { addressesOf: (socket: SocketAddresses) => (socket.remoteAddress === '::1' ? { remote: '2a02:2378::6', local: '2a02:2378::5' } : { remote: socket.remoteAddress, local: socket.localAddress }) }
+
+  /** NAME resolves to `addresses`, in that order. */
+  function resolveTo(addresses: { address: string; family: 4 | 6 }[]): void {
+    const lookup = dns.lookup.bind(dns)
+    vi.spyOn(dns, 'lookup').mockImplementation(((host: string, options: dns.LookupOptions, done: (...args: unknown[]) => void) =>
+      host === NAME ? done(null, addresses) : lookup(host, options, done as never)) as never)
+  }
+  const V6 = { address: '::1', family: 6 } as const
+  const V4 = { address: '127.0.0.1', family: 4 } as const
+
+  /** A server on [::1] at `port` that takes TCP; `answer` acts on the socket. Returns the sockets it took. */
+  async function onV6(port: number, answer: (socket: Socket) => void): Promise<Socket[]> {
+    const taken: Socket[] = []
+    const server = createServer((socket) => {
+      taken.push(socket)
+      socket.on('error', () => undefined)
+      answer(socket)
+    })
+    servers.push(server)
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(port, '::1', resolve)
+    })
+    return taken
+  }
+  /** As a link server does with a peer it does not take. */
+  const drop = (socket: Socket): void => void socket.destroy()
+
+  it('links at the local address, and never dials the public one', async () => {
+    const current = newBench()
+    const a = await current.machine('alpha', PUBLIC)
+    const b = await current.machine('beta')
+    const code = await current.codeOf(b)
+    const taken = await onV6(current.portOf(b), drop)
+    resolveTo([V6, V4])
+    expect((await a.service.pair({ host: NAME, port: current.portOf(b), code })).name).toBe('beta')
+    // The dials after linking go by the name too.
+    await a.service.connect(b.service.machine.id)
+    expect(a.service.isConnected(b.service.machine.id)).toBe(true)
+    expect(taken).toHaveLength(0)
+  })
+
+  it.each([
+    ['off: the Tailscale one is not dialled', false, 0],
+    ['on: both are dialled, in their order', true, 1],
+  ])('one in the tailnet and one in the local network, "Link through Tailscale" %s', async (_, tailscale, dialled) => {
+    const current = newBench()
+    // ::1 stands for the Tailscale address of the other Machine, which takes nobody there.
+    const a = await current.machine('alpha', { addressesOf: (socket) => ({ remote: socket.remoteAddress === '::1' ? '100.64.0.3' : socket.remoteAddress, local: socket.localAddress }) })
+    const b = await current.machine('beta')
+    a.service.settings.set({ tailscale })
+    const code = await current.codeOf(b)
+    const taken = await onV6(current.portOf(b), drop)
+    resolveTo([V6, V4])
+    expect((await a.service.pair({ host: NAME, port: current.portOf(b), code })).name).toBe('beta')
+    expect(taken).toHaveLength(dialled)
+  })
+
+  it('ends at an address this Machine refuses to dial, with the reason: the next one is not tried', async () => {
+    const own = await generateCertificate(randomUUID())
+    const current = newBench()
+    const port = current.portOf(await opened(await current.machine('beta')))
+    await onV6(port, drop)
+    resolveTo([V6, V4])
+    const asked: (string | undefined)[] = []
+    const error = await rejection(
+      openLinkSocket({ host: NAME, port, path: CONNECT_PATH, key: own.key, certificate: own.certificate, allowServer: (socket) => (asked.push(socket.remoteAddress), 'not there') }),
+    )
+    expect(error.message).toBe('not there')
+    expect(asked).toEqual(['::1'])
+  })
+
+  it('goes on to the next address when one takes the connection and drops it', async () => {
+    const current = newBench()
+    const a = await current.machine('alpha')
+    const b = await current.machine('beta')
+    const code = await current.codeOf(b)
+    const taken = await onV6(current.portOf(b), drop)
+    resolveTo([V6, V4])
+    expect((await a.service.pair({ host: NAME, port: current.portOf(b), code })).name).toBe('beta')
+    expect(taken).toHaveLength(1)
+  })
+
+  it('that are all public is dialled as before, and says what came of it', async () => {
+    const current = newBench()
+    const a = await current.machine('alpha', PUBLIC)
+    const b = await current.machine('beta')
+    const port = current.portOf(await opened(b))
+    const taken = await onV6(port, drop)
+    resolveTo([V6])
+    expect((await rejection(a.service.pair({ host: NAME, port, code: '123456' }))).message).toBe(`could not reach ${NAME}:${port} (ECONNRESET)`)
+    expect(taken).toHaveLength(1)
+  })
+
+  it('ends at the first address that answers TLS: the next one gets nothing', async () => {
+    const own = await generateCertificate(randomUUID())
+    const current = newBench()
+    const b = await opened(await current.machine('beta'))
+    const port = current.portOf(b)
+    const answered = await onV6(port, (socket) => {
+      const secure = new tls.TLSSocket(socket, { isServer: true, key: own.key, cert: own.certificate, minVersion: 'TLSv1.3' })
+      secure.on('error', () => undefined)
+      secure.once('data', () => secure.destroy())
+    })
+    resolveTo([V6, V4])
+    const seen: (string | undefined)[] = []
+    const error = await rejection(
+      openLinkSocket({ host: NAME, port, path: CONNECT_PATH, key: own.key, certificate: own.certificate, allowServer: (socket) => (seen.push(socket.remoteAddress), true) }),
+    )
+    expect(error).toBeInstanceOf(LinkConnectError)
+    expect(answered).toHaveLength(1)
+    expect(seen).toEqual(['::1'])
+  })
+
+  /** `machine` with "Link a machine" open, so it listens. */
+  async function opened(machine: BenchMachine): Promise<BenchMachine> {
+    await bench?.codeOf(machine)
+    return machine
+  }
 })

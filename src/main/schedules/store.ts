@@ -68,9 +68,8 @@ export function consentHolds(schedule: Schedule, model: string | null): boolean 
   return model !== null && schedule.consent?.fingerprint === fingerprintOf({ ...schedule, model })
 }
 
-/** The outcome of a line with its text cut to what a line holds; anything else is the schema's to refuse. */
-function clipped(outcome: ScheduledRun['outcome']): ScheduledRun['outcome'] {
-  if (outcome === null) return null
+/** An outcome with its text cut to what a line holds; anything else is the schema's to refuse. */
+function clipped(outcome: NonNullable<ScheduledRun['outcome']>): NonNullable<ScheduledRun['outcome']> {
   if (outcome.kind === 'needs-you' || outcome.kind === 'error') return { ...outcome, reason: outcome.reason.slice(0, SCHEDULE_REASON_MAX) }
   return outcome.kind === 'skipped' && outcome.detail !== undefined ? { ...outcome, detail: outcome.detail.slice(0, SCHEDULE_REASON_MAX) } : outcome
 }
@@ -268,7 +267,11 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
   putRun(id: string, run: ScheduledRun): void {
     const { id: schedule, projectId } = this.get(id)
     const file = this.runs(schedule)
-    const parsed = scheduledRunSchema.parse({ ...run, outcome: clipped(run.outcome) })
+    const parsed = scheduledRunSchema.parse({
+      ...run,
+      outcome: run.outcome === null ? null : clipped(run.outcome),
+      ...(run.closing === undefined ? {} : { closing: { ...run.closing, outcome: clipped(run.closing.outcome) } }),
+    })
     const at = file.runs.findIndex((raw) => hasId(raw, parsed.id))
     const before = at === -1 ? undefined : scheduledRunSchema.safeParse(file.runs[at]).data
     const line: ScheduledRun = { ...parsed, pr: parsed.pr ?? before?.pr ?? null }

@@ -2,7 +2,9 @@
 // main is the only writer (ADR-0003): the renderer sends operations over IPC
 // (src/main/ipc/layout.ts), the MCP tools of ticket 24 will call apply() directly, and both go
 // through the same schema check here. The process applies operations one at a time, in the order
-// they arrive, so the last operation on a Node wins and two callers can never interleave halfway.
+// they arrive, so the last operation on a Node wins and two callers can never interleave halfway. A
+// Note's text that names the texts it may replace (`textOver`) is refused over any other one: the
+// comparison and the write are one operation (worfy-polish ticket 401).
 //
 // The camera of the Canvas is not written here: each screen keeps its own (viewports.ts,
 // worfy-link ticket 06). The `viewport` of layout.json is read as it is and written back unchanged.
@@ -57,7 +59,7 @@ import { freePlace, freeShift, isParticipant, obstaclesFor, stopResize } from '.
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { shownOnCanvas } from '../../shared/layout/derived'
-import { EMPTY_LAYOUT, isArchived, layoutOpSchema, layoutSchema, type Layout, type LayoutNode, type LayoutOp, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
+import { EMPTY_LAYOUT, isArchived, layoutOpSchema, layoutSchema, replacesUnseen, type Layout, type LayoutNode, type LayoutOp, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { appNow } from '../clock'
 import { projectStore } from '../projects/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
@@ -255,6 +257,7 @@ function applyOp(layout: Layout, op: LayoutOp, now: number): Layout {
       next = { ...current, hidden: op.hidden }
       break
     case 'patchData':
+      if (op.textOver !== undefined && replacesUnseen(current.data.text, op.data.text, op.textOver)) throw new Error('The note was changed elsewhere meanwhile')
       next = { ...current, data: { ...current.data, ...op.data } }
       break
     case 'pin':
@@ -438,9 +441,12 @@ export class LayoutStore {
     this.schedule(projectId, entry)
 
     const state = { projectId, layout: entry.layout, revision: entry.revision }
+    // The texts a Note's new one could replace were for the check alone.
+    const done = { ...parsed.data }
+    if (done.op === 'patchData') delete done.textOver
     for (const listener of this.listeners) {
       try {
-        listener({ ...state, op: parsed.data, screen, sessionsLeft })
+        listener({ ...state, op: done, screen, sessionsLeft })
       } catch (error) {
         console.error('[layout] a change listener threw', error)
       }

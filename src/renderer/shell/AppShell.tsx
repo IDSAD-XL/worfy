@@ -5,7 +5,6 @@ import { AssistantSpeech } from '../assistant/AssistantSpeech'
 import { StartAutopilotModal } from '../autopilot/StartAutopilotModal'
 import { ChangesScreen } from '../changes/ChangesView'
 import { EpicOverviewScreen } from '../epic-overview/EpicOverview'
-import { underFocusCover } from '../focus/cover'
 import { setFocusSlot } from '../focus/focus-state'
 import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
@@ -23,7 +22,8 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { FirstRun } from './FirstRun'
 import { Footer } from './footer/Footer'
 import { Sidebar } from './Sidebar'
-import { followSidebarCommand, SIDEBAR_TOGGLE_SELECTOR, useSidebarVisibility } from './sidebar-visibility'
+import { ProjectWindows } from './sidebar/ProjectsSection'
+import { focusSidebarToggle, followSidebarCommand, SIDEBAR_TOGGLE_SELECTOR, useSidebarVisibility } from './sidebar-visibility'
 import { useSidebarWidthVariable } from './sidebar-width'
 import { Toolbar, type ShellView, type ToolbarProject } from './Toolbar'
 import type { ViewSwitch } from './ViewZone'
@@ -86,11 +86,9 @@ class SidebarFocusKeeper extends Component<{ visible: boolean; shell: RefObject<
   override componentDidUpdate(_props: unknown, _state: unknown, focused: Element | null): void {
     // Only a focus that went away with its button is moved: one that is still on screen stays.
     if (focused == null || focused.isConnected) return
-    const toggles = this.props.shell.current?.querySelectorAll<HTMLElement>(SIDEBAR_TOGGLE_SELECTOR) ?? []
     // A layout effect: focus mode has made the toolbar inert — or hidden, while a tile is
     // see-through — or taken that off, before this runs.
-    const toggle = [...toggles].find((button) => !underFocusCover(button))
-    toggle?.focus({ preventScroll: true })
+    if (this.props.shell.current !== null) focusSidebarToggle(this.props.shell.current)
   }
 
   override render(): ReactNode {
@@ -228,7 +226,14 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <GuideHost />
       {/* Library (worfy-results ticket 06): every Result of a Project over any view; «View all» and the line of Code stories of Results and the palette open it. */}
       <LibraryHost />
-      <MachineDialogs />
+      {/* "Link a machine…" and the windows of a Linked machine: they outlive a hidden sidebar and First run (machines/machine-dialogs.ts). */}
+      <ErrorBoundary scope="section" name="MachineDialogs">
+        <MachineDialogs />
+      </ErrorBoundary>
+      {/* Project settings and the steps of Add project: the Projects section opens them, and they outlive a hidden sidebar (worfy-polish ticket 400). */}
+      <ErrorBoundary scope="section" name="ProjectWindows">
+        <ProjectWindows />
+      </ErrorBoundary>
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}
       <StartAutopilotModal />
     </div>

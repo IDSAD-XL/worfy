@@ -594,7 +594,8 @@ the text as a new comment.
 - An image of a comment is kept in worfy's data folder when it is added (`attachments/images`, by the sha256 of its
   bytes); the comment names it, and no image bytes go into the window's storage. A round after a restart reads the image
   back from there; one that is gone is refused with "attach it again". When the window's storage refuses to save the
-  comments, a notice says they stay in this window until it closes; worfy tries again with the next change of any comment.
+  comments, a notice says they stay in this window until it closes; worfy tries again with the next change of any comment,
+  when a Session is opened, and when the window goes.
 - A comment may be on lines of a file of a diff instead, made in Changes. It names its file, side (old or new), lines
   and commit (or "uncommitted"), keeps the text of those lines, and takes images within the same limits. It stands in
   the same tray, after the comments on messages: the tray then says "N comments · M on code", and its chip shows

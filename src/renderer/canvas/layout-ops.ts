@@ -12,10 +12,12 @@ import type { Group, RecordOptions } from './history'
  * sync, the Subagent source) calls applyLayoutOp() instead.
  */
 export interface LayoutOps {
+  /** The Project whose Canvas this is; absent outside one. */
+  readonly projectId?: string
   /**
-   * Resolves once main has answered, whether it applied the operation or refused it. `group` makes
+   * Resolves once main has answered: to the reason when it refused the operation. `group` makes
    * the operation part of one gesture's step (history.ts grouped()); `options` say how it is
    * recorded (a `patchData` is a step only with `data`).
    */
-  apply(op: LayoutOpInput, group?: Group, options?: RecordOptions): Promise<void>
+  apply(op: LayoutOpInput, group?: Group, options?: RecordOptions): Promise<string | void>
 }

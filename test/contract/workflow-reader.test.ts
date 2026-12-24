@@ -519,6 +519,22 @@ describe('workflow reader', () => {
     expect((await ticketWorktrees(repo, undefined, true)).map((each) => each.branch)).toEqual(['demo/02'])
   })
 
+  // worfy-polish ticket 389: Changes finds the worktree of a rebase in the same list; the Board and the watch do not.
+  it('lists neither a detached worktree, in the middle of a rebase too, nor the checkout unless it is asked for', async () => {
+    const repo = makeRepo(dir)
+    const tree = claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    expect((await ticketWorktrees(repo)).map((each) => each.branch)).toEqual(['demo/02'])
+    git(tree, 'checkout', '-q', '-b', 'demo/03')
+    git(tree, 'reset', '-q', '--hard', 'HEAD~1')
+    writeFileSync(join(tree, '.scratch', 'demo', 'issues', '02-second.md'), '# 02 — other text\n')
+    git(tree, 'commit', '-qam', 'the other side')
+    expect(() => git(tree, 'rebase', 'demo/02')).toThrow()
+    expect(await ticketWorktrees(repo)).toEqual([])
+    git(repo, 'checkout', '-q', '-b', 'demo/01')
+    expect(await ticketWorktrees(repo)).toEqual([])
+    expect((await ticketWorktrees(repo, undefined, true)).map((each) => each.branch)).toEqual(['demo/01'])
+  })
+
   /** A runner whose `--ref` reads fail while `failing()` says so; every `--ref` it is asked goes into `refs`. */
   function flakyBranches(home: string, failing: () => boolean, refs: string[]): EpicStatusRunner {
     const real = epicStatusRunner(home, ownEnv)

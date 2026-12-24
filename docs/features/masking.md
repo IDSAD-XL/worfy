@@ -14,7 +14,7 @@ be turned on or off over the level.
 
 | Category | What it finds |
 |---|---|
-| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and of a mysql command, the value of `--password`, private key blocks |
+| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
 | Contacts | Emails and phone numbers |
 | Network | IPv4 addresses and hosts of internal domains |
@@ -34,6 +34,11 @@ free text is never looked for: a person's name is masked only when it is on the 
 `name`, `full_name` or `customer` of a dump. A dump is a CSV or TSV with a header row, a psql or mysql table, an SQL
 `INSERT` or a JSON array of objects; the name of a column gives each of its values a type, and the other columns (`id`,
 amounts, dates of orders, `NULL`) stay as they are, so the model still sees the schema.
+
+**Where a value ends.** A command on an added or removed line of a diff (`+curl -u …`) is read like any other. A password
+without quotes ends at the backtick that closes its inline code, and before a `|`, `}`, `>`, `/` or `…` right after it:
+the mark stays in the text, and the table holds the password alone. A mark in the middle, inside quotes or inside the
+inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.

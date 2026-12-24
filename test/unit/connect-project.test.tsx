@@ -513,3 +513,375 @@ describe('Add project is a window of the kit', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 })
+
+describe('closing Add project with edits (worfy-polish 400)', () => {
+  const ACCOUNTS: GithubAccountsStep = {
+    status: 'accounts',
+    repos: [{ name: 'shop', host: 'github.com', slug: 'acme/shop' }],
+    skipped: [],
+    accounts: [
+      { login: 'alice', host: 'github.com', active: true, state: 'success', push: true, finish: 'pr-green-ci', reason: null },
+      { login: 'bob', host: 'github.com', active: false, state: 'success', push: false, finish: 'local-green', reason: 'no write access' },
+      // Its finish is alice's: only the account says that it was picked.
+      { login: 'carol', host: 'github.com', active: false, state: 'success', push: true, finish: 'pr-green-ci', reason: null },
+    ],
+    selected: 'alice',
+  }
+  const RULES = '# shop\n\nRun the migrations by hand.\n'
+  const onClose = vi.fn()
+  const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
+  const button = (name: string): HTMLElement => screen.getByRole('button', { name })
+  const escape = (): void => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  const pressBeside = (): void => void fireEvent.mouseDown(screen.getByTestId('connect-project').parentElement!)
+  const rules = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'rules.md' })
+  const type = (label: string, value: string): void => void fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } })
+  const calls = (channel: string): unknown[] => ipc.invoke.mock.calls.filter(([each]) => each === channel)
+
+  /** Answers of main; `draftAnswer` stands for the draft Session, `write` for Connect. */
+  function answers({ draftAnswer = { status: 'draft', draft, issues: [] }, accounts = ACCOUNTS, write = { status: 'failed', reason: 'the write broke' } }: { draftAnswer?: unknown; accounts?: GithubAccountsStep | Promise<GithubAccountsStep>; write?: unknown } = {}): void {
+    ipc.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'projects.connect.draft') return { ok: true, value: await draftAnswer }
+      if (channel === 'projects.connect.accounts') return { ok: true, value: await accounts }
+      if (channel === 'projects.connect.write') return { ok: true, value: await write }
+      return { ok: true, value: { issues: [] } }
+    })
+  }
+  const onPickAnother = vi.fn()
+  const onFirstRun = vi.fn()
+  /** The question over a draft nobody changed: its words are about the draft (worfy-polish 402). */
+  const draftQuestion = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without connecting? The draft Claude wrote will be lost.' })
+  const start = (): void => void render(<ConnectProject folder={folder} harnessHome="/h" onClose={onClose} onConnected={onClose} onPickAnother={onPickAnother} onFirstRun={onFirstRun} />)
+  async function form(options: Parameters<typeof answers>[0] = {}): Promise<void> {
+    answers(options)
+    start()
+    fireEvent.click(button('Write draft'))
+    await advance(0)
+    await advance(CHECK_DELAY_MS)
+    expect(screen.getByLabelText('Name')).toBeTruthy()
+  }
+
+  onFakeClock()
+  beforeEach(() => {
+    onClose.mockReset()
+    onPickAnother.mockReset()
+    onFirstRun.mockReset()
+  })
+
+  it('Esc over edited rules asks; "Keep editing", and Esc at the question, go back to them as they were typed', async () => {
+    await form()
+    act(() => rules().focus())
+    type('rules.md', RULES)
+    for (const back of [() => fireEvent.click(button('Keep editing')), escape]) {
+      escape()
+      expect(question()).not.toBeNull()
+      expect(document.activeElement).toBe(button('Keep editing'))
+      // Nothing to press by mistake while the question stands.
+      expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull()
+      back()
+      expect(question()).toBeNull()
+      expect(rules().value).toBe(RULES)
+      expect(document.activeElement).toBe(rules())
+    }
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Cancel asks too, a press beside the window does not close it, and only "Discard edits" does, with nothing written', async () => {
+    await form()
+    type('rules.md', RULES)
+    pressBeside()
+    expect(question()).toBeNull()
+    act(() => button('Cancel').focus())
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Cancel'))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(calls('projects.connect.write')).toEqual([])
+  })
+
+  const choose = (label: string, option: string): void => {
+    fireEvent.click(screen.getByLabelText(label))
+    fireEvent.click(screen.getByRole('option', { name: option }))
+  }
+  it.each([
+    ['a command', () => type('test', 'npm run test:all'), () => type('test', 'npm test')],
+    // A field the draft left out: emptied again it says what it said.
+    ['a command that was empty', () => type('lint', 'npm run lint'), () => type('lint', '')],
+    ['a list that was empty', () => type('Review lenses', 'tests, docs'), () => type('Review lenses', '')],
+    ['a gate command', () => type('Gate full', 'test lint'), () => type('Gate full', 'test')],
+    ['the attribution', () => choose('Attribution', 'on'), () => choose('Attribution', 'off')],
+    ['the account', () => fireEvent.click(screen.getByRole('radio', { name: /carol/ })), () => fireEvent.click(screen.getByRole('radio', { name: /alice/ }))],
+    ['rules.md', () => type('rules.md', RULES), () => type('rules.md', '# shop\n')],
+  ])('%s changed asks, and a further edit answers; taken back, the question is about the draft', async (_what, edit, takeBack) => {
+    await form()
+    edit()
+    escape()
+    expect(question()).not.toBeNull()
+    takeBack()
+    expect(question()).toBeNull()
+    escape()
+    expect(draftQuestion()).not.toBeNull()
+    fireEvent.click(button('Discard draft'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a draft nobody changed asks in words of its own; the account the step chooses by itself is no edit, however late it comes', async () => {
+    let answer: (step: GithubAccountsStep) => void = () => undefined
+    await form({ accounts: new Promise<GithubAccountsStep>((resolve) => (answer = resolve)) })
+    // Typed and taken back before the accounts come.
+    type('Review lenses', 'tests')
+    type('Review lenses', '')
+    await act(async () => answer(ACCOUNTS))
+    await advance(CHECK_DELAY_MS)
+    expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: 'alice' } })
+    act(() => rules().focus())
+    escape()
+    expect(question()).toBeNull()
+    expect(draftQuestion()).not.toBeNull()
+    expect(document.activeElement).toBe(button('Keep draft'))
+    fireEvent.click(button('Keep draft'))
+    expect(draftQuestion()).toBeNull()
+    expect(document.activeElement).toBe(rules())
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard draft'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('"Choose another folder…" asks over a changed answer, and goes there on "Discard edits"; without one it goes at once', async () => {
+    answers()
+    start()
+    fireEvent.click(button('Choose another folder…'))
+    expect(onPickAnother).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    act(() => button('Choose another folder…').focus())
+    fireEvent.click(button('Choose another folder…'))
+    expect(question()).not.toBeNull()
+    expect(onPickAnother).toHaveBeenCalledOnce()
+    fireEvent.click(button('Keep editing'))
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Full mode/ }).checked).toBe(true)
+    // The next question is of Cancel: the way out is the one asked last.
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard edits'))
+    expect(onPickAnother).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+    fireEvent.click(button('Keep editing'))
+    fireEvent.click(button('Choose another folder…'))
+    fireEvent.click(button('Discard edits'))
+    expect(onPickAnother).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('"First-run checks…" of the Harness step asks over a changed answer; without one it goes at once', async () => {
+    answers({ draftAnswer: { status: 'harness', reason: 'the Harness is not installed' } })
+    start()
+    fireEvent.click(button('Write draft'))
+    await advance(0)
+    fireEvent.click(button('First-run checks…'))
+    expect(onFirstRun).toHaveBeenCalledOnce()
+    fireEvent.click(button('Back'))
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(button('Write draft'))
+    await advance(0)
+    fireEvent.click(button('First-run checks…'))
+    expect(question()).not.toBeNull()
+    expect(onFirstRun).toHaveBeenCalledOnce()
+    fireEvent.click(button('Discard edits'))
+    expect(onFirstRun).toHaveBeenCalledTimes(2)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('"First-run checks…" of the GitHub step asks about the draft, also in place of Cancel; not while Connect writes', async () => {
+    await form({ accounts: { status: 'no-gh', reason: 'gh not found' }, write: new Promise(() => undefined) })
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('First-run checks…'))
+    expect(draftQuestion()).not.toBeNull()
+    expect(onFirstRun).not.toHaveBeenCalled()
+    fireEvent.click(button('Discard draft'))
+    expect(onFirstRun).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Keep draft'))
+    fireEvent.click(button('Connect'))
+    fireEvent.click(button('First-run checks…'))
+    expect(draftQuestion()).toBeNull()
+    expect(onFirstRun).toHaveBeenCalledOnce()
+  })
+
+  it('accounts that come while the question stands leave it, and the focus with it', async () => {
+    let answer: (step: GithubAccountsStep) => void = () => undefined
+    await form({ accounts: new Promise<GithubAccountsStep>((resolve) => (answer = resolve)) })
+    type('rules.md', RULES)
+    escape()
+    await act(async () => answer(ACCOUNTS))
+    expect(question()).not.toBeNull()
+    expect(document.activeElement).toBe(button('Keep editing'))
+  })
+
+  it('an account the person picked stays an edit after "Check again"', async () => {
+    await form()
+    fireEvent.click(screen.getByRole('radio', { name: /bob/ }))
+    fireEvent.click(button('Check again'))
+    await advance(CHECK_DELAY_MS)
+    escape()
+    expect(question()).not.toBeNull()
+  })
+
+  it('the answers of the first step are edits too: the mode and the Workflow folder', async () => {
+    answers()
+    ipc.invokeOn.mockReset()
+    ipc.invokeOn.mockResolvedValue({ ok: true, value: { path: '/work/shop' } })
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    pressBeside()
+    expect(question()).toBeNull()
+    escape()
+    expect(question()).not.toBeNull()
+    // Another answer takes the question back; here it is the first one again.
+    fireEvent.click(screen.getByRole('radio', { name: /Silent mode/ }))
+    expect(question()).toBeNull()
+    await act(async () => void fireEvent.click(button('Choose…')))
+    expect(screen.getByTestId('connect-workflow-folder').textContent).toBe('/work/shop')
+    act(() => button('Cancel').focus())
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Use default'))
+    expect(question()).toBeNull()
+    escape()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a draft that runs: Esc stops it and closes; with an answer changed it asks first, and "Discard edits" stops it', async () => {
+    answers({ draftAnswer: new Promise(() => undefined) })
+    start()
+    fireEvent.click(button('Write draft'))
+    escape()
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(calls('projects.connect.stop')).toHaveLength(1)
+    cleanup()
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(button('Write draft'))
+    act(() => button('Stop').focus())
+    escape()
+    expect(question()).not.toBeNull()
+    expect(calls('projects.connect.stop')).toHaveLength(1)
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Stop'))
+    escape()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(calls('projects.connect.stop')).toHaveLength(2)
+  })
+
+  it('a draft that comes while the question stands leaves it; "Keep editing" shows the form', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    answers({ draftAnswer: new Promise((resolve) => (answer = resolve)) })
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(button('Write draft'))
+    act(() => button('Stop').focus())
+    escape()
+    await act(async () => answer({ status: 'draft', draft: fullDraft, issues: [] }))
+    // The draft is what would be lost now.
+    expect(draftQuestion()).not.toBeNull()
+    fireEvent.click(button('Keep draft'))
+    expect(rules()).toBeTruthy()
+    expect(document.activeElement).toBe(button('Cancel'))
+    await advance(CHECK_DELAY_MS)
+  })
+
+  it.each([
+    ['failed', { status: 'failed', reason: 'no draft', issues: [] }],
+    ['stopped by the Harness', { status: 'harness', reason: 'the Harness is too old' }],
+  ])('a draft %s, with an answer changed: Esc asks, and the focus comes back to Back', async (_what, draftAnswer) => {
+    answers({ draftAnswer })
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(button('Write draft'))
+    await advance(0)
+    act(() => button('Back').focus())
+    escape()
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Back'))
+  })
+
+  it('while Connect writes it neither closes nor asks and writes once; connected, it goes without a question', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    await form({ write: new Promise((resolve) => (answer = resolve)) })
+    type('rules.md', RULES)
+    await advance(CHECK_DELAY_MS)
+    fireEvent.click(button('Connect'))
+    escape()
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Connecting…'))
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => answer({ status: 'added', project: {}, notice: null, state: {} }))
+    expect(question()).toBeNull()
+    // onConnected of this page: the window's owner takes it away.
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(calls('projects.connect.write')).toHaveLength(1)
+  })
+
+  it.each([
+    ['a write that failed', { status: 'failed', reason: 'the write broke' }],
+    ['a draft main refused', { status: 'refused', issues: [{ path: 'profile.commands', message: 'the test command is not there' }] }],
+  ])('%s keeps the window with its edits, and it can be closed again', async (_what, write) => {
+    await form({ write })
+    type('rules.md', RULES)
+    await advance(CHECK_DELAY_MS)
+    await act(async () => void fireEvent.click(button('Connect')))
+    expect(calls('projects.connect.write')).toHaveLength(1)
+    expect(rules().value).toBe(RULES)
+    act(() => rules().focus())
+    escape()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a Connect that never reached main keeps the window too, and it can be closed again', async () => {
+    await form()
+    const before = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation(async (channel: string) => (channel === 'projects.connect.write' ? { ok: false, error: 'no main' } : before(channel)))
+    fireEvent.click(button('Connect'))
+    await advance(0)
+    expect(screen.getByTestId('connect-message')).toBeTruthy()
+    escape()
+    fireEvent.click(button('Discard draft'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('another Workflow folder answers the question, chosen in the system picker or among the folders of a Linked machine', async () => {
+    answers()
+    ipc.invokeOn.mockReset()
+    ipc.invokeOn.mockImplementation(async (_machine: string | null, channel: string) =>
+      channel === 'projects.pickFolder' ? { ok: true, value: { path: '/work/shop' } } : { ok: true, value: { ok: true, path: '/Users/someone', parent: null, truncated: false, folders: [] } },
+    )
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Silent mode/ }))
+    await act(async () => void fireEvent.click(button('Choose…')))
+    escape()
+    expect(question()).not.toBeNull()
+    await act(async () => void fireEvent.click(button('Choose…')))
+    expect(question()).toBeNull()
+    cleanup()
+    render(<ConnectProject folder={folder} machine="mini" machineName="Mini" harnessHome="/h" onClose={onClose} onConnected={onClose} onPickAnother={() => undefined} onFirstRun={() => undefined} />)
+    const browse = async (): Promise<void> => {
+      await act(async () => void fireEvent.click(button('Choose…')))
+      await act(async () => void fireEvent.click(within(screen.getByTestId('folder-browser')).getByRole('button', { name: 'Choose' })))
+    }
+    await browse()
+    expect(screen.getByTestId('connect-workflow-folder').textContent).toBe('/Users/someone')
+    escape()
+    expect(question()).not.toBeNull()
+    await browse()
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

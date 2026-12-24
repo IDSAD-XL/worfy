@@ -143,6 +143,7 @@ function runs(vendor: VendorId = 'claude'): ScheduledRuns {
     mayStart: () => ({ ok: true }),
     worktrees: made,
     several: severalWorktrees({ git: made, listed: () => Promise.resolve(listed) }),
+    worktreeInUse: () => Promise.resolve(null),
     approval: ({ root, worktree, run, repositories }) =>
       openScheduleApproval({
         root,
@@ -246,6 +247,29 @@ describe('the worktrees of a run over several repositories', () => {
     expect(line.repositories?.map(({ offline }) => offline)).toEqual([undefined, true])
     expect(line.repositories?.[1]?.base).toBe(local)
     expect(line.repositories?.[0]?.base).toBe(git(join(scratch, 'origin-api'), 'rev-parse', 'HEAD'))
+  })
+
+  it('one whose default branch the server renamed starts from the new one, and none is offline', async () => {
+    const origin = join(scratch, 'origin-apps-web')
+    git(origin, 'branch', '-m', 'develop', 'trunk')
+    const newest = commit(origin, 'c.txt')
+    const { line } = await start()
+    expect(line.outcome).toBeNull()
+    expect(line.offline).toBeUndefined()
+    expect(line.repositories?.map(({ base, offline }) => ({ base, offline }))).toEqual([
+      { base: git(join(scratch, 'origin-api'), 'rev-parse', 'HEAD'), offline: undefined },
+      { base: newest, offline: undefined },
+    ])
+  })
+
+  it('one whose origin is there and does not say what it has: no run, the line names it and its branch, and nothing is left', async () => {
+    mkdirSync(join(scratch, 'empty'))
+    git(web, 'remote', 'set-url', 'origin', join(scratch, 'empty'))
+    const { line } = await start()
+    expect(line.outcome).toEqual({ kind: 'error', reason: expect.stringMatching(/^The worktrees could not be made: apps\/web: .*\bdevelop\b/u) as unknown })
+    expect(line).toMatchObject({ worktree: null, branch: null })
+    expect(starts).toEqual([])
+    nothingLeft(api)
   })
 
   it('one without git: no run, the line names it, and nothing is left', async () => {
@@ -709,6 +733,28 @@ describe('a restart in the middle of the run', () => {
     expect(again.line).toMatchObject({ outcome: null, worktree: runFolder(), continuedAt: [PLANNED] })
     session.end()
     expect(await again.ended).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: null })
+    nothingLeft(api, web)
+  })
+
+  // worfy-polish 396: the run was over, and worfy went while git removed its worktrees.
+  it('as its worktrees went: the start after takes the rest, the branches too, and nothing is left', async () => {
+    const { line } = await start()
+    git(api, 'worktree', 'remove', join(runFolder(), 'api'))
+    const { line: last } = await runs().afterRestart(SCHEDULE_ID, { ...line, closing: { at: PLANNED, outcome: { kind: 'done' } } }, null)
+    expect(last).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: null })
+    expect(last.repositories?.map(({ worktree, branch }) => [worktree, branch])).toEqual([[null, null], [null, null]])
+    nothingLeft(api, web)
+  })
+
+  it('as the whole folder went and git still lists one: the folder stays on the line, and Remove worktree ends it', async () => {
+    const { line } = await start()
+    git(web, 'worktree', 'remove', join(runFolder(), 'apps', 'web'))
+    removeTestTree(runFolder())
+    const { line: last } = await runs().afterRestart(SCHEDULE_ID, { ...line, closing: { at: PLANNED, outcome: { kind: 'done' } } }, null)
+    expect(last).toMatchObject({ worktree: runFolder(), branch: NAMED })
+    expect(last.repositories?.map(({ worktree }) => worktree)).toEqual([join(runFolder(), 'api'), null])
+    const removed = await removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, last.id)
+    expect(removed).toMatchObject({ worktree: null, branch: null })
     nothingLeft(api, web)
   })
 

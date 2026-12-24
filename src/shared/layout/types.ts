@@ -120,6 +120,13 @@ export type Layout = z.output<typeof layoutSchema>
 
 export const EMPTY_LAYOUT: Layout = { nodes: [], viewport: DEFAULT_VIEWPORT }
 
+/**
+ * Whether writing `text` over `now`, the text a Note has, would lose a text the writer has not seen: one that is neither
+ * empty, nor `text` itself, nor among `known`. The rule of `textVersion` for agents (src/main/mcp/canvas-server.ts).
+ */
+export const replacesUnseen = (now: unknown, text: unknown, known: readonly string[]): boolean =>
+  typeof now === 'string' && now !== '' && now !== text && !known.includes(now)
+
 /** The operations that change a Layout. Each names one Node, except moveMany. */
 /**
  * Of the Browsers a Session opened, those an operation that takes the Session off the Canvas leaves
@@ -143,8 +150,12 @@ export const layoutOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('hide'), id: nodeIdSchema, hidden: z.boolean(), keep: keepBrowsersSchema }),
   /** Refused for a locked Node. `keep`: see keepBrowsersSchema. */
   z.object({ op: z.literal('remove'), id: nodeIdSchema, keep: keepBrowsersSchema }),
-  /** Merges the given keys into the Node's data, one level deep. */
-  z.object({ op: z.literal('patchData'), id: nodeIdSchema, data: nodeDataSchema }),
+  /**
+   * Merges the given keys into the Node's data, one level deep. `textOver`, sent with a Note's `text`: the texts it may
+   * replace (replacesUnseen); main refuses the operation when the Note has another one by now. An older build drops
+   * the field and writes.
+   */
+  z.object({ op: z.literal('patchData'), id: nodeIdSchema, data: nodeDataSchema, textOver: z.array(z.string()).optional() }),
   /**
    * Pins the Node to the screen or puts it back on the plane. The position and size come along:
    * while a Node is pinned, its x and y are screen coordinates of the Canvas (pixels from the

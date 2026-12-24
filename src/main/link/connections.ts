@@ -20,10 +20,12 @@
 // Both sides dial: each keeps its own connections, and a Machine counts as online while any
 // connection to it, made by either side, is open (LinkService.isConnected). A refusal for another
 // certificate is shown in the row ("certificate changed") and keeps being retried at the long pause:
-// linking again on the other side clears it.
+// linking again, or a connection to or from the Machine with the remembered certificate, clears it. A
+// refusal for another link protocol is retried the same way, and the row says to update worfy (lastError).
 import { EventEmitter } from 'node:events'
 import { networkInterfaces as osNetworkInterfaces } from 'node:os'
 import { isLocalNetworkAddress, isTailscaleAddress } from './checks'
+import { LinkConnectError } from './client'
 import type { LinkService } from './service'
 
 /** Where Bonjour sees a Machine now. */
@@ -43,6 +45,17 @@ export interface LinkConnectionsOptions {
   log?: (message: string) => void
 }
 
+/** How the last dial to a Linked machine failed. */
+export interface DialFailure {
+  /** For the journal, once per new text; never a token. The other side's words may be in it, so no window shows it. */
+  message: string
+  /**
+   * The Machine answered, with the remembered certificate, and refused this worfy's link protocol. A
+   * dial at an announced address never takes it back: anyone may announce one where nothing answers.
+   */
+  otherProtocol: boolean
+}
+
 interface Peer {
   timer: NodeJS.Timeout | null
   /** Failed dials in a row: the next pause is delayFor(failures), at least the first one. */
@@ -50,11 +63,11 @@ interface Peer {
   dialing: boolean
   /** A dial at once was asked for while one ran: when that one fails, the next starts without the pause. */
   again: boolean
-  /** The last reason a dial failed; for a tooltip, never a token. */
-  lastError: string | null
+  lastError: DialFailure | null
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+const isOtherProtocol = (error: unknown): boolean => error instanceof LinkConnectError && error.kind === 'protocol'
 
 export class LinkConnections extends EventEmitter<{ changed: [] }> {
   private readonly peers = new Map<string, Peer>()
@@ -141,8 +154,8 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
     return this.peers.get(id)?.dialing === true
   }
 
-  /** Why the last dial to `id` failed; null when it did not, or it is connected. */
-  lastError(id: string): string | null {
+  /** How the last dial to `id` failed; null when it did not, or it is connected. */
+  lastError(id: string): DialFailure | null {
     return this.service.isConnected(id) ? null : (this.peers.get(id)?.lastError ?? null)
   }
 
@@ -227,11 +240,14 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
         if (via === undefined) peer.failures += 1
         // Once per reason, not once per retry: a Machine that is off fails every 30 s for hours.
         const reason = messageOf(error)
-        if (reason !== peer.lastError) {
+        if (reason !== peer.lastError?.message) {
           const name = this.service.linkedMachines().find((machine) => machine.id === id)?.name
           this.log(`[link] a dial to Machine ${id}${name === undefined ? '' : ` (${name})`} failed: ${reason}`)
         }
-        peer.lastError = reason
+        // Connected by itself while this dial ran: the failure is out of date, also once that connection closes.
+        peer.lastError = this.service.isConnected(id)
+          ? null
+          : { message: reason, otherProtocol: isOtherProtocol(error) || (via !== undefined && peer.lastError?.otherProtocol === true) }
         if (peer.again) {
           peer.again = false
           peer.failures = 0
@@ -255,7 +271,10 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
       try {
         await this.service.connect(id, seen)
       } catch (second) {
-        throw new Error(`${messageOf(error)}; at ${seen.host}:${seen.port}, where Bonjour sees it: ${messageOf(second)}`, { cause: second })
+        const message = `${messageOf(error)}; at ${seen.host}:${seen.port}, where Bonjour sees it: ${messageOf(second)}`
+        // The row needs to know it whichever of the two addresses said it.
+        if (isOtherProtocol(error) || isOtherProtocol(second)) throw new LinkConnectError('protocol', message)
+        throw new Error(message, { cause: second })
       }
     }
   }
