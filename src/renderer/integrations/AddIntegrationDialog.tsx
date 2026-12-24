@@ -20,7 +20,10 @@
 //
 // The search (worfy-connector-catalogue ticket 03): a field over the name and the description of every row, on this
 // computer, never the network (model.ts, catalogueView). worfy's checked list on top with no mark; the rows from Claude
-// plugins under it, each marked «from Claude plugins»; Custom server stays whatever the search.
+// plugins under it, each marked «from Claude plugins»; Custom server stays whatever the search. The field stands under
+// the title and stays there: the lists scroll between it and Cancel, as one area, and a new search starts them from the
+// top (worfy-polish ticket 362). The Integrations of this Machine are searched too, by label and service; while a search
+// is typed, a section it leaves empty has no heading.
 //
 // The address (worfy-connector-catalogue ticket 05; spec, decided without the owner, 4): a row from Claude plugins shows
 // its server's address under its description, and its form the full address with the plugin's page, whatever the way
@@ -71,10 +74,10 @@ interface EnvRow {
   secret: boolean
 }
 
-/** The rows «claude.ai only» the search lets through: every word in the name or the description, as catalogueView. */
-function claudeAiRows(query: string): readonly ClaudeAiOnlyEntry[] {
+/** Whether every word of the search `query` is in `text`, without case, as catalogueView. */
+function found(query: string, text: string): boolean {
   const words = query.toLocaleLowerCase().split(/\s+/u).filter((word) => word !== '')
-  return CLAUDE_AI_ONLY.filter((entry) => words.every((word) => `${entry.name} ${entry.hint}`.toLocaleLowerCase().includes(word)))
+  return words.every((word) => text.toLocaleLowerCase().includes(word))
 }
 
 type Step =
@@ -87,7 +90,6 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   const preset = service === undefined ? undefined : serviceEntry(service)
   const [step, setStep] = useState<Step>(preset === undefined ? { kind: 'catalogue' } : { kind: 'form', entry: preset })
   const titleId = useId()
-  const reuse = items.filter((item) => item.project?.enabled !== true)
   const usedIn = (id: string): string[] =>
     machineItems
       .find((each) => each.integration.id === id)
@@ -96,9 +98,12 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   const [problem, setProblem] = useState<string>()
   const [query, setQuery] = useState('')
   const view = catalogueView(query)
+  const reuse = items.filter(({ integration, project: own }) => own?.enabled !== true && found(query, `${integration.label} ${serviceEntry(integration.service)?.name ?? integration.service}`))
+  /** Whether worfy's list has more for the search than Custom server, which always stays. */
+  const worfyFound = query.trim() === '' || view.worfy.some((entry) => entry.server.kind !== 'custom')
   // The Claude account «Add to claude.ai» goes to, and whether the Project is offered it; null while asked or refused.
   const [claudeAi, setClaudeAi] = useState<{ offered: boolean; account: ClaudeAiAccount } | null>(null)
-  const claudeAiShown = claudeAi?.offered === true ? claudeAiRows(query) : []
+  const claudeAiShown = claudeAi?.offered === true ? CLAUDE_AI_ONLY.filter((entry) => found(query, `${entry.name} ${entry.hint}`)) : []
 
   useEffect(() => {
     let active = true
@@ -110,6 +115,13 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
     }
   }, [call, project.id])
 
+  const search = useRef<HTMLInputElement>(null)
+  const lists = useRef<HTMLDivElement>(null)
+  // Back from a form by «← Catalogue», whose button is gone with the focus. On opening the Dialog moves it (initialFocus).
+  useEffect(() => {
+    if (step.kind === 'catalogue') search.current?.focus()
+  }, [step.kind])
+
   const use = async (id: string): Promise<void> => {
     const result = await call('integrations.setEnabled', { projectId: project.id, id, enabled: true })
     if (!result.ok) return setProblem(result.error)
@@ -117,7 +129,14 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   }
 
   return (
-    <Dialog open onClose={onClose} labelledBy={titleId} className="w-int-dialog w-int-dialog--wide" data-testid="add-integration">
+    <Dialog
+      open
+      onClose={onClose}
+      labelledBy={titleId}
+      className={`w-int-dialog w-int-dialog--wide${step.kind === 'catalogue' ? ' w-int-dialog--catalogue' : ''}`}
+      initialFocus={() => search.current}
+      data-testid="add-integration"
+    >
       <div className="w-int-dialog__head">
         {(step.kind === 'form' && preset === undefined) || step.kind === 'claude-ai' ? (
           <Button quiet onClick={() => setStep({ kind: 'catalogue' })}>
@@ -132,48 +151,52 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
       {step.kind === 'catalogue' ? (
         // `data-claude-ai`: what main answered about «Add to claude.ai» — `asking` until then; a test waits for it.
         <div className="w-int-dialog__body" data-testid="add-integration-catalogue-step" data-claude-ai={claudeAi === null ? 'asking' : claudeAi.offered ? 'offered' : 'not-offered'}>
-          {reuse.length > 0 ? (
-            <>
-              <div className="w-int__sect">Already on this Machine</div>
-              <ul className="w-int-reuse" data-testid="add-integration-reuse">
-                {reuse.map((item) => {
-                  const projects = usedIn(item.integration.id)
-                  return (
-                    <li key={item.integration.id} className="w-int-reuse__row">
-                      <span>
-                        Use in this Project: <b>{item.integration.label}</b>{' '}
-                        <span className="w-int__note">
-                          (used in {projects.length} Project
-                          {projects.length === 1 ? '' : 's'}
-                          {projects.length > 0 ? `: ${projects.join(', ')}` : ''})
-                        </span>
-                      </span>
-                      <Button onClick={() => void use(item.integration.id)}>Use in this Project</Button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </>
-          ) : null}
           <input
+            ref={search}
             type="search"
             className="w-int-field__input w-int-catalogue__search"
             aria-label="Search the catalogue"
             placeholder="Search by name or description"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              if (lists.current !== null) lists.current.scrollTop = 0
+            }}
             data-testid="add-integration-search"
           />
-          <div className="w-int__sect">worfy</div>
-          <ul className="w-int-catalogue" data-testid="add-integration-catalogue">
-            {view.worfy.map((entry) => (
-              <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
-            ))}
-          </ul>
-          {claudeAi?.offered === true ? (
-            <>
-              <div className="w-int__sect">claude.ai only</div>
-              {claudeAiShown.length > 0 ? (
+          <div ref={lists} className="w-int-catalogue__scroll" data-testid="add-integration-scroll">
+            {reuse.length > 0 ? (
+              <>
+                <div className="w-int__sect">Already on this Machine</div>
+                <ul className="w-int-reuse" data-testid="add-integration-reuse">
+                  {reuse.map((item) => {
+                    const projects = usedIn(item.integration.id)
+                    return (
+                      <li key={item.integration.id} className="w-int-reuse__row">
+                        <span>
+                          Use in this Project: <b>{item.integration.label}</b>{' '}
+                          <span className="w-int__note">
+                            (used in {projects.length} Project
+                            {projects.length === 1 ? '' : 's'}
+                            {projects.length > 0 ? `: ${projects.join(', ')}` : ''})
+                          </span>
+                        </span>
+                        <Button onClick={() => void use(item.integration.id)}>Use in this Project</Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            ) : null}
+            {worfyFound ? <div className="w-int__sect">worfy</div> : null}
+            <ul className="w-int-catalogue" data-testid="add-integration-catalogue">
+              {view.worfy.map((entry) => (
+                <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
+              ))}
+            </ul>
+            {claudeAi?.offered === true && claudeAiShown.length > 0 ? (
+              <>
+                <div className="w-int__sect">claude.ai only</div>
                 <ul className="w-int-catalogue" data-testid="add-integration-claude-ai">
                   {claudeAiShown.map((entry) => (
                     <li key={entry.key} className="w-int-reuse__row" data-key={entry.key}>
@@ -186,30 +209,30 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
                     </li>
                   ))}
                 </ul>
-              ) : null}
-              <p className="w-int__note" data-testid="add-integration-claude-ai-account">
-                Goes to the claude.ai account of {project.name}: <b>{claudeAiAccountText(claudeAi.account)}</b>. Finish on claude.ai as that account.{' '}
-                <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: CLAUDE_MARKETPLACE_URL })} data-testid="add-integration-marketplace">
-                  Browse Claude Marketplace
-                </Button>
+                <p className="w-int__note" data-testid="add-integration-claude-ai-account">
+                  Goes to the claude.ai account of {project.name}: <b>{claudeAiAccountText(claudeAi.account)}</b>. Finish on claude.ai as that account.{' '}
+                  <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: CLAUDE_MARKETPLACE_URL })} data-testid="add-integration-marketplace">
+                    Browse Claude Marketplace
+                  </Button>
+                </p>
+              </>
+            ) : null}
+            {view.plugins.length > 0 ? (
+              <>
+                <div className="w-int__sect">From Claude plugins</div>
+                <ul className="w-int-catalogue w-int-catalogue--plugins" data-testid="add-integration-plugins">
+                  {view.plugins.map((entry) => (
+                    <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {!worfyFound && view.plugins.length === 0 && claudeAiShown.length === 0 && reuse.length === 0 ? (
+              <p className="w-int__note" data-testid="add-integration-nothing">
+                Nothing in the catalogue matches «{query.trim()}». Custom server takes any address.
               </p>
-            </>
-          ) : null}
-          {view.plugins.length > 0 ? (
-            <>
-              <div className="w-int__sect">From Claude plugins</div>
-              <ul className="w-int-catalogue w-int-catalogue--plugins" data-testid="add-integration-plugins">
-                {view.plugins.map((entry) => (
-                  <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {query.trim() !== '' && view.plugins.length === 0 && claudeAiShown.length === 0 && view.worfy.every((entry) => entry.server.kind === 'custom') ? (
-            <p className="w-int__note" data-testid="add-integration-nothing">
-              Nothing in the catalogue matches «{query.trim()}». Custom server takes any address.
-            </p>
-          ) : null}
+            ) : null}
+          </div>
           {problem === undefined ? null : (
             <p role="alert" className="w-int__error">
               {problem}

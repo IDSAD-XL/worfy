@@ -6,18 +6,27 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   accountFolderName,
   CODEX_MCP_OAUTH_FILE_STORE,
   copyAccountSettings,
   createAccountFolder,
   newAccountFolder,
+  useCodexMcpFileStore,
 } from '../../src/main/vendors/account-folders'
 import { removeTestTree } from '../remove'
 
+/** What the next rename of a file fails with; null — it goes through. */
+const renames = vi.hoisted(() => ({ refused: null as Error | null }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return { ...real, rename: (from: string, to: string) => (renames.refused === null ? real.rename(from, to) : Promise.reject(renames.refused)) }
+})
+
 const roots: string[] = []
 afterEach(() => {
+  renames.refused = null
   for (const root of roots.splice(0)) removeTestTree(root)
 })
 
@@ -260,5 +269,17 @@ describe('Copy settings from the first account', () => {
     createAccountFolder('claude', folder)
     await copyAccountSettings('claude', first, folder)
     expect(JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'))).toEqual({ model: 'opus' })
+  })
+})
+
+// worfy-polish ticket 357: the write goes through a temporary file, next to a file that may stand in a folder of dotfiles.
+describe('the Fix of the shared MCP sign-ins whose write fails', () => {
+  it('says why, leaves config.toml as it was and no temporary file next to it', async () => {
+    const folder = tempRoot()
+    write(join(folder, 'config.toml'), 'model = "x"\n')
+    renames.refused = new Error('rename refused')
+    await expect(useCodexMcpFileStore(folder)).rejects.toThrow('rename refused')
+    expect(files(folder)).toEqual(['config.toml'])
+    expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe('model = "x"\n')
   })
 })

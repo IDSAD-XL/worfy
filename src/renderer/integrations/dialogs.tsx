@@ -157,7 +157,18 @@ export function ChooseToolsDialog({
   )
 }
 
-export function TokenDialog({ integration, onClose, onSignedIn }: { integration: Integration; onClose: () => void; onSignedIn: (status: IntegrationStatus) => void }) {
+export function TokenDialog({
+  integration,
+  onClose,
+  onSignedIn,
+  onKept,
+}: {
+  integration: Integration
+  onClose: () => void
+  onSignedIn: (status: IntegrationStatus) => void
+  /** The token is kept, but the service did not let it in, or did not answer (worfy-polish ticket 356). */
+  onKept: () => void
+}) {
   const fields = secretFields(integration)
   const [values, setValues] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState<string>()
@@ -172,6 +183,7 @@ export function TokenDialog({ integration, onClose, onSignedIn }: { integration:
     setBusy(false)
     if ('problem' in kept) return setProblem(kept.problem)
     if (kept.status.state === 'signed-in') return onSignedIn(kept.status)
+    onKept()
     setProblem(kept.status.state === 'error' ? kept.status.message : 'The service did not take it: sign-in needed.')
   }
   return (

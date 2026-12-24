@@ -4,7 +4,7 @@
 // installed. HOME, the Claude home, the Harness home and the Project folder are temporary too, and
 // the tools log their calls outside them, so a test can tell that the checks wrote nothing.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1814,5 +1814,91 @@ describe('the Vendor account rows of Health check', () => {
     expect(withCodexMcpFileStore('mcp_oauth_credentials_store = "keyring"\nmodel = "x"\n')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "x"\n`)
     expect(codexMcpStoreIsFile('[profiles.work]\nmcp_oauth_credentials_store = "file"\n')).toBe(false)
     expect(readdirSync(folder)).toEqual(['config.toml'])
+  })
+
+  // worfy-polish ticket 357: a config.toml kept in a folder of dotfiles.
+  it('the Fix of a config.toml that is a link writes the file it leads to; the link and the permissions stay', async (context) => {
+    const folder = join(root, 'codex-linked')
+    const dotfiles = join(root, 'dotfiles')
+    mkdirSync(folder)
+    mkdirSync(dotfiles)
+    const real = join(dotfiles, 'codex.toml')
+    writeFileSync(real, 'model = "gpt-5"\n')
+    chmodSync(real, 0o600)
+    const file = join(folder, 'config.toml')
+    try {
+      symlinkSync(real, file, 'file')
+    } catch (error) {
+      // On Windows a user without Developer Mode may not create symlinks.
+      context.skip(`this user cannot create a symlink: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    await useCodexMcpFileStore(folder)
+    expect(lstatSync(file).isSymbolicLink()).toBe(true)
+    expect(readFileSync(real, 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "gpt-5"\n`)
+    // Windows has no such permission bits: every file reads as 0666 there.
+    if (process.platform !== 'win32') expect(statSync(real).mode & 0o777).toBe(0o600)
+    // No temporary file is left on either side.
+    expect([readdirSync(folder), readdirSync(dotfiles)]).toEqual([['config.toml'], ['codex.toml']])
+  })
+
+  it('the Fix of a link that leads to no file is refused, and the link stays', async (context) => {
+    const folder = join(root, 'codex-dangling')
+    mkdirSync(folder)
+    const file = join(folder, 'config.toml')
+    try {
+      symlinkSync(join(root, 'nothing-here.toml'), file, 'file')
+    } catch (error) {
+      context.skip(`this user cannot create a symlink: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    await expect(useCodexMcpFileStore(folder)).rejects.toThrow('config.toml of the Codex folder is a link to a file that is not there')
+    expect(lstatSync(file).isSymbolicLink()).toBe(true)
+    expect(readdirSync(folder)).toEqual(['config.toml'])
+  })
+
+  it.skipIf(process.platform === 'win32')('the Fix keeps the permissions of a plain config.toml, whatever the umask', async () => {
+    const folder = join(root, 'codex-mode')
+    mkdirSync(folder)
+    const file = join(folder, 'config.toml')
+    for (const mode of [0o600, 0o666]) {
+      writeFileSync(file, 'model = "gpt-5"\n')
+      chmodSync(file, mode)
+      await useCodexMcpFileStore(folder)
+      expect(statSync(file).mode & 0o777).toBe(mode)
+    }
+  })
+
+  it('the Fix writes a config.toml where there is none', async () => {
+    const folder = join(root, 'codex-empty')
+    mkdirSync(folder)
+    await useCodexMcpFileStore(folder)
+    expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\n`)
+  })
+
+  it.each([
+    ['no such key', 'model = "x"\r\n\r\n[a]\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "x"\r\n\r\n[a]\r\n`],
+    ['another value of the key', 'model = "x"\r\nmcp_oauth_credentials_store = "keyring"\r\n[a]\r\n', `model = "x"\r\n${CODEX_MCP_OAUTH_FILE_STORE}\r\n[a]\r\n`],
+  ])('the Fix of a file with CRLF and %s keeps its line endings and sets the key once', (_name, before, after) => {
+    expect(withCodexMcpFileStore(before)).toBe(after)
+    expect(withCodexMcpFileStore(after)).toBe(after)
+  })
+
+  const BOM = '\uFEFF'
+  it.each([
+    ['no such key', 'model = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n`],
+    ['another value of the key on its first line', 'mcp_oauth_credentials_store = "keyring"\nmodel = "x"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "x"\n`],
+    ['a table on its first line', '[profiles.work]\nmcp_oauth_credentials_store = "keyring"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\n[profiles.work]\nmcp_oauth_credentials_store = "keyring"\n`],
+    ['nothing else', '', `${CODEX_MCP_OAUTH_FILE_STORE}\n`],
+    ['CRLF and no such key', 'model = "gpt-5"\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "gpt-5"\r\n`],
+    ['CRLF and another value of the key', 'mcp_oauth_credentials_store = "keyring"\r\nmodel = "x"\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "x"\r\n`],
+  ])('the Fix keeps the BOM of a file with %s first and single; a second run changes nothing', async (_name, before, after) => {
+    const folder = join(root, 'codex-bom')
+    mkdirSync(folder)
+    const file = join(folder, 'config.toml')
+    writeFileSync(file, `${BOM}${before}`)
+    await useCodexMcpFileStore(folder)
+    expect(readFileSync(file, 'utf8')).toBe(`${BOM}${after}`)
+    expect(codexMcpStoreIsFile(readFileSync(file, 'utf8'))).toBe(true)
+    await useCodexMcpFileStore(folder)
+    expect(readFileSync(file, 'utf8')).toBe(`${BOM}${after}`)
   })
 })

@@ -245,6 +245,33 @@
 .w-int-dialog--wide {
   width: 620px;
 }
+/* The catalogue of Add integration (worfy-polish ticket 362): the title, the search and Cancel stand still, and the lists
+   between them scroll as one area. A height of its own: the window is centred, so one that shrinks with each letter
+   typed would move the search under the pointer. */
+.w-int-dialog--catalogue {
+  display: flex;
+  flex-direction: column;
+  height: min(720px, calc(100vh - 32px));
+  overflow-y: hidden;
+}
+.w-int-dialog--catalogue > .w-int-dialog__body {
+  flex: 1;
+  min-height: 0;
+}
+.w-int-catalogue__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* To the edges of the window: the scrollbar stands there, and the focus ring of a row is not cut. */
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 2px var(--space-4);
+}
+.w-int-catalogue__scroll > * {
+  flex: none;
+}
 .w-int-dialog__head {
   display: flex;
   align-items: center;
@@ -334,14 +361,9 @@
   color: var(--text-secondary);
   font-size: var(--text-12);
 }
-/* worfy-connector-catalogue ticket 03: the search, and the rows from Claude plugins — a list of their own that scrolls,
-   a description of two lines at most (the plugin author's text, often long), and the mark of where the row comes from. */
+/* worfy-connector-catalogue ticket 03: the search, and the rows from Claude plugins — a description of two lines at most (the plugin author's text, often long), and the mark of where the row comes from. */
 .w-int-catalogue__search {
   width: 100%;
-}
-.w-int-catalogue--plugins {
-  max-height: 320px;
-  overflow-y: auto;
 }
 .w-int-catalogue--plugins .w-int-catalogue__hint {
   display: -webkit-box;

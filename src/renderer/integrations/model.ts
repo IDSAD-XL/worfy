@@ -12,6 +12,9 @@ import { invoke } from '../ipc'
 /** Whether the Integration signs in with secrets typed into worfy: a token, a header or secret variables, not OAuth. */
 export const usesToken = (integration: Integration): boolean => integration.auth !== 'oauth'
 
+/** Whether the service can be asked about the kept token: a token way over http (main's checksToken, auth/tokens.ts). */
+export const checksToken = (integration: Integration): boolean => integration.auth !== 'oauth' && integration.auth !== 'none' && integration.transport.kind === 'http'
+
 /** Labels are unique on the Machine, compared without case and the spaces around them (the store's rule). */
 export const sameLabel = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
 
