@@ -30,6 +30,7 @@ Source: чтение кода 2026-12-24 (остаток проверки, из 
 
 - [x] Test на каждый из трёх пунктов, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0; на коде до исправления новые test-ы красные · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0; на коде до исправления новые test-ы красные · mac - · 002dff0487c35fc37ca4ef2f55372f83f72d2740
 - [x] Прежние test-ы link зелёные; смена сертификата по-прежнему показывает отметку, пока связь не восстановлена.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link- test/unit/link- test/unit/machines- test/unit/docs` exit 0 · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
 - [x] Mutant-ы красные. `docs/features/link.md` говорит то же, что код.
