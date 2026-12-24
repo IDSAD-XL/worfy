@@ -755,8 +755,15 @@ describe('first-run checks', () => {
     const row = checkOf(await runChecks(deps(env, none)), 'qmd-collections')
     expect(row).toMatchObject({ status: 'warn', detail: 'no connected Projects; no folder for disk', command: 'qmd collection remove disk' })
     expect(row.hint).toContain(`disk: its folder ${disk} is not there`)
-    writeFileSync(script, nodeScript('console.error("usage: qmd-collections <project>"); process.exit(2)'))
-    expect(checkOf(await runChecks(deps(env, none)), 'qmd-collections')).toMatchObject({ status: 'ok', command: null })
+    // Beside a Project without collections: its hint and its button stay.
+    const both = checkOf(await runChecks(deps(env, { projects: () => Promise.resolve([{ name: 'alpha', profile: 'alpha', collections: [] }]) })), 'qmd-collections')
+    expect(both).toMatchObject({ status: 'warn', detail: 'none for alpha; no folder for disk', actions: [{ id: 'qmd-collections' }] })
+    expect(both.hint).toMatch(/^Set them up: .*\. disk: its folder /)
+    // The usage error of an older Harness, and JSON of another form.
+    for (const answer of ['console.error("usage: qmd-collections <project>"); process.exit(2)', 'console.log(JSON.stringify({ missing: [] }))']) {
+      writeFileSync(script, nodeScript(answer))
+      expect(checkOf(await runChecks(deps(env, none)), 'qmd-collections')).toMatchObject({ status: 'ok', command: null })
+    }
   })
 
   it('write nothing: every file in HOME, the Claude home and the Project keeps its mtime, and no file comes or goes', async () => {

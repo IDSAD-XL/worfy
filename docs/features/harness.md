@@ -688,10 +688,11 @@ copy, for all connected Projects. git does not see it, and Tickets that come to 
 A folder that nothing in the copy can stand for is passed over instead: a copy that was deleted whole, the copy of a removed
 Project whose collections stayed, a folder of yours with an `update:` line. An update the Harness starts gives qmd a copy of
 `index.yml` without the `update:` lines of such collections (`~/.cache/qmd/update-config/index.yml`), and the others are updated.
-qmd then finds no documents in the collection, so the search has none of it until the folder is back. The Harness never removes a
-collection: `~/.cache/qmd/refresh.log` and the row "qmd collections" of [First run](onboarding.md) name it with the command to run,
+qmd then finds no documents in the collection, so the search has none of it until the folder is back. The Harness does not remove
+such a collection by itself: `~/.cache/qmd/refresh.log` and the row "qmd collections" of [First run](onboarding.md) name it with the command to run,
 which is `qmd-collections <project>` for the copy of a connected Project (it clones the copy again, or exits 1 with the reason), and
-`qmd collection remove <name>` for any other. A `qmd update` typed by hand still stops there.
+`qmd collection remove <name>` for any other. When the Profile of its Project cannot be read, they name that file to mend instead.
+A `qmd update` typed by hand still stops there.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 

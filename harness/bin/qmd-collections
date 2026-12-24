@@ -59,7 +59,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, keepFolders, missingFolders, ownCopy, passOver, within, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, within, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -303,17 +303,18 @@ const withLock = (work) => {
         q.dropLock()
     }
 }
-// Clones the copy where there is none. Returns the reason when it cannot, else null.
+// Clones the copy where there is none, next to its place: a run that is killed leaves no half of a copy there. Returns
+// the reason when it cannot, else null.
 function cloneCopy({ copy, branch, auth }) {
     try {
         if (fs.existsSync(copy) && fs.readdirSync(copy).length > 0) return `${copy} exists and is not a git copy — not cloning into it`
         const origin = run("git", ["-C", MATCH, "remote", "get-url", "origin"])
         if (origin.status !== 0 || !origin.stdout.trim()) return `${MATCH} has no origin to clone the copy from`
         fs.mkdirSync(path.dirname(copy), { recursive: true })
-        const clone = run("git", [...auth, "clone", "-q", "--depth", "1", "--branch", branch, origin.stdout.trim(), copy])
-        if (clone.status !== 0) return withoutUser(`cloning ${origin.stdout.trim()} (${branch}) into ${copy} failed: ${(clone.stderr || "").trim()}`)
+        if (fs.existsSync(copy)) fs.rmdirSync(copy) // empty, by the check above
+        putClone(copy, origin.stdout.trim(), branch, auth)
     } catch (error) {
-        return `the copy ${copy} cannot be made: ${error.message}`
+        return withoutUser(`the copy ${copy} cannot be made: ${error.message}`)
     }
     say(`cloned the copy of ${branch}: ${copy}`)
     return null

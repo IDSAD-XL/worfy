@@ -617,7 +617,7 @@ describe('a collection whose folder is not there at all', () => {
     git(work, 'commit', '-q', '-a', '-m', 'two')
     git(work, 'push', '-q', 'origin', 'main')
   }
-  const gone = async (): Promise<{ name: string; text: string; command: string }[]> => JSON.parse((await script('qmd-collections', '--missing')).stdout) as { name: string; text: string; command: string }[]
+  const gone = async (): Promise<{ name: string; text: string; command: string | null }[]> => JSON.parse((await script('qmd-collections', '--missing')).stdout) as { name: string; text: string; command: string | null }[]
 
   it('qmd-collections of the Project clones the copy again, and the next check of the Stop hook indexes it', async () => {
     await withoutCopy()
@@ -631,13 +631,23 @@ describe('a collection whose folder is not there at all', () => {
     expect((await script('qmd-collections', 'site')).stdout).not.toContain('cloned')
   })
 
+  it('a run that is killed before its clone is whole leaves no copy, and the next run is not held up by what it left', async () => {
+    await withoutCopy()
+    expect((await cutAtRename('kill', 'qmd-collections')).code).toBe(9)
+    expect([existsSync(copy), asides().length]).toEqual([false, 1])
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect([adrOf(copy), kept()]).toEqual(['decision of client-a', []])
+  })
+
   it('a folder named in qmd.mirror.path is filled again by the same rules', async () => {
     const mirror = join(root, 'mirror')
     register('site', [repo('client-a').work], { mirror: { path: mirror } })
     expect((await script('qmd-collections', 'site')).code).toBe(0)
     removeTestTree(mirror)
+    mkdirSync(mirror) // empty: taken, and not kept under another name
     expect((await script('qmd-collections', 'site')).code).toBe(0)
-    expect(adrOf(mirror)).toBe('decision of client-a')
+    expect([adrOf(mirror), readdirSync(root).filter((entry) => entry.startsWith('mirror'))]).toEqual(['decision of client-a', ['mirror']])
   })
 
   it.each([
@@ -680,6 +690,29 @@ describe('a collection whose folder is not there at all', () => {
     amend('site', { mode: 'full' })
     writeFileSync(index, readFileSync(index, 'utf8').replaceAll('site-main', 'an-older-folder'))
     expect((await gone())[0]!.command).toBe(removing)
+  })
+
+  it('a Profile that cannot be read: it is to be mended, and no command removes the collection', async () => {
+    await withoutCopy()
+    writeFileSync(profileOf('site'), '{ "qmd": ')
+    expect((await gone())[0]).toEqual({ name: 'site-docs', text: expect.stringContaining(`mend the Profile ${profileOf('site')}, which cannot be read`) as string, command: null })
+    expect((await gone())[0]!.text).not.toContain('remove')
+  })
+
+  it('a name of several words is quoted in the command', async () => {
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  My Notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n    update: git pull\n`)
+    expect(await gone()).toMatchObject([{ name: 'My Notes', command: 'qmd collection remove "My Notes"' }])
+  })
+
+  it('a file in the place of the folder is named too', async () => {
+    const { origin, work } = repo('client-a')
+    register('site', [work], { collections: ['site-tickets'] })
+    clone(origin, copy)
+    writeFileSync(join(copy, 'tickets'), 'a file\n')
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  site-tickets:\n    path: ${JSON.stringify(join(copy, 'tickets'))}\n    update: ${JSON.stringify(line('site'))}\n`)
+    expect(await gone()).toMatchObject([{ name: 'site-tickets', command: 'qmd collection remove site-tickets' }])
   })
 
   it('the copy of index.yml cannot be written: the log says so, qmd stops as it would have, the lock is let go', async () => {
@@ -893,7 +926,7 @@ describe('the copy stays as it is', () => {
     // The first clone, and the pull of a copy that is the Project's own: some versions of git name the user of the URL there.
     removeTestTree(copy)
     const first = await script('qmd-collections', 'site')
-    expect(first.stderr).toContain('cloning http://127.0.0.1:1/team/site.git (main) into')
+    expect(first.stderr).toContain(`the copy ${copy} cannot be made: cloning http://127.0.0.1:1/team/site.git (main) failed: `)
     clone(b.origin, copy)
     git(copy, 'remote', 'set-url', 'origin', 'http://127.0.0.1:1/team/site.git')
     const pull = await scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-remote.cjs'))}`, ASK_URL: 'http://alice:s3cret@127.0.0.1:1/team/site.git' }, 'qmd-sync-main', 'site')

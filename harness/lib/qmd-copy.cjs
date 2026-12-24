@@ -187,7 +187,7 @@ const thrown = (error) => {
 /**
  * The profiles of this machine, in the folders bin/profile looks in: { name, silent, copy, collections }. Read as files, not
  * through bin/profile, which answers only when the repository is there. One that cannot be read may name the copy:
- * `unreadable` gets the error with its name, and by default it is thrown.
+ * `unreadable` gets the error with its name, the name and the file, and by default the error is thrown.
  */
 function readProfiles(unreadable = thrown) {
     const dirs = process.env.CLAUDE_PROFILES_DIR ? [process.env.CLAUDE_PROFILES_DIR] : [path.join(q.harnessHome(), "projects"), path.join(os.homedir(), ".claude", "profiles")]
@@ -202,7 +202,7 @@ function readProfiles(unreadable = thrown) {
                 const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
                 found.set(name, { name, silent: profile.mode === "silent", copy: copyOf({ ...profile, name }).copy, collections })
             } catch (error) {
-                unreadable(new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error }))
+                unreadable(new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error }), name, file)
             }
         }
     }
@@ -304,13 +304,20 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
 }
 
 // --- the folders qmd runs its lines in ----------------------------------------------------------
+function isFolder(at) {
+    try {
+        return fs.statSync(at).isDirectory()
+    } catch {
+        return false
+    }
+}
 const hasGit = (copy) => fs.existsSync(path.join(copy, ".git"))
 /** The folder of a collection that keepFolders may make, by the profiles `copies`: a qmd-sync-main line of one of them keeps it, inside its copy. Else null. */
 function folderInCopy(c, copies) {
     const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
     let there = folder // the part of the path that is there
     while (!fs.existsSync(there) && there !== path.dirname(there)) there = path.dirname(there)
-    return copies.some(({ name, copy }) => q.syncProfile(c.update) === name && hasGit(copy) && within(there, copy)) ? folder : null
+    return copies.some(({ name, copy }) => q.syncProfile(c.update) === name && hasGit(copy) && isFolder(there) && within(there, copy)) ? folder : null
 }
 /**
  * Makes the folder of each collection that a qmd-sync-main line keeps up to date, when the repository in the copy
@@ -320,8 +327,8 @@ function folderInCopy(c, copies) {
  * missing in one stops the others; one whose profile cannot be read is passed over. Only inside a copy that is there,
  * links followed. Never throws: without a folder qmd stops as it would have.
  *
- * shortcut: a file where the folder belongs still stops qmd (passOver takes its command away, and the read of the file
- * as a folder fails then), redo when a repository has one there.
+ * shortcut: a file where the folder belongs still stops qmd: missingFolders names the collection and passOver takes its
+ * command away, but the read of the file as a folder fails then. Redo when a repository has one there.
  */
 function keepFolders() {
     let copies
@@ -344,18 +351,25 @@ function keepFolders() {
 /**
  * The collections that would end `qmd update`: with an `update:` line and without their folder, looked for as qmd does
  * it, from the home folder and with no `~`. A copy that was deleted whole, a removed project whose collections stayed, a
- * folder of a person. worfy removes none of them: { name, updateLine, text: what is wrong and what to do, command: that
- * in a terminal }. Writes nothing; an index.yml that is not understood has none.
+ * folder of a person; a file in the place of the folder counts too. worfy removes none of them: { name, updateLine,
+ * text: what is wrong and what to do, command: that in a terminal, null when a Profile is to be mended first }. Writes
+ * nothing; an index.yml that is not understood has none.
  */
 function missingFolders() {
     try {
-        const copies = readProfiles(() => {})
-        const gone = indexCollections().filter((c) => c.update && !fs.existsSync(path.resolve(q.home(), c.path)))
+        const unread = new Map()
+        const copies = readProfiles((_error, name, file) => unread.set(name, file))
+        const gone = indexCollections().filter((c) => c.update && !isFolder(path.resolve(q.home(), c.path)))
         return gone.map((c) => {
             const project = copies.find(({ name, silent, copy }) => !silent && q.syncProfile(c.update) === name && !hasGit(copy) && within(c.path, copy))
-            const command = project ? `node "${path.join(__dirname, "..", "bin", "qmd-collections")}" ${project.name}` : `qmd collection remove ${c.name}`
-            const what = project ? "to clone the copy again, run" : "bring the folder back, or remove the collection with"
-            return { name: c.name, updateLine: c.updateLine, text: `${c.name}: its folder ${c.path} is not there, so qmd does not update it; ${what}: ${command}`, command, kept: folderInCopy(c, copies) !== null }
+            const profile = unread.get(q.syncProfile(c.update))
+            const name = /^[\w.-]+$/.test(c.name) ? c.name : `"${c.name}"`
+            const [what, command] = project
+                ? ["to clone the copy again, run: ", `node "${path.join(__dirname, "..", "bin", "qmd-collections")}" ${project.name}`]
+                : profile
+                  ? [`mend the Profile ${profile}, which cannot be read`, null]
+                  : ["bring the folder back, or remove the collection with: ", `qmd collection remove ${name}`]
+            return { name: c.name, updateLine: c.updateLine, text: `${c.name}: its folder ${c.path} is not there, so qmd does not update it; ${what}${command ?? ""}`, command, kept: folderInCopy(c, copies) !== null }
         })
     } catch {
         return []
@@ -385,4 +399,4 @@ function passOver(say) {
     return { QMD_CONFIG_DIR: folder, QMD_INDEX_YML: index }
 }
 
-module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, realOf, sameRepository, within, withoutUser }
+module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, putClone, realOf, sameRepository, within, withoutUser }
