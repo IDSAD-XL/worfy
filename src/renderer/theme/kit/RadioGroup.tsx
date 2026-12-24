@@ -7,11 +7,13 @@
  * native `<button type="button">`, so the control rules of tokens.css and the callers' `button`
  * styles keep applying. Base UI draws a hidden `<input type="radio">` (`aria-hidden`, `tabindex=-1`)
  * next to each radio; a focus trap that lists focusable elements skips elements with `tabindex=-1`.
- * The look is the caller's classes; this file adds none.
+ * The look of Radio is the caller's classes. RadioOption is the ready one: a circle and its text, as
+ * Checkbox.tsx, in place of the native `<input type="radio">` (worfy-polish ticket 363).
  */
 import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { useCallback, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import './choice.css'
 
 /** A radio that Home or End may choose: neither disabled nor marked inactive. */
 const CHOOSABLE = '[role="radio"]:not(:disabled, [aria-disabled="true"])'
@@ -56,6 +58,18 @@ export function Radio({ value, ...rest }: RadioProps) {
   // Base UI types the props for its default `<span>`; with `nativeButton` they land on the button.
   const props = rest as Omit<BaseRadio.Root.Props, 'value'>
   return <BaseRadio.Root {...props} value={value} nativeButton render={(own) => <RadioButton {...own} />} />
+}
+
+/** A Radio with worfy's look: a circle, then its text. */
+export function RadioOption({ className, children, ...rest }: RadioProps) {
+  return (
+    <Radio {...rest} className={className === undefined ? 'w-choice' : `w-choice ${className}`}>
+      <span className="w-choice__box w-choice__box--round" aria-hidden="true">
+        <span className="w-choice__dot" />
+      </span>
+      <span className="w-choice__text">{children}</span>
+    </Radio>
+  )
 }
 
 /**

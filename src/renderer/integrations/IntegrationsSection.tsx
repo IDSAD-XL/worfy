@@ -21,7 +21,7 @@
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
 // one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
   integrationAccounts,
@@ -35,15 +35,17 @@ import {
 } from '../../shared/integrations/types'
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { IntegrationAccountChoice, IntegrationListItem, IntegrationToolInfo, MachineIntegration } from '../../shared/ipc/integrations'
-import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
+import { VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
+import { Select, SelectChevron, type SelectOption } from '../theme/Select'
 import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
-import { accountsHintNeeded, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
+import { accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
 import './integrations.css'
 
 export const ONLY_ON_PROJECT_MACHINE = "On the Project's machine only: a token never crosses the link."
@@ -95,63 +97,89 @@ export interface IntegrationReachProps {
   integration: Integration
   /** The Machine's Vendor accounts. */
   accounts: readonly IntegrationAccountChoice[]
+  /** The value of a line «Used in» over the others (Settings → Integrations). */
+  usedIn?: ReactNode
   disabled: boolean
   onOnIn: (onIn: IntegrationOnIn) => void
   onAccounts: (vendor: VendorId, accounts: IntegrationAccounts) => void
 }
 
+/** The two answers of «On in». */
+const ON_IN_OPTIONS: readonly SelectOption<IntegrationOnIn>[] = [
+  { value: 'projects', label: 'Projects that turn it on' },
+  { value: 'all', label: 'All Projects' },
+]
+
 /**
  * «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01): a choice of the Projects it is on in, and a
- * line per Vendor — All, or the accounts ticked. Settings → Integrations and a Project's Integrations show the same.
+ * line per Vendor — All, or the accounts ticked. Settings → Integrations and a Project's Integrations show the same:
+ * lines «name — value» with one left edge for the names and one for the values, under the row's head (worfy-polish
+ * ticket 363). A Vendor with nothing to choose has no line (accountsShown).
  */
-export function IntegrationReach({ integration, accounts, disabled, onOnIn, onAccounts }: IntegrationReachProps) {
+export function IntegrationReach({ integration, accounts, usedIn, disabled, onOnIn, onAccounts }: IntegrationReachProps) {
   const label = integration.label
+  const vendors = accountsShown(integration, accounts)
   return (
-    <div className="w-int__sub" data-testid="integration-reach">
-      <label className="w-int__check">
-        On in
-        <select value={integrationOnIn(integration)} disabled={disabled} aria-label={`On in: ${label}`} onChange={(event) => onOnIn(event.target.value as IntegrationOnIn)} data-testid="integration-on-in">
-          <option value="projects">Projects that turn it on</option>
-          <option value="all">All Projects</option>
-        </select>
-      </label>
-      {VENDOR_IDS.map((vendor) => {
-        const ofVendor = accounts.filter((account) => account.vendor === vendor)
-        const allowed = integrationAccounts(integration, vendor)
-        const ids = ofVendor.map((account) => account.id)
-        return (
-          <span key={vendor} className="w-int__check" data-testid={`integration-accounts-${vendor}`}>
-            {VENDOR_LABELS[vendor]}:
-            <label className="w-int__check">
-              <input
-                type="checkbox"
-                checked={allowed === 'all'}
-                disabled={disabled}
-                aria-label={`${VENDOR_LABELS[vendor]}, all accounts: ${label}`}
-                onChange={(event) => onAccounts(vendor, nextAccounts(allowed, ids, { all: event.target.checked }))}
-              />
-              All
-            </label>
-            {ofVendor.map((account) => (
-              <label key={account.id} className="w-int__check">
-                <input
-                  type="checkbox"
-                  checked={allowed === 'all' || allowed.includes(account.id)}
-                  disabled={disabled || allowed === 'all'}
-                  aria-label={`${VENDOR_LABELS[vendor]}, ${account.label}: ${label}`}
-                  onChange={(event) => onAccounts(vendor, nextAccounts(allowed, ids, { account: account.id, on: event.target.checked }))}
-                />
-                {account.label}
-              </label>
-            ))}
-          </span>
-        )
-      })}
-      {accountsHintNeeded(accounts) ? (
-        <span className="w-int__note" data-testid="integration-accounts-hint">
-          All lets every account of the Vendor use it: a work Integration reaches a personal account too. Tick the accounts it is for.
-        </span>
-      ) : null}
+    <div className="w-int__reach" data-testid="integration-reach">
+      {usedIn === undefined ? null : (
+        <>
+          <span className="w-int__reach-name">Used in</span>
+          {usedIn}
+        </>
+      )}
+      <span className="w-int__reach-name">On in</span>
+      <Select
+        className="w-int__on-in"
+        value={integrationOnIn(integration)}
+        options={ON_IN_OPTIONS}
+        disabled={disabled}
+        aria-label={`On in: ${label}`}
+        onChange={onOnIn}
+        data-testid="integration-on-in"
+      />
+      {vendors.length === 0 ? null : (
+        <>
+          <span className="w-int__reach-name">Accounts</span>
+          <div className="w-int__accounts">
+            {vendors.map((vendor) => {
+              const ofVendor = accounts.filter((account) => account.vendor === vendor)
+              const allowed = integrationAccounts(integration, vendor)
+              const ids = ofVendor.map((account) => account.id)
+              return (
+                <div key={vendor} className="w-int__vendor" role="group" aria-label={`${VENDOR_LABELS[vendor]} accounts: ${label}`} data-testid={`integration-accounts-${vendor}`}>
+                  <span className="w-int__reach-name">{VENDOR_LABELS[vendor]}</span>
+                  <span className="w-int__ticks">
+                    <Checkbox
+                      checked={allowed === 'all'}
+                      disabled={disabled}
+                      aria-label={`${VENDOR_LABELS[vendor]}, all accounts: ${label}`}
+                      onCheckedChange={(all) => onAccounts(vendor, nextAccounts(allowed, ids, { all }))}
+                    >
+                      All
+                    </Checkbox>
+                    {ofVendor.map((account) => (
+                      <Checkbox
+                        key={account.id}
+                        checked={allowed === 'all' || allowed.includes(account.id)}
+                        disabled={disabled || allowed === 'all'}
+                        aria-label={`${VENDOR_LABELS[vendor]}, ${account.label}: ${label}`}
+                        onCheckedChange={(on) => onAccounts(vendor, nextAccounts(allowed, ids, { account: account.id, on }))}
+                      >
+                        {account.label}
+                      </Checkbox>
+                    ))}
+                  </span>
+                </div>
+              )
+            })}
+            {accountsHintNeeded(accounts) ? (
+              <span className="w-int__note" data-testid="integration-accounts-hint">
+                All lets every account of the Vendor use it: a work Integration reaches a personal account too. Tick the accounts it is for.
+              </span>
+            ) : null}
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -371,7 +399,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             <span>Add Jira, Linear, Notion… An account already on this Machine turns on here with one click, without a second sign-in.</span>
           </div>
         ) : (
-          <ul className="w-int__rows">
+          <ul className="w-int__rows w-int__rows--worfy">
             {rows.map(({ integration, project: entry, blocked = [] }) => {
               const id = integration.id
               const status = statusOf(id)
@@ -408,13 +436,6 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       {service} · {subLine(integration, status)}
                     </div>
                     {others.length > 0 ? <div className="w-int__sub">Also used in {others.join(', ')}</div> : null}
-                    <IntegrationReach
-                      integration={integration}
-                      accounts={accounts}
-                      disabled={locked}
-                      onOnIn={(onIn) => void setOnIn(id, onIn)}
-                      onAccounts={(vendor, allowed) => void setAccountsOf(id, vendor, allowed)}
-                    />
                   </div>
                   <span className="w-int__cost" data-testid="integration-cost" title="Counted after this Project's Tools filter: what its Sessions get in every request to the model.">
                     {status.state === 'checking' ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
@@ -441,8 +462,9 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       label={`Tools of ${integration.label}`}
                       layer="dialogMenu"
                       trigger={
-                        <button type="button" className="w-int__filter" disabled={locked} aria-label={`Tools of ${integration.label}: ${filterName(entry.tools)}`} data-testid="integration-filter">
-                          {filterName(entry.tools)} ▾
+                        <button type="button" className="w-select w-int__filter" disabled={locked} aria-label={`Tools of ${integration.label}: ${filterName(entry.tools)}`} data-testid="integration-filter">
+                          <span className="w-select__value">{filterName(entry.tools)}</span>
+                          <SelectChevron />
                         </button>
                       }
                     >
@@ -473,38 +495,29 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                     </Menu>
                   )}
                   {everywhere ? (
-                    <label className="w-int__check" title="On in every Project of this Machine: tick to turn it off in this one.">
-                      <input
-                        type="checkbox"
-                        checked={!entry.enabled}
-                        disabled={locked}
-                        aria-label={`Off here: ${integration.label}`}
-                        onChange={(event) => void setEnabled(id, !event.target.checked)}
-                      />
-                      Off here
-                    </label>
-                  ) : (
-                    <label className="w-int__check">
-                      <input
-                        type="checkbox"
-                        checked={entry.enabled}
-                        disabled={locked}
-                        aria-label={`Enabled in this Project: ${integration.label}`}
-                        onChange={(event) => void setEnabled(id, event.target.checked)}
-                      />
-                      Enabled
-                    </label>
-                  )}
-                  <label className="w-int__check" title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window.">
-                    <input
-                      type="checkbox"
-                      checked={entry.autopilot}
+                    <Checkbox
+                      checked={!entry.enabled}
                       disabled={locked}
-                      aria-label={`Available to Autopilot: ${integration.label}`}
-                      onChange={(event) => void setAutopilot(id, event.target.checked)}
-                    />
+                      title="On in every Project of this Machine: tick to turn it off in this one."
+                      aria-label={`Off here: ${integration.label}`}
+                      onCheckedChange={(off) => void setEnabled(id, !off)}
+                    >
+                      Off here
+                    </Checkbox>
+                  ) : (
+                    <Checkbox checked={entry.enabled} disabled={locked} aria-label={`Enabled in this Project: ${integration.label}`} onCheckedChange={(enabled) => void setEnabled(id, enabled)}>
+                      Enabled
+                    </Checkbox>
+                  )}
+                  <Checkbox
+                    checked={entry.autopilot}
+                    disabled={locked}
+                    title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window."
+                    aria-label={`Available to Autopilot: ${integration.label}`}
+                    onCheckedChange={(autopilot) => void setAutopilot(id, autopilot)}
+                  >
                     Autopilot
-                  </label>
+                  </Checkbox>
                   <Menu
                     open={menu?.kind === 'more' && menu.id === id}
                     onOpenChange={(next) => setMenu(next ? { kind: 'more', id } : null)}
@@ -539,6 +552,13 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       Remove from Machine…
                     </MenuItem>
                   </Menu>
+                  <IntegrationReach
+                    integration={integration}
+                    accounts={accounts}
+                    disabled={locked}
+                    onOnIn={(onIn) => void setOnIn(id, onIn)}
+                    onAccounts={(vendor, allowed) => void setAccountsOf(id, vendor, allowed)}
+                  />
                 </li>
               )
             })}
