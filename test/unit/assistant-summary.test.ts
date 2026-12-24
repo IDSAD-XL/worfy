@@ -341,6 +341,19 @@ describe('a request that gives no text', () => {
     expect(w.asked).toHaveLength(3)
   })
 
+  it('a state that cannot be read makes no request; the log names the kind of the error, never what was read', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    Object.defineProperty(w, 'answers', { get: () => { throw new SyntaxError(`Unexpected token in ${QUESTION}`) } })
+    w.workflow(SHOP.path, { epics: [], tickets: [{ epic: 'cart', num: 7, title: 'VAT', state: 'blocked', statusAt: null }] })
+    w.items.push(waits({ id: 'ticket', source: 'ticket-waits', kind: 'question', subject: { kind: 'ticket', id: 'cart/7', label: 'cart 07' } }))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(1)
+    expect(w.teller.view()).toMatchObject({ shown: { id: 'text-1' }, writing: false })
+    expect(new Set(w.logged)).toEqual(new Set(['[assistant] the state of worfy could not be read for the Summary (SyntaxError)']))
+  })
+
   it('after stop() nothing goes and no timer is left', async () => {
     const w = await shown()
     w.items.push(pr(1))

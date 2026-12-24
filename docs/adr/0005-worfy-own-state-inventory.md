@@ -317,3 +317,8 @@ worfy ничего не пишет в репозитории Project-ов — н
     их, пока они не изменены. В рабочие копии и в папку Project-а вне `.claude/worktrees/` ничего не пишется.
   - Remove worktree, после подтверждения человека, убирает worktree-ы run-а и всё, что лежит в папке run-а рядом с ними;
     папка, в которой есть чужой git-репозиторий, остаётся.
+- 2026-12-24 — `worfy-polish` Ticket 370 ([ADR-0114](0114-assistant-app-session.md), Amendment того же дня): в
+  `<WORFY_DATA_DIR>/assistant/window.json` новое поле `summary` — последний текст Summary, момент, на который он верен, и
+  hash-и состояния, о котором он написан. Скрытые Masking-ом значения лежат там только placeholder-ами. `morningDay` в
+  `assistant/wake.json` — теперь день последнего утреннего пробуждения. В `assistant/usage.json` новый вид вызова
+  `summary`; версия worfy старше этой такой файл отложит и начнёт счёт заново.

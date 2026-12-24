@@ -69,6 +69,8 @@ export function textOf(answer: string): string {
   return text.length > SUMMARY_TEXT_MAX ? `${text.slice(0, SUMMARY_TEXT_MAX - 1)}…` : text
 }
 
+const nameOf = (error: unknown): string => (error instanceof Error ? error.name : 'unknown error')
+
 export class SummaryTeller {
   private readonly watchers = new Set<unknown>()
   /** `lost`: it is of an earlier process, and its hidden values went with that. */
@@ -150,7 +152,7 @@ export class SummaryTeller {
     } catch (error) {
       this.unplan()
       this.writing = this.out !== null
-      this.deps.log('[assistant] the state of worfy could not be read for the Summary', error)
+      this.unread(error)
     }
     this.tell()
   }
@@ -237,7 +239,7 @@ export class SummaryTeller {
       instructions = this.deps.instructions()
     } catch (error) {
       this.problem = { kind: 'failed', until: null }
-      this.deps.log('[assistant] the state of worfy could not be read for the Summary', error)
+      this.unread(error)
       return
     }
     const abort = new AbortController()
@@ -264,7 +266,7 @@ export class SummaryTeller {
         this.failed = marks
         this.problem = { kind: late ? 'timed-out' : 'failed', until: null }
         // The kind of the error alone: its text may quote what was sent.
-        this.deps.log(`[assistant] the text of the Summary was not written (${late ? 'no answer in time' : error instanceof Error ? error.name : 'unknown error'})`)
+        this.deps.log(`[assistant] the text of the Summary was not written (${late ? 'no answer in time' : nameOf(error)})`)
       })
       .finally(() => {
         clearTimeout(timer)
@@ -272,6 +274,11 @@ export class SummaryTeller {
         this.look()
       })
       .catch((error: unknown) => this.deps.log('[assistant] the Summary could not go on', error))
+  }
+
+  /** The kind of the error alone, as below: its text may quote what was read. */
+  private unread(error: unknown): void {
+    this.deps.log(`[assistant] the state of worfy could not be read for the Summary (${nameOf(error)})`)
   }
 
   private spent(spend: SummarySpend): void {

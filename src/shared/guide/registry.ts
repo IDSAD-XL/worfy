@@ -37,7 +37,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'vendors', title: 'Vendors', keys: ['codex', 'chatgpt sign-in', 'vendor accounts', 'default vendor'] },
   { id: 'integrations', title: 'Integrations', keys: ['mcp server', 'connector', 'jira', 'linear', 'notion', 'sentry', 'figma', 'add to claude.ai'] },
   { id: 'schedules', title: 'Schedules', keys: ['needs accept', 'rrule', 'catch-up', 'recurring prompt'] },
-  { id: 'assistant', title: 'Assistant', keys: ['duties', 'action modes', 'attention items', 'morning summary', 'speech card'] },
+  { id: 'assistant', title: 'Assistant', keys: ['duties', 'action modes', 'attention items', 'what goes on now', 'speech card'] },
   { id: 'masking', title: 'Masking', keys: ['placeholders', 'secrets', 'masked values', 'send as is', 'detect only'] },
   { id: 'product-session', title: 'Product Session', keys: ['mind map', 'critic', 'accepted advice'] },
   { id: 'code-stories', title: 'Code stories', keys: ['story view', 'pr story', 'story-check'] },

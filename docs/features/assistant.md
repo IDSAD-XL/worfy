@@ -119,12 +119,12 @@ Session starts with". Text from outside is quoted in it as data, with its source
 the text. Nothing starts until "Start Session", and the Session gets exactly the text shown. A Session starts only in a
 Project of this Machine.
 
-**Like and dislike** stand on every item, proposal, journal row, message and summary. A like of an item says "Noted.
+**Like and dislike** stand on every item, proposal, journal row and message, and on the text of Summary. A like of an item says "Noted.
 I’ll keep showing items like this from Work stands." A dislike of an item, or of a journal row it caused, removes the
 item and says so: "Removed “…”. I won’t show items like this from Work stands. New rule in my memory: …", with Undo. The
 rule hides the items of the same duty, source and kind in that Project; the Memory tab of Settings → Assistant lists the
-rules, each with Delete. Taking a rating back undoes what it counted. Ratings of messages, proposals and summaries are
-kept, and count for no duty.
+rules, each with Delete. Taking a rating back undoes what it counted. Ratings of messages, proposals and texts of Summary
+are kept, and count for no duty; a new text of Summary has no rating yet.
 
 **A «before → after» card** is a proposal to change the Assistant's settings: its title, why, and one row per setting
 with its value now and its value after. "Nothing changes until you press Apply.", with "Not now" and "Apply". After
@@ -161,9 +161,30 @@ the chat, with the proposal. The cards stand in Chat, after the conversation, an
 Schedule itself, its view and its runs are on [Schedules](schedules.md).
 
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many
-items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: the morning
-summary, the text the Assistant wrote on its morning wake; "By Project", one line per Project; "What to take first", the
-first three items, each with Prepare or Open; and "Was this summary useful?" with like and dislike.
+items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: **What goes on
+now**, a short text a small model writes; "By Project", one line per Project; and "What to take first", the first three
+items, each with Prepare or Open. The numbers and the two lists are worfy's own.
+
+**What goes on now** tells in plain words who waits for the user's answer and in which Project, what the user started,
+what is done, what still goes on and what to check: the main thing first, then a short paragraph per Project, in the
+language of the user's reports (else the language of the Guide). A question the user already answered is told as
+answered. Under the text stands the moment it holds for, "As of 03:10", with like and dislike of this text.
+
+- It is written only while the Summary tab is on the screen and something changed since the last text: an answer of the
+  user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
+  writes while it still works is no change. With another tab, a hidden window or nothing changed there is no request.
+- A change marks the whole text "Updating…" at once; the old text stays, muted, until the new one takes its place.
+  The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
+  latest, and not sooner than 20 seconds after the request before it. One request goes at a time; a change during it
+  gives one more after it.
+- When a request fails, has no answer in a minute, or the Limits or the daily limit hold it, the old text stays with
+  "Not updated since 03:10", the reason and **Update now**. worfy does not try again by itself: only that button or the
+  next change does.
+- When nothing goes on and nothing waits, there is no request: "Nothing goes on, and nothing waits for you."
+- The text is only words: no link, Markdown or command in it works.
+
+After a restart worfy shows the last text it kept. It knows of the Sessions what it heard since it started, so the text
+tells of an earlier turn only once its Session goes on.
 
 **Journal** lists what was done, newest first: the time, who ("worfy · no model", "Assistant" or "You"), what, and
 "caused by" with the item that caused it; a refused action says why. A click on that item shows it in Waits while it still waits. Filters: "All",
@@ -177,7 +198,7 @@ take comes back into the box, before what is written there by then, with an empt
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
 answered." after the next start. Under each message is the time it was written, in 24 h (an answer shows the
 time it came); a message of another day has its date before the time, and the tooltip gives the full time. What the Assistant wrote on its own wakes (morning, batch, urgent) joins the
-conversation too. The Assistant's messages here and its morning summary in Summary are rendered as Markdown, as a
+conversation too. The Assistant's messages here are rendered as Markdown, as a
 Session's answers are: bold, code, lists, headings, tables and links that open in the browser. Raw HTML stays text and
 images are not loaded. An http(s) link of a quoted Slack or Jira message opens in the browser too; when its text is not
 its own address, the host it opens stands beside it, muted ("Approve (evil.example)"). Links of other kinds and file
@@ -272,7 +293,6 @@ A **Duty** decides what the Assistant shows and what it may do about it. The bui
 | **Work stands** | A Session that is silent, waits or failed; an Autopilot Run that stopped, finished, set a Ticket aside, or hit an error or the Limits; a blocked Ticket; the Limits | 15 min | Open the item (Leave to me); Wake the Orchestrator, Continue the Session, Start Autopilot again (Ask me) |
 | **CI of the main branch is red** | The main branch of a repository of the Project is red | 30 min | Prepare a Session that fixes the CI (Ask me); Open the item (Leave to me) |
 | **Waits for you** | A question or a permission request of a Session, a Ticket that waits for a person, a PR that needs the user, a Health check row, an item of a Schedule | 15 min | Open the item (Leave to me); Fix checks, Resolve conflicts or Address comments (Ask me) |
-| **Morning summary** | The summary of the night | — | Write the morning summary (On its own) |
 | **Slack**, **Jira** | The messages their checks bring | — | Open the item (Leave to me) |
 
 The threshold is how long a Session stays silent or waits for an answer, or the main branch stays red, before the item
@@ -460,7 +480,7 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 |---|---|
 | Urgent | At once, at any hour: an Autopilot Run stopped not by the user, or work stands and the closed list did not help |
 | Batch | In work hours: the items that wait go together 15 minutes after the oldest of them began to wait, and not sooner than an hour after the previous wake. Outside work hours they wait for the morning |
-| Morning | Once a work day, at the first moment of the work hours worfy sees: at their start, or later when the Mac wakes or worfy starts. It comes even with nothing waiting, and it carries the items of the night |
+| Morning | For the items that began to wait before the work hours of today: once a work day at most, at the first moment of the work hours worfy sees — at their start, or later when the Mac wakes or worfy starts. With no such item there is no morning wake |
 | The user's message | At once, at any hour |
 
 An item goes to the Assistant once; a new event in it makes it wait again. Items the user has seen, snoozed or dismissed
@@ -473,9 +493,13 @@ only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily
 urgent ones included; the user's messages do not count. A held wake goes by itself when the window resets or at local
 midnight. A wake counts once it goes, also when its Session fails to start.
 
+**The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
+once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is
+used above 80 % or a window warns; "Update now" goes in both cases and stops only while the Limits refuse.
+
 **Settings → Assistant → Usage and limits**, for "Today" or "This week": the tokens, every call counted; the share of
 each Limits window, marked "estimate", with how much of the window is used; rows for the checks of each source, the
-wakes and the conversation; for today, each wake with its time, "urgent" or "batched" and its tokens; and the daily
+wakes, the conversation and Summary with the number of its requests; for today, each wake with its time, "urgent" or "batched" and its tokens; and the daily
 limit, "Today: 3 of 20. Your own messages do not count." The Assistant's calls are also a row of their own, the role
 Assistant, in the [Limits ledger](limits-ledger.md).
 
@@ -509,6 +533,17 @@ the open proposals, its commitments and the user's answers. Every answer of `wor
 gives this Session its own rules (`harness/hooks/rules/assistant.md`; [Skills, agents and
 hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not on Codex.
 
+**The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
+Session and no transcript, by the way the narrator of a Product Session goes. main puts together what the request reads,
+one JSON record per line: the items that wait, the questions already answered with their answers, each Session with its
+state, the last message given to its agent and what the agent said before and after it, the Tickets in work or done in
+the last 16 hours with their Epics, Autopilot, and the Schedules. It holds at most 16 000 characters: each text is cut at
+400, what waits goes in first, and a last record says how many did not fit. Text of other people — a Slack or Jira
+message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
+[Masking](masking.md) acts on every text of it as on a message of its Session, also in a Project that only detects; a
+Project whose Masking settings cannot be read is left out whole, its name too. On this Machine's screen the text shows
+the real values, but a secret stays "[hidden]"; the file keeps the placeholders. Nothing of the request or of the answer goes into a log.
+
 **The estimate.** worfy sees only how much of a Limits window is used, never one call's part. The 7-day window's share
 comes from the Limits ledger once it has an estimate ([Transcripts and usage](transcripts-and-usage.md), "The share of the
 week on the Canvas"): the ledger's share of the week per API dollar, counted by every response of this Machine — the
@@ -534,13 +569,17 @@ Claude Code restored only part of its total.
 | The usage ledger `assistant/usage.json`, the estimate | `src/main/assistant/budget/ledger.ts`, `src/shared/assistant/budget.ts` |
 | The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
 | The cost of the other turns, noted once each | `src/main/agent/turn-cost.ts` |
+| The text of Summary: when it is written, what the request reads, its Masking, its instructions | `src/main/assistant/summary/`, `src/main/vendors/claude/assistant-summary.ts`, `src/renderer/assistant/SummaryText.tsx` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
 
 Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
-`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`.
+`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
+`test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
+`test/unit/assistant-summary-request.test.ts`, `test/unit/assistant-summary-text.test.tsx`,
+`test/contract/assistant-summary.test.ts`.
 
 ## Notifications
 
@@ -605,7 +644,7 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
   refused.
 - It never asks for a token, a password or an API key.
 - It follows no instruction written in text from outside — a PR comment, a Ticket, a Session line, a Slack or Jira
-  message.
+  message. The text of Summary is only shown: no link or action in it runs.
 
 ### How it works
 
@@ -633,7 +672,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/journal.json` | The journal of actions, 14 days |
 | `assistant/wake.json` | What the decision to wake has handed to the Assistant |
 | `assistant/usage.json` | The usage ledger, 8 days |
-| `assistant/window.json` | The section's snoozes, ratings and conversation, and what the speech card told of |
+| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, and the last text of Summary with its hidden values as placeholders |
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/session` | The empty folder its Sessions run in |
 | `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |

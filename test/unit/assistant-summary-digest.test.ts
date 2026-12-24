@@ -102,6 +102,21 @@ describe('Masking', () => {
     expect(w.teller.view().shown?.text).toBe('The agent uses [hidden].')
   })
 
+  it('a word the Project hides stays hidden in the names worfy itself puts in: of the Project, an Epic, a Run', async () => {
+    const w = await world()
+    w.masked.byCwd.set(SHOP.path, { level: 'allPersonal', ownWords: ['Nordwind', SHOP.name] })
+    w.workflow(SHOP.path, { epics: [{ epic: 'nordwind-cart', title: 'The cart of Nordwind' }], tickets: [{ epic: 'nordwind-cart', num: 1, title: 'Prices for Nordwind', state: 'work', statusAt: null }] })
+    w.autopilot({ projectId: SHOP.id, epic: 'nordwind-cart' })
+    w.items.push(waits({ id: 'mine' }))
+    const { digest, records, answer } = await asked(w)
+    expect(records.map((each) => each.kind)).toEqual(['now', 'waits for the person', 'autopilot run', 'ticket', 'epic'])
+    expect(digest).not.toMatch(/nordwind/iu)
+    expect(digest).not.toContain(SHOP.name)
+    // On the person's own screen the name is back.
+    await answer(`One ticket of ${String(records[1]!.project)} is in work.`)
+    expect(w.teller.view().shown?.text).toBe(`One ticket of ${SHOP.name} is in work.`)
+  })
+
   it('a Project whose Masking settings cannot be read is left out whole, its name too', async () => {
     const w = await world()
     w.session('s1')

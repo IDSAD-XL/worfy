@@ -185,7 +185,7 @@ function ticketEntries(projectId: string, project: string, { epics, tickets }: {
       record: (say) => ({
         kind: 'ticket',
         project,
-        number: `${ticket.epic} ${two(ticket.num)}`,
+        number: `${say(ticket.epic, DIGEST_LINE_MAX) ?? ''} ${two(ticket.num)}`,
         about: say(ticket.title, DIGEST_LINE_MAX),
         epic: say(titles.get(ticket.epic), DIGEST_LINE_MAX),
         state: works ? 'in work' : 'done',
@@ -204,7 +204,7 @@ function ticketEntries(projectId: string, project: string, { epics, tickets }: {
       until: null,
       // The records of its Tickets say what changed; one of them leaving by its age must not make the Epic news.
       mark: null,
-      record: (say) => ({ kind: 'epic', project, name, about: say(titles.get(name), DIGEST_LINE_MAX), tickets: own.length, done: count('done'), in_work: count('work'), blocked: count('blocked') }),
+      record: (say) => ({ kind: 'epic', project, name: say(name, DIGEST_LINE_MAX), about: say(titles.get(name), DIGEST_LINE_MAX), tickets: own.length, done: count('done'), in_work: count('work'), blocked: count('blocked') }),
     })
   }
   return out
@@ -227,7 +227,7 @@ function autopilotEntry(projectId: string, project: string, state: AutopilotStat
     at,
     until,
     mark: [state.epic, words],
-    record: () => ({ kind: 'autopilot run', project, epic: state.epic ?? undefined, state: words, ...more }),
+    record: (say) => ({ kind: 'autopilot run', project, epic: say(state.epic, DIGEST_LINE_MAX), state: words, ...more }),
   })
   if (state.status !== 'stopped') {
     const words = state.stopping ? 'finishes its last Tickets and stops' : state.status === 'waiting' ? `waits for ${WAITS_FOR[state.waitingFor ?? 'limits']}` : 'runs now'
@@ -332,7 +332,9 @@ export function digestText(entries: readonly SummaryEntry[], now: number, maskOf
       const masked = mask(text).replace(/\s+/gu, ' ').trim()
       return masked.length > cut ? `${cutMasked(masked, cut - 1)}…` : masked
     }
-    const line = JSON.stringify(entry.record(say))
+    const record = entry.record(say)
+    // The name of a Project may hold a word it hides, as any other text of it.
+    const line = JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
     if (size + line.length + 1 > max) {
       leftOut += 1
       continue
