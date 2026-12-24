@@ -145,8 +145,8 @@ back ([Cards](cards.md)).
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
 id, at its old place if clear, otherwise at the nearest clear place. A Card moves with its files and data, and an image with its file unless another Node shows it.
-A row names a Node by the title it was deleted with, or by its kind: "Session without a title", as every Session is named
-there, since its title is not kept with the entry.
+A row gives the Node's kind and title. One with no title of its own reads "Terminal without a title"; so does every Session,
+because the Trash does not keep the title its Node showed.
 
 **Archive.** worfy takes finished Session Nodes off the Canvas by itself, and nothing is deleted. The rule runs when the
 Project's Layout is first read and every 10 minutes. It takes a Session Node whose Session is not live, without Keep,
@@ -286,7 +286,7 @@ else's change.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
-- `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
+- `test/contract/trash.test.ts`, `test/unit/trash-popover.test.tsx`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
 - `test/contract/codex-thread-times.test.ts`: what Codex tells the archive of its threads, folder by folder.
 - `test/contract/archive-ticks.test.ts`: which Projects a tick of the archive reads, and the same decisions as reading all.
 - `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: the popovers of the Trash, the Archive and a history.

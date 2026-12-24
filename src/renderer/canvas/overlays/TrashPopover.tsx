@@ -15,8 +15,8 @@ import './trash.css'
 
 export const order = 30
 
-/** What a row calls a deleted Node: its title, else its kind ("Session without a title"); never its id. */
-const nameOf = (entry: TrashEntry): string => entry.title ?? `${kindLabel(entry.kind)} without a title`
+/** What stands after the kind for a Node without a title, so that the row reads "Session without a title"; never its id. */
+const UNTITLED = 'without a title'
 
 function ago(time: number, now: number): string {
   const minutes = Math.max(0, Math.round((now - time) / 60_000))
@@ -101,8 +101,8 @@ export default function TrashPopover() {
           {entries.map((entry) => (
             <li key={entry.label} className="w-trash__entry" data-testid="trash-entry" data-node-id={entry.nodeId}>
               <span className="w-trash__kind">{kindLabel(entry.kind)}</span>
-              <span className="w-trash__title" title={nameOf(entry)}>
-                {nameOf(entry)}
+              <span className="w-trash__title" title={entry.title ?? `${kindLabel(entry.kind)} ${UNTITLED}`}>
+                {entry.title ?? UNTITLED}
               </span>
               <span className="w-trash__time">{ago(entry.trashedAt, openedAt)}</span>
               <button type="button" className="w-trash__restore" {...writeAction(readOnly, () => restore(entry))}>

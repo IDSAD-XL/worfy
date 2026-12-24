@@ -33,11 +33,11 @@ afterEach(() => {
 const entry = (kind: string, title: string | null): TrashEntry => ({ label: '1766600000000-0a1b2c3d', trashedAt: Date.now(), nodeId: ID, kind, title, hasFiles: false })
 
 it.each([
-  ['session', null, 'Session', 'Session without a title'],
-  ['note', null, 'Note', 'Note without a title'],
-  ['image', null, 'Image', 'Image without a title'],
-  ['card', 'Plan', 'Card', 'Plan'],
-])('a row of a %s with the title %s says its kind and "%s · %s", with no id in the text or a tooltip', async (kind, title, label, name) => {
+  ['session', null, 'Session', 'without a title', 'Session without a title'],
+  ['note', null, 'Note', 'without a title', 'Note without a title'],
+  ['image', null, 'Image', 'without a title', 'Image without a title'],
+  ['card', 'Plan', 'Card', 'Plan', 'Plan'],
+])('a row of a %s with the title %s reads "%s %s" and its tooltip "%s", with no id in either', async (kind, title, label, name, tooltip) => {
   entries = [entry(kind, title)]
   render(
     <ReactFlowProvider>
@@ -49,7 +49,7 @@ it.each([
   expect(row.querySelector('.w-trash__kind')?.textContent).toBe(label)
   const shown = row.querySelector('.w-trash__title')
   expect(shown?.textContent).toBe(name)
-  expect(shown?.getAttribute('title')).toBe(name)
+  expect(shown?.getAttribute('title')).toBe(tooltip)
   expect(row.textContent).not.toContain(ID)
   expect([...row.querySelectorAll('[title]')].map((each) => each.getAttribute('title')).join(' ')).not.toContain(ID)
 })
