@@ -60,10 +60,15 @@ export function Radio({ value, ...rest }: RadioProps) {
   return <BaseRadio.Root {...props} value={value} nativeButton render={(own) => <RadioButton {...own} />} />
 }
 
+export interface RadioOptionProps extends RadioProps {
+  /** Drawn as a card: a border around it and the whole width of its place, for an option with a line under its name. */
+  card?: boolean
+}
+
 /** A Radio with worfy's look: a circle, then its text. */
-export function RadioOption({ className, children, ...rest }: RadioProps) {
+export function RadioOption({ card = false, className, children, ...rest }: RadioOptionProps) {
   return (
-    <Radio {...rest} className={className === undefined ? 'w-choice' : `w-choice ${className}`}>
+    <Radio {...rest} className={['w-choice', card ? 'w-choice--card' : null, className ?? null].filter((name) => name !== null).join(' ')}>
       <span className="w-choice__box w-choice__box--round" aria-hidden="true">
         <span className="w-choice__dot" />
       </span>

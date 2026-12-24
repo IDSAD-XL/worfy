@@ -305,6 +305,17 @@ describe('isTextTarget', () => {
       for (const each of [field, area, select, editable, plain]) each.remove()
     }
   })
+
+  // worfy-polish ticket 365: the native fields they stand for kept Delete, ⌘Z and «?» from the Canvas.
+  it('is true on an own Checkbox, RadioOption and Select, and on what they hold; false on another button', () => {
+    for (const role of ['checkbox', 'radio', 'combobox']) {
+      const own = document.createElement('button')
+      own.setAttribute('role', role)
+      const text = own.appendChild(document.createElement('span'))
+      expect([isTextTarget(own), isTextTarget(text)], role).toEqual([true, true])
+    }
+    expect(isTextTarget(document.createElement('button'))).toBe(false)
+  })
 })
 
 // Electron hands an accelerator of the app menu only the key presses the page did not cancel

@@ -58,6 +58,22 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A choice as a card (`card` of RadioOption): the text of the window's size, the chosen one marked by its border too. */
+.w-choice--card {
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  font-size: var(--text-13);
+}
+.w-choice--card[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
 /* Inactive: muted text, and a ticked one keeps its mark without the fill of the active ones. */
 .w-choice:disabled {
   color: var(--text-muted);

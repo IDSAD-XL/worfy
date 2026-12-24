@@ -260,9 +260,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // Inactive controls the screens of this test do not show: a `.w-action` button with `disabled`
     // (Up of the folder browser at the root, Move up and Reset of Settings → Pipeline, which need
-    // a Linked machine or a Harness profile) and the label of a disabled checkbox (the Autopilot box
-    // of a read-only Browser profile). Drawn into the app's own document, so the app's own
-    // stylesheets style them.
+    // a Linked machine or a Harness profile) and the label of a disabled native checkbox, which
+    // tokens.css covers though worfy draws its own Checkbox, a button. Drawn into the app's own
+    // document, so the app's own stylesheets style them.
     await window.evaluate((buttons: string) => {
       const probe = (globalThis as unknown as { document: { createElement: (tag: string) => { innerHTML: string; style: { cssText: string } }; body: { append: (node: unknown) => void } } }).document
       const holder = probe.createElement('div')
