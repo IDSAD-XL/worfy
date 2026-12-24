@@ -31,6 +31,8 @@ describe('hookRun', () => {
   it.each([
     'bash ~/.claude/hooks/stop.sh && ~/bin/mine.sh',
     'bash ~/.claude/hooks/stop.sh || true',
+    '~/.claude/hooks/stop.sh && ~/bin/mine.sh',
+    '~/.claude/hooks/stop.sh | tee ~/hook.log',
     'node -r ~/preload.cjs ~/.claude/hooks/stop.sh',
     'node --import=./preload.mjs ~/.claude/hooks/stop.sh',
     'bash ~/.claude/hooks/stop.sh "$(cat ~/x)"',

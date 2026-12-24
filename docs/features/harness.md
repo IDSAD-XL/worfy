@@ -190,11 +190,11 @@ shows the icon "Move old Harness…", and the version chip has a red dot. The fo
 A row that cannot be removed offers Keep alone and says why. The old hook `hooks/session-end.sh`, which kept the log of
 a retrospective reminder the plugin no longer has, counts as a Harness file: its row and the row of its record in
 `settings.json` offer Remove. A hook has its row also when it runs its file through an interpreter: `bash`, `sh`, `zsh`,
-`node` or `python3`, with a path and options before the file. When worfy cannot tell what a hook command runs (`bash
--c`, `env`, a list of commands) and the command names a file the move can take, its row offers Keep alone, and Move is
-refused while that file is set to Remove. Your own script that only gets such a path as an argument has no row, stays,
-and does not stop the move. What the form does not list stays in `~/.claude`. Move is inactive, and the form says why,
-until the plugin is installed, enabled and of this build's version.
+`node` or `python3`, with a path and options before the file. When worfy cannot tell what a hook command runs (behind
+`env` or `cd`, or inside `bash -c`) and the command names a file the move can take, its row offers Keep alone, and Move
+is refused while that file is set to Remove. Your own script that only gets such a path as an argument has no row,
+stays, and does not stop the move. What the form does not list stays in `~/.claude`. Move is inactive, and the form says
+why, until the plugin is installed, enabled and of this build's version.
 
 After a consent dialog, everything the move takes or changes is copied to a folder `backup-<date>` in the Harness home,
 and only then do the steps run. A Harness file that is a link, a relative one too, is copied and put back as that link;
