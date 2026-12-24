@@ -213,7 +213,7 @@ there on its own wakes.
   message has that line too.
 - After some 55 minutes without a message of the user, a long conversation is compacted once, so that going on with it
   later costs less. The Assistant then goes on from a summary: small details may be gone, the messages in the tab are
-  not. A message written during it waits for its end, a minute or so, and the dots say "Summing up the conversation so
+  not. A message written during it waits for its end, 5 minutes at most, and the dots say "Summing up the conversation so
   far. Your message goes right after."
 
 Under each message is the time it was written, in 24 h (an answer shows the
