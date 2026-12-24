@@ -34,12 +34,16 @@ Source: сообщение владельца со снимком экрана, 
 
 - [x] Test: первый ответ пуст, connector появляется позже: сообщение уходит один раз; не появился за срок: отказ до модели с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts test/unit/assistant-check-scheduler.test.ts test/unit/assistant-error-kind.test.ts test/unit/assistant-intro.test.ts --repeats 9` exit 0 · mac - · f4d7dddf09ffa0151eabb748da580e0bc47339fb
 - [x] Test: tools connector-а приходят позже статуса; чужой сервер, появившийся позже, по-прежнему отказ до модели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts test/unit/assistant-check-scheduler.test.ts test/unit/assistant-error-kind.test.ts test/unit/assistant-intro.test.ts --repeats 9` exit 0 · mac - · f4d7dddf09ffa0151eabb748da580e0bc47339fb
 - [x] Test: ошибка на каждом шаге даёт в Settings причину с названием шага, без текста ошибки и без имён других connector-ов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-error-kind.test.ts test/unit/assistant-source-check.test.ts test/unit/assistant-check-scheduler.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts test/unit/assistant-check-scheduler.test.ts test/unit/assistant-error-kind.test.ts test/unit/assistant-intro.test.ts --repeats 9` exit 0 · mac - · f4d7dddf09ffa0151eabb748da580e0bc47339fb
 - [x] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · f4d7dddf09ffa0151eabb748da580e0bc47339fb
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: «Check now» у Slack и у Jira заканчивается успехом или понятной причиной.
   - needs: mac stable

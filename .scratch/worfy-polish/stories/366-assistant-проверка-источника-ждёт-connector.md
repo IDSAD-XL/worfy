@@ -12,29 +12,31 @@ Claude Code отвечает на первый `mcpServerStatus()` пустым 
 
 ## 2. Смотреть снова, пока ответ ещё может измениться
 
-Code: `src/main/vendors/claude/connector-check.ts:233-241` · key lines: 236
+Code: `src/main/vendors/claude/connector-check.ts:247-257` · key lines: 249, 251
 
 ```ts
-async function settled<T extends { early: boolean }>(look: () => Promise<T>, timing: ConnectorTiming): Promise<T> {
+async function settled<T extends { early: boolean }>(look: (limit: number) => Promise<T>, timing: ConnectorTiming): Promise<T> {
   const until = Date.now() + timing.settleMs
-  let found = await look()
+  const limit = answerLimit(timing)
+  let found = await look(limit)
   while (found.early && Date.now() < until) {
     await delay(timing.pollMs)
-    found = await look()
+    found = await look(limit)
   }
   return found
 }
+
 ```
 
-- Что делает: повторяет взгляд, пока он помечен `early`, но не дольше срока. Первый взгляд есть всегда.
+- Что делает: повторяет взгляд, пока он помечен `early`, но не дольше срока. Каждое чтение внутри взгляда получает предел: срок и ещё 5 секунд.
 - Почему здесь: файл назван в ticket-е; тот же срок и тот же шаг опроса были у прежнего ожидания.
-- Без него: решает первый ответ, а он пуст.
+- Без него: решает первый ответ, а он пуст; зависший Claude Code жил бы дальше и мог бы отправить сообщение поздно.
 - Требование: [Что делаем](../issues/366-assistant-проверка-источника-ждёт-connector.md#что-делаем)
-- Риски и пробелы test-ов: ответ, который не приходит совсем, этот срок не прерывает; такую проверку заканчивает общий предел в 10 минут.
+- Риски и пробелы test-ов: зависание уже после отправки сообщения этот предел не ловит, его заканчивают 10 минут scheduler-а.
 
 ## 3. Серверы: что ждёт, а что отказ сразу
 
-Code: `src/main/vendors/claude/connector-check.ts:312-325` · key lines: 319, 321
+Code: `src/main/vendors/claude/connector-check.ts:350-363` · key lines: 357, 359
 
 ```ts
 function serversLook(spec: ConnectorCallSpec, status: unknown): CallLook | null {
@@ -61,23 +63,24 @@ function serversLook(spec: ConnectorCallSpec, status: unknown): CallLook | null 
 
 ## 4. Tools приходят позже статуса
 
-Code: `src/main/vendors/claude/connector-check.ts:350-352` · key lines: 350, 351
+Code: `src/main/vendors/claude/connector-check.ts:388-391` · key lines: 389
 
 ```ts
-  if (held.size === 0) return { reason: `the context holds no read tool of ${name}`, early: true }
-  return { tokens, early: held.size < allowed.size }
+  const missing = allowed.size - held.size
+  if (missing > 0) return { reason: `the context lacks ${missing} of the ${allowed.size} read tools of ${name}`, early: true }
+  return { tokens, early: false }
 }
 ```
 
-- Что делает: без единого read tool вызов не идёт; пока пришли не все, взгляд ещё ранний.
+- Что делает: пока в контексте не все read tools connector-а, взгляд ранний; после срока это отказ, и причина называет, скольких не хватает.
 - Почему здесь: ticket говорит, что tools могут появиться позже статуса. Чужой tool отсеян выше, в той же функции.
-- Без него: модель получила бы платный вызов без tools.
+- Без него: модель без поиска ничего не нашла бы, проверка считалась бы успехом, и `since` ушёл бы за непрочитанные сообщения.
 - Требование: [Что делаем](../issues/366-assistant-проверка-источника-ждёт-connector.md#что-делаем)
-- Риски и пробелы test-ов: если один tool не приходит никогда, вызов идёт с остальными, но каждый раз ждёт весь срок.
+- Риски и пробелы test-ов: если Claude Code никогда не покажет один из них, проверка будет отказывать каждый раз.
 
 ## 5. Список connector-ов
 
-Code: `src/main/vendors/claude/connector-check.ts:256-259` · key lines: 257
+Code: `src/main/vendors/claude/connector-check.ts:288-291` · key lines: 289
 
 ```ts
 function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean {
@@ -86,11 +89,11 @@ function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean
 }
 ```
 
-- Что делает: не считает готовым список без claude.ai connector-ов, даже если в нём уже есть свои серверы человека.
+- Что делает: не считает готовым список, где нет connector-а этой проверки, даже если в нём уже есть другие connectors или свои серверы человека.
 - Почему здесь: ticket просит, чтобы `listConnectors` не принимал пустой первый ответ.
 - Без него: проверка говорит, что connector-а нет, хотя он подключён.
 - Требование: [Что делаем](../issues/366-assistant-проверка-источника-ждёт-connector.md#что-делаем)
-- Риски и пробелы test-ов: у человека совсем без connector-ов ответ приходит через 10 секунд.
+- Риски и пробелы test-ов: без нужного connector-а ответ приходит через 10 секунд; без сети и без connector-ов список одинаков, причина называет оба случая.
 
 ## 6. Ошибка называет шаг и код
 
@@ -133,18 +136,18 @@ Options вызова, `dontAsk`, `canUseTool`, запрет других connect
 
 ## 9. Как проверено
 
-`node scripts/vitest-electron.mjs` по изменённым test-ам с `--repeats 9` — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0; 22 mutant-а красные.
-Настоящий Claude Code не запускался: порядок событий взят из измерения в ticket-е и идёт на поддельных часах.
+`node scripts/vitest-electron.mjs` по изменённым test-ам с `--repeats 9` — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0; 32 mutant-а красные.
+Настоящий Claude Code не запускался: порядок событий взят из измерения в ticket-е и идёт на поддельных часах. Orchestrator проверил на настоящем head первого круга, без сообщения модели.
 
 ## Проверить себя
 
 ### 1. Почему чужой сервер в `pending` ждут, а в `needs-auth` — отказ сразу?
 Ответ: `pending` ещё может стать `disabled` или `failed`, то есть выключенным. Любой другой статус значит, что сервер уже запущен рядом, и ждать нечего.
-Строки: `src/main/vendors/claude/connector-check.ts:312-325`
+Строки: `src/main/vendors/claude/connector-check.ts:350-363`
 
 ### 2. В списке уже есть свои серверы человека, все `connected`. Почему список ещё не готов?
 Ответ: claude.ai connectors приходят отдельно и позже. Без них ответ «connector-а нет» был бы неверным.
-Строки: `src/main/vendors/claude/connector-check.ts:256-259`
+Строки: `src/main/vendors/claude/connector-check.ts:288-291`
 
 ### 3. Почему из ошибки берётся код, а не её текст?
 Ответ: текст может нести адрес, чужие слова или имя другого connector-а, а причину показывают в Settings и хранят на диске.
