@@ -507,7 +507,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
   only the user's text (`edited`), a discard, the mark of a Send in flight and the reason a Send failed (both in
   `error`), the text that Send posted (`sentBody`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
   its text, and right before the rename its inode, size and modification time: a Session that wrote new drafts
-  meanwhile is not overwritten. One change of a file at a time, so two clicks on Send post once
+  meanwhile is not overwritten. The reason of a draft file that is not JSON gives its size, never its text, in worfy and in
+  the scripts `pr-reply-draft` and `pr-review-draft`. One change of a file at a time, so two clicks on Send post once
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), points 2–6).
 - Every entry that opens the view goes through one function. With a PR it leaves an ask; the view takes it once the
   snapshot is there, then clears it, so coming back to the view does not select that PR again.
