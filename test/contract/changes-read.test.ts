@@ -715,6 +715,16 @@ describe('files written again, new files git cannot open, new links', () => {
     expect((await tracked('all')).map((file) => [file.path, file.uncommitted])).toEqual([[name, true]])
   })
 
+  it('a file rewritten in a commit and then moved is uncommitted by both names: its old one is a row of All changes too', async () => {
+    make()
+    commit(repo, 'ticket', { 'a.txt': SPEC(40) })
+    gitIn(repo, 'mv', 'a.txt', 'b.txt')
+    expect((await list('all')).files.map((file) => [file.path, file.status, file.uncommitted])).toEqual([
+      ['a.txt', 'D', true],
+      ['b.txt', 'A', true],
+    ])
+  })
+
   it('a change of the mode alone is uncommitted, of a text and of a binary file', async () => {
     make()
     commit(repo, 'ticket', { 'run.sh': 'echo hi\n', 'tool.bin': Buffer.concat([NUL, Buffer.from('tool')]), 'still.sh': 'echo\n' })
