@@ -251,6 +251,31 @@ describe('pr-review-draft', () => {
     expect(leftovers()).toEqual([])
   })
 
+  it('a lock a full disk took no text into is removed; a folder that takes no file is named at once, not as a lock of another writer; a refusal as a lock goes is waited out', { timeout: ms(60_000) }, () => {
+    // Loaded into the script before it runs: the text of its lock is refused as on a full APFS volume, or the lock itself.
+    const preload = join(root, 'refuse-lock.cjs')
+    writeFileSync(
+      preload,
+      "const fs = require('node:fs'); const { openSync, writeFileSync } = fs; const how = process.env.REFUSE_LOCK; let left = Number(process.env.REFUSE_TIMES); let lock;\n" +
+        "const refuse = (code) => { throw Object.assign(new Error(code + ': refused by the test'), { code }) }\n" +
+        "fs.openSync = (path, ...rest) => { const own = String(path).endsWith('.lock'); if (own && how !== 'ENOSPC' && left-- > 0) refuse(how); const fd = openSync(path, ...rest); if (own) lock = fd; return fd }\n" +
+        "fs.writeFileSync = (to, ...rest) => { if (how === 'ENOSPC' && to === lock) refuse(how); return writeFileSync(to, ...rest) }\n",
+    )
+    const refusing = (how: string, times = 0): NodeJS.ProcessEnv => ({ NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, REFUSE_LOCK: how, REFUSE_TIMES: String(times) })
+    reset(draft())
+    const before = readFileSync(file, 'utf8')
+    for (const how of ['ENOSPC', 'EACCES', 'EPERM']) {
+      const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing(how, 1_000_000))
+      expect(run.status, how).toBe(2)
+      expect(run.stderr).toContain(`cannot lock the review draft ${file}: ${how}`)
+      expect(readFileSync(file, 'utf8')).toBe(before)
+      expect(leftovers()).toEqual([])
+    }
+    const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 3))
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(leftovers()).toEqual([])
+  })
+
   it('races main: main saves 200 comments of the person while the script writes 200 of the agent; none is lost, the file always parses', { timeout: ms(240_000) }, async () => {
     reset(draft({ payload: { body: '', comments: [] }, anchors: [] }))
     // A clock that jumps 1 s a call: main writes each change at once, never waits out its 500 ms.

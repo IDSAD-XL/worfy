@@ -358,8 +358,8 @@ export class PrReviewSubmitter {
 
   private async read(root: string, repo: string, pr: number): Promise<ReviewDraft> {
     const read = await this.options.drafts.draft(root, repo, pr)
-    if (read.problem !== null) throw new Refusal(`Not submitted: ${read.problem}`)
-    if (read.draft === null) throw new Refusal(`Not submitted: there is no review draft of ${repo}#${pr}`)
+    // A problem beside the draft is a change not written yet: the mark `submitting` writes it, or nothing is posted.
+    if (read.draft === null) throw new Refusal(`Not submitted: ${read.problem ?? `there is no review draft of ${repo}#${pr}`}`)
     return read.draft
   }
 

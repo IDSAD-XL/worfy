@@ -252,6 +252,19 @@ async function mountReview(options: { how?: 'myself' | 'agent'; readOnly?: strin
   return { mode, view }
 }
 
+/** Holds the answers of a channel until `release`: main has done its part, the window does not know yet. */
+function hold(held: string): { release: () => void } {
+  const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+  const invoke = bridge.invoke
+  const waiting: (() => void)[] = []
+  bridge.invoke = (async (channel: string, input: unknown) => {
+    const answer = await (invoke as (channel: string, input: unknown) => Promise<unknown>)(channel, input)
+    if (channel === held) await new Promise<void>((done) => waiting.push(done))
+    return answer
+  }) as WorfyBridge['invoke']
+  return { release: () => { for (const done of waiting.splice(0)) done() } }
+}
+
 /** The row of a line of retry.ts, the new side by default. */
 const line = (number: number, side: 'old' | 'new' = 'new', path = RETRY): HTMLElement =>
   screen.getAllByTestId('changes-line').find((each) => each.dataset.side === side && each.dataset.line === String(number) && each.closest<HTMLElement>('[data-testid="changes-hunk"]')?.dataset.path === path)!
@@ -655,6 +668,182 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
   })
 })
 
+describe('typing on while a Save runs (worfy-polish 354)', () => {
+  const two = (): ReviewDraft => withComments([{ comment: on(1, 'One.'), by: 'person' }, { comment: on(2, 'Two.'), by: 'person' }])
+  const box = (text: string): HTMLElement => boxes().find((each) => each.textContent?.includes(text))!
+  const edit = async (text: string, typed?: string) => {
+    fireEvent.click(within(box(text)).getByTestId('pr-review-comment-edit'))
+    await screen.findByTestId('changes-comment-popover')
+    if (typed !== undefined) fireEvent.change(field(), { target: { value: typed } })
+  }
+  const cancel = () => fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
+  /** Save pressed: main has the comment, its answer and those of later Saves are held until the function returned is called. */
+  const pressSave = async () => {
+    const held = hold('prReview.saveComment')
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(1))
+    await settle()
+    return async () => {
+      held.release()
+      await settle()
+    }
+  }
+
+  it('in an Edit: the popover stays, the same field, on the comment as saved; the next Save changes that comment', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const answer = await pressSave()
+    fireEvent.change(field(), { target: { value: 'One, better still.' } })
+    const typedIn = field()
+    await answer()
+    expect(field()).toBe(typedIn)
+    expect(field().value).toBe('One, better still.')
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+    await settle()
+    await answer()
+    expect(main.draft!.payload.comments).toEqual([on(1, 'One, better still.'), on(2, 'Two.')])
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+  })
+
+  it('the popover then stands on the box of the comment as drawn anew, not on the one gone from the page', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const old = box('One.')
+    const answer = await pressSave()
+    fireEvent.change(field(), { target: { value: 'One, better still.' } })
+    await answer()
+    expect(old.isConnected).toBe(false)
+    const measured = new Set<Element>()
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      measured.add(this)
+      return new DOMRect(0, 0, 10, 10)
+    })
+    try {
+      fireEvent(window, new Event('resize'))
+      await settle()
+    } finally {
+      measure.mockRestore()
+    }
+    expect(measured.has(box('One, better.'))).toBe(true)
+    expect(measured.has(old)).toBe(false)
+  })
+
+  it('in a new comment: the popover becomes its Edit, the same field; Save changes it, Delete is offered', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'Three.' } })
+    const answer = await pressSave()
+    fireEvent.change(field(), { target: { value: 'Three, and why.' } })
+    const typedIn = field()
+    await answer()
+    expect(field()).toBe(typedIn)
+    expect(within(popover()).getByTestId('changes-comment-delete')).toBeTruthy()
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+    await settle()
+    await answer()
+    expect(main.draft!.payload.comments).toEqual([on(1, 'One.'), on(2, 'Two.'), on(3, 'Three, and why.')])
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+  })
+
+  it('typed on and taken back to what was saved: nothing is left to save, the popover closes', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const answer = await pressSave()
+    fireEvent.change(field(), { target: { value: 'One, better. And' } })
+    fireEvent.change(field(), { target: { value: 'One, better.' } })
+    await answer()
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+  })
+
+  it('Cancel, then the Edit of another comment: it stays, and its Save changes that other one', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const answer = await pressSave()
+    cancel()
+    await edit('Two.', 'Two, better.')
+    await answer()
+    expect(field().value).toBe('Two, better.')
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+    await settle()
+    await answer()
+    expect(main.draft!.payload.comments).toEqual([on(1, 'One, better.'), on(2, 'Two, better.')])
+  })
+
+  it('Cancel, then a new comment: it stays a new one', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const answer = await pressSave()
+    cancel()
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'Three.' } })
+    await answer()
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+    await settle()
+    await answer()
+    expect(main.draft!.payload.comments).toEqual([on(1, 'One, better.'), on(2, 'Two.'), on(3, 'Three.')])
+  })
+
+  it('Cancel, then the Edit of the same comment again: it is on the comment as saved, untouched it shows the saved text', async () => {
+    for (const typed of [undefined, 'One, otherwise.']) {
+      preload({ draft: two() })
+      const { view } = await mountReview()
+      await waitFor(() => expect(boxes()).toHaveLength(2))
+      await edit('One.', 'One, better.')
+      const answer = await pressSave()
+      cancel()
+      await edit('One.', typed)
+      await answer()
+      expect(field().value).toBe(typed ?? 'One, better.')
+      fireEvent.change(field(), { target: { value: 'One, at last.' } })
+      saveKey()
+      await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+      await settle()
+      await answer()
+      expect(main.draft!.payload.comments).toEqual([on(1, 'One, at last.'), on(2, 'Two.')])
+      view.unmount()
+    }
+  })
+
+  it('of two just alike one saved, the Edit of the other opened meanwhile: it stays on the other', async () => {
+    preload({ draft: withComments([{ comment: on(1, 'Same.'), by: 'person' }, { comment: on(1, 'Same.'), by: 'person' }]) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    const both = boxes()
+    fireEvent.click(within(both[0]!).getByTestId('pr-review-comment-edit'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'First.' } })
+    const answer = await pressSave()
+    cancel()
+    fireEvent.click(within(both[1]!).getByTestId('pr-review-comment-edit'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'Second.' } })
+    await answer()
+    saveKey()
+    await waitFor(() => expect(calls('prReview.saveComment')).toHaveLength(2))
+    await settle()
+    await answer()
+    expect(main.draft!.payload.comments).toEqual([on(1, 'First.'), on(1, 'Second.')])
+  })
+})
+
 describe('the lines a comment stands on', () => {
   const toastTexts = async (): Promise<string[]> => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts.map((toast) => toast.text)
   const withAnchors = (comments: { comment: ReviewComment; by: 'person' | 'agent'; text: string }[], over: Partial<ReviewDraft> = {}): ReviewDraft =>
@@ -1027,6 +1216,33 @@ describe('a Submit that did not go through, then Cancel in the dialog (worfy-pol
     await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('unconfirmed'))
   })
 
+  it('the dialog opened again before the answer: it says GitHub did not confirm it, on the texts that went, the summary typed since beside them (worfy-polish 354)', async () => {
+    preload({
+      draft: withComments([{ comment: on(2, 'A.'), by: 'person' }]),
+      answers: {
+        'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }),
+        'prReview.submit': (input) => ({ ok: true, value: { outcome: 'failed', reason: REASON, reviewUrl: null, head: null, draft: (main.draft = unconfirmed(input)) } }),
+      },
+    })
+    await mountReview()
+    const held = hold('prReview.submit')
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-event-APPROVE'))
+    fireEvent.change(screen.getByTestId('pr-review-summary'), { target: { value: 'What went.' } })
+    fireEvent.click(screen.getByTestId('pr-review-submit'))
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('pr-review-finish-dialog')).toBeNull())
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.change(await screen.findByTestId('pr-review-summary'), { target: { value: 'Typed since.' } })
+    await settle()
+    held.release()
+    expect((await screen.findByTestId('pr-review-dialog-unfinished')).textContent).toContain('GitHub did not confirm this review')
+    expect((screen.getByTestId('pr-review-summary') as HTMLTextAreaElement).value).toBe('What went.')
+    expect(screen.getByTestId('pr-review-event-APPROVE').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId('pr-review-typed-since').textContent).toContain('Typed since.')
+  })
+
   it('refused before the POST: the bar stays, with the draft main has now', async () => {
     await failed(() => {
       main.draft = withComments([{ comment: on(2, 'A.'), by: 'person' }, { comment: on(3, 'From another window.'), by: 'person' }])
@@ -1034,6 +1250,126 @@ describe('a Submit that did not go through, then Cancel in the dialog (worfy-pol
     }, 'the draft changed meanwhile')
     expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('person')
     expect(screen.getByTestId('pr-review-bar-count').textContent).toBe('2 pending comments on 1 file')
+  })
+})
+
+describe('a Submit GitHub took after its Review mode was closed (worfy-polish 354)', () => {
+  /** Submit, Cancel, Review mode closed; main has submitted it, the answer is held. */
+  async function submitAndLeave() {
+    const review = withComments([{ comment: on(2, 'A.'), by: 'person' }])
+    preload({
+      draft: review,
+      answers: {
+        'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }),
+        'prReview.submit': () => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: { ...review, state: 'submitted' } } }),
+      },
+    })
+    const { mode, view } = await mountReview()
+    const held = hold('prReview.submit')
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    mode.closeReviewMode()
+    view.unmount()
+    return { mode, held, review }
+  }
+  const toastTexts = async (): Promise<string[]> => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts.map((toast) => toast.text)
+
+  it('another PR open since stays open, its file and all; the toast says the review went', async () => {
+    const { mode, held } = await submitAndLeave()
+    mode.openReviewMode({ projectId: PROJECT, repo: REPO, number: NUMBER + 1 }, 'myself', false)
+    mode.useReviewMode.setState({ file: 'chosen', unsaved: true })
+    held.release()
+    await waitFor(async () => expect(await toastTexts()).toEqual([`Review sent to ${REPO}#${NUMBER} · Comment · 1 comment`]))
+    expect(mode.useReviewMode.getState()).toMatchObject({ open: { number: NUMBER + 1 }, file: 'chosen', over: false })
+  })
+
+  it('the same PR open again closes; with a comment being written it waits for it, and its bar says the review is submitted', async () => {
+    const first = await submitAndLeave()
+    await mountReview()
+    first.held.release()
+    await waitFor(() => expect(first.mode.useReviewMode.getState().open).toBeNull())
+    cleanup()
+    vi.resetModules()
+
+    const { mode, held, review } = await submitAndLeave()
+    await mountReview()
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'B.' } })
+    main.draft = { ...review, state: 'submitted' }
+    held.release()
+    await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('submitted'))
+    expect(mode.useReviewMode.getState()).toMatchObject({ open: { number: NUMBER }, over: true })
+    expect((await toastTexts())[0]).toContain('The comment you were writing is not in it')
+    expect(field().value).toBe('B.')
+  })
+})
+
+describe('a summary typed while a Submit runs (worfy-polish 354)', () => {
+  it('GitHub took the review: a toast says it did not go, and copies it', async () => {
+    const review = withComments([{ comment: on(2, 'A.'), by: 'person' }])
+    preload({
+      draft: review,
+      answers: {
+        'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }),
+        'prReview.submit': () => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: (main.draft = { ...review, state: 'submitted' }) } }),
+      },
+    })
+    await mountReview()
+    const held = hold('prReview.submit')
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.change(await screen.findByTestId('pr-review-summary'), { target: { value: 'Typed since.' } })
+    held.release()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await waitFor(() => expect(toasts.getState().toasts).toHaveLength(2))
+    const told = toasts.getState().toasts[1]!
+    expect(told).toMatchObject({ kind: 'action', text: `The summary you typed since is not in the review of ${REPO}#${NUMBER}` })
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...globalThis.navigator, clipboard: { writeText } })
+    try {
+      told.actions![0].run()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(writeText).toHaveBeenCalledWith('Typed since.')
+  })
+})
+
+describe('a change main could not write yet (worfy-polish 354)', () => {
+  it('the notice stands while it is so: the draft is read again until main has written it', async () => {
+    const problem = 'The review draft is not written yet: ENOSPC. worfy tries again every 5 s, and when it quits'
+    let unwritten = true
+    preload({
+      draft: withComments([{ comment: on(2, 'A.'), by: 'person' }]),
+      answers: { 'prReview.draft': () => ({ ok: true, value: { repo: REPO, pr: NUMBER, draft: main.draft, problem: unwritten ? problem : null } }) },
+    })
+    const { DRAFT_RETRY_MS } = await import('../../src/shared/ipc/pr-review')
+    const { view } = await mountReview()
+    vi.useFakeTimers()
+    try {
+      const read = async () => act(async () => void (await vi.advanceTimersByTimeAsync(DRAFT_RETRY_MS)))
+      // The answer of a change starts the reading: Refresh reads the draft here.
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+      expect(screen.getByTestId('pr-review-notice').textContent).toBe(problem)
+      await read()
+      expect(screen.getByTestId('pr-review-notice').textContent).toBe(problem)
+      unwritten = false
+      await read()
+      expect(screen.queryByTestId('pr-review-notice')).toBeNull()
+      const reads = calls('prReview.draft').length
+      await read()
+      expect(calls('prReview.draft')).toHaveLength(reads)
+      view.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -1133,7 +1469,8 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
   const saveButton = () => fireEvent.click(within(popover()).getByTestId('changes-comment-save'))
   const cancelButton = () => fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
   const checked: Answers = { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }) }
-  const submitAnswer = (): IpcResult<unknown> => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: { ...main.draft, state: 'submitted' } } })
+  /** Main has marked the draft before it answers. */
+  const submitAnswer = (): IpcResult<unknown> => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: (main.draft = { ...main.draft!, state: 'submitted' }) } })
   const restarts = (): Record<string, unknown>[] => calls('prReview.start').filter((input) => input.head === NEW_HEAD)
 
   it('a comment typed before the push is saved on the commit of the draft, and Submit sends it on its line there', async () => {
@@ -1253,10 +1590,7 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
       draft: withComments([{ comment: on(1, 'One.'), by: 'person' }]),
       answers: {
         ...checked,
-        'prReview.submit': () => {
-          main.draft = { ...main.draft!, state: 'submitted' }
-          return submitAnswer()
-        },
+        'prReview.submit': submitAnswer,
       },
     })
     const { mode } = await mountReview()

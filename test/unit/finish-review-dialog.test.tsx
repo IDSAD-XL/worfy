@@ -81,7 +81,7 @@ async function mount(draft: ReviewDraft, over: { head?: string; mine?: boolean; 
   const onSubmitted = vi.fn()
   const onClose = vi.fn()
   const onFailed = vi.fn()
-  const props = { projectId: PROJECT, repo: REPO, number: NUMBER, head: over.head ?? START, mine: over.mine ?? false, off: new Set(over.off ?? []), onClose, onSubmitted, onFailed }
+  const props = { current: null as ReviewDraft | null, projectId: PROJECT, repo: REPO, number: NUMBER, head: over.head ?? START, mine: over.mine ?? false, off: new Set(over.off ?? []), onClose, onSubmitted, onFailed }
   const view = render(<FinishReviewDialog {...props} draft={draft} />)
   await waitFor(() => expect(calls('prReview.check').length).toBeGreaterThan(0))
   await settle()
@@ -287,6 +287,76 @@ describe('the Finish review dialog', () => {
     fireEvent.click(submit())
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
     expect(onFailed).toHaveBeenCalledTimes(2)
+  })
+
+  it('a Submit GitHub did not confirm locks the open dialog on the texts that went, with what was typed since beside them; a refusal of GitHub frees it (worfy-polish 354)', async () => {
+    preload()
+    const one = on(1, 'One.')
+    const two = on(2, 'Two.')
+    const draft = draftOf([{ comment: one, by: 'person' }, { comment: two, by: 'person' }])
+    const { view, props, FinishReviewDialog } = await mount(draft)
+    const show = (current: ReviewDraft | null) => view.rerender(<FinishReviewDialog {...props} draft={draft} current={current} />)
+    fireEvent.change(summary(), { target: { value: 'Typed since.' } })
+    // A change that locks nothing changes nothing here.
+    show({ ...draft, payload: { body: 'Of the agent.', comments: [two] }, anchors: [draft.anchors[1]!] })
+    expect(summary().value).toBe('Typed since.')
+    expect(within(dialog()).getAllByTestId('pr-review-dialog-comment')).toHaveLength(2)
+    const locked: ReviewDraft = { ...draft, error: `${UNCONFIRMED}: gh: Bad Gateway (HTTP 502)`, payload: { event: 'APPROVE', body: 'What went.', comments: [one] }, anchors: [draft.anchors[0]!] }
+    show(locked)
+    expect(within(dialog()).getByTestId('pr-review-dialog-unfinished').textContent).toContain('GitHub did not confirm this review')
+    expect(summary().value).toBe('What went.')
+    expect(summary().readOnly).toBe(true)
+    expect(radio('Approve').getAttribute('aria-checked')).toBe('true')
+    expect(within(dialog()).getAllByTestId('pr-review-dialog-comment')).toHaveLength(1)
+    expect(within(dialog()).getByTestId('pr-review-typed-since').textContent).toContain('Typed since.')
+    // A draft that cannot be read for a moment frees nothing.
+    show(null)
+    expect(summary().value).toBe('What went.')
+    show({ ...draft, error: 'GitHub refused the review: Validation Failed', payload: { event: 'APPROVE', body: 'What went.', comments: [one, two] } })
+    expect(within(dialog()).queryByTestId('pr-review-dialog-unfinished')).toBeNull()
+    expect(within(dialog()).queryByTestId('pr-review-typed-since')).toBeNull()
+    expect(summary().value).toBe('Typed since.')
+    expect(summary().readOnly).toBe(false)
+    expect(within(dialog()).getAllByTestId('pr-review-dialog-comment')).toHaveLength(2)
+    expect(radio('Approve').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('while a Submit runs its own mark does not turn the dialog into one that did not finish; nothing typed since, nothing is said of it', async () => {
+    preload()
+    const draft = draftOf([{ comment: on(1, 'One.'), by: 'person' }])
+    const { view, props, FinishReviewDialog, onFailed } = await mount(draft)
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke
+    const locked: ReviewDraft = { ...draft, error: `${UNCONFIRMED}: gh timed out`, payload: { event: 'COMMENT', body: 'Mine.', comments: draft.payload.comments } }
+    let end = (): void => undefined
+    bridge.invoke = ((channel, input) => (channel === 'prReview.submit' ? new Promise((done) => (end = () => done({ ok: true, value: { outcome: 'failed', reason: locked.error, reviewUrl: null, head: null, draft: locked } } as never))) : invoke(channel, input))) as WorfyBridge['invoke']
+    fireEvent.change(summary(), { target: { value: 'Mine.' } })
+    await settle()
+    fireEvent.click(submit())
+    view.rerender(<FinishReviewDialog {...props} draft={draft} current={locked} />)
+    expect(within(dialog()).queryByTestId('pr-review-dialog-unfinished')).toBeNull()
+    end()
+    await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(within(dialog()).getByTestId('pr-review-dialog-unfinished')).toBeTruthy())
+    expect(within(dialog()).getByTestId('pr-review-dialog-reason').textContent).toContain(UNCONFIRMED)
+    expect(summary().value).toBe('Mine.')
+    expect(within(dialog()).queryByTestId('pr-review-typed-since')).toBeNull()
+  })
+
+  it('another summary typed while a Submit runs is handed on when GitHub took the review; the one that went is not', async () => {
+    const { keepSummary, typedSummary } = await import('../../src/renderer/pr-review/review-store')
+    for (const since of [null, 'Typed since.']) {
+      preload()
+      const { onSubmitted, view } = await mount(draftOf([{ comment: on(1, 'One.'), by: 'person' }]))
+      fireEvent.change(summary(), { target: { value: 'What went.' } })
+      await settle()
+      fireEvent.click(submit())
+      if (since !== null) keepSummary(PROJECT, REPO, NUMBER, { text: since, over: '' })
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+      expect(onSubmitted.mock.calls[0]![3]).toBe(since)
+      expect(typedSummary(PROJECT, REPO, NUMBER)).toBeUndefined()
+      view.unmount()
+    }
   })
 
   it('Cancel closes without a POST', async () => {

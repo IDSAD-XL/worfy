@@ -20,6 +20,7 @@ export function DraftComment({
   onDelete,
   onMove,
   submitted = false,
+  boxRef,
 }: {
   placed: PlacedComment
   repo: string
@@ -30,10 +31,12 @@ export function DraftComment({
   onMove?: (() => void) | null
   /** The review went to GitHub with this comment in it. */
   submitted?: boolean
+  /** Told of the box as it is drawn: the popover of its Edit stands on it. */
+  boxRef?: (element: Element | null) => void
 }) {
   const { comment, by, index } = placed
   return (
-    <div className={`w-pr-review-comment${by === 'agent' ? ' is-agent' : ''}`} data-testid="pr-review-comment" data-index={index} data-by={by} data-path={comment.path} data-line={comment.line}>
+    <div ref={boxRef} className={`w-pr-review-comment${by === 'agent' ? ' is-agent' : ''}`} data-testid="pr-review-comment" data-index={index} data-by={by} data-path={comment.path} data-line={comment.line}>
       <div className="w-pr-review-comment__head">
         {submitted ? (
           <span className="w-pr-review-flag">Submitted</span>
