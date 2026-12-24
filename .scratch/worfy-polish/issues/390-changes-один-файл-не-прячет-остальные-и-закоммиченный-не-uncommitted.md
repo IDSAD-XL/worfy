@@ -1,7 +1,8 @@
 # 390 — Changes: один нечитаемый файл не прячет остальные, закоммиченный файл не назван «uncommitted»
 
 Type: task
-Status: claimed 2026-12-24T09:59Z
+Status: done 2026-12-24T15:11Z
+PR: #3390
 Branch: worfy-polish/390
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красными test-ами (scan main-стороны Changes, 2 и 4)
@@ -34,6 +35,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 20 файлов Changes, комментариев и Review mode exit 0; 18 mutant-ов красные · mac - · 1c93d1d39c2784773eae6fc0be3d610bc590ef74
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 14 файлов Changes и Review mode exit 0; 5 новых mutant-ов красные; раунд 1 · mac - · 8428ec2c9c38db079dc515b33a32552291838f47
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3387 · - - · 717fe9a6b33327d07e9cd7d5ed8c7b5515e2ff87
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 388 — Строка Health check не возвращается к ответу, полученному до исправления
 
 Type: task
-Status: claimed 2026-12-24T09:59Z
+Status: done 2026-12-24T15:11Z
+PR: #3390
 Branch: worfy-polish/388
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красным test-ом (scan First run и qmd, блок A)
@@ -33,6 +34,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 42 test files that use first-run, exit 0; 25 mutants red · mac - · c90730a562ede7a052d097cd9408e304523bba31
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 44 test files of first-run and its users, exit 0; 35 mutants red · mac - · 0fe001b9c459da908356677ebc357f80d6527bbd
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3386 · - - · 717fe9a6b33327d07e9cd7d5ed8c7b5515e2ff87
 
 ## Где в коде
 

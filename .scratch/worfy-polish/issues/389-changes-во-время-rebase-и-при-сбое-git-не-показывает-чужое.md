@@ -1,7 +1,8 @@
 # 389 — Changes во время rebase читает worktree, а сбой git называет сбоем
 
 Type: task
-Status: claimed 2026-12-24T09:56Z
+Status: done 2026-12-24T15:11Z
+PR: #3390
 Branch: worfy-polish/389
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красными test-ами (scan main-стороны Changes, 1, 3 и 5)
@@ -39,6 +40,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes- test/unit/changes- test/contract/workflow- test/unit/workflow-` exit 0 · mac - · dc9e4fd6c780f95506f7d7997becdd121df36102
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes- test/unit/changes- test/contract/workflow- test/unit/workflow-` exit 0 · mac - · 6f819e35235728c29d6990c31d81dcb92a5d9d97
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3388 · - - · 717fe9a6b33327d07e9cd7d5ed8c7b5515e2ff87
 
 ## Где в коде
 
