@@ -10,6 +10,8 @@
   width: fit-content;
   max-width: calc(100% + 2 * var(--space-1));
   min-width: 0;
+  /* Also without a text: the box stays in the middle of the row. */
+  min-height: 24px;
   margin: 0 calc(-1 * var(--space-1));
   padding: 3px var(--space-1);
   border: 0;

@@ -516,6 +516,11 @@ describe('two columns', () => {
     expect(callsOf('tickets.read').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, num: 2, slug: 't2' }])
     const ticket = within(screen.getByTestId('materials-columns')).getByRole('region', { name: 'Ticket 02' })
     expect(ticket.textContent).toContain('Print it.')
+    // The first option takes the Ticket away again.
+    chooseOption(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }), '')
+    await settle()
+    expect(screen.queryByRole('region', { name: 'Ticket 02' })).toBeNull()
+    expect(screen.queryByTestId('materials-columns')).toBeNull()
   })
 
   it('an Epic without spec.md offers no spec to stand beside', async () => {

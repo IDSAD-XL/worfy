@@ -110,6 +110,11 @@
   gap: 2px;
 }
 
+/* The slider of the level: the fill of the ticked boxes under it. */
+.w-masking__menu input[type='range'] {
+  accent-color: var(--primary);
+}
+
 /* A category: a Checkbox over the whole row, its count at the right edge. */
 .w-choice.w-masking__category {
   width: calc(100% + 2 * var(--space-1));

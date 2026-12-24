@@ -22,7 +22,7 @@ import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { ScheduleView } from '../../src/shared/ipc/schedules'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { ms } from '../time-scale'
-import { chooseOption } from './own-fields'
+import { chooseOption, valueOf } from './own-fields'
 
 const SHOP = 'shop-0000000a'
 /** A Project whose folder is no git repository. */
@@ -270,7 +270,7 @@ describe('the card of a new Schedule', () => {
     fireEvent.change(within(shown).getByLabelText('Name'), { target: { value: 'daily-audit-2' } })
     fireEvent.click(button(shown, 'Edit…'))
     const editor = screen.getByRole('dialog', { name: 'New schedule' })
-    expect((within(editor).getByLabelText('When') as HTMLSelectElement).value).toBe('daily')
+    expect(valueOf(within(editor).getByLabelText('When'))).toBe('daily')
     await active(editor)
     fireEvent.click(button(editor, 'Accept'))
     await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))

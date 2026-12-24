@@ -494,6 +494,20 @@ describe('Edit', () => {
     expect(sent('schedules.accept')).toEqual([])
   })
 
+  it('Weekly: a day ticked and a day unticked are the days of the rule', async () => {
+    const { onClose } = await editor(schedule(1))
+    change('When', 'weekly')
+    const day = (name: string): HTMLElement => within(dialog()).getByRole('checkbox', { name })
+    expect(['Mon', 'Wed', 'Fri'].map((name) => isTicked(day(name)))).toEqual([true, false, false])
+    fireEvent.click(day('Wed'))
+    fireEvent.click(day('Fri'))
+    fireEvent.click(day('Mon'))
+    await waitFor(() => expect(button('Save').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Save'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent('schedules.update')).toMatchObject([{ fields: { rule: { byDay: ['WE', 'FR'] } } }])
+  })
+
   it('a change of the Limits alone is a Save of the thresholds', async () => {
     const { onClose } = await editor(schedule(1))
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))
@@ -643,7 +657,7 @@ describe('closing with unsaved edits (worfy-polish 397)', () => {
 
   it('a change of the RRULE alone asks', async () => {
     const { onClose } = await editor(schedule(1, { rule: { freq: 'DAILY', interval: 2, byHour: [9], byMinute: 0, start: '2026-11-02T09:00', timeZone: 'Europe/Berlin' } }))
-    expect(field('When').value).toBe('custom')
+    expect(valueOf(field('When'))).toBe('custom')
     change('RRULE', 'FREQ=DAILY;INTERVAL=3;BYHOUR=9;BYMINUTE=0')
     escape(field('RRULE'))
     expect(question()).not.toBeNull()

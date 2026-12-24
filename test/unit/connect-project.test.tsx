@@ -24,6 +24,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock('../../src/renderer/ipc', () => ipc)
 
 const { CHECK_DELAY_MS, ConnectProject } = await import('../../src/renderer/projects/ConnectProject')
+const { GithubAccount } = await import('../../src/renderer/projects/GithubAccount')
 
 const folder: ConnectFolder = { kind: 'git', root: '/repos/shop', repos: [{ name: 'shop', path: '/repos/shop' }], notice: null }
 const draft: ProfileDraft = {
@@ -364,7 +365,9 @@ describe('the GitHub account step', () => {
     fireEvent.click(within(rows[1]!).getByRole('radio'))
     await checked()
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'local-green' } })
-    fireEvent.click(within(screen.getByTestId('connect-github-none')).getByRole('radio'))
+    const none = within(screen.getByTestId('connect-github-none')).getByRole('radio')
+    fireEvent.click(none)
+    expect(isTicked(none)).toBe(true)
     await checked()
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
     // Connect writes the draft with the last choice.
@@ -372,6 +375,13 @@ describe('the GitHub account step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     const write = ipc.invoke.mock.calls.find(([channel]) => channel === 'projects.connect.write')
     expect((write?.[1] as { draft: ProfileDraft }).draft.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
+  })
+
+  it('where only a person picks, no account is ticked before the pick', async () => {
+    ipc.invoke.mockResolvedValue({ ok: true, value: ACCOUNTS })
+    render(<GithubAccount root="/repos/shop" disabled={false} pickOnly onChoose={() => undefined} onBusy={() => undefined} onFirstRun={() => undefined} />)
+    const radios = await vi.waitFor(() => within(screen.getByRole('radiogroup', { name: 'GitHub account' })).getAllByRole('radio'))
+    expect(radios.map(isTicked)).toEqual([false, false, false])
   })
 
   it('Connect waits for the accounts', async () => {
@@ -662,7 +672,7 @@ describe('closing Add project with edits (worfy-polish 400)', () => {
     expect(question()).not.toBeNull()
     expect(onPickAnother).toHaveBeenCalledOnce()
     fireEvent.click(button('Keep editing'))
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Full mode/ }).checked).toBe(true)
+    expect(isTicked(screen.getByRole('radio', { name: /Full mode/ }))).toBe(true)
     // The next question is of Cancel: the way out is the one asked last.
     fireEvent.click(button('Cancel'))
     fireEvent.click(button('Discard edits'))

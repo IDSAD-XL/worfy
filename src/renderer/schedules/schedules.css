@@ -247,6 +247,10 @@
   height: var(--row-height);
   padding: 0 6px 0 var(--space-2);
 }
+/* Date and Time stand in one row with When and Time zone: one height for the four. */
+.w-sch-input:is([type='date'], [type='time']) {
+  height: var(--row-height);
+}
 .w-sch-input--mono {
   font-family: var(--font-mono);
   font-size: var(--text-12);
@@ -271,6 +275,8 @@
 }
 .w-sch-editor__limits {
   flex-direction: column;
+  /* A column that may wrap keeps an empty strip under the two thresholds. */
+  flex-wrap: nowrap;
   align-items: stretch;
   gap: var(--space-2);
 }

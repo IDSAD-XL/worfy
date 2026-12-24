@@ -82,7 +82,9 @@
   gap: 6px;
 }
 
+/* As tall as the actions beside it. */
 .w-select.w-eo-mat__select {
+  height: var(--button-height-s);
   max-width: 220px;
 }
 
