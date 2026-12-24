@@ -120,10 +120,11 @@ there when a Binding shows up later.
 because a Linked machine cannot be reached or for any other reason, the text stays in the Note, whose header says "Not
 saved", with the reason in a tooltip. worfy sends it again at once and then every 5 seconds until it is saved, while the
 Canvas of its Project is open. The text is kept on this Machine meanwhile, so it is there again after the window loads
-again or worfy restarts. If someone else, a person or an agent, changed the Note in that time, nothing is written: the
-Note shows the text typed here under the line "Changed elsewhere", and "Keep both" puts the other text above it, with an
-empty line between, and saves the two. A Note emptied meanwhile has nothing to lose, so the text is written. When the
-Note was deleted, a toast offers "Copy text".
+again or worfy restarts. If someone else, a person or an agent, changed the Note while this text was typed or waited,
+nothing is written, also when both windows are connected: the Note shows the text typed here under the line "Changed
+elsewhere", and "Keep both" puts the other text above it, with an empty line between, and saves the two. A Note emptied
+meanwhile has nothing to lose, so the text is written. When the Note was deleted, a toast offers "Copy text". A Linked
+machine with an older worfy does not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
 step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
@@ -249,7 +250,11 @@ keeps the highest revision. A refused operation puts the Nodes back at main's pl
 **Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps the
 text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
 (`layout.get`) and writes only over one of those texts or an empty one, the rule of `textVersion` for agents
-([Cards](cards.md)). While a Linked machine is known to be away, and from its return until the window loads again, typing
+([Cards](cards.md)). Every write of a Note's text names them in `textOver`, and `LayoutStore.apply` refuses it over any
+other text, so nothing fits between the comparison and the write; `layout.changed` goes out without them. While two
+writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten when main answers that it is
+written, when `layout.get` shows it, or when `layout.changed` brings the text sent last; the window's own copy, which may
+be older than a write whose answer was lost, proves nothing. While a Linked machine is known to be away, and from its return until the window loads again, typing
 goes this way from the start, because a call may wait for the link and run after someone else's change.
 
 **Limits.** Coordinates go up to ±10,000,000. A Node id takes up to 200 characters, a kind up to 100. `moveMany`,

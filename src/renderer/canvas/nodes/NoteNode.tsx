@@ -10,7 +10,7 @@ import { hintProps } from '../../theme/kit/hint'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
-import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
+import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, toldSaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
 
 // A plain text note. It is the debug Node type: a double click on an empty spot of the Canvas
 // creates one, and tests use it to exercise the Layout.
@@ -21,6 +21,9 @@ export const minimapColor = 'var(--border-strong)'
 
 /** How long typing must pause before the text is sent to main. */
 export const NOTE_SEND_DELAY_MS = 200
+
+/** With this many sends unanswered the next one waits for an answer: each names the texts of those before it. */
+const UNANSWERED_MAX = 2
 
 /** The line of a note whose text someone else changed while the one typed here was not saved. */
 function Elsewhere({ readOnly, keepBoth }: { readOnly: string | null; keepBoth: () => void }) {
@@ -46,8 +49,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // Sends main has not answered yet. An answer to an earlier send can arrive after newer typing
   // went out, and its text is older than what the textarea shows.
   const inFlight = useRef(0)
-  // Bumped when the last send in flight is answered, so text from main that was held back while
-  // sends were on their way is taken then.
+  // Bumped when a send is answered: what waited for an answer goes then, and after the last one the
+  // text from main that was held back while sends were on their way is taken.
   const [settled, setSettled] = useState(0)
   // The text main did not take (note-unsaved.ts): it stays in the textarea in place of main's.
   const projectId = ops.projectId ?? ''
@@ -56,8 +59,10 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // What was typed last, and the texts main may have that it was typed over: main's own and those sent since.
   const last = useRef('')
   const known = useRef<readonly string[]>([text])
+  // The text main last told of, also while the textarea keeps what is typed.
+  const told = useRef(text)
 
-  const send = useCallback(() => {
+  const send = useCallback((leaving = false) => {
     clearTimeout(timer.current)
     timer.current = undefined
     const value = unsent.current
@@ -69,30 +74,47 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)] })
       return
     }
-    known.current = [...known.current, value]
+    if (inFlight.current >= UNANSWERED_MAX && !leaving) {
+      unsent.current = value
+      return
+    }
+    const textOver = [...known.current]
+    known.current = [...textOver, value]
     inFlight.current += 1
     void ops
-      .apply({ op: 'patchData', id, data: { text: value } })
+      .apply({ op: 'patchData', id, data: { text: value }, textOver })
       .catch((error: unknown) => String(error))
       .then((refusal) => {
         inFlight.current -= 1
         if (typeof refusal === 'string') keepUnsaved(key, { text: last.current, known: [...known.current], reason: refusal })
-        else noteSaved(key, value)
-        if (inFlight.current === 0) setSettled((count) => count + 1)
+        else {
+          // What main had before it is gone. Of a text sent twice the answer may be to the first.
+          known.current = known.current.slice(Math.max(0, known.current.indexOf(value)))
+          noteSaved(key, value)
+        }
+        setSettled((count) => count + 1)
       })
   }, [ops, id, key])
+
+  // Typing that is still in its pause has a timer of its own.
+  useEffect(() => {
+    if (timer.current === undefined) send()
+  }, [settled, send])
 
   // A change that arrives from main replaces the text, unless the user has typed something that
   // is not sent yet or a send is still unanswered; then it waits until the last send is answered.
   // The textarea is not remounted, so an echo of what was typed keeps the focus and the caret.
   // A text main did not take stays until it is saved.
   useEffect(() => {
-    if (kept?.text === text) {
+    told.current = text
+    if (kept !== undefined && toldSaved(kept, text)) {
       // main has it after all: the answer alone was lost.
       known.current = [text]
       noteSaved(key, text)
       return
     }
+    // What the resend sent counts for what is typed meanwhile.
+    if (kept !== undefined) known.current = kept.known
     const element = textarea.current
     if (!element || unsent.current !== undefined || inFlight.current !== 0) return
     if (kept === undefined) known.current = [text]
@@ -104,27 +126,35 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // with the focus still in the note fires no blur, and main saves only what it has received.
   useEffect(() => {
     const leave = () => {
-      send()
-      // The link may be broken without worfy knowing yet, and nobody would be left to hear the refusal.
-      if (inFlight.current > 0 && windowMachine() !== null) keepUnsaved(key, { text: last.current, known: [...known.current] })
+      send(true)
+      // Nobody would be left to hear a refusal: the link may be broken without worfy knowing yet, or someone else changed
+      // the note while this was typed.
+      if (inFlight.current > 0 && (windowMachine() !== null || !known.current.includes(told.current))) keepUnsaved(key, { text: last.current, known: [...known.current] })
     }
     window.addEventListener('beforeunload', leave)
     window.addEventListener('pagehide', leave)
     return () => {
       window.removeEventListener('beforeunload', leave)
       window.removeEventListener('pagehide', leave)
-      send()
+      send(true)
     }
   }, [send, key])
 
-  const unsaved = kept !== undefined && kept.text !== text ? kept : undefined
-  const elsewhere = unsaved !== undefined && changedElsewhere(unsaved, text)
+  const elsewhere = kept !== undefined && changedElsewhere(kept, text)
   const keepBoth = () => {
     // What was typed last counts too.
     send()
     const mine = unsavedNote(key)
-    if (mine === undefined) return
-    keepUnsaved(key, { text: withReturned(text, mine.text), known: [text] })
+    const element = textarea.current
+    if (mine === undefined || element === null) return
+    const both = withReturned(text, mine.text)
+    // At once, not when main has answered: what is typed next, and a refusal still on its way, go by the two texts.
+    last.current = both
+    const above = both.length - mine.text.length
+    const { selectionStart, selectionEnd } = element
+    element.value = both
+    element.setSelectionRange(above + selectionStart, above + selectionEnd)
+    keepUnsaved(key, { text: both, known: [text] })
     void resendUnsaved(projectId)
   }
 
@@ -138,8 +168,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       />
       <div className="w-note__header" {...NODE_HEADER}>
         <span>Note</span>
-        {unsaved !== undefined ? (
-          <Chip variant="blocked" label="Not saved" className="w-note__unsaved" role="status" data-testid="note-unsaved" {...hintProps(elsewhere ? 'The note was changed elsewhere meanwhile' : whyUnsaved(unsaved))} />
+        {kept !== undefined ? (
+          <Chip variant="blocked" label="Not saved" className="w-note__unsaved" role="status" data-testid="note-unsaved" {...hintProps(elsewhere ? 'The note was changed elsewhere meanwhile' : whyUnsaved(kept))} />
         ) : null}
       </div>
       {elsewhere ? (
@@ -158,7 +188,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
           clearTimeout(timer.current)
           timer.current = setTimeout(send, NOTE_SEND_DELAY_MS)
         }}
-        onBlur={send}
+        onBlur={() => send()}
       />
     </div>
   )

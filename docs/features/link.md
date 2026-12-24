@@ -300,7 +300,8 @@ shows them and sends commands. Opening a Project there keeps its Orchestrator an
 active Project, and its active Project does not change.
 
 - **Shared by every screen:** the Layout, Cards, Sessions, Terminal and Autopilot state. Layout changes apply in the
-  order they arrive, and the last one wins.
+  order they arrive, and the last one wins. The text of a Note is the exception: it does not replace a text its writer
+  has not seen ([Canvas](canvas.md)).
 - **Own to each screen:** selection, Edge highlight, Find and open panels. ⌘Z (Ctrl+Z on Windows)
   undoes only that screen's own changes. The live camera is the window's own, and one saved camera per Project is kept
   on the screen's Machine.

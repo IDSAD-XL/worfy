@@ -13,6 +13,7 @@ import type { LayoutOpInput } from '../../src/shared/layout/types'
 
 interface Sent {
   text: unknown
+  over: string[] | undefined
   answer(): void
 }
 
@@ -21,7 +22,7 @@ function setup(initial: string) {
   const ops: LayoutOps = {
     apply(op: LayoutOpInput) {
       return new Promise<void>((resolve) => {
-        sent.push({ text: op.op === 'patchData' ? op.data.text : undefined, answer: resolve })
+        sent.push({ ...(op.op === 'patchData' ? { text: op.data.text, over: op.textOver } : { text: undefined, over: undefined }), answer: resolve })
       })
     },
   }
@@ -104,6 +105,50 @@ describe('note text', () => {
     const note = setup('first')
     note.fromMain('second')
     expect(note.textarea.value).toBe('second')
+  })
+
+  it('typing on without a pause, each write names main\'s text and those without an answer, not all that were typed', async () => {
+    const note = setup('0')
+    for (let index = 0; index < 20; index += 1) {
+      if (index === 0) note.type('1')
+      note.pause()
+      // The next key comes before the answer.
+      note.type(String(index + 2))
+      note.fromMain(String(index + 1))
+      await note.answer(index)
+    }
+    expect(note.sent).toHaveLength(20)
+    expect(note.sent.map((s) => s.over)).toEqual(note.sent.map((_, index) => (index === 0 ? ['0'] : [String(index)])))
+  })
+
+  it('with two writes unanswered the next one waits, and the text typed last goes after an answer', async () => {
+    const note = setup('')
+    for (const text of ['a', 'ab', 'abc', 'abcd']) {
+      note.type(text)
+      note.pause()
+    }
+    expect(note.sent.map((s) => s.text)).toEqual(['a', 'ab'])
+    expect(note.textarea.value).toBe('abcd')
+    note.fromMain('a')
+    await note.answer(0)
+    expect(note.sent.map((s) => s.text)).toEqual(['a', 'ab', 'abcd'])
+    expect(note.sent.at(-1)?.over).toEqual(['a', 'ab'])
+    // Typed since, it waits for its own pause.
+    note.type('abcde')
+    await note.answer(1)
+    expect(note.sent).toHaveLength(3)
+    note.pause()
+    expect(note.sent.at(-1)?.text).toBe('abcde')
+  })
+
+  it('a note that goes away sends the text that waited for an answer', () => {
+    const note = setup('')
+    for (const text of ['a', 'ab', 'abc']) {
+      note.type(text)
+      note.pause()
+    }
+    note.unmount()
+    expect(note.sent.map((s) => s.text)).toEqual(['a', 'ab', 'abc'])
   })
 
   it('sends unsent typing when the note goes away', () => {
