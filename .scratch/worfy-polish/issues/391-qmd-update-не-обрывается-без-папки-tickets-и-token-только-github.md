@@ -1,7 +1,8 @@
 # 391 — `qmd update` не обрывается из-за Project-а без папки ticket-ов, token аккаунта уходит только на github.com
 
 Type: task
-Status: claimed 2026-12-24T17:08Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/391
 Blocked by: 386
 Source: review 386 (2026-12-24), код qmd 2.8.3 прочитан Orchestrator-ом
@@ -32,6 +33,7 @@ Source: review 386 (2026-12-24), код qmd 2.8.3 прочитан Orchestrator-
 - [x] Прежние test-ы qmd и `project-connect` зелёные, mutant-ы красные. Страница фичи и README говорят то же, что код.
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` exit 0 · mac - · 4002ce2a5bb7ea9b8f1e48f2559356980b39d71a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3399 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

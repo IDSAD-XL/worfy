@@ -1,7 +1,8 @@
 # 399 — E2e «Auberge-sized Project is interactive» отличает медленный runner от медленного worfy
 
 Type: task
-Status: claimed 2026-12-24T17:15Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/399
 Blocked by: None — can start immediately
 Source: CI PR #3392, run 51618994210, job windows-e2e (7/8), 2026-12-24
@@ -28,6 +29,7 @@ Test `test/e2e/epic-frame.spec.ts:1118` упал дважды подряд на 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` exit 0; 14 mutants red · mac - · c569f9eefc28fd328381baf02588da0e11a59b3b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` exit 0 after review; 16 mutants red · mac - · 19fdd9fdaca4011c816bb2124a327cd4daf284a5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3393 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

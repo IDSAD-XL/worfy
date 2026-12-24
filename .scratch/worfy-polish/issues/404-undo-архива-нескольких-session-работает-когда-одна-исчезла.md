@@ -1,7 +1,8 @@
 # 404 — Undo архива нескольких Session работает, когда одной из них уже нет
 
 Type: task
-Status: claimed 2026-12-24T18:56Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/404
 Blocked by: 395
 Source: review 395 (2026-12-24): то же, что 395 исправил для движения группы
@@ -25,6 +26,7 @@ Source: review 395 (2026-12-24): то же, что 395 исправил для �
 - [x] Прежние test-ы истории Canvas зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <344 test files of the Canvas, the Layout and the Sessions>` exit 0, 15 mutants red, `pnpm lint` exit 0 · mac - · 0db6ab34f361f293ed4589a73a7715aadb5789a3
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3402 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

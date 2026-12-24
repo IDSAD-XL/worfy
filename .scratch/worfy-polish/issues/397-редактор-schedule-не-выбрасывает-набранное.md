@@ -1,7 +1,8 @@
 # 397 — Редактор Schedule не выбрасывает набранный текст
 
 Type: task
-Status: claimed 2026-12-24T17:08Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/397
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красными test-ами (scan schedules, 2 и 3): worfy-orch/scans/sched/scan-sched-esc.test.tsx, scan-sched-card.test.tsx
@@ -30,6 +31,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - [x] Screenshot вопроса проверен Orchestrator-ом (свои компоненты, отступы).
   - evidence: screenshot pass · Schedule editor question, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 130f916e34b38d6a342a23f1d0ce2e84ae6df262
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3394 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

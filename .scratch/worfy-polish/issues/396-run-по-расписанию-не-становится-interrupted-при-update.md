@@ -1,7 +1,8 @@
 # 396 — Законченный run по расписанию не становится Interrupted, когда worfy перезапускается или закрывается
 
 Type: task
-Status: claimed 2026-12-24T17:08Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/396
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красными test-ами (scan schedules, 1 и заметка о пустой ошибке): worfy-orch/scans/sched/scan-sched-quit.test.ts, scan-sched-empty.test.ts
@@ -31,6 +32,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` весь набор exit 0; 21 из 22 mutant-ов красный, последний эквивалентен · mac - · e6dd8a25c1efad7c7dc06cea9653cf62eb073750
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на test-ах Schedules, Update и исходников, 88 файлов, exit 0; после review 29 mutant-ов красные · mac - · 61abc76154d8d8400c7be64d4299900f93ab6613
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3397 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

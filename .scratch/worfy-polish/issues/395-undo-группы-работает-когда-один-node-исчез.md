@@ -1,7 +1,8 @@
 # 395 — ⌘Z после «Tidy up» возвращает остальные Node-ы, когда один из них исчез
 
 Type: task
-Status: claimed 2026-12-24T17:40Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/395
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красным test-ом (scan canvas, 4): worfy-orch/scans/canvas/scan-undo-group.test.ts
@@ -25,6 +26,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - [x] Прежние test-ы Canvas зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <180 test files of the Canvas and the Layout>` exit 0, 10 mutants red, `pnpm lint` exit 0 · mac - · 6ce05c743c552f596080ca6b76561acec03822e8
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3398 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

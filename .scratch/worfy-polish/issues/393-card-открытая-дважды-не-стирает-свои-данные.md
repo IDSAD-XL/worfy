@@ -1,7 +1,8 @@
 # 393 — Card, открытая в двух местах, не стирает данные старой копией
 
 Type: task
-Status: claimed 2026-12-24T17:11Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/393
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красными test-ами (scan canvas, 1 и 3): worfy-orch/scans/canvas/scan-card-two-copies.test.ts, scan-trash-late-save.test.ts
@@ -32,6 +33,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 100 test files around Cards, Canvas, focus mode, the trash and the Project panel exit 0; 28 mutants red · mac - · bd1e7bf26afcb6d59b017705c6c1ba49a2972af5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 100 test files around Cards, Canvas, focus mode, the trash and the Project panel exit 0; 33 mutants of the second round red · mac - · 610fd78aa6e7d8203194115ce3e794e12fe76693
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3396 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

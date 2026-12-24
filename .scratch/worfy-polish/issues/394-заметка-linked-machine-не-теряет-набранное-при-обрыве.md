@@ -1,7 +1,8 @@
 # 394 — Заметка на Canvas Linked machine не теряет набранный текст при обрыве связи
 
 Type: task
-Status: claimed 2026-12-24T17:10Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/394
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24, подтверждено красным test-ом (scan canvas, 2): worfy-orch/scans/canvas/scan-note-refused.test.tsx
@@ -31,6 +32,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - [x] Screenshot заметки с пометкой «не сохранено» проверен Orchestrator-ом (свои компоненты, отступы).
   - evidence: screenshot pass · Note with Not saved and Changed elsewhere, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 130f916e34b38d6a342a23f1d0ce2e84ae6df262
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3395 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 

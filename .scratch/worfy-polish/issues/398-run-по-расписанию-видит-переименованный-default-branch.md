@@ -1,7 +1,8 @@
 # 398 — Run по расписанию видит, что default branch на сервере переименован
 
 Type: task
-Status: claimed 2026-12-24T18:10Z
+Status: done 2026-12-24T19:35Z
+PR: #3405
 Branch: worfy-polish/398
 Blocked by: 396
 Source: чтение кода 2026-12-24, подтверждено красным test-ом на настоящем git (scan schedules, 4): worfy-orch/scans/sched/scan-sched-default-branch.test.ts
@@ -28,6 +29,7 @@ Source: чтение кода 2026-12-24, подтверждено красны�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs schedule vendor-homes-readers no-rmsync effect-cleanup-rule no-github-git` exit 0; 21 of 22 mutants red, one equivalent · mac - · 8c47d5b3bfdb83c5f1f21576edd330b29e63e531
   - evidence: test-run pass · `node scripts/vitest-electron.mjs schedule vendor-homes-readers no-rmsync effect-cleanup-rule no-github-git` exit 0 after review; 17 more mutants red · mac - · d539a6ee4d4fb3eb5404b7e3e576bcb9ccbbf87e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3401 · - - · 01de3a0eb60025b3ba79f22d7fb5edf55415cd35
 
 ## Где в коде
 
