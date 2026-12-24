@@ -146,6 +146,16 @@ describe('a round of comments through agent.send', () => {
     expect(h.messages()[0]?.text).toBe('Comments on parts of your messages (1):\n\n1. > «two steps» (your message)\n   Why two?')
   })
 
+  it('main says the text it gave the agent to a caller that asks, and nothing to one that does not (worfy-polish ticket 359)', async () => {
+    const h = await harness()
+    const id = await h.start()
+    expect(await h.ok('agent.send', { sessionId: id, text: 'First.', answerText: true })).toEqual({ text: 'First.' })
+    expect(await h.ok('agent.send', { sessionId: id, text: 'Second.', attachments: [png('own.png', 9)], answerText: true })).toEqual({ text: 'Second.' })
+    // The answer of a Linked machine is read by the schema of the caller's worfy: an older one knows no `text`.
+    expect(await h.ok('agent.send', { sessionId: id, text: 'Third.' })).toBeUndefined()
+    await vi.waitFor(() => expect(h.messages()).toHaveLength(3))
+  })
+
   it('main keeps an image attached with `keep`, by the sha256 of its bytes, and reads it back; one attached without it is not kept', async () => {
     const h = await harness()
     const id = await h.start()

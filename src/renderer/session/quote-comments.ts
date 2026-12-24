@@ -108,6 +108,14 @@ export function onMessages<T extends QuoteComment>(comments: readonly T[]): Excl
   return comments.filter((each): each is Exclude<T, CodeComment> => each.kind !== 'code')
 }
 
+/** The comments on code, without the ones on quotes of agent messages. */
+export function onCode(comments: readonly QuoteComment[]): CodeComment[] {
+  return comments.filter((each): each is CodeComment => each.kind === 'code')
+}
+
+/** What the popover of an edit says when its comment is no longer among the ones to send. */
+export const NOT_WAITING = 'This comment was already sent or deleted; your change is not in it. Save adds this text as a new comment.'
+
 /** A comment that went: its quote stays dim in the message, and its block stands in the sent bubble. */
 export interface SentQuote {
   id: string
@@ -126,7 +134,7 @@ export interface SentQuote {
 /** A message a round of comments went in: its text once, for all its quotes. */
 export interface SentRound {
   id: string
-  /** The text of the message (agentText) as the user typed it: the bubble that shows this text is its bubble. */
+  /** The text of the message as main gave it to the agent (PendingRound): the bubble that shows this text is its bubble. */
   message: string
   at: number
 }
@@ -138,6 +146,10 @@ export interface SentRound {
  */
 export interface PendingRound {
   id: string
+  /**
+   * The text of the message as main gave it to the agent, the placeholders of Masking in it: what the queue and the
+   * prompt of the transcript hold (worfy-polish ticket 359). A main that does not say it (an older worfy): as composed.
+   */
   message: string
   at: number
   comments: QuoteComment[]

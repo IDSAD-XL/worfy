@@ -176,6 +176,16 @@ describe('ShellTracker: the sequences of its own shell', () => {
     expect(tracker.state.altScreen).toBe(false)
   })
 
+  it('the end of the command leaves the alternate screen its program did not leave; the next command starts anew', () => {
+    const tracker = new ShellTracker(NONCE)
+    tracker.feed(`${A}$ ${B}${E('ssh far')}${C}\x1b[?1049h`)
+    expect(tracker.state).toMatchObject({ commandRunning: true, altScreen: true })
+    tracker.feed(`Connection reset\r\n${D(255)}`)
+    expect(tracker.state).toMatchObject({ commandRunning: false, altScreen: false })
+    tracker.feed(`${A}$ ${B}${E('vim')}${C}\x1b[?1049h`)
+    expect(tracker.state.altScreen).toBe(true)
+  })
+
   it('an OSC that never ends does not grow without bound', () => {
     const tracker = new ShellTracker(NONCE, { limit: 1000 })
     tracker.feed('\x1b]633;E;')

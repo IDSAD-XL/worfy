@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
+import type { SendOptions } from '../../src/main/agent/session/run'
 import { MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
@@ -151,7 +152,10 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     maskedAnswer: (other: string | null) => (other === null ? null : masker.paste(other, answers.vendorId)),
     commands: async () => [],
     inputMasking: () => ({ masker, id: answers.vendorId }),
-    send: (text: string, _attachments: unknown, choice: unknown) => void sentToSession.push({ text, choice }),
+    send: (text: string, _attachments: unknown, { onText, ...choice }: SendOptions) => {
+      sentToSession.push({ text, choice })
+      onText?.(text)
+    },
   }
   const registry = {
     start: (cwd: string, _resume: string | undefined, events: EventSink) => {
@@ -452,7 +456,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       { type: 'question_resolved', requestId: 'q1', outcome: 'answered', answers: {} },
       { type: 'refused_dialog', dialog: 'permission_request', subject: 'x', message: 'x' },
       { type: 'auto_approval', mode: 'on', outcome: 'hard-deny', rule: 'outside', tool: 'x', targets: [], command: null, answer: 'allow' },
-      { type: 'renamed', from: 'pending-1' },
+      { type: 'renamed', from: 'pending-1', newConversation: true },
       { type: 'limit_reached', vendor: 'user', windowId: 'window', resetsAt: null, reason: 'window' },
     ]
     for (const event of events) b.sink()(SESSION.id, event)
@@ -558,6 +562,25 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       const b = await started(store)
       for (const line of ['Intro', 'The plan:', 'Nightjar plan', 'step one: Lisbon', 'step two: Porto', 'end', 'end']) b.sink()(SESSION.id, delta(`${line}\n`))
       expect(heard(b)).toBe('Intro\n')
+    })
+
+    it('a short value of the table hides no letters of the words around it, though a piece ends right after it (worfy-polish ticket 361)', async () => {
+      const store = new MaskingStore(file)
+      const table = store.table(SESSION)
+      for (const value of ['b', 'ab12']) table.placeholderFor('PASSWORD', value)
+      store.saveTable(SESSION, table)
+      const b = await started(store)
+      // `ab12` ends a piece twice: a word that goes on in the next piece, then the value itself.
+      const pieces = ['The b', 'atch of a Sub', 'agent.\ncurl -u a:b', ' x\nid ab12', '3\nkey ab12', '\nlast\n', 'more']
+      for (const piece of pieces) {
+        b.sink()(SESSION.id, delta(piece))
+        // Until the line is whole, nothing tells `ab12` from the start of `ab123`: neither goes out.
+        expect(JSON.stringify(b.linkedEvents)).not.toMatch(/ab12(?!3)/u)
+      }
+      expect(heard(b)).toMatch(/^The batch of a Subagent\.\ncurl -u a:‹PASSWORD_\d+› x\nid ab123\nkey ‹PASSWORD_\d+›\n$/u)
+      const said = says(pieces.join(''))
+      b.sink()(SESSION.id, said)
+      expect(eventsOf(b.linkedEvents).at(-1)).toMatchObject({ text: expect.stringMatching(/^The batch of a Subagent\.\ncurl -u a:‹PASSWORD_\d+› x\nid ab123\nkey ‹PASSWORD_\d+›\nlast\nmore$/u) })
     })
 
     it('keeps the texts of the Session, of a Subagent and of the thinking apart, and starts each block anew', async () => {
@@ -882,6 +905,19 @@ describe('the input field of worfy-prompt-privacy ticket 06', () => {
     // A Linked machine's message without choices goes as before.
     expect((await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).ok).toBe(true)
     expect(sentToSession[1]).toEqual({ text: 'hello', choice: {} })
+  })
+
+  // worfy-polish ticket 359: a round of comments finds its message by this text.
+  it('answers the text the agent got to a caller that asks for it: a Linked machine gets it masked, and an older one, which does not ask, nothing', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const message = { sessionId: SESSION.id, text: `deploy with ${KEY}`, answerText: true }
+    expect(await b.window('agent.send', message)).toEqual({ ok: true, value: { text: message.text } })
+    const linked = await b.linked('agent.send', message)
+    expect(linked).toEqual({ ok: true, value: { text: `deploy with ${keyPlaceholder}` } })
+    expect(leaks([linked])).toEqual([])
+    expect(await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).toEqual({ ok: true, value: undefined })
+    expect(sentToSession).toHaveLength(3)
   })
 
   it.each([
@@ -1421,6 +1457,28 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       expect(window.tree[0]).toMatchObject({ description: 'Wb5nQx8_ check the deploy', summary: 'Mf3kTr' })
     } finally {
       codexTree.splice(0, codexTree.length, ...before)
+      await h.close()
+    }
+  })
+
+  it('leaves the words of a title, a snippet and the transcript whole when a password of one letter lies in the saved table (worfy-polish ticket 361)', async () => {
+    const h = await history()
+    try {
+      const titled = '6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c'
+      writeFileSync(join(h.folder, `${titled}.jsonl`), `${userSays('t1', 'batch of a Subagent')}\n${userSays('t2', 'curl -u a:b for the batch')}\n`)
+      const session: MaskedSession = { vendor: 'claude', id: titled }
+      const table = h.store.table(session)
+      const placeholder = table.placeholderFor('PASSWORD', 'b')
+      h.store.saveTable(session, table)
+      type Titles = { history: { sessionId: string; title?: string }[] }
+      const sessions = (await h.linked('claudeHome.sessions', { projectRoot: repo })) as Titles
+      expect(sessions.history.find((each) => each.sessionId === titled)?.title).toBe('batch of a Subagent')
+      const found = (await h.linked('claudeHome.search', { projectRoot: repo, query: 'Subagent' })) as { hits: { sessionId: string; title?: string }[] }
+      expect(found.hits.find((hit) => hit.sessionId === titled)?.title).toBe('batch of a Subagent')
+      const read = JSON.stringify(await h.linked('claudeHome.transcript', { projectRoot: repo, sessionId: titled }))
+      expect(read).toContain('batch of a Subagent')
+      expect(read).toContain(`curl -u a:${placeholder} for the batch`)
+    } finally {
       await h.close()
     }
   })

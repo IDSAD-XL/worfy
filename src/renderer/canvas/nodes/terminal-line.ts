@@ -70,8 +70,8 @@ function lastCellFilled(buffer: IBuffer, y: number, cols: number): boolean {
 }
 
 /**
- * The line typed after the prompt that ended at `end`, out of `buffer` (the normal buffer of a
- * terminal `cols` wide): one string for the row of `end` and the rows it goes on to, without the
+ * The line typed after the prompt that ended at `end`, out of `buffer` (the buffer of a terminal
+ * `cols` wide that the prompt was drawn on): one string for the row of `end` and the rows it goes on to, without the
  * grey text after it and without a right prompt, with no blank at its end.
  */
 export function typedLine(buffer: IBuffer, cols: number, end: PromptEnd): string {
@@ -136,7 +136,7 @@ export interface TypedLineWatch extends IDisposable {
 
 /** Follows the marks of the prompt in the output of `terminal`; call before the output is written. */
 export function watchTypedLine(terminal: Terminal): TypedLineWatch {
-  let end: { marker: IMarker; x: number } | null = null
+  let end: { buffer: IBuffer; marker: IMarker; x: number } | null = null
   const drop = () => {
     end?.marker.dispose()
     end = null
@@ -145,8 +145,9 @@ export function watchTypedLine(terminal: Terminal): TypedLineWatch {
     const kind = data.split(';', 1)[0]
     if (kind === 'B') {
       drop()
-      // The normal buffer: a prompt is never drawn on the alternate screen.
-      end = { marker: terminal.registerMarker(0), x: terminal.buffer.normal.cursorX }
+      // The buffer on the screen: the alternate one when a full-screen program died without leaving it.
+      const buffer = terminal.buffer.active
+      end = { buffer, marker: terminal.registerMarker(0), x: buffer.cursorX }
     } else if (kind === 'A' || kind === 'C') drop()
     // Not consumed: the mark means nothing else to xterm.js.
     return false
@@ -154,7 +155,7 @@ export function watchTypedLine(terminal: Terminal): TypedLineWatch {
   return {
     line: () => {
       if (end === null || end.marker.isDisposed || end.marker.line < 0) return ''
-      return lineWithinLimit(typedLine(terminal.buffer.normal, terminal.cols, { row: end.marker.line, x: end.x }))
+      return lineWithinLimit(typedLine(end.buffer, terminal.cols, { row: end.marker.line, x: end.x }))
     },
     dispose: () => {
       handler.dispose()

@@ -18,7 +18,7 @@ import { addSeenHeads, forgetSeenHeadsInMemory, seenHead, seenHeadsKey } from '.
 import { addSentLines, forgetSentLinesInMemory, readSentLines, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
 import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
-import { addDraft, forgetQuotesInMemory, quoteKey, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
+import { addDraft, bringCode, forgetQuotesInMemory, quoteKey, quotesRenamed, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
 import { toasts } from '../../src/renderer/toast/toasts'
 import type { AttachmentSource } from '../../src/shared/agent/attachments'
 import type { ChangedFile, DiffLine, FileDiff } from '../../src/shared/changes/types'
@@ -103,6 +103,10 @@ let fileDiff: (input: Record<string, unknown>) => FileDiff
 let held: Map<string, Promise<void>>
 /** What a channel refuses with, instead of its answer. */
 let refusals: Record<string, string>
+/** The Session the Orchestrator's Node runs when Send asks for it. */
+let startedAs: string
+/** What main answers `agent.send` with. */
+let sendAnswer: (input: Record<string, unknown>) => unknown
 
 /** Holds the answers of a channel until the function returned is called. */
 function hold(channel: string): () => Promise<void> {
@@ -139,8 +143,10 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
       return targets
     case 'sessions.start':
       return { projectId: PROJECT, nodeId: input.nodeId, vendor: 'claude', sessionId: 'sdk-a', sdkSessionId: 'sdk-a', state: 'idle', error: null, cwd: ROOT, model: null, version: 1 }
+    case 'orchestrator.open':
+      return { projectId: PROJECT, nodeId: 'orchestrator', sessionId: startedAs, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 }
     case 'agent.send':
-      return undefined
+      return sendAnswer(input)
     default:
       return { closed: true }
   }
@@ -157,6 +163,8 @@ beforeEach(() => {
   fileDiff = () => CART_DIFF
   held = new Map()
   refusals = {}
+  startedAs = 'orch-sdk'
+  sendAnswer = () => undefined
   globalThis.localStorage.clear()
   forgetQuotesInMemory()
   forgetSentLinesInMemory()
@@ -1381,6 +1389,94 @@ describe('two Tickets that write to one Session', () => {
     expect(drafts(KEY_ORCH)).toEqual([])
     await release()
     expect(drafts(KEY_ORCH).map((each) => each.id)).toEqual(['c-old'])
+  })
+})
+
+// worfy-polish ticket 359: the Node stays, and the Session on it is another one.
+describe('«New Orchestrator Session» with comments not sent', () => {
+  const orchestrator = (sessionId: string) => ({ targets: [{ ...TARGETS.targets[1], sessionId }], defaultNodeId: 'orchestrator', autopilot: false })
+  const KEY_NEW = quoteKey(PROJECT, 'orchestrator', 'orch-2')
+  const send = async () => {
+    await press2('changes-tray-send')
+    await settle()
+  }
+
+  beforeEach(() => {
+    targets = orchestrator('orch-sdk')
+    addDraft(KEY_ORCH, codeComment())
+    addDraft(KEY_ORCH, messageComment)
+  })
+
+  it('the comments on code are in the tray and on their lines, and go to the new Session once; the ones on messages stay with the old one', async () => {
+    await open()
+    expect(screen.getAllByTestId('changes-comment')).toHaveLength(1)
+    targets = orchestrator('orch-2')
+    await refresh()
+    expect(screen.getByTestId('changes-tray-count').textContent).toBe('1 comment on 1 file')
+    expect(screen.getAllByTestId('changes-comment')).toHaveLength(1)
+    expect([drafts(KEY_NEW), drafts(KEY_ORCH)]).toMatchObject([[{ id: 'c-old' }], [{ id: 'q-1' }]])
+    startedAs = 'orch-2'
+    await send()
+    expect(sentTexts()).toHaveLength(1)
+    expect(sentTexts()[0]).toContain('Why 0.5?')
+    expect(sentTexts()[0]).not.toContain('what?')
+    expect([drafts(KEY_NEW), drafts(KEY_ORCH)]).toMatchObject([[], [{ id: 'q-1' }]])
+    expect(readQuotes(KEY_NEW).pending).toHaveLength(1)
+    // Nothing of it is left to go again after a restart, whichever Session is there.
+    forgetQuotesInMemory()
+    expect([drafts(KEY_NEW), drafts(KEY_ORCH)]).toMatchObject([[], [{ id: 'q-1' }]])
+  })
+
+  it('Send before Changes read the list again: the Session that runs gets the comments on code, not the ones on the messages of the old one', async () => {
+    await open()
+    startedAs = 'orch-2'
+    await send()
+    expect(calls.filter((call) => call.channel === 'agent.send').map((call) => call.input.sessionId)).toEqual(['orch-2'])
+    expect(sentTexts()[0]).toContain('Why 0.5?')
+    expect(sentTexts()[0]).not.toContain('what?')
+    expect([drafts(KEY_NEW), drafts(KEY_ORCH)]).toMatchObject([[], [{ id: 'q-1' }]])
+    expect([readQuotes(KEY_NEW).pending, readQuotes(KEY_ORCH).pending].map((each) => each.length)).toEqual([1, 0])
+  })
+
+  it('the Session view saw the new Session first and took them: Changes reads «To» again by itself', async () => {
+    await open()
+    targets = orchestrator('orch-2')
+    act(() => bringCode(KEY_NEW))
+    await settle()
+    expect(screen.getByTestId('changes-tray-count').textContent).toBe('1 comment on 1 file')
+    expect(screen.getAllByTestId('changes-comment')).toHaveLength(1)
+  })
+})
+
+describe('the round of a Send', () => {
+  it('waits for the text main gave the agent, with the values Masking hid as placeholders', async () => {
+    addDraft(KEY_A, codeComment({ code: "const CLIENT = 'Zorblax'", text: 'Take it out' }))
+    sendAnswer = (input) => ({ text: String(input.text).replace('Zorblax', '‹WORD_1›') })
+    await open()
+    await press2('changes-tray-send')
+    await settle()
+    expect(calls.find((call) => call.channel === 'agent.send')?.input.answerText).toBe(true)
+    expect(readQuotes(KEY_A).pending.map((each) => each.message)).toEqual([sentTexts()[0]!.replace('Zorblax', '‹WORD_1›')])
+  })
+
+  it('waits in the Session under the id it has once main answered', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    const release = hold('agent.send')
+    await press2('changes-tray-send')
+    act(() => quotesRenamed('sdk-a', 'thread-9', false))
+    await release()
+    const now = quoteKey(PROJECT, 'session:a', 'thread-9')
+    expect([readQuotes(KEY_A).pending, readQuotes(now).pending].map((each) => each.length)).toEqual([0, 1])
+    expect([drafts(KEY_A), drafts(now)]).toEqual([[], []])
+  })
+
+  it('waits for the text as composed when main does not say it (an older worfy)', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    await press2('changes-tray-send')
+    await settle()
+    expect(readQuotes(KEY_A).pending.map((each) => each.message)).toEqual(sentTexts())
   })
 })
 

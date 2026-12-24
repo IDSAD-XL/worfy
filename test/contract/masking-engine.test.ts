@@ -160,6 +160,17 @@ describe('Placeholders of one Session', () => {
     expect(maskText(short, widest, session)).toEqual({ text: short, found: [] })
   })
 
+  it('takes the backtick that closes inline code for no password, and still takes a password of marks (worfy-polish ticket 361)', () => {
+    for (const text of ['run `mysql -u root -p` first', 'run `mysql -p`, then `curl -u bob:`.']) expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(text)
+    for (const mark of [...'.,:;!?*)]-', '\u2013', '\u2014', '\u2019', '\u201d', '\u00bb', '**,', ').']) {
+      const text = `run \`curl -u bob:\`${mark} first`
+      expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(text)
+    }
+    expect(maskText('run ``mysql -p``, then', SECRETS, new PlaceholderTable()).text).toBe('run ``mysql -p``, then')
+    expect(maskText('curl -u bob:!#`', SECRETS, new PlaceholderTable()).text).toBe('curl -u bob:‹PASSWORD_1›')
+    expect(maskText('curl -u bob:`!#', SECRETS, new PlaceholderTable()).text).toBe('curl -u bob:‹PASSWORD_1›')
+  })
+
   it('puts the real value behind each placeholder into the table', () => {
     const table = new PlaceholderTable()
     const result = maskText(`curl -u deploy:${KEYS.CURL_PASSWORD} https://ci.example.com`, SECRETS, table)
@@ -170,9 +181,9 @@ describe('Placeholders of one Session', () => {
 
   it('gives a value one placeholder whichever detector finds it', () => {
     const value = `${'Qu1et'}${'Meadow'}42Zx`
-    const result = maskText(`VERCEL_TOKEN=${value}\nvercel deploy --token ${value}`, SECRETS, new PlaceholderTable())
+    const result = maskText(`VERCEL_TOKEN=${value}\nvercel deploy --secret ${value}`, SECRETS, new PlaceholderTable())
     expect(result.found.map((found) => found.type)).toEqual(['TOKEN', 'SECRET'])
-    expect(result.text).toBe('VERCEL_TOKEN=‹TOKEN_1›\nvercel deploy --token ‹TOKEN_1›')
+    expect(result.text).toBe('VERCEL_TOKEN=‹TOKEN_1›\nvercel deploy --secret ‹TOKEN_1›')
   })
 
   it('gives two spellings of one card, IBAN or phone one placeholder', () => {
@@ -211,7 +222,7 @@ describe('Long quoted secrets', () => {
     ['JSON', `{"SessionToken": "${TOKEN}", "Expiration": "2026-12-04"}`, '{"SessionToken": "‹TOKEN_1›", "Expiration": "2026-12-04"}'],
     ['an environment line', `AWS_SESSION_TOKEN="${TOKEN}"`, 'AWS_SESSION_TOKEN="‹TOKEN_1›"'],
     ['single quotes in code', `const sessionToken = '${TOKEN}'`, "const sessionToken = '‹TOKEN_1›'"],
-    ['a flag', `mytool --token "${TOKEN}" --verbose`, 'mytool --token "‹SECRET_1›" --verbose'],
+    ['a flag', `mytool --token "${TOKEN}" --verbose`, 'mytool --token "‹TOKEN_1›" --verbose'],
     ['a password flag', `mytool --password '${TOKEN}'`, "mytool --password '‹PASSWORD_1›'"],
   ])('masks an 800-character quoted token in %s whole', (_name, text, masked) => {
     expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(masked)
@@ -711,6 +722,12 @@ describe('Masking time on long lines', () => {
     ['curl user options', line('curl -u a ')],
     ['mysql commands', line('mysql ')],
     ['mysql options', line('mysql -x ')],
+    ['curl passwords in open quotes', line('curl -u "')],
+    ['curl user options with no password', line('curl -u a: -u ')],
+    ['commands in JSON', line('{"command":"curl -u \\"a:b\\" x"},')],
+    ['open mysql passwords', line("mysql -p'")],
+    ['assignments with an escaped quote', line('TOKEN="\\"')],
+    ['schemes with no key', line('Authorization: ApiKey ')],
     ['quoted assignments', line('TOKEN="')],
     ['an unclosed quoted value', `TOKEN="${line('a')}`],
     ['token flags', line('--token "')],
@@ -784,6 +801,10 @@ describe('Masking time on long lines', () => {
     ['CSV first rows of another width on many lines', 'id,name\n1,Ann,x\n'],
     ['INSERT statements', 'INSERT INTO t (a) VALUES ('],
     ['SQL strings', "INSERT INTO t (name) VALUES ('"],
+    ['curl passwords in open quotes', 'curl -u "'],
+    ['commands in JSON', '{"command":"curl -u \\"a:b\\" x"},'],
+    ['mysql commands', 'mysql '],
+    ['escaped assignments', 'TOKEN=a\\&b '],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]

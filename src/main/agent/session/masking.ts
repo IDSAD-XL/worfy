@@ -47,7 +47,8 @@ import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, 
 import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
-import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, type ValueType } from '../../../shared/masking/categories'
+import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
+import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
@@ -403,6 +404,42 @@ const MIN_NUMBER = 7
 /** A value longer than this is looked for as it is: a pattern of tens of thousands of characters is refused by RegExp. */
 const MAX_SPELLED = 1000
 
+/** `pattern` as a whole word (flag `u`): no letter, digit or `_` beside it, whatever its own ends are. */
+const wholeWord = (pattern: string): string => `(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_])`
+
+/** A secret shorter than this is not looked for: a password `b` stands in every other word. */
+const MIN_SECRET = 4
+/** A value shorter than this is looked for as a whole word: `ab12`, not `ab123`. */
+const MIN_ANYWHERE = 8
+/** A secret of letters this long is looked for, though it may read as words: few words of a text are. */
+const MIN_LETTERS = 16
+/** Letters of any alphabet, hyphens and apostrophes: a value that reads as a word, unless capitals and small letters mix in it. */
+const LETTERS = /^[\p{L}\p{M}'\u2019-]+$/u
+/** A capital after the first character, with a small letter somewhere: `qWeRtYui`, not `Password` or `PASSWORD`. */
+const MIXED_CASE = /^(?=.*\p{Ll}).+[\p{Lu}\p{Lt}]/u
+/**
+ * What a detector takes into a value after it: the end of inline code with the marks behind it, or the marks that close
+ * a sentence or a bracket. Bounded, so that the search is linear.
+ */
+const CLOSING_MARKS = new RegExp(`(?:\`${MARK_AFTER_CODE}{0,8}|[\`.,:;)\\]}>\\u2026\\u201d\\u00bb]{1,8})$`, 'u')
+
+/**
+ * Where a text is searched for `spelling`, a value of the table (worfy-polish ticket 361). A secret that is short or
+ * reads as a word came from an example (`curl -u a:b`, `--password password`): looked for, it would hide letters and
+ * words all over the chat, so only the detectors hide it, where it stands as a secret. SECRET, the type of a piece
+ * hidden by hand, is looked for all the same. Any other short value is looked for as a whole word. A secret is judged
+ * without its closing marks: the password of `curl -u bob:word` in inline code is in the table with the backtick.
+ */
+function reach(type: ValueType | undefined, spelling: string): 'nowhere' | 'whole word' | 'anywhere' {
+  if (type !== undefined && type !== MANUAL_TYPE && VALUE_TYPES[type] === 'secrets') {
+    const bare = spelling.replace(CLOSING_MARKS, '')
+    const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
+    if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
+    return bare.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+  }
+  return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+}
+
 /** The other spellings of a value of the table: those `normalized` makes one with it. */
 interface Spellings {
   /** The type whose normalized form of a text to look in: the types normalized alike share one. */
@@ -432,7 +469,7 @@ function otherSpellings(type: ValueType, value: string): Spellings | null {
       if ((value.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
       const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{N}_]*\\p{Lu})' : ''
       const body = value.split(/\s+/).map(literal).join('\\s+')
-      return { as: 'WORD', form, pattern: `(?<![\\p{L}\\p{N}_])${capital}(?i:${body})(?![\\p{L}\\p{N}_])` }
+      return { as: 'WORD', form, pattern: wholeWord(`${capital}(?i:${body})`) }
     }
     case 'CARD':
     case 'PHONE':
@@ -457,7 +494,12 @@ interface KnownValue {
    * But for a capital sigma: its lower case depends on the letter after it, so the forms may differ.
    */
   asItIs: boolean
-  /** With other spellings: a placeholder in the text (group 1), the spelling, or another one; made when a text first has the value. */
+  /** Whether the spelling is looked for as a whole word only (reach). */
+  whole: boolean
+  /**
+   * With other spellings or as a whole word: a placeholder in the text (group 1), the spelling, or another one; made when
+   * a text first has the value.
+   */
   pattern?: RegExp
 }
 
@@ -467,8 +509,9 @@ interface KnownValue {
  * value of the Session's table becomes its placeholder, as the events show it; then the detectors of the Project mask
  * what is left, into the same table, so the window's chat shows the real value behind the new placeholder.
  *
- * - A value is found as the table has it, anywhere, and in another letter case or with other separators where its type
- *   allows it (otherSpellings): `Alice@Example.com` gets the placeholder of `alice@example.com`.
+ * - A value is found as the table has it, anywhere or as a whole word, and in another letter case or with other separators where its type
+ *   allows it (otherSpellings): `Alice@Example.com` gets the placeholder of `alice@example.com`. A secret that is short
+ *   or reads as a word is left to the detectors (reach).
  * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
  *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
  *   Settings that cannot be read mask at level `secrets`: a broken settings file gives a Linked machine no more.
@@ -503,9 +546,12 @@ export class HistoryMasker {
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of [value, collapsed(value)]) {
         if (spelling === '' || this.exact.has(spelling)) continue
+        const where = reach(type, spelling)
+        // Before `exact` takes it: the same word may be a value of another type, which is looked for.
+        if (where === 'nowhere') continue
         this.exact.set(spelling, placeholder)
         const others = type === undefined ? null : otherSpellings(type, spelling)
-        known.push({ spelling, placeholder, others, asItIs: others === null || spelling.includes('\u03a3') })
+        known.push({ spelling, placeholder, others, asItIs: others === null || spelling.includes('\u03a3'), whole: where === 'whole word' })
       }
     }
     this.known = known.sort((a, b) => b.spelling.length - a.spelling.length)
@@ -534,15 +580,16 @@ export class HistoryMasker {
    * value `KEY`). Another spelling stays inside a kept identifier, and one that is itself a value of the table gets its own.
    */
   private replaced(text: string, value: KnownValue): string {
-    const { spelling, placeholder, others } = value
-    if (others === null) {
+    const { spelling, placeholder, others, whole } = value
+    if (others === null && !whole) {
       // By the string itself: a piece masked by hand may be too long for a pattern. The odd parts are the placeholders.
       return text
         .split(PLACEHOLDER_PART)
         .map((part, at) => (at % 2 === 1 ? part : part.replaceAll(spelling, placeholder)))
         .join('')
     }
-    value.pattern ??= new RegExp(`${PLACEHOLDER_PART.source}|${literal(spelling)}|${others.pattern}`, 'gu')
+    const itself = whole ? wholeWord(literal(spelling)) : literal(spelling)
+    value.pattern ??= new RegExp([PLACEHOLDER_PART.source, itself, ...(others === null ? [] : [others.pattern])].join('|'), 'gu')
     let kept: [number, number][] | undefined
     return text.replace(value.pattern, (found: string, already: string | undefined, start: number) => {
       if (already !== undefined) return found

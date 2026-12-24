@@ -134,10 +134,13 @@ export const markAge = (draft: Pick<ReviewDraft, 'submittingAt'>, now: number = 
   return Number.isNaN(at) ? Infinity : now - at
 }
 
+/** How long main waits before it writes a draft again whose file could not be written; the view reads the draft again as often. */
+export const DRAFT_RETRY_MS = 5_000
+
 /**
  * The draft of one PR: null without one; `problem` when it cannot be read (no Profile folder, a broken file), or beside
- * the draft when a change is taken but not written yet (the disk refused): it waits for the next write, so the view must
- * not save it again.
+ * the draft while a change is taken but not written yet (the disk refused): main writes it again by itself, so the view
+ * must not save it again.
  */
 export const prReviewDraftAnswerSchema = z.object({ repo: z.string(), pr: z.number().int().positive(), draft: reviewDraftSchema.nullable(), problem: z.string().nullable() })
 export type PrReviewDraftAnswer = z.infer<typeof prReviewDraftAnswerSchema>

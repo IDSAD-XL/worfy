@@ -7,6 +7,7 @@
 // xterm.js does not run in jsdom: the Terminal here is a fake that counts its focus. The look in both
 // themes and the real shell are checked against the built app (test/e2e/terminal-ai-fix.spec.ts).
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { ReactFlow, type NodeTypes } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TerminalAiFixState } from '../../src/shared/ipc/terminal-ai-fix'
@@ -14,7 +15,8 @@ import type { TerminalAiFixState } from '../../src/shared/ipc/terminal-ai-fix'
 const PROJECT = 'alpha-0000000a'
 const NODE = 'terminal-node-1'
 
-const focused = vi.hoisted(() => ({ count: 0 }))
+/** The focus calls of the terminal, the key handler the Node set on it, and whether main has the Command request panel available. */
+const focused = vi.hoisted(() => ({ count: 0, panel: false, key: undefined as ((event: KeyboardEvent) => boolean) | undefined }))
 
 vi.mock('@xterm/xterm', () => {
   class Terminal {
@@ -22,7 +24,9 @@ vi.mock('@xterm/xterm', () => {
     readonly parser = { registerOscHandler: () => ({ dispose: () => undefined }) }
     rows = 24
     options: Record<string, unknown> = {}
-    attachCustomKeyEventHandler() {}
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
+      focused.key = handler
+    }
     loadAddon() {}
     open() {}
     resize() {}
@@ -86,7 +90,7 @@ function preload(): FakeMain {
       new Promise((resolve) => {
         if (channel === 'terminal.open') resolve({ ok: true, value: { replay: '', end: 0, shell: 'zsh', pid: 42, exited: null } })
         else if (channel === 'terminal.input' || channel === 'terminal.resize' || channel === 'terminal.takeSize') resolve({ ok: true, value: undefined })
-        else if (channel === 'terminalAi.request.state') resolve({ ok: true, value: { available: false, busy: false } })
+        else if (channel === 'terminalAi.request.state') resolve({ ok: true, value: { available: focused.panel, busy: false } })
         else main.calls.push({ channel, input, answer: resolve })
       }),
     on: (channel, handler) => {
@@ -103,11 +107,13 @@ function preload(): FakeMain {
 
 beforeEach(() => {
   focused.count = 0
+  focused.panel = false
   resetToasts()
   vi.stubGlobal(
     'ResizeObserver',
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   )
@@ -130,13 +136,28 @@ const answer = (call: Call | undefined, result: IpcResult<unknown>) =>
   })
 
 const nodeProps = { id: NODE, data: { node: { id: NODE, kind: 'terminal', locked: false } }, selected: false } as unknown as Parameters<typeof TerminalNode>[0]
+const NODE_TYPES = { terminal: TerminalNode as unknown as NodeTypes[string] }
+
+/** The Node in a real React Flow, whose wrapper takes the focus of a click on the title or a note. */
+function onCanvas() {
+  const { data, id } = nodeProps
+  return <ReactFlow nodes={[{ id, type: 'terminal', data, position: { x: 0, y: 0 }, width: 560, height: 340 }]} nodeTypes={NODE_TYPES} />
+}
+/** What a click on `text` does to the focus: it goes to the wrapper of the Node. */
+function clickOn(element: Element): HTMLElement {
+  const wrapper = element.closest<HTMLElement>('.react-flow__node')
+  if (wrapper === null) throw new Error('no wrapper of React Flow around the Node')
+  act(() => wrapper.focus())
+  expect(document.activeElement).toBe(wrapper)
+  return wrapper
+}
 
 /** A Terminal Node whose Fix state main answered with `state`. */
-async function terminalNode(state: TerminalAiFixState) {
+async function terminalNode(state: TerminalAiFixState, node = <TerminalNode {...nodeProps} />) {
   const main = preload()
   render(
     <>
-      <TerminalNode {...nodeProps} />
+      {node}
       <ToastRegion projectId={PROJECT} />
     </>,
   )
@@ -177,6 +198,83 @@ describe('the Fix button of a Terminal Node', () => {
     expect(fixButton()).toBeNull()
     expect(focused.count).toBe(focusBefore + 1)
     expect(screen.queryByTestId('terminal-fix-refused')).toBeNull()
+  })
+
+  describe('where the focus goes when the answer comes', () => {
+    const elsewhere: HTMLTextAreaElement[] = []
+    /** A field somewhere else in the window, the input of another Session, with the focus in it. */
+    const typeElsewhere = (): HTMLTextAreaElement => {
+      const field = document.createElement('textarea')
+      elsewhere.push(field)
+      document.body.append(field)
+      act(() => field.focus())
+      expect(document.activeElement).toBe(field)
+      return field
+    }
+    afterEach(() => {
+      for (const field of elsewhere.splice(0)) field.remove()
+    })
+    const answered = (main: FakeMain) => answer(callsOf(main, 'terminalAi.fix.run')[0], { ok: true, value: { ok: true } })
+
+    it('the user went on to another field: it stays there', async () => {
+      const main = await terminalNode({ available: true })
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      const field = typeElsewhere()
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before)
+      expect(document.activeElement).toBe(field)
+    })
+
+    it('on the Fix button, or on nothing: to the terminal', async () => {
+      const main = await terminalNode({ available: true })
+      const button = screen.getByRole('button', { name: 'Fix' })
+      act(() => button.focus())
+      fireEvent.click(button)
+      expect(document.activeElement).toBe(button)
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before + 1)
+
+      act(() => main.changed({ available: true }))
+      expect(document.activeElement).toBe(document.body)
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      await answer(callsOf(main, 'terminalAi.fix.run')[1], { ok: true, value: { ok: true } })
+      expect(focused.count).toBe(before + 2)
+    })
+
+    it('on the wrapper of this Node, after a click on its title: to the terminal', async () => {
+      const main = await terminalNode({ available: true }, onCanvas())
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      clickOn(screen.getByText('Terminal'))
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before + 1)
+    })
+
+    it('in the field of this Terminal\'s own panel, where it was at the press: it stays there', async () => {
+      focused.panel = true
+      const main = await terminalNode({ available: true })
+      act(() => void focused.key?.(new KeyboardEvent('keydown', { cancelable: true, key: 'i', code: 'KeyI', metaKey: true })))
+      const field = screen.getByRole('textbox', { name: 'Describe the command' })
+      expect(document.activeElement).toBe(field)
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before)
+      expect(document.activeElement).toBe(field)
+      fireEvent.keyDown(field, { key: 'Escape' })
+    })
+
+    it('a press keeps the focus in this Terminal, and takes it from a field outside: nothing typed on there ends up in the line', async () => {
+      await terminalNode({ available: true })
+      const button = screen.getByRole('button', { name: 'Fix' })
+      // fireEvent answers false when the default, the focus going to the button, was prevented.
+      typeElsewhere()
+      expect(fireEvent.mouseDown(button)).toBe(true)
+      act(() => screen.getByRole('button', { name: 'Close terminal' }).focus())
+      expect(fireEvent.mouseDown(button)).toBe(false)
+    })
   })
 
   it('a refusal shows its reason in an error toast of the window that stays; the button stays; the next press takes the toast down', async () => {

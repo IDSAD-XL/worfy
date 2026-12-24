@@ -11,6 +11,7 @@
 // looked for (owner decision Q6): a name is masked only when it is in the Project's own word list.
 // Identifiers: UUIDs and long hex strings, off on every level.
 import { type MaskingCategory, VALUE_TYPES, type ValueType } from './categories'
+import { AUTHORIZATION_SCHEME, CURL_PASSWORD, ESCAPED_VALUES, MYSQL_QUOTED_PASSWORD, URL_WITHOUT_USER } from './command-forms'
 import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
 
@@ -69,9 +70,14 @@ const REFERENCE = new RegExp(
   String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
 )
 
+/** A mark of the sentence that may follow inline code; a straight quote ends a value before it. */
+export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]\u2019\u201d\u00bb\u2013\u2014-]`
+/** The end of inline code, with the marks after it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
+const CLOSING_BACKTICK = new RegExp(`^\`+${MARK_AFTER_CODE}*$`)
+
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
-  return !REFERENCE.test(value)
+  return !REFERENCE.test(value) && !CLOSING_BACKTICK.test(value)
 }
 
 /** Words that stand where a secret would, in examples, types and empty settings. */
@@ -403,7 +409,9 @@ const DETECTORS: readonly Detector[] = [
   { type: 'PASSWORD', find: findUserPasswords },
   { type: 'PASSWORD', find: findMysqlPasswords },
   optionValues('PASSWORD', 'password|passwd'),
-  optionValues('SECRET', 'token|secret|api-key|apikey'),
+  // Not SECRET, the type of a piece hidden by hand: a word given as a token is not looked for elsewhere (HistoryMasker).
+  optionValues('TOKEN', 'token'),
+  optionValues('SECRET', 'secret|api-key|apikey'),
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
   byPattern(
@@ -450,6 +458,42 @@ const DETECTORS: readonly Detector[] = [
   byPattern('UUID', /(?<![0-9A-Fa-f-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Fa-f-])/dgi),
   byPattern('HEX', /(?<![0-9A-Za-z])[0-9a-f]{20,}(?![0-9A-Za-z])/dgi, 0, (value) => /[a-f]/i.test(value) && hasDigit(value)),
 ]
+
+/** The values of command-forms.ts. They only widen or add to the finds of DETECTORS (findValues). */
+function findCommandForms(text: string): Found[] {
+  const found: Found[] = []
+  const add = (pattern: RegExp, typeOf: (value: string, name: string) => ValueType | null): void => {
+    for (const { indices, groups } of text.matchAll(pattern)) {
+      const span = indices?.groups?.value
+      const type = span ? typeOf(groups?.value ?? '', groups?.name ?? '') : null
+      if (span && type) found.push({ start: span[0], end: span[1], type })
+    }
+  }
+  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, MYSQL_QUOTED_PASSWORD]) add(pattern, (value) => (isLiteral(value) ? 'PASSWORD' : null))
+  add(AUTHORIZATION_SCHEME, (value) => (value.length >= 8 && plausibleSecret(value) && hasDigit(value) ? 'TOKEN' : null))
+  for (const { whole } of ESCAPED_VALUES) {
+    add(whole, (value, name) => {
+      const environment = name === name.toUpperCase()
+      return plausibleSecret(value, true) && (environment || !/\s/.test(value)) ? secretType(name, environment) : null
+    })
+  }
+  return found
+}
+
+/**
+ * `found` (none overlapping) in text order, joined with `more`: finds that overlap become one, so nothing of `found`
+ * is lost.
+ */
+function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
+  const joined: Found[] = []
+  for (const find of [...found, ...more].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = joined.at(-1)
+    if (!last || find.start >= last.end) joined.push({ ...find })
+    else if (find.end > last.end) last.end = find.end
+  }
+  return joined
+}
+
 /** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
@@ -467,7 +511,7 @@ function findWords(text: string, words: readonly string[]): Found[] {
 /**
  * The values of the enabled categories in `text`, in text order, none overlapping another. Of two finds that
  * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
- * placeholder ‹TYPE_N› is never part of a find.
+ * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps.
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const detectors: readonly Detector[] = [...DETECTORS, { type: 'WORD', find: (all) => findWords(all, ownWords) }]
@@ -485,11 +529,12 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   // every kept find, quadratic on a text of thousands of finds.
   const taken = new Uint8Array(text.length)
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
+  const forms = categories.has('secrets') ? findCommandForms(text).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
   for (const { start, end, type } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
     taken.fill(1, start, end)
     found.push({ start, end, type })
   }
-  return found.sort((a, b) => a.start - b.start)
+  return joinFinds(found, forms)
 }

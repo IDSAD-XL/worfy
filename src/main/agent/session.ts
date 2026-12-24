@@ -525,7 +525,7 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, run, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -535,6 +535,7 @@ export class Session {
     // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
     if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
     for (const notice of notices) this.notice(notice)
+    onText?.(text)
     // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
     const masking: CarriedMasking | undefined =
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
@@ -1351,7 +1352,8 @@ export class Session {
       const from = this.current
       this.current = randomUUID()
       this.onRenamed(from, this.current)
-      this.emit({ type: 'renamed', from })
+      // No Vendor session to resume: no conversation has begun.
+      this.emit({ type: 'renamed', from, newConversation: false })
     }
     this.processes += 1
     return this.current
@@ -1461,7 +1463,9 @@ export class Session {
         this.mcpEvents += 1
         this.takeMcp(event.servers)
         return
-      case 'init':
+      case 'init': {
+        /** The conversation the Session had, also one it was to resume and had only a temporary id for. */
+        const conversation = this.sdkSessionId
         this.sdkSessionId = event.sdkSessionId
         this.masker?.rekey(event.sdkSessionId)
         this.initModel = event.model
@@ -1469,12 +1473,13 @@ export class Session {
           const from = this.current
           this.current = event.sdkSessionId
           this.onRenamed(from, this.current)
-          this.emit({ type: 'renamed', from })
+          this.emit({ type: 'renamed', from, newConversation: conversation !== null && conversation !== event.sdkSessionId })
         }
         this.emit(event)
         // A turn the user queued while the previous one ran starts with its own init.
         if (this.stateValue === 'idle' || this.stateValue === 'starting') this.setState('busy')
         return
+      }
       case 'result':
         // A failed turn after agent.interrupt counts as interrupted even when the Vendor gives no
         // abort reason; a turn that finished normally despite the request does not.

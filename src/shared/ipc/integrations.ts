@@ -87,8 +87,8 @@ export const integrationsSetAccounts = invokeChannel(
 )
 
 /**
- * With «Sign-in needed»: whether something of a sign-in is kept all the same — an OAuth client, a refused token — which
- * Sign out erases (worfy-polish ticket 330). Absent: nothing is, or the Machine's worfy is older.
+ * With «Sign-in needed»: whether something of a sign-in is kept all the same — an OAuth client, a refused token, one the
+ * service has not answered for yet — which Sign out erases (worfy-polish ticket 330) and, of a token, Test asks about. Absent: nothing is, or the Machine's worfy is older.
  */
 const keptField = z.boolean().optional()
 
@@ -203,12 +203,14 @@ export type IntegrationToolInfo = z.infer<typeof integrationToolInfoSchema>
 /**
  * The Integration's tools as the service lists them now (initialize and tools/list through the proxy, the Test of the
  * screen), before the Project's filter, and the status that answer left. `tools` is null when the service gave no list;
- * `hidden` — tools a Session's server left out for their too long full name.
+ * `hidden` — tools a Session's server left out for their too long full name. Asked by a window of this Machine it
+ * records the answer about a kept token no check let in before; asked over the link it changes nothing (worfy-polish
+ * ticket 356). `kept` — as integrations.status.
  */
 export const integrationsTools = invokeChannel(
   'integrations.tools',
   z.object({ projectId: projectIdSchema, id: integrationIdSchema }),
-  z.object({ status: integrationStatusSchema, tools: z.array(integrationToolInfoSchema).nullable(), hidden: z.array(z.string()) }),
+  z.object({ status: integrationStatusSchema, kept: keptField, tools: z.array(integrationToolInfoSchema).nullable(), hidden: z.array(z.string()) }),
   'project',
   'read',
 )

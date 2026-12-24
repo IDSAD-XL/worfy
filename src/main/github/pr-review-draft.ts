@@ -9,7 +9,8 @@
 //   file; at most once in WRITE_INTERVAL_MS per file — the changes of a burst wait and go out in the next write. A
 //   write reads the file again and applies the waiting changes to what is there, so a draft an Agent review wrote
 //   meanwhile (bin/pr-review-draft, ticket 08) is changed, not overwritten. Every answer shows the file with the
-//   waiting changes applied. Quitting writes what waits (`flushSync`).
+//   waiting changes applied. A write that failed (a full disk) is tried again every DRAFT_RETRY_MS until it succeeds, and
+//   the answers say so meanwhile (worfy-polish ticket 354). Quitting writes what waits (`flushSync`) and ends the timers.
 // - The lock (ticket 08): the Session of an Agent review writes the same file through bin/pr-review-draft, another
 //   process. Each writer — main here, the script there — holds `<file>.lock`, a file created only when it is not there
 //   yet, for its read, change and rename, so neither drops a change of the other. A lock older than LOCK_STALE_MS was
@@ -26,12 +27,13 @@
 //   head (worfy-polish ticket 327). Nothing is written to GitHub, ever: no `markFileAsViewed` (Q3 (a)).
 // - Apart from that read nothing here reaches GitHub.
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import {
   commentPlace,
+  DRAFT_RETRY_MS,
   draftCommitOf,
   emptyReview,
   LISTING_WAIT_MS,
@@ -58,6 +60,8 @@ export const SUBMITTED_KEEP_MS = 30 * 24 * 60 * 60 * 1000
 export const LOCK_WAIT_MS = 15_000
 /** A lock this old was left by a writer that died; bin/pr-review-draft has the same number. */
 export const LOCK_STALE_MS = 10_000
+/** This many refusals in a row with no lock there are the folder's (no right to write), not another writer's. */
+const REFUSED_TRIES = 5
 /** How long a Profile folder found is taken as it is, as for the drafts of replies. */
 const FOLDER_TTL_MS = 30_000
 const FILE = /^[A-Za-z0-9-]+-[A-Za-z0-9._-]+-\d+\.json$/u
@@ -66,6 +70,13 @@ const FILE = /^[A-Za-z0-9-]+-[A-Za-z0-9._-]+-\d+\.json$/u
 export class ReviewDraftRefusal extends Error {}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** Why a write failed, for the person and the log: without the call and its path, a temporary file or the lock, whose name says nothing and changes with each try. */
+function reasonOf(error: unknown): string {
+  const message = messageOf(error)
+  const { syscall } = (error ?? {}) as NodeJS.ErrnoException
+  const at = syscall === undefined ? -1 : message.indexOf(`, ${syscall}`)
+  return at === -1 ? message : message.slice(0, at)
+}
 
 export function reviewDraftFilePath(profileDir: string, repo: string, pr: number): string {
   const [owner, name] = repo.split('/')
@@ -270,6 +281,8 @@ type Change = (draft: ReviewDraft | null) => ReviewDraft
 interface Pending {
   changes: Change[]
   timer: ReturnType<typeof setTimeout> | null
+  /** What the view is told while the last write of these changes failed; null when none did. */
+  problem: string | null
   repo: string
   pr: number
 }
@@ -278,6 +291,8 @@ export interface PrReviewDraftsOptions {
   /** The Project's Profile folder (readProfileFolder): null, with the reason, when it has none. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
   now?: () => number
+  /** For tests: DRAFT_RETRY_MS. */
+  retryMs?: number
   /** For tests: the write of the temporary file. */
   writeFile?: (file: string, text: string) => Promise<void>
   /** For tests: the removal of the temporary file after a write. */
@@ -330,14 +345,53 @@ const lockOf = (file: string): string => `${file}.lock`
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 const pauseSync = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 
-/** One try at the lock of `file`: true when taken; a stale lock is removed for the next try. */
-function tryLock(file: string, now: number): boolean {
+/** Whether the lock of `file` is there: also one that cannot be looked at (Windows, while it is being deleted). */
+function lockThere(file: string): boolean {
   try {
-    writeFileSync(lockOf(file), `${process.pid}\n`, { flag: 'wx' })
+    statSync(lockOf(file))
     return true
   } catch (error) {
-    if (!BUSY.has(codeOf(error) ?? '')) throw error
+    return codeOf(error) !== 'ENOENT'
   }
+}
+
+/**
+ * Tries at the lock of `file`: true when taken, false while another writer has it; a stale lock is removed for the next
+ * try. Throws when no waiting helps: a full disk, a folder that takes no file. Windows refuses with EPERM too while the
+ * lock of another writer is being deleted, and it may be gone by the time we look, so only REFUSED_TRIES in a row count.
+ */
+function lockTries(file: string): () => boolean {
+  let refused = 0
+  return () => {
+    let lock: number | null = null
+    try {
+      lock = openSync(lockOf(file), 'wx')
+    } catch (error) {
+      if (!BUSY.has(codeOf(error) ?? '')) throw error
+      refused = codeOf(error) !== 'EEXIST' && !lockThere(file) ? refused + 1 : 0
+      if (refused >= REFUSED_TRIES) throw error
+    }
+    if (lock === null) {
+      removeStale(file, Date.now())
+      return false
+    }
+    try {
+      try {
+        writeFileSync(lock, `${process.pid}\n`)
+      } finally {
+        closeSync(lock)
+      }
+    } catch (error) {
+      // Ours and empty (a full disk): left there, it would hold every writer until it goes stale.
+      removeFile(lockOf(file))
+      throw error
+    }
+    return true
+  }
+}
+
+/** Removes the lock of `file` when a writer that died left it. */
+function removeStale(file: string, now: number): void {
   try {
     // shortcut: two writers that find one stale lock at once may both take it over, redo with a lock that names its
     // owner if a writer is ever seen to die while holding it.
@@ -345,7 +399,6 @@ function tryLock(file: string, now: number): boolean {
   } catch {
     // Released meanwhile: the next try takes it.
   }
-  return false
 }
 
 /** Whether the lock of `file` is there and names this process: a writer that found it stale may have taken it over. */
@@ -374,7 +427,8 @@ const heldHere = new Set<string>()
 /** Runs `work` holding the lock of `file`, which its folder must hold already. */
 async function withLock<T>(file: string, work: () => Promise<T>): Promise<T> {
   const until = Date.now() + LOCK_WAIT_MS
-  while (!tryLock(file, Date.now())) {
+  const taken = lockTries(file)
+  while (!taken()) {
     if (Date.now() > until) throw lockedFor(file)
     await pause(2 + Math.floor(Math.random() * 8))
   }
@@ -397,7 +451,8 @@ function withLockSync<T>(file: string, work: () => T): T {
     }
   }
   const until = Date.now() + LOCK_WAIT_MS
-  while (!tryLock(file, Date.now())) {
+  const taken = lockTries(file)
+  while (!taken()) {
     if (Date.now() > until) throw lockedFor(file)
     pauseSync(5)
   }
@@ -432,6 +487,8 @@ export class PrReviewDrafts {
   private readonly starts = new Map<string, Promise<PrReviewDraftAnswer>>()
   /** The commits a draft with nothing in it left for a later head, by draft file: a window still on one does not take it back. */
   private readonly left = new Map<string, string[]>()
+  /** worfy quits (flushSync): no timer is set any more. */
+  private ended = false
   private readonly now: () => number
   private readonly warn: (message: string) => void
 
@@ -478,7 +535,8 @@ export class PrReviewDrafts {
   /**
    * The Agent review of the draft (ticket 08): `writing` when it starts — a draft created now starts on `head` — and
    * `stopped` on Stop or Take over. Written at once, not after WRITE_INTERVAL_MS: the Session's bin/pr-review-draft
-   * reads the file, and refuses without a draft or after a stop.
+   * reads the file, and refuses without a draft or after a stop. `writing` that could not be written does not wait: the
+   * review did not start then, and must not be marked as started later.
    */
   setAgent(root: string, repo: string, pr: number, input: { head?: string; agent: { sessionId: string; state: AgentReviewState } }): Promise<PrReviewDraftAnswer> {
     return this.change(
@@ -489,7 +547,7 @@ export class PrReviewDrafts {
         if (draft === null && input.head === undefined) throw new ReviewDraftRefusal(`There is no review draft of ${repo}#${pr}`)
         return setAgent(draft ?? newReviewDraft(repo, pr, input.head ?? ''), input.agent)
       },
-      { now: true },
+      { now: true, orDrop: input.agent.state === 'writing' },
     )
   }
 
@@ -617,8 +675,9 @@ export class PrReviewDrafts {
     await Promise.all([...this.pending.keys()].map((file) => this.exclusive(file, async () => this.write(file))))
   }
 
-  /** The same, synchronously, for `will-quit`: no promise of main runs after it. */
+  /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again. */
   flushSync(): void {
+    this.ended = true
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
       try {
@@ -637,7 +696,7 @@ export class PrReviewDrafts {
           renameSync(tmp, file)
         })
       } catch (error) {
-        this.warn(`[pr-review] ${file} was not written at quit: ${messageOf(error)}`)
+        this.warn(`[pr-review] ${file} was not written at quit: ${reasonOf(error)}`)
       }
     }
   }
@@ -649,7 +708,7 @@ export class PrReviewDrafts {
     return this.exclusive(file, async () => {
       // Refused now, with the reason, when it does not apply to what the view sees.
       const draft = change((await this.answer(file, repo, pr)).draft)
-      const pending = this.pending.get(file) ?? { changes: [], timer: null, repo, pr }
+      const pending = this.pending.get(file) ?? { changes: [], timer: null, problem: null, repo, pr }
       pending.changes.push(change)
       this.pending.set(file, pending)
       const wait = (this.lastWrite.get(file) ?? -Infinity) + WRITE_INTERVAL_MS - this.now()
@@ -662,29 +721,48 @@ export class PrReviewDrafts {
           if (options.orDrop === true) {
             pending.changes.splice(pending.changes.lastIndexOf(change), 1)
             if (pending.changes.length === 0) this.drop(file)
-            return { ...(await this.answer(file, repo, pr)), problem: `The review draft could not be written: ${messageOf(error)}` }
+            return { ...(await this.answer(file, repo, pr)), problem: `The review draft could not be written: ${reasonOf(error)}` }
           }
           // The change is taken and waits: the view shows it, told it is not on disk yet, so it is not saved twice.
-          return { repo, pr, draft, problem: `The review draft is not written yet: ${messageOf(error)}. worfy writes it with the next change, and when it quits` }
+          return { repo, pr, draft, problem: pending.problem }
         }
-      } else if (pending.timer === null) {
-        pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch((error: unknown) => this.warn(`[pr-review] ${file} was not written: ${messageOf(error)}`)), wait)
-        pending.timer.unref?.()
-      }
-      return { repo, pr, draft, problem: null }
+      } else this.writeIn(file, pending, wait)
+      return { repo, pr, draft, problem: this.pending.get(file)?.problem ?? null }
     })
+  }
+
+  /** Writes the waiting changes of `file` in `wait` ms, in place of the time set before. */
+  private writeIn(file: string, pending: Pending, wait: number): void {
+    if (pending.timer !== null) clearTimeout(pending.timer)
+    pending.timer = null
+    if (this.ended) return
+    // A write that fails sets the next try itself.
+    pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch(() => undefined), wait)
+    pending.timer.unref?.()
+  }
+
+  /** The changes of `file` were not written: the view is told, the log once for one reason, and the next try is set. */
+  private notWritten(file: string, pending: Pending, error: unknown): void {
+    // Written after all, discarded, or worfy quit meanwhile (flushSync): nothing waits.
+    if (this.pending.get(file) !== pending) return
+    const retry = this.options.retryMs ?? DRAFT_RETRY_MS
+    const problem = `The review draft is not written yet: ${reasonOf(error)}. worfy tries again every ${retry / 1000} s, and when it quits`
+    if (pending.problem !== problem) this.warn(`[pr-review] ${file} was not written: ${reasonOf(error)}`)
+    pending.problem = problem
+    this.writeIn(file, pending, retry)
   }
 
   /** The file with the waiting changes applied. */
   private async answer(file: string, repo: string, pr: number): Promise<PrReviewDraftAnswer> {
-    const draft = applied(await this.read(file), this.pending.get(file)?.changes ?? [], file, repo, pr, () => undefined)
-    return { repo, pr, draft, problem: null }
+    const pending = this.pending.get(file)
+    const draft = applied(await this.read(file), pending?.changes ?? [], file, repo, pr, () => undefined)
+    return { repo, pr, draft, problem: pending?.problem ?? null }
   }
 
   /**
    * Writes the waiting changes of `file`, applied to the file as it is now, through a temporary file and a rename. They
    * stop waiting only once written: a write that fails — the file unreadable or broken meanwhile, the disk — keeps them
-   * waiting for the next one, and the file stays as it was.
+   * waiting for the next one, which it sets (notWritten), and the file stays as it was.
    */
   private async write(file: string, now = false): Promise<void> {
     const pending = this.pending.get(file)
@@ -694,8 +772,7 @@ export class PrReviewDrafts {
     const wait = (this.lastWrite.get(file) ?? -Infinity) + WRITE_INTERVAL_MS - this.now()
     if (wait > 0 && !now) {
       // A timer that fired a little early: wait the rest.
-      pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch(() => undefined), wait)
-      pending.timer.unref?.()
+      this.writeIn(file, pending, wait)
       return
     }
     const tmp = `${file}.${randomUUID()}.tmp`
@@ -713,6 +790,9 @@ export class PrReviewDrafts {
         // find the written changes still waiting. Inside exclusive(): no change came meanwhile, so what waited is what was written.
         this.drop(file)
       })
+    } catch (error) {
+      this.notWritten(file, pending, error)
+      throw error
     } finally {
       await (this.options.removeTemp ?? ((path) => rm(path, { force: true })))(tmp)
     }

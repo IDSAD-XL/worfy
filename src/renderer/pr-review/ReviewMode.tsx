@@ -40,7 +40,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/changes'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
 import '../../shared/ipc/pr-review'
-import { emptyReview, REVIEW_FILES_MAX, submitPending, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
+import { DRAFT_RETRY_MS, emptyReview, REVIEW_FILES_MAX, submitPending, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { type DiffPaneHandle } from '../changes/DiffPane'
 import { DiffScreen } from '../changes/DiffScreen'
 import { orderedFiles, toggledWith, type DiffLayout, type FileEntry, type RepoFiles } from '../changes/diff-window'
@@ -53,7 +53,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitFailed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitFailed, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitEnded, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitEnded, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -122,8 +122,15 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   }, [local, readDraft, projectId, repo, number])
   useEffect(() => {
     if (!local) return
-    return onSubmitFailed(readDraft)
+    return onSubmitEnded(readDraft)
   }, [local, readDraft])
+  // «Not written yet» stands only while it is so: main writes the draft again by itself.
+  const unwritten = local && draftRead !== null && draftRead.draft !== null && draftRead.problem !== null
+  useEffect(() => {
+    if (!unwritten) return
+    const timer = setInterval(readDraft, DRAFT_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [unwritten, readDraft])
   const draft = local ? (draftRead?.draft ?? null) : null
   const draftCommit = draft === null ? null : draftCommitOf(draft)
   const moved = draftCommit !== null && subject !== null && !sameCommit(draftCommit, subject.headOid)
@@ -307,17 +314,25 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     setFinishing(draft)
     return true
   }
-  const submitted = (answer: PrReviewSubmitAnswer, event: ReviewEvent, posted: number): void => {
+  const submitted = (answer: PrReviewSubmitAnswer, event: ReviewEvent, posted: number, since: string | null): void => {
     setFinishing(null)
     if (answer.draft !== null) takeAnswer({ draft: answer.draft, problem: null })
-    draftChanged()
+    submitEnded()
+    // The person may have closed this Review mode while the Submit ran, and opened it again or on another PR: only this
+    // PR's one ends, and asks for the comment being written in it.
+    const now = useReviewMode.getState()
+    const here = reviewOpenOn(now.open, projectId, row)
     const text =
       answer.outcome === 'already-submitted'
         ? `GitHub had this review of ${repo}#${number} already: it is marked submitted, nothing was posted again`
         : `Review sent to ${repo}#${number} · ${EVENT_WORDS[event]} · ${plural(posted, 'comment')}`
-    showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
+    showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: here && now.unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
+    if (since !== null) {
+      const copy = (): void => void globalThis.navigator?.clipboard?.writeText(since).catch((error: unknown) => console.error('[pr-review] copy failed', error))
+      showToast({ kind: 'action', key: `pr-review-summary:${repo}#${number}`, text: `The summary you typed since is not in the review of ${repo}#${number}`, actions: [{ label: 'Copy it', run: copy }] })
+    }
     refreshNow()
-    endReviewMode()
+    if (here) endReviewMode()
   }
   /** Start a new review of a PR whose review is submitted: the submitted draft goes, Start review makes a new one. */
   const newReview = (): void => {
@@ -497,7 +512,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const mine = row.author !== null && viewer !== null && row.author.toLowerCase() === viewer.toLowerCase()
   const dialog: ReactNode =
     finishing !== null && subject !== null ? (
-      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} onFailed={submitFailed} />
+      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} current={draft} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} onFailed={submitEnded} />
     ) : null
 
   const value = list?.value

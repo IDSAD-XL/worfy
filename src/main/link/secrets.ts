@@ -19,6 +19,8 @@ export interface SecretStore {
   get(key: string): string | undefined
   set(key: string, value: string): void
   delete(key: string): void
+  /** Keeps every value of `changes` and removes every key given as undefined, in one write: all of it, or none. */
+  update(changes: Readonly<Record<string, string | undefined>>): void
   /** The file the stored secrets were set aside as, unreadable; null or absent when they read. */
   readonly setAside?: string | null
 }
@@ -103,16 +105,25 @@ export class FileSecretStore implements ListedSecretStore {
   }
 
   set(key: string, value: string): void {
-    const next = { ...this.load(), [key]: value }
-    this.write(next)
-    this.cache = next
+    this.update({ [key]: value })
   }
 
   delete(key: string): void {
+    this.update({ [key]: undefined })
+  }
+
+  update(changes: Readonly<Record<string, string | undefined>>): void {
     const current = this.load()
-    if (!(key in current)) return
     const next = { ...current }
-    delete next[key]
+    let changed = false
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) next[key] = value
+      else if (key in current) delete next[key]
+      else continue
+      changed = true
+    }
+    // Only keys that are not there to remove: nothing to write.
+    if (!changed) return
     this.write(next)
     this.cache = next
   }

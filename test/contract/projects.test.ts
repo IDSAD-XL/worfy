@@ -1545,9 +1545,11 @@ describe('the team reviewer (worfy-human-review ticket 09)', () => {
 
     // Build: the launcher of src/main/ipc/actions.ts is replaced; it records the Project it starts the Session for.
     const built: string[] = []
+    let refuse = false
     vi.doMock('../../src/main/ipc/actions', () => ({
       sharedLauncher: () => ({
         buildTeamReviewer: (projectId: string) => {
+          if (refuse) throw new Error('no Session')
           built.push(projectId)
           return { nodeId: `node-${projectId}`, sessionId: `session-${projectId}`, text: '/worfy:human-review-setup' }
         },
@@ -1557,6 +1559,12 @@ describe('the team reviewer (worfy-human-review ticket 09)', () => {
       expect(await value('projects.reviewer.build', { id: cart.id })).toEqual({ nodeId: `node-${cart.id}`, sessionId: `session-${cart.id}` })
       expect(await value('projects.reviewer.build', { id: shop.id })).toEqual({ nodeId: `node-${shop.id}`, sessionId: `session-${shop.id}` })
       expect(built).toEqual([cart.id, shop.id])
+      // Each window hears it and closes its offer (worfy-polish ticket 360); a refused Build tells nothing.
+      const told = () => electron.sent.filter((item) => item.channel === IPC_CHANNEL_PREFIX + 'projects.reviewer.building').map((item) => item.payload)
+      expect(told()).toEqual([{ projectId: cart.id }, { projectId: shop.id }])
+      refuse = true
+      await expect(value('projects.reviewer.build', { id: cart.id })).rejects.toThrow('no Session')
+      expect(told()).toHaveLength(2)
     } finally {
       vi.doUnmock('../../src/main/ipc/actions')
     }

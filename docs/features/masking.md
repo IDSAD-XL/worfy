@@ -181,11 +181,26 @@ that may be an ordinary word stays: a value of fewer than four letters and digit
 person's name of one word in lower case (`mark` for `Mark`) is hidden only as the table has it. Another spelling inside
 the Project's path stays too. A secret is hidden only as the table has it: another letter case is another secret.
 
+A short value does not take ordinary text with it there. A value of eight characters or more is hidden wherever it
+stands, inside a word too; a shorter one only as a whole word, with no letter, digit or `_` beside it: `ab12` is hidden,
+`ab123` is not. A password, a key or a token from an example, such as the `b` of `curl -u a:b`, is not looked for in
+the rest of the chat when it is shorter than four characters, or reads as a word: letters, hyphens and apostrophes only,
+fewer than 16 characters, and no capital after the first unless all letters are capitals (`password`, `PASSWORD`). A
+closing backtick, comma, full stop, bracket or similar mark behind such a value does not count. The detectors still hide it where it
+stands as a secret. What was hidden by hand is looked for whatever it is, and so is a value after `--secret` or
+`--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like: a word given there is hidden in the rest of the chat too, as a whole word
+when it is shorter than eight characters.
+
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
 
 #### What Masking does not cover
 
+- **A short or simple password on a Linked machine.** A password, a key or a token of letters only and shorter than 16
+  characters (`password`, `PASSWORD`; not `qWeRtYui`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
+  not in a sentence that repeats it, and nowhere with Masking off. A value of four to seven characters glued to other
+  letters or digits stays visible: `ab12` in `xab12`. «Always mask» hides such a word everywhere it stands whole. «Mask»
+  does not when a detector has found the same value in the Session before: it keeps the placeholder it had.
 - **What a Linked machine gets as it is.** The Project's files, its Tickets among them, and what worfy reads from them,
   from git and from GitHub, the path of a Ticket through its Stages included: the person opened the Project to that
   Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
@@ -239,6 +254,10 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
   connected before the default changed gets it with nothing rewritten on disk.
+- **Forms of a command line.** Beside the detectors, a few patterns shared with Terminal AI find a password in a URL
+  with no user (`redis://:…@host`), in `curl -uuser:…`, `curl -su user:…` and in quotes after `curl -u user:` or
+  `mysql -p`, the word after a scheme such as `Authorization: ApiKey …`, and a value with an escaped character
+  (`NAME=$'…'`, `NAME="a\"b"`, `NAME=ab\&c`). A find of theirs that overlaps one of a detector is joined with it.
 - **No entropy measure.** Secrets are found by known formats and names, never by how random a string looks: randomness
   is the main source of false finds in code and logs. The quality bar: on made-up developer texts, «Secrets» hides every
   key of a known format and nothing in code, a diff, or a log of git SHAs, UUIDs and paths.
@@ -247,7 +266,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
@@ -269,7 +288,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
-detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
+detectors in `test/unit/masking-engine.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;

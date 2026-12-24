@@ -8,11 +8,11 @@ import { dismissToast, showToast } from '../toast/toasts'
 import { readCommentImage } from './comment-image'
 import type { OutgoingMessage } from './MessageInput'
 import { MoveAllToBackground } from './MoveToBackground'
-import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, onMessages, overlapping, squash, trimRange, type CommentImage, type QuoteComment } from './quote-comments'
+import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, NOT_WAITING, onMessages, overlapping, squash, trimRange, type CommentImage, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
 import { quoteOffset, quoteRange, quoteText } from './quote-text'
-import { addDraft, editDraft, imageDataOf, keepImageData, markPending, onQuoteStoreError, readQuotes, removeDrafts, settlePending, useQuotes } from './quote-store'
+import { addDraft, changeQuotePopover, editDraft, imageDataOf, keepImageData, markPending, noteLiveQuotes, onQuoteStoreError, openedQuotePopover, putQuotePopover, quotePopover, readQuotes, removeDrafts, settlePending, useQuotePopover, useQuotes, type OpenPopover } from './quote-store'
 import { typedText } from '../../shared/agent/attachments'
 import type { SentQuotes } from './sent-quotes'
 import { useSessionControls } from './store'
@@ -32,6 +32,10 @@ import './quote-comments.css'
 // A highlight is no element, so the pointer finds the comment under it by the rectangles of its range
 // (hitAt), and the keyboard reaches a comment through its chip in the tray. A text row the transcript
 // lets be commented carries `data-quote-anchor` and `data-quote-at` (Transcript.tsx, quoteTarget).
+//
+// The view of another Session is this same hook with another key: the popover belongs to the Session it was opened in
+// (quote-store.ts), so it is not seen in another one, Save writes into its own, and it is there again on the way back
+// (worfy-polish ticket 359).
 
 /** The names of the highlights in CSS (quote-comments.css). */
 const HIGHLIGHT = { draft: 'worfy-quote', sent: 'worfy-quote-sent', pending: 'worfy-quote-pending', hover: 'worfy-quote-hover', flash: 'worfy-quote-flash' } as const
@@ -119,8 +123,8 @@ export interface QuoteCommentsLayer {
   count: number
   /** The message as it goes with the round's comments, its images read back from main, or why it cannot go. */
   compose: (message: OutgoingMessage) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
-  /** The round went in a message with this text: it leaves the tray and waits for its prompt. */
-  sent: (round: readonly QuoteComment[], text: string) => void
+  /** The round went in a message with this text: it leaves the tray and waits for its prompt, under `key` (followQuotes). */
+  sent: (round: readonly QuoteComment[], text: string, key?: string | null) => void
   /** For the Transcript: the row to bring into view, and what to do once it is there. */
   jump: TranscriptJump | null
   onJump: (row: HTMLElement, jump: TranscriptJump) => void
@@ -142,7 +146,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   const waiting = useMemo(() => onMessages(quotes.pending.flatMap((round) => round.comments)), [quotes.pending])
   const [selection, setSelection] = useState<Selection | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
-  const [popover, setPopoverState] = useState<Popover | null>(null)
+  const popover = useQuotePopover(storeKey)
   // The comment under the pointer (its light, or its chip in the tray: `card` false, no card for it).
   const [hover, setHover] = useState<{ id: string; rect: DOMRect; card: boolean } | null>(null)
   const [card, setCard] = useState<{ id: string; rect: DOMRect } | null>(null)
@@ -154,14 +158,27 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   const then = useRef<((row: HTMLElement) => void) | null>(null)
   const cardTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // The popover as it is now, ahead of the next render: reading images is async, and a key or a click
-  // outside reads it in a listener. Every change goes through setPopover, which keeps both, so an image
-  // read while another is checked counts against the images there are by then.
-  const popoverNow = useRef<Popover | null>(null)
-  const setPopover = useCallback((next: Popover | null | ((open: Popover | null) => Popover | null)) => {
-    popoverNow.current = typeof next === 'function' ? next(popoverNow.current) : next
-    setPopoverState(popoverNow.current)
-  }, [])
+  // The popover as it is now, ahead of the next render: a key or a click outside reads it in a listener.
+  const popoverNow = useCallback(() => quotePopover(storeKey), [storeKey])
+  const setPopover = useCallback(
+    (next: OpenPopover | null | ((open: OpenPopover | null) => OpenPopover | null)) => {
+      if (storeKey !== null) putQuotePopover(storeKey, typeof next === 'function' ? next(quotePopover(storeKey)) : next)
+    },
+    [storeKey],
+  )
+  // Another Session is shown: what floats over the messages of the last one, and would comment on them, goes.
+  const [shownKey, setShownKey] = useState(storeKey)
+  if (shownKey !== storeKey) {
+    setShownKey(storeKey)
+    setSelection(null)
+    setMenu(null)
+    setCard(null)
+    setHover(null)
+  }
+  // Whose comments these are, should main give the live Session its real id (quotesRenamed).
+  useEffect(() => {
+    if (sessionId !== null && storeKey !== null) noteLiveQuotes(sessionId, storeKey)
+  }, [sessionId, storeKey])
   const enabled = storeKey !== null && refusal === null
   const commentKeys = shortcutLabel(SHORTCUTS.quoteComment)
   const saveKeys = shortcutLabel(SHORTCUTS.quoteSave)
@@ -280,7 +297,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   useEffect(() => {
     let down = false
     let timer: ReturnType<typeof setTimeout> | null = null
-    const update = () => setSelection(popoverNow.current === null ? readSelection() : null)
+    const update = () => setSelection(popoverNow() === null ? readSelection() : null)
     const onDown = (event: MouseEvent) => {
       if (event.button !== 0 || (event.target instanceof Element && event.target.closest('[data-quote-float]') !== null)) return
       down = true
@@ -305,7 +322,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       document.removeEventListener('mouseup', onUp)
       document.removeEventListener('selectionchange', onChange)
     }
-  }, [readSelection])
+  }, [readSelection, popoverNow])
 
   // ── the popover ─────────────────────────────────────────────────────────────────────────────
   const openNew = useCallback((chosen: Selected) => {
@@ -313,7 +330,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     setCard(null)
     setSelection(null)
     globalThis.getSelection?.()?.removeAllRanges()
-    setPopover({ id: null, anchor: chosen.anchor, start: chosen.start, end: chosen.end, quote: chosen.quote, messageAt: chosen.messageAt, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
+    setPopover({ opened: newId(), id: null, anchor: chosen.anchor, start: chosen.start, end: chosen.end, quote: chosen.quote, messageAt: chosen.messageAt, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
   }, [setPopover])
 
   const openEdit = useCallback(
@@ -324,7 +341,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       setCard(null)
       setSelection(null)
       globalThis.getSelection?.()?.removeAllRanges()
-      setPopover({ ...comment, id, reading: 0, error: null, was: { text: comment.text, images: comment.images.length } })
+      setPopover({ ...comment, opened: newId(), id, reading: 0, error: null, was: { text: comment.text, images: comment.images.length } })
     },
     [drafts, setPopover],
   )
@@ -332,7 +349,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   const close = () => setPopover(null)
 
   const save = () => {
-    const open = popoverNow.current
+    const open = popoverNow()
     if (open === null || storeKey === null) return
     const text = open.text.trim()
     if (text === '' && open.images.length === 0) {
@@ -343,12 +360,18 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       setPopover({ ...open, error: 'Wait for the images to be read.' })
       return
     }
-    const id = open.id ?? newId()
-    if (open.id === null) addDraft(storeKey, { id, anchor: open.anchor, start: open.start, end: open.end, quote: open.quote, text, images: open.images, messageAt: open.messageAt, at: Date.now() })
+    // The comment of an edit may be sent or deleted while its popover is open: from Changes, or with its Session out of sight.
+    const waits = open.id !== null && readQuotes(storeKey).drafts.some((each) => each.id === open.id)
+    if (open.id !== null && !waits && open.gone !== true) {
+      setPopover({ ...open, gone: true, error: NOT_WAITING })
+      return
+    }
+    const id = open.id !== null && waits ? open.id : newId()
+    if (!waits) addDraft(storeKey, { id, anchor: open.anchor, start: open.start, end: open.end, quote: open.quote, text, images: open.images, messageAt: open.messageAt, at: Date.now() })
     else editDraft(storeKey, id, { text, images: open.images })
     setPopover(null)
     flashOn(id)
-    say(open.id === null ? `Comment saved. ${plural(all.length + 1, 'comment')} in the reply.` : 'Comment updated.')
+    say(!waits ? `Comment saved. ${plural(all.length + 1, 'comment')} in the reply.` : 'Comment updated.')
   }
 
   const remove = useCallback(
@@ -374,25 +397,28 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   /** Images from a file, a paste or a drop, scaled and checked by main, within the limits (owner, answer 3). */
   const addImages = async (files: readonly File[]) => {
     const images = files.filter((file) => file.type.startsWith('image/'))
-    if (popoverNow.current === null) return
+    // The images are this popover's, wherever it is by the time they are read: its Session may be out of sight, or have
+    // got its real id. One closed meanwhile gets none.
+    const opened = popoverNow()?.opened
+    if (opened === undefined) return
     if (files.length > 0 && images.length === 0) {
-      setPopover((open) => open && { ...open, error: 'Only images can be attached here.' })
+      changeQuotePopover(opened, () => ({ error: 'Only images can be attached here.' }))
       return
     }
     if (sessionId === null) {
-      setPopover((open) => open && { ...open, error: 'The Session is not running: images cannot be attached.' })
+      changeQuotePopover(opened, () => ({ error: 'The Session is not running: images cannot be attached.' }))
       return
     }
     for (const file of images) {
-      const open: Popover | null = popoverNow.current
-      if (open === null) return
+      const open = openedQuotePopover(opened)?.[1]
+      if (open === undefined) return
       const others = all.filter((each) => each.id !== open.id).reduce((sum, each) => sum + each.images.length, 0)
       const refused = imageRefusal(open.images.length + open.reading, others)
       if (refused !== null) {
-        setPopover({ ...open, error: refused })
+        changeQuotePopover(opened, () => ({ error: refused }))
         return
       }
-      setPopover({ ...open, reading: open.reading + 1, error: null })
+      changeQuotePopover(opened, () => ({ reading: open.reading + 1, error: null }))
       let image: CommentImage | null = null
       let error: string | null = null
       try {
@@ -413,10 +439,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
         error = `${file.name || 'The image'} could not be read.`
         console.error('[quotes] an image could not be read', reason)
       }
-      // The image is this popover's: one closed meanwhile, or opened on another quote, does not get it.
-      const same = (now: Popover): boolean => now.id === open.id && now.anchor === open.anchor && now.start === open.start && now.end === open.end
-      setPopover((now) => (now !== null && same(now) ? { ...now, reading: Math.max(0, now.reading - 1), images: image === null ? now.images : [...now.images, image], error: error ?? now.error } : now))
-      if (popoverNow.current === null || !same(popoverNow.current)) return
+      changeQuotePopover(opened, (now) => ({ reading: Math.max(0, now.reading - 1), images: image === null ? now.images : [...now.images, image], error: error ?? now.error }))
     }
   }
 
@@ -554,7 +577,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       const element = logRef.current
       if (element === null || element.clientHeight === 0) return
       if (matchesShortcut(event, SHORTCUTS.quoteComment)) {
-        if (!enabled || popoverNow.current !== null) return
+        if (!enabled || popoverNow() !== null) return
         const chosen = readSelection()
         if (chosen === null) {
           const inLog = element.contains(globalThis.getSelection?.()?.anchorNode ?? null)
@@ -627,9 +650,9 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   )
 
   const markRoundSent = useCallback(
-    (round: readonly QuoteComment[], text: string) => {
-      if (storeKey === null || round.length === 0) return
-      markPending(storeKey, { id: newId(), message: text, at: Date.now(), comments: [...round] })
+    (round: readonly QuoteComment[], text: string, key: string | null = storeKey) => {
+      if (key === null || round.length === 0) return
+      markPending(key, { id: newId(), message: text, at: Date.now(), comments: [...round] })
       say(`Sent with ${plural(round.length, 'quote')}.`)
     },
     [storeKey, say],
@@ -774,7 +797,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       {menu !== null ? <ContextMenu menu={menu} onClose={() => setMenu(null)} /> : null}
       {popover !== null ? (
         <CommentPopover
-          key={popover.id ?? `new:${popover.anchor}:${popover.start}`}
+          key={popover.opened}
           popover={popover}
           shake={shake}
           assistant={assistant}
@@ -787,7 +810,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
           onCancel={close}
           onDelete={popover.id === null ? null : () => remove([popover.id as string])}
           onOutside={() => {
-            const open = popoverNow.current
+            const open = popoverNow()
             if (open === null) return
             const changed = open.text.trim() !== open.was.text.trim() || open.images.length !== open.was.images
             if (!changed) close()

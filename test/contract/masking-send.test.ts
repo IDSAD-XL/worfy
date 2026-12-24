@@ -28,6 +28,7 @@ import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
+import { typedText } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { CARD_KIND } from '../../src/shared/canvas/tools'
 import type { LayoutNode } from '../../src/shared/layout/types'
@@ -349,6 +350,25 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     expect(queueEvents).not.toContain(KEY)
     expect(h.sent()[1]).toContain(`then rotate ${MASKED_KEY}`)
     expect(h.sent()[1]).not.toContain(KEY)
+  })
+
+  // worfy-polish ticket 359: what a sender of comments knows its message by.
+  it('says the text of a message as the queue and the prompt event have it, the lines of its attachments aside', async () => {
+    const h = harness(vendor, SECRETS)
+    const said: string[] = []
+    const onText = (text: string) => void said.push(text)
+    const file = attachedFile('notes.txt', 'plain')
+    const before = h.events.filter((event) => event.type === 'result').length
+    h.session.send(`deploy with ${KEY}`, [file], { onText })
+    h.session.send(`for ${CLIENT}`, [], { onText })
+    await vi.waitFor(() => expect(h.events.filter((event) => event.type === 'result').length).toBe(before + 2), { timeout: ANSWER_MS })
+    expect(said).toEqual([`deploy with ${MASKED_KEY}`, 'for ‹WORD_1›'])
+    const prompts = h.events.flatMap((event) => (event.type === 'prompt' ? [typedText(event.text)] : []))
+    expect(prompts).toEqual(said)
+    // A new Session's first turn is no other conversation: Codex names its thread, Claude Code keeps the id it was given.
+    expect(h.events.flatMap((event) => (event.type === 'renamed' ? [event.newConversation] : []))).toEqual(vendor === 'codex' ? [false] : [])
+    const queued = h.events.flatMap((event) => (event.type === 'queue' ? event.items.map((item) => item.text) : []))
+    expect(queued).toContain(said[1])
   })
 
   it('a key glued to a slash command name is masked; the name of a real command stays', async () => {

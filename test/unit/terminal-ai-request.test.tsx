@@ -9,10 +9,12 @@
 // (src/renderer/canvas/nodes/terminal-line.ts, tested on its own below). The look in both themes, the
 // place of the panel and the real keys are checked against the built app
 // (test/e2e/terminal-ai-request.spec.ts).
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { ReactFlow, type NodeTypes } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TerminalAiRequestState } from '../../src/shared/ipc/terminal-ai-request'
+import type { Layout } from '../../src/shared/layout/types'
 import { MAX_FIELD_CHARS } from '../../src/shared/terminal-ai/context'
 
 const PROJECT = 'alpha-0000000a'
@@ -83,6 +85,10 @@ vi.mock('../../src/renderer/canvas/useLayout', () => ({ useLayoutOps: () => ({ a
 vi.mock('../../src/renderer/canvas/NodeResizeClamp', () => ({ NodeResizeClamp: () => null }))
 
 const { default: TerminalNode } = await import('../../src/renderer/canvas/nodes/TerminalNode')
+const { FocusTileContext } = await import('../../src/renderer/focus/focus-tile')
+// The Node's own `useLayoutOps` is replaced above; the Layouts main sends go through the real module.
+const { acceptLayoutState } = await vi.importActual<typeof import('../../src/renderer/canvas/useLayout')>('../../src/renderer/canvas/useLayout')
+const { dropRequestDraft, requestDraftKey } = await import('../../src/renderer/canvas/nodes/terminal-request-draft')
 
 interface Call {
   channel: string
@@ -92,6 +98,12 @@ interface Call {
 
 interface FakeMain {
   calls: Call[]
+  /** The pid of the shell `terminal.open` answers with: another one after a Restart. */
+  pid: number
+  /** Fires `terminal.started`: the Terminal has another shell. */
+  restarted: (pid: number) => void
+  /** Fires `terminal.exit`. */
+  exited: () => void
   /** Fires `terminalAi.request.changed`, as main does after a change. */
   changed: (state: TerminalAiRequestState & { nodeId?: string }) => void
 }
@@ -100,8 +112,17 @@ interface FakeMain {
 function preload(): FakeMain {
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
   let next = 0
+  const fire = (channel: string, payload: unknown) => {
+    for (const each of [...handlers.values()]) if (each.channel === channel) each.handler(payload)
+  }
   const main: FakeMain = {
     calls: [],
+    pid: 42,
+    restarted: (pid) => {
+      main.pid = pid
+      fire('terminal.started', { projectId: PROJECT, nodeId: NODE, pid })
+    },
+    exited: () => fire('terminal.exit', { projectId: PROJECT, nodeId: NODE, exitCode: 0 }),
     changed: (state) => {
       for (const { channel, handler } of handlers.values()) if (channel === 'terminalAi.request.changed') handler({ projectId: PROJECT, nodeId: NODE, ...state })
     },
@@ -109,7 +130,7 @@ function preload(): FakeMain {
   const bridge: WorfyBridge = {
     invoke: (channel, input) =>
       new Promise((resolve) => {
-        if (channel === 'terminal.open') resolve({ ok: true, value: { replay: '', end: 0, shell: 'zsh', pid: 42, exited: null } })
+        if (channel === 'terminal.open') resolve({ ok: true, value: { replay: '', end: 0, shell: 'zsh', pid: main.pid, exited: null } })
         else if (channel === 'terminal.input' || channel === 'terminal.resize' || channel === 'terminal.takeSize') resolve({ ok: true, value: undefined })
         else main.calls.push({ channel, input, answer: resolve })
       }),
@@ -127,17 +148,22 @@ function preload(): FakeMain {
 
 beforeEach(() => {
   xterms.length = 0
+  for (const view of ['canvas', 'tile'] as const) dropRequestDraft(requestDraftKey(view, PROJECT, NODE))
   vi.stubGlobal(
     'ResizeObserver',
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   )
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }))
 })
 
+const elsewhere: HTMLTextAreaElement[] = []
+
 afterEach(() => {
+  for (const field of elsewhere.splice(0)) field.remove()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -152,11 +178,26 @@ const answer = (call: Call | undefined, result: IpcResult<unknown>) =>
   })
 
 const nodeProps = { id: NODE, data: { node: { id: NODE, kind: 'terminal', locked: false } }, selected: false } as unknown as Parameters<typeof TerminalNode>[0]
+const NODE_TYPES = { terminal: TerminalNode as unknown as NodeTypes[string] }
+
+/** The Node in a real React Flow, whose wrapper takes the focus of a click on the title or a note. */
+function onCanvas() {
+  const { data, id } = nodeProps
+  return <ReactFlow nodes={[{ id, type: 'terminal', data, position: { x: 0, y: 0 }, width: 560, height: 340 }]} nodeTypes={NODE_TYPES} />
+}
+/** What a click on `text` does to the focus: it goes to the wrapper of the Node. */
+function clickOn(element: Element): HTMLElement {
+  const wrapper = element.closest<HTMLElement>('.react-flow__node')
+  if (wrapper === null) throw new Error('no wrapper of React Flow around the Node')
+  act(() => wrapper.focus())
+  expect(document.activeElement).toBe(wrapper)
+  return wrapper
+}
 
 /** A Terminal Node whose panel state main answered with `state`. */
-async function terminalNode(state: TerminalAiRequestState) {
+async function terminalNode(state: TerminalAiRequestState, node = <TerminalNode {...nodeProps} />) {
   const main = preload()
-  render(<TerminalNode {...nodeProps} />)
+  render(node)
   await answer(callsOf(main, 'terminalAi.request.state')[0], { ok: true, value: state })
   const xterm = xterms.at(-1)
   if (xterm?.keyHandler === null || xterm === undefined) throw new Error('the Node set no key handler on xterm.js')
@@ -187,6 +228,19 @@ describe('⌘I in a Terminal Node', () => {
     expect(panel()).not.toBeNull()
     const field = screen.getByRole('textbox', { name: 'Describe the command' })
     expect(document.activeElement).toBe(field)
+  })
+
+  it('⌘I over the open panel takes the focus into its field, and the words stay', async () => {
+    const { press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: 'list big files' } })
+    typeElsewhere()
+    for (let time = 0; time < 2; time++) {
+      act(() => (document.activeElement as HTMLElement).blur())
+      press(META_I)
+      expect(document.activeElement).toBe(wordsField())
+    }
+    expect(wordsField().value).toBe('list big files')
   })
 
   it('Ctrl+I is not ⌘I: it goes to xterm.js (Tab of the shell), no panel', async () => {
@@ -302,6 +356,258 @@ describe('the panel', () => {
   })
 })
 
+/** A field somewhere else in the window, the input of another Session, with the focus in it. */
+function typeElsewhere(): HTMLTextAreaElement {
+  const field = document.createElement('textarea')
+  elsewhere.push(field)
+  document.body.append(field)
+  act(() => field.focus())
+  expect(document.activeElement).toBe(field)
+  return field
+}
+
+const wordsField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Describe the command' })
+const OK: IpcResult<unknown> = { ok: true, value: { ok: true } }
+const CANCELLED: IpcResult<unknown> = { ok: true, value: { ok: false, message: 'Cancelled' } }
+
+/** Opens the panel and asks for `words`. */
+function ask(press: (init: KeyboardEventInit) => boolean, words: string): void {
+  press(META_I)
+  fireEvent.change(wordsField(), { target: { value: words } })
+  fireEvent.keyDown(wordsField(), { key: 'Enter' })
+}
+
+describe('where the focus goes when the answer comes', () => {
+  it('the user went on to another field: it stays there, and the panel closes', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false })
+    ask(press, 'list big files')
+    const field = typeElsewhere()
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(panel()).toBeNull()
+    expect(xterm.focused).toBe(before)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('on nothing: to the terminal', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false })
+    ask(press, 'list big files')
+    act(() => wordsField().blur())
+    expect(document.activeElement).toBe(document.body)
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(xterm.focused).toBe(before + 1)
+  })
+
+  it('on the wrapper of this Node, after a click on its title or on "Asking Claude…": to the terminal', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false }, onCanvas())
+    ask(press, 'list big files')
+    clickOn(screen.getByText('Asking Claude…'))
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(panel()).toBeNull()
+    expect(xterm.focused).toBe(before + 1)
+  })
+
+  it('on the wrapper of another Node: it stays there', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false }, onCanvas())
+    ask(press, 'list big files')
+    const other = document.createElement('div')
+    other.className = 'react-flow__node'
+    other.tabIndex = 0
+    document.body.append(other)
+    act(() => other.focus())
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(xterm.focused).toBe(before)
+    other.remove()
+  })
+
+  it('in the panel of another Terminal: it stays there', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false })
+    ask(press, 'list big files')
+    // Another Terminal's panel, by its class: only this Terminal's own counts.
+    const other = document.createElement('div')
+    other.className = 'w-terminal-request'
+    const field = typeElsewhere()
+    document.body.append(other)
+    other.append(field)
+    act(() => field.focus())
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(xterm.focused).toBe(before)
+    other.remove()
+  })
+})
+
+describe('a command that starts while the request waits', () => {
+  it('the panel says "Cancelled", beside "Terminal is busy" while the command runs, and keeps the words', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    ask(press, 'list big files')
+    act(() => main.changed({ available: true, busy: true }))
+    await answer(callsOf(main, 'terminalAi.request')[0], CANCELLED)
+    expect(screen.getByRole('status').textContent).toBe('Cancelled. Terminal is busy')
+    act(() => main.changed({ available: true, busy: false }))
+    expect(screen.getByRole('status').textContent).toBe('Cancelled')
+    expect(wordsField().value).toBe('list big files')
+    // The same words again: a new request.
+    fireEvent.keyDown(wordsField(), { key: 'Enter' })
+    expect(callsOf(main, 'terminalAi.request')).toHaveLength(2)
+  })
+})
+
+describe('the Node leaves the visible part of the Canvas and comes back (onlyRenderVisibleElements)', () => {
+  const WORDS = 'list files over 100 MB changed this week'
+  /** The Node mounted again over the same main, and what main answers about the panel. */
+  async function back(main: FakeMain, view: 'canvas' | 'tile' = 'canvas', available = true) {
+    render(
+      <FocusTileContext.Provider value={view === 'tile'}>
+        <TerminalNode {...nodeProps} />
+      </FocusTileContext.Provider>,
+    )
+    await answer(callsOf(main, 'terminalAi.request.state').at(-1), { ok: true, value: { available, busy: false } })
+  }
+
+  it('the panel is open with the words; the request that waited is cancelled, and the panel says so', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    ask(press, WORDS)
+    cleanup()
+    expect(callsOf(main, 'terminalAi.request.cancel').map((call) => call.input)).toEqual([{ projectId: PROJECT, nodeId: NODE }])
+    await answer(callsOf(main, 'terminalAi.request')[0], CANCELLED)
+    await back(main)
+    expect(wordsField().value).toBe(WORDS)
+    expect(screen.getByRole('status').textContent).toBe('Cancelled')
+    expect(callsOf(main, 'terminalAi.request')).toHaveLength(1)
+    fireEvent.keyDown(wordsField(), { key: 'Enter' })
+    expect(callsOf(main, 'terminalAi.request')[1]?.input).toMatchObject({ text: WORDS })
+  })
+
+  it('words not sent yet come back without a note, and nothing is cancelled', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    await back(main)
+    expect(wordsField().value).toBe(WORDS)
+    expect(screen.getByRole('status').textContent).toBe('The command goes into the line; it does not run. Esc closes.')
+    expect(callsOf(main, 'terminalAi.request.cancel')).toHaveLength(0)
+  })
+
+  it('the panel that comes back leaves the focus where it is; ⌘I in the terminal takes it into the field', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    const field = typeElsewhere()
+    await back(main)
+    expect(panel()).not.toBeNull()
+    expect(document.activeElement).toBe(field)
+    act(() => void xterms.at(-1)?.keyHandler?.(new KeyboardEvent('keydown', { cancelable: true, ...META_I })))
+    expect(document.activeElement).toBe(wordsField())
+    expect(wordsField().value).toBe(WORDS)
+  })
+
+  /** The panel is not there after the Node comes back, and ⌘I opens an empty one. */
+  async function expectNoWords(main: FakeMain) {
+    await back(main)
+    expect(panel()).toBeNull()
+    act(() => void xterms.at(-1)?.keyHandler?.(new KeyboardEvent('keydown', { cancelable: true, ...META_I })))
+    expect(wordsField().value).toBe('')
+  }
+
+  it('after Esc the words are gone', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    fireEvent.keyDown(wordsField(), { key: 'Escape' })
+    cleanup()
+    await expectNoWords(main)
+  })
+
+  it('after the answer the words are gone, also when it lands as the Node leaves', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    ask(press, WORDS)
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    cleanup()
+    await expectNoWords(main)
+    cleanup()
+    dropRequestDraft(requestDraftKey('canvas', PROJECT, NODE))
+
+    await back(main)
+    act(() => void xterms.at(-1)?.keyHandler?.(new KeyboardEvent('keydown', { cancelable: true, ...META_I })))
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    fireEvent.keyDown(wordsField(), { key: 'Enter' })
+    cleanup()
+    await answer(callsOf(main, 'terminalAi.request')[1], OK)
+    await expectNoWords(main)
+  })
+
+  it('after a Restart the words are gone: with the Node off the screen, and with the Node on it', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    main.pid = 43
+    await expectNoWords(main)
+
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    act(() => main.exited())
+    await act(async () => main.restarted(44))
+    expect(panel()).toBeNull()
+    cleanup()
+    await expectNoWords(main)
+  })
+
+  it('Command request turned off while the Node was off the screen: turned on again, the panel does not open by itself', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    await back(main, 'canvas', false)
+    act(() => main.changed({ available: true, busy: false }))
+    expect(panel()).toBeNull()
+    cleanup()
+    await expectNoWords(main)
+  })
+
+  it('a Node that leaves the Layout by any route takes its words along; another Node, and a Node still there, keep theirs', async () => {
+    let revision = Date.now()
+    /** main sends the Layout of a Project with these Nodes. */
+    const layoutOf = (projectId: string, ...ids: string[]) => {
+      revision += 1
+      acceptLayoutState({ projectId, layout: { nodes: ids.map((id) => ({ id })) } as unknown as Layout, revision })
+    }
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    layoutOf(PROJECT, NODE, 'other')
+    layoutOf(PROJECT, NODE)
+    layoutOf('another-project', NODE)
+    layoutOf('another-project')
+    await back(main)
+    expect(wordsField().value).toBe(WORDS)
+    cleanup()
+    layoutOf(PROJECT)
+    await expectNoWords(main)
+  })
+
+  it('the tile of focus mode and the Canvas copy keep a panel each', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    // The Canvas copy stays mounted under the tile.
+    await back(main, 'tile')
+    expect(screen.getAllByRole('dialog', { name: 'Command request' })).toHaveLength(1)
+    cleanup()
+    await back(main, 'tile')
+    expect(panel()).toBeNull()
+    cleanup()
+    await back(main, 'canvas')
+    expect(wordsField().value).toBe(WORDS)
+  })
+})
+
 /** The marks of the zsh integration (src/main/terminal/zsh/integration.zsh), with a nonce. */
 const A = '\x1b]633;A;n0nce\x07'
 const B = '\x1b]633;B;n0nce\x07'
@@ -364,6 +670,13 @@ describe('terminal-line: the line typed after the prompt, read off the buffer', 
     expect(await lineAfter(`${PROMPT}sleep 5\r\n${C}output of it`)).toBe('')
     expect(await lineAfter(`${PROMPT}ls\r\n${C}a b\r\n${A}e2e% `)).toBe('')
     expect(await lineAfter(`${PROMPT}ls\r\n${C}a b\r\n${PROMPT}echo next`)).toBe('echo next')
+  })
+
+  it('a prompt on the alternate screen, left by a full-screen program that died: the line is read there', async () => {
+    const dead = `${PROMPT}ssh far\r\n${C}\x1b[?1049h\x1b[Hfar away\r\n`
+    expect(await lineAfter(`old text\r\n${dead}${PROMPT}git status`)).toBe('git status')
+    // `reset` goes back to the normal screen: the next prompt is read there.
+    expect(await lineAfter(`${dead}${PROMPT}reset\r\n${C}\x1b[?1049l${PROMPT}ls -la`)).toBe('ls -la')
   })
 
   it('a line longer than the row, wrapped onto the next rows, is one line', async () => {

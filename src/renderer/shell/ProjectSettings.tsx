@@ -20,6 +20,7 @@ import { invoke, invokeOn, windowMachine } from '../ipc'
 import { IntegrationsSection } from '../integrations/IntegrationsSection'
 import { EditProfile } from '../projects/EditProfile'
 import { ProjectAccountField } from '../projects/ProjectAccount'
+import { closeReviewOffer } from '../projects/review-offer'
 import { useReadOnly } from '../projects/useProjects'
 import { SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
@@ -791,8 +792,14 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
     setBusy(true)
     const result = await call('projects.reviewer.build', state?.status === 'built' ? { id: projectId, refresh: true } : { id: projectId })
     setBusy(false)
-    if (!result.ok) setFailure(result.error)
-    else if (!onBuilt()) setStarted(true)
+    if (!result.ok) {
+      setFailure(result.error)
+      return
+    }
+    // The other windows close their offer by main's event; this one does not wait for it, and an older main on a Linked
+    // machine sends none. A Project of another Machine than the window's has no offer here.
+    if (machine === undefined || machine === windowMachine()) closeReviewOffer(projectId)
+    if (!onBuilt()) setStarted(true)
   }
 
   const remove = async (): Promise<void> => {

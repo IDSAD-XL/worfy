@@ -518,7 +518,10 @@ to comment". The popover shows the quote, takes a text and up to 3 images (a fil
 saves with ⌘↵; Cancel discards it. An Esc, in it or outside it, or a click outside closes a popover left unchanged; with
 a text or an image added it stays, shakes and asks to save or cancel first. An Esc in the input field of a busy Session
 interrupts the turn and leaves the popover as it is. A comment may be images alone. The images of one message's comments are 10
-at most, and an image's long side is scaled down to 1568 pixels before main checks it.
+at most, and an image's long side is scaled down to 1568 pixels before main checks it. The popover belongs to the Session
+it was opened in: another Session shown does not have it, and it is open again on the way back, with its text and images,
+until the window closes. When the comment of an edit was sent or deleted meanwhile, Save says so, and the next Save adds
+the text as a new comment.
 
 - The quote gets a light green ground and a green underline: the accent in the dark theme, the ready dot's green in the
   light one. Hovering it shows the comment with Edit and Delete; Delete offers Undo. Esc closes that card, unless the
@@ -538,7 +541,9 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
   "N queued" list, or on the queued message in a Product Session's chat) puts its comments back in the tray, and a
   notice says so. A queue that empties otherwise (Autopilot's "Start now" keeps it for the person's Session) leaves them
   waiting for the message to go. A line above the input field says "Waiting to send · N comments" while they wait; its
-  "Back to drafts" puts them back in the tray, and a prompt of that message that comes later counts nothing twice.
+  "Back to drafts" puts them back in the tray, and a prompt of that message that comes later counts nothing twice. The
+  message is known by the text main gave the agent, so a value Masking hid in a comment leaves nothing waiting. A Linked
+  machine with an older worfy does not say that text: there, comments with a hidden value still wait.
 - The user's message draws a block per quote: a green bar, the quote folded to three lines with "Show all", the comment
   and its images. The window that sent it shows the whole quote, and the block's source line leads back to the quote. The
   block is read from the message's own text, so it is the same after a restart.
@@ -560,7 +565,10 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
   cut in the middle with "…" for the agent. The user's message draws a block per comment on code: its file and lines,
   the code folded to three lines with "Show all", the comment and its images, read from the message's text. A sent
   comment on code leaves no dim light in the transcript. Comments kept before comments on code read as they were. A kept
-  comment that no longer reads back is dropped alone: the other comments of the tray and of a waiting round stay.
+  comment that no longer reads back is dropped alone: the other comments of the tray and of a waiting round stay. When
+  another Session takes the place of one on its Node ("New Orchestrator Session"), the comments on code not sent yet go to
+  the new one; the comments on messages stay with the Session whose messages they are on. So they do after `/clear`, also
+  when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,

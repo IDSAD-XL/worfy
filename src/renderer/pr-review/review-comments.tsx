@@ -16,6 +16,8 @@
 //   Edit saves it with its `ref`, which makes it the person's (main sets `by: 'person'`).
 // - A comment is known by its file, lines, side and text (commentPlace), not by its place in the draft: a delete or a move
 //   of one leaves the Edit and the Move open on another as they are (worfy-polish ticket 348).
+// - A Save ends only the popover it was pressed in, and only when nothing was typed there since; else that popover is the
+//   Edit of the comment as saved (worfy-polish ticket 354).
 // - A comment on a line the diff of the PR lacks (an agent took a wrong line, a file not in the PR) stands in
 //   «Not on a changed line» above the diff: GitHub refuses it (422). Move to line puts it on the line the person takes
 //   next («+» or `c`); Delete removes it. Which lines the diff has is read for the files with comments (`changes.file`,
@@ -264,6 +266,16 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     editingNow.current = editing
   })
   const [saving, setSaving] = useState(false)
+  /** Which opening of the popover this is: it stays drawn, with its caret, when a new comment becomes the Edit of a saved one. */
+  const [opening, setOpening] = useState(0)
+  /**
+   * The box of the comment the popover edits, with the opening it is of. A Save with more typed since draws it anew (its
+   * key is the comment's text): the popover moves to the new one, not left on an element no longer on the page.
+   */
+  const [box, setBox] = useState<{ of: number; element: Element } | null>(null)
+  const boxDrawn = useCallback((element: Element | null) => {
+    if (element !== null) setBox({ of: opening, element })
+  }, [opening])
 
   /** Whether the popover open now holds text not saved: another one does not replace it then. */
   const keepsOpen = (): boolean => {
@@ -356,6 +368,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     if (keepsOpen()) return
     setEditing(null)
     setOpenedOn(draftCommit)
+    setOpening((count) => count + 1)
     putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
   }
 
@@ -382,6 +395,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const { comment } = placed
     setEditing(placed)
     setOpenedOn(draftCommit)
+    setOpening((count) => count + 1)
     setMoving(null)
     const entry = entries.find((each) => each.file.path === comment.path)
     const key = entry?.key ?? ''
@@ -457,10 +471,24 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       const side = sideOf(open.side)
       input = { head: openedOn, comment: { path: open.path, line: open.endLine, side, ...(open.endLine > open.startLine ? { start_line: open.startLine, start_side: side } : {}), body: text }, anchor: open.code }
     }
-    if ((await save(open, input)) === null) return
-    setEditing(null)
-    if (popoverNow.current === open) putPopover(null)
-    setPicked(null)
+    const left = await save(open, input)
+    const now = popoverNow.current
+    if (left === null || now === null) return
+    // `was` is made once for each opening: this popover, whatever was typed in it since Save.
+    const same = now.was === open.was
+    if (same && now.text.trim() === text) {
+      setEditing(null)
+      putPopover(null)
+      setPicked(null)
+      return
+    }
+    // More typed meanwhile, or this comment's Edit opened anew: it is on the comment as saved, and Save changes that one.
+    // Any other popover is not this Save's, nor the Edit of a comment just like the one saved.
+    if (!same && (edited === null || !sameComment(editingNow.current, edited) || commentPlace(left, refOf(edited)) !== -1)) return
+    const saved: PlacedComment = { index: commentPlace(left, commentRefOf(edited?.index ?? left.length, input.comment)), comment: input.comment, by: 'person' }
+    if (saved.index === -1) return
+    setEditing(saved)
+    putPopover({ ...now, id: boxKey(saved), text: same || holdsText(now) ? now.text : text, error: null, was: { ...now.was, text } })
   }
 
   /** Suggest change: a `suggestion` block replaces lines of the new side, so it is offered there only. */
@@ -472,6 +500,8 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     })
 
   // ── the diff's parts ──
+  /** Where the comment of the open Edit is now; -1 without one. */
+  const editedAt = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
   const offSet = new Set(offLines.map(({ index }) => index))
   const listed = (placed: PlacedComment): ReactNode => (
     <DraftComment
@@ -483,6 +513,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       onDelete={canChange ? () => remove(placed) : null}
       onMove={canAdd && offSet.has(placed.index) ? () => setMoving(placed) : null}
       submitted={draft?.state === 'submitted'}
+      boxRef={placed.index === editedAt ? boxDrawn : undefined}
     />
   )
   const renderGutter = pick.plus
@@ -495,7 +526,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       <>
         {hint}
         {here.map((placed) => (
-          <DraftComment key={boxKey(placed)} placed={placed} repo={repo} onEdit={canChange ? () => openEdit(placed) : null} onDelete={canChange ? () => remove(placed) : null} submitted={draft?.state === 'submitted'} />
+          <DraftComment key={boxKey(placed)} placed={placed} repo={repo} onEdit={canChange ? () => openEdit(placed) : null} onDelete={canChange ? () => remove(placed) : null} submitted={draft?.state === 'submitted'} boxRef={placed.index === editedAt ? boxDrawn : undefined} />
         ))}
       </>
     )
@@ -505,8 +536,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   // ── drawing ──
   const anchorOf = (open: LinePopover): Element | null => {
     if (open.id !== null) {
-      const at = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
-      return body.current?.querySelector(`[data-testid="pr-review-comment"][data-index="${at}"]`) ?? null
+      return body.current?.querySelector(`[data-testid="pr-review-comment"][data-index="${editedAt}"]`) ?? null
     }
     const hunks = Array.from(body.current?.querySelectorAll<HTMLElement>('[data-testid="changes-hunk"]') ?? []).filter((each) => each.dataset.key === open.key)
     for (const hunk of hunks) {
@@ -518,10 +548,10 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const overlay =
     popover !== null ? (
       <LineCommentPopover
-        key={popover.id ?? `new:${popover.key}:${popover.side}:${popover.startLine}`}
+        key={opening}
         popover={popover}
         saveKeys={saveKeys}
-        anchor={() => anchorOf(popover)}
+        anchor={box?.of === opening ? box.element : () => anchorOf(popover)}
         placeholder="Markdown. It goes into your review draft, not to GitHub."
         onText={(text) => putPopover((open) => open && { ...open, text })}
         onSave={() => void saveOpen()}

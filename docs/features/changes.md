@@ -349,6 +349,8 @@ and what is written stays with that one. With the Orchestrator in «To» while A
 
 A comment belongs to the Session in «To»: it is a draft of that Session, the same one its input field lists in its own
 tray. Picking another Session moves this Ticket's comments on code to it; comments on messages stay where they are.
+The same happens when a Node gets another Session («New Orchestrator Session»): the comments on code not sent yet, those
+of every Ticket, are the new Session's, and the ones on messages stay with the old one.
 The comments not sent yet survive a reload of the window and a restart of worfy.
 
 #### Send
@@ -389,7 +391,8 @@ with its lines and takes the new commit, or says «Line changed» and keeps the 
 Session's last record and whether Autopilot runs. The time comes from the transcripts of Claude Code and, for a Session
 that has none there, from the list of Codex threads main keeps for the Canvas, asked again when it is older than 30
 seconds. A Session that runs is named by its live id. A Session that has not
-reported its id yet keeps its comments under a placeholder; they move to its id once it reports one. Only the Orchestrator
+reported its id yet keeps its comments under a placeholder; they move to its id once it reports one, as the comments on
+code of the Session its Node ran before do. A Send looks once more at the Session it started: they go to that one. Only the Orchestrator
 can be in the list without an id, and the id of its Node is made on its own Machine, so the comments under the placeholder
 are never those of the same Project on another Machine.
 
