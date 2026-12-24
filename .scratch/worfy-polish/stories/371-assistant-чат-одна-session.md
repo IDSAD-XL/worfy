@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 371 · PR: - · Language: ru
 
 ## 2. Сообщение продолжает разговор или начинает новый
 
-Code: `src/main/assistant/session/chat.ts:216-231` · key lines: 217, 220, 222, 225, 227, 229
+Code: `src/main/assistant/session/chat.ts:213-227` · key lines: 213, 215, 216, 217, 222, 226
 
 ```ts
     const resumed = talk.conversation !== null
@@ -18,7 +18,7 @@ Code: `src/main/assistant/session/chat.ts:216-231` · key lines: 217, 220, 222, 
     const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
     let last = await turn(resumed ? null : 'new')
     if (resumed && this.untaken(last) && !isGone(last)) {
-      this.options.log(`[assistant] Claude Code did not take the message (${reasonOf(last) ?? last.played.end}): the conversation is resumed once more`)
+      this.options.log(`[assistant] Claude Code did not take the message (${startupReasonOf(last.played) ?? last.played.end}): the conversation is resumed once more`)
       last = await turn(null)
     }
     // A Claude Code worfy could not start says nothing of the conversation: it stays for the next message.
@@ -27,8 +27,7 @@ Code: `src/main/assistant/session/chat.ts:216-231` · key lines: 217, 220, 222, 
       last = await turn('lost')
     }
     if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
-    return { sessionId: last.sessionId, played: last.played }
-  }
+    return last
 ```
 
 - Что делает: пробует продолжить прежнюю Session. Нет transcript-а — сообщение сразу получает новая Session. Claude Code кончился по другой причине и сообщения не принял — тот же `resume` ещё раз, и только потом новая Session. Прерванный запуск (Stop, предел времени) не повторяется; срок у всех попыток общий, расход записан один раз.
@@ -39,7 +38,7 @@ Code: `src/main/assistant/session/chat.ts:216-231` · key lines: 217, 220, 222, 
 
 ## 3. Когда сообщение считается принятым
 
-Code: `src/main/assistant/session/chat.ts:268-275` · key lines: 269, 270, 272, 274
+Code: `src/main/assistant/session/chat.ts:265-272` · key lines: 266, 267, 269, 271
 
 ```ts
         onMessage: (message) => {
@@ -77,7 +76,7 @@ function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options,
 
 ## 5. `@путь` в чужом тексте
 
-Code: `src/main/vendors/claude/attachments.ts:15-16` · key lines: 16
+Code: `src/main/vendors/claude/attachments.ts:17-18` · key lines: 18
 
 ```ts
 /** The variables of a Claude Code that takes `@path` of its prompt as plain text. */
@@ -118,7 +117,7 @@ Code: `src/main/assistant/session/prompt.ts:149-161` · key lines: 153, 156, 158
 
 ## 7. Срок сжатия
 
-Code: `src/main/assistant/session/chat.ts:313-321` · key lines: 315, 317, 319, 320
+Code: `src/main/assistant/session/chat.ts:310-318` · key lines: 312, 314, 316, 317
 
 ```ts
   private due(): { now: true } | { now: false; wait: number | null } {
@@ -140,7 +139,7 @@ Code: `src/main/assistant/session/chat.ts:313-321` · key lines: 315, 317, 319, 
 
 ## 8. Одно сжатие на паузу
 
-Code: `src/main/assistant/session/chat.ts:341-348` · key lines: 344, 347, 348
+Code: `src/main/assistant/session/chat.ts:338-345` · key lines: 341, 344, 345
 
 ```ts
   private async compact(): Promise<void> {
@@ -161,7 +160,7 @@ Code: `src/main/assistant/session/chat.ts:341-348` · key lines: 344, 347, 348
 
 ## 9. Расход — разница итогов
 
-Code: `src/main/assistant/session/chat.ts:296-304` · key lines: 299, 300, 301, 303
+Code: `src/main/assistant/session/chat.ts:293-301` · key lines: 296, 297, 298, 300
 
 ```ts
     const spent = began ? talk.conversation?.spent : undefined
@@ -171,7 +170,7 @@ Code: `src/main/assistant/session/chat.ts:296-304` · key lines: 299, 300, 301, 
       usage = total === null ? event.usage : tokensSince(spent?.usage ?? NO_USAGE, total)
       costUsd = costSinceLast(spent?.costUsd, event.costUsd)
       // A result that names no totals (a refused start) leaves the last ones.
-      if (spent !== undefined && (total !== null || event.costUsd > 0)) this.change(talk, { spent: { costUsd: event.costUsd, usage: total ?? spent.usage } })
+      if (spent !== undefined && (total !== null || event.costUsd > 0)) this.change(talk, { spent: { costUsd: event.costUsd > 0 ? event.costUsd : spent.costUsd, usage: total ?? spent.usage } })
     }
 ```
 
@@ -183,7 +182,7 @@ Code: `src/main/assistant/session/chat.ts:296-304` · key lines: 299, 300, 301, 
 
 ## 10. Следующий процесс ждёт конца прежнего
 
-Code: `src/main/assistant/session/lane.ts:138-149` · key lines: 140, 145, 148
+Code: `src/main/assistant/session/lane.ts:147-158` · key lines: 149, 154, 157
 
 ```ts
   private async leave(query: AssistantQuery, messages: AsyncIterator<unknown>, exitMs: number): Promise<void> {
@@ -221,28 +220,55 @@ const inProject = (cwd: string, roots: readonly string[]): boolean => inside(cwd
 - Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
 - Риски и пробелы test-ов: закрыты названные списки; новый список Session-ов должен сам спросить `ownSessionFolders`.
 
-## 12. Что сознательно не меняли
+## 12. Почему ответа нет
+
+Code: `src/main/assistant/session/trouble.ts:54-67` · key lines: 56, 58, 61, 62, 64, 67
+
+```ts
+  const end = played.result?.event
+  if (end?.isError === true) {
+    const hit = played.refusal ?? (isLimitsMessage(end.error) ? { window: null, resetsAt: null } : null)
+    if (hit !== null) {
+      const plan = resumeAt({ hit, limits, now, since: now, farReset: 'wait' })
+      return { kind: 'limits', until: plan.kind === 'at' ? plan.resetsAt : null }
+    }
+    if (played.result?.raw.api_error === NOT_REACHED) return { kind: 'connection' }
+    const failure = turnFailureKind({ ...end, vendor: 'claude' })
+    if (failure.kind === 'transient') return { kind: ON_THE_WAY.has(failure.error) ? 'connection' : 'service' }
+    const known = BY_CODE[played.errorCode ?? startupReasonOf(played) ?? '']
+    if (known !== undefined) return { kind: known }
+  }
+  return !began && ENDED_BY_ITSELF.has(played.end) ? { kind: 'not-started' } : null
+```
+
+- Что делает: по концу Claude Code называет причину: Limits и когда они вернутся, нет связи, сервис занят, нет входа, аккаунт отклонён, Claude Code не запустился. Слова пишет `window/no-answer.ts`; текст сервиса в чат не попадает.
+- Почему здесь: найдено на review: при исчерпанных Limits чат советовал New chat, и человек терял разговор зря. Limits и временные сбои читаются тем же разбором, что у обычных Session-ов; вход и аккаунт — по коду, который даёт SDK.
+- Без него: любой сбой выглядел бы одинаково, а совет начать новый разговор появлялся бы там, где он не поможет.
+- Требование: [Что делаем](../issues/371-assistant-чат-одна-session.md#что-делаем)
+- Риски и пробелы test-ов: отказы 401, 429, 529 и закрытый порт проверены с настоящим binary; отказ Limits подписки — только на записанных сообщениях. Поле `api_error` SDK не объявляет: без него отказ связи назывался бы сбоем сервиса.
+
+## 13. Что сознательно не меняли
 
 - Права: те же tools, запреты и `dontAsk`. Автоматические пробуждения идут по-прежнему, каждое в своей Session без transcript-а.
 - Модель Assistant-а — константа, выбора в Settings нет и не появилось.
 - Начатый и прерванный ответ worfy не запрашивает снова.
 
-## 13. Как проверено
+## 14. Как проверено
 
-- Test-ы модуля и его прямых пользователей: 147 файлов, exit 0. Изменённые test-ы — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 64 mutant-а красные.
-- `resume`, отказ `resume`, `/compact` и `@путь` — с настоящим binary Claude Code против stand-in-а Messages API, во временной папке, без сети и входа.
+- Test-ы модуля и его прямых пользователей: 147 файлов, exit 0. Изменённые test-ы — с `--repeats 9`, exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 103 mutant-а красные.
+- `resume`, отказ `resume`, `/compact`, `@путь` и отказы сервиса — с настоящим binary Claude Code против stand-in-а Messages API, во временной папке, без сети и входа.
 - gate fast не запускался: полный run — CI. Запросов к настоящей модели не было, поэтому срок prompt cache и цена сжатия взяты из документации.
 
 ## Проверить себя
 
 ### 1. Предел времени закрыл ответ на второй минуте молчания, `init` уже был. Получит ли то же сообщение новая Session?
 Ответ: нет. Сообщение идёт ещё раз, только когда Claude Code кончился сам и без `init`; иначе оно могло бы уйти дважды.
-Строки: `src/main/assistant/session/chat.ts:216-231`
+Строки: `src/main/assistant/session/chat.ts:213-227`
 
 ### 2. Mac уснул через 40 минут после сообщения и проснулся через два часа. Что станет с разговором?
 Ответ: сжатия не будет, час прошёл. Разговор остаётся целым, и следующее сообщение продолжит его.
-Строки: `src/main/assistant/session/chat.ts:313-321`
+Строки: `src/main/assistant/session/chat.ts:310-318`
 
 ### 3. Почему в ledger нельзя записать `total_cost_usd` из `result` как есть?
 Ответ: это итог всего разговора, и он переживает `resume`. Каждое сообщение стоит разницу с прошлым итогом.
-Строки: `src/main/assistant/session/chat.ts:296-304`
+Строки: `src/main/assistant/session/chat.ts:293-301`

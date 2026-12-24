@@ -4,6 +4,7 @@
 //
 // play() runs one Claude Code to its end and says how it ended; what to note and what to answer is its caller's.
 import type { AgentEvent } from '../../../shared/agent/events'
+import type { LimitsHit } from '../../../shared/autopilot/resume-at'
 import { sdkMessageToEvents } from '../../../shared/vendors/claude/events'
 import { ASSISTANT_SESSION_MODEL, type AssistantQuery } from '../../vendors/claude/assistant-session'
 
@@ -24,6 +25,10 @@ export interface Played {
   model: string
   /** Its `result`: read, and as it came. */
   result: { event: Extract<AgentEvent, { type: 'result' }>; raw: SdkRecord } | null
+  /** The refusal of the Limits it told of, as it came; one it answered past is here too. */
+  refusal: LimitsHit | null
+  /** The code of the Agent SDK for a last request that failed (SDKAssistantMessageError); null when it did not fail. */
+  errorCode: string | null
 }
 
 export interface PlayOptions {
@@ -74,7 +79,9 @@ export class SessionLane {
   /** Runs the Claude Code `start` answers up to its `result`, inside run(), and closes it. */
   async play(start: () => Promise<AssistantQuery>, options: PlayOptions): Promise<Played> {
     let model: string = ASSISTANT_SESSION_MODEL
-    const ended = (end: PlayEnd, result: Played['result'] = null): Played => ({ end, model, result })
+    let refusal: Played['refusal'] = null
+    let errorCode: Played['errorCode'] = null
+    const ended = (end: PlayEnd, result: Played['result'] = null): Played => ({ end, model, result, refusal, errorCode })
     await this.leaving
     // Stopped while the one before it ended: a second try of the Chat waits here, inside its turn in the lane.
     if (this.closed) return ended('stopped')
@@ -107,6 +114,8 @@ export class SessionLane {
         if (done === true) return ended(cut() ?? 'no-result')
         if (!isRecord(message)) continue
         if (message.type === 'system' && message.subtype === 'init' && typeof message.model === 'string') model = message.model
+        if (message.type === 'assistant') errorCode = typeof message.error === 'string' ? message.error : null
+        if (message.type === 'rate_limit_event') for (const event of sdkMessageToEvents(message)) if (event.type === 'limit_reached') refusal = { window: event.windowId, resetsAt: event.resetsAt }
         try {
           options.onMessage?.(message)
         } catch (error) {

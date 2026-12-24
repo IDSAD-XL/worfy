@@ -52,7 +52,7 @@ const item = (over: Partial<AttentionItem> = {}): AttentionItem => ({
 const idRecord = (each: AttentionItem): { id: string } => ({ id: each.id })
 
 /** The conversation with the user over a store in memory, never compacted. */
-const CHAT = () => ({ store: memoryChatState(), mayCompact: () => false, now: () => NOW })
+const CHAT = () => ({ store: memoryChatState(), mayCompact: () => false, limits: () => ({ windows: {} }), now: () => NOW })
 
 const wakeOf = (over: Partial<AssistantWake> = {}): AssistantWake => ({ type: 'wake', id: 'wake-1', reason: 'batch', at: NOW, items: [item()], ...over })
 

@@ -7,6 +7,8 @@
 // wakes) and the single requests (one-shot.ts, narrator.ts with the Assistant's Summary, terminal-ai.ts,
 // connector-check.ts). None of them counts on an attachment: the paths a request is about are in its text, and it reads
 // them with its tools, where read-guard.ts sees them. A Session with the person at its field keeps attachments.
+// A single request that reads the person's settings (one-shot.ts) follows an `env` there over this one: a person who set
+// the variable to 0 in ~/.claude/settings.json has attachments in it.
 //
 // CLAUDE_CODE_DISABLE_ATTACHMENTS (https://code.claude.com/docs/en/env-vars) turns off every attachment of Claude Code,
 // `@server:resource` and its lists of skills and of tools that changed among them; what a hook adds, a slash command and

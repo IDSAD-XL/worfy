@@ -768,11 +768,18 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     expect(lines(w)).toEqual(['you:First', 'assistant:Late.', 'new-chat'])
   })
 
-  it.each(['no-answer', 'failed'] as const)('%s: the answer names New chat as the way out of a conversation that fails each time', async (outcome) => {
+  // Every reason and its words: test/unit/assistant-no-answer.test.ts.
+  it('an answer that did not come shows the reason, with the time of this section, or New chat as the way out', async () => {
     const w = world()
-    w.assistant = { said: [], answer: () => Promise.resolve({ outcome, text: null }) }
+    const run = (run: AssistantRunLike): NonNullable<World['assistant']> => ({ said: [], answer: () => Promise.resolve(run) })
+    w.assistant = run({ outcome: 'no-answer', text: null, trouble: { kind: 'limits', until: T0 + HOUR } })
     await say(w, 'First')
-    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringMatching(/ this time\..*New chat above starts another conversation\.$/u) as unknown })
+    const time = new Date(T0 + HOUR)
+    const reset = `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringContaining(`They reset at ${reset}:`) as unknown })
+    w.assistant = run({ outcome: 'answered', text: ' ' })
+    await say(w, 'Second')
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringMatching(/New chat above starts another conversation\.$/u) as unknown })
   })
 
   it('a conversation that could not go on: one line, above the message the new Session took', async () => {
@@ -799,6 +806,16 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     // chat.json knows no Session, while the window shows an answered message.
     await say(w, 'Second')
     expect(lines(w)).toEqual(['you:First', 'assistant:Hello.', 'not-continued', 'you:Second', 'assistant:Hello.'])
+  })
+
+  it('neither what the Assistant wrote by itself nor an answer that did not come is a conversation that ended', async () => {
+    const w = world()
+    w.window.noteAssistantMessage('intro', 'Hi, I’m Assistant.')
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'failed', text: null }) }
+    await say(w, 'First')
+    w.assistant = answering('Hello.', false)
+    await say(w, 'Second')
+    expect(w.window.view().conversation.filter((message) => message.line !== undefined)).toEqual([])
   })
 
   it('an older worfy reads the line as a message, and this one reads a file with no lines', () => {

@@ -186,6 +186,8 @@ export interface ScriptedStandIn {
   toolFree(): RecordedRequest[]
   /** The result Claude Code sent back for the scripted call `id`; undefined until it came. */
   toolResult(id: string): RecordedToolResult | undefined
+  /** From now on every request is refused with this error of the API, and Claude Code is told not to try again; null ends it. */
+  refuse(error: { status: number; type: string; message: string } | null): void
   close(): Promise<void>
 }
 
@@ -198,9 +200,16 @@ export async function startScriptedStandIn(chains: ScriptedChain[]): Promise<Scr
   const toolFree: RecordedRequest[] = []
   const results = new Map<string, RecordedToolResult>()
   const scripted = new Set(chains.flatMap((chain) => chain.calls.map((call) => call.id)))
+  let refusal: { status: number; type: string; message: string } | null = null
   const server: Server = createServer((req, res) => {
     void body(req).then((json) => {
       const url = req.url ?? ''
+      if (refusal !== null) {
+        const { status, type, message } = refusal
+        res.writeHead(status, { 'content-type': 'application/json', 'x-should-retry': 'false' })
+        res.end(JSON.stringify({ type: 'error', error: { type, message } }))
+        return
+      }
       if (!url.startsWith('/v1/messages') || url.includes('count_tokens')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ input_tokens: 10 }))
@@ -240,6 +249,7 @@ export async function startScriptedStandIn(chains: ScriptedChain[]): Promise<Scr
     requests: () => [...requests],
     toolFree: () => [...toolFree],
     toolResult: (id) => results.get(id),
+    refuse: (error) => void (refusal = error),
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections()

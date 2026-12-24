@@ -210,8 +210,12 @@ there on its own wakes.
 - When a conversation cannot go on — its transcript was deleted, or Claude Code fails to resume it twice — a new one starts by
   itself with the same message, and a line says so: "The conversation above could not be continued. Assistant does not
   remember it: a new one starts here." The first message after an update from a worfy that began a new Session for each
-  message has that line too.
-- A message that got no answer says so, and names **New chat** as the way out when that happens again and again.
+  message has that line too. When worfy cannot start Claude Code at all, twice in a row, no new one begins: the
+  conversation stays for the next message.
+- A message that got no answer says why, in worfy's own words, and what to do: the Limits are used up, with the time they
+  reset if worfy knows it; Claude cannot be reached, or is busy; Claude Code is not signed in, or its account was refused;
+  Claude Code did not start. **New chat** is named only when worfy knows no such reason, as when Claude refuses the
+  conversation itself: another conversation can help then, and none of the others.
 - After some 55 minutes without a message of the user, a long conversation is compacted once, so that going on with it
   later costs less. The Assistant then goes on from a summary: small details may be gone, the messages in the tab are
   not. A message written during it waits for its end, 5 minutes at most, and the dots say "Summing up the conversation so
@@ -558,9 +562,9 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
   each message says again that other people's text earlier in the conversation, or in its summary, is data too.
 - A message goes to the model once. Only when Claude Code ends by itself before it took the message does the message go
   again: to a new Session at once when Claude Code says there is no transcript to resume, else to the same conversation
-  once more, and to a new Session when that fails too. The tries share the 15 minutes of the message, and only the one
-  that took it is counted. An answer cut by the time limit, by turning the Assistant off or by an error after that is not
-  asked for again.
+  once more, and to a new Session when that fails too — but not when worfy could not start Claude Code the second time.
+  The tries share the 15 minutes of the message, and only the one that took it is counted. An answer cut by the time
+  limit, by turning the Assistant off or by an error after that is not asked for again.
 - The compaction is Claude Code's `/compact`. It goes 55 minutes after the user's last message, as Claude Code keeps its
   prompt cache one hour on a Claude subscription within its limits (five minutes on extra usage or an API key), and only
   for a conversation of 50 000 tokens or more. It asks to keep the user's words apart from text of other people; the Harness plugin asks the

@@ -54,6 +54,8 @@ import {
 } from '../../../shared/assistant/window'
 import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked } from '../../agent/session/masking'
+import type { AssistantRun } from '../session/runner'
+import { noAnswerText } from './no-answer'
 import type { Snooze, WindowState, WindowStateStore } from './store'
 
 const MINUTE = 60_000
@@ -71,10 +73,7 @@ export const JOURNAL_SHOWN = 200
 export const SUMMARY_FIRST = 3
 
 /** How one Session of the Assistant ended, as far as the window needs it (ticket 10, AssistantRun). */
-export interface AssistantRunLike {
-  outcome: 'answered' | 'no-answer' | 'failed' | 'timed-out' | 'stopped'
-  text: string | null
-}
+export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble'>
 
 /** The Assistant once it runs (ticket 10, Assistant): the user's conversation with it. */
 export interface AssistantConversation {
@@ -203,16 +202,6 @@ function journalText(line: ActionJournalLine): string {
 
 const journalId = (line: ActionJournalLine): string => `${line.at}|${line.action}|${line.by}|${line.item}`
 
-/** A conversation that ends in an error each time would do so for ever: worfy begins no other by itself once it took a message. */
-const WAY_OUT = 'If this happens again, New chat above starts another conversation.'
-
-const NO_ANSWER: Record<Exclude<AssistantRunLike['outcome'], 'answered'>, string> = {
-  'no-answer': `I had no answer this time. ${WAY_OUT}`,
-  failed: `I could not answer this time. Try again in a minute. ${WAY_OUT}`,
-  'timed-out': 'I ran out of time before I answered.',
-  stopped: 'I was turned off before I answered.',
-}
-
 /** Where Open takes the user for an item. */
 export function openTargetOf(item: AttentionItem, nodeOf: (projectId: string, sessionId: string) => string | null): OpenTarget | null {
   const { projectId, subject } = item
@@ -263,7 +252,7 @@ export class AssistantWindow {
   private load(): WindowState {
     if (this.state === null) {
       const state = this.deps.store.read()
-      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: NO_ANSWER.stopped, state: 'failed' })
+      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped' }, message.at), state: 'failed' })
       this.state = state
     }
     return this.state
@@ -827,7 +816,7 @@ export class AssistantWindow {
     this.save((state) => void state.conversation.push(mine, answer))
     const settle = (run: AssistantRunLike): void => {
       const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
-      this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: run.outcome === 'answered' ? NO_ANSWER['no-answer'] : NO_ANSWER[run.outcome], state: 'failed' })
+      this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
     }
     const run = assistant.userMessage(text, ({ lost }) => this.startedAnew(mine.id, lost))
     if (run === null) return settle({ outcome: 'stopped', text: null })

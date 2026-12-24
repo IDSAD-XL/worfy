@@ -33,7 +33,7 @@ afterEach(() => {
 })
 
 /** What one Claude Code does in place of an answer. */
-type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'refused-no-exit' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact'
+type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'refused-no-exit' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact' | 'silent-before-init' | 'no-totals' | 'zero-totals' | 'cost-alone' | 'tokens-alone' | 'subagent'
 
 interface Start {
   spec: AssistantSessionSpec
@@ -61,6 +61,8 @@ function world(options: { context?: number; dir?: string } = {}) {
     logs: [] as string[],
     memory: structuredClone(EMPTY),
     mayCompact: true,
+    /** How many models Claude Code names in its totals. */
+    models: 1,
     /** The tokens in the context after an answer. */
     context: options.context ?? 100_000,
     compactingSeen: [] as boolean[],
@@ -86,7 +88,7 @@ function world(options: { context?: number; dir?: string } = {}) {
         session_id: spec.sessionId,
         total_cost_usd: total,
         usage,
-        modelUsage: { 'claude-opus-5-6': { inputTokens: 10 * total, outputTokens: 20 * total, cacheCreationInputTokens: 30 * total, cacheReadInputTokens: 40 * total } },
+        modelUsage: Object.fromEntries(['claude-opus-5-6', 'claude-haiku-5-5'].slice(0, w.models).map((model) => [model, { inputTokens: 10 * total, outputTokens: 20 * total, cacheCreationInputTokens: 30 * total, cacheReadInputTokens: 40 * total }])),
         ...over,
       }
     }
@@ -94,6 +96,7 @@ function world(options: { context?: number; dir?: string } = {}) {
     async function* messages(): AsyncGenerator<unknown> {
       await Promise.resolve()
       if (act === 'break-before-init') throw new Error('spawn failed')
+      if (act === 'silent-before-init') return
       if (act === 'break-late') {
         await Promise.race([closed, new Promise((done) => setTimeout(done, 10 * MIN))])
         throw new Error('spawn failed')
@@ -136,8 +139,16 @@ function world(options: { context?: number; dir?: string } = {}) {
         yield result({ is_error: true, subtype: 'error_during_execution', result: undefined, errors: ['overloaded'] })
         return
       }
+      if (act === 'no-totals' || act === 'zero-totals') {
+        const zeros = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
+        yield { type: 'result', subtype: 'success', is_error: true, result: 'refused', total_cost_usd: 0, usage: {}, modelUsage: act === 'no-totals' ? {} : { 'claude-opus-5-6': zeros } }
+        return
+      }
+      if (act === 'cost-alone') return void (yield result({ usage: {}, modelUsage: {} }))
+      if (act === 'tokens-alone') return void (yield result({ total_cost_usd: 0 }))
       if (act === 'auto-compact') yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 900_000, post_tokens: 4_000 } }
       yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: w.context - 2, output_tokens: 1 } } }
+      if (act === 'subagent') yield { type: 'assistant', parent_tool_use_id: 'toolu_1', message: { usage: { input_tokens: 7, output_tokens: 1 } } }
       yield result()
       if (act === 'no-exit') await closed
     }
@@ -162,7 +173,7 @@ function world(options: { context?: number; dir?: string } = {}) {
       memory: () => structuredClone(w.memory),
       ledger: { noteCall: (call) => void w.calls.push(call), noteWake: (id) => void w.wakes.push(id) },
       itemRecord: (item: AttentionItem) => ({ id: item.id }),
-      chat: { store: w.store, mayCompact: () => w.mayCompact, now: () => Date.now(), changed: () => void w.compactingSeen.push(w.sessions.compacting) },
+      chat: { store: w.store, mayCompact: () => w.mayCompact, limits: () => ({ windows: {} }), now: () => Date.now(), changed: () => void w.compactingSeen.push(w.sessions.compacting) },
       newId: () => `s-${++ids}`,
       log: (message) => void w.logs.push(message),
     })
@@ -288,6 +299,11 @@ describe('a message is neither lost nor sent twice', () => {
     w.transcripts.clear()
     const onNew = vi.fn()
     expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'answered', text: 'Answer to Second' })
+    // The totals of Claude Code begin at zero with the new Session, and so does what worfy takes from them.
+    expect(w.calls.map((call) => [call.costUsd, call.usage.inputTokens, call.usage.cacheReadInputTokens])).toEqual([
+      [1, 10, 40],
+      [1, 10, 40],
+    ])
     expect(onNew.mock.calls).toEqual([[{ lost: true }]])
     expect(sent(w, 'Second')).toBe(1)
     // At once: the reason Claude Code gives says there is nothing to resume.
@@ -319,7 +335,7 @@ describe('a message is neither lost nor sent twice', () => {
     expect(new Set(w.chats().map(([, id]) => id))).toEqual(new Set(['s-1']))
   })
 
-  it.each(['refused', 'break-before-init', 'start-fails'] as const)('%s, once: the same conversation takes the message at the second try, and the person sees nothing of it', async (act) => {
+  it.each(['refused', 'break-before-init', 'silent-before-init', 'start-fails'] as const)('%s, once: the same conversation takes the message at the second try, and the person sees nothing of it', async (act) => {
     const w = world()
     await w.say('First')
     w.acts = [act]
@@ -335,7 +351,7 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.calls.map((call) => call.costUsd)).toEqual([1, 1])
   })
 
-  it.each(['refused', 'break-before-init'] as const)('%s, twice: a new Session takes the message, once, and the person is told once', async (act) => {
+  it.each(['refused', 'break-before-init', 'silent-before-init'] as const)('%s, twice: a new Session takes the message, once, and the person is told once', async (act) => {
     const w = world()
     await w.say('First')
     w.acts = [act, act]
@@ -374,6 +390,20 @@ describe('a message is neither lost nor sent twice', () => {
     await pass(1)
     expect((await second).outcome).toBe('timed-out')
     expect(w.started).toHaveLength(3)
+  })
+
+  it('a clock set back between the two tries gives the second no more than the whole limit', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['break-late', 'hang-before-init']
+    const second = w.say('Second')
+    await pass(MIN)
+    vi.setSystemTime(Date.now() - 60 * MIN)
+    await pass(9 * MIN)
+    expect(w.started).toHaveLength(3)
+    await pass(15 * MIN)
+    expect(w.started[2]!.closed).toBe(true)
+    expect((await second).outcome).toBe('timed-out')
   })
 
   it('the stop closes the second try and starts no third; one between the two tries starts no second', async () => {
@@ -428,6 +458,8 @@ describe('a message is neither lost nor sent twice', () => {
     const onNew = vi.fn()
     expect(await w.say('Second', onNew)).toMatchObject({ outcome: 'failed' })
     expect(w.started).toHaveLength(3)
+    // Nothing ran, so nothing is counted.
+    expect(w.calls).toHaveLength(1)
     w.acts = ['break-before-init', 'break-before-init', 'break-before-init']
     expect(await w.say('Third', onNew)).toMatchObject({ outcome: 'failed' })
     expect(onNew).not.toHaveBeenCalled()
@@ -706,6 +738,22 @@ describe('the compaction of a pause', () => {
     expect(w.compactions()).toHaveLength(1)
   })
 
+  it("the context of a Subagent is not the conversation's", async () => {
+    const w = world()
+    w.acts = ['subagent']
+    await w.say('First')
+    expect(w.store.read().conversation?.contextTokens).toBe(100_000)
+  })
+
+  it('one that worfy cannot start is a wake of the day, and no call', async () => {
+    const w = world()
+    await w.say('First')
+    w.acts = ['start-fails']
+    await pass(CHAT_COMPACT_AFTER_MS)
+    expect(w.wakes).toHaveLength(1)
+    expect(w.calls).toHaveLength(1)
+  })
+
   it('a short conversation has none', async () => {
     const short = world({ context: CHAT_COMPACT_MIN_TOKENS - 1 })
     await short.say('First')
@@ -891,6 +939,39 @@ describe('what it costs', () => {
     expect(w.calls.at(-1)).toEqual({ kind: 'wake', source: null, wakeId: w.wakes[0], model: 'claude-opus-5-6', usage: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 30, cacheReadInputTokens: 40 }, costUsd: 1 })
     await w.say('Second')
     expect(w.calls.at(-1)).toMatchObject({ kind: 'conversation', costUsd: 1, usage: { inputTokens: 10 } })
+  })
+
+  it.each(['no-totals', 'zero-totals'] as const)('%s: a failed answer costs nothing, and the next one what it cost, not the whole conversation again', async (act) => {
+    const w = world()
+    await w.say('First')
+    w.acts = [act]
+    await w.say('Second')
+    await w.say('Third')
+    expect(w.calls.map((call) => [call.costUsd, call.usage.inputTokens])).toEqual([
+      [1, 10],
+      [0, 0],
+      [1, 10],
+    ])
+  })
+
+  it.each([
+    ['cost-alone', [[1, 10], [1, 0], [1, 20]]],
+    ['tokens-alone', [[1, 10], [0, 10], [2, 10]]],
+  ] as const)('%s: the total a result does not name stays, and what it left out comes with the next', async (act, calls) => {
+    const w = world()
+    await w.say('First')
+    w.acts = [act]
+    await w.say('Second')
+    await w.say('Third')
+    expect(w.calls.map((call) => [call.costUsd, call.usage.inputTokens])).toEqual(calls)
+  })
+
+  it('the tokens are the sum over every model of the conversation', async () => {
+    const w = world()
+    w.models = 2
+    await w.say('First')
+    await w.say('Second')
+    expect(w.calls.map((call) => call.usage)).toEqual(Array(2).fill({ inputTokens: 20, outputTokens: 40, cacheCreationInputTokens: 60, cacheReadInputTokens: 80 }))
   })
 
   it('an answer cut before its result is noted as unknown, and what it cost comes with the next', async () => {

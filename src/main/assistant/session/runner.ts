@@ -15,6 +15,7 @@
 //   to the Sessions. An item the closed list did not help with goes to the decision to wake as urgent; the user's
 //   message reaches the Chat through the decision, which counts no wake for it.
 import { randomUUID } from 'node:crypto'
+import type { LimitsState } from '../../../shared/agent/limits'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
@@ -25,6 +26,7 @@ import type { ChatNews, ChatStore } from './chat-store'
 import { SessionLane, type Played } from './lane'
 import type { MemoryView } from './memory'
 import { wakePrompt } from './prompt'
+import { troubleOf, type Trouble } from './trouble'
 
 export type { AssistantQuery, AssistantQueryStarter, AssistantSessionSpec } from '../../vendors/claude/assistant-session'
 
@@ -40,6 +42,8 @@ export interface AssistantRun {
   outcome: 'answered' | 'no-answer' | 'failed' | 'timed-out' | 'stopped'
   /** The final text of the Session; null without one. */
   text: string | null
+  /** Why the user's message got no answer, where worfy can tell. */
+  trouble?: Trouble | null
 }
 
 export interface AssistantSessionsOptions {
@@ -59,6 +63,8 @@ export interface AssistantSessionsOptions {
     store: ChatStore
     /** Whether its compaction, an automatic call, may go now: the Limits and the daily limit (assistantWakeGate). */
     mayCompact: () => boolean
+    /** The Limits as worfy knows them: when they reset, if a refusal does not say. */
+    limits: () => LimitsState
     now: () => number
     /** Its compaction began or ended. */
     changed?: () => void
@@ -129,8 +135,11 @@ export class AssistantSessions {
    */
   async wake(wake: AssistantWake, message?: string, onNew?: NewSessionListener): Promise<AssistantRun> {
     if (message === undefined) return this.lane.run(() => this.run(wake))
-    const { sessionId, played } = await this.chat.message(wake, message, onNew)
-    return { sessionId, wakeId: wake.id, reason: wake.reason, outcome: played === null ? 'stopped' : outcomeOf(played), text: played?.result?.event.text ?? null }
+    const { sessionId, played, began } = await this.chat.message(wake, message, onNew)
+    const run = { sessionId, wakeId: wake.id, reason: wake.reason }
+    if (played === null) return { ...run, outcome: 'stopped', text: null }
+    const { limits, now } = this.options.chat
+    return { ...run, outcome: outcomeOf(played), text: played.result?.event.text ?? null, trouble: troubleOf(played, began, limits(), now()) }
   }
 
   /** The user's next message starts a new conversation. */

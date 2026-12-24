@@ -175,6 +175,8 @@ async function chat() {
     plugin: null as string | null,
     /** An answer of the user in the memory, which every new Session is told. */
     remembered: '',
+    /** What the next Claude Code gets on top of claudeEnv. */
+    env: {} as Record<string, string>,
     home,
     transcripts: () => join(home, '.claude', 'projects'),
   }
@@ -198,7 +200,7 @@ async function chat() {
       options: {
         ...options,
         model: c.model,
-        env: { ...claudeEnv(standIn, home), ...options.env },
+        env: { ...claudeEnv(standIn, home), ...c.env, ...options.env },
         spawnClaudeCodeProcess: ({ command, args, cwd: dir, env }) => (child = spawn(command, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })),
       },
     })
@@ -216,7 +218,7 @@ async function chat() {
       memory: () => ({ pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: c.remembered === '' ? [] : [{ id: 'a-1', topic: 'notes', text: c.remembered, at: '2026-12-24T09:00:00.000Z' }] }),
       ledger: { noteCall: (call) => void c.calls.push(call), noteWake: () => undefined },
       itemRecord: (item) => ({ id: item.id }),
-      chat: { store: c.store, mayCompact: () => true, now: () => c.now },
+      chat: { store: c.store, mayCompact: () => true, limits: () => ({ windows: {} }), now: () => c.now },
       newId: () => `b6f0c3c4-5f00-4d4e-9b70-0000000003${String(++ids).padStart(2, '0')}`,
       log: (message) => void c.logs.push(message),
     })
@@ -305,6 +307,29 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
     expect(second.sessionId).not.toBe(first.sessionId)
     expect(c.specs.map((spec) => spec.chat)).toEqual(['new', 'resume', 'new'])
     expect(c.standIn.requests().filter((request) => request.messages.join('\n').includes('What is it called?'))).toHaveLength(1)
+  }, ms(60_000))
+})
+
+describe('an answer that did not come, on the real Claude Code (worfy-polish ticket 371)', () => {
+  // What the service says goes to nobody: anything could be in it.
+  const SAID = 'words of the service'
+
+  it.each([
+    ['sign-in', { status: 401, type: 'authentication_error', message: SAID }],
+    // What names no Limits is no refusal by them.
+    ['service', { status: 429, type: 'rate_limit_error', message: SAID }],
+    ['service', { status: 529, type: 'overloaded_error', message: SAID }],
+    // The stand-in is closed.
+    ['connection', null],
+  ] as const)('%s: worfy knows the reason, and the conversation goes on', async (kind, error) => {
+    const c = await chat()
+    const first = await c.say('The plan is called Blue Heron.')
+    if (error === null) await c.standIn.close()
+    else c.standIn.refuse(error)
+    c.env.CLAUDE_CODE_MAX_RETRIES = '0'
+    const run = await c.say('What is it called?')
+    expect(run, c.logs.join('\n')).toMatchObject({ outcome: 'no-answer', text: null, trouble: { kind }, sessionId: first.sessionId })
+    expect(JSON.stringify(run)).not.toContain(SAID)
   }, ms(60_000))
 })
 

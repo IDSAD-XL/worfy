@@ -78,6 +78,7 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
     chat: {
       store: chatStateFile(chatStatePath(dataRoot())),
       now: appNow,
+      limits: () => appLimits().snapshot(),
       mayCompact: () => assistantWakeGate({ limits: appLimits().snapshot(), urgent: false, wakesToday: ledger.automaticWakesToday(), limit: dailyWakeLimitOf(appSettingsStore().get()), now: appNow() }).ok,
       changed: () => {
         for (const listener of [...compactingListeners]) listener()

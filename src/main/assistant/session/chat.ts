@@ -22,9 +22,10 @@ import { costSinceLast } from '../../agent/turn-cost'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { AssistantWake } from '../wake/planner'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
-import { isRecord, type Played, type PlayEnd, type SdkRecord, type SessionLane } from './lane'
+import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
 import { memoryChanges, memoryDigests, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
+import { ENDED_BY_ITSELF, startupReasonOf } from './trouble'
 
 const MINUTE = 60_000
 
@@ -82,6 +83,8 @@ export interface ChatAnswer {
   sessionId: string
   /** The Claude Code it ended with; null: the lane was stopped before it began. */
   played: Played | null
+  /** Whether that one took the message (`init`). */
+  began: boolean
 }
 
 /** Told once a new Session took the person's message; `lost`: the conversation before it could not go on. */
@@ -93,28 +96,22 @@ interface Talk {
 }
 
 /** One Claude Code with the person's message. */
-interface Turn {
-  sessionId: string
-  /** Whether it took the message (`init`). */
-  began: boolean
-  played: Played
-}
+type Turn = ChatAnswer & { played: Played }
 
-/** The ends Claude Code came to by itself: not by a stop, nor by the time limit. */
-const ENDED_BY_ITSELF: ReadonlySet<PlayEnd> = new Set<PlayEnd>(['result', 'no-result', 'broke', 'not-started'])
-
-/** Why Claude Code says it did not start, by its own code for it; null when it gave none. */
-const reasonOf = ({ played }: Turn): string | null => (typeof played.result?.raw.startup_failure_reason === 'string' ? played.result.raw.startup_failure_reason : null)
-const isGone = (turn: Turn): boolean => reasonOf(turn) === RESUME_TARGET_GONE
+const isGone = ({ played }: Turn): boolean => startupReasonOf(played) === RESUME_TARGET_GONE
 
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0)
 
-/** The running total of the tokens of the conversation, over every model it used; null when the result names none. */
+/**
+ * The running total of the tokens of the conversation, over every model it used; null when the result names none. Zeros
+ * alone name none either: kept as the total, they would have the next answer cost the whole conversation again.
+ */
 function totalTokens(raw: SdkRecord): CallUsage | null {
   const models = isRecord(raw.modelUsage) ? Object.values(raw.modelUsage).filter(isRecord) : []
   if (models.length === 0) return null
   const sum = (key: string): number => models.reduce((all, model) => all + count(model[key]), 0)
-  return { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheCreationInputTokens: sum('cacheCreationInputTokens'), cacheReadInputTokens: sum('cacheReadInputTokens') }
+  const total = { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheCreationInputTokens: sum('cacheCreationInputTokens'), cacheReadInputTokens: sum('cacheReadInputTokens') }
+  return Object.values(total).some((tokens) => tokens > 0) ? total : null
 }
 
 const tokensSince = (last: CallUsage, total: CallUsage): CallUsage => ({
@@ -212,13 +209,13 @@ export class AssistantChat {
   }
 
   private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
-    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null }
+    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false }
     const resumed = talk.conversation !== null
     const until = this.options.now() + this.options.timeLimitMs
     const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
     let last = await turn(resumed ? null : 'new')
     if (resumed && this.untaken(last) && !isGone(last)) {
-      this.options.log(`[assistant] Claude Code did not take the message (${reasonOf(last) ?? last.played.end}): the conversation is resumed once more`)
+      this.options.log(`[assistant] Claude Code did not take the message (${startupReasonOf(last.played) ?? last.played.end}): the conversation is resumed once more`)
       last = await turn(null)
     }
     // A Claude Code worfy could not start says nothing of the conversation: it stays for the next message.
@@ -227,7 +224,7 @@ export class AssistantChat {
       last = await turn('lost')
     }
     if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
-    return { sessionId: last.sessionId, played: last.played }
+    return last
   }
 
   /** Whether Claude Code ended by itself before it took the message, so the message may go again. */
@@ -300,7 +297,7 @@ export class AssistantChat {
       usage = total === null ? event.usage : tokensSince(spent?.usage ?? NO_USAGE, total)
       costUsd = costSinceLast(spent?.costUsd, event.costUsd)
       // A result that names no totals (a refused start) leaves the last ones.
-      if (spent !== undefined && (total !== null || event.costUsd > 0)) this.change(talk, { spent: { costUsd: event.costUsd, usage: total ?? spent.usage } })
+      if (spent !== undefined && (total !== null || event.costUsd > 0)) this.change(talk, { spent: { costUsd: event.costUsd > 0 ? event.costUsd : spent.costUsd, usage: total ?? spent.usage } })
     }
     try {
       this.options.ledger.noteCall({ ...call, source: null, model: played.model, usage, costUsd })
