@@ -34,7 +34,8 @@
 //   its first start are not over, its Project is not paused and the checks of ADR-0108 let it (`restart`: in the app,
 //   continuity.ts's — cut off less than an hour before, at most twice within the hour, no previous process still
 //   running, no unknown side effects). Then it is a run under way as any other: keep-awake, the rest of its 2 hours,
-//   the failures in a row. Otherwise it ends Interrupted, with a notification. Its date was dealt with before it
+//   the failures in a row. Otherwise it ends Interrupted, with a notification. A run that was over and only closed as
+//   worfy went (ScheduledRun.closing) is neither: it ends as it had, beside the queue. Its date was dealt with before it
 //   started, so no second run of it starts; a date that comes while it goes on is «previous run still in progress».
 //
 // The log names the ids of the Schedule and the run; never the text of the prompt.
@@ -171,10 +172,12 @@ export function datesUpTo(rule: RecurrenceRule, after: number, now: number): Due
   }
 }
 
+/** How the run of a line ended and when, also while what it leaves is put away (`closing`). */
+const endOf = ({ outcome, endedAt, closing }: ScheduledRun): { kind: string | null; at: number | null } => ({ kind: (outcome ?? closing?.outcome)?.kind ?? null, at: endedAt ?? closing?.at ?? null })
 /** Whether a line ended a run that failed: Error or Timed out. */
-const failed = (line: ScheduledRun): boolean => line.outcome?.kind === 'error' || line.outcome?.kind === 'timed-out'
+const failed = (line: ScheduledRun): boolean => ['error', 'timed-out'].includes(endOf(line).kind ?? '')
 /** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not. */
-const ran = (line: ScheduledRun): boolean => line.outcome !== null && line.outcome.kind !== 'skipped' && line.outcome.kind !== 'missed'
+const ran = (line: ScheduledRun): boolean => ![null, 'skipped', 'missed'].includes(endOf(line).kind)
 
 /**
  * How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first); those that ended
@@ -183,7 +186,8 @@ const ran = (line: ScheduledRun): boolean => line.outcome !== null && line.outco
 export function failuresInRow(history: readonly ScheduledRun[], resumedAt = -Infinity): number {
   let count = 0
   for (const line of history) {
-    if (!ran(line) || (line.endedAt !== null && line.endedAt <= resumedAt)) continue
+    const { at } = endOf(line)
+    if (!ran(line) || (at !== null && at <= resumedAt)) continue
     if (!failed(line)) return count
     count += 1
   }
@@ -238,8 +242,12 @@ export class ScheduleScheduler {
       }
       for (const line of history) {
         if (line.outcome !== null) continue
-        // In flight until it ends, as a date's run (ticket 11); inTurn gives the count back.
+        // In flight until it ends, as a date's run (ticket 11); inTurn, or putAway, gives the count back.
         flight(1)
+        if (line.closing !== undefined) {
+          this.putAway(schedule, line)
+          continue
+        }
         this.queue = this.inTurn(schedule, () => this.carryOn(schedule, line, startedAt)).then(
           () => undefined,
           (error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the restart was not ended`, error),
@@ -247,6 +255,19 @@ export class ScheduleScheduler {
       }
     }
     this.tick('start')
+  }
+
+  /**
+   * A run that was over and only closed as worfy went (ScheduledRun.closing): not continued, its line gets the outcome it
+   * had. Not in the queue: the wait for the process of its Session holds up no other run. So a failure counts in the row
+   * now, before the dates due are looked at.
+   */
+  private putAway(schedule: Schedule, line: ScheduledRun): void {
+    this.ended(schedule.id, line)
+    void this.deps.runs
+      .afterRestart(schedule.id, line, null)
+      .catch((error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id}, over as worfy went, was not ended`, error))
+      .finally(() => flight(-1))
   }
 
   /**

@@ -22,7 +22,7 @@ import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { canvasRunSessions, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -200,6 +200,7 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
         return Promise.resolve(true)
       },
     },
+    worktreeInUse: () => Promise.resolve(null),
     approval: () => Promise.resolve(approval),
     startSession: (start) => {
       starts.push(start)
@@ -226,6 +227,13 @@ describe('RunWatch: the events of the Session make the outcome', () => {
   it('a turn that ended with an error is Error, with its reason', () => {
     const watch = new RunWatch('Claude Code')
     expect(watch.take(result({ isError: true, error: 'API Error: 529 overloaded' }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 529 overloaded' } }])
+  })
+
+  it('a failure without a text, or with a blank one, gets words: a line takes no empty reason (worfy-polish ticket 396)', () => {
+    for (const error of [null, '', ' \n']) {
+      expect(new RunWatch('Claude Code').take(result({ isError: true, error }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The turn ended with an error' } }])
+      expect(new RunWatch('Codex').take(at({ type: 'state', state: 'error', error }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session stopped with an error' } }])
+    }
   })
 
   it('a Session that failed, or closed before its turn ended, is Error', () => {
@@ -1152,6 +1160,8 @@ describe('ScheduledRuns: the record a restart reads (worfy-schedules ticket 16)'
     h.session.emit(at({ type: 'state', state: 'closed', error: null }))
     await vi.waitFor(() => expect(h.runs.running(SCHEDULE_ID)).toBe(false))
     expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null, lastEventAt: PLANNED + 10_000, worktree: WORKTREE })
+    // Not over: the start after may continue it.
+    expect(h.lines.at(-1)).not.toHaveProperty('closing')
     expect(h.approval.closed).toBe(true)
     expect(h.session.closed).toBe(false)
     expect(h.removed).toEqual([])
@@ -1215,6 +1225,217 @@ function cutOffLine(more: Partial<ScheduledRun>): ScheduledRun {
 // worfy-accounts ticket 06 (ADR-0125): the line of a scheduled run records the Vendor account its Session runs under,
 // beside the Vendor; its continuation after a restart goes on under the account of the Session's record, never another
 // (NodeSessions.resumeScheduled refuses that, and the run ends Interrupted).
+describe('ScheduledRuns: how a run ended is on its line before it has closed (worfy-polish ticket 396)', () => {
+  const never = new Promise<never>(() => undefined)
+  const done = { at: PLANNED, outcome: { kind: 'done' } } as const
+  /** What a worfy that went leaves of a run: its one line, a copy. */
+  const left = (h: Harness): ScheduledRun => {
+    expect(h.lines).toHaveLength(1)
+    return structuredClone(h.lines[0]!)
+  }
+
+  it('on the line in the moment the turn ends, while the policy, the Session and git still take their time; the outcome comes last', async () => {
+    let clean: (removed: boolean) => void = () => undefined
+    const h = harness({ worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.resolve({ path: WORKTREE, branch: BRANCH, base: 'abc123', offline: false }), removeIfClean: () => new Promise((answer) => (clean = answer)) } })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result())
+    // No await in between: a crash right now finds it.
+    expect(left(h)).toMatchObject({ outcome: null, endedAt: null, closing: done, worktree: WORKTREE })
+    await vi.waitFor(() => expect(h.session.closed).toBe(true))
+    expect(left(h)).toMatchObject({ outcome: null, closing: done })
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    await new Promise((soon) => setImmediate(soon))
+    clean(true)
+    const last = await ended
+    expect(last).toMatchObject({ outcome: { kind: 'done' }, endedAt: PLANNED, worktree: null, branch: null })
+    expect(last).not.toHaveProperty('closing')
+    expect(left(h)).toEqual(last)
+  })
+
+  it('a clean-up that fails after that keeps the worktree on the line, and the run ends as it did', async () => {
+    const h = harness({ worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.resolve({ path: WORKTREE, branch: BRANCH, base: 'abc123', offline: false }), removeIfClean: () => Promise.reject(new Error('git was killed')) } })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE, branch: BRANCH })
+    expect(left(h)).not.toHaveProperty('closing')
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('so does a clean-up over several repositories that fails', async () => {
+    const repositories = [{ repository: 'api', worktree: `${WORKTREE}/api`, branch: BRANCH, base: 'b', pr: null }]
+    const h = harness({
+      several: { repositories: () => Promise.reject(new Error('no')), make: () => Promise.reject(new Error('no')), removeIfClean: () => Promise.reject(new Error('git was killed')) },
+    })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing: done, repositories }), null)
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE, branch: BRANCH, repositories })
+  })
+
+  it('a worktree that went is off the line before the drafts end: a crash meanwhile names none that is gone', async () => {
+    const h = harness({ reviews: () => ({ list: () => [], seal: () => undefined, end: () => never }) as unknown as ReturnType<NonNullable<ScheduledRunDeps['reviews']>> })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result())
+    await vi.waitFor(() => expect(h.removed).toEqual([WORKTREE]))
+    await vi.waitFor(() => expect(left(h)).toMatchObject({ outcome: null, closing: done, worktree: null, branch: null }))
+  })
+
+  it('the start after puts away what is left and writes what it found: a worktree with changes stays on the same line', async () => {
+    const gone = harness()
+    gone.session.close = () => never
+    await gone.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.session.emit(result({ isError: true, error: 'API Error: 500' }))
+    const resume = vi.fn(() => Promise.resolve<RunSession>(gone.session))
+    const h = harness({ clean: false, now: () => PLANNED + HOUR })
+    // Even a caller that would continue it does not.
+    const { line, ended } = await h.runs.afterRestart(SCHEDULE_ID, left(gone), resume)
+    expect(resume).not.toHaveBeenCalled()
+    expect(await ended).toBe(line)
+    expect(line).toMatchObject({ id: gone.lines[0]?.id, endedAt: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' }, worktree: WORKTREE, branch: BRANCH })
+    expect(left(h)).toEqual(line)
+    expect(line).not.toHaveProperty('closing')
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1', root: ROOT }])
+    expect(h.resolvedItems).toEqual([`${SCHEDULE_ID} ${line.id}`])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it.each([
+    ['is still used', () => Promise.resolve('it runs in another program (pid 77)')],
+    ['could not be looked at', () => Promise.reject(new Error('ps failed'))],
+  ])('a clean worktree that %s at the start after stays on the line; the run ends as it did', async (_name, worktreeInUse) => {
+    const h = harness({ worktreeInUse })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing: done }), null)
+    expect(h.removed).toEqual([])
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, endedAt: PLANNED, worktree: WORKTREE, branch: BRANCH })
+    expect(left(h)).toEqual(line)
+  })
+
+  it('the start after looks who is in the worktree before it cleans, and only then', async () => {
+    const order: string[] = []
+    const h = harness({
+      worktreeInUse: (_schedule, line) => (order.push(`look ${line.id}`), Promise.resolve(null)),
+      worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.reject(new Error('no')), removeIfClean: () => (order.push('clean'), Promise.resolve('branch kept')) },
+    })
+    const cut = cutOffLine({ closing: done })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
+    expect(order).toEqual([`look ${cut.id}`, 'clean'])
+    // The worktree went and its branch did not: the line names the branch.
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, worktree: null, branch: BRANCH })
+    // Nothing to remove: nobody is looked for.
+    for (const closing of [{ ...done, outcome: { kind: 'needs-you', reason: 'x' } as const }, done]) await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ closing, ...(closing === done ? { worktree: null, branch: null } : {}) }), null)
+    expect(order).toHaveLength(2)
+  })
+
+  it('who is in a worktree: the previous process first, then a Session of worfy in any folder of the run', async () => {
+    const asked: unknown[] = []
+    const use = (gone: string | null, live: string[] = []) => ({ previousGone: (record: unknown) => (asked.push(record), Promise.resolve(gone)), sessionLiveIn: (path: string) => (asked.push(path), live.includes(path)) })
+    const line = cutOffLine({ closing: done })
+    expect(await worktreeInUse(use(null), 'claude', line)).toBeNull()
+    expect(asked).toEqual([runRecord(line, 'claude'), WORKTREE])
+    expect(await worktreeInUse(use('its previous Claude Code process (pid 7) did not exit'), 'claude', line)).toBe('its previous Claude Code process (pid 7) did not exit')
+    expect(await worktreeInUse(use(null, [WORKTREE]), 'claude', line)).toBe('a Session works in it')
+    const api = `${WORKTREE}/api`
+    const repositories = [{ repository: 'api', worktree: api, branch: BRANCH, base: 'b', pr: null }, { repository: 'web', worktree: null, branch: null, base: 'b', pr: null }]
+    expect(await worktreeInUse(use(null, [api]), 'claude', { ...line, repositories })).toBe('a Session works in it')
+    // Its Session never had an id: its process cannot be found. No Session at all: nobody was in it.
+    expect(await worktreeInUse(use(null), 'claude', { ...line, sessionId: 'pending-1' })).toBe('its Session had no id yet, so its process is not known')
+    asked.length = 0
+    expect(await worktreeInUse(use('never asked'), 'claude', { ...line, sessionId: null })).toBeNull()
+    expect(asked).toEqual([WORKTREE])
+  })
+
+  it('worfy quits while a run past its 2 hours is interrupted: Timed out is on its line, and the end of the wait changes nothing', async () => {
+    let departing = false
+    let now = PLANNED + 2 * HOUR
+    const h = harness({ departing: () => departing, now: () => now })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    vi.useFakeTimers()
+    try {
+      const timedOut = h.runs.timeOut(SCHEDULE_ID, MINUTE)
+      departing = true
+      h.session.emit(state('closed'))
+      const closing = { at: now, outcome: { kind: 'timed-out' } }
+      expect(left(h)).toMatchObject({ outcome: null, endedAt: null, closing })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+      const at = left(h)
+      now += MINUTE
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      await timedOut
+      expect(left(h)).toEqual(at)
+      expect(h.session.closed).toBe(false)
+      expect(h.removed).toEqual([])
+      expect(h.notes).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Needs you as worfy went: the start after raises the item and keeps the worktree, a clean one too', async () => {
+    const gone = harness()
+    gone.session.giveBack = () => never
+    await gone.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.session.emit(result({ interrupted: true }))
+    const h = harness()
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, left(gone), null)
+    expect(line).toMatchObject({ outcome: { kind: 'needs-you', reason: 'its turn was interrupted' }, worktree: WORKTREE, branch: BRANCH })
+    expect(h.removed).toEqual([])
+    expect(h.items).toEqual([expect.objectContaining({ kind: 'needs-you', run: line.id, revision: line.id })])
+    expect(h.resolvedItems).toEqual([])
+  })
+
+  it('the Project is gone at the start after: the run ends as it did, its worktree stays on the line', async () => {
+    const gone = harness()
+    gone.session.close = () => never
+    await gone.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.session.emit(result())
+    const h = harness({ project: () => null })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, left(gone), null)
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE })
+    expect(h.removed).toEqual([])
+    expect(h.notes).toEqual([])
+  })
+
+  it.each([
+    ['its policy could not be opened', { approval: () => Promise.reject(new Error('no list')) }, 'The approval policy could not be opened: no list'],
+    ['its Session could not start', { startSession: () => Promise.reject(new Error('no agent')) }, 'The Session could not start: no agent'],
+  ] as const)('a run that did not start as %s: the Error is on its line before the worktree goes', async (_name, over, reason) => {
+    const seen: ScheduledRun[] = []
+    let now = PLANNED
+    const h = harness({
+      ...over,
+      now: () => now,
+      worktrees: {
+        isRepository: () => Promise.resolve(true),
+        make: () => Promise.resolve({ path: WORKTREE, branch: BRANCH, base: 'abc123', offline: false }),
+        removeIfClean: () => (seen.push(left(h)), (now += MINUTE), Promise.resolve(true)),
+      },
+    })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(seen).toEqual([expect.objectContaining({ outcome: null, closing: { at: PLANNED, outcome: { kind: 'error', reason } } })])
+    // The end is when it failed, not when its worktree was gone.
+    expect(line).toMatchObject({ outcome: { kind: 'error', reason }, endedAt: PLANNED, worktree: null })
+    expect(line).not.toHaveProperty('closing')
+    expect(left(h)).toEqual(line)
+  })
+
+  it('a hung agent that never answers the give-back holds the end of a Needs you for GIVE_BACK_WAIT_MS, no longer', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      h.session.giveBack = () => never
+      await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(result({ interrupted: true }))
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS - 1)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+      expect(left(h)).toMatchObject({ outcome: { kind: 'needs-you', reason: 'its turn was interrupted' }, worktree: WORKTREE })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('the Vendor account of a scheduled run', () => {
   const WORK: SessionAccount = { account: 'work-0123456789', signInFingerprint: `sha256:${'a'.repeat(64)}` }
 

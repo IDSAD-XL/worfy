@@ -187,12 +187,52 @@ describe('the worktree of a scheduled run', () => {
 })
 
 describe('after the run', () => {
+  const branchesLeft = (): string => git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/schedule/')
+
   it('a clean worktree is removed together with its branch', async () => {
     const made = await make()
     expect(await worktrees.removeIfClean(project, made)).toBe(true)
     expect(existsSync(made.path)).toBe(false)
     expect(() => git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toThrow()
     expect(git(project, 'worktree', 'list', '--porcelain')).not.toContain('schedule-nightly-audit')
+  })
+
+  // worfy-polish 396: worfy went while git removed the worktree, and git ended alone.
+  it('a worktree that is gone already takes its branch with it, while that is at the base; a branch with commits stays and is named', async () => {
+    const made = await make()
+    git(project, 'worktree', 'remove', made.path)
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(branchesLeft()).toBe('')
+    // Once more, with nothing left at all.
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    const worked = await make()
+    writeFileSync(join(worked.path, 'c.txt'), 'c\n')
+    git(worked.path, 'add', 'c.txt')
+    git(worked.path, 'commit', '-q', '-m', 'found')
+    const tip = git(worked.path, 'rev-parse', 'HEAD')
+    git(project, 'worktree', 'remove', worked.path)
+    expect(await worktrees.removeIfClean(project, worked)).toBe('branch kept')
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${worked.branch}`)).toBe(tip)
+  })
+
+  // Windows says ENOENT here too.
+  it.skipIf(process.platform === 'win32')('a worktree that cannot be looked at is not taken for gone: its branch stays', async () => {
+    const made = await make()
+    git(project, 'worktree', 'remove', made.path)
+    // ENOTDIR: a file on the way.
+    expect(await worktrees.removeIfClean(project, { ...made, path: join(project, 'a.txt', 'gone') })).toBe(false)
+    expect(branchesLeft()).toBe(`refs/heads/${made.branch}`)
+  })
+
+  it('a worktree whose folder is gone and which git still lists stays on the line; one moved away keeps its branch', async () => {
+    const made = await make()
+    removeTestTree(made.path)
+    expect(await worktrees.removeIfClean(project, made)).toBe(false)
+    expect(branchesLeft()).toBe(`refs/heads/${made.branch}`)
+    const moved = await make()
+    git(project, 'worktree', 'move', moved.path, join(scratch, 'moved'))
+    expect(await worktrees.removeIfClean(project, moved)).toBe('branch kept')
+    expect(git(join(scratch, 'moved'), 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(moved.branch)
   })
 
   it('a worktree with a commit stays, and so does its branch', async () => {
