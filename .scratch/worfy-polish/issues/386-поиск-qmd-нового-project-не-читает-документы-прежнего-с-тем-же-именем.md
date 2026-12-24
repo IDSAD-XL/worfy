@@ -27,9 +27,12 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 ## Готово, когда
 
-- [ ] Test: после удаления и подключения другого репозитория под тем же именем поиск читает новый; красный без исправления.
-- [ ] Test-ы: одинаковый репозиторий в другой записи не клонируется заново; `qmd.mirror.path` с чужим origin — отказ, папка цела; неудачный clone.
-- [ ] Прежние test-ы qmd и `project-connect` зелёные, mutant-ы красные. Страница фичи говорит то же, что код.
+- [x] Test: после удаления и подключения другого репозитория под тем же именем поиск читает новый; красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-qmd-copy.test.ts --repeats 9` exit 0 · mac - · c98af5e45be3ba55bd32ac9fe4c5a6c3981df93e
+- [x] Test-ы: одинаковый репозиторий в другой записи не клонируется заново; `qmd.mirror.path` с чужим origin — отказ, папка цела; неудачный clone.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-qmd-copy.test.ts --repeats 9` exit 0 · mac - · c98af5e45be3ba55bd32ac9fe4c5a6c3981df93e
+- [x] Прежние test-ы qmd и `project-connect` зелёные, mutant-ы красные. Страница фичи говорит то же, что код.
+  - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` exit 0 · mac - · c98af5e45be3ba55bd32ac9fe4c5a6c3981df93e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
