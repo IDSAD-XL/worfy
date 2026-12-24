@@ -353,6 +353,12 @@ The same happens when a Node gets another Session («New Orchestrator Session»)
 of every Ticket, are the new Session's, and the ones on messages stay with the old one.
 The comments not sent yet survive a reload of the window and a restart of worfy.
 
+A comment, sent or not, stands under its line only where the view shows the commit it was made on, on its side of the
+diff: under the same number in another scope is another line. On the new side of All changes and Compare against, one
+made on uncommitted lines or on a head of the Ticket this view read before stands there too: it follows the file ([After
+a Refresh](#after-a-refresh)). A comment not sent yet that the scope does not show stays in the tray, and a click on its
+chip goes nowhere, as for a file the scope does not have.
+
 #### Send
 
 Send sends one message to the Session in «To»: the section «Comments on lines of the diff (N)» with the worktree and the
@@ -363,7 +369,8 @@ file has edits not committed (in the index or the work tree) or git does not tra
 clean worktree every comment names HEAD. A file that has uncommitted edits makes all its lines on the new side
 «uncommitted», even those already in HEAD. It is the message the Session's own Send would make from the same drafts, comments on its messages included. A
 Session that runs no more is started first; one in the middle of a turn keeps the message in its queue. The comments
-that went stay dim on their lines, «sent to <Session>». While Send runs, «To», the field, × and Clear in the tray, and
+that went stay dim on their lines, «sent to <Session>»; one marked «Line changed» has no line any more, and is not
+drawn. While Send runs, «To», the field, × and Clear in the tray, and
 Edit and Delete under a line wait for it: the message goes to the Session it was sent to, with the comments as they
 were. A Send takes every comment the Session holds, those of other Tickets too. So the Changes of another Ticket with the
 same Session in «To» wait as well, all but the field.
@@ -374,7 +381,7 @@ Changes view of the Ticket and scrolls to the line, which flashes; from the Sess
 
 #### After a Refresh
 
-Each comment not sent yet is looked for again in its file's lines and moves with them. This happens in the reads of
+Each comment, sent or not, is looked for again in its file's lines and moves with them. This happens in the reads of
 the scope and Hide whitespace the Refresh was pressed in, and only for a comment on the commit those reads show on its
 side (the work tree for uncommitted lines): a comment made in another scope keeps its lines, true at its commit. On the
 new side of All changes and Compare against, a comment made on uncommitted lines or on a head of the Ticket this view
@@ -382,7 +389,8 @@ read before is looked for too: the agent committed its file after the comment, o
 kept per Ticket next to the comments, so this holds after another Ticket was opened or worfy restarted. It takes the commit
 the new read shows, so it is not left behind by the agent's commit. One
 whose lines the read shows and which are gone keeps its place, is marked «Line changed» on the line and in the tray,
-and is sent as it was written; lines the read does not show are no news. An open popover follows the same rule: it moves
+and is sent as it was written; a sent one is not drawn until a later Refresh finds its lines, except where the view
+shows the commit it was made on. Lines the read does not show are no news. An open popover follows the same rule: it moves
 with its lines and takes the new commit, or says «Line changed» and keeps the text; Save then keeps the comment where it was, with that mark.
 
 ### How it works
@@ -402,7 +410,9 @@ its own Ticket when another one is shown.
 
 The comments are kept in the store of comments on quotes, in this window's localStorage, which lives in worfy's data
 folder: nothing is written into the repository. The comments that went are kept per Ticket, the newest 200, so they
-stay dim after a restart. They and the heads read are kept per Machine too, since one folder at one path on two Machines
+stay dim after a restart. Each is kept with its commit and the text of its lines, which it is looked for by: the last 20
+lines, 200 characters of each. One kept by a version before this has neither; it stands under its line's number in every
+scope, as before. They and the heads read are kept per Machine too, since one folder at one path on two Machines
 has one Project id: a comment sent in a window on one Machine is not dim in a window on another. The commit of a comment is the head of the scope it was made in: the work tree for the lines of
 a file with uncommitted edits, HEAD for the other files of a worktree and for a branch, the commit of a Commit scope,
 the merge-base for the old side. Which files have uncommitted edits main reads once per list with
@@ -422,7 +432,7 @@ Picking the lines is one hook, `useLinePick`, for this view and Review mode of a
 - `src/renderer/changes/seen-heads.ts` — the heads of a Ticket the view has read, in the window's storage.
 - `src/main/changes/scopes.ts` — `uncommitted` of each file (`listChanges`).
 - `src/renderer/changes/LineComment.tsx` — the popover and the boxes under the lines; `src/renderer/changes/Tray.tsx` —
-  the tray; `src/renderer/changes/sent-lines.ts` — the comments that went.
+  the tray; `src/renderer/changes/sent-lines.ts` — the comments that went, with the text and the commit of their lines.
 - `src/renderer/changes/ticket-key.ts` — the key the comments that went and the heads read are kept under; in a window on a
   Linked machine it names that Machine.
 - `src/renderer/changes/DiffPane.tsx` — the gutter, the lines picked, the boxes under the lines, the scroll to a line.
@@ -434,7 +444,7 @@ Tests: `test/unit/changes-line-pick.test.tsx` (the drag of «+», Shift with «+
 `test/unit/changes-tray.test.tsx` («+», `c`, a range and the drag open the popover, the hint and Esc, the commit HEAD of a
 committed file, the tray of the Session in «To»,
 another Session takes the comments, «To» keeps a Session with comments, the locks while Send runs, a Refresh in the
-comment's own scope and after the agent's commit, a changed popover stays, Read only; what is written while another
+comment's own scope and after the agent's commit, a comment, sent or not, under its own line in each scope and after a Refresh, a changed popover stays, Read only; what is written while another
 Ticket is shown, a popover saved on the lines it was opened on after another scope and after a Refresh, an edit of a comment sent or deleted meanwhile,
 what «To» keeps and when it follows the default, two Tickets that write to one Session, an image pasted while the Session starts), `test/contract/changes-read.test.ts`
 (`uncommitted` of a file committed, edited, staged, new, on a branch), `test/contract/changes-targets.test.ts` (who is
