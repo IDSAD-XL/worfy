@@ -69,8 +69,10 @@ const REFERENCE = new RegExp(
   String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
 )
 
-/** The end of inline code, with the marks of the sentence around it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
-const CLOSING_BACKTICK = /^`+[.,:)]*$/
+/** A mark of the sentence that may follow inline code; a straight quote ends a value before it. */
+export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]\u2019\u201d\u00bb\u2013\u2014-]`
+/** The end of inline code, with the marks after it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
+const CLOSING_BACKTICK = new RegExp(`^\`+${MARK_AFTER_CODE}*$`)
 
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {

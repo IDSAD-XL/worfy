@@ -348,6 +348,67 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
   })
 
   it.each([
+    ['the end of inline code', '`'],
+    ['the end of inline code and a comma', '`,'],
+    ['a comma', ','],
+    ['a full stop', '.'],
+    ['a colon', ':'],
+    ['a bracket', ')'],
+    ['a square bracket and a full stop', '].'],
+    ['a semicolon', ';'],
+    ['a brace', '}'],
+    ['an angle bracket', '>'],
+    ['an ellipsis', '\u2026'],
+    ['a closing quotation mark', '\u201d'],
+    ['a closing angle quotation mark', '\u00bb'],
+    ['the end of inline code in bold', '`**'],
+    ['the end of inline code and an exclamation mark', '`!'],
+  ])('leaves the word alone when the detector took %s into the value', (_name, marks) => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const commands = [`curl -u bob:${RU_WORD}${marks}`, `curl -u user:password${marks}`]
+    const first = b.maskers(SESSION)
+    expect(commands.map((command) => first.text(command))).toEqual(['curl -u bob:‹PASSWORD_1›', 'curl -u user:‹PASSWORD_2›'])
+    first.save()
+    // The table holds the marks too, as one an earlier version wrote.
+    expect(Object.values(b.values())).toEqual([`${RU_WORD}${marks}`, `password${marks}`])
+    const prose = `The ${RU_WORD}${marks} and old_password${marks} next`
+    expect(b.maskers(SESSION).text(prose)).toBe(prose)
+    expect(b.maskers(SESSION).text(commands[1]!)).toBe('curl -u user:‹PASSWORD_2›')
+  })
+
+  it('leaves the word alone after `--password password.` at the end of a sentence', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    expect(first.text('run it --password password.')).toBe('run it --password ‹PASSWORD_1›')
+    first.save()
+    expect(b.maskers(SESSION).text('Type the password. Then go on.')).toBe('Type the password. Then go on.')
+  })
+
+  it('judges a secret by what stands before its closing marks, and looks for it with them', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('PASSWORD', 'abcd123`')
+      table.placeholderFor('PASSWORD', 'abcdefg1.')
+      table.placeholderFor('PASSWORD', 'ab.c,d1')
+      // A mark a password may end with, with no inline code before it.
+      table.placeholderFor('PASSWORD', 'hunter!')
+      // A person hid these marks by hand: they are a part of the piece.
+      table.placeholderFor('SECRET', 'Acme Co.')
+    })
+    expect(text('abcd123` xabcd123` abcd123')).toBe('‹PASSWORD_1› xabcd123` abcd123')
+    expect(text('xabcdefg1. abcdefg1')).toBe('x‹PASSWORD_2› abcdefg1')
+    expect(text('ab.c,d1, hunter!')).toBe('‹PASSWORD_3›, ‹PASSWORD_4›')
+    expect(text('theAcme Co.')).toBe('the‹SECRET_1›')
+  })
+
+  it('leaves the word PASSWORD alone after `curl -u USER:PASSWORD`', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    expect(first.text('curl -u USER:PASSWORD https://example.com')).toBe('curl -u USER:‹PASSWORD_1› https://example.com')
+    first.save()
+    expect(b.maskers(SESSION).text('set DB_PASSWORD= and the PASSWORD field')).toBe('set DB_PASSWORD= and the PASSWORD field')
+  })
+
+  it.each([
     ['one letter', 'PASSWORD', 'b'],
     ['three characters', 'API_KEY', 'x9!'],
     ['a backtick', 'PASSWORD', '`'],
@@ -357,6 +418,9 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     ['a word with a straight apostrophe', 'PASSWORD', "won't"],
     ['a Russian word whose letter is two characters', 'PASSWORD', '\u0438\u0306\u043e\u0434'],
     ['words of 15 characters', 'PASSWORD', 'correct-horse-b'],
+    ['a word in capitals', 'TOKEN', 'MY-TOKEN'],
+    ['three characters and a full stop', 'PASSWORD', 'x9q.'],
+    ['words of 15 characters and a comma', 'PASSWORD', 'correct-horse-b,'],
   ] as const)('does not look for a secret of the table that is %s', (_name, type, value) => {
     const text = byTable((table) => void table.placeholderFor(type, value))
     expect(text(`see ${value}, and x${value}x`)).toBe(`see ${value}, and x${value}x`)
@@ -368,7 +432,7 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     ['letters with a capital inside', 'abCd'],
     ['a mark at its end', 'abc!'],
     ['a mark at its start', '$x12'],
-    ['marks a pattern would read', '(.*)'],
+    ['marks a pattern would read', '(.*)x'],
   ])('looks for a secret of %s as a whole word: no letter, digit or `_` beside it', (_name, value) => {
     const text = byTable((table) => void table.placeholderFor('PASSWORD', value))
     expect(text(`${value} (${value}) "${value}" -${value}- ${value}`)).toBe('‹PASSWORD_1› (‹PASSWORD_1›) "‹PASSWORD_1›" -‹PASSWORD_1›- ‹PASSWORD_1›')
@@ -382,6 +446,7 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     ['eight characters with a digit', 'abcdefg1'],
     ['letters with capitals inside', 'qWeRtYui'],
     ['a word with a digit', 'password1'],
+    ['two words with a full stop between', 'pass.word'],
     ['letters of 16 characters', 'correct-horse-ba'],
   ])('looks for a secret of %s anywhere, inside a word too', (_name, value) => {
     const text = byTable((table) => void table.placeholderFor('PASSWORD', value))

@@ -162,6 +162,11 @@ describe('Placeholders of one Session', () => {
 
   it('takes the backtick that closes inline code for no password, and still takes a password of marks (worfy-polish ticket 361)', () => {
     for (const text of ['run `mysql -u root -p` first', 'run `mysql -p`, then `curl -u bob:`.']) expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(text)
+    for (const mark of [...'.,:;!?*)]-', '\u2013', '\u2014', '\u2019', '\u201d', '\u00bb', '**,', ').']) {
+      const text = `run \`curl -u bob:\`${mark} first`
+      expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(text)
+    }
+    expect(maskText('run ``mysql -p``, then', SECRETS, new PlaceholderTable()).text).toBe('run ``mysql -p``, then')
     expect(maskText('curl -u bob:!#`', SECRETS, new PlaceholderTable()).text).toBe('curl -u bob:‹PASSWORD_1›')
     expect(maskText('curl -u bob:`!#', SECRETS, new PlaceholderTable()).text).toBe('curl -u bob:‹PASSWORD_1›')
   })

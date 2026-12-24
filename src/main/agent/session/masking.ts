@@ -48,6 +48,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
+import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
@@ -412,20 +413,29 @@ const MIN_SECRET = 4
 const MIN_ANYWHERE = 8
 /** A secret of letters this long is looked for, though it may read as words: few words of a text are. */
 const MIN_LETTERS = 16
-/** Letters of any alphabet, hyphens and apostrophes: with no capital after the first character, a value that reads as a word. */
+/** Letters of any alphabet, hyphens and apostrophes: a value that reads as a word, unless capitals and small letters mix in it. */
 const LETTERS = /^[\p{L}\p{M}'\u2019-]+$/u
-const CAPITAL_INSIDE = /.[\p{Lu}\p{Lt}]/u
+/** A capital after the first character, with a small letter somewhere: `qWeRtYui`, not `Password` or `PASSWORD`. */
+const MIXED_CASE = /^(?=.*\p{Ll}).+[\p{Lu}\p{Lt}]/u
+/**
+ * What a detector takes into a value after it: the end of inline code with the marks behind it, or the marks that close
+ * a sentence or a bracket. Bounded, so that the search is linear.
+ */
+const CLOSING_MARKS = new RegExp(`(?:\`${MARK_AFTER_CODE}{0,8}|[\`.,:;)\\]}>\\u2026\\u201d\\u00bb]{1,8})$`, 'u')
 
 /**
  * Where a text is searched for `spelling`, a value of the table (worfy-polish ticket 361). A secret that is short or
  * reads as a word came from an example (`curl -u a:b`, `--password password`): looked for, it would hide letters and
  * words all over the chat, so only the detectors hide it, where it stands as a secret. SECRET, the type of a piece
- * hidden by hand, is looked for all the same. Any other short value is looked for as a whole word.
+ * hidden by hand, is looked for all the same. Any other short value is looked for as a whole word. A secret is judged
+ * without its closing marks: the password of `curl -u bob:word` in inline code is in the table with the backtick.
  */
 function reach(type: ValueType | undefined, spelling: string): 'nowhere' | 'whole word' | 'anywhere' {
   if (type !== undefined && type !== MANUAL_TYPE && VALUE_TYPES[type] === 'secrets') {
-    const readsAsWord = spelling.length < MIN_LETTERS && LETTERS.test(spelling) && !CAPITAL_INSIDE.test(spelling)
-    if (spelling.length < MIN_SECRET || readsAsWord) return 'nowhere'
+    const bare = spelling.replace(CLOSING_MARKS, '')
+    const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
+    if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
+    return bare.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
   }
   return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
 }

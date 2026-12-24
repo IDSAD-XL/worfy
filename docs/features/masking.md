@@ -185,8 +185,11 @@ A short value does not take ordinary text with it there. A value of eight charac
 stands, inside a word too; a shorter one only as a whole word, with no letter, digit or `_` beside it: `ab12` is hidden,
 `ab123` is not. A password, a key or a token from an example, such as the `b` of `curl -u a:b`, is not looked for in
 the rest of the chat when it is shorter than four characters, or reads as a word: letters, hyphens and apostrophes only,
-fewer than 16 characters, no capital after the first. The detectors still hide it where it stands as a secret. What was
-hidden by hand is looked for whatever it is.
+fewer than 16 characters, and no capital after the first unless all letters are capitals (`password`, `PASSWORD`). A
+closing backtick, comma, full stop or bracket behind such a value does not count. The detectors still hide it where it
+stands as a secret. What was hidden by hand is looked for whatever it is, and so is a value after `--secret` or
+`--api-key` or in `API_KEY=` and other `*_KEY=`: a word given there is hidden in the rest of the chat too, as a whole word
+when it is shorter than eight characters.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
@@ -194,7 +197,7 @@ hidden by hand is looked for whatever it is.
 #### What Masking does not cover
 
 - **A short or simple password on a Linked machine.** A password, a key or a token of letters only and shorter than 16
-  characters (`password`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
+  characters (`password`, `PASSWORD`; not `qWeRtYui`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
   not in a sentence that repeats it, and nowhere with Masking off. A value of four to seven characters glued to other
   letters or digits stays visible: `ab12` in `xab12`. «Always mask» hides such a word everywhere it stands whole. «Mask»
   does not when a detector has found the same value in the Session before: it keeps the placeholder it had.
