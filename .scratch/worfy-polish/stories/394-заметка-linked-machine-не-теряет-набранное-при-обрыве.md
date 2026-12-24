@@ -11,7 +11,7 @@ Note очищала неотправленный текст до ответа ma
 
 ## 2. Отказ отличается от успеха
 
-Code: `src/renderer/canvas/nodes/NoteNode.tsx:60-70` · key lines: 67, 68
+Code: `src/renderer/canvas/nodes/NoteNode.tsx:72-82` · key lines: 79, 80
 
 ```tsx
     known.current = [...known.current, value]
@@ -35,14 +35,14 @@ Code: `src/renderer/canvas/nodes/NoteNode.tsx:60-70` · key lines: 67, 68
 
 ## 3. Чужой текст не затирается
 
-Code: `src/renderer/canvas/nodes/note-unsaved.ts:118-124` · key lines: 119, 120, 122
+Code: `src/renderer/canvas/nodes/note-unsaved.ts:151-157` · key lines: 152, 153, 155
 
 ```ts
-  if (now === note.text) return drop(key)
+  if (now === note.text) return saved(projectId, nodeId, note)
   if (changedElsewhere(note, now)) return
   keepUnsaved(key, { ...note, known: [now, note.text] })
   const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text } })
-  if (refusal === undefined) return noteSaved(key, note.text)
+  if (refusal === undefined) return saved(projectId, nodeId, note)
   const left = unsavedNote(key)
   if (left !== undefined) keepUnsaved(key, { ...left, reason: refusal })
 ```
@@ -51,7 +51,7 @@ Code: `src/renderer/canvas/nodes/note-unsaved.ts:118-124` · key lines: 119, 120
 - Почему здесь: ticket требует того же правила, что у `textVersion` в `update_node`. Здесь хранятся сами тексты, а не их hash.
 - Без него: повтор после обрыва молча заменил бы правку другого человека или агента.
 - Требование: [Что делаем](../issues/394-заметка-linked-machine-не-теряет-набранное-при-обрыве.md#что-делаем)
-- Риски и пробелы test-ов: между чтением и записью остаётся один вызов; правка ровно в этот момент будет заменена, как при обычной работе с двух экранов.
+- Риски и пробелы test-ов: между чтением и записью остаётся один вызов; правка ровно в этот момент будет заменена. Проверка прежнего текста в main — отдельный ticket.
 
 ## 4. Когда проверка нужна ещё до первого отказа
 
@@ -81,19 +81,19 @@ export function followedNow(): boolean {
 ## 6. Как проверено
 
 - `test/unit/note-unsaved.test.tsx` и `test/unit/note-node.test.tsx` с `--repeats 9`: exit 0. 123 файла test-ов Canvas и `useProjects`: exit 0.
-- `pnpm typecheck`, `pnpm lint`: exit 0. 29 mutant-ов красные, один выжил: он меняет только первый кадр.
+- `pnpm typecheck`, `pnpm lint`: exit 0. 41 mutant красный, один выжил: он меняет только первый кадр.
 - gate fast не запускался: полный run делает CI. Настоящая вторая машина, окно Electron и Windows не проверялись.
 
 ## Проверить себя
 
 ### 1. Ответ на запись потерян, но main её выполнил. Почему Note не скажет «Changed elsewhere»?
 Ответ: отправленный текст попадает в список известных до ответа, и повтор узнаёт в нём свой.
-Строки: `src/renderer/canvas/nodes/NoteNode.tsx:60-70`
+Строки: `src/renderer/canvas/nodes/NoteNode.tsx:72-82`
 
 ### 2. Почему проверка читает Layout заново, а не берёт копию окна?
 Ответ: копия окна может быть снята до обрыва, и чужой правки в ней нет.
-Строки: `src/renderer/canvas/nodes/note-unsaved.ts:137-148`
+Строки: `src/renderer/canvas/nodes/note-unsaved.ts:170-181`
 
 ### 3. Человек печатает дальше, пока повтор ждёт ответа. Что станет с новым текстом после удачной записи?
 Ответ: запись снимается, только если текст в ней тот же, что сохранён; новый остаётся несохранённым и уйдёт со следующим повтором.
-Строки: `src/renderer/canvas/nodes/note-unsaved.ts:88-91`
+Строки: `src/renderer/canvas/nodes/note-unsaved.ts:108-111`

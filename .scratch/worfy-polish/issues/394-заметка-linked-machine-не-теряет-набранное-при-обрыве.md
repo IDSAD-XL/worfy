@@ -24,8 +24,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [x] Test-ы: отказ и повтор, перезагрузка окна, чужая правка за время обрыва; красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/note-unsaved.test.tsx test/unit/note-node.test.tsx` exit 0 · mac - · f78e18bcaba42fcec248694b819c32fa59b3afd3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/note-unsaved.test.tsx test/unit/note-node.test.tsx` exit 0, round 1 · mac - · 6d0e24174ea347b748eed3c4cd6627d166526cf2
 - [x] Прежние test-ы Canvas и Note зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 123 test files that import the Canvas, its nodes or useProjects: exit 0 · mac - · f78e18bcaba42fcec248694b819c32fa59b3afd3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 123 test files that import the Canvas, its nodes or useProjects: exit 0, round 1 · mac - · 6d0e24174ea347b748eed3c4cd6627d166526cf2
 - [ ] Screenshot заметки с пометкой «не сохранено» проверен Orchestrator-ом (свои компоненты, отступы).
 - [ ] CI PR-а зелёный.
 
@@ -53,13 +55,20 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - Кроме файлов из «Где в коде» изменены `layout-ops.ts`, `useLayout.ts`, `tidy.ts`, `arrange-by-epic-command.ts` (тип ответа `apply`), `canvas.css` и
   `useProjects.ts` (`followedNow`: следит ли окно за своей машиной сейчас). Новый модуль — `nodes/note-unsaved.ts`.
 - Если текст не сохранён, а человек перешёл в другой Project, повтор ждёт, пока он вернётся.
-- Два окна с несохранёнными текстами одной Note делят одну запись в хранилище: после перезагрузки останется более поздний (`shortcut:` в модуле).
+- Два окна с несохранёнными текстами одной Note делят одну запись в хранилище: после перезагрузки останется набранный позже (`shortcut:` в модуле).
 - Пока связь цела, одновременная правка с двух экранов работает как раньше: побеждает последняя запись.
 - Окно Linked machine, закрытое до ответа main, хранит текст. Если запись всё же прошла и Note потом изменил кто-то другой, при открытии будет лишний
-  вопрос «Changed elsewhere»; текст при этом не теряется.
+  вопрос «Changed elsewhere»; текст при этом не теряется. А если Note за это время вернули к прежнему тексту, при следующем открытии набранное вернётся
+  в неё: worfy видит текст, поверх которого печатали, и пишет снова.
+- Если worfy на другой машине перезапускался, окно не берёт её Layout до своей перезагрузки. Уже записанный текст до неё стоит с «Not saved», чтобы экран
+  не вернулся к старому.
+- Чужая правка ровно между чтением и записью повтора будет заменена: проверка прежнего текста в main — отдельный ticket.
 
 Вопрос владельцу: хватает ли одной кнопки «Keep both»? Рекомендация — да: она ничего не теряет, лишнее человек удалит сам. Другой вариант — добавить
 «Use theirs», которая отбрасывает своё.
 
-Проверено: новые test-ы (`note-unsaved.test.tsx`, 20 штук) на настоящем Canvas с подставным main; 29 mutant-ов красные. Один выжил: `defaultValue`
+Раунд 1 (verdict 3395-r1): test-ы на три правила, которые хранят набранное; окно не удаляет и не переписывает более новый текст другого окна, пока само
+не набрало новый; «Keep both» берёт и последние буквы; toast о полном хранилище — один раз до сохранения; в узкой Note остаётся только «Not saved».
+
+Проверено: новые test-ы (`note-unsaved.test.tsx`, 26 штук) на настоящем Canvas с подставным main; 41 mutant красный. Один выжил: `defaultValue`
 с текстом main виден только до первого effect-а. Ещё один показал лишнюю строку, она удалена. gate fast не запускался: полный run делает CI. Не проверялись настоящая вторая машина, окно Electron и Windows.
