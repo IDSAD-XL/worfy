@@ -24,6 +24,7 @@ Source: scan удаления и хранения (2026-12-24), красные t
 
 - [x] Test-ы на оба пункта, красные без исправления; правка, записанная прежней версией worfy, читается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts test/contract/epic-read.test.ts test/unit/epic-overview-edit.test.tsx test/unit/link-access.test.ts --repeats 9` exit 0; 21 of the new tests red on the base code · mac - · 521f8d0246ec98b18f6ccc1b556988ff6671c6f9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts test/contract/epic-read.test.ts test/contract/epic-save.test.ts test/unit/epic-overview-edit.test.tsx test/unit/link-access.test.ts --repeats 9` exit 0 after the review round · mac - · 84667e303dc6229c6cdc91a098ae123660ff2c51
 - [x] Прежние test-ы обзора Epic-а зелёные в обоих режимах, mutant-ы красные. Страница docs/features говорит то же, что код.
   - evidence: gate pass · `gate fast` exit 0; 43 mutants red · mac - · 521f8d0246ec98b18f6ccc1b556988ff6671c6f9
 - [ ] CI PR-а зелёный.
