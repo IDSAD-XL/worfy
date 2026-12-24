@@ -156,3 +156,9 @@ Ticket-ами», вопросы 4–6 исследования; Epic [worfy-canv
   «Archive finished sessions now» и часов ей не ставит. В архив её отправляет кнопка Archive под шапкой Session Node (у
   любого Session Node, неактивна, пока Session работает) — `archive` с экрана, шаг ⌘Z; Restore работает как раньше.
   Уже заархивированные Product Session сами не возвращаются.
+- **2026-12-25, Codex Session** (worfy-polish Ticket 411, ревью PR #3409). Простой Codex Session считается от `updatedAt` её
+  thread-а; архив спрашивает его у Codex в папке каждого Vendor account-а (`src/main/vendors/codex/thread-times.ts`).
+  Молчание Codex или неполный ответ (хотя бы одна папка не прочиталась) — не «нет транскрипта»: Node-ы Codex в этом прогоне
+  не трогаются, часы им не ставятся. Thread, которого нет в полном ответе, считается от `touchedAt`, как Session без
+  транскрипта. Живых Session Codex не называет, поэтому Node возвращается из архива, когда его thread изменился после
+  архива, — в том числе Node, который убрал человек.

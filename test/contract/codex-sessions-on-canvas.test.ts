@@ -17,7 +17,7 @@ import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
@@ -25,10 +25,12 @@ import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc
 import type { HistoryPart, HistorySession } from '../../src/main/vendors/history'
 import { codexAskStarter } from '../../src/main/vendors/codex/account'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
-import { codexHistoryPart } from '../../src/main/vendors/codex/history'
+import { codexHistory, codexHistoryPart } from '../../src/main/vendors/codex/history'
 import {
+  appCodexSessions,
   CodexSessionsOnCanvas,
   codexProjectSessions,
+  codexSessionsListeners,
   codexTranscriptAnswer,
   type CodexSessions,
 } from '../../src/main/vendors/codex/sessions-on-canvas'
@@ -234,6 +236,29 @@ describe('asking Codex for a Project at most once per CODEX_SESSIONS_POLL_MS', (
     now += CODEX_SESSIONS_POLL_MS
     await codex.settled(PROJECT)
     expect(told).toEqual([[PROJECT, [[id(1), '2026-11-03T10:00:00.000Z']]]])
+  })
+
+  it('the lists of the app reach codexSessionsListeners; a listener that fails is logged and stops neither the next one nor the list (worfy-polish ticket 411)', async () => {
+    const root = tempRoot()
+    const list = vi.spyOn(codexHistory, 'list').mockResolvedValue([{ ...THREAD, cwd: root }])
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const failing = vi.fn(() => {
+      throw new Error('a listener failed')
+    })
+    const next = vi.fn()
+    codexSessionsListeners.add(failing).add(next)
+    onTestFinished(() => {
+      codexSessionsListeners.delete(failing)
+      codexSessionsListeners.delete(next)
+      list.mockRestore()
+      warned.mockRestore()
+    })
+    const codex = appCodexSessions(async (each) => [each])
+    await codex.settled(root)
+    expect(failing).toHaveBeenCalledTimes(1)
+    expect(next).toHaveBeenCalledExactlyOnceWith(root, [expect.objectContaining({ sessionId: id(1), lastAt: '2026-11-03T10:00:00.000Z', vendor: 'codex' })])
+    expect(warned).toHaveBeenCalledExactlyOnceWith('[codex] a listener of the Codex Sessions failed', expect.any(Error))
+    expect(codex.sessions(root)).toMatchObject({ available: true, sessions: [{ sessionId: id(1) }] })
   })
 
   it('a thread whose id cannot name a Session is left out of the history', async () => {

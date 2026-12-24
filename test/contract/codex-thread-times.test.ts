@@ -14,6 +14,7 @@ import { codexAskStarter, type StartCodex } from '../../src/main/vendors/codex/a
 import { codexThreadTimes, type CodexThreadTimesOptions } from '../../src/main/vendors/codex/thread-times'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
 
 const REPO = join(import.meta.dirname, '..', '..')
 
@@ -113,6 +114,42 @@ describe('when the Codex threads of the Machine changed', () => {
       expect(await times()).toBeNull()
       expect(startIn).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('one folder fails while Codex of another hangs: unknown at once, and no process starts beside the hanging one', async () => {
+    const [broken, hanging] = [tempRoot(), tempRoot()]
+    let release: (error: Error) => void = () => undefined
+    const startIn = vi.fn((home: string): StartCodex => () => (home === broken ? Promise.reject(new Error('refused')) : new Promise((_, reject) => (release = reject))))
+    const { times } = reader({ [broken]: '', [hanging]: '' }, { startIn })
+    expect(await times()).toBeNull()
+    // As the next Projects of a tick ask.
+    expect([await times(), await times()]).toEqual([null, null])
+    expect(startIn.mock.calls).toEqual([[broken], [hanging]])
+    release(new Error('closed'))
+    await vi.waitFor(async () => {
+      await times()
+      expect(startIn).toHaveBeenCalledTimes(4)
+    })
+  })
+
+  it('the answer does not wait for the process to close; until it has, the same answer serves and no second process starts', async () => {
+    let closed: () => void = () => undefined
+    const startIn = vi.fn((): StartCodex => async () => ({
+      request: async () => ({ data: [{ id: 't', updatedAt: 10 }], nextCursor: null }) as never,
+      onExit: () => undefined,
+      close: () => new Promise<void>((resolve) => (closed = resolve)),
+    }))
+    const { times } = reader({ [tempRoot()]: '' }, { startIn, waitMs: ms(500) })
+    const told = [{ sessionId: 't', lastAt: new Date(10_000).toISOString() }]
+    expect(await times()).toEqual(told)
+    expect(await times()).toEqual(told)
+    expect(startIn).toHaveBeenCalledTimes(1)
+    closed()
+    await vi.waitFor(async () => {
+      expect(await times()).toEqual(told)
+      expect(startIn).toHaveBeenCalledTimes(2)
+    })
+    closed()
   })
 
   it('a thread two folders have counts from its later change; one without a time tells none', async () => {

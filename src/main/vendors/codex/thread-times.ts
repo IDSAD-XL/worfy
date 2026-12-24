@@ -8,7 +8,8 @@
 // - The answer is all or nothing: one folder that failed, or a list of folders that may lack one, gives null. A thread
 //   missing from the rest could be there, so the archive then leaves every Codex Node (not known, not closed: ADR-0031).
 // - It comes within CODEX_TIMES_WAIT_MS, null when Codex is slower: a Codex that hangs holds up no run of the archive for
-//   longer. The ask goes on to its own time limits meanwhile, and no second one starts beside it.
+//   longer. The answer does not wait for the processes to close. The ask lasts until the last of them is gone, whichever
+//   folder failed first: meanwhile its answer serves every caller, and no second one starts beside it.
 //
 // worfy writes nothing into a Codex folder (ADR-0005); a folder that does not exist has no threads and starts no Codex.
 import { existsSync } from 'node:fs'
@@ -17,6 +18,7 @@ import { codexHomes, homesKnown } from '../../storage/vendor-homes'
 import { withCodex, type StartCodex } from './account'
 import { appCodexStarterIn } from './harness-hooks'
 import { listCodexThreads } from './history'
+import type { Thread } from './protocol/ts/v2/Thread'
 
 /** How long the archive waits for Codex. */
 export const CODEX_TIMES_WAIT_MS = 10_000
@@ -44,11 +46,16 @@ export function codexThreadTimes(options: CodexThreadTimesOptions = {}): () => P
   const { homes = codexHomes, known = homesKnown, startIn = appCodexStarterIn, waitMs = CODEX_TIMES_WAIT_MS, log = (message, cause) => console.warn(message, cause) } = options
   /** The reason last written to the log, so a Codex that keeps failing says it once. */
   let failure: string | undefined
-  const ask = async (): Promise<CodexThreadTime[] | null> => {
+  /** One ask of every folder; `closing` gets a promise per process, which settles once that process is gone. */
+  const ask = async (closing: Promise<void>[]): Promise<CodexThreadTime[] | null> => {
     try {
       if (!(await known())) return null
       const folders = (await homes()).filter((folder) => existsSync(folder))
-      const lists = await Promise.all(folders.map((folder) => withCodex(startIn(folder), undefined, listCodexThreads)))
+      const listOf = (folder: string): Promise<Thread[]> =>
+        new Promise((resolve, reject) => {
+          closing.push(withCodex(startIn(folder), undefined, async (codex) => resolve(await listCodexThreads(codex))).catch(reject))
+        })
+      const lists = await Promise.all(folders.map(listOf))
       failure = undefined
       // A thread two folders have counts from its later change.
       const latest = new Map<string, number | null>()
@@ -67,7 +74,12 @@ export function codexThreadTimes(options: CodexThreadTimesOptions = {}): () => P
   }
   let asking: Promise<CodexThreadTime[] | null> | undefined
   return async () => {
-    const mine = (asking ??= ask().finally(() => (asking = undefined)))
+    if (asking === undefined) {
+      const closing: Promise<void>[] = []
+      asking = ask(closing)
+      void asking.then(() => Promise.allSettled(closing)).then(() => (asking = undefined))
+    }
+    const mine = asking
     return (await within(mine, waitMs)) ? mine : null
   }
 }

@@ -1154,6 +1154,14 @@ describe('a Codex Session is idle since its thread last changed (worfy-polish ti
     expect(nodeOf('session:clockless')!.touchedAt).toEqual(expect.any(Number))
   })
 
+  it('a Codex Node nobody ever touched, as that of a Session in a terminal is made, is decided on by its thread alone', async () => {
+    apply(codexNode('x', 0, null))
+    expect(await archiver({ codexHistory: transcripts(['x', 60_000]) }).run({ id: PROJECT, path: repo })).toBe(0)
+    expect(nodeOf('session:x')!.touchedAt).toBeNull()
+    expect(await archiver({ codexHistory: transcripts(['x', 25 * HOUR]) }).run({ id: PROJECT, path: repo })).toBe(1)
+    expect(archivedIds()).toEqual(['session:x'])
+  })
+
   it('Codex is not asked while no Codex Node is to decide on: touched within the threshold, kept, run by worfy, or of Claude Code', async () => {
     apply(codexNode('fresh', 0, HOUR))
     apply(codexNode('kept', 400))
