@@ -10,6 +10,9 @@
 //
 // `images.status` tells a window why an image did not load: the window's <img> only learns that it
 // failed. It stays on the window's own Machine, whose main serves the address.
+//
+// `images.differsOnDisk` tells a window that shows an Evidence file of a main branch commit whether the Project folder
+// holds another file at that path: the one «Open in default app» opens (worfy-polish ticket 415). Local, as the status.
 import { z } from 'zod'
 import { ATTACHMENT_IMAGES_STORE, CANVAS_IMAGES_STORE, IMAGE_SCHEME } from '../images'
 import { CARD_FILE_CHUNK_BYTES, CARD_FILE_LIMIT_BYTES, cardFileAnswerSchema } from './cards'
@@ -62,9 +65,18 @@ export const imagesStatus = invokeChannel(
   'local',
 )
 
+/** Whether the file on the disk is another one than the file of the commit the address names (differsOnDisk of src/main/images/protocol.ts). */
+export const imagesDiffersOnDisk = invokeChannel(
+  'images.differsOnDisk',
+  z.object({ url: z.string().max(4096).startsWith(`${IMAGE_SCHEME}://`) }),
+  z.boolean(),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'images.file': typeof imagesFile
     'images.status': typeof imagesStatus
+    'images.differsOnDisk': typeof imagesDiffersOnDisk
   }
 }

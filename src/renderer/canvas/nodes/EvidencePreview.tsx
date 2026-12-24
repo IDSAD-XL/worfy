@@ -17,8 +17,11 @@ import { imageFailure } from './image-url'
 // (src/shared/images.ts): the path below the Project's Tickets root, which the ref, relative to the Ticket file's
 // folder `<epic>/issues/`, names. When the line was read from the main branch, the address carries that commit,
 // `?commit=<sha>` (evidenceFileAt; worfy-results ticket 04), and main serves the file of that commit from git objects:
-// a Project folder that lags behind main shows it too. main serves only `<epic>/evidence/…` there, up to 8 MB. A file that does not load
-// says why — «File not found», «File over 8 MB», or «File cannot be shown» for one main serves but the window does
+// a Project folder that lags behind main shows it too. The preview keeps the commit it was drawn with: main moves often,
+// and a new commit neither closes an open screenshot nor starts a clip again (worfy-polish ticket 415). A file the new
+// commit changed shows at the next opening of the matrix; only one that did not load is looked for in the new commit at
+// once, and a contact sheet is always of the newest commit. main serves only `<epic>/evidence/…` there, up to 8 MB. A
+// file that does not load says why — «File not found», «File over 8 MB», or «File cannot be shown» for one main serves but the window does
 // not draw, as images.status tells — next to a link to open it in the system's program; so does a picture that does
 // not load over the window (a missing contact sheet): the overlay closes, and the reason shows next to the preview. A
 // window on a Linked machine draws no preview: the matrix shows «File is on <Machine>» for
@@ -37,14 +40,14 @@ export interface EvidencePreviewProps {
   kind: PreviewKind
   /** The file below the Tickets root, `<epic>/evidence/…` (evidencePathOf). */
   evidencePath: string
-  /** The main branch commit the line was read from, whose file is shown; null: the file on the disk. */
+  /** The main branch commit the lines are read from now; null: the files are on the disk. */
   commit: string | null
   /** The file relative to the Project root, as `shell.openInEditor` takes it (the ref's link). */
   path: string
   /** The name shown: the ref as written. */
   label: string
-  /** Opens a file, relative to the Project root, in the system's default program. */
-  onOpen: (path: string) => void
+  /** Opens a file, relative to the Project root, in the system's default program; `shown` is the address it shows from. */
+  onOpen: (path: string, shown: string) => void
 }
 
 /**
@@ -67,28 +70,40 @@ export function ClipOverlay({ src, name, onClose }: { src: string; name: string;
 type Overlay = { src: string; name: string; path: string } | null
 
 export function EvidencePreview({ projectId, kind, evidencePath, commit, path, label, onOpen }: EvidencePreviewProps) {
-  const [failure, setFailure] = useState<string | null>(null)
+  /** The commit whose file is shown: the one the preview was drawn with, until its file does not load. */
+  const [shownCommit, setShownCommit] = useState(commit)
+  /** The address that did not load, and why. */
+  const [failure, setFailure] = useState<{ src: string; reason: string } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   /** Why the picture over the window did not load, and the file it was: shown next to the preview once it closed. */
-  const [overlayFailure, setOverlayFailure] = useState<{ reason: string; path: string } | null>(null)
-  const src = evidenceFileAt(projectId, evidencePath, commit)
+  const [overlayFailure, setOverlayFailure] = useState<{ src: string; reason: string; path: string } | null>(null)
+  const [lastCommit, setLastCommit] = useState(commit)
+  const src = evidenceFileAt(projectId, evidencePath, shownCommit)
+  const notShown = failure !== null && failure.src === src
+  if (lastCommit !== commit) {
+    setLastCommit(commit)
+    setOverlayFailure(null)
+  }
+  // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
+  // workflow model said which commit its lines are of, goes to that commit.
+  if (shownCommit !== commit && (notShown || shownCommit === null)) setShownCommit(commit)
   if (src === null) return null
 
   const failed = () => {
-    void imageFailure(src).then((status) => setFailure(FAILURE[status]))
+    void imageFailure(src).then((status) => setFailure({ src, reason: FAILURE[status] }))
   }
-  const openDefault = (file: string) => (event: MouseEvent) => {
+  const openDefault = (file: string, shown: string) => (event: MouseEvent) => {
     // The window itself never navigates: the file opens through main.
     event.preventDefault()
-    onOpen(file)
+    onOpen(file, shown)
   }
 
-  if (failure !== null) {
+  if (notShown) {
     return (
       <div className="w-evidence__preview w-evidence__preview--failed" data-testid="evidence-preview-failed">
-        <span data-testid="evidence-preview-reason">{failure}</span>
+        <span data-testid="evidence-preview-reason">{failure.reason}</span>
         {' · '}
-        <a href={path} onClick={openDefault(path)} data-testid="evidence-open-default">
+        <a href={path} onClick={openDefault(path, src)} data-testid="evidence-open-default">
           Open in default app
         </a>
       </div>
@@ -123,7 +138,7 @@ export function EvidencePreview({ projectId, kind, evidencePath, commit, path, l
         <span className="w-evidence__overlay-failed" data-testid="evidence-overlay-failed">
           <span data-testid="evidence-overlay-reason">{overlayFailure.reason}</span>
           {' · '}
-          <a href={overlayFailure.path} onClick={openDefault(overlayFailure.path)} data-testid="evidence-open-default">
+          <a href={overlayFailure.path} onClick={openDefault(overlayFailure.path, overlayFailure.src)} data-testid="evidence-open-default">
             Open in default app
           </a>
         </span>
@@ -136,10 +151,10 @@ export function EvidencePreview({ projectId, kind, evidencePath, commit, path, l
           onError={() => {
             const shown = overlay
             setOverlay(null)
-            void imageFailure(shown.src).then((status) => setOverlayFailure({ reason: FAILURE[status], path: shown.path }))
+            void imageFailure(shown.src).then((status) => setOverlayFailure({ src: shown.src, reason: FAILURE[status], path: shown.path }))
           }}
           actions={
-            <button type="button" className="w-evidence-overlay__open" data-testid="evidence-open-default" onClick={openDefault(overlay.path)}>
+            <button type="button" className="w-evidence-overlay__open" data-testid="evidence-open-default" onClick={openDefault(overlay.path, overlay.src)}>
               Open in default app
             </button>
           }

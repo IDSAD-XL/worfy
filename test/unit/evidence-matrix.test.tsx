@@ -4,7 +4,8 @@
 // its Evidence lines, whose links open the source through main — the SHA and `PR #N` on the repository's
 // page, a URL as it is, a screenshot from the Ticket file's folder in its default program — and stay text
 // without the repository's page. The card gets a line of room for the chip, and the repository's page
-// survives a workflow delta.
+// survives a workflow delta. A file that does not open outside, or differs on the disk from the one shown, says so in a
+// toast, and a new commit of the main branch leaves an open screenshot and a clip alone (worfy-polish ticket 415).
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,13 +24,14 @@ import { applyWorkflowDelta } from '../../src/renderer/workflow/useWorkflow'
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string }
 
-const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing', model: null as unknown }))
+const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing', model: null as unknown, refused: null as string | null, outcome: 'opened', differs: false }))
 const invoke = vi.hoisted(() =>
   vi.fn<(channel: string, input?: unknown) => Promise<Result>>((channel) => {
     // The workflow model of a focused Ticket (TicketEvidence), when a test gives one.
     if (channel === 'workflow.open' && ipc.model !== null) return Promise.resolve({ ok: true, value: ipc.model })
     if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: 'opened' } })
-    if (channel === 'shell.openInEditor') return Promise.resolve({ ok: true, value: { path: 'opened', outcome: 'opened' } })
+    if (channel === 'shell.openInEditor') return Promise.resolve(ipc.refused === null ? { ok: true, value: { path: 'opened', outcome: ipc.outcome } } : { ok: false, error: ipc.refused })
+    if (channel === 'images.differsOnDisk') return Promise.resolve({ ok: true, value: ipc.differs })
     if (channel === 'images.status') return Promise.resolve({ ok: true, value: ipc.status })
     if (channel === 'tickets.read') return Promise.resolve({ ok: true, value: { path: `/w/${RELATIVE}`, relative: RELATIVE, text: ipc.text } })
     return Promise.resolve({ ok: false, error: 'not in this test' })
@@ -79,6 +81,9 @@ beforeEach(() => {
   ipc.model = null
   ipc.machine = null
   ipc.status = 'missing'
+  ipc.refused = null
+  ipc.outcome = 'opened'
+  ipc.differs = false
   ipc.text = DONE
   invoke.mockClear()
   resetToasts()
@@ -355,6 +360,153 @@ describe('the screenshot and the clip in the matrix', () => {
     expect(['shot.png', 'shot.JPG', 'shot.jpeg', 'shot.gif', 'shot.webp'].map((file) => previewKindOf('screenshot', file))).toEqual(Array(5).fill('screenshot'))
     expect(['clip.webm', 'clip.MP4'].map((file) => previewKindOf('video', file))).toEqual(['video', 'video'])
     expect([previewKindOf('screenshot', 'clip.webm'), previewKindOf('video', 'shot.png'), previewKindOf('video', 'clip.mov'), previewKindOf('test-run', 'shot.png'), previewKindOf('screenshot', 'notes.txt')]).toEqual([null, null, null, null, null])
+  })
+})
+
+// ── the Project folder is not at the commit shown (worfy-polish ticket 415) ─────
+
+const COMMIT = 'a1'.repeat(20)
+const NEXT = 'b2'.repeat(20)
+const SHOT_PATH = '.scratch/demo/evidence/12-shot.png'
+const matrixAt = (commit: string | null, list: EvidenceItem[] = media()) => <EvidenceMatrix projectId={PROJECT} epic="demo" items={list} repoUrl={REPO} baseDir={FOLDER} commit={commit} />
+const toastTexts = () => toasts.getState().toasts.map((toast) => toast.text)
+const openShotOutside = () => {
+  fireEvent.click(within(shotRow()).getByTestId('evidence-thumb'))
+  fireEvent.click(within(screen.getByTestId('image-overlay')).getByRole('button', { name: 'Open in default app' }))
+}
+const shotSrc = () => within(shotRow()).getByTestId('evidence-thumb').querySelector('img')?.getAttribute('src')
+const clipSrc = () => within(clipRow()).getByTestId('evidence-video').getAttribute('src')
+
+describe('opening a file outside worfy says what a person must know (worfy-polish ticket 415)', () => {
+  const LAGS = '12-shot.png is not in the Project folder, which seems to lag behind the main branch. Pull the main branch there, then open the file again.'
+
+  it('a file main has and the Project folder does not: the toast says the folder lags and needs a pull, from the overlay and from the ref', async () => {
+    ipc.refused = `${SHOT_PATH} does not exist`
+    render(matrixAt(COMMIT))
+    openShotOutside()
+    await waitFor(() => expect(toastTexts()).toEqual([LAGS]))
+    // It stays until closed: nobody has to be looking at that moment.
+    expect(toasts.getState().toasts[0]!.kind).toBe('error')
+    resetToasts()
+    fireEvent.click(within(shotRow()).getByRole('link', { name: '../evidence/12-shot.png' }))
+    await waitFor(() => expect(toastTexts()).toEqual([LAGS]))
+    expect(calls('images.differsOnDisk')).toEqual([])
+  })
+
+  it('lines read from the folder have no main branch to pull: the file is not there; any other refusal keeps its reason', async () => {
+    ipc.refused = `${SHOT_PATH} does not exist`
+    render(matrixAt(null))
+    openShotOutside()
+    await waitFor(() => expect(toastTexts()).toEqual(['12-shot.png is not in the Project folder.']))
+    ipc.refused = 'No application knows how to open the file'
+    openShotOutside()
+    // One toast: the next answer replaces the one before.
+    await waitFor(() => expect(toastTexts()).toEqual(['12-shot.png could not be opened: No application knows how to open the file']))
+  })
+
+  it('another file on the disk than the one shown: it opens, and the toast says it differs', async () => {
+    ipc.differs = true
+    render(matrixAt(COMMIT))
+    openShotOutside()
+    const other = (name: string) => `${name} in the Project folder differs from the one shown here, which comes from the main branch. If the folder lags behind, pull the main branch there.`
+    await waitFor(() => expect(toastTexts()).toEqual([other('12-shot.png')]))
+    expect(toasts.getState().toasts[0]!.kind).toBe('error')
+    expect(calls('images.differsOnDisk')).toEqual([{ url: `${STORE}/demo%2Fevidence%2F12-shot.png?commit=${COMMIT}` }])
+    // The ref of the clip, and its contact sheet, are asked for as files of their own.
+    fireEvent.click(within(clipRow()).getByRole('link', { name: '../evidence/12-clip.webm' }))
+    await waitFor(() => expect(toastTexts()).toEqual([other('12-clip.webm')]))
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    fireEvent.click(within(screen.getByTestId('image-overlay')).getByRole('button', { name: 'Open in default app' }))
+    await waitFor(() => expect(toastTexts()).toEqual([other('12-clip.sheet.png')]))
+    expect(calls('images.differsOnDisk').slice(1)).toEqual([
+      { url: `${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${COMMIT}` },
+      { url: `${STORE}/demo%2Fevidence%2F12-clip.sheet.png?commit=${COMMIT}` },
+    ])
+  })
+
+  it('the same file on the disk opens with no toast, and takes away the toast of the try before', async () => {
+    ipc.refused = `${SHOT_PATH} does not exist`
+    render(matrixAt(COMMIT))
+    openShotOutside()
+    await waitFor(() => expect(toastTexts()).toEqual([LAGS]))
+    ipc.refused = null
+    openShotOutside()
+    await waitFor(() => expect(calls('images.differsOnDisk')).toHaveLength(1))
+    expect(toastTexts()).toEqual([])
+  })
+
+  it('nothing is compared for a file read from the folder, nor when the person cancels the question of main', async () => {
+    ipc.differs = true
+    const { unmount } = render(matrixAt(null))
+    openShotOutside()
+    await waitFor(() => expect(calls('shell.openInEditor')).toHaveLength(1))
+    unmount()
+    ipc.outcome = 'cancelled'
+    render(matrixAt(COMMIT))
+    fireEvent.click(within(clipRow()).getByRole('link', { name: '../evidence/12-clip.webm' }))
+    await waitFor(() => expect(calls('shell.openInEditor')).toHaveLength(2))
+    await Promise.resolve()
+    expect(calls('images.differsOnDisk')).toEqual([])
+    expect(toastTexts()).toEqual([])
+  })
+})
+
+describe('the main branch moves while a person looks at the Evidence (worfy-polish ticket 415)', () => {
+  it('an open screenshot stays open and a clip is not started again; the next opening of the matrix takes the new commit', () => {
+    const { rerender, unmount } = render(matrixAt(COMMIT))
+    const clip = within(clipRow()).getByTestId('evidence-video')
+    fireEvent.click(within(shotRow()).getByTestId('evidence-thumb'))
+    rerender(matrixAt(NEXT))
+    expect(screen.getByTestId('image-overlay-image').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${COMMIT}`)
+    expect(within(clipRow()).getByTestId('evidence-video')).toBe(clip)
+    expect(clipSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${COMMIT}`)
+    unmount()
+    render(matrixAt(NEXT))
+    expect(shotSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${NEXT}`)
+    expect(clipSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${NEXT}`)
+  })
+
+  it('stays open too when the new commit adds a line to an item above, and moves the lines below it', () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    const clip = within(clipRow()).getByTestId('evidence-video')
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    const more = MEDIA.replace('- [ ] (manual) The clip plays', '  - evidence: review pass · PR #7 · - - · bacbbcef\n- [ ] (manual) The clip plays')
+    rerender(matrixAt(NEXT, evidenceItems(more)))
+    expect(within(shotRow()).getAllByTestId('evidence-line')).toHaveLength(2)
+    expect(within(clipRow()).getByTestId('evidence-video')).toBe(clip)
+    expect(screen.queryByTestId('image-overlay')).not.toBeNull()
+  })
+
+  it('after «File not found» a new commit gives the preview another try, also when the reason comes after the commit (worfy-results ticket 04)', async () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    fireEvent.error(within(shotRow()).getByTestId('evidence-thumb').querySelector('img')!)
+    await waitFor(() => expect(within(shotRow()).getByTestId('evidence-preview-reason').textContent).toBe('File not found'))
+    // The clip's failure is known only once main has said why: the commit is a new one by then.
+    fireEvent.error(within(clipRow()).getByTestId('evidence-video'))
+    rerender(matrixAt(NEXT))
+    expect(shotSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${NEXT}`)
+    await waitFor(() => expect(clipSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${NEXT}`))
+    // Missing in the new commit too: it says so again.
+    fireEvent.error(within(shotRow()).getByTestId('evidence-thumb').querySelector('img')!)
+    await waitFor(() => expect(within(shotRow()).getByTestId('evidence-preview-reason').textContent).toBe('File not found'))
+  })
+
+  it('a contact sheet that was missing is looked for in the new commit, and its reason goes', async () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    fireEvent.error(screen.getByTestId('image-overlay-image'))
+    await waitFor(() => expect(within(clipRow()).getByTestId('evidence-overlay-reason').textContent).toBe('File not found'))
+    rerender(matrixAt(NEXT))
+    expect(within(clipRow()).queryByTestId('evidence-overlay-failed')).toBeNull()
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    expect(screen.getByTestId('image-overlay-image').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.sheet.png?commit=${NEXT}`)
+  })
+
+  it('a preview drawn before the commit of its lines was known takes it once it is', () => {
+    const { rerender } = render(matrixAt(null))
+    expect(shotSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png`)
+    rerender(matrixAt(COMMIT))
+    expect(shotSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${COMMIT}`)
   })
 })
 

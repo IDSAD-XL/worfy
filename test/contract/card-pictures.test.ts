@@ -293,6 +293,26 @@ describe('the picture: after load and 1.5 s of quiet, by the limit at the latest
     expect(readdirSync(dataDir)).not.toContain('card-pictures')
   })
 
+  it('a picture kept after its tile left the screen is told to the list, once (worfy-polish ticket 415)', async () => {
+    const { guest, taken } = await takeWith('c1', () =>
+      Promise.resolve({
+        isEmpty: () => false,
+        // The picture is made; the tile leaves while its file is written.
+        toPNG: () => {
+          guest.destroy()
+          return PNG
+        },
+      }),
+    )
+    // The window had no page to wait for any more.
+    expect(await taken).toBe(false)
+    await vi.waitFor(() => expect(changes).toEqual([PROJECT]), { timeout: ms(2000), interval: 10 })
+    expect(listPictures()).toEqual([cardPictureName('c1', await stampOf('c1'), 'light')])
+    // Kept, so the window is not given the page again: the list is the only one to say it is there.
+    expect(await pictures.start({ projectId: PROJECT, cardId: 'c1', stamp: await stampOf('c1'), theme }, true)).toEqual({ status: 'skip' })
+    expect(changes).toEqual([PROJECT])
+  })
+
   it('a new picture of a theme replaces the Card’s older one of that theme, and leaves the other theme’s', async () => {
     const first = await takeWith('c1', () => Promise.resolve(picture()))
     expect(await first.taken).toBe(true)
@@ -369,6 +389,23 @@ describe('taken again when the files, the data or the theme change; two failures
     shoot(picture())
     expect(await attempt.taken).toBe(true)
     expect(listPictures()).toEqual([cardPictureName('c1', stamp, 'light')])
+  })
+
+  it('a picture kept after its tile left the screen ends the row of failures, as any other (worfy-polish ticket 415)', async () => {
+    const fail = async () => {
+      const attempt = await takeWith('c1', () => Promise.resolve(picture(new Uint8Array())))
+      expect(await attempt.taken).toBe(false)
+      attempt.guest.destroy()
+    }
+    await fail()
+    const { guest } = await takeWith('c1', () => Promise.resolve({ isEmpty: () => false, toPNG: () => (guest.destroy(), PNG) }))
+    await vi.waitFor(() => expect(changes).toEqual([PROJECT, PROJECT]), { timeout: ms(2000), interval: 10 })
+    // The data changed, the files did not: the failures are still counted together.
+    writeFileSync(dataFile('c1'), JSON.stringify({ n: 2 }))
+    utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 10_000))
+    await new Promise((resolve) => setTimeout(resolve, TIMING.retakeMs * 1.5))
+    await fail()
+    expect((await pictures.images(PROJECT, [await versionOf('c1')])).get('c1')!.gaveUp).toBe(false)
   })
 
   it('a change of the data alone is taken again no sooner than the re-take interval after the last picture (`later`)', async () => {

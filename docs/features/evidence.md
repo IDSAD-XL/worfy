@@ -305,6 +305,18 @@ over the window. A file that does not load says "File not found", "File over 8 M
 not a picture or a clip the window draws), next to "Open in default app"; a contact sheet that does not load closes the
 overlay and says so next to the clip.
 
+**Opened outside.** "Open in default app" and the path of a line open the file in the Project folder, not the file of the
+main branch the matrix shows. worfy writes no copy of that one to the disk, so it says when the two are not the same, in a
+message that stays until you close it. A file that is not in the folder: "12-shot.png is not in the Project folder, which
+seems to lag behind the main branch. Pull the main branch there, then open the file again." Another file at that path: it
+opens, and the message says that it differs from the one shown and to pull the main branch if the folder lags behind. Any
+other refusal shows its reason. Where the Tickets are read from the folder, the two are one file, and a missing one is only
+"not in the Project folder".
+
+**When the main branch moves.** A new commit leaves an open image and a clip alone: the preview keeps the commit it was
+drawn with. A file the new commit changed shows at the next opening of the matrix. Only a file that did not load is looked
+for in the new commit at once; "Contact sheet" always opens the sheet of the newest commit.
+
 **In Results.** A `screenshot` or `video` line that passed makes its file a Result of the Project: a tile of Results in
 the Project panel and of the Library, and the picture of its Ticket's row in In work. The screenshots of one Ticket are one
 tile with "+N", the light and the dark shot of one screen are one screenshot, and a clip shows its first frame with ▶. Its
@@ -341,6 +353,10 @@ even off screen, is cut to the size of the screen.
   branch still shows the screenshot that main has, instead of "File not found". The names served, the 8 MB limit and the
   seeking of a clip stay the same. In Silent mode, for a Tickets root outside git and when the main branch does not
   resolve, the lines are read from the folder, and so are the files.
+- **The two files are compared by main.** The window cannot read either of them (its security policy lets it only draw
+  them), so after an open it asks main, `images.differsOnDisk`, with the address of the file shown. main reads the file of
+  the commit and the one on the disk as it serves them, and compares the bytes; a file on the disk over 8 MB counts as
+  another one.
 - **A clip is served in ranges.** The store answers a `Range` request with 206 and `Content-Range`, so a `<video>` can
   seek; a range past the end is a 416, a file over 8 MB a 413. The file is opened once and its descriptor checked against
   the path, so a file swapped after the check is a 404. No symbolic link is followed on any step. The window's security
@@ -370,6 +386,8 @@ They live in `test/e2e/evidence-capture.ts`.
 | The commit in a file's address | `src/shared/workflow/evidence.ts` |
 | Serving files, ranges, the limits | `src/main/images/protocol.ts` |
 | The window's security policy | `src/renderer/index.html` |
+| Opening a file outside, and its messages | `src/renderer/canvas/nodes/EvidenceMatrix.tsx` |
+| Whether the file on the disk is the one shown | `src/main/images/protocol.ts`, `src/main/ipc/images.ts` |
 | The preview in the matrix | `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/renderer/canvas/nodes/evidence-files.ts` |
 
 **Main tests.**
@@ -378,7 +396,9 @@ They live in `test/e2e/evidence-capture.ts`.
   recording, both through `evidence-check`.
 - `test/contract/evidence-image-protocol.test.ts`: the store, the paths it serves and refuses, ranges, 413 and 416.
 - `test/contract/evidence-from-commit.test.ts`: a folder that lags behind main, the screenshot and the clip from the
-  commit of their line, the disk in Silent mode and outside git, nothing written into the repository.
+  commit of their line, the disk in Silent mode and outside git, nothing written into the repository; whether the folder has
+  another file than the commit.
 - `test/e2e/ticket-evidence.spec.ts` on the fixture clip `test/fixtures/evidence-clip/`: the thumbnail, the overlay, the
   clip playing and the contact sheet in the window.
-- `test/unit/evidence-matrix.test.tsx`: which lines get a preview, and the failure labels.
+- `test/unit/evidence-matrix.test.tsx`: which lines get a preview, the failure labels, the messages of a file opened
+  outside, and what a new commit of the main branch leaves alone.

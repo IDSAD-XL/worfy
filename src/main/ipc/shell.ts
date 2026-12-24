@@ -3,7 +3,7 @@ import { open, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import * as nativePath from 'node:path'
 import { BrowserWindow, dialog, shell, type Dialog } from 'electron'
-import { shellOpenExternal, shellOpenInEditor, type RevealPlatform } from '../../shared/ipc/shell'
+import { FILE_MISSING, shellOpenExternal, shellOpenInEditor, type RevealPlatform } from '../../shared/ipc/shell'
 import { projectStore } from '../projects/store'
 import { isInside, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
@@ -160,7 +160,7 @@ export async function resolveProjectFile(root: string, path: string, worktrees: 
   if (verdict === 'remote') throw new Error(`${path} is outside the Project and its worktrees`)
   if (verdict === 'unchecked') throw new Error(`${path} ${UNCHECKED}`)
   const target = await real(candidate)
-  if (target === null) throw new Error(`${path} does not exist`)
+  if (target === null) throw new Error(`${path} ${FILE_MISSING}`)
   if (!bases.some((base) => isInside(base, target, paths))) throw new Error(`${path} is outside the Project and its worktrees`)
   return target
 }

@@ -1,11 +1,13 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { evidenceCommitOf, evidenceSummary } from '../../../shared/workflow/evidence'
+import { FILE_MISSING } from '../../../shared/ipc/shell'
+import { evidenceCommitOf, evidenceFileAt, evidenceSummary } from '../../../shared/workflow/evidence'
 import type { EvidenceItem, EvidenceLine, Ticket } from '../../../shared/workflow/types'
 import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import { classifyLink } from '../../markdown/links'
 import { StatusChip, type Status } from '../../theme/primitives'
 import { showRevealed } from '../../toast/revealed'
+import { dismissToast, showToast } from '../../toast/toasts'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { evidencePathOf, previewKindOf } from './evidence-files'
 import { EvidencePreview } from './EvidencePreview'
@@ -26,8 +28,9 @@ import '../badges/evidence.css'
 // lies in `<epic>/evidence/` the matrix shows it too (EvidencePreview.tsx, worfy-evidence ticket 12): a thumbnail
 // that opens over the window, a clip that plays in place; not in a window on a Linked machine. The files are those of the
 // main branch commit the lines were read from (`commit`; worfy-results ticket 04), so a Project folder that lags behind
-// main still shows them. worfy checks no link against its source: it
-// does not ask whether a CI run is green (spec of the Epic, decided without the owner, item 6). A Ticket
+// main still shows them. The file that opens outside is the one on the disk all the same: when it is not there, or
+// differs from the one shown, a toast says so (openEvidenceFile, worfy-polish ticket 415). worfy checks no link against
+// its source: it does not ask whether a CI run is green (spec of the Epic, decided without the owner, item 6). A Ticket
 // without checkbox items has no matrix.
 
 /** What the ref of an Evidence line opens. */
@@ -83,6 +86,36 @@ function machineOf(line: Pick<EvidenceLine, 'platform' | 'copy'>): string | null
   return line.copy === '-' ? line.platform : `${line.platform} ${line.copy}`
 }
 
+/** The one toast of a file opened outside: the next file opened replaces it or takes it away. */
+const OPEN_TOAST = 'evidence-file'
+
+/** It stays until closed, as an `error` does: the app that opened the file is in front of the window. */
+const tellOpen = (text: string): void => {
+  showToast({ kind: 'error', key: OPEN_TOAST, text, testId: OPEN_TOAST })
+}
+
+/**
+ * Opens `path` of the Project folder in the system's default program and says what a person must know: why it did not
+ * open, or that it differs from the file shown. `commit` is the main branch commit the matrix reads, null
+ * for the folder; `shown` the address of the preview's file (evidenceFileAt), null for a file with no preview.
+ */
+async function openEvidenceFile(projectId: string, path: string, commit: string | null, shown: string | null): Promise<void> {
+  const name = path.split(/[\\/]/).at(-1) ?? path
+  dismissToast(OPEN_TOAST)
+  const result = await invoke('shell.openInEditor', { projectId, path })
+  if (!result.ok) {
+    if (!result.error.endsWith(FILE_MISSING)) tellOpen(`${name} could not be opened: ${result.error}`)
+    else if (commit === null) tellOpen(`${name} is not in the Project folder.`)
+    else tellOpen(`${name} is not in the Project folder, which seems to lag behind the main branch. Pull the main branch there, then open the file again.`)
+    return
+  }
+  if (result.value.revealedIn !== undefined) showRevealed(result.value.revealedIn)
+  if (commit === null || shown === null || result.value.outcome === 'cancelled') return
+  const differs = await invoke('images.differsOnDisk', { url: shown })
+  if (!differs.ok) console.error('images.differsOnDisk failed:', differs.error)
+  else if (differs.value) tellOpen(`${name} in the Project folder differs from the one shown here, which comes from the main branch. If the folder lags behind, pull the main branch there.`)
+}
+
 function Link({ href, title, onOpen, testId, children }: { href: string; title: string; onOpen: () => void; testId: string; children: ReactNode }) {
   const onClick = (event: MouseEvent) => {
     // The window itself never navigates: the link always leaves through main.
@@ -122,16 +155,13 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
       if (!result.ok) console.error('shell.openExternal failed:', result.error)
     })
   }
-  const openFile = (path: string) => {
+  const openFile = (path: string, shown: string | null) => {
     // In a window on a Linked machine the file lies there: the toast instead of its program.
     if (file.elsewhere) {
       file.show()
       return
     }
-    void invoke('shell.openInEditor', { projectId, path }).then((result) => {
-      if (!result.ok) console.error('shell.openInEditor failed:', result.error)
-      else if (result.value.revealedIn !== undefined) showRevealed(result.value.revealedIn)
-    })
+    void openEvidenceFile(projectId, path, commit, shown)
   }
 
   const sha = (line: EvidenceLine) => {
@@ -145,6 +175,14 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
       </Link>
     )
   }
+  /** The file under a screenshot or video line that main serves, and how it shows; null for any other line. */
+  const previewOf = (line: EvidenceLine) => {
+    const target = refTarget(line.ref, repoUrl, baseDir)
+    if (target.kind !== 'file') return null
+    const kind = previewKindOf(line.kind, target.path)
+    const evidencePath = evidencePathOf(epic, target.label)
+    return kind === null || evidencePath === null ? null : { kind, evidencePath, path: target.path, label: target.label }
+  }
   const ref = (line: EvidenceLine) => {
     const target = refTarget(line.ref, repoUrl, baseDir)
     switch (target.kind) {
@@ -154,26 +192,23 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
             {target.label}
           </Link>
         )
-      case 'file':
+      case 'file': {
+        const previewed = previewOf(line)
         return (
-          <Link href={target.path} title={target.path} onOpen={() => openFile(target.path)} testId="evidence-ref">
+          <Link href={target.path} title={target.path} onOpen={() => openFile(target.path, previewed && evidenceFileAt(projectId, previewed.evidencePath, commit))} testId="evidence-ref">
             {target.label}
           </Link>
         )
+      }
       case 'text':
         return <span>{target.label}</span>
     }
   }
-  /** The thumbnail or the clip under a screenshot or video line whose file main serves; none on a Linked machine. */
+  /** The thumbnail or the clip under a line; none on a Linked machine. */
   const preview = (line: EvidenceLine) => {
-    if (file.elsewhere) return null
-    const target = refTarget(line.ref, repoUrl, baseDir)
-    if (target.kind !== 'file') return null
-    const kind = previewKindOf(line.kind, target.path)
-    const evidencePath = evidencePathOf(epic, target.label)
-    if (kind === null || evidencePath === null) return null
-    // Keyed by the commit too: a file of another commit starts without the failure of the one before.
-    return <EvidencePreview key={`${commit ?? ''}:${evidencePath}`} projectId={projectId} kind={kind} evidencePath={evidencePath} commit={commit} path={target.path} label={target.label} onOpen={openFile} />
+    const found = file.elsewhere ? null : previewOf(line)
+    // Not keyed by the commit: a new one leaves the picture a person looks at alone (EvidencePreview).
+    return found && <EvidencePreview key={`${projectId}:${found.evidencePath}`} projectId={projectId} commit={commit} onOpen={openFile} {...found} />
   }
 
   return (
@@ -195,8 +230,9 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
               </div>
               {item.evidence.length || item.errors.length ? (
                 <ul className="w-evidence__lines">
-                  {item.evidence.map((line) => (
-                    <li key={line.line} className="w-mono w-evidence__line" data-testid="evidence-line">
+                  {/* By its place in the item, not its line in the file: a line added above moves that one. */}
+                  {item.evidence.map((line, at) => (
+                    <li key={at} className="w-mono w-evidence__line" data-testid="evidence-line">
                       {line.kind} {line.verdict}
                       {machineOf(line) === null ? null : ` · ${machineOf(line)}`}
                       {' · '}

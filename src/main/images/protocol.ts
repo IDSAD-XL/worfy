@@ -892,6 +892,21 @@ export async function imageStatus(handler: (request: ImageRequest) => Promise<Re
 }
 
 /**
+ * Whether the file on the disk is another one than the file of the commit `url` names (images.differsOnDisk): both read
+ * as the window gets them, and compared by their bytes. False when there is nothing to tell apart: a commit without the
+ * file, no file on the disk, an address without a commit (one file twice). A file on the disk over the limit is another
+ * one: that of the commit was served.
+ */
+export async function differsOnDisk(handler: (request: ImageRequest) => Promise<Response>, url: string): Promise<boolean> {
+  const disk = new URL(url)
+  disk.searchParams.delete(EVIDENCE_COMMIT_PARAM)
+  const [shown, there] = await Promise.all([url, disk.href].map((each) => handler({ url: each, method: 'GET' })))
+  if (shown!.status !== 200) return false
+  if (there!.status !== 200) return there!.status === 413
+  return !Buffer.from(await shown!.arrayBuffer()).equals(Buffer.from(await there!.arrayBuffer()))
+}
+
+/**
  * Serves the protocol: the stores of this Machine from `locate`, the images of Linked machines from
  * the app's link (src/main/images/remote.ts). Runs once, after the app is ready, before the first window.
  */
