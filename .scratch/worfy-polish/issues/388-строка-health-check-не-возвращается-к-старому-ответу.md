@@ -25,10 +25,13 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [x] Test-ы: установка кончилась во время первой проверки; установка кончилась во время «Check again». Красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-reports.test.ts test/contract/health-harness-row.test.ts --repeats 9` exit 0 · mac - · c90730a562ede7a052d097cd9408e304523bba31
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-reports.test.ts test/contract/health-harness-row.test.ts --repeats 9` exit 0 · mac - · 0fe001b9c459da908356677ebc357f80d6527bbd
 - [x] Test: проверка, начатая после перепроверки, строку заменяет, как прежде.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-reports.test.ts test/contract/health-harness-row.test.ts --repeats 9` exit 0 · mac - · c90730a562ede7a052d097cd9408e304523bba31
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-reports.test.ts test/contract/health-harness-row.test.ts --repeats 9` exit 0 · mac - · 0fe001b9c459da908356677ebc357f80d6527bbd
 - [x] Прежние test-ы First run и Health check зелёные, mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 42 test files that use first-run, exit 0; 25 mutants red · mac - · c90730a562ede7a052d097cd9408e304523bba31
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 44 test files of first-run and its users, exit 0; 35 mutants red · mac - · 0fe001b9c459da908356677ebc357f80d6527bbd
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
