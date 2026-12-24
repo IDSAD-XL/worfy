@@ -798,14 +798,57 @@ describe('a note of a Linked machine whose link breaks', () => {
     expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
   })
 
+  it('nor is what was typed after it, when worfy stops before the pause ends', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('one')
+    fireEvent.change(field(), { target: { value: 'one two' } })
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    expect(storedText()).toBe('one two')
+    // Nothing of the window runs any more: the next one finds what the storage has now.
+    const [name] = storedNotes()
+    const left = localStorage.getItem(name!)!
+    cleanup()
+    localStorage.setItem(name!, left)
+    main.held = null
+    main.other('one, and theirs')
+    await load()
+    await pass(RESEND_MS)
+    expect(field().value).toBe('one two')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+  })
+
+  it('a repeat does not write a text main took over the earlier one an agent put back', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('mine')
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    main.other('saved')
+    main.release()
+    await pass(RESEND_MS)
+    expect(main.written).toEqual(['mine'])
+    expect(field().value).toBe('saved')
+    expect(mark()).toBeNull()
+  })
+
   it('a text sent again and taken before the window closed is saved too', async () => {
     await load()
     main.refusesWrites = 'the disk is full'
     await type('mine')
+    // Typed while the one before waits: only the repeat sends it.
+    await type('mine, longer')
     main.refusesWrites = null
     main.closes = true
     await pass(RESEND_MS)
-    expect(main.text).toBe('mine')
+    expect(main.text).toBe('mine, longer')
     main.other('theirs')
     await load()
     expect(field().value).toBe('theirs')

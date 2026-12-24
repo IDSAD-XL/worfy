@@ -121,10 +121,7 @@ function drop(key: string): void {
  */
 export const toldSaved = (note: UnsavedNote, now: string): boolean => now === note.text && note.known.indexOf(now) === note.known.length - 1
 
-/**
- * A new id for a write of a note's text; undefined in a window of this Machine, whose write is answered while it is there.
- * Reused only to send the same text again.
- */
+/** The id of a new write of a note's text; undefined in a window of this Machine, whose write is answered while it is there. */
 export const newWrite = (): string | undefined => (windowMachine() === null ? undefined : crypto.randomUUID())
 
 /** What a write puts into the note's data. */
@@ -156,16 +153,15 @@ function offerCopy(key: string, text: string): void {
 }
 
 /**
- * main has the text of `note`, or had it. The window's copy of the Layout may still have an older text of it: a worfy that started
- * again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The text then
- * stays here till that load, so the screen does not go back, and typing on is known to go over it.
+ * main has the text of `note`, or had it. The window's copy of the Layout may still have an older text of it: a worfy
+ * that started again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The
+ * text then stays here till that load, so the screen does not go back, and typing on is known to go over it.
  */
 function saved(projectId: string, nodeId: string, note: UnsavedNote): void {
   const key = noteKey(projectId, nodeId)
-  const layout = currentLayout(projectId)
-  const here = textIn(layout, nodeId)
+  const here = textIn(currentLayout(projectId), nodeId)
   const left = unsavedNote(key)
-  if (left !== undefined && here !== undefined && here !== note.text && note.known.includes(here) && !taken(note, nodeIn(layout, nodeId))) keepUnsaved(key, { text: left.text, known: [here, note.text], write: left.write })
+  if (left !== undefined && here !== undefined && here !== note.text && note.known.includes(here)) keepUnsaved(key, { text: left.text, known: [here, note.text], write: left.write })
   else noteSaved(key, note.text)
 }
 
@@ -181,7 +177,7 @@ async function resend(projectId: string, nodeId: string, layout: Layout): Promis
   }
   if (now === note.text || taken(note, nodeIn(layout, nodeId))) return saved(projectId, nodeId, note)
   if (changedElsewhere(note, now)) return
-  const write = note.write ?? newWrite()
+  const write = newWrite()
   keepUnsaved(key, { ...note, known: [now, note.text], write })
   const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: textData(note.text, write), textOver: [now] })
   if (refusal === undefined) return saved(projectId, nodeId, note)
