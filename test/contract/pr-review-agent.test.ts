@@ -8,6 +8,8 @@
 // - main watches the draft file while the Session writes and sends prReview.changed; the watch ends with `done`;
 // - the mark of the end that could not be written once is written by a later look (worfy-polish ticket 378);
 // - prReview.stopAgent (Stop, Take over) stops the Session and marks the draft `stopped`, keeping what the agent wrote;
+// - an Agent review is `writing` while its Session has live background tasks, and after Stop or Take over a person goes on in
+//   that Session (worfy-polish ticket 409);
 // - a draft an earlier run of worfy left `writing` is read as `stopped`, one being written now is not touched
 //   (worfy-polish ticket 349);
 // - a Linked machine is refused both channels before the handler.
@@ -78,6 +80,7 @@ interface SetupOptions {
   script?: string
   readMs?: number
   pollMs?: number
+  tasksGraceMs?: number
   /** The next run of worfy over the folders of this one. */
   after?: Setup
   /** Runs once PrReviewAgent has read the draft or marked the agent in it, before it goes on. */
@@ -156,6 +159,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
     registry: { find: (sessionId) => registry.find(sessionId), get: (sessionId) => registry.get(sessionId) },
     changed: (input) => changed.push(input),
     pollMs: options.pollMs ?? 50,
+    ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
     warn: (message) => void warned.push(message),
   })
   cleanups.push(() => agent.closeAll())
@@ -455,6 +459,81 @@ describe('the watch of an Agent review', () => {
   })
 })
 
+// worfy-polish ticket 409: the turn ended while a Subagent went on, and the review was shown as finished.
+describe('an Agent review whose Session has a background task', () => {
+  /** The Session's turn ended, its background task lives; each look since then has seen both. */
+  async function inBackground(options: SetupOptions = {}): Promise<{ s: Setup; sessionId: string }> {
+    const s = await setup({ script: 'pr-review-agent-tasks', ...options })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    const session = s.registry.get(sessionId)
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    await looks(s)
+    s.releases.release('end')
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    await looks(s)
+    return { s, sessionId }
+  }
+
+  /** Two whole looks of the watch, or as many as it still makes. */
+  async function looks(s: Setup): Promise<void> {
+    s.failLooks(2)
+    await vi.waitFor(() => expect(s.failing() === 0 || s.agent.watching() === 0).toBe(true), { timeout: ms(10_000) })
+  }
+
+  it('is still written after the turn, its comments come, and the end of the turn the task starts ends it', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inBackground()
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'writing' })
+    expect(s.agent.watching()).toBe(1)
+    const changes = s.changed.length
+    await agentWrites(s.file, (draft) => {
+      draft.payload.comments.push({ path: 'src/upload.ts', line: 3, side: 'RIGHT', body: 'A magic number.' })
+      draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+    })
+    await vi.waitFor(() => expect(s.changed.length).toBeGreaterThan(changes), { timeout: ms(10_000) })
+    // The task ended; the turn its notification starts has not begun yet.
+    s.releases.release('task')
+    await vi.waitFor(() => expect(s.registry.get(sessionId).backgroundTasks()).toEqual([]))
+    await looks(s)
+    expect(s.onDisk().agent?.state).toBe('writing')
+    s.releases.release('notified')
+    await vi.waitFor(() => expect(s.registry.get(sessionId).state).toBe('busy'))
+    await looks(s)
+    expect(s.onDisk().agent?.state).toBe('writing')
+    s.releases.release('last')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk()).toMatchObject({ payload: { comments: [{ body: 'A magic number.' }] }, agent: { sessionId, state: 'done' } })
+  })
+
+  it('a task whose end starts no turn: the review is done once the wait for that turn is over', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inBackground({ tasksGraceMs: 200 })
+    expect(s.onDisk().agent?.state).toBe('writing')
+    s.releases.release('task')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
+  it('a task that never ends: the Session that closes ends the review', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inBackground()
+    s.registry.get(sessionId).close()
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+  })
+
+  it('a task that never ends: Stop ends it with the review, and the agent does not go on by itself', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inBackground()
+    ok(await s.call('prReview.stopAgent', pull))
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+    const session = s.registry.get(sessionId)
+    expect(session.backgroundTasks()).toEqual([])
+    expect(s.calls).toContainEqual({ kind: 'close', backgroundTasks: ['task_review_1'] })
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    expect(session.send('Why is this a bug?')).toBe('sent')
+    await vi.waitFor(() => expect(messages(s.calls).at(-1)).toBe('Why is this a bug?'))
+    expect(s.calls.flatMap((each) => (each.kind === 'start' ? [each.resume] : []))).toEqual([null, sessionId])
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+  })
+})
+
 describe('the agent writes while main reads the draft', () => {
   it('a rename refused while a look of main has the file open goes through once the read ends (Windows)', { timeout: ms(30_000) }, async () => {
     const s = await setup({ readMs: 30 })
@@ -485,6 +564,38 @@ describe('prReview.stopAgent', () => {
     expect(s.changed.at(-1)).toEqual(pull)
     // Stopped: a new Agent review may start over it.
     ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'add' }))
+  })
+
+  // worfy-polish ticket 409: the message stayed in the queue for good, "Send queued" and Restart did nothing.
+  it('the person goes on in that Session: their next message reaches the agent, one queued before Stop waits for "Send queued"', { timeout: ms(30_000) }, async () => {
+    const s = await setup()
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    const session = s.registry.get(started.sessionId)
+    await vi.waitFor(() => expect(session.state).toBe('busy'))
+    session.send('Look at the tests too')
+    ok(await s.call('prReview.stopAgent', pull))
+    expect(session.state).toBe('idle')
+    expect(session.queued()).toMatchObject({ items: [{ text: 'Look at the tests too' }], paused: true })
+    expect(messages(s.calls)).toEqual([started.text])
+    expect(session.send('Why is the second comment a bug?')).toBe('sent')
+    await vi.waitFor(() => expect(messages(s.calls)).toEqual([started.text, 'Why is the second comment a bug?']))
+    expect(session.queued().paused).toBe(true)
+    expect(s.onDisk().agent?.state).toBe('stopped')
+  })
+
+  it('Take over of a finished review: the same', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'pr-review-agent-turn' })
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    const session = s.registry.get(started.sessionId)
+    await vi.waitFor(() => expect(session.state).toBe('busy'))
+    s.failLooks(2)
+    await vi.waitFor(() => expect(s.failing()).toBe(0), { timeout: ms(10_000) })
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('done'), { timeout: ms(10_000) })
+    ok(await s.call('prReview.stopAgent', pull))
+    expect(session.send('Why is the second comment a bug?')).toBe('sent')
+    await vi.waitFor(() => expect(messages(s.calls).at(-1)).toBe('Why is the second comment a bug?'))
+    expect(s.onDisk().agent?.state).toBe('stopped')
   })
 
   it('without an Agent review: refused, nothing written', async () => {
