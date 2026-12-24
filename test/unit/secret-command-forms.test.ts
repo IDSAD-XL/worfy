@@ -505,8 +505,9 @@ describe('the forms of a secret in a command line', () => {
   // worfy-polish ticket 379. Each secret holds SECRET; both sides show the text around it as it was.
   const SECRET = 'hunter2madeup'
   /** `value` as JSON put into a string of other JSON `times` times. */
-  const nested = (value: unknown, times: number): string => {
-    let text = JSON.stringify(value)
+  const nested = (value: unknown, times: number): string => escaped(JSON.stringify(value), times)
+  const escaped = (json: string, times: number): string => {
+    let text = json
     for (let i = 0; i < times; i++) text = JSON.stringify(text).slice(1, -1)
     return text
   }
@@ -609,6 +610,10 @@ describe('the forms of a secret in a command line', () => {
     for (const value of [`a"${SECRET}`, `${SECRET}\\`, `${SECRET}"`, `a\\"b\\\\${SECRET}\t"`.replace('\t', '')]) {
       expectHidden(nested({ token: value, note: 'x' }, times), nested(value, times).slice(2 ** times, -(2 ** times)))
     }
+    // An escape JSON.stringify does not write, as PHP and Go do.
+    for (const value of [String.raw`${SECRET}\/b9`, String.raw`${SECRET}\u0026b9`]) {
+      expectHidden(escaped(`{"token":"${value}","note":"x"}`, times), escaped(value, times))
+    }
     const long = `${SECRET}${'x'.repeat(3000)}`
     expectHidden(nested({ token: long }, times), long)
   })
@@ -622,6 +627,9 @@ describe('the forms of a secret in a command line', () => {
       const text = nested(value, times)
       expect(mask(text)).toBe(text)
     }
+    // A secret as the name of a variable, not as a name in JSON.
+    const text = nested({ cache_key: SECRET }, times)
+    expect(mask(text)).toBe(text)
   })
 
   it('reads a value of nested JSON between quotes of one depth only', () => {

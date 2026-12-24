@@ -29,12 +29,12 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 
 ## Готово, когда
 
-- [ ] Test на каждый из пяти пунктов, красный без исправления.
+- [x] Test на каждый из пяти пунктов, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts test/unit/quote-store.test.tsx` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts` exit 0 · mac - · 780f984d369ea05d43ca1a4833aea25af9ca9b75
-- [ ] Прежние test-ы черновиков и комментариев зелёные; правка человека не теряется.
+- [x] Прежние test-ы черновиков и комментариев зелёные; правка человека не теряется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 21 test files of the direct users, 1323 tests, exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
-- [ ] Mutant-ы красные. Документы, где поведение описано, говорят то же.
+- [x] Mutant-ы красные. Документы, где поведение описано, говорят то же.
   - evidence: test-run pass · 23 mutants red; `node scripts/check-feature-docs.mjs` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
   - evidence: test-run pass · 9 more mutants red after the review; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 780f984d369ea05d43ca1a4833aea25af9ca9b75
 - [ ] CI PR-а зелёный.
