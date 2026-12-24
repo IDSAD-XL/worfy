@@ -273,8 +273,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     if (!result.ok) {
       setProblem(result.error)
       setTools((was) => {
-        // An answer of the service that came meanwhile is newer than the one from before.
-        if (was[id]?.state === 'known') return was
+        // An answer of the service or a Sign out that came meanwhile is newer than what the row showed before.
+        if (was[id]?.state !== 'checking') return was
         const rest = Object.fromEntries(Object.entries(was).filter(([key]) => key !== id))
         return before?.state === 'known' ? { ...rest, [id]: before } : rest
       })

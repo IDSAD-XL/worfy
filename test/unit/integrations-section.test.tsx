@@ -599,6 +599,22 @@ describe('Sign in with OAuth', () => {
     expect(within(row(O.id)).getByTestId('integration-cost').textContent).toBe(cost)
   })
 
+  it('Sign out while the sign-in window is open is not undone when the window closes', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    let closeWindow: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (closeWindow = resolve))
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await open()
+    for (const name of ['Re-sign in', 'Sign out']) {
+      fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+      await flush()
+    }
+    closeWindow({ ok: false, error: 'The sign-in window was closed before the sign-in finished.' })
+    await flush()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+  })
+
   it('an answer of the service that comes while the sign-in window is open stays when the window closes', async () => {
     project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
     await open()
