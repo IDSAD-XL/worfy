@@ -30,11 +30,14 @@ Source: чтение кода 2026-12-24 (области, до которых н
 
 - [x] Test на оба случая и на обратную сторону, красный без исправления: отказ до первой записи, с именами файлов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts --repeats 9` exit 0; без исправления 10 из 21 красные · mac - · 7381d7d95a7799bffffa884874353ec319668dcd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts --repeats 9` exit 0 · mac - · 9f5a313089909b9b9b8c4f33648948185eff1f37
 - [x] Прежние test-ы переноса зелёные; остановка на полпути с `.DS_Store` на другой стороне откатывается.
   - evidence: test-run pass · `bash harness/bin/tests/profile-set-move.test.sh` exit 0 · mac - · 7381d7d95a7799bffffa884874353ec319668dcd
   - evidence: test-run pass · `bash harness/bin/tests/profile-set-move-recover.test.sh` exit 0 · mac - · 7381d7d95a7799bffffa884874353ec319668dcd
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set-move.test.sh` exit 0; `bash harness/bin/tests/profile-set-move-recover.test.sh` exit 0 · mac - · 9f5a313089909b9b9b8c4f33648948185eff1f37
 - [x] Mutant-ы красные. `docs/features/projects.md` называет новый отказ в списке причин.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 20 mutant-ов, все красные · mac - · 7381d7d95a7799bffffa884874353ec319668dcd
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; ещё 20 mutant-ов, все красные · mac - · 9f5a313089909b9b9b8c4f33648948185eff1f37
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -59,6 +62,20 @@ Source: чтение кода 2026-12-24 (области, до которых н
 
 - Пустая папка на другой стороне теперь тоже свободна. Откат её удаляет: файлов в ней не было.
 - Игнорируемый `node_modules` внутри `.scratch/` тоже остановит перенос: его надо убрать оттуда.
-- Шапка `harness/bin/profile-set` и `harness/profiles/README.md` нового отказа не называют: они вне файлов Ticket-а.
+- Часть файлов пути в git под `docs/adr`, часть под `docs/ADR`: перенос видит первые и про вторые молчит. Отказ есть, только когда под именем из
+  Profile нет ни одного.
 
-20 mutant-ов, все красные. gate fast не запускался: полный run делает CI. На Windows здесь не проверялось.
+20 mutant-ов в первой версии и 20 после review, все красные. gate fast не запускался: полный run делает CI. На Windows здесь не проверялось.
+
+### Раунд 1 review
+
+VERIFIED, пять мелочей закрыты.
+
+- **Откат после обрыва не пишет поверх нового файла человека.** `.scratch/` в `.gitignore`, файлы добавлены через `git add -f`: `git status` о новом
+  файле на месте уехавшего молчал, и откат его терял. Теперь перенос смотрит на диск: стоит что-то на месте убранного файла (сам файл, служебный
+  тоже, или файл либо ссылка вместо папки) — отказ с именем, marker остаётся.
+- **Путь, под которым git ничего не числит**, хотя файлы там есть (`docs/ADR` в git при `docs/adr` в Profile, игнорируемая ссылка `docs`), — отказ с
+  именем пути, а не «moved».
+- **Чужой репозиторий внутри** (`.scratch/clone/`): отказ советует только убрать папку, `git add -f` его не добавит.
+- Test-ы для выживших mutant-ов: `.git/info/exclude`, `docs/product`, `Desktop.ini` в другом регистре, `--literal-pathspecs`, ссылка в никуда.
+- Причины отказа названы в шапке `harness/bin/profile-set`, `harness/profiles/README.md` и guide (`en.json`, `ru.json`).
