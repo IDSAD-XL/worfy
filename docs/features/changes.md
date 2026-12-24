@@ -415,7 +415,8 @@ a file with uncommitted edits, HEAD for the other files of a worktree and for a 
 the merge-base for the old side. Which files have uncommitted edits main reads once per list with
 `git diff --raw --numstat --no-renames -z <head>` against the head the answer names (read only, as every read of this
 page), by content and mode, so a committed file that was only written again is not one of them. A binary file `--numstat`
-names for its time alone is asked for once more by its patch, which is empty when the content is the same. main gives each file of the answer of
+names for its time alone is asked for once more by its patch, which is empty when the content is the same; one whose name is not in Unicode NFC
+is not asked for, as git on macOS would look for another name, and stays in the list. main gives each file of the answer of
 `changes.list` the field `uncommitted`: true for those files and the new ones git does not track, false on a branch
 checked out nowhere and in a Commit scope, true for every file of Uncommitted.
 

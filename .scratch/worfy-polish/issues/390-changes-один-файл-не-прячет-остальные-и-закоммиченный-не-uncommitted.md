@@ -29,8 +29,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [x] Test-ы на настоящем git на каждый пункт, красные без исправления, и test на смену одного режима.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts test/unit/changes-view.test.tsx --repeats 9 -t "written again, new files git|uncommitted is told against|lines could not be counted"` exit 0; на коде main красные · mac - · 1c93d1d39c2784773eae6fc0be3d610bc590ef74
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts --repeats 9 -t "written again, new files git|uncommitted is told against"` exit 0; раунд 1 · mac - · 8428ec2c9c38db079dc515b33a32552291838f47
 - [x] Прежние test-ы Changes зелёные, mutant-ы красные. `docs/features/changes.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 20 файлов Changes, комментариев и Review mode exit 0; 18 mutant-ов красные · mac - · 1c93d1d39c2784773eae6fc0be3d610bc590ef74
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` 14 файлов Changes и Review mode exit 0; 5 новых mutant-ов красные; раунд 1 · mac - · 8428ec2c9c38db079dc515b33a32552291838f47
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -60,4 +62,12 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - На Windows не проверены symlink-и (нужна привилегия) и файл без права чтения; сбой git на одном файле там проверяет test с подставленным ответом.
   Замена `\` на `/` в цели ссылки на Windows сделана по поведению Git for Windows, test-а нет.
 
-18 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
+**Раунд 1 ревью** (REJECTED: пробел в test-ах и один редкий случай):
+
+- Test держит, с чем сравнивается двоичный файл: новая версия файла из main, закоммиченная в Ticket-е и записанная заново, остаётся в All changes
+  (`M`) и не «uncommitted».
+- Test-ы держат, что файл остаётся в списке, когда git не ответил или назвал чужой файл.
+- Исправлено: изменённый двоичный файл, имя которого в git записано в NFD, на macOS пропадал из списка. Имя не в NFC больше не спрашивается, и такой
+  файл остаётся в списке — в том числе когда у него сменилось только время.
+
+23 mutant-а, все красные. gate fast не запускался: полный run делает CI.

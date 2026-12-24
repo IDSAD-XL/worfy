@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 390 · PR: - · Language: ru
 
 ## 2. Что не закоммичено — по содержимому и режиму
 
-Code: `src/main/changes/scopes.ts:286-291` · key lines: 288, 290
+Code: `src/main/changes/scopes.ts:287-292` · key lines: 289, 291
 
 ```ts
 async function uncommittedPaths(context: ChangesContext): Promise<Set<string>> {
@@ -30,11 +30,11 @@ async function uncommittedPaths(context: ChangesContext): Promise<Set<string>> {
 
 ## 3. Двоичный файл, которого коснулись
 
-Code: `src/main/changes/scopes.ts:241-253` · key lines: 242, 246, 250
+Code: `src/main/changes/scopes.ts:242-254` · key lines: 243, 247, 251
 
 ```ts
 async function withoutTouched(context: ChangesContext, revs: string[], files: ListedFile[]): Promise<ListedFile[]> {
-  const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null).map((file) => file.path)
+  const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null && file.path === file.path.normalize('NFC')).map((file) => file.path)
   const same = new Set<string>()
   const chunks = Array.from({ length: Math.ceil(asked.length / TOUCHED_PATHS) }, (_, index) => asked.slice(index * TOUCHED_PATHS, (index + 1) * TOUCHED_PATHS))
   await runPool(chunks, UNTRACKED_AT_ONCE, async (paths) => {
@@ -52,7 +52,7 @@ async function withoutTouched(context: ChangesContext, revs: string[], files: Li
 - Почему здесь: ticket просит называть только файлы с другим содержимым, а `--numstat` двоичный файл с новым временем называет всё равно.
 - Без него: закоммиченная картинка, записанная заново, осталась бы «uncommitted», а картинка из main — среди файлов Ticket-а.
 - Требование: [Что делаем](../issues/390-changes-один-файл-не-прячет-остальные-и-закоммиченный-не-uncommitted.md#что-делаем)
-- Риски и пробелы test-ов: сбой git или непонятный patch оставляют файлы в списке; этот случай test-ом не покрыт.
+- Риски и пробелы test-ов: сбой git и patch чужого файла оставляют файлы в списке, это держат test-ы. Имя не в NFC не спрашивается: на macOS git искал бы его в NFC и не нашёл, поэтому такой файл остаётся в списке, даже если сменилось только время.
 
 ## 4. Новый файл: прочитан или нет
 
@@ -134,13 +134,13 @@ async function untrackedBlobs(context: ChangesContext, read: ReadonlyMap<string,
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 20 файлах Changes, комментариев и Review mode — exit 0; новые test-ы с `--repeats 9` — exit 0; на коде main они красные, кроме test-а на смену режима.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 18 mutant-ов красные. gate fast не запускался: полный run делает CI.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 23 mutant-а красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему одного `--numstat` не хватило?
 Ответ: для двоичного файла он печатает `-` и тогда, когда сменилось только время. Отличие видно только по patch-у: у прежнего файла он пуст.
-Строки: `src/main/changes/scopes.ts:241-253`
+Строки: `src/main/changes/scopes.ts:242-254`
 
 ### 2. Чем код 1 у нового файла отличается от кода 1 у файла, который исчез?
 Ответ: у первого есть запись со счётом, у второго её нет — только сообщение в stderr. Без записи это сбой.
