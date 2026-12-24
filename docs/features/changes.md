@@ -19,7 +19,19 @@ worktree, though git lists it until `git worktree prune`: its branch is read, wi
 read stays the Ticket's worktree, and the answer carries the error. A checkout whose git directory lies elsewhere (a
 submodule, `git init --separate-git-dir`) is read as any other. A Project over several repositories gives one answer
 per repository, and the repository is the top level of every answer. A repository where the Ticket has neither a
-worktree nor a branch is left out.
+worktree nor a branch is left out, and so is a folder outside git.
+
+While git has stopped in the middle of a rebase — on a conflict, or on a step an interactive rebase stops at — no
+branch is checked out in the worktree (its `HEAD` is detached), and the branch still points to the commits from before the
+rebase. Changes reads the worktree all the same, under the name of the branch the rebase will give back, with
+Uncommitted and the conflicts being resolved. The head it names is the `HEAD` the rebase has reached, and the base is the
+merge-base with that `HEAD`: the commits replayed so far are shown, and those still to be replayed are not until the
+rebase goes on. A worktree with a detached `HEAD` and no rebase belongs to no Ticket.
+
+A repository git could not read — a folder of another owner, a run that did not finish in time, a folder that is gone —
+is not left out: its answer has no files and carries the words of git («git worktree failed: fatal: detected dubious
+ownership…»), and the Ticket's other repositories are shown. The view says «Ticket … has no worktree or branch to read»
+only when git answered in every repository and the Ticket has neither there.
 
 #### The base
 
@@ -115,7 +127,8 @@ The base comes from the facts of the Profile main already keeps for the workflow
 - `src/main/changes/git.ts` — the reading runner: the list of commands, the settings of every run, the limit of the
   output.
 - `src/main/changes/subjects.ts` — the Ticket's worktree or branch in each repository, through the worktree and
-  branch readers of `src/main/workflow/reader.ts`.
+  branch readers of `src/main/workflow/reader.ts`; the branch of a rebase, from `rebase-merge/head-name` or
+  `rebase-apply/head-name` in the git directory of the worktree; the error of a repository git could not read.
 - `src/main/changes/base.ts` — the base and the merge-base.
 - `src/main/changes/scopes.ts` — the scopes: the list of files, one file's patch with the folding, the commits, the
   branches to compare against.
@@ -129,7 +142,8 @@ time limits; a refused command starts no process), `test/contract/changes-read.t
 repositories in a temporary folder, a Ticket in two repositories, a Ticket on the checkout itself with the edge cases
 — a staged file, Hide whitespace, type changes, a merge commit, a patch past 1 MB, paths outside the repository —, the
 branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone or cannot be
-read, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are, and
+read, a worktree stopped in a merge and in an apply rebase, a detached one without a rebase, a repository git refuses or
+does not answer in, a folder outside git, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are,
 files only written again, a new file git cannot open, new links, and
 the check that the files of `.git` are the same after every read). The contract test runs on the Windows runner of
 CI too; the type changes and the new links are skipped there, as making a link on Windows needs a privilege the runner
@@ -476,10 +490,12 @@ The subject of Changes may be a pull request: its repository `owner/name`, its n
 commit. [Review mode](pr-inbox.md#review-mode) of the Pull requests view opens it: the same tree and diff as the
 Changes view, which shows a Ticket. A row of the PR inbox without its head or base commit opens no diff.
 
-- **Read locally when it can be.** When the PR's repository is the `origin` of a checkout of the Project and both its
-  commits are in that checkout, the diff is read with the same reading git as a Ticket's: the PR is a branch checked
+- **Read locally when it can be.** When the PR's repository is the `origin` of a checkout of the Project and every
+  commit the read names is in that checkout — the head, the base, and in Commit and Since my review the commit of the
+  scope — the diff is read with the same reading git as a Ticket's: the PR is a branch checked
   out nowhere whose base is the PR's base commit. «Show whole file» works. worfy never fetches: a commit that is not
-  in the checkout sends the read to GitHub instead.
+  in the checkout sends the read to GitHub instead. So after a force-push Since my review comes from GitHub when the
+  reviewed commit was never fetched, while All changes is still read locally.
 - **Else read from GitHub.** The files come from GitHub's list of the PR's files, page after page. GitHub lists at
   most 3,000 files of a PR; past that the tree says «GitHub lists the first 3,000 files». A file GitHub sends without
   a patch — too large, or binary — reads «Large diff · Open on GitHub». An added or removed file, a change of mode or
@@ -514,14 +530,15 @@ Amendment of 2026-11-20.
 
 - `src/main/changes/github.ts` — the files of GitHub as the screen lists them, a patch into hunks, the pages, the
   memory by Project, head and base, the `gh api <path>` call itself (`ghApiGet`).
-- `src/main/ipc/changes.ts` — where a PR is read: the checkout whose `origin` is its repository and which has both
-  commits, else GitHub.
+- `src/main/ipc/changes.ts` — where a PR is read: the checkout whose `origin` is its repository and which has every
+  commit the read names, else GitHub.
 - `src/renderer/changes/DiffPane.tsx` — the threads on their lines by side and scope, and the list of the others,
   «Large diff · Open on GitHub», «View file on GitHub»; `src/renderer/changes/FileTree.tsx` — «GitHub lists the first
   3,000 files».
 
 Tests: `test/unit/changes-github-patch.test.ts` (a patch of GitHub into hunks, a file without patch, a rename, a
 binary file), `test/contract/changes-pr.test.ts` (the local path and the GitHub path over the gh stand-in: 3,000 files,
-a file without patch, the memory by Project, head and base, Commit, Since my review, no fetch, the index untouched,
+a file without patch, the memory by Project, head and base, Commit, Since my review, the two from GitHub when their
+commit is not in the checkout, no fetch, the index untouched,
 no `--method` in the call the app builds), `test/unit/changes-view.test.tsx` (the threads by side, line and scope, the
 notes and the links of a PR's diff), `test/contract/pr-inbox.test.ts` (the side of a thread).

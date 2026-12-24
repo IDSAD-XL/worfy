@@ -10,6 +10,9 @@
 //   did not, so a plain `git diff` there writes `.git/worktrees/<name>/index`; the test shows it does, so the check
 //   would see such a write.
 //
+// - A worktree in the middle of a rebase, a repository git refuses or does not answer in, a folder outside git
+//   (worfy-polish ticket 389).
+//
 // HOME of every git call is the temporary folder (the tester's ~/.gitconfig is never read), and the auto
 // maintenance of git is off in the test's own calls (NO_GIT_MAINTENANCE): git 2.56 starts it after a commit and its
 // lock file comes and goes while the test compares the files. The same tests run on the Windows runner of CI.
@@ -1060,6 +1063,240 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       write(tree, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
       expect(await read(named)).toEqual([{ kind: 'worktree', branch: 'ep/07', scopes: WORKTREE_SCOPES, error: null, files: edited }])
       expect(await read({ epic: 'ep', num: 8 })).toMatchObject([{ kind: 'branch', branch: 'ep/08', error: null, files: [] }])
+    })
+  })
+
+  // git lists such a worktree `detached`; the branch still points to the commits before the rebase (worfy-polish 389).
+  describe('a worktree in the middle of a rebase', () => {
+    /** The Ticket's two commits on `branch` in `tree`, then a commit of main the first of them does not conflict with. */
+    function diverged(branch: string): { onto: string } {
+      gitIn(repo, 'worktree', 'add', '-q', '-b', branch, tree)
+      commit(tree, 'work', { 'b.txt': 'work\n' })
+      commit(tree, 'edit', { 'a.txt': 'TICKET\n' })
+      return { onto: commit(repo, 'main moves on', { 'a.txt': 'MAIN\n' }) }
+    }
+    const stopped = (dir: string, ...options: string[]): void => expect(() => gitIn(dir, 'rebase', ...options, 'main')).toThrow()
+
+    it.each([
+      ['git rebase --merge', '--merge', 'rebase-merge'],
+      ['git rebase --apply', '--apply', 'rebase-apply'],
+    ])('reads the worktree %s stopped in, from the HEAD the rebase has reached', async (_name, option, state) => {
+      const { onto } = diverged('ep/07')
+      stopped(tree, option)
+      const gitDir = gitIn(tree, 'rev-parse', '--absolute-git-dir')
+      expect(readFileSync(join(gitDir, state, 'head-name'), 'utf8').trim()).toBe('refs/heads/ep/07')
+      write(tree, { 'a.txt': 'RESOLVED\n', 'new.txt': 'new\n' })
+      const before = snapshot(join(repo, '.git'))
+
+      const resolved = [
+        ['a.txt', true],
+        ['b.txt', false],
+        ['new.txt', true],
+      ]
+      expect(await read({ epic: 'ep', num: 7 })).toEqual([{ kind: 'worktree', branch: 'ep/07', scopes: WORKTREE_SCOPES, error: null, files: resolved }])
+      const layout: ProjectLayout = { ...fullLayout(repo), repos: [{ name: 'repo', path: repo }], finish: 'local-green', mainBranch: 'main' }
+      const call = caller(changesHandlers({ project: async () => ({ root: repo, layout }), git }))
+      const at = { projectId: 'p', subject: { kind: 'ticket' as const, epic: 'ep', num: 7 } }
+      const [entry] = (await call(changesScopes, at)).repos
+      expect(entry).toMatchObject({ headSha: gitIn(tree, 'rev-parse', 'HEAD'), base: { mergeBase: onto } })
+      expect(entry!.headSha).not.toBe(gitIn(repo, 'rev-parse', 'ep/07'))
+      expect((await call(changesCommits, { ...at, repo: 'repo' })).commits.map((each) => each.subject)).toEqual(['work'])
+      expect((await call(changesList, { ...at, scope: { kind: 'uncommitted' } })).repos[0]!.files.map((file) => file.path)).toEqual(['a.txt', 'new.txt'])
+      expect(snapshot(join(repo, '.git'))).toEqual(before)
+    })
+
+    it('of a Ticket whose `Branch:` line names the branch, over another worktree on `<epic>/<NN>`', async () => {
+      gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', join(root, 'earlier'))
+      diverged(BRANCH)
+      stopped(tree)
+      expect(await read(named)).toMatchObject([{ kind: 'worktree', branch: BRANCH, error: null }])
+      // Without the line that branch is nobody's, and the other worktree is the Ticket's.
+      expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'worktree', branch: 'ep/07', error: null }])
+    })
+
+    it('of the checkout itself, of one whose git directory lies elsewhere, of a submodule, of a worktree of a bare repository', async () => {
+      const apart = join(root, 'apart')
+      gitIn(root, 'init', '-q', '--separate-git-dir', join(root, 'apart.git'), apart)
+      commit(apart, 'start', { 'a.txt': 'one\n' })
+      const above = join(root, 'super')
+      gitIn(root, 'init', '-q', above)
+      gitIn(above, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', repo, 'sub')
+      gitIn(root, 'clone', '-q', '--bare', repo, join(root, 'bare.git'))
+      gitIn(join(root, 'bare.git'), 'worktree', 'add', '-q', tree, 'main')
+      for (const checkout of [repo, apart, join(above, 'sub'), tree]) {
+        gitIn(checkout, 'checkout', '-q', '-b', 'ep/07')
+        commit(checkout, 'edit', { 'a.txt': 'TICKET\n' })
+        gitIn(checkout, 'checkout', '-q', 'main')
+        commit(checkout, 'main moves on', { 'a.txt': 'MAIN\n' })
+        gitIn(checkout, 'checkout', '-q', 'ep/07')
+        stopped(checkout)
+        repo = checkout
+        expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'worktree', branch: 'ep/07', error: null, files: [['a.txt', true]] }])
+        expect((await ticketSubjects([{ name: 'repo', path: checkout }], named, git))[0]!.cwd).toBe(checkout)
+      }
+    })
+
+    it('a detached HEAD without a rebase of the Ticket is nobody’s worktree: the commits of the branch are read', async () => {
+      diverged('ep/07')
+      const asBranch = [{ kind: 'branch', branch: 'ep/07', scopes: ['all', 'commit', 'compare'], error: null, files: [['a.txt', false], ['b.txt', false]] }]
+      gitIn(tree, 'checkout', '-q', '--detach')
+      write(tree, { 'new.txt': 'new\n' })
+      expect(await read({ epic: 'ep', num: 7 })).toEqual(asBranch)
+      // A rebase of the detached HEAD names no branch (`head-name` is «detached HEAD»).
+      stopped(tree)
+      expect(await read({ epic: 'ep', num: 7 })).toEqual(asBranch)
+    })
+
+    it('found by the relative path of its git directory, past a state no one can read', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      const gitDir = gitIn(tree, 'rev-parse', '--absolute-git-dir')
+      // What git 2.48 writes with worktree.useRelativePaths.
+      writeFileSync(join(gitDir, 'gitdir'), `${relative(gitDir, join(tree, '.git'))}\n`)
+      gitIn(repo, 'worktree', 'add', '-q', '--detach', join(root, 'review'))
+      mkdirSync(join(repo, '.git', 'worktrees', 'review', 'rebase-merge', 'head-name'), { recursive: true })
+      writeFileSync(join(repo, '.git', 'worktrees', 'stray'), '')
+      expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, git)).toMatchObject([{ kind: 'worktree', cwd: tree, branch: 'ep/07', headSha: gitIn(tree, 'rev-parse', 'HEAD') }])
+    })
+
+    it('git refuses its folder: the words of git, not the commits from before the rebase', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      const refusing: ChangesGit = async (cwd, args, options) => (cwd === tree ? { code: 128, stdout: '', bytes: 0, truncated: false, stderr: 'fatal: detected dubious ownership' } : git(cwd, args, options))
+      expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, refusing)).toMatchObject([{ branch: 'ep/07', headSha: '', error: 'git rev-parse failed: fatal: detected dubious ownership' }])
+    })
+
+    it('left behind for another branch in the same folder: the commits of the Ticket’s branch are read', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      gitIn(tree, 'reset', '-q', '--hard')
+      gitIn(tree, 'checkout', '-q', '-b', 'other')
+      expect(readFileSync(join(gitIn(tree, 'rev-parse', '--absolute-git-dir'), 'rebase-merge', 'head-name'), 'utf8')).toContain('ep/07')
+      expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', branch: 'ep/07', error: null }])
+    })
+
+    it('is nobody’s for another Ticket, and its deleted folder is not taken for the detached checkout', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      expect(await read({ epic: 'ep', num: 8 })).toEqual([])
+      removeTestTree(tree)
+      gitIn(repo, 'checkout', '-q', '--detach')
+      expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', branch: 'ep/07', error: null }])
+    })
+
+    it('runs git as many times with twelve detached worktrees as with one', async () => {
+      gitIn(repo, 'branch', 'ep/07')
+      let runs = 0
+      const counting: ChangesGit = (cwd, args, options) => {
+        runs += 1
+        return git(cwd, args, options)
+      }
+      const runsOf = async (kind: 'branch' | 'worktree'): Promise<number> => {
+        runs = 0
+        expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, counting)).toMatchObject([{ kind }])
+        return runs
+      }
+      const detached = (from: number, to: number): void => {
+        for (let at = from; at <= to; at++) gitIn(repo, 'worktree', 'add', '-q', '--detach', join(root, `review-${at}`))
+      }
+      detached(1, 1)
+      const one = await runsOf('branch')
+      detached(2, 12)
+      expect(await runsOf('branch')).toBe(one)
+      // The Ticket's own worktree is in the list: nothing else is asked.
+      gitIn(repo, 'worktree', 'add', '-q', tree, 'ep/07')
+      expect(await runsOf('worktree')).toBe(1)
+    })
+  })
+
+  // «No worktree or branch» is said only when git said so (worfy-polish 389).
+  describe('a repository git does not read', () => {
+    const t07 = { kind: 'ticket' as const, epic: 'ep', num: 7 }
+    const DUBIOUS = "fatal: detected dubious ownership in repository at '/x/api'\nTo add an exception for this directory, call:"
+    /** What a failed run answers: git's exit code (null when it was stopped) and its words. */
+    const answer = (code: number | null, stderr: string) => ({ code, stdout: '', bytes: 0, truncated: false, stderr })
+
+    /** The channels over the repositories `api`, whose git is `broken`, and `web`, which is read. */
+    function two(broken: ChangesGit) {
+      const web = join(root, 'web')
+      const api = join(root, 'api')
+      for (const folder of [web, api]) gitIn(root, 'clone', '-q', repo, folder)
+      gitIn(web, 'checkout', '-q', '-b', 'ep/07')
+      write(web, { 'a.txt': 'one\ntwo\n' })
+      const layout: ProjectLayout = { ...fullLayout(root), repos: [{ name: 'api', path: api }, { name: 'web', path: web }], finish: 'local-green', mainBranch: 'main' }
+      const stand: ChangesGit = (cwd, args, options) => (cwd === api ? broken(cwd, args, options) : git(cwd, args, options))
+      return { api, call: caller(changesHandlers({ project: async () => ({ root, layout }), git: stand })) }
+    }
+
+    it.each([
+      ['refuses the folder of another owner', answer(128, DUBIOUS), "git worktree failed: fatal: detected dubious ownership in repository at '/x/api'"],
+      ['did not finish in time', answer(null, 'git worktree did not finish in 60000 ms'), 'git worktree failed: git worktree did not finish in 60000 ms'],
+      ['says nothing', answer(1, ''), 'git worktree failed: exit code 1'],
+    ])('git %s: the repository comes with the words of git, the other one is read', async (_name, failed, error) => {
+      const asked: string[] = []
+      const { api, call } = two(async (_cwd, args) => {
+        asked.push(args[0]!)
+        return failed
+      })
+      const scopes = (await call(changesScopes, { projectId: 'p', subject: t07 })).repos
+      expect(scopes).toMatchObject([
+        { repo: 'api', kind: 'branch', branch: 'ep/07', headSha: '', base: null, scopes: ['all'], branches: [], error, checkout: api, worktree: '' },
+        { repo: 'web', kind: 'worktree', branch: 'ep/07', error: null },
+      ])
+      // A git that was stopped is not asked again: it could hang as long.
+      expect(asked).toEqual(failed.code === null ? ['worktree'] : ['worktree', 'rev-parse'])
+      for (const kind of ['all', 'uncommitted'] as const) {
+        const lists = (await call(changesList, { projectId: 'p', subject: t07, scope: { kind } })).repos
+        expect(lists.map((list) => [list.repo, list.error, list.files.map((file) => file.path)])).toEqual([
+          ['api', error, []],
+          ['web', null, ['a.txt']],
+        ])
+      }
+      await expect(call(changesCommits, { projectId: 'p', subject: t07, repo: 'api' })).rejects.toThrow(error)
+      await expect(call(changesFile, { projectId: 'p', subject: t07, repo: 'api', scope: { kind: 'all' }, path: 'a.txt' })).rejects.toThrow(error)
+    })
+
+    it('git lists the worktrees but not the branches: the same', async () => {
+      const { call } = two(async (cwd, args) => (args[0] === 'for-each-ref' ? answer(128, 'fatal: unexpected line in .git/packed-refs') : git(cwd, args)))
+      const [entry] = (await call(changesScopes, { projectId: 'p', subject: t07 })).repos
+      expect(entry).toMatchObject({ repo: 'api', error: 'git for-each-ref failed: fatal: unexpected line in .git/packed-refs' })
+      // The branch of the `Branch:` line is the name shown.
+      const [byLine] = (await call(changesScopes, { projectId: 'p', subject: { ...t07, branch: BRANCH } })).repos
+      expect(byLine).toMatchObject({ repo: 'api', branch: BRANCH })
+    })
+
+    it('git stops answering after the list of the worktrees, or refuses a folder below the top of a repository', async () => {
+      const slow = (option: string) => two(async (cwd, args) => (args[1] === option ? answer(null, 'git rev-parse did not finish in 60000 ms') : git(cwd, args)))
+      for (const option of ['--git-common-dir', '--show-toplevel']) {
+        const { call } = slow(option)
+        expect((await call(changesScopes, { projectId: 'p', subject: t07 })).repos[0]).toMatchObject({ repo: 'api', error: 'git rev-parse failed: git rev-parse did not finish in 60000 ms' })
+        for (const folder of ['web', 'api']) removeTestTree(join(root, folder))
+      }
+      const below = join(repo, 'below')
+      mkdirSync(below)
+      expect(await ticketSubjects([{ name: 'below', path: below }], t07, async () => answer(128, DUBIOUS))).toMatchObject([{ repo: 'below', error: expect.stringContaining('dubious ownership') }])
+    })
+
+    it('a checkout whose folder is gone, and one whose `.git` leads nowhere', async () => {
+      // git's words in English, whatever the tester's language.
+      vi.stubEnv('LC_ALL', 'C')
+      const gone = join(root, 'gone')
+      const torn = join(root, 'torn')
+      write(torn, { '.git': `gitdir: ${join(root, 'nowhere')}\n` })
+      const subjects = await ticketSubjects([{ name: 'gone', path: gone }, { name: 'torn', path: torn }], t07, git)
+      expect(subjects.map(({ repo: name, error }) => [name, error])).toEqual([
+        ['gone', `Project folder not found: ${gone}`],
+        ['torn', expect.stringMatching(/^git worktree failed: .*not a git repository/u)],
+      ])
+    })
+
+    it('a folder outside git, one with no branch of the Ticket and a bare repository beside its worktrees are left out, as before', async () => {
+      const plain = join(root, 'plain')
+      const beside = join(root, 'beside')
+      mkdirSync(plain)
+      gitIn(root, 'clone', '-q', '--bare', repo, join(beside, '.bare'))
+      write(beside, { '.git': 'gitdir: ./.bare\n' })
+      expect(await ticketSubjects([plain, repo, beside].map((path) => ({ name: path, path })), t07, git)).toEqual([])
     })
   })
 
