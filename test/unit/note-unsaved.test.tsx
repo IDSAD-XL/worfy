@@ -4,11 +4,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { replacesUnseen } from '../../src/shared/layout/types'
 
 const M = '0b7c4a52-3c1e-4f6e-9a4b-6d2f0c1e8a11'
 const PROJECT = 'shop-00000000'
 const SEND_MS = 200
 const RESEND_MS = 5000
+const CHANGED = 'The note was changed elsewhere meanwhile'
 
 /** The main that has the note: on Linked machine M, or this Machine's own. */
 class Main {
@@ -23,6 +25,10 @@ class Main {
   refusesNext: string | null = null
   /** The next write is done, and its answer is lost. */
   losesAnswer = false
+  /** Runs once, right before the next write. */
+  beforeWrite: (() => void) | null = null
+  /** A worfy that does not know `textOver`: it writes whatever the note has. */
+  old = false
   /** Calls wait, as in a drop of less than 10 seconds. */
   held: (() => void)[] | null = null
   readonly calls: string[] = []
@@ -46,8 +52,12 @@ class Main {
       this.refusesNext = null
       return { ok: false, error }
     }
-    const { op } = input as { op: { op: string; data: { text: string } } }
+    const { op } = input as { op: { op: string; data: { text: string }; textOver?: string[] } }
     expect(op.op).toBe('patchData')
+    this.beforeWrite?.()
+    this.beforeWrite = null
+    // As src/main/layout/store.ts does (test/contract/layout-store.test.ts).
+    if (!this.old && op.textOver !== undefined && replacesUnseen(this.text, op.data.text, op.textOver)) return { ok: false, error: CHANGED }
     this.written.push(op.data.text)
     this.text = op.data.text
     this.revision += 1
@@ -67,7 +77,9 @@ class Main {
 
   /** The window hears of the Layout as it is now. */
   tell(): void {
-    this.fire('linked.event', { machine: M, channel: 'layout.changed', payload: { ...this.state(), screen: null, op: { op: 'patchData', id: 'n', data: { text: this.text } } } })
+    const payload = { ...this.state(), screen: null, op: { op: 'patchData', id: 'n', data: { text: this.text } } }
+    this.fire('layout.changed', payload)
+    this.fire('linked.event', { machine: M, channel: 'layout.changed', payload })
   }
 
   /** Someone else writes the note; a window whose link is broken does not hear of it. */
@@ -442,6 +454,196 @@ describe('a note of a Linked machine whose link breaks', () => {
     expect(storedText()).toBe('mine, from the other window')
   })
 
+  it('what is typed while the text is saved on a Machine whose worfy started again stays on screen and is saved too', async () => {
+    main.revision = 50
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('one')
+    main.revision = 1
+    main.refusal = null
+    await pass(RESEND_MS - 100)
+    main.held = []
+    await pass(100)
+    main.release()
+    main.held = []
+    await pass(0)
+    expect(main.calls.at(-1)).toBe('layout.apply')
+    await type('one two')
+    main.release()
+    await pass(0)
+    expect(main.text).toBe('one')
+    expect(field().value).toBe('one two')
+    expect(storedText()).toBe('one two')
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one two')
+  })
+
+  it('a change of someone else between the read and the write of a repeat stays, and Keep both saves the two', async () => {
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('mine')
+    main.refusal = null
+    main.beforeWrite = () => main.other('theirs')
+    await pass(RESEND_MS)
+    expect(main.calls.at(-1)).toBe('layout.apply')
+    expect(main.written).toEqual([])
+    expect(field().value).toBe('mine')
+    expect(mark()?.textContent).toBe('Not saved')
+    await pass(RESEND_MS)
+    expect(main.text).toBe('theirs')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
+    await pass(0)
+    expect(main.text).toBe('theirs\n\nmine')
+    expect(mark()).toBeNull()
+  })
+
+  it('a change of someone else this window has not heard of yet stays when the text is typed and sent as always', async () => {
+    await load()
+    // Online again after a short drop: the events of the drop are still on their way.
+    main.other('theirs')
+    await type('mine')
+    expect(main.written).toEqual([])
+    expect(field().value).toBe('mine')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
+    await pass(0)
+    expect(main.text).toBe('theirs\n\nmine')
+  })
+
+  it('a change of someone else shown while typing goes on is not typed over', async () => {
+    await load()
+    fireEvent.change(field(), { target: { value: 'mine' } })
+    main.other('theirs')
+    act(() => main.tell())
+    await pass(SEND_MS)
+    expect(main.text).toBe('theirs')
+    expect(field().value).toBe('mine')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+  })
+
+  it('a Machine with an older worfy, which does not compare, takes the text as before', async () => {
+    main.old = true
+    await load()
+    main.other('theirs')
+    await type('typed')
+    expect(main.text).toBe('typed')
+    main.refusal = 'Mini is unreachable'
+    await type('typed again')
+    main.refusal = null
+    main.beforeWrite = () => main.other('theirs')
+    await pass(RESEND_MS)
+    expect(main.text).toBe('typed again')
+    expect(mark()).toBeNull()
+  })
+
+  it('what is typed while the text is sent again goes over it at once: the text is of this window', async () => {
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('one')
+    await type('one two')
+    main.refusal = null
+    await pass(RESEND_MS - 2 * SEND_MS - 100)
+    main.held = []
+    await pass(100 + SEND_MS)
+    fireEvent.change(field(), { target: { value: 'one two three' } })
+    main.release()
+    await pass(0)
+    expect(main.text).toBe('one two')
+    await pass(SEND_MS)
+    expect(main.written).toEqual(['one two', 'one two three'])
+    expect(mark()).toBeNull()
+  })
+
+  it('a text put back after main cleared the note and the answer was lost is not saved yet, and is sent again', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('')
+    const answered = main.held
+    // The repeat waits; the window still has the text from before the note was cleared.
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    expect(main.text).toBe('')
+    await type('saved')
+    expect(mark()?.textContent).toBe('Not saved')
+    expect(storedText()).toBe('saved')
+    main.release()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('saved')
+    expect(mark()).toBeNull()
+    await load()
+    expect(field().value).toBe('saved')
+    expect(storedNotes()).toEqual([])
+  })
+
+  it('nor is it saved when it was sent as well, and only the write that cleared the note was done', async () => {
+    await load()
+    main.held = []
+    await type('')
+    await type('saved')
+    main.losesAnswer = true
+    main.beforeWrite = () => (main.refusesNext = 'Mini is unreachable')
+    const both = main.held
+    main.held = []
+    for (const go of both) go()
+    await pass(0)
+    expect(main.text).toBe('')
+    expect(mark()?.textContent).toBe('Not saved')
+    main.release()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('saved')
+    expect(mark()).toBeNull()
+  })
+
+  it('what is typed while a repeat finds the text saved goes over it: the write whose answer was lost was of this window', async () => {
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('one')
+    await type('one two')
+    main.refusal = null
+    main.losesAnswer = true
+    await pass(RESEND_MS - SEND_MS)
+    expect(main.text).toBe('one two')
+    expect(mark()?.textContent).toBe('Not saved')
+    await pass(RESEND_MS - 100)
+    main.held = []
+    await pass(100)
+    fireEvent.change(field(), { target: { value: 'one two three' } })
+    main.release()
+    await pass(0)
+    expect(mark()).toBeNull()
+    await pass(SEND_MS)
+    expect(main.written).toEqual(['one two', 'one two three'])
+    expect(mark()).toBeNull()
+  })
+
+  it('nor is it saved when main tells of an earlier write of the same text', async () => {
+    await load()
+    main.held = []
+    await type('one')
+    await type('')
+    main.refusal = 'Mini did not answer in time'
+    main.release()
+    await pass(0)
+    main.held = []
+    await type('one')
+    // Both writes were done after all, and main tells of them one after the other.
+    for (const text of ['one', '']) {
+      main.other(text)
+      act(() => main.tell())
+      await pass(0)
+      expect(field().value).toBe('one')
+      expect(mark()?.textContent).toBe('Not saved')
+    }
+    main.refusal = null
+    main.release()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one')
+    expect(mark()).toBeNull()
+  })
+
   it('Keep both takes what was typed last too, before the pause that sends it', async () => {
     await load()
     main.refusal = 'Mini is unreachable'
@@ -574,6 +776,19 @@ describe('a note of this Machine', () => {
     expect(storedNotes()).toEqual([])
     await pass(0)
     expect(main.text).toBe('typed just before')
+  })
+
+  it('a window that goes while someone else changes the note keeps what was typed for the next time', async () => {
+    await load()
+    fireEvent.change(field(), { target: { value: 'mine' } })
+    main.other('theirs')
+    act(() => main.tell())
+    fireEvent(window, new Event('pagehide'))
+    expect(storedText()).toBe('mine')
+    await load()
+    expect(main.text).toBe('theirs')
+    expect(field().value).toBe('mine')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
   })
 
   it('does not take the texts of a Linked machine for its own', async () => {

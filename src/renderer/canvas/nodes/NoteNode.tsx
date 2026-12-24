@@ -10,7 +10,7 @@ import { hintProps } from '../../theme/kit/hint'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
-import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
+import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, toldSaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
 
 // A plain text note. It is the debug Node type: a double click on an empty spot of the Canvas
 // creates one, and tests use it to exercise the Layout.
@@ -56,6 +56,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // What was typed last, and the texts main may have that it was typed over: main's own and those sent since.
   const last = useRef('')
   const known = useRef<readonly string[]>([text])
+  // The text main last told of, also while the textarea keeps what is typed.
+  const told = useRef(text)
 
   const send = useCallback(() => {
     clearTimeout(timer.current)
@@ -69,10 +71,11 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)] })
       return
     }
-    known.current = [...known.current, value]
+    const textOver = [...known.current]
+    known.current = [...textOver, value]
     inFlight.current += 1
     void ops
-      .apply({ op: 'patchData', id, data: { text: value } })
+      .apply({ op: 'patchData', id, data: { text: value }, textOver })
       .catch((error: unknown) => String(error))
       .then((refusal) => {
         inFlight.current -= 1
@@ -87,12 +90,15 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // The textarea is not remounted, so an echo of what was typed keeps the focus and the caret.
   // A text main did not take stays until it is saved.
   useEffect(() => {
-    if (kept?.text === text) {
+    told.current = text
+    if (kept !== undefined && toldSaved(kept, text)) {
       // main has it after all: the answer alone was lost.
       known.current = [text]
       noteSaved(key, text)
       return
     }
+    // What the resend sent counts for what is typed meanwhile.
+    if (kept !== undefined) known.current = kept.known
     const element = textarea.current
     if (!element || unsent.current !== undefined || inFlight.current !== 0) return
     if (kept === undefined) known.current = [text]
@@ -105,8 +111,9 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   useEffect(() => {
     const leave = () => {
       send()
-      // The link may be broken without worfy knowing yet, and nobody would be left to hear the refusal.
-      if (inFlight.current > 0 && windowMachine() !== null) keepUnsaved(key, { text: last.current, known: [...known.current] })
+      // Nobody would be left to hear a refusal: the link may be broken without worfy knowing yet, or someone else changed
+      // the note while this was typed.
+      if (inFlight.current > 0 && (windowMachine() !== null || !known.current.includes(told.current))) keepUnsaved(key, { text: last.current, known: [...known.current] })
     }
     window.addEventListener('beforeunload', leave)
     window.addEventListener('pagehide', leave)
@@ -117,8 +124,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     }
   }, [send, key])
 
-  const unsaved = kept !== undefined && kept.text !== text ? kept : undefined
-  const elsewhere = unsaved !== undefined && changedElsewhere(unsaved, text)
+  const elsewhere = kept !== undefined && changedElsewhere(kept, text)
   const keepBoth = () => {
     // What was typed last counts too.
     send()
@@ -138,8 +144,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       />
       <div className="w-note__header" {...NODE_HEADER}>
         <span>Note</span>
-        {unsaved !== undefined ? (
-          <Chip variant="blocked" label="Not saved" className="w-note__unsaved" role="status" data-testid="note-unsaved" {...hintProps(elsewhere ? 'The note was changed elsewhere meanwhile' : whyUnsaved(unsaved))} />
+        {kept !== undefined ? (
+          <Chip variant="blocked" label="Not saved" className="w-note__unsaved" role="status" data-testid="note-unsaved" {...hintProps(elsewhere ? 'The note was changed elsewhere meanwhile' : whyUnsaved(kept))} />
         ) : null}
       </div>
       {elsewhere ? (
