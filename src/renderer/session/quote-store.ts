@@ -27,7 +27,8 @@ import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComm
 //   comments on code, holds comments on quotes alone and reads as it is, and its next write is `v: 3`.
 //   A sent comment on code keeps no dim light here: its block in the bubble is read from the message.
 // - An entry the storage cannot hold is kept in this window alone while it is open: the listeners of
-//   onQuoteStoreError hear of it (the Session view shows it). An entry that does not read as one
+//   onQuoteStoreError hear of it (the Session view shows it). Its write is tried again with the next one of any entry, when
+//   a Session is opened and as the page goes. An entry that does not read as one
 //   (another version wrote it, or it is damaged) reads as none.
 // - The comments of an entry, in the tray and in each waiting round, read one by one: a comment that
 //   does not read as one is dropped alone, and the rest of the entry stays. addDraft takes no comment
@@ -326,9 +327,10 @@ export function useCodeMoves(): number {
   )
 }
 
-/** The view of the live Session `sessionId` keeps its comments under `key`. */
+/** The view of the live Session `sessionId`, opened now, keeps its comments under `key`. Writes the storage refused are tried again. */
 export function noteLiveQuotes(sessionId: string, key: string): void {
   liveKeys.set(sessionId, key)
+  if (refused.size > 0) timer ??= setTimeout(flushQuotes, WRITE_DELAY_MS)
 }
 
 /** Everything kept under `from` goes under `to`, before what is there. */

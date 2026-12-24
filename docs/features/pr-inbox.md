@@ -322,6 +322,9 @@ When worfy quit, updated or crashed while the agent wrote, nobody writes that re
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
 agent to add comments**. A Session you continued before, still at work when the draft is read, goes on writing.
+When the agent finished and worfy could not mark the draft as finished (the file could not be read at that moment), worfy
+tries again every half a second, and **Finish review** works once the mark is there. A draft that cannot be read for about 5
+seconds then is not tried any more: Review mode reads it again and says why it cannot be shown, or shows "Agent stopped".
 
 **Reviews of a Schedule.** A [scheduled run](schedules.md#reviews-of-pull-requests) on Claude Code may put its reviews here
 too: the PR gets the chip Review draft, and Review mode shows the draft as after an Agent review. **Stop** and
@@ -526,7 +529,9 @@ draft: Start review is inactive there, and Review mode opens read only through *
   reads the draft again. An edit, a move (`prReview.saveComment`) and a delete (`prReview.deleteComment`) name the comment by its file, its lines and side,
   its text and its place (`ref`, found by `commentPlace`): one not there as named is refused, never taken for a neighbour with the same text.
   A write of the draft file that failed is tried again every `DRAFT_RETRY_MS` until it succeeds or worfy quits; till then every
-  answer carries `problem` beside the draft, and Review mode reads the draft as often. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  answer carries `problem` beside the draft, and Review mode reads the draft as often. A folder that refuses the lock of the draft
+  file is tried for a second (`REFUSED_MS`) before the write counts as failed: an antivirus or an indexer may have the folder
+  for a moment. At quit that second is one for all the drafts that wait. The reason of a draft file that is not JSON gives its size, never its text. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)
