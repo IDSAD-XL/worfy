@@ -29,16 +29,16 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
 
 ## Готово, когда
 
-- [ ] Test: текст, дописанный во время Save, и Edit другого комментария после Cancel второго комментария не создают; набранное цело.
+- [x] Test: текст, дописанный во время Save, и Edit другого комментария после Cancel второго комментария не создают; набранное цело.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
-- [ ] Test: успешный Submit одного PR оставляет Review mode другого; своего закрывает.
+- [x] Test: успешный Submit одного PR оставляет Review mode другого; своего закрывает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
-- [ ] Test: после неудачной записи изменение попадает в файл без нового действия человека; timer не остаётся после выхода.
+- [x] Test: после неудачной записи изменение попадает в файл без нового действия человека; timer не остаётся после выхода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 4259717ebb9ded7088a08f0f5a82649ce47fd71e
-- [ ] Test: снова открытый диалог после 502 говорит о неподтверждённом review.
+- [x] Test: снова открытый диалог после 502 говорит о неподтверждённом review.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/finish-review-dialog.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
-- [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+- [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0; 27 mutants red · mac - · 8313836928807492b271a09ecb69846559fc036d
   - evidence: test-run pass · `pnpm lint` exit 0; 41 mutants red · mac - · 4259717ebb9ded7088a08f0f5a82649ce47fd71e
 - [ ] CI PR-а зелёный.
