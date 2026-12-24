@@ -11,7 +11,7 @@
 // a change there reaches both. gh is a node stand-in (PROFILE_SET_GH) that prints a prepared list: no real gh,
 // no network.
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -355,13 +355,13 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     writeFileSync(join(repo, '.scratch/.DS_Store'), 'finder')
     writeFileSync(join(repo, 'docs/adr/Thumbs.db'), 'explorer')
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
-    writeFileSync(join(workflow, '.scratch/epic-a/desktop.ini'), 'explorer')
+    writeFileSync(join(workflow, '.scratch/epic-a/Desktop.ini'), 'explorer')
     expect(await move(module, 'full')).toMatchObject({ status: 'moved', files: 4 })
     expect(has(repo)).toEqual([true, true, true, true])
     expect(git(repo, 'ls-files', '--', '.scratch', 'docs').trim().split('\n')).toEqual(['.scratch/epic-a/issues/01-one.md', '.scratch/epic-a/spec.md', 'docs/adr/0001-a.md'])
     expect(readFileSync(join(repo, '.scratch/.DS_Store'), 'utf8')).toBe('finder')
-    expect(readFileSync(join(workflow, '.scratch/epic-a/desktop.ini'), 'utf8')).toBe('explorer')
-    // And there once more, over the desktop.ini left in the Workflow folder.
+    expect(readFileSync(join(workflow, '.scratch/epic-a/Desktop.ini'), 'utf8')).toBe('explorer')
+    // And there once more, over the Desktop.ini left in the Workflow folder.
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
   })
 
@@ -382,6 +382,28 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(refused.status).toBe('refused')
     expect(refused.reason).toContain('docs/adr/.DS_Store is already in the repository')
     expect(readFileSync(join(repo, 'docs/adr/.DS_Store'), 'utf8')).toBe('theirs')
+  })
+
+  it('an edit of a tracked system file is an uncommitted change like any other', async () => {
+    writeFileSync(join(repo, '.scratch/.DS_Store'), 'tracked')
+    git(repo, 'add', '-f', '-A')
+    git(repo, 'commit', '-q', '-m', 'finder')
+    writeFileSync(join(repo, '.scratch/.DS_Store'), 'edited')
+    const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('the repository has uncommitted changes')
+  })
+
+  it('a link at the new place is taken, even when it leads to an empty folder', async () => {
+    const module = handlers()
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+    ignore(repo, '/.scratch\n')
+    mkdirSync(join(scratch, 'elsewhere'))
+    symlinkSync(join(scratch, 'elsewhere'), join(repo, '.scratch'), 'junction')
+    const refused = (await move(module, 'full')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('.scratch is already in the repository')
+    expect(readdirSync(join(scratch, 'elsewhere'))).toEqual([])
   })
 
   it('a folder with a .DS_Store and a file deeper in it is still a taken place', async () => {

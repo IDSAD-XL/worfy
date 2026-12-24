@@ -472,6 +472,25 @@ for at in copy to-commit from-commit profile; do
     check "system files, killed at $at: the files back over the folders they left" present "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
 done
 rm -f "$R/docs/.DS_Store"
+# A kill before `git init` of a folder that held only a .DS_Store (the repository made there taken away by hand).
+mkdir -p "$T/sys0"
+printf 'finder\n' >"$T/sys0/.DS_Store"
+kill_at copy --folder "$T/sys0"
+rm -rf "$T/sys0/.git"
+out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/sys0" 2>"$T/err")"
+check "a .DS_Store, killed before git init: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
+back_to_full "a .DS_Store, killed before git init"
+# A system file git tracked is the move's: a new one in its place would be written over, so nothing is touched.
+printf 'tracked\n' >"$R/docs/adr/Thumbs.db"
+g -C "$R" add -f docs/adr/Thumbs.db
+g -C "$R" commit -q -m thumbs
+kill_at profile
+mkdir -p "$R/docs/adr"
+printf 'new\n' >"$R/docs/adr/Thumbs.db"
+refused "a new system file where a moved one was" "has changes since the marker"
+check "a new system file where a moved one was: kept" grep -q new "$R/docs/adr/Thumbs.db"
+rm -f "$R/docs/adr/Thumbs.db"
+recover_then_back "that system file removed by hand"
 
 # A marker that cannot be read: refused with what to do.
 printf '{"to":' >"$MARKER"
