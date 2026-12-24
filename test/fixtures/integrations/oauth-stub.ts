@@ -33,6 +33,12 @@ export interface OAuthStubOptions {
    * is not found.
    */
   registration?: boolean
+  /**
+   * Which loopback redirect addresses it takes: `any-port` by default (RFC 8252 7.3); `exact` — only one registered
+   * letter by letter, port and all, as a careful or an old service; `refused` — a registration naming a loopback port
+   * is refused with invalid_redirect_uri (RFC 7591 3.2.2).
+   */
+  loopback?: 'any-port' | 'exact' | 'refused'
   /** Whether a refresh gives a new refresh token and ends the old one; true by default, as Atlassian and Linear do. */
   rotate?: boolean
   /**
@@ -183,6 +189,9 @@ export async function startOAuthStub(options: OAuthStubOptions = {}): Promise<OA
       }
       if (path === '/register' && request.method === 'POST' && options.registration !== false) {
         const metadata = JSON.parse(await bodyOf(request)) as { redirect_uris?: string[]; scope?: string }
+        if (options.loopback === 'refused' && (metadata.redirect_uris ?? []).some((uri) => new URL(uri).port !== '')) {
+          return json(response, 400, { error: 'invalid_redirect_uri', error_description: 'loopback addresses are not allowed' })
+        }
         const clientId = `client-${registrations.length + 1}`
         registrations.push({ clientId, dataset: clientId, redirectUris: metadata.redirect_uris ?? [], scope: metadata.scope ?? null })
         return json(response, 201, { ...metadata, client_id: clientId, client_id_issued_at: Math.floor(Date.now() / 1000), token_endpoint_auth_method: 'none' })
@@ -199,7 +208,7 @@ export async function startOAuthStub(options: OAuthStubOptions = {}): Promise<OA
         }
         authorizations.push(entry)
         const client = registrations.find((each) => each.clientId === entry.clientId)
-        if (client === undefined || !redirectAllowed(client.redirectUris, entry.redirectUri)) return json(response, 400, { error: 'invalid_request', error_description: 'unknown client or redirect URI' })
+        if (client === undefined || !(options.loopback === 'exact' ? client.redirectUris.includes(entry.redirectUri) : redirectAllowed(client.redirectUris, entry.redirectUri))) return json(response, 400, { error: 'invalid_request', error_description: 'unknown client or redirect URI' })
         const back = new URL(entry.redirectUri)
         if (entry.codeChallengeMethod !== 'S256' || q.get('code_challenge') === null || entry.resource !== mcpUrl()) {
           back.searchParams.set('error', 'invalid_request')

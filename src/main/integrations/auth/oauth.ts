@@ -6,15 +6,18 @@
 //   (JSON, as the package gave it, with its `issuer`), the tokens under `<id>:access` and `<id>:refresh`, the PKCE
 //   code verifier in memory for the time of one sign-in. A client is registered once per Integration and kept
 //   until Sign out, or until a sign-in with it brings no redirect back while no token works (worfy-polish ticket
-//   330); one a person typed in goes only with Sign out. Two Integrations on one address register two clients and
-//   keep two sets of tokens.
-// - the sign-in itself (IntegrationOAuth.signIn): in a worfy window on the cookie partition
-//   `persist:integration-<id>`, so a second account of the same service does not pick up the first one's login, its
-//   redirect to http://127.0.0.1/worfy-oauth/<id> caught by the window's own request hook with no listener, the
-//   window closed after the code is exchanged; or, for single sign-on and passkeys, in the system browser with a
-//   loopback listener on 127.0.0.1 and a random port (RFC 8252) that waits at most 10 minutes. The scope is the
-//   catalogue's when it names one (explicit, so Atlassian does not ask for every write scope its metadata lists); a
-//   service without one gets what its metadata lists.
+//   330); one a person typed in goes only with Sign out. The first sign-in in the browser registers the listener's
+//   address with its port, and the later ones listen there again: a service may compare the address letter by letter,
+//   though RFC 8252 lets the port differ. A client without that address, or a port another program took, makes the
+//   sign-in register another client. Two Integrations on one address register two clients and keep two sets of tokens.
+// - the sign-in itself (IntegrationOAuth.signIn): in the person's default browser, where their logins, passwords and
+//   passkeys are (worfy-polish ticket 364), with a listener on 127.0.0.1 (RFC 8252) that takes one answer and waits at
+//   most 10 minutes; or, for a second account of the same service, in a worfy window on the cookie partition
+//   `persist:integration-<id>`, which does not pick up the first one's login: its redirect to
+//   http://127.0.0.1/worfy-oauth/<id> is caught by the window's own request hook with no listener, the window closed
+//   after the code is exchanged. One sign-in per Integration goes on at a time; Cancel, the other way and Sign out end
+//   it, and nothing that comes to it later is kept. The scope is the catalogue's when it names one (explicit, so
+//   Atlassian does not ask for every write scope its metadata lists); a service without one gets what its metadata lists.
 // - the refresh lock (IntegrationOAuth.transport): the transport of the proxy (src/main/integrations/proxy.ts)
 //   refreshes an expired access token itself, but each request that meets 401 calls the package's auth() on its own
 //   and the package holds no lock — the spike of ticket 01 (step 5) saw two refreshes for one call and ten for ten.
@@ -32,19 +35,19 @@
 // The proxy's transport never opens a window: a sign-in it would need ends as UnauthorizedError, which the proxy
 // answers «Sign-in needed: <label>…» (an unattended Session never opens one either, ADR-0111 item 7). No token goes
 // into a message, a log line, integrations.json or a channel's answer.
-import { randomBytes } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
+import { createHash, randomBytes } from 'node:crypto'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../../../shared/integrations/types'
-import type { SignInWay } from '../../../shared/ipc/integrations'
+import type { SignInVia, SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore, type IntegrationSecrets } from '../store'
 import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
-export type { SignInWay }
+export type { SignInVia, SignInWay }
 
 /** How long a sign-in waits for the person: the window or the system browser. */
 export const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000
@@ -96,10 +99,14 @@ export function redirectOutcome(url: string, id: string, state: string, port?: n
   return { error: parsed.searchParams.get('error_description') ?? parsed.searchParams.get('error') ?? 'the service sent no code' }
 }
 
+/** How a sign-in ended, for the page the browser came back to: signed in, not completed, or ended in worfy. */
+export type SignInEnd = 'signed-in' | 'failed' | 'ended'
+
 /** One wait for a sign-in's redirect: its outcome, and how to end the wait — the window or the listener with it. */
 export interface RedirectWait {
   outcome: Promise<RedirectOutcome>
-  close(): void
+  /** `end` — what the page of the browser says; `ended` when absent. A window has no such page. */
+  close(end?: SignInEnd): void
 }
 
 /** What the sign-in window needs: the page, the Integration and its sign-in's state, the partition and the wait. */
@@ -196,19 +203,47 @@ export function windowOpener(electron: WindowElectron, prepare: (contents: unkno
   }
 }
 
-/** A loopback listener waiting for the redirect of a sign-in in the system browser. */
+/** A loopback listener waiting for the redirect of a sign-in in the browser. */
 export interface LoopbackWait extends RedirectWait {
   redirectUrl: string
   /** Whether the listener still listens. */
   listening(): boolean
 }
 
+/** The page the browser shows after its redirect: worfy's own words, never the code, a token or a text of the service. */
+const PAGES = {
+  'signed-in': ['Signed in', 'The sign-in is finished. You can close this tab and go back to worfy.'],
+  failed: ['Not signed in', 'The service did not complete the sign-in. Go back to worfy: it says why.'],
+  ended: ['Not signed in', 'This sign-in was ended in worfy. Go back to worfy to sign in again.'],
+  denied: ['Not signed in', 'The sign-in was cancelled or refused on the page of the service. Go back to worfy to try again.'],
+  refused: ['Not signed in', 'The service refused the sign-in. Go back to worfy: it says why.'],
+} as const
+
+/** Takes the code and the state out of the address bar and of the tab's history. */
+const FORGET_ADDRESS = "history.replaceState(null, '', location.pathname)"
+
+function showPage(response: ServerResponse, page: keyof typeof PAGES): void {
+  const [title, text] = PAGES[page]
+  response.writeHead(page === 'signed-in' ? 200 : 400, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(FORGET_ADDRESS).digest('base64')}'`,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    connection: 'close',
+  })
+  response.end(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title} — worfy</title><style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 1rem}h1{font-size:1.25rem}</style><script>${FORGET_ADDRESS}</script><h1>${title}</h1><p>${text}</p></html>`,
+  )
+}
+
 /**
- * Listens on 127.0.0.1 on a random port for the redirect of Integration `id`'s sign-in with `state` (RFC 8252): the
- * first request that is that redirect gets a page saying so and ends the wait, and the listener closes; any other
- * gets 404 and the wait goes on. After `timeoutMs` the wait ends with an error and the listener closes.
+ * Listens on 127.0.0.1 for the redirect of Integration `id`'s sign-in with `state` (RFC 8252), on `port` when it is free
+ * and on a random port otherwise. The first GET that is that redirect ends the wait and the listener; any other request,
+ * a second answer among them, gets 404. The page waits for close(), which knows how the sign-in ended; a refusal of the
+ * service gets its page at once. After `timeoutMs` the wait ends with an error and the listener closes.
  */
-export async function listenLoopback(request: { id: string; state: string; timeoutMs: number }): Promise<LoopbackWait> {
+export async function listenLoopback(request: { id: string; state: string; timeoutMs: number; port?: number }): Promise<LoopbackWait> {
   let settle: ((outcome: RedirectOutcome | Error) => void) | null = null
   const outcome = new Promise<RedirectOutcome>((resolve, reject) => {
     settle = (value) => (value instanceof Error ? reject(value) : resolve(value))
@@ -216,15 +251,18 @@ export async function listenLoopback(request: { id: string; state: string; timeo
   outcome.catch(() => undefined)
   let port = 0
   let open = true
+  /** The browser's request, answered when the sign-in is over. */
+  let waiting: ServerResponse | null = null
   const server: Server = createServer((incoming, response) => {
-    const found = redirectOutcome(`http://127.0.0.1:${port}${incoming.url ?? '/'}`, request.id, request.state, port)
+    const address = `http://127.0.0.1:${port}${incoming.url ?? '/'}`
+    const found = open && incoming.method === 'GET' ? redirectOutcome(address, request.id, request.state, port) : null
     if (found === null) {
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' })
       response.end('Not found')
       return
     }
-    response.writeHead('code' in found ? 200 : 400, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' })
-    response.end('code' in found ? 'Signed in. You can close this tab and go back to worfy.' : 'The service did not sign you in. Go back to worfy to try again.')
+    if ('code' in found) waiting = response
+    else showPage(response, new URL(address).searchParams.get('error') === 'access_denied' ? 'denied' : 'refused')
     end(found)
   })
   const end = (value: RedirectOutcome | Error): void => {
@@ -235,14 +273,30 @@ export async function listenLoopback(request: { id: string; state: string; timeo
     server.closeIdleConnections()
     settle?.(value)
   }
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => resolve())
-  })
+  const listen = (on: number): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(on, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+  // Another program may have taken the port since the last sign-in.
+  if (request.port === undefined) await listen(0)
+  else await listen(request.port).catch(() => listen(0))
   port = (server.address() as AddressInfo).port
   // Declared after the listen: no request comes before this line runs.
   const timer = setTimeout(() => end(new Error('The sign-in did not finish in 10 minutes.')), request.timeoutMs)
-  return { redirectUrl: redirectUrlOf(request.id, port), outcome, close: () => end(new Error('The sign-in was ended.')), listening: () => open }
+  return {
+    redirectUrl: redirectUrlOf(request.id, port),
+    outcome,
+    close: (how = 'ended') => {
+      end(new Error('The sign-in was ended.'))
+      if (waiting !== null) showPage(waiting, how)
+      waiting = null
+    },
+    listening: () => open,
+  }
 }
 
 // ── the provider ──────────────────────────────────────────────────────────────
@@ -287,11 +341,21 @@ function registeredByWorfy(client: OAuthClientInformationMixed | undefined, id: 
   return client !== undefined && 'redirect_uris' in client && Array.isArray(client.redirect_uris) && client.redirect_uris.includes(redirectUrlOf(id))
 }
 
-/** The client metadata worfy registers with: a public client (PKCE, no secret) with the window's redirect URI. */
-function clientMetadataOf(id: string, scope: string | undefined): OAuthClientMetadata {
+/** The port of the listener's address in `client`'s registration by worfy; undefined when it has none. */
+function registeredPort(client: OAuthClientInformationMixed | undefined, id: string): number | undefined {
+  if (client === undefined || !registeredByWorfy(client, id)) return undefined
+  const ports = (client as { redirect_uris: string[] }).redirect_uris.map((uri) => (URL.canParse(uri) ? Number(new URL(uri).port) : 0))
+  return ports.find((port, index) => port > 0 && (client as { redirect_uris: string[] }).redirect_uris[index] === redirectUrlOf(id, port))
+}
+
+/**
+ * The client metadata worfy registers with: a public client (PKCE, no secret) with the window's redirect URI and, for a
+ * sign-in in the browser, the listener's (`redirectUrl`).
+ */
+function clientMetadataOf(id: string, scope: string | undefined, redirectUrl: string = redirectUrlOf(id)): OAuthClientMetadata {
   return {
     client_name: 'worfy',
-    redirect_uris: [redirectUrlOf(id)],
+    redirect_uris: [...new Set([redirectUrlOf(id), redirectUrl])],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     token_endpoint_auth_method: 'none',
@@ -303,16 +367,18 @@ function clientMetadataOf(id: string, scope: string | undefined): OAuthClientMet
  * The provider of Integration `id`. `signIn` — the provider of a sign-in a person runs: it starts from no tokens, so
  * the package authorizes anew instead of refreshing, keeps the code verifier in memory and hands the authorization URL
  * to `redirect`. Without it — the proxy's: it never registers a client and never redirects, so a sign-in it would need
- * ends as UnauthorizedError. `save` keeps the client and the tokens given, together.
+ * ends as UnauthorizedError. `save` keeps the client and the tokens given, together. A sign-in that has `ended` keeps
+ * nothing more: what the service answers to it after that throws. `newClient` — the kept client is not registered with the
+ * address this sign-in comes back to, so it registers another.
  */
 function providerOf(
   store: TokenStore,
   id: string,
   save: (secrets: IntegrationSecrets) => void,
-  signIn?: { redirectUrl: string; state: string; scope: string | undefined; redirect: (url: URL) => void },
+  signIn?: { redirectUrl: string; state: string; scope: string | undefined; redirect: (url: URL) => void; ended: AbortSignal; newClient: boolean },
 ): OAuthClientProvider {
   let verifier: string | undefined
-  /** The client a sign-in registered while an earlier one is kept: the earlier tokens are the kept client's, so it is saved only with the new ones. */
+  /** The client a sign-in registered while it may not use the kept one: earlier tokens are the kept client's, so it is saved only with the new ones. */
   let registered: OAuthClientInformationMixed | undefined
   const unauthorized = async (message: string): Promise<never> => {
     const { UnauthorizedError } = await authSdk()
@@ -320,10 +386,11 @@ function providerOf(
   }
   return {
     redirectUrl: signIn?.redirectUrl ?? redirectUrlOf(id),
-    clientMetadata: clientMetadataOf(id, signIn?.scope),
+    clientMetadata: clientMetadataOf(id, signIn?.scope, signIn?.redirectUrl),
     ...(signIn === undefined ? {} : { state: () => signIn.state }),
     clientInformation: async () => {
       if (registered !== undefined) return registered
+      if (signIn?.newClient === true) return undefined
       const { client } = keptOf(store, id)
       if (client === undefined && signIn === undefined) return unauthorized('sign-in needed: no client is registered')
       return client
@@ -332,8 +399,10 @@ function providerOf(
       // The proxy only stamps the kept client with its issuer; a new registration is a sign-in's.
       const kept = keptOf(store, id)
       if (signIn === undefined && kept.client?.client_id !== information.client_id) return unauthorized('sign-in needed: the client must register again')
-      if (signIn !== undefined && (kept.access !== undefined || kept.refresh !== undefined)) registered = information
-      else store.setSecret(id, 'client', JSON.stringify(information))
+      signIn?.ended.throwIfAborted()
+      const tokensKept = kept.access !== undefined || kept.refresh !== undefined
+      if (signIn !== undefined && (tokensKept || signIn.newClient)) registered = information
+      if (signIn === undefined || !tokensKept) store.setSecret(id, 'client', JSON.stringify(information))
     },
     tokens: (): OAuthTokens | undefined => {
       if (signIn !== undefined) return undefined
@@ -363,6 +432,7 @@ function providerOf(
       return verifier
     },
     invalidateCredentials: (scope) => {
+      signIn?.ended.throwIfAborted()
       if (scope === 'verifier') verifier = undefined
       else if (scope === 'discovery') return
       else if (scope === 'tokens') {
@@ -393,6 +463,15 @@ function carriesAccessToken(body: string): boolean {
   try {
     const parsed = JSON.parse(body) as { access_token?: unknown } | null
     return typeof parsed?.access_token === 'string' && parsed.access_token !== ''
+  } catch {
+    return false
+  }
+}
+
+/** Whether a client registration was refused for its redirect address (RFC 7591 3.2.2). */
+async function refusesAddress(response: Response): Promise<boolean> {
+  try {
+    return ((await response.json()) as { error?: unknown } | null)?.error === 'invalid_redirect_uri'
   } catch {
     return false
   }
@@ -547,10 +626,12 @@ export interface IntegrationOAuthOptions {
   fetch?: typeof globalThis.fetch
   /** Opens the sign-in window; Electron's (windowOpener) by default. */
   openWindow?: OpenWindow
-  /** Starts the loopback listener of a sign-in in the system browser; listenLoopback by default. */
+  /** Starts the loopback listener of a sign-in in the browser; listenLoopback by default. */
   listen?: typeof listenLoopback
-  /** Opens a page in the system browser; Electron's shell.openExternal by default. */
+  /** Opens a page in the default browser; Electron's shell.openExternal by default. */
   openExternal?: (url: string) => Promise<void>
+  /** Brings worfy to the front after a sign-in in the browser; the app's window by default. */
+  toFront?: () => Promise<void>
   /** Clears the cookies and storage of a partition; Electron's session by default. */
   clearPartition?: (partition: string) => Promise<void>
   /** The scopes to ask for; the catalogue's by default — none, the service's metadata decides. */
@@ -559,9 +640,6 @@ export interface IntegrationOAuthOptions {
   timeoutMs?: number
   now?: () => Date
 }
-
-/** Where the person signs in: a worfy window, or the system browser for single sign-on and passkeys. */
-export type SignInVia = 'window' | 'browser'
 
 /** The app's sign-in window, made on first use: Electron's BrowserWindow fitted into main's walls. */
 const appWindow: OpenWindow = (request) => {
@@ -592,6 +670,42 @@ const openWithShell = async (url: string): Promise<void> => {
   await shell.openExternal(url)
 }
 
+/** worfy comes to the front after the browser: its window back from the Dock or the tray, and the focus. */
+const appToFront = async (): Promise<void> => {
+  const [{ app, BrowserWindow }, { appWindows }, { quietWindows }] = await Promise.all([import('electron'), import('../../sign-in-windows'), import('../../quiet-windows')])
+  const window = appWindows(BrowserWindow.getAllWindows()).find((each) => !each.isDestroyed())
+  if (window === undefined || !quietWindows().takesFocus) return
+  if (window.isMinimized()) window.restore()
+  if (!window.isVisible()) window.show()
+  app.focus({ steal: true })
+}
+
+/**
+ * The address of the service's sign-in page as it may be opened: https, or http on this computer (a local server, a
+ * stub), as the address of a custom server (integrationTransportSchema). The service names it, so any other is refused.
+ */
+function signInPage(url: URL): string {
+  const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !local) throw new Error('the service named a sign-in page that is not https://: it was not opened')
+  return url.href
+}
+
+/** Why a sign-in in the browser that the service would not send back to this computer did not start (RFC 7591 3.2.2). */
+export const ADDRESS_REFUSED = 'the service does not accept the address your browser would come back to on this computer. Use a worfy window.'
+const CANCELLED = 'The sign-in was cancelled.'
+const REPLACED = 'The sign-in was ended: another way to sign in was chosen.'
+
+/** A sign-in that goes on. */
+interface Attempt {
+  via: SignInVia
+  /** What signIn answers, to everyone who waits for it. */
+  outcome: Promise<IntegrationSignIn>
+  /** Ends it with `reason`, unless its tokens are kept already. */
+  end(reason: string): void
+  /** Opens its page in the browser again; null for a window, before the page first opened and after its answer. */
+  openAgain: (() => Promise<void>) | null
+}
+
 const clearWithSession = async (partition: string): Promise<void> => {
   const { session } = await import('electron')
   await session.fromPartition(partition).clearStorageData()
@@ -599,7 +713,9 @@ const clearWithSession = async (partition: string): Promise<void> => {
 
 export class IntegrationOAuth {
   private readonly locks = new Map<string, LockState>()
-  private readonly running = new Set<string>()
+  private readonly running = new Map<string, Attempt>()
+  /** How the last sign-in of an Integration ended, for a screen that asks after its end (follow). */
+  private readonly ended = new Map<string, Promise<IntegrationSignIn>>()
 
   constructor(private readonly options: IntegrationOAuthOptions = {}) {}
 
@@ -736,53 +852,147 @@ export class IntegrationOAuth {
     this.saved(id)
   }
 
+  /** Where the sign-in of Integration `id` that goes on now is; null when none does. */
+  signingIn(id: string): SignInVia | null {
+    return this.running.get(id)?.via ?? null
+  }
+
   /**
    * Signs Integration `id` in: the package discovers the service and registers a client when it has none, the person
-   * signs in in the window or the system browser, and the code is exchanged with the PKCE verifier. Answers what the
-   * sign-in shows — never a token. One sign-in per Integration at a time.
+   * signs in in the browser or the window, and the code is exchanged with the PKCE verifier. Answers what the sign-in
+   * shows — never a token. One sign-in per Integration at a time: asked for the way that goes on already it opens that
+   * page again and answers with the same sign-in; asked for the other way it ends the one before first.
    */
   async signIn(id: string, request: { via: SignInVia } = { via: 'window' }): Promise<IntegrationSignIn> {
     const integration = this.integration(id)
-    if (this.running.has(id)) throw new Error(`A sign-in of ${integration.label} is already open.`)
-    this.running.add(id)
+    const before = this.running.get(id)
+    if (before !== undefined && before.via === request.via) {
+      // A browser that does not open now does not end the sign-in in the page opened before.
+      await before.openAgain?.().catch(() => undefined)
+      return before.outcome
+    }
+    before?.end(REPLACED)
+    const control = new AbortController()
+    let kept = false
+    const attempt: Attempt = {
+      via: request.via,
+      end: (reason) => {
+        if (!kept) control.abort(new Error(reason))
+      },
+      openAgain: null,
+      // The one before is closed whole first: its clean-up must not touch the client this one registers.
+      outcome: Promise.resolve(before?.outcome.catch(() => undefined))
+        .then(() => this.run(integration, attempt, control.signal, () => (kept = true)))
+        .finally(() => {
+          if (this.running.get(id) === attempt) this.running.delete(id)
+        }),
+    }
+    attempt.outcome.catch(() => undefined)
+    this.running.set(id, attempt)
+    this.ended.set(id, attempt.outcome)
+    return attempt.outcome
+  }
+
+  /**
+   * How the sign-in of Integration `id` ends, starting none: the one that goes on, or the last one that ended. For a
+   * screen that did not start it, or whose call the link to another Machine cut short (worfy-polish ticket 376).
+   */
+  async follow(id: string): Promise<IntegrationSignIn> {
+    const integration = this.integration(id)
+    const outcome = this.ended.get(id)
+    if (outcome === undefined) throw new Error(`${integration.label}: no sign-in is open.`)
+    return outcome
+  }
+
+  /** Opens the page of the sign-in that goes on in the browser again: the same one, not another. Whether there was one. */
+  async openAgain(id: string): Promise<boolean> {
+    const open = this.running.get(id)?.openAgain ?? null
+    if (open === null) return false
+    await open()
+    return true
+  }
+
+  /** Ends the sign-in of Integration `id` that goes on, its window or its listener closed by the answer. Whether there was one. */
+  async cancel(id: string): Promise<boolean> {
+    const attempt = this.running.get(id)
+    if (attempt === undefined) return false
+    attempt.end(CANCELLED)
+    await attempt.outcome.catch(() => undefined)
+    return true
+  }
+
+  /** The sign-in itself, for signIn(): `signal` ends it, and `onKept` is told the moment its tokens are kept. */
+  private async run(integration: Integration & { transport: { kind: 'http'; url: string } }, attempt: Attempt, signal: AbortSignal, onKept: () => void): Promise<IntegrationSignIn> {
+    const id = integration.id
     const timeoutMs = this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS
+    const stopped = new Promise<never>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason as Error))
+    })
+    stopped.catch(() => undefined)
+    /** `work`, or the end of the sign-in when that comes first: a service that does not answer holds nothing. */
+    const unlessEnded = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped])
     let wait: RedirectWait | null = null
+    let signIn: IntegrationSignIn | null = null
+    let addressRefused = false
     try {
+      signal.throwIfAborted()
       const { auth } = await authSdk()
       const state = randomBytes(16).toString('base64url')
       const scopes = (this.options.scopes ?? ((each: Integration) => catalogueEntry(each.service)?.scopes ?? []))(integration)
       const scope = scopes.length === 0 ? undefined : scopes.join(' ')
-      const loopback = request.via === 'browser' ? await (this.options.listen ?? listenLoopback)({ id, state, timeoutMs }) : null
+      const { client } = keptOf(this.store, id)
+      const port = registeredPort(client, id)
+      const loopback = attempt.via === 'browser' ? await (this.options.listen ?? listenLoopback)({ id, state, timeoutMs, ...(port === undefined ? {} : { port }) }) : null
       wait = loopback
+      signal.throwIfAborted()
+      const redirectUrl = loopback?.redirectUrl ?? redirectUrlOf(id)
       let authorizationUrl: URL | null = null
-      let signIn: IntegrationSignIn | null = null
       const save = (secrets: IntegrationSecrets): void => {
+        signal.throwIfAborted()
         const made: IntegrationSignIn = { account: null, site: null, at: (this.options.now ?? (() => new Date()))().toISOString() }
         this.keepSignIn(id, made, secrets)
         signIn = made
+        onKept()
       }
       const provider = providerOf(this.store, id, save, {
-        redirectUrl: loopback?.redirectUrl ?? redirectUrlOf(id),
+        redirectUrl,
         state,
         scope,
         redirect: (url) => {
           authorizationUrl = url
         },
+        ended: signal,
+        newClient: registeredByWorfy(client, id) && (client as { redirect_uris: string[] }).redirect_uris.includes(redirectUrl) === false,
       })
       const serverUrl = integration.transport.url
-      const fetchFn = this.fetchOf(id)
-      const started = await auth(provider, { serverUrl, fetchFn, ...(scope === undefined ? {} : { scope }) })
+      const base = this.fetchOf(id)
+      const fetchFn: typeof globalThis.fetch = async (input, init) => {
+        const response = await base(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal })
+        if (response.status === 400 && attempt.via === 'browser') addressRefused = await refusesAddress(response.clone())
+        return response
+      }
+      const started = await unlessEnded(auth(provider, { serverUrl, fetchFn, ...(scope === undefined ? {} : { scope }) }))
       const url = authorizationUrl as URL | null
       if (started !== 'REDIRECT' || url === null) throw new Error(`${integration.label}: the service gave no sign-in page`)
+      const page = signInPage(url)
       let current: RedirectWait
       if (loopback !== null) {
         current = loopback
-        await (this.options.openExternal ?? openWithShell)(url.toString())
+        const open = async (): Promise<void> => {
+          try {
+            await (this.options.openExternal ?? openWithShell)(page)
+          } catch {
+            // Without the reason: the system may quote the address, which carries the state.
+            throw new Error(`${integration.label}: your browser did not open. Use a worfy window.`)
+          }
+        }
+        await unlessEnded(open())
+        attempt.openAgain = open
       } else {
         current = (this.options.openWindow ?? appWindow)({ authorizationUrl: url, id, state, partition: partitionOf(id), title: `Sign in — ${integration.label}`, timeoutMs })
         wait = current
       }
-      const outcome = await current.outcome.catch((error: unknown) => {
+      const outcome = await unlessEnded(current.outcome).catch((error: unknown) => {
         // No redirect came back: closed by the person, or out of time — perhaps because the service no longer knows the
         // client and shows its own error page, at every sign-in with it (worfy-polish ticket 330). With no tokens that
         // work, the client worfy registered goes, and the next sign-in registers another. A disk that refuses it leaves
@@ -794,18 +1004,21 @@ export class IntegrationOAuth {
         }
         throw error
       })
+      attempt.openAgain = null
       if ('error' in outcome) throw new Error(`${integration.label}: the service did not sign you in: ${scrubServiceText(outcome.error, [])}`)
-      await auth(provider, { serverUrl, fetchFn, authorizationCode: outcome.code, ...(scope === undefined ? {} : { scope }) })
+      await unlessEnded(auth(provider, { serverUrl, fetchFn, authorizationCode: outcome.code, ...(scope === undefined ? {} : { scope }) }))
       const kept = signIn as IntegrationSignIn | null
       if (kept === null) throw new Error(`${integration.label}: the service gave no tokens`)
+      if (loopback !== null) void (this.options.toFront ?? appToFront)().catch(() => undefined)
       return kept
     } catch (error) {
+      if (addressRefused && !signal.aborted) throw new Error(`${integration.label}: ${ADDRESS_REFUSED}`, { cause: error })
       // The package's errors may quote an answer of the service; the tokens are never in them, the verifier stays here.
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(message.startsWith(integration.label) ? message : `${integration.label}: ${scrubServiceText(message, [])}`, { cause: error })
     } finally {
-      wait?.close()
-      this.running.delete(id)
+      attempt.openAgain = null
+      wait?.close(signIn !== null ? 'signed-in' : signal.aborted ? 'ended' : 'failed')
     }
   }
 
@@ -817,6 +1030,9 @@ export class IntegrationOAuth {
    */
   async signOut(id: string): Promise<{ revoked: boolean }> {
     const integration = this.integration(id)
+    // A sign-in that goes on would sign it in again once the person finishes.
+    await this.cancel(id)
+    this.ended.delete(id)
     const kept = keptOf(this.store, id)
     let revoked = false
     if (kept.access !== undefined || kept.refresh !== undefined) {

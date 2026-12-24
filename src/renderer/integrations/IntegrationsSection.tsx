@@ -13,10 +13,19 @@
 // token, Sign out and Remove — the `local` channels — are off with «on the Project's machine only».
 //
 // worfy-integrations ticket 09: an Integration that signs in with OAuth has Sign in on its row while it needs one, and
-// Re-sign in in «…» — integrations.signIn, whose window opens on the Project's Machine, so a Linked machine with full
+// Re-sign in in «…» — integrations.signIn, whose page opens on the Project's Machine, so a Linked machine with full
 // access may press it too; the row reads checking meanwhile, then the site of the sign-in and the tools. A sign-in that
-// failed or whose window was closed puts back what the row showed before it, unless main says it cost the kept sign-in
+// failed or was cancelled puts back what the row showed before it, unless main says it cost the kept sign-in
 // (worfy-polish ticket 356).
+//
+// worfy-polish ticket 364: both open the person's default browser, and while it goes on the row says where to finish it,
+// with Open again, Use a worfy window and Cancel (SignInLines.tsx); «Sign in in a worfy window» stands in «…» too, for a
+// second account of the same service. Why one failed stands in its row. A sign-in that main says goes on (`signingIn`),
+// started before this screen opened or on another Machine, is followed the same way.
+//
+// worfy-polish ticket 376: on a Linked machine a check of the tools that outlasts the link's 30 seconds is asked again,
+// up to the check's own limit, and an answer the link lost is not told as the service's. When the Machine comes back, the
+// section reads where everything stands again.
 //
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
@@ -34,9 +43,12 @@ import {
   type ProjectIntegration,
 } from '../../shared/integrations/types'
 import type { IpcResult } from '../../shared/ipc/channels'
-import type { IntegrationAccountChoice, IntegrationListItem, IntegrationToolInfo, MachineIntegration } from '../../shared/ipc/integrations'
+import { TOOLS_CHECK_MS, type IntegrationAccountChoice, type IntegrationListItem, type IntegrationToolInfo, type MachineIntegration, type SignInVia } from '../../shared/ipc/integrations'
+import { LINK_NO_ANSWER } from '../../shared/ipc/linked'
 import { VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, windowMachine } from '../ipc'
+import { useMachineName } from '../machines/useMachines'
+import { useLinked } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
@@ -46,6 +58,8 @@ import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
 import { accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
+import { integrationReason, useSignIns, type SignInOutcome } from './sign-in'
+import { SignInLines } from './SignInLines'
 import './integrations.css'
 
 export const ONLY_ON_PROJECT_MACHINE = "On the Project's machine only: a token never crosses the link."
@@ -58,8 +72,8 @@ export interface IntegrationsSectionProps {
   readOnly: string | null
 }
 
-/** What integrations.tools answered for a row, or that it is being asked. */
-type ToolsAnswer = { state: 'checking' } | { state: 'known'; status: IntegrationStatus; tools: IntegrationToolInfo[] | null; hidden: string[] }
+/** What integrations.tools answered for a row, or that it is being asked; `unanswered` — the call failed, and the error is not the service's. */
+type ToolsAnswer = { state: 'checking' } | { state: 'known'; status: IntegrationStatus; tools: IntegrationToolInfo[] | null; hidden: string[]; unanswered?: boolean }
 
 /** The dialog open over the section. */
 type Open =
@@ -67,6 +81,9 @@ type Open =
 
 /** The text of a status on its flag. */
 const STATUS_TEXT: Record<IntegrationStatus['state'], string> = { 'signed-in': 'Signed in', 'needs-sign-in': 'Sign-in needed', error: 'Error', checking: 'Checking' }
+
+/** The flag of a row while its sign-in goes on. */
+const SIGNING_IN = 'Signing in'
 
 /** The host of an http Integration, the command of a stdio one: where it is when the sign-in names no site. */
 function whereOf(integration: Integration): string {
@@ -80,14 +97,14 @@ function whereOf(integration: Integration): string {
 }
 
 /** The line under the label: the site and the account when signed in, else why not. */
-function subLine(integration: Integration, status: IntegrationStatus): string {
+function subLine(integration: Integration, status: IntegrationStatus, unanswered: boolean): string {
   switch (status.state) {
     case 'signed-in':
       return [integration.signIn?.site ?? whereOf(integration), integration.signIn?.account].filter((part): part is string => part !== null && part !== undefined && part !== '').join(' · ')
     case 'needs-sign-in':
       return 'Sign-in needed. Sessions get «Sign-in needed» from its tools.'
     case 'error':
-      return `${whereOf(integration)} answered: ${status.message}`
+      return unanswered ? status.message : `${whereOf(integration)} answered: ${status.message}`
     case 'checking':
       return 'Checking — initialize, tools/list…'
   }
@@ -184,9 +201,33 @@ export function IntegrationReach({ integration, accounts, usedIn, disabled, onOn
   )
 }
 
+/** Reads the section again when Linked machine `machine` is back: online after it was away, or over a new connection. */
+function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () => void }) {
+  const now = useLinked()?.machines.find((each) => each.id === machine)
+  const known = useRef<{ online: boolean; epoch: number } | null>(null)
+  const latest = useRef(onReturn)
+  useEffect(() => {
+    latest.current = onReturn
+  })
+  const online = now?.online
+  const epoch = now?.epoch
+  useEffect(() => {
+    if (online === undefined || epoch === undefined) return
+    const was = known.current
+    known.current = { online, epoch }
+    if (was !== null && online && (!was.online || was.epoch !== epoch)) latest.current()
+  }, [online, epoch])
+  return null
+}
+
 export function IntegrationsSection({ project, machine, readOnly }: IntegrationsSectionProps) {
   const call = useMemo<typeof invoke>(() => (machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)), [machine])
-  const remote = (machine === undefined ? windowMachine() : machine) !== null
+  const target = machine === undefined ? windowMachine() : machine
+  const remote = target !== null
+  const machineName = useMachineName(target)
+  /** The Machine a sign-in's page opens on, when it is not this one. */
+  const elsewhere = remote ? (machineName ?? "the Project's Machine") : null
+  const signIns = useSignIns(call)
   const locked = readOnly !== null
   const [items, setItems] = useState<IntegrationListItem[]>()
   const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
@@ -206,19 +247,34 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const [menu, setMenu] = useState<{ kind: 'filter' | 'more'; id: string } | null>(null)
 
   /** What main said is kept of Integration `id` at «Sign-in needed». */
-  const follow = useCallback((id: string, isKept: boolean | undefined): void => {
+  const noteKept = useCallback((id: string, isKept: boolean | undefined): void => {
     setKept((was) => new Set(isKept === true ? [...was, id] : [...was].filter((each) => each !== id)))
+  }, [])
+
+  /** The section is on the screen. */
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
   }, [])
 
   /** Asks the service for the tools of Integration `id` (Test, and the count of every enabled row). */
   const test = useCallback(
     async (id: string): Promise<void> => {
       setTools((was) => ({ ...was, [id]: { state: 'checking' } }))
-      const result = await call('integrations.tools', { projectId: project.id, id })
-      setTools((was) => ({ ...was, [id]: result.ok ? { state: 'known', ...result.value } : { state: 'known', status: { state: 'error', message: result.error }, tools: null, hidden: [] } }))
-      if (result.ok && result.value.status.state === 'needs-sign-in') follow(id, result.value.kept)
+      const asked = Date.now()
+      let result = await call('integrations.tools', { projectId: project.id, id })
+      // The link stopped waiting before the check did: asked again, it joins the one under way there (IntegrationProxy.serviceToolsOf).
+      while (!result.ok && LINK_NO_ANSWER.test(result.error) && shown.current && Date.now() - asked < TOOLS_CHECK_MS) result = await call('integrations.tools', { projectId: project.id, id })
+      const answer: ToolsAnswer = result.ok
+        ? { state: 'known', ...result.value }
+        : { state: 'known', status: { state: 'error', message: integrationReason('integrations.tools', result.error) }, tools: null, hidden: [], unanswered: true }
+      setTools((was) => ({ ...was, [id]: answer }))
+      if (result.ok && result.value.status.state === 'needs-sign-in') noteKept(id, result.value.kept)
     },
-    [call, project.id, follow],
+    [call, project.id, noteKept],
   )
 
   // Read again after Add integration, however its window closed, and Remove: a new generation runs the effect below once more.
@@ -230,6 +286,27 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     setTools({})
     reload()
   }
+
+  /** The Machine is back: what the link cut short is read anew. */
+  const reread = (): void => {
+    signIns.forgetProblems()
+    setTools({})
+    reload()
+  }
+
+  /** The sign-ins this section took over from one that main said goes on: their end is told in the row. */
+  const followed = useRef(new Set<string>())
+  /** Shows how the sign-in of `id` ended (settle below), through its latest version. */
+  const settled = useRef<(id: string, outcome: SignInOutcome) => Promise<void>>(async () => undefined)
+  const { goesOn, follow } = signIns
+  const followSignIn = useCallback(
+    (id: string, via: SignInVia): void => {
+      if (goesOn(id)) return
+      followed.current.add(id)
+      void follow(project.id, id, via).then((outcome) => settled.current(id, outcome))
+    },
+    [goesOn, follow, project.id],
+  )
 
   useEffect(() => {
     let active = true
@@ -252,6 +329,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
         if (active && all.ok) setMachineItems(all.value.items)
       }
       if (!active) return
+      for (const each of status.value.statuses) if (each.signingIn !== undefined) followSignIn(each.id, each.signingIn)
       for (const item of list.value.items) {
         if (item.project?.enabled !== true) continue
         if (known[item.integration.id]?.state === 'needs-sign-in') continue
@@ -261,7 +339,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     return () => {
       active = false
     }
-  }, [call, project.id, remote, test, generation])
+  }, [call, project.id, remote, test, followSignIn, generation])
 
   /** A change of the Project's entry, shown when main took it. */
   const change = async (id: string, apply: () => Promise<IpcResult<{ project: ProjectIntegration }>>): Promise<void> => {
@@ -300,39 +378,37 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const setAccountsOf = (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> =>
     changeIntegration(id, () => call('integrations.setAccounts', { projectId: project.id, id, vendor, accounts: allowed }))
 
-  /** OAuth sign-in of Integration `id` in worfy's window (ticket 09): checking meanwhile, then its tools are asked. */
-  const signIn = async (id: string): Promise<void> => {
-    const before = tools[id]
-    setTools((was) => ({ ...was, [id]: { state: 'checking' } }))
-    const result = await call('integrations.signIn', { projectId: project.id, id })
-    if (!result.ok) {
-      setProblem(result.error)
-      // A code the service refused costs the tokens kept before: main says whether they are still there.
-      const read = await call('integrations.status', { projectId: project.id })
-      const now = read.ok ? read.value.statuses.find((each) => each.id === id) : undefined
-      if (now !== undefined) {
-        setStatuses((was) => ({ ...was, [id]: now.status }))
-        follow(id, now.kept)
-      }
-      setTools((was) => {
-        // An answer of the service or a Sign out that came meanwhile is newer than what the row showed before.
-        if (was[id]?.state !== 'checking') return was
-        const rest = Object.fromEntries(Object.entries(was).filter(([key]) => key !== id))
-        return before?.state === 'known' && now?.status.state !== 'needs-sign-in' ? { ...rest, [id]: before } : rest
-      })
+  /** After the sign-in of Integration `id`: its tools are asked, or, when it failed or was cancelled, the row is as before it. */
+  const settle = async (id: string, outcome: SignInOutcome): Promise<void> => {
+    if (outcome.state === 'signed-in') {
+      setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: { ...item.integration, signIn: outcome.signIn } } : item)))
+      setStatuses((was) => ({ ...was, [id]: { state: 'signed-in' } }))
+      void test(id)
       return
     }
-    setProblem(undefined)
-    setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: { ...item.integration, signIn: result.value.signIn } } : item)))
-    setStatuses((was) => ({ ...was, [id]: { state: 'signed-in' } }))
-    void test(id)
+    // A code the service refused costs the tokens kept before: main says whether they are still there.
+    const read = await call('integrations.status', { projectId: project.id })
+    const now = read.ok ? read.value.statuses.find((each) => each.id === id) : undefined
+    if (now === undefined) return
+    setStatuses((was) => ({ ...was, [id]: now.status }))
+    noteKept(id, now.kept)
+    if (now.status.state === 'needs-sign-in') setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
+    // Ended by another screen that chose another way: that one goes on.
+    if (now.signingIn !== undefined && shown.current) followSignIn(id, now.signingIn)
   }
+  useEffect(() => {
+    settled.current = settle
+  })
 
+  /** OAuth sign-in of Integration `id` (ticket 09), in the default browser unless a worfy window was chosen (worfy-polish ticket 364). */
+  const signIn = async (id: string, via: SignInVia = 'browser'): Promise<void> => settle(id, await signIns.signIn(project.id, id, via))
   const signOut = async (id: string): Promise<void> => {
+    // Main ends a sign-in that goes on first: the person asked for that.
+    signIns.expectEnd(id)
     const result = await invoke('integrations.signOut', { id })
     if (!result.ok) return setProblem(result.error)
     setStatuses((was) => ({ ...was, [id]: result.value.status }))
-    follow(id, false)
+    noteKept(id, false)
     setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
   }
 
@@ -350,7 +426,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const rows = (items ?? []).filter((item): item is IntegrationListItem & { project: ProjectIntegration } => item.project !== null)
   const statusOf = (id: string): IntegrationStatus => {
     const answer = tools[id]
-    if (answer?.state === 'checking') return { state: 'checking' }
+    if (signIns.running[id] !== undefined || answer?.state === 'checking') return { state: 'checking' }
     if (answer?.state === 'known') return answer.status
     return statuses[id] ?? { state: 'checking' }
   }
@@ -367,6 +443,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
 
   return (
     <section className="w-int" aria-label="Integrations" data-testid="integrations-section">
+      {target === null ? null : <RereadOnReturn machine={target} onReturn={reread} />}
       <p className="w-int__lead">
         Integrations are accounts worfy signs in to for you — one per service and account, kept on this Machine. Sessions of <span className="w-mono">{project.name}</span> get the ones turned on here
         as MCP servers; Claude Code and Codex never see the sign-in.
@@ -403,6 +480,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             {rows.map(({ integration, project: entry, blocked = [] }) => {
               const id = integration.id
               const status = statusOf(id)
+              const signingIn = signIns.running[id] !== undefined
+              const answer = tools[id]
               const list = toolsOf(id)
               const hints = list !== null && hasReadOnlyHints(list)
               const service = serviceEntry(integration.service)?.name ?? integration.service
@@ -413,12 +492,12 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
               const on = entry.enabled && !offForEveryVendor(blocked)
               return (
                 <li key={id} className={`w-int__row${on ? '' : ' w-int__row--off'}`} data-testid="integration-row" data-id={id} data-status={status.state}>
-                  <span className={`w-int__dot w-int__dot--${on ? status.state : 'off'}`} role="img" aria-label={on ? STATUS_TEXT[status.state] : 'Off in this Project'} />
+                  <span className={`w-int__dot w-int__dot--${on ? status.state : 'off'}`} role="img" aria-label={on ? (signingIn ? SIGNING_IN : STATUS_TEXT[status.state]) : 'Off in this Project'} />
                   <div className="w-int__main">
                     <div className="w-int__title">
                       <span className="w-int__label">{integration.label}</span>
                       <span className={`w-int__flag w-int__flag--${status.state}`} data-testid="integration-status">
-                        {STATUS_TEXT[status.state]}
+                        {signingIn ? SIGNING_IN : STATUS_TEXT[status.state]}
                       </span>
                       {entry.enabled ? null : <span className="w-int__flag w-int__flag--off">Off in this Project</span>}
                       {everywhere ? (
@@ -433,16 +512,16 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       )}
                     </div>
                     <div className={`w-int__sub${status.state === 'error' || status.state === 'needs-sign-in' ? ' w-int__sub--bad' : ''}`} data-testid="integration-sub">
-                      {service} · {subLine(integration, status)}
+                      {service} · {signingIn ? whereOf(integration) : subLine(integration, status, answer?.state === 'known' && answer.unanswered === true)}
                     </div>
                     {others.length > 0 ? <div className="w-int__sub">Also used in {others.join(', ')}</div> : null}
                   </div>
                   <span className="w-int__cost" data-testid="integration-cost" title="Counted after this Project's Tools filter: what its Sessions get in every request to the model.">
-                    {status.state === 'checking' ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
+                    {status.state === 'checking' && !signingIn ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
                   </span>
                   {status.state === 'needs-sign-in' ? (
                     integration.auth === 'oauth' ? (
-                      <Button disabled={locked} title="Opens the service’s sign-in page in a worfy window on the Project’s Machine." onClick={() => void signIn(id)} data-testid="integration-sign-in">
+                      <Button disabled={locked} title={`Opens the service’s sign-in page in ${elsewhere === null ? 'your default browser' : `the default browser of ${elsewhere}`}.`} onClick={() => void signIn(id)} data-testid="integration-sign-in">
                         Sign in
                       </Button>
                     ) : (
@@ -541,6 +620,14 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                         Re-sign in
                       </MenuItem>
                     ) : null}
+                    {integration.auth === 'oauth' ? (
+                      <MenuItem disabled={locked || statusOf(id).state === 'checking'} onClick={() => void signIn(id, 'window')} testId="integration-sign-in-window">
+                        <span>
+                          Sign in in a worfy window
+                          <span className="w-int__why">For a second account of the same service: the window has cookies of its own.</span>
+                        </span>
+                      </MenuItem>
+                    ) : null}
                     <MenuItem disabled={locked || remote || (statuses[id]?.state === 'needs-sign-in' && !kept.has(id))} onClick={() => void signOut(id)} testId="integration-sign-out">
                       Sign out
                     </MenuItem>
@@ -552,6 +639,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       Remove from Machine…
                     </MenuItem>
                   </Menu>
+                  <SignInLines id={id} signIns={signIns} machine={elsewhere} disabled={locked} onUseWindow={() => void signIn(id, 'window')} />
                   <IntegrationReach
                     integration={integration}
                     accounts={accounts}
@@ -591,8 +679,9 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
           call={call}
           onClose={closeAdd}
           onDone={closeAdd}
-          onLate={(failed) => {
-            if (failed !== null) setProblem(failed)
+          onLate={(failed, id) => {
+            // A sign-in the row has taken over tells its end there.
+            if (failed !== null && (id === undefined || !followed.current.has(id))) setProblem(failed)
             reload()
           }}
         />
@@ -635,7 +724,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             setStatuses((was) => ({ ...was, [open.id]: status }))
             if (status.state !== 'needs-sign-in') void test(open.id)
           }}
-          onKept={() => follow(open.id, true)}
+          onKept={() => noteKept(open.id, true)}
         />
       ) : null}
     </section>

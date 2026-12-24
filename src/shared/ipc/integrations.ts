@@ -4,8 +4,8 @@
 // The marks follow where the secret goes (spec, "decided without the owner", 3): reading the list and the status is
 // `project` `read` — a Linked machine with read-only access sees them, and they carry no secret; turning an
 // Integration on or off in a Project, its tools filter, «Available to Autopilot» and its label are `project`
-// `write` — full access only, and so is Sign in with OAuth (ticket 05): its window opens on the Machine of the Project
-// and its answer carries no token; Add integration, a secret and Remove are `local` — never open to a Linked machine,
+// `write` — full access only, and so are Sign in with OAuth (ticket 05), whose browser or window opens on the Machine of
+// the Project and whose answer carries no token, its «Open again» and its Cancel (worfy-polish ticket 364); Add integration, a secret and Remove are `local` — never open to a Linked machine,
 // so no token crosses the link. The screen's own channels (worfy-integrations ticket 08) follow the same rule: the
 // tools of an Integration are `project` `read`; Sign out, the Machine's whole list, its clean-up and the gh account's
 // token are `local`. «On in» and «Accounts» (worfy-mcp-accounts ticket 01) are `project` `write`: a Linked machine with
@@ -92,11 +92,24 @@ export const integrationsSetAccounts = invokeChannel(
  */
 const keptField = z.boolean().optional()
 
+/** Where the person signs in: the default browser of the Project's Machine, or a worfy window with cookies of its own. */
+export const signInViaSchema = z.enum(['window', 'browser'])
+export type SignInVia = z.infer<typeof signInViaSchema>
+
+/**
+ * How long a check of the tools may take: a connection's `initialize` and its `tools/list`, 60 seconds each, the default
+ * limit of the MCP SDK. A screen that asks over the link, which waits less, asks again until then (worfy-polish ticket 376).
+ */
+export const TOOLS_CHECK_MS = 120_000
+
+/** The sign-in of the Integration that goes on now, whoever started it (worfy-polish ticket 364); absent: none does. */
+const signingInField = signInViaSchema.optional()
+
 /** Where each Integration the Project uses stands. Writes nothing. */
 export const integrationsStatus = invokeChannel(
   'integrations.status',
   z.object({ projectId: projectIdSchema }),
-  z.object({ statuses: z.array(z.object({ id: integrationIdSchema, status: integrationStatusSchema, kept: keptField })) }),
+  z.object({ statuses: z.array(z.object({ id: integrationIdSchema, status: integrationStatusSchema, kept: keptField, signingIn: signingInField })) }),
   'project',
   'read',
 )
@@ -223,6 +236,7 @@ export const machineIntegrationSchema = z.object({
   integration: integrationSchema,
   status: integrationStatusSchema,
   kept: keptField,
+  signingIn: signingInField,
   projects: z.array(z.object({ id: projectIdSchema, name: z.string(), enabled: z.boolean() })),
 })
 export type MachineIntegration = z.infer<typeof machineIntegrationSchema>
@@ -263,15 +277,44 @@ export const integrationsGhSignIn = invokeChannel(
   'local',
 )
 
+/** What a sign-in that succeeded answers. */
+const signInOutput = z.object({ signIn: integrationSignInSchema })
+
 /**
- * Sign in with OAuth (ticket 05): the window of the service's sign-in, or the system browser for single sign-on and
- * passkeys (`via: 'browser'`), on this Machine. Answers when the person has signed in — up to 10 minutes — with what
- * the sign-in shows, never a token. Only a person starts it: an unattended Session never calls it (ticket 09).
+ * Sign in with OAuth (ticket 05): the default browser of this Machine (`via: 'browser'`, what every screen asks for;
+ * worfy-polish ticket 364), or a worfy window with cookies of its own, for a second account of one service (`window`;
+ * also without `via`, as a build before ticket 364 asks). Answers when the person has signed in — up to 10 minutes —
+ * with what the sign-in shows, never a token. One goes on per Integration: the same `via` joins it and opens its page
+ * again, the other one ends it. Only a person starts it: an unattended Session never calls it (ticket 09).
  */
 export const integrationsSignIn = invokeChannel(
   'integrations.signIn',
-  z.object({ projectId: projectIdSchema, id: integrationIdSchema, via: z.enum(['window', 'browser']).optional() }),
-  z.object({ signIn: integrationSignInSchema }),
+  z.object({ projectId: projectIdSchema, id: integrationIdSchema, via: signInViaSchema.optional() }),
+  signInOutput,
+  'project',
+  'write',
+)
+
+/**
+ * How the sign-in that goes on ends, or the last one ended: for a screen that did not start it, and for a call the link
+ * to the Machine cut short (worfy-polish ticket 376). Starts and opens nothing: `read`.
+ */
+export const integrationsSignInFollow = invokeChannel('integrations.signInFollow', z.object({ projectId: projectIdSchema, id: integrationIdSchema }), signInOutput, 'project', 'read')
+
+/** «Open again»: the page of the sign-in that goes on in the browser, once more. `opened` — whether there was one. */
+export const integrationsSignInOpenAgain = invokeChannel(
+  'integrations.signInOpenAgain',
+  z.object({ projectId: projectIdSchema, id: integrationIdSchema }),
+  z.object({ opened: z.boolean() }),
+  'project',
+  'write',
+)
+
+/** Cancel of the sign-in that goes on: its window or its listener is closed by the answer. `cancelled` — whether there was one. */
+export const integrationsSignInCancel = invokeChannel(
+  'integrations.signInCancel',
+  z.object({ projectId: projectIdSchema, id: integrationIdSchema }),
+  z.object({ cancelled: z.boolean() }),
   'project',
   'write',
 )
@@ -331,6 +374,9 @@ declare module './channels' {
     'integrations.ghOffer': typeof integrationsGhOffer
     'integrations.ghSignIn': typeof integrationsGhSignIn
     'integrations.signIn': typeof integrationsSignIn
+    'integrations.signInFollow': typeof integrationsSignInFollow
+    'integrations.signInOpenAgain': typeof integrationsSignInOpenAgain
+    'integrations.signInCancel': typeof integrationsSignInCancel
     'integrations.claudeAi': typeof integrationsClaudeAi
     'integrations.addToClaudeAi': typeof integrationsAddToClaudeAi
   }

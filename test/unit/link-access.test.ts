@@ -317,6 +317,7 @@ describe('the read-or-write mark of `project` channels', () => {
     'codeStoriesSetting.read',
     // The Integrations of the Machine and how the Project uses them, and their status: no secret in either (worfy-integrations ticket 03).
     'integrations.list',
+    'integrations.signInFollow',
     'integrations.status',
     // The service's tool list for the row's price and Test: it asks the service, and over the link keeps nothing (worfy-integrations ticket 08).
     'integrations.tools',
@@ -514,6 +515,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'integrations.setOnIn',
     // Sign in with OAuth opens its window on this Machine and answers no token (worfy-integrations ticket 05).
     'integrations.signIn',
+    'integrations.signInOpenAgain',
+    'integrations.signInCancel',
     // Writes an image file into the Project's data folder (worfy-canvas ticket 23).
     'canvasImage.add',
     'layout.apply',

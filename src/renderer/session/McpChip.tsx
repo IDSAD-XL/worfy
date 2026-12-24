@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { mcpShownName, type McpServerAction, type McpServerRow, type McpServerSource } from '../../shared/agent/mcp-status'
 import { failureReason, type IpcResult } from '../../shared/ipc/channels'
+import type { SignInVia } from '../../shared/ipc/integrations'
 import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
-import { invoke, subscribe } from '../ipc'
+import { useSignIns } from '../integrations/sign-in'
+import { SignInLines } from '../integrations/SignInLines'
+import { invoke, subscribe, windowMachine } from '../ipc'
+import { useMachineName } from '../machines/useMachines'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
@@ -185,6 +189,8 @@ interface RowProps {
   failure: string | null
   readOnly: string | null
   onAction: (row: McpServerRow, action: McpServerAction) => void
+  /** The lines of an Integration's sign-in that goes on or failed (integrations/SignInLines.tsx). */
+  signIn?: ReactNode
   /**
    * A row of the group «not started» (ticket 10): its heading has the reason and the Restart, so the row has no button,
    * and a reason only when it is its own (ownReason).
@@ -192,7 +198,7 @@ interface RowProps {
   grouped?: boolean
 }
 
-function ServerRow({ row, autopilot, running, failure, readOnly, onAction, grouped = false }: RowProps) {
+function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signIn = null, grouped = false }: RowProps) {
   const source = SOURCE_LABELS[row.source]
   // An Integration's own line (ticket 09: it replaces a server of the user's config.toml) comes before Autopilot's.
   const note = row.note ?? (autopilot && row.actions.includes('allow') ? 'Allow takes effect from the next Wave' : null)
@@ -246,6 +252,7 @@ function ServerRow({ row, autopilot, running, failure, readOnly, onAction, group
           {failure}
         </p>
       )}
+      {signIn}
       {note === null ? null : (
         <p className="w-mcp__note" data-testid="mcp-row-note">
           {note}
@@ -359,6 +366,10 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   /** Why the last Restart Session of the group «not started» failed; kept under its heading as Allow all's is. */
   const [restartFailure, setRestartFailure] = useState<string | null>(null)
   const runningNow = useRef(new Set<string>())
+  /** The sign-ins of the Integrations of this Session, and the Machine their pages open on (null: this one). */
+  const signIns = useSignIns(invoke)
+  const machineName = useMachineName(windowMachine())
+  const elsewhere = windowMachine() === null ? null : (machineName ?? "the Project's Machine")
   const chip = useRef<HTMLButtonElement>(null)
   const popover = useRef<HTMLDivElement>(null)
 
@@ -397,7 +408,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
     }
   }, [place, close])
 
-  const act = (row: McpServerRow, action: McpServerAction): void => {
+  const act = (row: McpServerRow, action: McpServerAction, via: SignInVia = 'browser'): void => {
     if (sessionId === null || runningNow.current.has(row.name)) return
     runningNow.current.add(row.name)
     setRunning((now) => ({ ...now, [row.name]: action }))
@@ -410,15 +421,17 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
       })
       if (reason !== null) showToast({ kind: 'error', key: `mcp:${sessionId}:${row.name}`, testId: 'mcp-action-error', text: `${ACTION_LABELS[action]} ${row.name}: ${reason}` })
     }
-    // An Integration's Sign in is worfy's own sign-in window (integrations.signIn, worfy-integrations ticket 09), never
-    // the Vendor's: then the rows are read again, the proxy having forgotten the refusal.
+    // An Integration's Sign in is worfy's own (integrations.signIn, worfy-integrations ticket 09), in the default browser
+    // or a worfy window (worfy-polish ticket 364), never the Vendor's: then the rows are read again, the proxy having
+    // forgotten the refusal.
     const integration = action === 'sign-in' && row.source === 'integration' ? (row.integrationId ?? null) : null
     const done =
       integration !== null
         ? projectId === null || projectId === ''
           ? Promise.resolve(failed('this Session has no Project to sign in through'))
-          : invoke('integrations.signIn', { projectId, id: integration }).then(async (result) => {
-              if (!result.ok) return failed(failureReason('integrations.signIn', result.error))
+          : signIns.signIn(projectId, integration, via).then(async (outcome) => {
+              if (outcome.state === 'failed') return failed(outcome.reason)
+              if (outcome.state === 'cancelled') return failed(null)
               const rows = await invoke('agent.mcp', { sessionId })
               if (rows.ok && rows.value.servers !== null) acceptMcpServers(sessionId, rows.value.servers)
               failed(null)
@@ -494,9 +507,34 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   /** The names Allow all puts on the list: the group's rows that offer Allow. With one, its own Allow does it. */
   const allowable = notAllowed.filter((row) => row.actions.includes('allow')).map((row) => row.name)
   const busy = Object.keys(running).length > 0
-  const draw = (row: McpServerRow) => (
-    <ServerRow key={row.name} row={row} autopilot={autopilot} running={running[row.name] ?? null} failure={failures[row.name] ?? null} readOnly={readOnly} onAction={act} grouped={row.status === 'not-started'} />
-  )
+  const draw = (row: McpServerRow) => {
+    const integration = row.integrationId ?? null
+    return (
+      <ServerRow
+        key={row.name}
+        row={row}
+        autopilot={autopilot}
+        running={running[row.name] ?? null}
+        failure={failures[row.name] ?? null}
+        readOnly={readOnly}
+        onAction={act}
+        // A failed one has its reason in the row's own line; here is the other way to sign in.
+        signIn={
+          integration === null ? null : (
+            <SignInLines
+              id={integration}
+              signIns={signIns}
+              machine={elsewhere}
+              disabled={readOnly !== null}
+              reason={signIns.running[integration] !== undefined}
+              onUseWindow={() => act(row, 'sign-in', 'window')}
+            />
+          )
+        }
+        grouped={row.status === 'not-started'}
+      />
+    )
+  }
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return

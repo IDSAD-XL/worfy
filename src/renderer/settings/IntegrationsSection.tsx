@@ -7,18 +7,21 @@
 // (invokeOn(null, …), worfy-polish ticket 320).
 //
 // worfy-integrations ticket 09: an OAuth Integration that needs a sign-in has Sign in here too — through the first
-// Project that uses it, as integrations.signIn takes a Project — and while the Machine's list is set aside as
+// Project that uses it, as integrations.signIn takes a Project; in the default browser, with the same lines as in the
+// Project's Integrations while it goes on (worfy-polish ticket 364) — and while the Machine's list is set aside as
 // unreadable, a line names the file and says Clean up waits: nothing can tell an orphan from an Integration then.
 //
 // worfy-mcp-accounts ticket 01: each Integration has «On in» and «Accounts» here (IntegrationReach); one «On in: all» is
 // used in All Projects, and those that turned it off are named.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import { integrationOnIn, type Integration, type IntegrationAccounts, type IntegrationOnIn } from '../../shared/integrations/types'
 import type { IpcResult } from '../../shared/ipc/channels'
-import type { IntegrationAccountChoice, MachineIntegration } from '../../shared/ipc/integrations'
+import type { IntegrationAccountChoice, MachineIntegration, SignInVia } from '../../shared/ipc/integrations'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { IntegrationReach } from '../integrations/IntegrationsSection'
+import { useSignIns } from '../integrations/sign-in'
+import { SignInLines } from '../integrations/SignInLines'
 import { invoke, invokeOn } from '../ipc'
 import { Button } from '../theme/Button'
 import '../integrations/integrations.css'
@@ -31,18 +34,22 @@ export const icon: SettingsIconName = 'plug'
 
 const STATUS_TEXT = { 'signed-in': 'Signed in', 'needs-sign-in': 'Sign-in needed', error: 'Error', checking: 'Checking' } as const
 
+/** The channels of this Machine, whichever Machine the window shows. */
+const here: typeof invoke = (channel, ...args) => invokeOn(null, channel, ...args)
+
 export default function IntegrationsSection() {
   const [items, setItems] = useState<MachineIntegration[]>()
   const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
   const [dangling, setDangling] = useState<{ projectId: string; name: string; count: number }[]>([])
   const [setAside, setSetAside] = useState<string | null>(null)
-  const [signingIn, setSigningIn] = useState<string | null>(null)
+  const signIns = useSignIns(here)
+  const { goesOn, follow } = signIns
   const [problem, setProblem] = useState<string>()
   const [confirm, setConfirm] = useState<{ id: string; projects: string[] } | null>(null)
 
   // Read again after a change: a new generation runs the effect once more.
   const [generation, setGeneration] = useState(0)
-  const load = (): void => setGeneration((was) => was + 1)
+  const load = useCallback((): void => setGeneration((was) => was + 1), [])
 
   useEffect(() => {
     let active = true
@@ -54,13 +61,19 @@ export default function IntegrationsSection() {
       setAccounts(result.value.accounts ?? [])
       setDangling(result.value.dangling)
       setSetAside(result.value.setAside)
+      // A sign-in started elsewhere goes on: its row shows it, and the list is read again when it ends.
+      for (const { integration, signingIn, projects } of result.value.items) {
+        const through = projects[0]?.id
+        if (signingIn !== undefined && through !== undefined && !goesOn(integration.id)) void follow(through, integration.id, signingIn).then(load)
+      }
     })
     return () => {
       active = false
     }
-  }, [generation])
+  }, [generation, goesOn, follow, load])
 
   const signOut = async (id: string): Promise<void> => {
+    signIns.expectEnd(id)
     const result = await invoke('integrations.signOut', { id })
     if (!result.ok) return setProblem(result.error)
     load()
@@ -72,12 +85,8 @@ export default function IntegrationsSection() {
     setConfirm(null)
     load()
   }
-  const signIn = async (id: string, projectId: string): Promise<void> => {
-    setSigningIn(id)
-    const result = await invokeOn(null, 'integrations.signIn', { projectId, id })
-    setSigningIn(null)
-    if (!result.ok) return setProblem(result.error)
-    setProblem(undefined)
+  const signIn = async (id: string, projectId: string, via: SignInVia = 'browser'): Promise<void> => {
+    await signIns.signIn(projectId, id, via)
     load()
   }
   /**
@@ -111,14 +120,15 @@ export default function IntegrationsSection() {
             const used = projects.filter((project) => project.enabled)
             const off = projects.filter((project) => !project.enabled)
             const everywhere = integrationOnIn(integration) === 'all'
+            const signingIn = signIns.running[integration.id] !== undefined
             const signsIn = integration.auth === 'oauth' && (status.state === 'needs-sign-in' || status.state === 'error')
             return (
               <li key={integration.id} className="w-int__mrow" data-testid="settings-integration" data-id={integration.id}>
                 <div className="w-int__main">
                   <div className="w-int__title">
                     <span className="w-int__label">{integration.label}</span>
-                    <span className={`w-int__flag w-int__flag--${status.state}`} data-testid="settings-integration-status">
-                      {STATUS_TEXT[status.state]}
+                    <span className={`w-int__flag w-int__flag--${signingIn ? 'checking' : status.state}`} data-testid="settings-integration-status">
+                      {signingIn ? 'Signing in' : STATUS_TEXT[status.state]}
                     </span>
                   </div>
                   <div className="w-int__sub">{serviceEntry(integration.service)?.name ?? integration.service}</div>
@@ -132,11 +142,11 @@ export default function IntegrationsSection() {
                   {signsIn ? (
                     <Button
                       variant="primary"
-                      disabled={used[0] === undefined || signingIn !== null}
+                      disabled={used[0] === undefined || signingIn}
                       title={used[0] === undefined ? 'Turn it on in a Project first: a sign-in goes through a Project that uses it' : undefined}
                       onClick={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id))}
                     >
-                      {signingIn === integration.id ? 'Signing in…' : 'Sign in'}
+                      {signingIn ? 'Signing in…' : 'Sign in'}
                     </Button>
                   ) : null}
                   <Button disabled={status.state === 'needs-sign-in' && kept !== true} onClick={() => void signOut(integration.id)}>
@@ -146,6 +156,7 @@ export default function IntegrationsSection() {
                     Remove
                   </Button>
                 </span>
+                <SignInLines id={integration.id} signIns={signIns} machine={null} onUseWindow={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id, 'window'))} />
                 <IntegrationReach
                   integration={integration}
                   accounts={accounts}

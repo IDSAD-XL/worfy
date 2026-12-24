@@ -534,15 +534,16 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       }
       return
     }
-    // "Sign in" of an Integration's row (worfy-integrations ticket 09): its sign-in window, through the Project of the
+    // "Sign in" of an Integration's row (worfy-integrations ticket 09): the default browser, through the Project of the
     // row; only a person presses it. Like the Codex sign-in it may take minutes and holds no lock. The row and its Project
-    // are this Machine's whichever Machine the window shows, and so is the sign-in window (worfy-polish ticket 320).
+    // are this Machine's whichever Machine the window shows, and so is the browser (worfy-polish ticket 320). Cancel and
+    // the worfy window stand in the Integration's row of Settings, which shows the same sign-in (worfy-polish ticket 364).
     if (action === 'integration-sign-in') {
       const integration = check.actions.find((each) => each.id === 'integration-sign-in')?.integration
       const target = check.project
       if (integration === undefined || target === undefined) return
-      setMessage({ error: false, text: 'Sign in in the window worfy opened' })
-      const result = await invokeOn(null, 'integrations.signIn', { projectId: target.id, id: integration })
+      setMessage({ error: false, text: 'Finish signing in in your browser. To cancel or to use a worfy window: Settings → Integrations' })
+      const result = await invokeOn(null, 'integrations.signIn', { projectId: target.id, id: integration, via: 'browser' })
       if (!result.ok) setMessage({ error: true, text: failureReason('integrations.signIn', result.error) })
       else {
         setMessage(null)
