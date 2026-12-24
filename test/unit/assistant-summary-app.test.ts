@@ -1,15 +1,15 @@
 // The text of Summary in the running app (worfy-polish ticket 370; src/main/assistant/summary/app.ts): what the app gives
 // its writer — whether the Assistant runs, what the Limits and the daily limit say to worfy and to the person's button — and
-// that the words of the Summary reach the Agent SDK. The writer, the SDK and the Limits are stand-ins; the usage ledger and
-// the settings are the app's own, in a temporary data folder.
+// that the words of the Summary reach the Agent SDK. The writer, the SDK and the Limits are stand-ins; the usage ledger is a
+// real one, anew for each test, and the settings are the app's own, in a temporary data folder.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsState } from '../../src/shared/agent/limits'
 import type { SummarySources } from '../../src/main/assistant/summary/install'
 
-const app = vi.hoisted(() => ({ assistant: null as object | null, limits: { windows: {} } as LimitsState, sources: null as unknown, stopped: 0, queries: [] as unknown[] }))
+const app = vi.hoisted(() => ({ assistant: null as object | null, limits: { windows: {} } as LimitsState, sources: null as unknown, ledger: null as unknown, stopped: 0, queries: [] as unknown[] }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-summary-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -23,6 +23,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/assistant/session/app', () => ({ appAssistant: () => app.assistant, onAssistantRun: () => () => undefined }))
 vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
+vi.mock('../../src/main/assistant/budget/ledger', async (original) => ({ ...(await original<typeof import('../../src/main/assistant/budget/ledger')>()), appAssistantUsage: () => app.ledger }))
 vi.mock('../../src/main/assistant/summary/install', () => ({
   installSummary: (sources: unknown) => {
     app.sources = sources
@@ -38,18 +39,22 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 }))
 
 const { appAssistantSummary, startAssistantSummary } = await import('../../src/main/assistant/summary/app')
-const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
+const { AssistantUsageLedger } = await import('../../src/main/assistant/budget/ledger')
 const { claudeHaikuQuery } = await import('../../src/main/vendors/claude/narrator')
 const { removeTestTree } = await import('../remove')
 
 const changed = new Set<() => void>()
 const window = { openItems: () => [], subscribe: (listener: () => void) => (changed.add(listener), () => void changed.delete(listener)), keptSummary: () => undefined, keepSummary: () => undefined, changed: () => undefined }
 let sources: SummarySources
+let ledger: InstanceType<typeof AssistantUsageLedger>
 let stop: () => void
-beforeAll(() => {
+beforeEach(() => {
+  ledger = new AssistantUsageLedger({ dataDir: mkdtempSync(join(temp, 'ledger-')), now: () => Date.now() })
+  Object.assign(app, { assistant: null, limits: { windows: {} }, ledger, stopped: 0, queries: [] })
   stop = startAssistantSummary(window as never)
   sources = app.sources as SummarySources
 })
+afterEach(() => stop())
 afterAll(() => {
   vi.unstubAllEnvs()
   removeTestTree(temp)
@@ -80,9 +85,9 @@ describe('what the app gives the writer', () => {
     expect(sources.gate(true)).toEqual({ ok: true })
     app.limits = { windows: {} }
     const call = { kind: 'summary' as const, source: null, wakeId: null, model: 'claude-haiku-5-5', usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, costUsd: 0 }
-    for (let n = 0; n < 199; n++) appAssistantUsage().noteCall(call)
+    for (let n = 0; n < 199; n++) ledger.noteCall(call)
     expect(sources.gate(false)).toEqual({ ok: true })
-    appAssistantUsage().noteCall(call)
+    ledger.noteCall(call)
     expect(sources.gate(false)).toMatchObject({ ok: false, reason: 'daily-limit' })
     expect(sources.gate(true)).toEqual({ ok: true })
   })
