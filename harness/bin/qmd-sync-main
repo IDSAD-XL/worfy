@@ -100,7 +100,7 @@ if (DESCRIBE) {
     process.exit(0)
 }
 // After the checkout, which takes away a folder whose last file left the branch, and after every failure below.
-process.on("exit", () => keepFolders(facts.error ? [] : [{ name: NAME, copy: COPY }]))
+process.on("exit", () => keepFolders())
 if (facts.error) {
     mark(`${q.timestamp()} [${NAME}] ${facts.error}`)
     process.stderr.write(`qmd-sync-main: SYNC FAILED — profile ${NAME} not resolved: ${facts.error}\n`)

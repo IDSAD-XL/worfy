@@ -198,6 +198,9 @@ const amend = (name: string, fields: object): void => writeFileSync(profileOf(na
 /** git on Windows writes the folder it cloned from with `/`: compared without the difference. */
 const slashed = (text: string): string => text.replaceAll('\\', '/')
 const adrOf = (folder: string): string => readFileSync(join(folder, 'docs', 'adr', '0001.md'), 'utf8').trim()
+/** The update that qmd-mcp and the Stop hook start in the background, and its arguments. */
+const UPDATE_JOB = join('..', 'lib', 'qmd-common.cjs')
+const updateJob = (): string[] => ['--update-job', join(root, 'bin', 'qmd'), '', 'no-stamp']
 /** What the last `qmd update` read, by collection. */
 const searched = (): Record<string, string[]> => JSON.parse(readFileSync(join(root, 'read.json'), 'utf8')) as Record<string, string[]>
 /** The .md files right in the folder of each collection at the last `qmd update` that reached its end. */
@@ -376,7 +379,8 @@ describe('the clone', () => {
 describe("the token of the Profile's account", () => {
   const USUAL = 'username=usual password=of-the-person'
   beforeEach(() => {
-    shellStub(join(root, 'bin', 'gh'), ['[ "$*" = "auth token --user octo" ] && echo s3cret-token'])
+    // As gh: GH_HOST names another default host, and only --hostname outweighs it.
+    shellStub(join(root, 'bin', 'gh'), ['case "$*" in', '"auth token --hostname github.com --user octo") echo s3cret-token ;;', '"auth token --user octo") [ -n "$GH_HOST" ] && echo enterprise-token || echo s3cret-token ;;', 'esac'])
     writeFileSync(join(home, '.gitconfig'), '[credential]\n\thelper = "!f() { echo username=usual; echo password=of-the-person; }; f"\n')
   })
 
@@ -397,7 +401,7 @@ describe("the token of the Profile's account", () => {
     const asked: string[] = []
     for (const url of ['https://github.com/acme/site.git', 'https://gitlab.com/acme/site.git', 'https://github.example.com/acme/site.git', 'https://github.com.example.com/acme/site.git', 'http://github.com/acme/site.git']) {
       rmSync(join(dirname(copy), 'last-check'), { force: true })
-      const run = await scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-remote.cjs'))}`, ASK_URL: url }, name, argument)
+      const run = await scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-remote.cjs'))}`, ASK_URL: url, GH_HOST: 'github.example.com' }, name, argument)
       expect(run.stdout + run.stderr).not.toContain('s3cret-token')
       asked.push(readFileSync(join(root, 'read.json.asked'), 'utf8').trimEnd().split('\n').at(-1)!)
     }
@@ -426,6 +430,37 @@ describe("the token of the Profile's account", () => {
       const basic = (user: string): string => `Basic ${Buffer.from(user).toString('base64')}`
       expect(seen).toContain(basic('usual:of-the-person'))
       expect(seen).not.toContain(basic('x-access-token:s3cret-token'))
+    } finally {
+      server.close()
+    }
+  })
+
+  it.each([
+    ['the check of the Stop hook asks nobody', 'qmd-refresh', () => ['--quiet'], false],
+    ['an update in the background asks nobody', UPDATE_JOB, updateJob, false],
+    ['the first clone of qmd-collections, which a person runs, asks as git does', 'qmd-collections', () => ['blog'], true],
+    ['and so does the qmd update it runs', 'qmd-collections', () => ['site'], true],
+  ])('no credentials for the server of the origin: %s', async (_name, name, args, asks) => {
+    const { origin, work } = repo('client-b')
+    clone(origin, copy)
+    register('site', [work])
+    amend('site', { github: { account: 'octo' } })
+    const blog = repo('client-c').work
+    register('blog', [blog])
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  site-docs:\n    path: ${JSON.stringify(copy)}\n    update: ${JSON.stringify(`node "${slashed(join(BIN, 'qmd-sync-main'))}" site`)}\n`)
+    writeFileSync(join(dirname(copy), 'last-index'), '')
+    // A helper without an answer, which writes down whether it may open a window, and the program git asks a person with.
+    const [helper, askpass] = [join(root, 'helper.log'), join(root, 'askpass.log')]
+    writeFileSync(join(home, '.gitconfig'), `[credential]\n\thelper = "!f() { echo \\"$GCM_INTERACTIVE\\" >> '${slashed(helper)}'; }; f"\n`)
+    shellStub(join(root, 'askpass'), [`echo asked >> '${slashed(askpass)}'`])
+    const server = createServer((_request, response) => response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end())
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    try {
+      for (const each of [copy, work, blog]) git(each, 'remote', 'set-url', 'origin', `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/team/site.git`)
+      await scriptWith({ GIT_ASKPASS: slashed(join(root, 'askpass')), SSH_ASKPASS: slashed(join(root, 'askpass')) }, name, ...args())
+      expect(new Set(readFileSync(helper, 'utf8').trimEnd().split('\n').filter((line) => line !== ''))).toEqual(new Set(asks ? [] : ['never']))
+      expect(existsSync(askpass)).toBe(asks)
     } finally {
       server.close()
     }
@@ -488,7 +523,7 @@ describe('a collection of the copy whose folder is not in the repository', () =>
 
   it.each([
     ['qmd-refresh', 'qmd-refresh', () => ['--force', '--wait']],
-    ['the update that qmd-mcp and the Stop hook start in the background', join('..', 'lib', 'qmd-common.cjs'), () => ['--update-job', join(root, 'bin', 'qmd'), '', 'no-stamp']],
+    ['the update that qmd-mcp and the Stop hook start in the background', UPDATE_JOB, updateJob],
     ['qmd-collections of the Project', 'qmd-collections', () => ['site']],
     ['the connection of another Project', 'qmd-collections', () => ['blog']],
     ['the pull of another Project', 'qmd-sync-main', () => ['blog']],
@@ -498,6 +533,9 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     clone(origin, copy)
     recorded()
     register('blog', [repo('client-b').work])
+    // A Profile that cannot be read stops the mending of no other one.
+    mkdirSync(join(harnessHome, 'projects', 'a-broken-one'))
+    writeFileSync(profileOf('a-broken-one'), '{ "qmd": ')
     expect((await qmdUpdate()).code).toBe(1)
     const run = await script(name, ...args())
     expect(run.code, run.stdout + run.stderr).toBe(0)
@@ -505,16 +543,29 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     expect(files()).toMatchObject({ 'site-tickets': [], notes: ['mine.md'] })
   })
 
-  it('a pull that fails keeps the folder too, and so does a Profile of another Project that cannot be read', async () => {
+  it('a pull that fails keeps the folder too', async () => {
     const { origin } = ticketless({}, { collections: ['site-tickets'] })
     clone(origin, copy)
     recorded('~/.cache/qmd/site-main/work/tickets')
     git(copy, 'remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone.git')).href)
     git(join(root, 'client-a'), 'remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone.git')).href)
-    register('blog', [join(root, 'client-a')])
-    writeFileSync(profileOf('blog'), '{ "qmd": ')
     expect((await script('qmd-sync-main', 'site')).stderr).toContain('SYNC FAILED')
     expect(existsSync(join(copy, 'work', 'tickets'))).toBe(true)
+  })
+
+  it('a folder that cannot be made leaves the update in the background as it was: qmd runs, and the lock is released', async () => {
+    const { origin } = ticketless({}, { collections: ['site-tickets'] })
+    clone(origin, copy)
+    recorded()
+    const log = join(dirname(copy), 'refresh.log')
+    writeFileSync(join(copy, 'work'), 'a file in the place of the folder\n')
+    expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
+    expect(readFileSync(log, 'utf8')).toMatch(/update rc=1\n/)
+    writeFileSync(index, `collections:\n  mine: { path: /x, pattern: "**/*.md" }\n  notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n`)
+    expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
+    expect(readFileSync(log, 'utf8')).toMatch(/update rc=0\n/)
+    expect(files()).toMatchObject({ notes: ['mine.md'] })
+    expect(existsSync(join(dirname(copy), 'refresh.lock'))).toBe(false)
   })
 
   it('no folder is made where there is no copy, outside the copy, or for a line of the person', async () => {
@@ -522,6 +573,9 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     recorded()
     expect((await script('qmd-collections', 'site')).code).toBe(0)
     expect(existsSync(copy)).toBe(false)
+    mkdirSync(copy, { recursive: true }) // empty: a clone still takes it
+    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect(readdirSync(copy)).toEqual([])
     clone(origin, copy)
     const elsewhere = join(home, 'elsewhere')
     for (const [path, update] of [[elsewhere, 'qmd-sync-main site'], [`${copy}-2`, 'qmd-sync-main site'], [join(copy, '.scratch'), 'git pull']] as const) {
@@ -530,6 +584,13 @@ describe('a collection of the copy whose folder is not in the repository', () =>
       expect((await script('qmd-collections', 'site')).code).toBe(0)
       expect(existsSync(path), path).toBe(false)
     }
+    // Written inside the copy, but a link of the repository leads out of it.
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(copy, 'work'), 'junction')
+    removeTestTree(join(root, 'notes'))
+    recorded()
+    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect(readdirSync(elsewhere)).toEqual([])
   })
 })
 

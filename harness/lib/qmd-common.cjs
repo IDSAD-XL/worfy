@@ -242,11 +242,18 @@ function qmdEnv(extra = {}) {
 
 // --- git with the token of a profile's account ------------------------------------------------
 // The arguments for a git command that talks to the origin of a copy: the token of the gh account, the active gh
-// account untouched. For https://github.com only: `gh auth token` without a host gives the token of github.com, and
-// another server must not get it: for that one, and without an account, git takes the credentials of the person as usual.
+// account untouched. The token of github.com by name, since GH_HOST changes the host gh takes without one, and for
+// https://github.com only: another server must not get it, and there, as without an account, git takes the
+// credentials of the person as usual.
 const GITHUB_HELPER = "credential.https://github.com.helper"
 const gitAuth = (account) =>
-    account ? ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${account}); }; f`] : []
+    account ? ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=!f() { echo username=x-access-token; echo password=$(gh auth token --hostname github.com --user ${account}); }; f`] : []
+
+// The environment of a git that nobody watches (the Stop hook, an update in the background): it fails where git would
+// ask a person for a password. No question in the terminal, no askpass program, no window of Git Credential Manager.
+// Variables and not `-c credential.interactive=false`: they reach the git of the `update:` lines too, which qmd
+// starts, and git before 2.47 does not know that setting.
+const NOBODY_TO_ASK = Object.freeze({ GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never" })
 
 // --- index.yml: collections are keys indented by 2 under `collections:`, fields by 4 ---------
 function unquote(v) {
@@ -361,7 +368,7 @@ function runUpdate(qmd, label, stamp) {
         if (stamp) fs.writeFileSync(indexedFile(), "")
         const log = fs.openSync(logFile(), "a")
         const say = (line) => fs.writeSync(log, `${line}\n`)
-        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
+        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ ...NOBODY_TO_ASK, QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
         say(`== ${timestamp()} refresh${label}`)
         // Required here: that file requires this one.
         require("./qmd-copy.cjs").keepFolders()
@@ -407,6 +414,7 @@ module.exports = {
     GREP_FALLBACK,
     LOCK_HOLDER,
     MODEL_BYTES,
+    NOBODY_TO_ASK,
     QMD_PACKAGE,
     QMD_VERSION,
     RERANK_MODEL,

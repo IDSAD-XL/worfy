@@ -245,7 +245,7 @@ if (!FORCE && !LOCAL_NEWER && checkedAt !== null) {
 
 logWarnings() // the rate limit is passed (or an out-of-turn update) — write the warnings
 
-const gitIn = (copy, argv, auth = []) => spawnSync(GIT, [...auth, "-C", copy, ...argv], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+const gitIn = (copy, argv, auth = []) => spawnSync(GIT, [...auth, "-C", copy, ...argv], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, ...q.NOBODY_TO_ASK } })
 
 // Whether the main branch of at least one copy has moved. An empty answer (no network) is no reason
 // to think it has.

@@ -181,12 +181,15 @@ function indexCollections() {
     }
     return found
 }
+const thrown = (error) => {
+    throw error
+}
 /**
  * The profiles of this machine, in the folders bin/profile looks in: { name, copy, collections }. Read as files, not
- * through bin/profile, which answers only when the repository is there. Throws with the name of one that cannot be
- * read: it may name the copy.
+ * through bin/profile, which answers only when the repository is there. One that cannot be read may name the copy:
+ * `unreadable` gets the error with its name, and by default it is thrown.
  */
-function readProfiles() {
+function readProfiles(unreadable = thrown) {
     const dirs = process.env.CLAUDE_PROFILES_DIR ? [process.env.CLAUDE_PROFILES_DIR] : [path.join(q.harnessHome(), "projects"), path.join(os.homedir(), ".claude", "profiles")]
     const found = new Map()
     for (const dir of dirs.filter((each) => fs.existsSync(each))) {
@@ -199,7 +202,7 @@ function readProfiles() {
                 const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
                 found.set(name, { name, copy: copyOf({ ...profile, name }).copy, collections })
             } catch (error) {
-                throw new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error })
+                unreadable(new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error }))
             }
         }
     }
@@ -306,25 +309,26 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
  * does not have it (no Tickets yet, or none any more). qmd runs an `update:` line in the folder of its collection, and
  * one that is not there ends the whole `qmd update`: no collection below it is updated. git does not see an empty
  * folder, and the pull that brings the first file puts it there. For every project of the machine, since a folder
- * missing in one stops the others; `own`: { name, copy } of the caller's, known even when the profiles cannot be read.
- * Only inside a copy that is there. Never throws: without a folder qmd stops as it would have.
+ * missing in one stops the others; one whose profile cannot be read is passed over. Only inside a copy that is there,
+ * links followed. Never throws: without a folder qmd stops as it would have.
  *
  * shortcut: a file or a broken link where the folder belongs still stops qmd, redo when a repository has one there.
  */
-function keepFolders(own = []) {
-    const copies = [...own]
+function keepFolders() {
+    let copies
     let collections
     try {
+        copies = readProfiles(() => {})
         collections = indexCollections()
-        copies.push(...readProfiles())
     } catch {
-        if (!collections) return
+        return
     }
     for (const { name, copy } of copies.filter((each) => fs.existsSync(path.join(each.copy, ".git")))) {
         for (const c of collections) {
             const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
-            const rel = path.relative(copy, folder)
-            if (q.syncProfile(c.update) !== name || rel.split(path.sep)[0] === ".." || path.isAbsolute(rel)) continue
+            let there = folder // the part of the path that is there
+            while (!fs.existsSync(there) && there !== path.dirname(there)) there = path.dirname(there)
+            if (q.syncProfile(c.update) !== name || !within(there, copy)) continue
             try {
                 fs.mkdirSync(folder, { recursive: true })
             } catch {

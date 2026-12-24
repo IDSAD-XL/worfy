@@ -325,7 +325,7 @@ if (named.length > 0) {
     if (MODE === "full") {
         const facts = copyFacts()
         if (checkCopy(facts)) say("qmd indexes the new copy on its next update")
-        keepFolders([{ name: NAME, copy: facts.copy }])
+        keepFolders()
     }
     process.exit(0)
 }
@@ -446,7 +446,7 @@ raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
 raw.qmd.collections = names
 raw.qmd.covers = covers
 if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
-keepFolders(facts ? [{ name: NAME, copy: facts.copy }] : [])
+keepFolders()
 if (!indexChanged && !replaced) {
     say("index.yml already had these collections — nothing else to do")
     process.exit(0)
