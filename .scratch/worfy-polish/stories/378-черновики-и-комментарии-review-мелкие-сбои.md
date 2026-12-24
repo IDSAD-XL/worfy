@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 378 · PR: - · Language: ru
 
 ## 2. Отметка конца пробуется снова
 
-Code: `src/main/github/pr-review-agent.ts:415-426` · key lines: 420, 423
+Code: `src/main/github/pr-review-agent.ts:424-435` · key lines: 429, 432
 
 ```ts
     entry.ending = true
@@ -36,7 +36,7 @@ Code: `src/main/github/pr-review-agent.ts:415-426` · key lines: 420, 423
 
 ## 3. Черновик, который не читается в момент конца
 
-Code: `src/main/github/pr-review-agent.ts:392-402` · key lines: 396, 399
+Code: `src/main/github/pr-review-agent.ts:401-411` · key lines: 405, 408
 
 ```ts
     if (draft === null && problem !== null) {
@@ -80,10 +80,10 @@ function jsonOf(text: string, file: string): unknown {
 
 ## 5. Отказ lock-а считается по времени
 
-Code: `src/main/github/pr-review-draft.ts:430-440` · key lines: 438, 439
+Code: `src/main/github/pr-review-draft.ts:430-443` · key lines: 438, 439, 440
 
 ```ts
-function lockTries(file: string): () => boolean {
+function lockTries(file: string, patience = { ms: REFUSED_MS }): () => boolean {
   let refusedSince: number | null = null
   return () => {
     let lock: number | null = null
@@ -92,15 +92,18 @@ function lockTries(file: string): () => boolean {
     } catch (error) {
       if (!BUSY.has(codeOf(error) ?? '')) throw error
       refusedSince = codeOf(error) !== 'EEXIST' && !lockThere(file) ? (refusedSince ?? Date.now()) : null
-      if (refusedSince !== null && Date.now() - refusedSince >= REFUSED_MS) throw error
+      if (refusedSince !== null && Date.now() - refusedSince >= patience.ms) {
+        patience.ms = 0
+        throw error
+      }
     }
 ```
 
-- Что делает: помнит, когда начались отказы подряд без чужого lock-а, и бросает ошибку через `REFUSED_MS`; отказ при чужом lock-е счёт обнуляет.
+- Что делает: помнит, когда начались отказы подряд без чужого lock-а, и бросает ошибку через `REFUSED_MS`; отказ при чужом lock-е счёт обнуляет. При выходе `patience` одна на все ждущие черновики: после первой секунды остальным остаётся по одной попытке.
 - Почему здесь: ticket называет `REFUSED_TRIES` здесь и в `harness/bin/pr-review-draft`; там то же правило и то же число.
 - Без него: антивирус, взявший папку на 50 ms, давал человеку ошибку записи, а script агента падал.
 - Требование: [Что делаем](../issues/378-черновики-и-комментарии-review-мелкие-сбои.md#что-делаем)
-- Риски и пробелы test-ов: настоящий антивирус и Windows не запускались; в папке без права на запись каждая попытка теперь длится секунду.
+- Риски и пробелы test-ов: настоящий антивирус и Windows не запускались; в папке без права на запись каждая попытка теперь длится секунду. Если первый черновик исчерпал её при выходе, короткий отказ другой папки уже не пережидается.
 
 ## 6. Отклонённый комментарий пишется при открытии Session
 
@@ -119,17 +122,40 @@ export function noteLiveQuotes(sessionId: string, key: string): void {
 - Требование: [Что делаем](../issues/378-черновики-и-комментарии-review-мелкие-сбои.md#что-делаем)
 - Риски и пробелы test-ов: storage в test-е подменён; полный storage покажет toast снова при каждом открытии.
 
-## 7. Что сознательно не меняли
+## 7. Черновик run-а в момент его конца
+
+Code: `src/main/github/pr-review-agent.ts:295-303` · key lines: 297, 301
+
+```ts
+      } catch (error) {
+        if (error === LEAVE) break
+        if (look >= END_LOOKS) {
+          this.warn(`[pr-review] the draft of ${repo}#${number} was not marked ${over}: ${String(error)}`)
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, this.deps.pollMs ?? AGENT_POLL_MS))
+      }
+    }
+```
+
+- Что делает: если черновик не прочитался, конец run-а пробует снова через `AGENT_POLL_MS`, всего `END_LOOKS` раз; `LEAVE` значит, что менять нечего.
+- Почему здесь: замечание review этого PR: у watch повтор появился, а конец run-а пробовал один раз.
+- Без него: Schedule показывал done, а Review mode потом «Agent stopped».
+- Требование: [Что делаем](../issues/378-черновики-и-комментарии-review-мелкие-сбои.md#что-делаем)
+- Риски и пробелы test-ов: после `END_LOOKS` неудач расхождение остаётся; конец run-а тогда ждёт около 5 секунд.
+
+## 8. Что сознательно не меняли
 
 Пункт 5 и повтор вместе со следующей записью из пункта 4 уже исправлены в ticket 368. Код там не тронут, test-ы на месте и краснеют без той правки.
 Порядок «`git show`, потом lock» в script-е прежний.
 
 - Требование: [Готово, когда](../issues/378-черновики-и-комментарии-review-мелкие-сбои.md#готово-когда)
 
-## 8. Как проверено
+## 9. Как проверено
 
 Восемь новых или изменённых test-ов были красными до правки. Четыре изменённых файла — с `--repeats 9`, exit 0; 21 файл прямых пользователей,
-1323 test-а, exit 0; `pnpm typecheck` и `pnpm lint`, exit 0; 23 mutant-а красные.
+1323 test-а, exit 0; `pnpm typecheck` и `pnpm lint`, exit 0; 23 mutant-а красные. После review:
+три test-файла черновиков с `--repeats 9` и ещё раз вместе с тремя файлами пользователей, exit 0; ещё 9 mutant-ов красные.
 
 - Требование: [Готово, когда](../issues/378-черновики-и-комментарии-review-мелкие-сбои.md#готово-когда)
 
@@ -137,8 +163,8 @@ export function noteLiveQuotes(sessionId: string, key: string): void {
 
 ### 1. Почему отказ при записи отметки повторяется не здесь, а отказ при чтении — здесь?
 Ответ: Отклонённая диском запись уже принята черновиком и повторяется им самим; при ошибке чтения изменение не принято, и повторить его может только watch.
-Строки: `src/main/github/pr-review-agent.ts:420-423`
+Строки: `src/main/github/pr-review-agent.ts:429-432`
 
 ### 2. Почему отказ при чужом lock-е обнуляет счёт?
 Ответ: Это не отказ папки, а другой писатель: его ждут `LOCK_WAIT_MS`, и секунда для него мала.
-Строки: `src/main/github/pr-review-draft.ts:437-439`
+Строки: `src/main/github/pr-review-draft.ts:437-442`

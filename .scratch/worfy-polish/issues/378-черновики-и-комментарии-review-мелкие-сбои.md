@@ -31,10 +31,12 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 
 - [ ] Test на каждый из пяти пунктов, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts test/unit/quote-store.test.tsx` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts` exit 0 · mac - · 780f984d369ea05d43ca1a4833aea25af9ca9b75
 - [ ] Прежние test-ы черновиков и комментариев зелёные; правка человека не теряется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 21 test files of the direct users, 1323 tests, exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
 - [ ] Mutant-ы красные. Документы, где поведение описано, говорят то же.
   - evidence: test-run pass · 23 mutants red; `node scripts/check-feature-docs.mjs` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
+  - evidence: test-run pass · 9 more mutants red after the review; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 780f984d369ea05d43ca1a4833aea25af9ca9b75
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -55,7 +57,7 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 просмотре старых черновиков (`prune`), где была та же утечка.
 
 **3. Отказы lock-а — исправлено.** Main и script считают отказы по времени, `REFUSED_MS` = 1 s, а не пять попыток. Test сверяет все три числа обоих
-писателей. Цена: в папке, куда писать нельзя совсем, каждая попытка записи длится секунду, при выходе тоже, на каждый ждущий черновик.
+писателей. Цена: в папке, куда писать нельзя совсем, каждая попытка записи длится секунду. При выходе секунда одна на все ждущие черновики.
 
 **4. Отклонённая запись комментария — воспроизвелась половина.** Повтор вместе со следующей записью любой Session уже сделан в ticket 368, test на него
 есть и краснеет без той правки. Повтора при открытии Session не было: без новой правки запись ждала закрытия окна, а crash его не ждёт. Добавлен.
@@ -63,5 +65,9 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 **5. Комментарии сообщения за `/clear` — не воспроизводится, код не тронут.** Исправлено в ticket 368: раунд идёт за очередью под новый id, и
 удаление сообщения возвращает комментарии в tray новой Session. Test-ы `session-comment-paths.test.tsx` и `quote-store.test.tsx` краснеют, если эту
 правку убрать.
+
+**После review.** Конец run-а по расписанию тоже пробует отметку черновика до 10 раз, если тот не читается: раньше Schedule показывал done, а Review
+mode потом «Agent stopped». Добавлены test-ы: чужой lock начинает счёт отказов заново в обоих писателях; неудачные проверки, пока Session пишет, в
+счёт не идут; удачное чтение счёт сбрасывает.
 
 **Осталось.** Script в своём отказе по-прежнему повторяет слова parser-а: это ответ агенту в его Session, не log. Windows, Electron и e2e не запускались.
