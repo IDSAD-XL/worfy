@@ -10,15 +10,14 @@ Kind: pr · Epic: worfy-polish · Ticket: 375 · PR: - · Language: ru
 
 ## 2. Одно правило места запуска
 
-Code: `src/renderer/session/session-source.ts:44-50` · key lines: 45, 48, 49
+Code: `src/renderer/session/session-source.ts:47-52` · key lines: 48, 50, 51
 
 ```ts
-export function sessionSource(session: Pick<HistorySession, 'sessionId' | 'entrypoint' | 'live' | 'vendor' | 'origin'>, known: KnownSessions): SessionRow['source'] {
+export function sessionSource(session: Pick<HistorySession, 'sessionId' | 'entrypoint' | 'vendor' | 'origin'>, known: KnownSessions): SessionRow['source'] {
   if (known.worfy.has(session.sessionId)) return 'worfy'
   if (isCodexSession(session)) return session.origin === 'worfy' ? 'worfy' : 'terminal'
-  const node = known.external.get(session.sessionId)
-  if (session.entrypoint === 'sdk-ts' && !session.live && node === undefined) return 'worfy'
-  return session.entrypoint === undefined && node !== undefined ? node : externalSource(session.entrypoint)
+  if (session.entrypoint !== undefined && session.entrypoint !== 'sdk-ts') return externalSource(session.entrypoint)
+  return known.external.get(session.sessionId) ?? known.live.get(session.sessionId) ?? (session.entrypoint === 'sdk-ts' ? 'worfy' : 'terminal')
 }
 ```
 
@@ -26,7 +25,7 @@ export function sessionSource(session: Pick<HistorySession, 'sessionId' | 'entry
 - Почему здесь: ticket требует правило `historySource` из `HistoryPopover.tsx`, одно на оба места; оно вынесено в общий файл, и его вызывают History и окно только для чтения.
 - Без него: окно называло бы разговор Orchestrator-а и Session Claude desktop без Node «started in terminal».
 - Требование: [Что делаем](../issues/375-session-для-чтения-где-запущена.md#что-делаем)
-- Риски и пробелы test-ов: законченная `sdk-ts` без Node считается Session worfy, хотя её могла написать и другая программа на Agent SDK: так было и в History.
+- Риски и пробелы test-ов: `sdk-ts` говорит только, кто начал разговор, поэтому место берётся у read-only Node, затем у живого процесса. Законченная `sdk-ts` без Node считается Session worfy, хотя её могла написать и другая программа на Agent SDK: так было и в History.
 
 ## 3. Что говорит строка и что предлагает
 
@@ -81,7 +80,7 @@ Code: `src/renderer/session/ExternalSessionPanel.tsx:153-162` · key lines: 154,
 
 ## 6. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/session-read-only-resume.test.tsx test/unit/history-popover.test.tsx --repeats 9` — exit 0. 18 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0.
+- `node scripts/vitest-electron.mjs test/unit/session-read-only-resume.test.tsx test/unit/history-popover.test.tsx --repeats 9` — exit 0. 25 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
@@ -91,4 +90,4 @@ Code: `src/renderer/session/ExternalSessionPanel.tsx:153-162` · key lines: 154,
 
 ### 2. Почему законченная `sdk-ts` Session с read-only Node не считается Session worfy?
 Ответ: Такой Node worfy ставит Session, которую застал работающей у другого.
-Строки: `src/renderer/session/session-source.ts:44-50`
+Строки: `src/renderer/session/session-source.ts:47-52`

@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 374 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Нажатие мимо «Edit profile», Esc и Cancel закрывали форму вместе с набранным. Поле «MCP servers» у Profile-а без списка было пустым, и вписанное имя заменяло серверы по умолчанию.
+Нажатие мимо «Edit profile», Esc и Cancel закрывали форму вместе с набранным, а ответ Build в Team reviewer закрывал её вместе с Project settings. Поле «MCP servers» у Profile-а без списка было пустым, и вписанное имя заменяло серверы по умолчанию.
 
 - Требование: [Что происходит](../issues/374-edit-profile-правки-и-серверы-по-умолчанию.md#что-происходит)
 
@@ -67,13 +67,33 @@ function missingServers(list: unknown): { names: string[]; text: string } | null
 - Требование: [Что делаем](../issues/374-edit-profile-правки-и-серверы-по-умолчанию.md#что-делаем)
 - Риски и пробелы test-ов: всё, что не `worfy-canvas`, описано как поиск: третий сервер по умолчанию потребует своего текста.
 
-## 5. Что сознательно не меняли
+## 5. Ответ Build не закрывает форму
+
+Code: `src/renderer/shell/ProjectSettings.tsx:433-439` · key lines: 435
+
+```tsx
+      <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} onBuilt={() => {
+          // "Edit profile" may hold edits of its own, and it would close with this window.
+          if (edited || editingProfile) return false
+          onClose()
+          return true
+        }}
+      />
+```
+
+- Что делает: оставляет Project settings открытым, если в нём есть правки или поверх открыт Edit profile.
+- Почему здесь: review PR 3361: Build отвечает не сразу, и за это время человек открывает форму. Section берёт это решение в момент ответа, через ref.
+- Без него: окно закрылось бы вместе с формой и набранным.
+- Требование: [Что делаем](../issues/374-edit-profile-правки-и-серверы-по-умолчанию.md#что-делаем)
+- Риски и пробелы test-ов: открытая форма без правок тоже держит окно: Project settings не знает, есть ли в ней правки.
+
+## 6. Что сознательно не меняли
 
 - «Review lenses», «Ticket lenses» и «Skills allowed»: у первых двух нет значения по умолчанию, под третьим написано, что незаданное поле значит все.
 
-## 6. Как проверено
+## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` — exit 0. 14 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. Путь фокуса пройден в headless Chromium на странице с выдуманными данными.
+- `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx test/unit/project-settings-shell.test.tsx --repeats 9` — exit 0. 19 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. Путь фокуса пройден в headless Chromium на странице с выдуманными данными.
 
 ## Проверить себя
 

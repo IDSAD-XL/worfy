@@ -25,6 +25,7 @@ Source: проверка кода на дефекты, 2026-12-24 (scan install,
 
 - [x] Test: нажатие мимо, Esc и Cancel с правками и без них.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx test/unit/project-settings-shell.test.tsx --repeats 9` exit 0 · mac - · 81ac909a163296beb04b67d097eecf7424bca450
 - [x] Test: вписанный Slack сохраняется вместе с серверами по умолчанию; Save другой правки не пишет `mcp.allowed`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
 - [x] Test: строка о недостающих серверах и кнопка; список, где они есть, без строки.
@@ -53,7 +54,10 @@ edits?». «Discard edits» закрывает окно, «Keep editing», ещ�
 **Остальные списки окна.** Того же дефекта нет: у «Review lenses» и «Ticket lenses» нет значения по умолчанию, а под «Skills allowed» уже написано,
 что незаданное поле значит все.
 
-Test-ы: `test/unit/edit-profile.test.tsx`. 14 mutant-ов, все красные. Поле на обеих темах, со списком
+**Build в Team reviewer** (по review). Ответ Build закрывал Project settings вместе с открытой поверх формой и её правками. Теперь при открытой
+форме или правке, сделанной уже после нажатия Build, окно остаётся (`src/renderer/shell/ProjectSettings.tsx`).
+
+Test-ы: `test/unit/edit-profile.test.tsx`, `test/unit/project-settings-shell.test.tsx`. 19 mutant-ов, все красные. Поле на обеих темах, со списком
 по умолчанию и без нужных серверов, снято и просмотрено на статической странице с кодом worfy и выдуманными данными в headless Chromium; там же проверен
 путь фокуса. Снимки не из приложения, поэтому в репозиторий не положены. Приложение и e2e не запускались, gate fast
 не запускался: полный run делает CI. Windows не проверялась.
