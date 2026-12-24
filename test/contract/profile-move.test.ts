@@ -4,13 +4,14 @@
 // them into the default Workflow folder with a commit on each side, and bin/profile prints mode silent; Silent
 // -> Full brings them back. A Session of the Project at work refuses the move before profile-set runs; an idle
 // one does not. Uncommitted changes and an open PR of a ticket's branch are refused by the Harness with
-// nothing changed; a failure half-way leaves both sides and the Profile as they were. Over the real Tickets and
+// nothing changed, and so are workflow files git ignores, by name; system files (.DS_Store) stand in no move's
+// way; a failure half-way leaves both sides and the Profile as they were. Over the real Tickets and
 // documents watches (WorkflowHub, DocsHub) and the real layout reader (bin/profile, bin/ticket), the watches
 // follow the files to the Workflow folder: the layout of the root is read again, not taken from the cache, and
 // a change there reaches both. gh is a node stand-in (PROFILE_SET_GH) that prints a prepared list: no real gh,
 // no network.
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -205,6 +206,15 @@ afterEach(() => {
   removeTestTree(scratch)
 })
 
+/** Commits a .gitignore with `lines` in `side`, and takes the paths of `untrack` out of git: they stay on disk, ignored. */
+function ignore(side: string, lines: string, untrack: string[] = []): void {
+  writeFileSync(join(side, '.gitignore'), lines)
+  if (untrack.length > 0) git(side, 'rm', '-r', '-q', '--cached', '--', ...untrack)
+  git(side, 'add', '-A')
+  git(side, 'commit', '-q', '-m', 'ignore')
+  expect(git(side, 'status', '--porcelain')).toBe('')
+}
+
 describe('profileEdit.move over the real bin/profile-set --move', () => {
   it('Full -> Silent moves the workflow files into the Workflow folder with a commit on each side, and back', async () => {
     const module = handlers()
@@ -287,6 +297,131 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(count(repo)).toBe(1)
     expect(existsSync(workflow)).toBe(false)
     expect(has(repo)).toEqual([true, true, true, true])
+  })
+
+  it('workflow files git ignores in the repository are refused by name before any write', async () => {
+    const module = handlers()
+    ignore(repo, '/.scratch/\n', ['.scratch'])
+    const before = profileText()
+    const refused = (await move(module, 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('git ignores workflow files in the repository')
+    expect(refused.reason).toContain('(.scratch/epic-a/issues/01-one.md, .scratch/epic-a/spec.md)')
+    expect(refused.reason).toContain('git add -f')
+    expect(refused.reason).toContain('nothing moved')
+    expect(profileText()).toBe(before)
+    expect(count(repo)).toBe(2)
+    expect(existsSync(workflow)).toBe(false)
+    expect(has(repo)).toEqual([true, true, true, true])
+
+    // As the refusal says: in git by force, they move.
+    git(repo, 'add', '-f', '--', '.scratch')
+    git(repo, 'commit', '-q', '-m', 'track')
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
+    expect(has(workflow)).toEqual([true, true, true, true])
+  })
+
+  it('ignored pictures beside a tracked Ticket are refused too: five by name and the number of the rest', async () => {
+    mkdirSync(join(repo, '.scratch/epic-a/evidence'))
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) writeFileSync(join(repo, `.scratch/epic-a/evidence/0${String(n)}.png`), 'png')
+    // Ignored outside the workflow paths: none of the move's business.
+    writeFileSync(join(repo, 'src', 'x.png'), 'png')
+    ignore(repo, '*.png\n')
+    const refused = (await move(handlers(), 'silent')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('.scratch/epic-a/evidence/05.png and 2 more)')
+    expect(refused.reason).not.toContain('06.png')
+    expect(refused.reason).not.toContain('x.png')
+    expect(existsSync(workflow)).toBe(false)
+  })
+
+  it('files the Workflow folder ignores stop the move back to Full mode the same way', async () => {
+    const module = handlers()
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+    ignore(workflow, '*.log\n')
+    writeFileSync(join(workflow, '.scratch/epic-a/run.log'), 'log')
+    const refused = (await move(module, 'full')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('git ignores workflow files in the Workflow folder')
+    expect(refused.reason).toContain('(.scratch/epic-a/run.log)')
+    expect(profileField('mode')).toBe('silent')
+    expect(has(workflow)).toEqual([true, true, true, true])
+    expect(has(repo)).toEqual([false, false, false, false])
+  })
+
+  it.each([['ignored', '.DS_Store\nThumbs.db\n'], ['untracked', '']])('system files (%s) stop no move and take no place, and stay where they were', async (_kind, lines) => {
+    const module = handlers()
+    ignore(repo, lines)
+    writeFileSync(join(repo, '.scratch/.DS_Store'), 'finder')
+    writeFileSync(join(repo, 'docs/adr/Thumbs.db'), 'explorer')
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
+    writeFileSync(join(workflow, '.scratch/epic-a/desktop.ini'), 'explorer')
+    expect(await move(module, 'full')).toMatchObject({ status: 'moved', files: 4 })
+    expect(has(repo)).toEqual([true, true, true, true])
+    expect(git(repo, 'ls-files', '--', '.scratch', 'docs').trim().split('\n')).toEqual(['.scratch/epic-a/issues/01-one.md', '.scratch/epic-a/spec.md', 'docs/adr/0001-a.md'])
+    expect(readFileSync(join(repo, '.scratch/.DS_Store'), 'utf8')).toBe('finder')
+    expect(readFileSync(join(workflow, '.scratch/epic-a/desktop.ini'), 'utf8')).toBe('explorer')
+    // And there once more, over the desktop.ini left in the Workflow folder.
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
+  })
+
+  it('a tracked system file moves with the rest, but not over one that stands there', async () => {
+    const module = handlers()
+    // docs/adr holds nothing else that git tracks.
+    git(repo, 'rm', '-q', '--', 'docs/adr/0001-a.md')
+    mkdirSync(join(repo, 'docs/adr'), { recursive: true })
+    writeFileSync(join(repo, 'docs/adr/.DS_Store'), 'tracked')
+    git(repo, 'add', '-f', '-A')
+    git(repo, 'commit', '-q', '-m', 'finder')
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', files: 4 })
+    expect(git(workflow, 'ls-files', '--', 'docs').trim()).toBe('docs/adr/.DS_Store')
+
+    mkdirSync(join(repo, 'docs/adr'), { recursive: true })
+    writeFileSync(join(repo, 'docs/adr/.DS_Store'), 'theirs')
+    const refused = (await move(module, 'full')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('docs/adr/.DS_Store is already in the repository')
+    expect(readFileSync(join(repo, 'docs/adr/.DS_Store'), 'utf8')).toBe('theirs')
+  })
+
+  it('a folder with a .DS_Store and a file deeper in it is still a taken place', async () => {
+    const module = handlers()
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+    mkdirSync(join(repo, '.scratch/epic-b'), { recursive: true })
+    writeFileSync(join(repo, '.scratch/.DS_Store'), 'finder')
+    writeFileSync(join(repo, '.scratch/epic-b/notes.log'), 'mine')
+    ignore(repo, '.DS_Store\n*.log\n')
+    const refused = (await move(module, 'full')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('.scratch is already in the repository')
+    expect(has(workflow)).toEqual([true, true, true, true])
+  })
+
+  it.each(['copy', 'to-commit', 'from-commit', 'profile'])('a failure at %s over a .DS_Store on both sides puts both back and keeps the two files', async (step) => {
+    const module = handlers()
+    ignore(repo, '.DS_Store\n')
+    writeFileSync(join(repo, '.scratch/.DS_Store'), 'finder')
+    // A Workflow folder nothing stands in but a .DS_Store is a new one.
+    mkdirSync(workflow)
+    writeFileSync(join(workflow, '.DS_Store'), 'finder')
+    failAt = step
+    const failed = (await move(module, 'silent')) as { status: string; reason: string }
+    expect(failed.status).toBe('refused')
+    expect(failed.reason).toMatch(/rolled back(?!, except)/u)
+    expect(readdirSync(workflow)).toEqual(['.DS_Store'])
+    expect(has(repo)).toEqual([true, true, true, true])
+
+    failAt = ''
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', recovered: null })
+    expect(git(workflow, 'ls-files').trim().split('\n')).toHaveLength(4)
+    const before = [count(repo), count(workflow)]
+    failAt = step
+    expect(((await move(module, 'full')) as { reason: string }).reason).toMatch(/rolled back(?!, except)/u)
+    expect([count(repo), count(workflow)]).toEqual(before)
+    expect(has(repo)).toEqual([false, false, false, false])
+    expect(has(workflow)).toEqual([true, true, true, true])
+    expect(git(repo, 'status', '--porcelain')).toBe('')
+    expect(readFileSync(join(repo, '.scratch/.DS_Store'), 'utf8')).toBe('finder')
   })
 
   it('a failure half-way leaves both sides and the Profile as they were', async () => {

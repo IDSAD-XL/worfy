@@ -6,7 +6,8 @@
 # the caller's config (GIT_CONFIG_GLOBAL kept, so a rollback writes the bytes the caller's git expects), and a
 # move killed at each step: the marker it leaves (the Product Session folder docs/product, at another path in the
 # Workflow folder, among its files), `--read` printing interrupted, the next move rolling it back
-# (or closing it when the profile was written), and a refusal naming the marker once a side moved on since.
+# (or closing it when the profile was written), a refusal naming the marker once a side moved on since, and system
+# files (.DS_Store, Thumbs.db) left on either side, which stop nothing.
 # Run: bash harness/bin/tests/profile-set-move-recover.test.sh; exit code 0 — everything passed.
 #
 # Everything runs in a temporary HOME and HARNESS_HOME; gh is always a node stand-in ($PROFILE_SET_GH) that
@@ -453,6 +454,24 @@ refused "the repository not at the marker's commit" "is not at the commit"
 check "the repository not at the marker's commit: not called commits since" bash -c "! grep -q 'has commits since' '$T/err'"
 g -C "$R" reset -q --hard "$base"
 recover_then_back "the repository put back by hand"
+
+# System files (.DS_Store, Thumbs.db) are nobody's change: ones already on both sides, and ones that appear after the
+# kill, untracked or ignored, stay where they are, and the rollback goes on. The Workflow folder is a new one here.
+mkdir -p "$T/sys"
+printf 'finder\n' >"$T/sys/.DS_Store"
+for at in copy to-commit from-commit profile; do
+    kill_at "$at" --folder "$T/sys"
+    printf 'finder\n' >"$R/docs/.DS_Store"
+    mkdir -p "$T/sys/.scratch"
+    printf 'explorer\n' >"$T/sys/.scratch/Thumbs.db"
+    out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/sys" 2>"$T/err")"
+    check "system files, killed at $at: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
+    check "system files, killed at $at: they stay" present "$R/docs/.DS_Store" "$T/sys/.DS_Store" "$T/sys/.scratch/Thumbs.db"
+    check "system files, killed at $at: in no commit" [ -z "$(git -C "$T/sys" ls-files | grep -e DS_Store -e Thumbs)" ]
+    back_to_full "system files, killed at $at"
+    check "system files, killed at $at: the files back over the folders they left" present "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
+done
+rm -f "$R/docs/.DS_Store"
 
 # A marker that cannot be read: refused with what to do.
 printf '{"to":' >"$MARKER"
