@@ -1,7 +1,8 @@
 # 410 — Несохранённая правка обзора Epic-а видна и убирается, даже если файла больше нет; второе окно не стирает правку первого
 
 Type: task
-Status: claimed 2026-12-24T21:58Z
+Status: done 2026-12-24T23:29Z
+PR: #3415
 Branch: worfy-polish/410
 Blocked by: None — can start immediately
 Source: scan удаления и хранения (2026-12-24), красные test-ы
@@ -28,6 +29,7 @@ Source: scan удаления и хранения (2026-12-24), красные t
 - [x] Прежние test-ы обзора Epic-а зелёные в обоих режимах, mutant-ы красные. Страница docs/features говорит то же, что код.
   - evidence: gate pass · `gate fast` exit 0; 43 mutants red · mac - · 521f8d0246ec98b18f6ccc1b556988ff6671c6f9
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3413 · - - · a313efc1c7dc413e8049f4417165126ff1740670
 
 ## Где в коде
 

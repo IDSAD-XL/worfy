@@ -1,7 +1,8 @@
 # 411 — Автоархив не убирает Codex Session, которая работала недавно
 
 Type: task
-Status: claimed 2026-12-24T21:57Z
+Status: done 2026-12-24T23:29Z
+PR: #3415
 Branch: worfy-polish/411
 Blocked by: None — can start immediately
 Source: scan архива (2026-12-24), красный test
@@ -34,6 +35,7 @@ Source: scan архива (2026-12-24), красный test
 - [x] Прежние test-ы архива зелёные, mutant-ы красные. Страница docs/features говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs layout-archive archive-ticks archive-rule main-archive-wiring codex claude-home limits` exit 0 · mac - · 6e9c1d4e94f54b5dfc9b1204b9be79c4bf4e950d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3409 · - - · a313efc1c7dc413e8049f4417165126ff1740670
 
 ## Где в коде
 

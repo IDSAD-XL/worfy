@@ -1,7 +1,8 @@
 # 409 — После Take over с Agent review можно говорить, а review с фоновой проверкой не считается законченным
 
 Type: task
-Status: claimed 2026-12-24T21:56Z
+Status: done 2026-12-24T23:29Z
+PR: #3415
 Branch: worfy-polish/409
 Blocked by: None — can start immediately
 Source: scan Agent review (2026-12-24), красные test-ы
@@ -29,6 +30,7 @@ Source: scan Agent review (2026-12-24), красные test-ы
   - evidence: gate pass · `gate fast` exit 0 · mac - · 2166e7e3edd33f30ad5cbc30089eae80f1c9db8a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 165 files of Session, Autopilot, Schedules and PR review exit 0 · mac - · a779031a9c74a93ab6a0594b29388c1a5812cb34
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3411 · - - · a313efc1c7dc413e8049f4417165126ff1740670
 
 ## Где в коде
 

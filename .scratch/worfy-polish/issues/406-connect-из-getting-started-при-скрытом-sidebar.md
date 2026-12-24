@@ -1,7 +1,8 @@
 # 406 — «Connect…» из Getting started работает и при скрытом Sidebar
 
 Type: task
-Status: claimed 2026-12-24T22:01Z
+Status: done 2026-12-24T23:29Z
+PR: #3415
 Branch: worfy-polish/406
 Blocked by: 402
 Source: review 402 (2026-12-24), вне diff-а; прочитано в коде
@@ -25,6 +26,7 @@ Source: review 402 (2026-12-24), вне diff-а; прочитано в коде
 - [x] Прежние test-ы Projects, Getting started и shell зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 140 соседних файлах exit 0; 9 mutant-ов из 9 красные · mac - · bf397851a859c915faa5ef0143a79e929d19851e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3410 · - - · a313efc1c7dc413e8049f4417165126ff1740670
 
 ## Где в коде
 

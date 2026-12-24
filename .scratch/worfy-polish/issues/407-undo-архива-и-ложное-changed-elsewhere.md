@@ -1,7 +1,8 @@
 # 407 — Undo на Canvas не возвращает лишнего и говорит понятно; заметка не пишет ложное «Changed elsewhere»
 
 Type: task
-Status: claimed 2026-12-24T22:02Z
+Status: done 2026-12-24T23:29Z
+PR: #3415
 Blocked by: 401, 404
 Source: review 401 и 404 (2026-12-24), вне diff-ов; прочитано в коде
 
@@ -26,6 +27,7 @@ Source: review 401 и 404 (2026-12-24), вне diff-ов; прочитано в 
 - [x] Прежние test-ы Canvas, Layout и Note зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 303 test files of the Canvas, the Layout, Notes, the Trash and the fakes of src/renderer/ipc: exit 0, 27 mutants red, `pnpm lint` exit 0 · mac - · 57c67b365a17c4cbf02bc7a0c0587b1f54aeee64
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3414 · - - · a313efc1c7dc413e8049f4417165126ff1740670
 
 ## Где в коде
 
