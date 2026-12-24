@@ -119,10 +119,11 @@ there when a Binding shows up later.
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
 step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
-Node was changed on another screen" or "Not redone: …". Undo and redo of "Tidy up", "Arrange by Epic" or a group move
-leave out the Nodes that are gone from the Layout and move the rest. A step main refuses, or a group none of whose Nodes
-is left, is dropped with the toast "Undo did not finish: …" or "Redo did not finish: …" and the reason, and the next ⌘Z
-takes the step before it. Note text has its own undo inside the Note;
+Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
+Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and
+change the rest. A step main refuses, or one none of whose Nodes is left, is dropped with the toast "Undo did not
+finish: …" or "Redo did not finish: …" and the reason, and the next ⌘Z takes the step before it. The reason names a Node
+by the title it shows, or by its kind when it has none; only for a deletion it is main's own text. Note text has its own undo inside the Note;
 a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
