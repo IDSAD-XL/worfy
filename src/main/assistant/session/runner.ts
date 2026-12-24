@@ -59,7 +59,7 @@ export interface AssistantSessionsOptions {
 const WHY: Record<WakeReason, string> = {
   urgent: 'something urgent: work stands and the closed list of actions of worfy did not help, or an Autopilot run stopped',
   batch: 'items gathered during the work hours',
-  morning: 'the morning summary: tell the user what waits for them across the Projects of this machine',
+  morning: 'the start of the work hours: items came since the last ones ended. The tab Summary tells what goes on by itself, so write no overview: act on these items by the duties',
   user: 'the user wrote to you',
 }
 

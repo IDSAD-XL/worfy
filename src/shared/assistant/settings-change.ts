@@ -90,7 +90,6 @@ export const ACTION_LABELS: Readonly<Record<DutyAction, string>> = Object.freeze
   'wake-orchestrator': 'Wake the Orchestrator',
   'continue-session': 'Continue the Session',
   'fix-session': 'Prepare a Session that fixes the CI',
-  summary: 'Write the morning summary',
   'pr-follow': 'Fix checks, Resolve conflicts or Address comments',
   'autopilot-start': 'Start Autopilot again',
 })

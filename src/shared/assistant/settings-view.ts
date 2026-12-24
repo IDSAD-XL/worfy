@@ -28,7 +28,7 @@ export const settingsDutySchema = z.object({
   sources: z.array(z.string()),
   /**
    * The Projects of this Machine whose items it shows (ticket 25): `all`, or their ids. Null when its scope is not by
-   * Project — a rule of a Project, the morning summary, a check of an outside source — and the section offers no choice.
+   * Project — a rule of a Project, a check of an outside source — and the section offers no choice.
    */
   projects: z.union([z.literal('all'), z.array(z.string())]).nullable(),
   enabled: z.boolean(),

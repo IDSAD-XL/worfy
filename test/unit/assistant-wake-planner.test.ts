@@ -141,7 +141,7 @@ describe('an urgent item wakes at once', () => {
     }
   })
 
-  it('a Run the user stopped goes with the morning summary', () => {
+  it('a Run the user stopped goes with the morning wake', () => {
     const wake = planner()
     expect(wake.evaluate()).toBeNull()
     clock = wed(3, 10)
@@ -168,6 +168,7 @@ describe('an urgent item wakes at once', () => {
 
   it('work that stands and that the closed list did not help wakes at once, even when the item was handed over already', () => {
     const wake = planner()
+    arrive()
     clock = wed(10)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
     const quiet = arrive({ source: 'session', subject: { kind: 'session', id: 's1', label: 's1' }, kind: 'waiting', condition: 's1:waiting' })
@@ -274,6 +275,7 @@ describe('non-urgent items go in one batch in work hours', () => {
 
   it('gathers the items that come close together into one wake, and not before the gathering time', () => {
     const wake = planner()
+    arrive()
     clock = wed(9)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
     clock = wed(10, 5)
@@ -291,6 +293,7 @@ describe('non-urgent items go in one batch in work hours', () => {
 
   it('keeps at least the spacing between two batches', () => {
     const wake = planner()
+    arrive()
     clock = wed(9)
     wake.evaluate()
     clock = wed(9, 1)
@@ -303,8 +306,8 @@ describe('non-urgent items go in one batch in work hours', () => {
 
   it('a new event glued into an item handed over already makes it pending again', () => {
     const wake = planner()
-    clock = wed(9)
     const pr = arrive()
+    clock = wed(9)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
     clock = wed(10, 30)
     Object.assign(pr, { events: 2, updatedAt: clock, state: 'new' })
@@ -317,10 +320,11 @@ describe('non-urgent items go in one batch in work hours', () => {
   // worfy-polish ticket 172: the model checks these again only on the wakes that go anyway.
   it('open items of Slack, Jira and Autopilot handed over already plan no wake to check them again', () => {
     const wake = planner()
-    clock = wed(9)
+    clock = wed(8)
     arrive({ source: 'slack', subject: { kind: 'message', id: 'slack-1', label: 'carol' }, kind: 'message' })
     arrive({ source: 'jira', subject: { kind: 'message', id: 'jira-1', label: 'dave' }, kind: 'message' })
     arrive({ id: 'p1|run|r-9|run-finished|1', source: 'autopilot', subject: { kind: 'run', id: 'r-9', label: 'Autopilot · e' }, kind: 'run-finished' })
+    clock = wed(9)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning', items: expect.arrayContaining([expect.objectContaining({ source: 'slack' })]) })
     for (const hour of [10, 12, 14, 17]) {
       clock = wed(hour)
@@ -340,8 +344,9 @@ describe('non-urgent items go in one batch in work hours', () => {
     expect(wake.evaluate()).toBeNull()
   })
 
-  it('does not wake outside work hours: the evening items wait for the morning summary, one wake for all', () => {
+  it('does not wake outside work hours: the evening items wait for the morning, one wake for all', () => {
     const wake = planner()
+    arrive()
     clock = wed(9)
     wake.evaluate()
     clock = wed(18, 30)
@@ -374,23 +379,59 @@ describe('non-urgent items go in one batch in work hours', () => {
   })
 })
 
-describe('the morning summary', () => {
-  it('goes once a working day, at the start of work hours, with nothing pending too', () => {
+describe('the morning wake', () => {
+  // worfy-polish ticket 370: Summary no longer needs the morning, so the model wakes only for what came overnight.
+  it('goes once a working day, at the start of work hours, for the items that came overnight', () => {
     const wake = planner()
     clock = wed(8, 59)
+    const night = arrive()
     expect(wake.evaluate()).toBeNull()
     clock = wed(9)
-    expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning', items: [] })
+    expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning', items: [{ id: night.id }] })
     for (const later of [wed(9, 30), wed(12), wed(17, 59)]) {
       clock = later
       expect(wake.evaluate()).toBeNull()
     }
+    clock = thu(7)
+    arrive()
     clock = thu(9)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
     expect(wakesNoted()).toHaveLength(2)
   })
 
+  it('a morning with nothing new does not wake the model, all day long, and no timer spins', () => {
+    const wake = planner()
+    for (const moment of [wed(8, 59), wed(9), wed(9, 1), wed(12), wed(17, 59), thu(9), thu(15)]) {
+      clock = moment
+      expect(wake.evaluate()).toBeNull()
+    }
+    expect(wake.nextCheckAt()).toBeNull()
+    expect(wakesNoted()).toEqual([])
+  })
+
+  it('the first item of the day after an empty morning waits for its batch', () => {
+    const wake = planner()
+    clock = wed(9)
+    expect(wake.evaluate()).toBeNull()
+    clock = wed(9, 5)
+    const first = arrive()
+    expect(wake.evaluate()).toBeNull()
+    expect(wake.nextCheckAt()).toBe(wed(9, 5) + BATCH_GATHER_MS)
+    clock = wed(9, 5) + BATCH_GATHER_MS
+    expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'batch', items: [{ id: first.id }] })
+  })
+
+  it('an item the user saw or dismissed overnight wakes nothing', () => {
+    const wake = planner()
+    clock = wed(7)
+    arrive({ state: 'seen' })
+    arrive({ state: 'dismissed' })
+    clock = wed(9)
+    expect(wake.evaluate()).toBeNull()
+  })
+
   it('is not repeated after a restart the same day', () => {
+    arrive()
     clock = wed(9)
     expect(planner().evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
     const pr = arrive()
@@ -405,23 +446,30 @@ describe('the morning summary', () => {
 
   it('goes when the Mac wakes late in work hours, and not on a day off', () => {
     const wake = planner()
+    clock = wed(20)
+    arrive()
+    expect(wake.evaluate()).toBeNull()
     // Asleep from Wednesday evening; opened at 11:20 on Thursday.
     clock = thu(11, 20)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning', at: thu(11, 20) })
     // Saturday 28 November.
     clock = utc(2026, 11, 28, 8)
+    arrive()
     expect(wake.evaluate()).toBeNull()
   })
 
   it('belongs to the day the window starts on, for a window across midnight', () => {
     hours = { days: ['fri'], windows: [{ from: 22 * 60, to: 2 * 60 }], timeZone: KYIV }
     const wake = planner()
+    arrive()
     // Friday 27 November, 22:00 in Kyiv.
     clock = utc(2026, 11, 27, 20)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
-    // Saturday 01:00 is still Friday's window.
+    // Saturday 01:00 is still Friday's window: a new item of it is a batch.
+    clock = utc(2026, 11, 27, 22, 30)
+    arrive()
     clock = utc(2026, 11, 27, 23)
-    expect(wake.evaluate()).toBeNull()
+    expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'batch' })
   })
 
   it('goes once at 09:00 on the day summer time ends', () => {
@@ -429,6 +477,7 @@ describe('the morning summary', () => {
     hours = { ...OFFICE, days: ['sun'] }
     const wake = planner()
     clock = utc(2026, 10, 25, 6)
+    arrive()
     expect(wake.evaluate()).toBeNull()
     clock = utc(2026, 10, 25, 7)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
@@ -451,18 +500,18 @@ describe('a message of the user', () => {
     expect(decision).toMatchObject({ type: 'wake', reason: 'user', at: clock })
     expect(decision.items.map((item) => item.id)).toEqual([pr.id])
     expect(wakesNoted()).toHaveLength(before)
-    // The items it carried are handed over: the morning does not carry them again.
+    // The items it carried are handed over: no morning wake carries them again.
     clock = thu(9)
     limits = { windows: {} }
     ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
-    const morning = planner().evaluate()
-    expect(morning).toMatchObject({ type: 'wake', reason: 'morning', items: [] })
+    expect(planner().evaluate()).toBeNull()
   })
 })
 
 describe('the Limits and the daily limit before an automatic wake', () => {
   it('holds the morning and a batch while the 5-hour window is above 80 %, and lets them go after', () => {
     const wake = planner()
+    arrive()
     clock = wed(9)
     limits = { windows: { five_hour: window({ utilization: 0.85 }) } }
     const held = wake.evaluate()

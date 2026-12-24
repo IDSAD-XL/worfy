@@ -48,7 +48,7 @@ const OUTSIDE_SOURCES: ReadonlySet<string> = new Set(SOURCE_CHECK_KINDS)
 
 /**
  * Whether a duty's scope is by Project (ticket 25): a built-in duty over items of worfy's own sources. A rule of a Project
- * is of that Project already, the morning summary has no items, and the items of a check of an outside source (Slack,
+ * is of that Project already, and the items of a check of an outside source (Slack,
  * Jira) belong to no Project — a choice of Projects would hide them all.
  */
 export function dutyScopedByProject(duty: Pick<DutyStatus, 'projectId' | 'trigger'>): boolean {

@@ -118,7 +118,7 @@ describe('the Projects a duty covers (ticket 25)', () => {
     duties.configure('main-ci-red', { projects: ['p-api'] })
     expect(view().projects).toEqual(projects)
     const scope = Object.fromEntries(view().duties.map((duty) => [duty.id, duty.projects]))
-    expect(scope).toEqual({ 'work-stalled': 'all', 'main-ci-red': ['p-api'], 'waits-for-user': 'all', 'morning-summary': null, 'source:slack': null, 'source:jira': null })
+    expect(scope).toEqual({ 'work-stalled': 'all', 'main-ci-red': ['p-api'], 'waits-for-user': 'all', 'source:slack': null, 'source:jira': null })
   })
 
   it('a duty whose picked Projects were all removed shows All Projects, as its items show (review)', () => {
@@ -139,7 +139,7 @@ describe('the Projects a duty covers (ticket 25)', () => {
     expect(() => checkDutyProjects('waits-for-user', { projects: ['docs-site-9'] }, deps)).toThrow('Not a Project of this Machine: docs-site-9')
     expect(() => checkDutyProjects('waits-for-user', { projects: [] }, deps)).toThrow('Choose at least one Project, or All Projects')
     expect(() => checkDutyProjects('source:slack', { projects: ['p-shop'] }, deps)).toThrow('does not cover Projects')
-    expect(() => checkDutyProjects('morning-summary', { projects: 'all' }, deps)).toThrow('does not cover Projects')
+    expect(() => checkDutyProjects('source:slack', { projects: 'all' }, deps)).toThrow('does not cover Projects')
     expect(() => checkDutyProjects('nope', { projects: 'all' }, deps)).toThrow('There is no duty nope')
   })
 })

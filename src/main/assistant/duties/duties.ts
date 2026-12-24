@@ -104,8 +104,6 @@ function proposalText(action: DutyAction, item: AttentionItem): string | null {
       return item.subject.kind === 'session' ? CONTINUE_SESSION_TEXT : null
     case 'fix-session':
       return item.source === 'ci' ? fixText(item) : null
-    case 'summary':
-      return null
     case 'pr-follow':
       return item.source === 'pr-inbox' && item.subject.kind === 'pr' ? `Follow ${item.subject.label}: Fix checks, Resolve conflicts or Address comments, as the pull request needs` : null
     case 'autopilot-start':
