@@ -318,6 +318,287 @@ describe('rows checked over the network', () => {
   })
 })
 
+// worfy-polish 388: a check answers long after it read the machine, so the end of a check says nothing about how old its
+// answer is. The rows here are generic; the Harness row itself is in health-harness-row.test.ts.
+describe('of two answers for a row, the one whose check began later stays', () => {
+  const harnessRow = (detail: string, status: Check['status'] = 'ok') => machineRow('harness', status, { detail })
+  const START = 1_000_000
+
+  it('a check that began after the re-check replaces its row', async () => {
+    const { reports, tick } = setup(START)
+    reports.setChecks(report(harnessRow('first', 'fail')), START)
+    tick(1000)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('re-checked')))
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('re-checked')
+    tick(1)
+    reports.setChecks(report(harnessRow('checked later', 'fail')), START + 1001)
+    expect(rowOf(reports.current(), 'harness')).toMatchObject({ status: 'fail', detail: 'checked later' })
+  })
+
+  it('a re-check that waits for the first check gives way to a check that began after it', async () => {
+    const { reports, tick } = setup(START)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('re-checked')))
+    tick(1)
+    reports.setChecks(report(harnessRow('checked later', 'fail')), START + 1)
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('checked later')
+    // It is gone for good: an older check that ends last does not bring it back.
+    reports.setChecks(report(harnessRow('checked first')), START - 1)
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('checked later')
+  })
+
+  it.each([true, false])('a re-check still running when the check ends has the last word; the first check: %s', async (first) => {
+    const { reports, tick } = setup(START)
+    const slow = pendingRecheck()
+    if (!first) reports.setChecks(report(harnessRow('first', 'fail')), START)
+    tick(1000)
+    const startedAt = START + 1000
+    tick(1000)
+    const recheck = reports.recheckNow('harness', undefined, slow.recheck)
+    await settle()
+    tick(1000)
+    reports.setChecks(report(harnessRow('read before', 'fail')), startedAt)
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['read before'])
+    slow.answer(harnessRow('re-checked'))
+    await recheck
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['re-checked'])
+  })
+
+  it('a re-check that began before the check and ends after it does not replace its row', async () => {
+    const { reports, tick } = setup(START)
+    const slow = pendingRecheck()
+    reports.setChecks(report(harnessRow('first', 'fail')), START)
+    tick(1000)
+    const recheck = reports.recheckNow('harness', undefined, slow.recheck)
+    await settle()
+    tick(1000)
+    reports.setChecks(report(harnessRow('checked later')), START + 2000)
+    tick(1000)
+    slow.answer(harnessRow('re-checked', 'fail'))
+    await recheck
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['checked later'])
+  })
+
+  it('a check that does not say when it began replaces the row, and a re-check running then has the last word', async () => {
+    const { reports, tick } = setup(START)
+    const slow = pendingRecheck()
+    reports.setChecks(report(harnessRow('first', 'fail')), START)
+    const recheck = reports.recheckNow('harness', undefined, slow.recheck)
+    await settle()
+    tick(1000)
+    reports.setChecks(report(harnessRow('after an action')))
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('after an action')
+    slow.answer(harnessRow('re-checked'))
+    await recheck
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('re-checked')
+  })
+
+  it('two checks that overlap: the older one, ending last, keeps the rows of the newer; begun in the same millisecond, the last to end wins', () => {
+    const { reports, tick } = setup(START)
+    tick(5000)
+    reports.setChecks(report(harnessRow('newer')), START + 1000)
+    reports.setChecks(report(harnessRow('older', 'fail')), START)
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('newer')
+    reports.setChecks(report(harnessRow('same time')), START + 1000)
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('same time')
+  })
+
+  it('a re-check that finds the row gone during the check: the check does not bring it back, a later one does', async () => {
+    const { reports, tick } = setup(START)
+    reports.setChecks(report(machineRow('git', 'ok'), harnessRow('first')), START)
+    tick(1000)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(null))
+    reports.setChecks(report(machineRow('git', 'ok'), harnessRow('read before')), START + 500)
+    expect(reports.current()?.checks.map((check) => check.id)).toEqual(['git'])
+    tick(1000)
+    reports.setChecks(report(machineRow('git', 'ok'), harnessRow('read after')), START + 2000)
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['found', 'read after'])
+  })
+
+  it('a re-check before the first check of a row that check does not have makes none', async () => {
+    const { reports, tick } = setup(START)
+    const slow = pendingRecheck()
+    const recheck = reports.recheckNow('harness', undefined, slow.recheck)
+    await settle()
+    tick(1000)
+    reports.setChecks(report(machineRow('git', 'ok')), START)
+    slow.answer(harnessRow('re-checked'))
+    await recheck
+    expect(reports.current()?.checks.map((check) => check.id)).toEqual(['git'])
+    // After the first check, a row the report does not hold is not checked at all.
+    await reports.recheckNow('harness', undefined, slow.recheck)
+    expect(slow.calls).toHaveLength(1)
+  })
+
+  it('a re-check kept for the first check is used once: a newer re-check of its row counts from then on', async () => {
+    const { reports, tick } = setup(START)
+    tick(1000)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('kept', 'fail')))
+    reports.setChecks(report(harnessRow('read before', 'fail')), START)
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['kept'])
+    tick(2000)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('re-checked')))
+    reports.setChecks(report(harnessRow('read between', 'fail')), START + 2000)
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['re-checked'])
+  })
+
+  it('a re-check kept for the first check leaves the message of its row until that check', async () => {
+    const { reports, tick } = setup(START)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    tick(1000)
+    await reports.recheckNow('github-access', ALPHA, () => Promise.resolve(accessRow(ALPHA, 'ok', 'fixed')))
+    expect(rowOf(reports.current(), 'github-access', ALPHA)?.detail).toBe('no access')
+    reports.setChecks(report(accessRow(ALPHA, 'fail', 'read before')), START - 1)
+    expect(rowOf(reports.current(), 'github-access', ALPHA)?.detail).toBe('fixed')
+  })
+
+  it('two re-checks that wait for a running one both run, in their order', async () => {
+    const { reports } = setup(START)
+    const slow = pendingRecheck()
+    reports.setChecks(report(harnessRow('first', 'fail')), START)
+    const running = reports.recheckNow('harness', undefined, slow.recheck)
+    await settle()
+    const second = reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('second', 'fail')))
+    const third = reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('third')))
+    slow.answer(harnessRow('running', 'fail'))
+    await Promise.all([running, second, third])
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('third')
+  })
+
+  it('a message that came after the re-check stays over its row', async () => {
+    const { reports, tick } = setup(START)
+    reports.setChecks(report(accessRow(ALPHA, 'fail')), START)
+    tick(1000)
+    await reports.recheckNow('github-access', ALPHA, () => Promise.resolve(accessRow(ALPHA, 'ok')))
+    tick(1000)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    tick(1000)
+    reports.setChecks(report(accessRow(ALPHA, 'fail')), START + 500)
+    expect(rowOf(reports.current(), 'github-access', ALPHA)?.detail).toBe('no access')
+    reports.reportOk('github-access', ALPHA)
+    expect(rowOf(reports.current(), 'github-access', ALPHA)?.status).toBe('ok')
+  })
+
+  it('a clock set back does not hold the rows: "Check again" replaces a row re-checked at a time still to come', async () => {
+    const { reports, tick } = setup(START)
+    reports.setChecks(report(harnessRow('first', 'fail')), START)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('re-checked')))
+    tick(-500_000)
+    reports.setChecks(report(harnessRow('checked later', 'fail')), START - 500_000)
+    expect(rowOf(reports.current(), 'harness')?.detail).toBe('checked later')
+  })
+
+  it('the last report handed over again (the answer of "Sign in…", which checks nothing) changes no row and no message', async () => {
+    const { reports, tick } = setup(START)
+    const last = report(harnessRow('first', 'fail'))
+    reports.setChecks(last, START)
+    tick(1000)
+    await reports.recheckNow('harness', undefined, () => Promise.resolve(harnessRow('re-checked')))
+    reports.reportFailure('codex-login', undefined, 'Codex is not signed in', 'Sign in to Codex')
+    tick(1000)
+    expect(reports.setChecks(last).checks.map((check) => check.detail)).toEqual(['re-checked', 'Codex is not signed in'])
+    expect(reports.current()?.checks.map((check) => check.detail)).toEqual(['re-checked', 'Codex is not signed in'])
+  })
+})
+
+describe('the same rule for the rows checked over the network', () => {
+  /** Network runs the test answers, each on its own. */
+  function network(reports: HealthReports) {
+    const waiting: ((checks: Check[]) => void)[] = []
+    reports.registerNetworkRows(() => new Promise((resolve) => waiting.push(resolve)))
+    reports.setChecks(report(machineRow('git', 'ok')))
+    return { run: () => ({ ended: reports.checkNetwork(), answer: waiting.at(-1)! }) }
+  }
+  const details = (reports: HealthReports) => reports.current()?.checks.slice(1).map((check) => check.detail)
+
+  it.each([1000, 0])('a row re-checked while the run was under way (%d ms after its start) keeps the re-check', async (later) => {
+    const { reports, tick } = setup()
+    const net = network(reports)
+    reports.registerRecheck('github-access', () => Promise.resolve(accessRow(ALPHA, 'ok', 'fixed')))
+    const run = net.run()
+    tick(later)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    await settle()
+    tick(1000)
+    run.answer([accessRow(ALPHA, 'fail', 'read before'), accessRow(BETA, 'ok', 'beta')])
+    await run.ended
+    expect(details(reports)).toEqual(['fixed', 'beta'])
+    // The source answers for the row, so it is the source's: a later run without it drops it.
+    tick(1000)
+    const next = net.run()
+    next.answer([accessRow(BETA, 'ok', 'beta')])
+    await next.ended
+    expect(details(reports)).toEqual(['beta'])
+  })
+
+  it('a row found gone while the run was under way (its Project was removed) does not come back', async () => {
+    const { reports, tick } = setup()
+    const net = network(reports)
+    const run = net.run()
+    tick(1000)
+    reports.registerRecheck('github-access', () => Promise.resolve(null))
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    await settle()
+    run.answer([accessRow(ALPHA, 'fail', 'read before')])
+    await run.ended
+    expect(details(reports)).toEqual([])
+    const next = net.run()
+    next.answer([accessRow(ALPHA, 'ok', 'read after')])
+    await next.ended
+    expect(details(reports)).toEqual(['read after'])
+  })
+
+  it('a row found gone and then found again while the run was under way keeps the last re-check', async () => {
+    const { reports, tick } = setup()
+    const net = network(reports)
+    const run = net.run()
+    let found: Check | null = null
+    reports.registerRecheck('github-access', () => Promise.resolve(found))
+    tick(1000)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    await settle()
+    found = accessRow(ALPHA, 'ok', 'found again')
+    tick(RECHECK_AFTER_FAILURE_MS)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    await settle()
+    run.answer([accessRow(ALPHA, 'fail', 'read before')])
+    await run.ended
+    expect(details(reports)).toEqual(['found again'])
+    // The source answered for it too, so a later run without it drops it.
+    const next = net.run()
+    next.answer([])
+    await next.ended
+    expect(details(reports)).toEqual([])
+  })
+
+  it('a re-check that began before the run and ends after it does not replace its row', async () => {
+    const { reports, tick } = setup()
+    const net = network(reports)
+    const slow = pendingRecheck()
+    reports.registerRecheck('github-access', slow.recheck)
+    reports.reportFailure('github-access', ALPHA, 'no access', 'Ask for access')
+    tick(1000)
+    const run = net.run()
+    run.answer([accessRow(ALPHA, 'ok', 'read later')])
+    await run.ended
+    slow.answer(accessRow(ALPHA, 'fail', 'read before'))
+    await settle()
+    expect(details(reports)).toEqual(['read later'])
+  })
+
+  it('two runs that overlap ("Use <login>" during the run of the start): the older one, ending last, changes nothing', async () => {
+    const { reports, tick } = setup()
+    const net = network(reports)
+    const older = net.run()
+    tick(1000)
+    const newer = net.run()
+    newer.answer([accessRow(ALPHA, 'ok', 'after the fix'), accessRow(BETA, 'ok', 'added since')])
+    await newer.ended
+    older.answer([accessRow(ALPHA, 'fail', 'before the fix')])
+    await older.ended
+    expect(details(reports)).toEqual(['after the fix', 'added since'])
+  })
+})
+
 describe('a token never reaches the report or the log', () => {
   it('a message carrying a known token in its reason and step: the token is in no event, report or log line', async () => {
     // Built here, so the source holds no token-shaped text for the personal-data check.

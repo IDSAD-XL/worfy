@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { healthAttention } from '../../src/main/assistant/core/sources'
 import type { AttentionFile } from '../../src/main/assistant/core/store'
+import { FirstRunActions } from '../../src/main/first-run/actions'
 import { harnessCheck } from '../../src/main/first-run/checks'
 import { followHarnessRow } from '../../src/main/first-run/harness-row'
 import { HealthReports, RECHECK_ON_FOCUS_MS } from '../../src/main/first-run/health-reports'
@@ -104,6 +105,100 @@ describe('the Harness row after an install (onHarnessInstalled)', () => {
     s.stop()
     await s.install(INSTALLED)
     expect([s.row()?.status, s.item()]).toEqual(['warn', 'new'])
+  })
+})
+
+// worfy-polish 388: a full check reads the installer at its start and answers when its slowest row did; the install ends
+// in between, so the check brings back the state from before it.
+describe('an install that ends while a full check runs', () => {
+  const OLD = status({ kind: 'outdated', from: '1.1.0+0000000', to: BUILD, sameVersion: false })
+  /** The report, and a full check as localReport of src/main/ipc/first-run.ts runs it: `start` reads the installer, the function it returns ends the check. */
+  function world() {
+    let now = 1_000_000
+    let current = OLD
+    let installed: ((status: HarnessStatus) => void) | undefined
+    const health = new HealthReports(() => now)
+    const deps = { harness: () => Promise.resolve(current) }
+    const stop = followHarnessRow(health, deps, (listener) => {
+      installed = listener
+      return () => undefined
+    })
+    return {
+      health,
+      stop,
+      tick: (ms: number) => void (now += ms),
+      start: async () => {
+        const startedAt = now
+        const checks = [machineRow('git', 'ok'), await harnessCheck(deps)]
+        return () => health.setChecks({ checks, checkedAt: new Date(now).toISOString() }, startedAt)
+      },
+      install: async () => {
+        current = INSTALLED
+        installed?.(INSTALLED)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      },
+      rows: () => health.current()?.checks.filter((check) => check.id === 'harness').map((check) => [check.status, check.detail]),
+    }
+  }
+
+  it.each([
+    ['a second after the check began', 1000],
+    ['in the same millisecond as the check began', 0],
+  ])('the first check of the start, the install %s: one row, ok, and no report before the check ended', async (_name, later) => {
+    const w = world()
+    const end = await w.start()
+    w.tick(later)
+    await w.install()
+    expect(w.health.current()).toBeNull()
+    w.tick(1000)
+    expect(end().checks.map((check) => [check.id, check.status])).toEqual([
+      ['git', 'ok'],
+      ['harness', 'ok'],
+    ])
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.stop()
+  })
+
+  it.each([
+    ['a second after the check began', 1000],
+    ['in the same millisecond as the check began', 0],
+  ])('"Check again", the install %s: the row stays ok', async (_name, later) => {
+    const w = world()
+    ;(await w.start())()
+    expect(w.rows()?.[0]?.[0]).toBe('fail')
+    w.tick(60_000)
+    const end = await w.start()
+    w.tick(later)
+    await w.install()
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.tick(1000)
+    end()
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.stop()
+  })
+
+  it('"Sign in…" of the gh row after the install answers with the last checks: the row stays ok', async () => {
+    const w = world()
+    const end = await w.start()
+    const actions = new FirstRunActions({
+      checks: () => Promise.resolve(end()),
+      confirm: () => Promise.resolve(true),
+      env: () => Promise.resolve({}),
+      homes: { harnessHome: 'unused', claudeHome: 'unused' },
+      installHarness: () => Promise.reject(new Error('not here')),
+      projects: () => Promise.resolve([]),
+      binDir: 'unused',
+    })
+    w.health.setChecks(await actions.report())
+    expect(w.rows()?.[0]?.[0]).toBe('fail')
+    w.tick(1000)
+    await w.install()
+    w.tick(1000)
+    const result = await actions.run('gh-login', { projectName: 'alpha' })
+    expect(result.outcome).toBe('confirmed')
+    w.health.setChecks(result.report)
+    expect(w.rows()).toEqual([['ok', BUILD]])
+    w.stop()
   })
 })
 

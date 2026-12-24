@@ -117,6 +117,10 @@ back to `ok` without a check. When a worfy window gets the focus, the rows not i
 old are checked again. Only a row with a check of its own is checked this way; the Machine's rows wait for "Check again"
 or Settings → Health. There is no timer. Every change of the report goes to the windows.
 
+The Harness row is also checked again after each install of the Harness from worfy. Of two answers for a row the one whose
+check began later stays: a check of all rows that began before the install does not put the old version back, at the start
+of worfy and after "Check again" alike. The rows checked over the network follow the same rule.
+
 **"Start Getting started"** stands beside "Close" for a new user until step 6 of Getting started is marked. It closes First run
 like "Close" and shows the Getting started panel, expanded and with the focus on its heading.
 

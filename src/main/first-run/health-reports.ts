@@ -8,6 +8,9 @@
 //   re-check of the row of that Project runs, at most once a minute per Project, when the Ticket of
 //   the row registered one (registerRecheck). reportOk takes the row back to `ok` without a check.
 // - The newest word on a row wins: a check that started after a message replaces it.
+// - Of two answers for a row the one whose check began later stays, whichever ends last (worfy-polish 388): a full check
+//   reads the Harness at its start and ends with its slowest row, and the Harness may be installed in between. Begun in
+//   the same millisecond, a re-check wins over a check of all rows: it follows a change the check may have missed.
 // - A row of a Project, a row checked over the network and a row a message made never open First
 //   run at the start (owner's decision Q7): the network rows are not even in the report the start
 //   decides by — checkNetwork() adds them after it.
@@ -60,9 +63,19 @@ interface Message {
   at: number
 }
 
-interface Stored {
-  check: Check
+/** What a check answered for one row; `check` null — a re-check found the row gone. */
+interface Answer {
+  check: Check | null
+  /** When the check that gave it began: it read the machine after this. NOT_SAID — its caller named no time. */
+  startedAt: number
+  /** When it ended. */
   at: number
+  rechecked: boolean
+}
+const NOT_SAID = Number.NEGATIVE_INFINITY
+
+interface Stored extends Answer {
+  check: Check
   /** Among the extra rows: `network` — a source's row, which the next network run replaces; `recheck` — a row only a re-check made, which stays. */
   from?: 'network' | 'recheck'
 }
@@ -76,11 +89,17 @@ export class HealthReports {
   /** The rows of the last checks, in their order; null before the first. */
   private checked: Stored[] | null = null
   private checkedAt: string | null = null
+  /** The report setChecks got last. */
+  private lastReport: FirstRunReport | null = null
   /** The rows checked over the network or again one by one, not among the local ones. */
   private extra = new Map<string, Stored>()
+  /** Re-checks no row shows: made before the first check, or of a row that is gone. A check that began before one gives way to it. */
+  private aside = new Map<string, Answer>()
   private messages = new Map<string, Message>()
   private rechecks = new Map<CheckId, Recheck>()
   private networkSources: (() => Promise<Check[]>)[] = []
+  /** The network runs started, and the newest that ended. */
+  private networkRuns = { started: 0, ended: 0 }
   private liveSources: (() => readonly Check[])[] = []
   private lastRecheck = new Map<string, number>()
   /** The rows whose re-check is running, with its end: a second one waits for nothing and starts nothing. */
@@ -144,25 +163,36 @@ export class HealthReports {
 
   /**
    * The local checks finished (the start, "Check again", an action): their rows replace the last
-   * ones; a message older than `startedAt` gives way to the row its check made.
+   * ones, but for a row whose answer comes from a check that began later (a re-check during this one);
+   * a message older than `startedAt` gives way to the row its check made. Without `startedAt` the
+   * check counts as begun now, and a re-check still running has the last word. The same report again (the answer of
+   * "Sign in…", which checks nothing) changes nothing.
    */
-  setChecks(report: FirstRunReport, startedAt: number = this.now()): FirstRunReport {
+  setChecks(report: FirstRunReport, startedAt?: number): FirstRunReport {
+    if (report === this.lastReport) return this.current() ?? report
+    this.lastReport = report
     const at = this.now()
-    this.checked = report.checks.map((check) => ({ check, at }))
+    this.checked = report.checks.flatMap((check): Stored[] => {
+      const placed = this.place({ check, startedAt: startedAt ?? NOT_SAID, at, rechecked: false }, startedAt ?? at)
+      return placed === null ? [] : [placed]
+    })
     this.checkedAt = report.checkedAt
-    for (const check of report.checks) this.supersede(keyOfCheck(check), startedAt)
     this.changed()
     return this.current() ?? report
   }
 
   /**
    * Runs the network rows; they replace the earlier rows of the sources. A row only a re-check made
-   * (a feature's failure, re-checked) stays unless a source answers for it now. Never rejects: a
-   * source that throws adds nothing.
+   * (a feature's failure, re-checked) stays unless a source answers for it now; a row re-checked during
+   * the run keeps the re-check's answer. A run that ends after a later one changes nothing. Never
+   * rejects: a source that throws adds nothing.
    */
   async checkNetwork(): Promise<void> {
     if (this.networkSources.length === 0) return
     const startedAt = this.now()
+    const run = ++this.networkRuns.started
+    // Whatever the clock says, these came before the run.
+    const earlier = new Set<Answer>([...this.extra.values(), ...this.aside.values()])
     const answers = await Promise.all(
       this.networkSources.map((source) =>
         source().catch((error: unknown) => {
@@ -171,16 +201,19 @@ export class HealthReports {
         }),
       ),
     )
+    if (run < this.networkRuns.ended) return
+    this.networkRuns.ended = run
     const at = this.now()
     const checkedKeys = new Set((this.checked ?? []).map((stored) => keyOfCheck(stored.check)))
     const before = this.extra
-    this.extra = new Map()
+    const fresh = new Map<string, Stored>()
     for (const check of answers.flat()) {
       const key = keyOfCheck(check)
       if (checkedKeys.has(key)) continue
-      this.extra.set(key, { check, at, from: 'network' })
-      this.supersede(key, startedAt)
+      const placed = this.place({ check, startedAt, at, rechecked: false }, startedAt, earlier)
+      if (placed !== null) fresh.set(key, { ...placed, from: 'network' })
     }
+    this.extra = fresh
     for (const [key, stored] of before) if (stored.from === 'recheck' && !this.extra.has(key)) this.extra.set(key, stored)
     this.changed()
   }
@@ -199,15 +232,16 @@ export class HealthReports {
 
   /**
    * Checks the row `id` of `project` again now, out of any budget, with `recheck` or the one registered (worfy-polish
-   * 172: the Harness row after an install). Only a row the report holds: one no check made yet is the first check's,
-   * and a row made here would stand beside the one that check makes. A re-check of the row that is running may have
-   * read the state before the change: this one waits for its end, then runs.
+   * 172: the Harness row after an install). It makes no row: before the first check, which makes them, the answer is kept
+   * aside for that check, which may have read the state before the change (worfy-polish 388); after it, a row the report
+   * does not hold is not checked. A re-check of the row that is running may have read the state before the change too:
+   * this one waits for its end, then runs.
    */
   async recheckNow(id: CheckId, project: CheckProject | undefined, recheck: Recheck | undefined = this.rechecks.get(id)): Promise<void> {
     const key = keyOf(id, project)
-    if (recheck === undefined || this.storedAt(key) === undefined) return
-    await this.inFlight.get(key)
-    await this.recheck(id, project, recheck)
+    if (recheck === undefined || (this.checked !== null && this.storedAt(key) === undefined)) return
+    while (this.inFlight.has(key)) await this.inFlight.get(key)
+    await this.recheck(id, project, recheck, false)
   }
 
   /** The merged report; null before the first check and the first message. */
@@ -217,8 +251,11 @@ export class HealthReports {
     return { checks: rows, checkedAt: this.checkedAt ?? new Date(this.now()).toISOString() }
   }
 
-  /** Checks one row again; a row whose re-check is still running is not checked a second time. */
-  private async recheck(id: CheckId, project: CheckProject | undefined, recheck: Recheck): Promise<void> {
+  /**
+   * Checks one row again; a row whose re-check is still running is not checked a second time. `makesRow` false — the
+   * answer for a row the report does not hold stays aside.
+   */
+  private async recheck(id: CheckId, project: CheckProject | undefined, recheck: Recheck, makesRow = true): Promise<void> {
     const key = keyOf(id, project)
     if (this.inFlight.has(key)) return
     let done = (): void => undefined
@@ -239,18 +276,49 @@ export class HealthReports {
       this.inFlight.delete(key)
       done()
     }
-    const at = this.now()
+    const answer = { startedAt, at: this.now(), rechecked: true }
     const ofChecks = this.checked?.find((stored) => keyOfCheck(stored.check) === key)
     const extra = this.extra.get(key)
+    // A check that began after this one ended first: its answer is the newer.
+    if (this.beganAfter(ofChecks ?? extra, startedAt)) return
     if (fresh === null) {
       this.extra.delete(key)
       if (ofChecks !== undefined) this.checked = (this.checked ?? []).filter((stored) => stored !== ofChecks)
-    } else if (ofChecks !== undefined) {
-      ofChecks.check = fresh
-      ofChecks.at = at
-    } else this.extra.set(key, { check: fresh, at, from: extra?.from ?? 'recheck' })
+      this.aside.set(key, { check: null, ...answer })
+    } else if (ofChecks !== undefined) Object.assign(ofChecks, { check: fresh, ...answer })
+    else if (extra !== undefined || makesRow) {
+      this.extra.set(key, { check: fresh, ...answer, from: extra?.from ?? 'recheck' })
+      this.aside.delete(key)
+    } else {
+      this.aside.set(key, { check: fresh, ...answer })
+      return
+    }
     this.supersede(key, startedAt)
     this.changed()
+  }
+
+  /**
+   * The answer to show for the row `made` is about: `made`, or the one known already when its check began later; null when
+   * that one found the row gone. The message older than the answer goes. `earlier` — answers known to be older than `made`.
+   */
+  private place(made: Stored, startedAt: number, earlier?: ReadonlySet<Answer>): Stored | null {
+    const key = keyOfCheck(made.check)
+    const known = this.aside.get(key) ?? this.storedAt(key)
+    const newer = known !== undefined && earlier?.has(known) !== true && (this.beganAfter(known, startedAt) || (known.rechecked && known.startedAt === startedAt))
+    if (!newer) {
+      this.aside.delete(key)
+      this.supersede(key, startedAt)
+      return made
+    }
+    this.supersede(key, known.startedAt)
+    if (known.check === null) return null
+    this.aside.delete(key)
+    return { ...known, check: known.check }
+  }
+
+  /** Whether the check that gave `answer` began after `startedAt`. A time still to come is from before the clock was set back, so it is not. */
+  private beganAfter(answer: Answer | undefined, startedAt: number): boolean {
+    return answer !== undefined && answer.startedAt > startedAt && answer.startedAt <= this.now()
   }
 
   /** Drops the message of `key` when the check that just answered started after it. */
@@ -264,8 +332,8 @@ export class HealthReports {
   }
 
   /** The local rows, then the network ones, then those only a message made; each with when it was last seen. */
-  private rows(): Stored[] {
-    const merged: Stored[] = []
+  private rows(): Pick<Stored, 'check' | 'at'>[] {
+    const merged: Pick<Stored, 'check' | 'at'>[] = []
     const seen = new Set<string>()
     for (const stored of [...(this.checked ?? []), ...this.extra.values()]) {
       const key = keyOfCheck(stored.check)
