@@ -1258,6 +1258,14 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
   })
 
+  it('a worktree that went is off the line before the drafts end: a crash meanwhile names none that is gone', async () => {
+    const h = harness({ reviews: () => ({ list: () => [], seal: () => undefined, end: () => never }) as unknown as ReturnType<NonNullable<ScheduledRunDeps['reviews']>> })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result())
+    await vi.waitFor(() => expect(h.removed).toEqual([WORKTREE]))
+    await vi.waitFor(() => expect(left(h)).toMatchObject({ outcome: null, closing: done, worktree: null, branch: null }))
+  })
+
   it('the start after puts away what is left and writes what it found: a worktree with changes stays on the same line', async () => {
     const gone = harness()
     gone.session.close = () => never

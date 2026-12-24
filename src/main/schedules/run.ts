@@ -830,9 +830,10 @@ export class ScheduledRuns {
 
   /**
    * A line a restart of worfy cut off (no outcome). One whose run was over already, and only closed (`closing`), gets that
-   * outcome: what is left is put away, and nothing is continued. For any other, `resume` continues the run's Session by ADR-0108 with the launch it
-   * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
-   * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
+   * outcome: what is left is put away, and nothing is continued.
+   *
+   * For any other, `resume` continues the run's Session by ADR-0108 with the launch it is given (canvasRunResume): the run
+   * opens its policy again for the same worktree and run, and the Session goes on unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
    * any other way: without `resume` (the scheduler's checks said no: ADR-0108's, the 2 hours, a paused Project),
    * without the worktree on the line (of several, each) or the Project, with a policy that cannot be opened again or a
    * continuation that fails, the run ends Interrupted, with a notification, and its worktree stays as it is. A continuation is counted on
