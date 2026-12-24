@@ -22,6 +22,18 @@ export const minimapColor = 'var(--border-strong)'
 /** How long typing must pause before the text is sent to main. */
 export const NOTE_SEND_DELAY_MS = 200
 
+/** The line of a note whose text someone else changed while the one typed here was not saved. */
+function Elsewhere({ readOnly, keepBoth }: { readOnly: string | null; keepBoth: () => void }) {
+  return (
+    <div className="w-note__elsewhere" data-testid="note-elsewhere">
+      <span>Changed elsewhere</span>
+      <Button variant="link" className="nodrag" {...writeAction(readOnly, keepBoth, 'Put the other text above yours and save both')}>
+        Keep both
+      </Button>
+    </div>
+  )
+}
+
 export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   const ops = useLayoutOps()
   // On a read-only screen (worfy-link ticket 25) the note can be read, not edited.
@@ -108,7 +120,8 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   const unsaved = kept !== undefined && kept.text !== text ? kept : undefined
   const elsewhere = unsaved !== undefined && changedElsewhere(unsaved, text)
   const keepBoth = () => {
-    // All that was typed is there: the press took the focus from the text, which sends it.
+    // What was typed last counts too.
+    send()
     const mine = unsavedNote(key)
     if (mine === undefined) return
     keepUnsaved(key, { text: withReturned(text, mine.text), known: [text] })
@@ -130,12 +143,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
         ) : null}
       </div>
       {elsewhere ? (
-        <div className="w-note__elsewhere" data-testid="note-elsewhere">
-          <span>Changed elsewhere</span>
-          <Button variant="link" className="nodrag" {...writeAction(readOnly, keepBoth, 'Put the other text above yours and save both')}>
-            Keep both
-          </Button>
-        </div>
+        <Elsewhere readOnly={readOnly} keepBoth={keepBoth} />
       ) : null}
       <textarea
         ref={textarea}

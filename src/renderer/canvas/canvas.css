@@ -77,6 +77,7 @@
 
 /* note: the debug Node type */
 .w-note {
+  container-type: inline-size;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -89,6 +90,7 @@
   height: var(--row-height);
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   padding: 0 var(--space-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-12);
@@ -101,7 +103,11 @@
   margin-left: auto;
 }
 /* The words give way in a narrow note: the mark and the button stay whole. */
-.w-note__header > :first-child,
+@container (max-width: 150px) {
+  .w-note__header:has(.w-note__unsaved) > :first-child {
+    display: none;
+  }
+}
 .w-note__elsewhere > :first-child {
   min-width: 0;
   overflow: hidden;

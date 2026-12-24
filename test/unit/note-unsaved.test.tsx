@@ -107,12 +107,12 @@ async function load() {
   main.handlers.clear()
   vi.resetModules()
   const projects = await import('../../src/renderer/projects/useProjects')
-  const { toasts, pressToastAction } = await import('../../src/renderer/toast/toasts')
+  const { toasts, pressToastAction, dismissToast } = await import('../../src/renderer/toast/toasts')
   const { Canvas } = await import('../../src/renderer/canvas/Canvas')
   if (window.location.search !== '') projects.acceptLinkedState(linked(true, 1, 1))
   const view = render(<Canvas projectId={PROJECT} />)
   await pass(50)
-  return { ...view, projects, pressToastAction, toasts: () => toasts.getState().toasts }
+  return { ...view, projects, pressToastAction, dismissToast, toasts: () => toasts.getState().toasts }
 }
 
 const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note text' })
@@ -122,6 +122,7 @@ async function type(value: string) {
   fireEvent.change(field(), { target: { value } })
   await pass(SEND_MS)
 }
+const storedText = () => (JSON.parse(localStorage.getItem(storedNotes()[0]!)!) as { text: string }).text
 const storedNotes = () => Object.keys(localStorage).filter((name) => name.startsWith('worfy.noteUnsaved:'))
 
 beforeEach(() => {
@@ -356,12 +357,113 @@ describe('a note of a Linked machine whose link breaks', () => {
     expect(mark()).toBeNull()
   })
 
-  it('typing on over a text just sent again is not over a change of someone else', async () => {
+  it('keeps what is typed while the text is sent again and refused', async () => {
     await load()
     main.refusesWrites = 'the disk is full'
     await type('one')
+    await pass(RESEND_MS - SEND_MS - 100)
+    main.held = []
+    await pass(100 + SEND_MS)
+    main.release()
+    main.held = []
+    await pass(0)
+    expect(main.calls.at(-1)).toBe('layout.apply')
+    await type('one two')
+    main.release()
+    await pass(0)
+    expect(field().value).toBe('one two')
+    expect(storedText()).toBe('one two')
+  })
+
+  it('keeps what is typed while the note is read again and the link breaks', async () => {
+    await load()
+    main.refusesWrites = 'the disk is full'
+    await type('one')
+    await pass(RESEND_MS - SEND_MS - 100)
+    main.calls.length = 0
+    main.held = []
+    await pass(100 + SEND_MS)
+    expect(main.calls).toEqual(['layout.get'])
+    await type('one two')
+    main.refusal = 'Mini is unreachable'
+    main.release()
+    await pass(0)
+    expect(why()).toBe('Mini is unreachable')
+    expect(field().value).toBe('one two')
+    expect(storedText()).toBe('one two')
+  })
+
+  it("goes on in a text of someone else the person has seen: it is saved when the link is back, and nothing is asked", async () => {
+    await load()
+    main.other('theirs')
+    act(() => main.tell())
+    await pass(0)
+    expect(field().value).toBe('theirs')
+    main.refusal = 'Mini is unreachable'
+    await type('theirs, and mine')
+    main.refusal = null
+    await pass(RESEND_MS)
+    expect(main.text).toBe('theirs, and mine')
+    expect(mark()).toBeNull()
+  })
+
+  it('a text saved on a Machine whose worfy started again stays on screen, and typing on goes over it', async () => {
+    main.revision = 50
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('one')
+    // Started again, it counts from the beginning: the window takes no Layout of it until it loads again.
+    main.revision = 1
+    main.refusal = null
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one')
+    expect(field().value).toBe('one')
+    await type('one two')
+    expect(screen.queryByTestId('note-elsewhere')).toBeNull()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one two')
+    expect(field().value).toBe('one two')
+    await load()
+    expect(field().value).toBe('one two')
+    expect(mark()).toBeNull()
+    expect(storedNotes()).toEqual([])
+  })
+
+  it('a window that saved its text leaves the newer one of another window in the storage', async () => {
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('mine')
+    const newer = JSON.stringify({ text: 'mine, from the other window', known: ['saved'] })
+    localStorage.setItem(storedNotes()[0]!, newer)
+    main.refusal = null
+    await pass(RESEND_MS)
+    expect(main.text).toBe('mine')
+    expect(mark()).toBeNull()
+    expect(storedText()).toBe('mine, from the other window')
+  })
+
+  it('Keep both takes what was typed last too, before the pause that sends it', async () => {
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('mine')
+    main.other('theirs')
+    main.refusal = null
+    await load()
+    fireEvent.change(field(), { target: { value: 'mine, longer' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
+    await pass(SEND_MS)
+    await pass(RESEND_MS)
+    expect(main.text).toBe('theirs\n\nmine, longer')
+    expect(field().value).toBe('theirs\n\nmine, longer')
+  })
+
+  it('typing on over a text just sent again is not over a change of someone else', async () => {
+    await load()
+    main.refusesWrites = 'the disk is full'
+    await type('zero')
+    await type('one')
     main.refusesWrites = null
-    await pass(RESEND_MS - 100)
+    await pass(RESEND_MS - SEND_MS - 100)
     main.held = []
     await pass(100)
     fireEvent.change(field(), { target: { value: 'one two' } })
@@ -419,13 +521,30 @@ describe('a note of a Linked machine whose link breaks', () => {
 
   it('says when the storage does not take the text', async () => {
     const window = await load()
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('full')
     })
     main.refusal = 'Mini is unreachable'
     await type('mine')
     expect(field().value).toBe('mine')
-    expect(window.toasts().map((toast) => toast.text)).toEqual(['The unsaved text of a note could not be stored: it stays in this window until it closes'])
+    const told = () => window.toasts().map((toast) => toast.text)
+    const FULL = 'The unsaved text of a note could not be stored: it stays in this window until it closes'
+    expect(told()).toEqual([FULL])
+    // Closed, it does not come back while the text is not saved.
+    window.dismissToast(window.toasts()[0]!.id)
+    main.refusal = null
+    main.refusesWrites = 'the disk is full'
+    await pass(3 * RESEND_MS)
+    await type('mine, longer')
+    expect(told()).toEqual([])
+    // The next unsaved text says it again.
+    main.refusesWrites = null
+    await pass(RESEND_MS)
+    expect(mark()).toBeNull()
+    main.refusesWrites = 'the disk is full'
+    await type('another')
+    expect(setItem).toHaveBeenCalled()
+    expect(told()).toEqual([FULL])
   })
 })
 

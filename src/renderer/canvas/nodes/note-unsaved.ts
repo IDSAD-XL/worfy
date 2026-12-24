@@ -41,6 +41,11 @@ const projectPrefix = (projectId: string): string => `${windowMachine() ?? ''}/$
 
 export const noteKey = (projectId: string, nodeId: string): string => projectPrefix(projectId) + nodeId
 
+/** The text this window last put into the storage, or read there, by key. */
+const written = new Map<string, string>()
+/** The keys whose text the storage did not take: the person was told, once until the text is saved. */
+const refused = new Set<string>()
+
 function stored(): Record<string, UnsavedNote> {
   const notes: Record<string, UnsavedNote> = {}
   try {
@@ -49,7 +54,10 @@ function stored(): Record<string, UnsavedNote> {
       const name = storage.key(index)
       if (name?.startsWith(PREFIX) !== true) continue
       try {
-        notes[name.slice(PREFIX.length)] = storedSchema.parse(JSON.parse(storage.getItem(name) ?? ''))
+        const key = name.slice(PREFIX.length)
+        const note = storedSchema.parse(JSON.parse(storage.getItem(name) ?? ''))
+        notes[key] = note
+        written.set(key, note.text)
       } catch (error) {
         console.error('[note] an unsaved text in the storage does not read', error)
       }
@@ -66,20 +74,32 @@ export const unsavedNote = (key: string): UnsavedNote | undefined => useStore.ge
 
 export const useUnsavedNote = (key: string): UnsavedNote | undefined => useStore((store) => store.notes[key])
 
+/** Whether the storage has a text another window put there since this one did. */
+function othersEntry(key: string): boolean {
+  const entry = globalThis.localStorage.getItem(PREFIX + key)
+  return entry !== null && storedSchema.parse(JSON.parse(entry)).text !== written.get(key)
+}
+
 export function keepUnsaved(key: string, note: UnsavedNote): void {
   useStore.setState(({ notes }) => ({ notes: { ...notes, [key]: note } }))
   try {
+    // Only a text typed here since goes over the one of another window.
+    if (note.text === written.get(key) && othersEntry(key)) return
     globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ text: note.text, known: note.known }))
+    written.set(key, note.text)
   } catch (error) {
     console.error('[note] could not keep an unsaved text', error)
+    if (refused.has(key)) return
+    refused.add(key)
     showToast({ kind: 'error', key: 'note-store-error', text: 'The unsaved text of a note could not be stored: it stays in this window until it closes' })
   }
 }
 
 function drop(key: string): void {
   useStore.setState(({ notes }) => ({ notes: Object.fromEntries(Object.entries(notes).filter(([each]) => each !== key)) }))
+  refused.delete(key)
   try {
-    globalThis.localStorage.removeItem(PREFIX + key)
+    if (!othersEntry(key)) globalThis.localStorage.removeItem(PREFIX + key)
   } catch (error) {
     console.error('[note] could not forget a saved text', error)
   }
@@ -105,6 +125,19 @@ function offerCopy(key: string, text: string): void {
   showToast({ kind: 'action', key: `note-deleted:${key}`, text: 'A note was deleted before its last text was saved', actions: [{ label: 'Copy text', run: copy }] })
 }
 
+/**
+ * main has the text of `note`. The window's copy of the Layout may still have an older text of it: a worfy that started
+ * again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The text then
+ * stays here till that load, so the screen does not go back, and typing on is known to go over it.
+ */
+function saved(projectId: string, nodeId: string, note: UnsavedNote): void {
+  const key = noteKey(projectId, nodeId)
+  const here = textIn(currentLayout(projectId), nodeId)
+  const left = unsavedNote(key)
+  if (left !== undefined && here !== undefined && here !== note.text && note.known.includes(here)) keepUnsaved(key, { text: left.text, known: [here, note.text] })
+  else noteSaved(key, note.text)
+}
+
 async function resend(projectId: string, nodeId: string, layout: Layout): Promise<void> {
   const key = noteKey(projectId, nodeId)
   const note = unsavedNote(key)
@@ -115,11 +148,11 @@ async function resend(projectId: string, nodeId: string, layout: Layout): Promis
     if (note.text !== '') offerCopy(key, note.text)
     return
   }
-  if (now === note.text) return drop(key)
+  if (now === note.text) return saved(projectId, nodeId, note)
   if (changedElsewhere(note, now)) return
   keepUnsaved(key, { ...note, known: [now, note.text] })
   const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text } })
-  if (refusal === undefined) return noteSaved(key, note.text)
+  if (refusal === undefined) return saved(projectId, nodeId, note)
   const left = unsavedNote(key)
   if (left !== undefined) keepUnsaved(key, { ...left, reason: refusal })
 }
