@@ -41,6 +41,9 @@ const note = (id: string, extra: Partial<LayoutNode> = {}) => store.apply(PROJEC
 /** The toast of a skipped ⌘Z or ⇧⌘Z, undefined when none is up. */
 const skippedToast = () => toasts.getState().toasts.find((toast) => toast.testId === 'undo-skipped')
 
+/** The text of the toast of a refused ⌘Z or ⇧⌘Z, undefined when none is up. */
+const refusedText = () => toasts.getState().toasts.find((toast) => toast.testId === 'undo-refused')?.text
+
 beforeEach(() => {
   resetHistories()
   resetToasts()
@@ -100,8 +103,19 @@ describe('history: the stack', () => {
     await user({ op: 'move', id: 'b', x: 70, y: 70 })
     agent({ op: 'remove', id: 'b' })
     expect(await history().undo()).toBe(false)
+    expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: PROJECT, text: 'Undo did not finish: The Layout has no Node with id b' }])
     expect(await history().undo()).toBe(true)
     expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('a redo main refuses says so with the reason', async () => {
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    expect(await history().undo()).toBe(true)
+    expect(refusedText()).toBeUndefined()
+    agent({ op: 'remove', id: 'a' })
+    expect(await history().redo()).toBe(false)
+    expect(refusedText()).toBe('Redo did not finish: The Layout has no Node with id a')
   })
 
   it('the history of one Project is not the history of another', async () => {
@@ -539,6 +553,98 @@ describe('history: a drag of several Nodes (moveMany, ADR-0038)', () => {
     note('a', { x: 5, y: 6 })
     expect(inverseOf(layout(), { op: 'moveMany', moves: [{ id: 'a', x: 1, y: 1 }, { id: 'gone', x: 2, y: 2 }] })).toEqual({ op: 'moveMany', moves: [{ id: 'a', x: 5, y: 6 }] })
     expect(inverseOf(layout(), { op: 'moveMany', moves: [{ id: 'gone', x: 2, y: 2 }] })).toBeUndefined()
+  })
+})
+
+describe('history: a group move one of whose Nodes is gone (worfy-polish 395)', () => {
+  const tidyUp: LayoutOpInput = { op: 'moveMany', arrange: true, moves: [{ id: 'n', x: 0, y: 0 }, { id: 's', x: 300, y: 0 }, { id: 'b', x: 600, y: 0 }] }
+  const xs = () => ['n', 's', 'b'].map((id) => nodeOf(id)?.x)
+  const bringBack = () => note('b', { kind: 'browser', x: 600, data: { openedBy: 'S' } })
+
+  beforeEach(() => {
+    note('n', { x: 1000 })
+    note('s', { kind: 'session', x: 2000, data: { sessionId: 'S' } })
+    note('b', { kind: 'browser', x: 3000, data: { openedBy: 'S' } })
+  })
+
+  it('⌘Z and ⇧⌘Z of "Tidy up" move the Nodes that are left, though the archive took a Session’s Browser', async () => {
+    await user(tidyUp)
+    agent({ op: 'archive', batch: 'timer', nodes: [{ id: 's', rule: 'ticket-done' }] })
+    expect(xs()).toEqual([0, 300, undefined])
+
+    expect(await history().undo()).toBe(true)
+    expect(xs()).toEqual([1000, 2000, undefined])
+    expect(await history().redo()).toBe(true)
+    expect(xs()).toEqual([0, 300, undefined])
+    expect(sent.at(-1)).toMatchObject({ arrange: true })
+    expect(refusedText()).toBeUndefined()
+  })
+
+  it('a Node that comes back while the step waits is moved with the rest again', async () => {
+    await user(tidyUp)
+    agent({ op: 'remove', id: 'b' })
+    expect(await history().undo()).toBe(true)
+    bringBack()
+    expect(await history().redo()).toBe(true)
+    expect(xs()).toEqual([0, 300, 600])
+    expect(await history().undo()).toBe(true)
+    expect(xs()).toEqual([1000, 2000, 3000])
+  })
+
+  it('a Node put back where others were moved from is not overlapped: the rest goes back beside it', async () => {
+    await user(tidyUp)
+    agent({ op: 'remove', id: 'b' })
+    agent({ op: 'create', node: { id: 'new', kind: 'note', x: 1000, y: 0, w: 220, h: 120 } })
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('new')).toMatchObject({ x: 1000, y: 0 })
+    expect(nodeOf('n')).not.toMatchObject({ x: 1000, y: 0 })
+  })
+
+  it.each([
+    ['main’s own Layout', true],
+    ['the window’s copy when main’s cannot be read', false],
+  ])('a Node that goes before main answers is left out of a second send, by %s', async (_name, readable) => {
+    let copy: Layout | undefined
+    const late: LayoutChannel = {
+      layout: () => copy ?? layout(),
+      send: (op) => {
+        // The window's copy is caught up by the refusal only when main's cannot be read.
+        if (!readable) copy = undefined
+        return send(op)
+      },
+      mainNow: () => Promise.resolve(readable ? { layout: layout(), takenOver: new Set<string>() } : undefined),
+    }
+    await applyRecorded(PROJECT, tidyUp, late)
+    copy = layout()
+    agent({ op: 'remove', id: 'b' })
+    sent = []
+    expect(await history().undo()).toBe(true)
+    expect(sent.map((op) => op.op === 'moveMany' && op.moves.map(({ id }) => id))).toEqual([['n', 's', 'b'], ['n', 's']])
+    expect(xs()).toEqual([1000, 2000, undefined])
+    expect(refusedText()).toBeUndefined()
+  })
+
+  it('a group main refuses for another reason is sent once and the toast says why', async () => {
+    await user(tidyUp)
+    agent({ op: 'pin', id: 's', pinned: true, x: 10, y: 10, w: 220, h: 120 })
+    sent = []
+    expect(await history().undo()).toBe(false)
+    expect(sent).toHaveLength(1)
+    expect(refusedText()).toBe('Undo did not finish: Node s is pinned to the screen; unpin it before a move')
+    expect(history().canUndo).toBe(false)
+  })
+
+  it('with none of its Nodes left the step is dropped with a toast, nothing is sent, and the next ⌘Z undoes the step below', async () => {
+    note('a', { y: 500 })
+    await user({ op: 'move', id: 'a', x: 0, y: 900 })
+    await user(tidyUp)
+    for (const id of ['b', 's', 'n']) agent({ op: 'remove', id })
+    sent = []
+    expect(await history().undo()).toBe(false)
+    expect(sent).toEqual([])
+    expect(refusedText()).toBe('Undo did not finish: the Nodes it moved are no longer on the Canvas')
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 500 })
   })
 })
 
