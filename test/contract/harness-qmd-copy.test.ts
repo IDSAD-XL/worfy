@@ -654,13 +654,13 @@ describe('the copy stays as it is', () => {
     for (const text of [run.stderr, sync.stderr, marker()]) expect(text).not.toMatch(/alice|s3cret|bob|t0ken/)
     expect(existsSync(join(home, '.cache', 'qmd', 'refresh.lock'))).toBe(false)
 
-    // The first clone, and the pull of a copy that is the Project's own.
+    // The first clone, and the pull of a copy that is the Project's own: some versions of git name the user of the URL there.
     removeTestTree(copy)
     const first = await script('qmd-collections', 'site')
     expect(first.stderr).toContain('cloning http://127.0.0.1:1/team/site.git (main) into')
     clone(b.origin, copy)
-    git(copy, 'remote', 'set-url', 'origin', 'http://alice:s3cret@127.0.0.1:1/team/site.git')
-    const pull = await script('qmd-sync-main', 'site')
+    git(copy, 'remote', 'set-url', 'origin', 'http://127.0.0.1:1/team/site.git')
+    const pull = await scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-remote.cjs'))}`, ASK_URL: 'http://alice:s3cret@127.0.0.1:1/team/site.git' }, 'qmd-sync-main', 'site')
     expect(pull.stderr).toContain('the index stays at')
     for (const text of [first.stderr, pull.stderr, marker()]) expect(text).toContain('http://127.0.0.1:1/team/site.git')
     for (const text of [first.stderr, pull.stderr, marker()]) expect(text).not.toMatch(/alice|s3cret/)
