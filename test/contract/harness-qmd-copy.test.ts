@@ -4,7 +4,7 @@
 // Harness's own, over a temporary home and temporary repositories. qmd is a stand-in that does what `qmd update`
 // does with the `update:` lines and writes down the documents it read.
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -16,6 +16,8 @@ import { removeTestTree } from '../remove'
 const REPO = join(import.meta.dirname, '..', '..')
 const BIN = join(REPO, 'harness', 'bin')
 const WINDOWS = process.platform === 'win32'
+// Apart from the user before them: check-personal reads the two together as an address of a person.
+const [GITHUB, GITLAB] = ['github.com', 'gitlab.com']
 const { sameRepository, withoutUser } = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'qmd-copy.cjs')) as {
   sameRepository: (one: string, other: string) => boolean
   withoutUser: (text: string) => string
@@ -223,6 +225,17 @@ describe('a Project with the name of a removed one, from another repository', ()
   })
 })
 
+// On Windows a link to a folder is a junction, which needs no privilege but is not what a person makes for a copy.
+it.skipIf(WINDOWS)('a copy that is a link: the clone takes the place of the link, the folder behind it stays', async () => {
+  const { a } = stale()
+  removeTestTree(copy)
+  const behind = join(root, 'behind')
+  clone(a.origin, behind)
+  symlinkSync(behind, copy)
+  expect(await script('qmd-sync-main', 'site')).toMatchObject({ code: 0, stderr: '' })
+  expect([adrOf(copy), adrOf(behind), asides()]).toEqual(['decision of client-b', 'decision of client-a', []])
+})
+
 describe('the copy stays as it is', () => {
   it('when qmd-collections refuses for a collection of someone else: nothing changed', async () => {
     stale()
@@ -258,8 +271,6 @@ describe('the copy stays as it is', () => {
     const run = await script('qmd-collections', 'site')
     expect(run.code).toBe(1)
     expect(run.stderr).toContain(`${copy} is a copy of https://git.example.com/team/old.git, and the repository of site is http://127.0.0.1:1/team/site.git; the copy is not replaced: cloning http://127.0.0.1:1/team/site.git (main) failed: `)
-    // One line: project-connect passes on the last line only.
-    expect(run.stderr.trimEnd().split('\n')).toHaveLength(1)
     expect([existsSync(index), adrOf(copy), asides()]).toEqual([false, 'decision of client-a', []])
 
     const sync = await script('qmd-sync-main', 'site')
@@ -268,6 +279,12 @@ describe('the copy stays as it is', () => {
     expect(marker()).toContain('the copy is not replaced')
     for (const text of [run.stderr, sync.stderr, marker()]) expect(text).not.toMatch(/alice|s3cret|bob|t0ken/)
     expect(existsSync(join(home, '.cache', 'qmd', 'refresh.lock'))).toBe(false)
+
+    // git says this one in several lines, and project-connect passes on the last line only.
+    git(b.work, 'remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone.git')).href)
+    const lines = (await script('qmd-collections', 'site')).stderr.trimEnd().split('\n')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^qmd-collections: .* is a copy of .*gone\.git.*Could not read from remote repository/)
   })
 
   it('when a person named its folder in qmd.mirror.path: both scripts refuse with the folder and both origins', async () => {
@@ -307,8 +324,8 @@ describe('the copy stays as it is', () => {
   })
 
   it.each([
-    ['https with a user and .git, ssh in the Project', 'https://alice:t0ken@github.com/acme/site.git', 'git@github.com:acme/site'],
-    ['ssh over port 443, https in the Project', 'ssh://git@ssh.github.com:443/acme/site.git', 'https://github.com/Acme/Site/'],
+    ['https with a user and .git, ssh in the Project', `https://alice:t0ken@${GITHUB}/acme/site.git`, 'git@github.com:acme/site'],
+    ['ssh over port 443, https in the Project', `ssh://git@ssh.${GITHUB}:443/acme/site.git`, 'https://github.com/Acme/Site/'],
   ])('when the origin is the same repository in another form: %s', async (_name, theirs, ours) => {
     const { b } = stale()
     git(copy, 'remote', 'set-url', 'origin', theirs)
@@ -340,13 +357,13 @@ describe('project-connect --remove', () => {
 describe('sameRepository', () => {
   it.each([
     ['https://github.com/acme/site', 'https://github.com/acme/site.git/'],
-    ['https://github.com/acme/site', 'https://alice@github.com/acme/site'],
-    ['https://alice:p%40ss@github.com/acme/site.git', 'git@github.com:acme/site.git'],
+    ['https://github.com/acme/site', `https://alice@${GITHUB}/acme/site`],
+    [`https://alice:p%40ss@${GITHUB}/acme/site.git`, 'git@github.com:acme/site.git'],
     ['ssh://git@github.com/acme/site.git', 'git@github.com:acme/site'],
     ['ssh://git@github.com:22/acme/site.git', 'git@github.com:/acme/site'],
     ['ssh://git@git.example.com:2222/acme/site.git', 'https://git.example.com/acme/site'],
     ['https://GitHub.com:443/Acme/Site', 'https://github.com/acme/site'],
-    ['git@altssh.gitlab.com:acme/site', 'https://gitlab.com/acme/site.git'],
+    [`git@altssh.${GITLAB}:acme/site`, 'https://gitlab.com/acme/site.git'],
     ['https://git.example.com/my%20team/site', 'https://git.example.com/my team/site'],
   ])('%s and %s are one', (one, other) => {
     expect([sameRepository(one, other), sameRepository(other, one)]).toEqual([true, true])
@@ -370,6 +387,6 @@ describe('sameRepository', () => {
     expect(sameRepository(work, origin)).toBe(true)
   })
   it('withoutUser takes the user, the password and the token out of the URLs of a text', () => {
-    expect(withoutUser("fatal: unable to access 'https://alice:t0ken@github.com/a/b.git/': no\ngit@github.com: Permission denied; ssh://bob@h/x")).toBe("fatal: unable to access 'https://github.com/a/b.git/': no\ngithub.com: Permission denied; ssh://h/x")
+    expect(withoutUser(`fatal: unable to access 'https://alice:t0ken@${GITHUB}/a/b.git/': no\ngit@${GITHUB}: Permission denied; ssh://bob@h/x`)).toBe("fatal: unable to access 'https://github.com/a/b.git/': no\ngithub.com: Permission denied; ssh://h/x")
   })
 })

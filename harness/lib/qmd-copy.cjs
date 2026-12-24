@@ -234,17 +234,8 @@ function ownCopy({ name, copy, branch, named, auth, repos, profileBin, withLock 
     if (readers.length > 0) return { error: text(`${what}; ${readers.join(" and ")} read${readers.length > 1 ? "" : "s"} the folder too, so it is left as it is; name another folder for ${name} in qmd.mirror.path of its profile`) }
     try {
         // qmd runs an `update:` line in the folder of its collection, which lies in the copy.
-        let here = null
-        try {
-            here = process.cwd()
-        } catch {
-            // The folder is gone.
-        }
-        if (here !== null && within(here, copy)) {
-            // shortcut: Windows renames no folder a process works in, redo when qmd runs `update:` lines in another folder.
-            if (q.WINDOWS) return { error: text(`${what}; Windows does not let go of the folder during qmd update: run qmd-collections ${name}`) }
-            process.chdir(path.dirname(copy))
-        }
+        // shortcut: Windows renames no folder a process works in, redo when qmd runs `update:` lines in another folder.
+        if (q.WINDOWS && within(process.cwd(), copy)) return { error: text(`${what}; Windows does not let go of the folder during qmd update: run qmd-collections ${name}`) }
         return withLock(() => {
             if (!foreignCopy(copy, matches)) return null // another run was first
             const left = replaceCopy(copy, found.ours, branch, auth)
