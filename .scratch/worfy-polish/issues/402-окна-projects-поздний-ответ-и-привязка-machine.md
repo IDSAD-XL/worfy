@@ -35,7 +35,8 @@ Source: review 400 (2026-12-24): остатки доработки и наход
 - [x] Прежние test-ы этих окон зелёные, mutant-ы красные; e2e, которые закрывают Add project или «Link a machine…», прочитаны и поправлены. `docs/features/projects.md` и `link.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 453 соседних файлах exit 0; 44 mutant-а из 45 красные · mac - · 0f0de13b112b8b6ae2f5e726eb2ed7045c1ef311
   - evidence: gate pass · `gate fast` exit 0 · mac - · 0f0de13b112b8b6ae2f5e726eb2ed7045c1ef311
-- [ ] Screenshot нового вопроса и toast-а проверен Orchestrator-ом (светлая и тёмная тема).
+- [x] Screenshot нового вопроса и toast-а проверен Orchestrator-ом (светлая и тёмная тема).
+  - evidence: screenshot pass · the question before the draft is lost and the toast of a refused folder, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · e1733676bd7daf2430c6e038ed825410b5e07739
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
