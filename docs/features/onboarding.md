@@ -80,7 +80,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | Harness | Old Harness in ~/.claude | Files of the old Harness | Warning, with "Move…" |
 | qmd | qmd | Version 2.8.3 | Warning when another version is there, or when it is not installed: "Install…", or a command to install node first when node is missing or older than 22.14 (or 23.0 to 23.5) (`brew install node`, on Windows `winget install OpenJS.NodeJS.LTS`). An installed qmd on such a node warns too |
 | qmd | qmd models | Whether the question of the models was answered | Warning with the size and "Skip…", and "Download…" once qmd is installed. After a skip the row is OK, and "Download…" stays while qmd is installed |
-| qmd | qmd collections | The collections of each connected Project that has a Profile | Warning with "Set up…", or with what to install first |
+| qmd | qmd collections | The collections of each connected Project that has a Profile, and the folders of all collections that have a command to update them | Warning with "Set up…", or with what to install first. Warning for a collection whose folder is gone, which qmd does not update, a removed Project's too: the row names it with the command that clones the copy again or removes the collection |
 
 Codex has no row: it is an optional [Vendor](vendors.md), and its sign-in is in Settings → Vendors.
 

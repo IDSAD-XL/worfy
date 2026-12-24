@@ -489,3 +489,25 @@ export async function setupCollections(options: QmdOptions & { binDir: string; p
     return { code: null, output: error instanceof Error ? error.message : String(error) }
   }
 }
+
+/** A collection of the index that qmd cannot update since its folder is not there: what to do in words, and as a command. */
+export interface MissingFolder {
+  name: string
+  text: string
+  command: string
+}
+
+/**
+ * `<binDir>/qmd-collections --missing`: the collections of the index whose folder is gone. The script only reads.
+ * None when the script does not answer that: one of an older Harness ends with a usage error, and the rows of the
+ * Harness say what else is wrong with it.
+ */
+export async function missingFolders(options: QmdOptions & { binDir: string; timeoutMs?: number }): Promise<MissingFolder[]> {
+  const env = await loginEnv(options)
+  try {
+    const run = await runHarnessScript(join(options.binDir, 'qmd-collections'), ['--missing'], { ...env, HARNESS_HOME: options.harnessHome }, { timeoutMs: options.timeoutMs ?? 15_000 })
+    return run.code === 0 ? (JSON.parse(run.stdout) as MissingFolder[]) : []
+  } catch {
+    return []
+  }
+}

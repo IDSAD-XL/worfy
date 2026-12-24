@@ -155,7 +155,7 @@ function trouble(copy, matches) {
 }
 
 // --- who else reads the folder ---------------------------------------------------------------
-/** The collections of qmd's index.yml: { name, path, update }. Throws on a line it does not understand: a collection there may read the copy. */
+/** The collections of qmd's index.yml: { name, path, update, updateLine: the number of that line, from 0 }. Throws on a line it does not understand: a collection there may read the copy. */
 function indexCollections() {
     const file = q.indexYml()
     if (!fs.existsSync(file)) return []
@@ -176,7 +176,7 @@ function indexCollections() {
         const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
         if (key) found.push({ name: q.unquote(key[1]), path: "", update: "" })
         else if (found.length === 0 || !/^ {4}/.test(line) || (value && /^ {5}/.test(line)) || (!field && /^ {4}["']?(?:path|update)\b/.test(line))) throw notUnderstood()
-        else if (field) found[found.length - 1][field[1]] = q.unquote(field[2])
+        else if (field) Object.assign(found[found.length - 1], { [field[1]]: q.unquote(field[2]) }, field[1] === "update" ? { updateLine: n } : {})
         value = field !== null
     }
     return found
@@ -185,7 +185,7 @@ const thrown = (error) => {
     throw error
 }
 /**
- * The profiles of this machine, in the folders bin/profile looks in: { name, copy, collections }. Read as files, not
+ * The profiles of this machine, in the folders bin/profile looks in: { name, silent, copy, collections }. Read as files, not
  * through bin/profile, which answers only when the repository is there. One that cannot be read may name the copy:
  * `unreadable` gets the error with its name, and by default it is thrown.
  */
@@ -200,7 +200,7 @@ function readProfiles(unreadable = thrown) {
             try {
                 const profile = JSON.parse(fs.readFileSync(file, "utf8"))
                 const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
-                found.set(name, { name, copy: copyOf({ ...profile, name }).copy, collections })
+                found.set(name, { name, silent: profile.mode === "silent", copy: copyOf({ ...profile, name }).copy, collections })
             } catch (error) {
                 unreadable(new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error }))
             }
@@ -304,6 +304,14 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
 }
 
 // --- the folders qmd runs its lines in ----------------------------------------------------------
+const hasGit = (copy) => fs.existsSync(path.join(copy, ".git"))
+/** The folder of a collection that keepFolders may make, by the profiles `copies`: a qmd-sync-main line of one of them keeps it, inside its copy. Else null. */
+function folderInCopy(c, copies) {
+    const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
+    let there = folder // the part of the path that is there
+    while (!fs.existsSync(there) && there !== path.dirname(there)) there = path.dirname(there)
+    return copies.some(({ name, copy }) => q.syncProfile(c.update) === name && hasGit(copy) && within(there, copy)) ? folder : null
+}
 /**
  * Makes the folder of each collection that a qmd-sync-main line keeps up to date, when the repository in the copy
  * does not have it (no Tickets yet, or none any more). qmd runs an `update:` line in the folder of its collection, and
@@ -312,7 +320,8 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
  * missing in one stops the others; one whose profile cannot be read is passed over. Only inside a copy that is there,
  * links followed. Never throws: without a folder qmd stops as it would have.
  *
- * shortcut: a file or a broken link where the folder belongs still stops qmd, redo when a repository has one there.
+ * shortcut: a file where the folder belongs still stops qmd (passOver takes its command away, and the read of the file
+ * as a folder fails then), redo when a repository has one there.
  */
 function keepFolders() {
     let copies
@@ -323,19 +332,57 @@ function keepFolders() {
     } catch {
         return
     }
-    for (const { name, copy } of copies.filter((each) => fs.existsSync(path.join(each.copy, ".git")))) {
-        for (const c of collections) {
-            const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
-            let there = folder // the part of the path that is there
-            while (!fs.existsSync(there) && there !== path.dirname(there)) there = path.dirname(there)
-            if (q.syncProfile(c.update) !== name || !within(there, copy)) continue
-            try {
-                fs.mkdirSync(folder, { recursive: true })
-            } catch {
-                // See the shortcut above.
-            }
+    for (const folder of collections.map((c) => folderInCopy(c, copies)).filter((each) => each !== null)) {
+        try {
+            fs.mkdirSync(folder, { recursive: true })
+        } catch {
+            // See the shortcut above.
         }
     }
 }
 
-module.exports = { copyOf, keepFolders, otherReaders, ownCopy, realOf, sameRepository, withoutUser }
+/**
+ * The collections that would end `qmd update`: with an `update:` line and without their folder, looked for as qmd does
+ * it, from the home folder and with no `~`. A copy that was deleted whole, a removed project whose collections stayed, a
+ * folder of a person. worfy removes none of them: { name, updateLine, text: what is wrong and what to do, command: that
+ * in a terminal }. Writes nothing; an index.yml that is not understood has none.
+ */
+function missingFolders() {
+    try {
+        const copies = readProfiles(() => {})
+        const gone = indexCollections().filter((c) => c.update && !fs.existsSync(path.resolve(q.home(), c.path)))
+        return gone.map((c) => {
+            const project = copies.find(({ name, silent, copy }) => !silent && q.syncProfile(c.update) === name && !hasGit(copy) && within(c.path, copy))
+            const command = project ? `node "${path.join(__dirname, "..", "bin", "qmd-collections")}" ${project.name}` : `qmd collection remove ${c.name}`
+            const what = project ? "to clone the copy again, run" : "bring the folder back, or remove the collection with"
+            return { name: c.name, updateLine: c.updateLine, text: `${c.name}: its folder ${c.path} is not there, so qmd does not update it; ${what}: ${command}`, command, kept: folderInCopy(c, copies) !== null }
+        })
+    } catch {
+        return []
+    }
+}
+/**
+ * The variables for a `qmd update` that reaches its end without the folders of missingFolders. qmd 2.8.3 cannot leave
+ * a collection out: it gets a copy of index.yml without the `update:` lines of these collections, and it finds no
+ * documents in them, as in any folder that is empty. index.yml itself stays as it is, and the scripts of the Harness
+ * that qmd starts still read it. `say` gets one line for each collection. {} when there is none. To be called under
+ * the lock of the index update and after keepFolders: the copy has one place, and the next update writes it anew.
+ */
+function passOver(say) {
+    const gone = missingFolders()
+    if (gone.length === 0) return {}
+    for (const { text } of gone) say(text)
+    const index = path.resolve(q.indexYml())
+    const folder = path.join(q.cacheDir(), "update-config")
+    try {
+        const lines = fs.readFileSync(index, "utf8").split(/\r?\n/)
+        fs.mkdirSync(folder, { recursive: true })
+        fs.writeFileSync(path.join(folder, "index.yml"), lines.filter((_line, n) => !gone.some((c) => c.updateLine === n)).join("\n"), { mode: 0o600 })
+    } catch (error) {
+        say(`${folder} cannot be written, so qmd stops at the first of these collections: ${error.message}`)
+        return {}
+    }
+    return { QMD_CONFIG_DIR: folder, QMD_INDEX_YML: index }
+}
+
+module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, realOf, sameRepository, within, withoutUser }
