@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PrReviewDrafts } from '../../src/main/github/pr-review-draft'
+import { LOCK_STALE_MS, LOCK_WAIT_MS, PrReviewDrafts, REFUSED_MS } from '../../src/main/github/pr-review-draft'
 import { reviewDraftSchema, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -281,14 +281,16 @@ describe('pr-review-draft', () => {
     expect(leftovers()).toEqual([])
   })
 
-  it('a lock a full disk took no text into is removed; a folder that takes no file is named at once, not as a lock of another writer; a refusal as a lock goes is waited out', { timeout: ms(60_000) }, () => {
+  it('a lock a full disk took no text into is removed; a folder that takes no file is named after a second of refusals, not as a lock of another writer; a shorter refusal is waited out', { timeout: ms(60_000) }, () => {
     // Loaded into the script before it runs: the text of its lock is refused as on a full APFS volume, or the lock itself.
+    // Each try at the lock takes 50 ms of the script's clock, so a second of refusals is 21 tries on any machine.
     const preload = join(root, 'refuse-lock.cjs')
     writeFileSync(
       preload,
       "const fs = require('node:fs'); const { openSync, writeFileSync } = fs; const how = process.env.REFUSE_LOCK; let left = Number(process.env.REFUSE_TIMES); let lock;\n" +
+        "const from = Date.now(); let spent = 0; Date.now = () => from + spent\n" +
         "const refuse = (code) => { throw Object.assign(new Error(code + ': refused by the test'), { code }) }\n" +
-        "fs.openSync = (path, ...rest) => { const own = String(path).endsWith('.lock'); if (own && how !== 'ENOSPC' && left-- > 0) refuse(how); const fd = openSync(path, ...rest); if (own) lock = fd; return fd }\n" +
+        "fs.openSync = (path, ...rest) => { const own = String(path).endsWith('.lock'); if (own) spent += 50; if (own && how !== 'ENOSPC' && left-- > 0) refuse(how); const fd = openSync(path, ...rest); if (own) lock = fd; return fd }\n" +
         "fs.writeFileSync = (to, ...rest) => { if (how === 'ENOSPC' && to === lock) refuse(how); return writeFileSync(to, ...rest) }\n",
     )
     const refusing = (how: string, times = 0): NodeJS.ProcessEnv => ({ NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, REFUSE_LOCK: how, REFUSE_TIMES: String(times) })
@@ -301,9 +303,19 @@ describe('pr-review-draft', () => {
       expect(readFileSync(file, 'utf8')).toBe(before)
       expect(leftovers()).toEqual([])
     }
-    const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 3))
+    const long = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 21))
+    expect(long.status, long.stdout + long.stderr).toBe(2)
+    expect(readFileSync(file, 'utf8')).toBe(before)
+    const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 20))
     expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(saved().payload.comments.map((each) => each.body)).toEqual(['Why an array?', 'Why three?'])
     expect(leftovers()).toEqual([])
+  })
+
+  it('waits for the lock as long as main does, by the same three numbers', () => {
+    const source = readFileSync(CLI, 'utf8')
+    const number = (name: string): number => Number(new RegExp(`^const ${name} = ([\\d_]+)\\r?$`, 'mu').exec(source)?.[1]?.replaceAll('_', ''))
+    expect({ wait: number('LOCK_WAIT_MS'), stale: number('LOCK_STALE_MS'), refused: number('REFUSED_MS') }).toEqual({ wait: LOCK_WAIT_MS, stale: LOCK_STALE_MS, refused: REFUSED_MS })
   })
 
   /**

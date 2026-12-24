@@ -6,6 +6,7 @@
 // - `fill: 'add'` (Ask the agent to add comments) keeps the person's draft; `'new'` is refused over it, and a second
 //   Agent review is refused while one writes;
 // - main watches the draft file while the Session writes and sends prReview.changed; the watch ends with `done`;
+// - the mark of the end that could not be written once is written by a later look (worfy-polish ticket 378);
 // - prReview.stopAgent (Stop, Take over) stops the Session and marks the draft `stopped`, keeping what the agent wrote;
 // - a draft an earlier run of worfy left `writing` is read as `stopped`, one being written now is not touched
 //   (worfy-polish ticket 349);
@@ -19,7 +20,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
 import { SessionRegistry } from '../../src/main/agent/session'
-import { PrReviewAgent } from '../../src/main/github/pr-review-agent'
+import { END_LOOKS, PrReviewAgent } from '../../src/main/github/pr-review-agent'
 import { PrReviewDrafts, reviewDraftFilePath } from '../../src/main/github/pr-review-draft'
 import { AGENT_WRITING, NO_ACCOUNT, PrReviewSubmitter } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
@@ -64,6 +65,10 @@ interface Setup {
   /** How many looks of the watch are reading the draft now: Windows refuses a rename over the file meanwhile. */
   reading: () => number
   failing: () => number
+  /** The next `n` marks of the agent in the draft fail before they are taken, as a read of the file under them may. */
+  failMarks: (n: number) => void
+  /** What PrReviewAgent put into the log. */
+  warned: string[]
   call: <T>(channel: string, input: unknown) => Promise<IpcResult<T>>
   onDisk: () => ReviewDraft
 }
@@ -100,6 +105,8 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
   let nodes = 0
   let failing = 0
   let reading = 0
+  let failingMarks = 0
+  const warned: string[] = []
   const agent = new PrReviewAgent({
     drafts: {
       draft: async (root, repo, number) => {
@@ -119,6 +126,10 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
         return { repo, pr: number, draft: null, problem: `The review draft of ${repo}#${number} cannot be read: EBUSY` }
       },
       setAgent: async (...args) => {
+        if (failingMarks > 0) {
+          failingMarks--
+          throw new Error('The review draft cannot be read: EBUSY')
+        }
         const answer = await drafts.setAgent(...args)
         await options.step?.('marked')
         return answer
@@ -138,6 +149,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
     registry: { find: (sessionId) => registry.find(sessionId), get: (sessionId) => registry.get(sessionId) },
     changed: (input) => changed.push(input),
     pollMs: options.pollMs ?? 50,
+    warn: (message) => void warned.push(message),
   })
   cleanups.push(() => agent.closeAll())
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
@@ -145,7 +157,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
   await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, agent: () => agent }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
   const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
   const file = reviewDraftFilePath(profileDir, API, PR)
-  return { root, profileDir, file, agent, calls, vendors, changed, registry, releases, failLooks: (n) => void (failing = n), failing: () => failing, reading: () => reading, call, onDisk: () => JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft }
+  return { root, profileDir, file, agent, calls, vendors, changed, registry, releases, failLooks: (n) => void (failing = n), failing: () => failing, failMarks: (n) => void (failingMarks = n), warned, reading: () => reading, call, onDisk: () => JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft }
 }
 
 function ok<T>(result: IpcResult<T>): T {
@@ -323,8 +335,39 @@ describe('the watch of an Agent review', () => {
     const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
     await vi.waitFor(() => expect(s.registry.get(started.sessionId).state).toBe('busy'))
     await retried(() => writeFileSync(s.file, '{ "schema": 1, broken'))
+    const before = s.changed.length
     s.registry.get(started.sessionId).close()
     await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    // The view reads the draft again, and hears why it cannot be shown.
+    expect(s.changed.slice(before)).toEqual([pull])
+    expect(s.warned).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 378: the watch stayed, looked no more, and the finished review was shown as being written until Stop.
+  it('the mark of the end that failed is written by a later look, with one line in the log', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'pr-review-agent-turn' })
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.registry.get(started.sessionId).state).toBe('busy'))
+    // A look sees the turn running before it ends.
+    s.failLooks(2)
+    await vi.waitFor(() => expect(s.failing()).toBe(0), { timeout: ms(10_000) })
+    s.failMarks(3)
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'done' })
+    expect(s.changed.at(-1)).toEqual(pull)
+    expect(s.warned).toHaveLength(1)
+  })
+
+  it('a draft that cannot be read for a moment as the review ends is marked once it can', { timeout: ms(30_000) }, async () => {
+    const s = await setup()
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.registry.get(started.sessionId).close()
+    s.failLooks(END_LOOKS - 1)
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.failing()).toBe(0)
+    expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'stopped' })
+    expect(s.changed.at(-1)).toEqual(pull)
   })
 
   it('the Session’s turn ends without done: the draft is marked done and the watch ends', { timeout: ms(30_000) }, async () => {

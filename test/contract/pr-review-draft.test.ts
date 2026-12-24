@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LOCK_STALE_MS, PrReviewDrafts, reviewDraftFilePath, SUBMITTED_KEEP_MS, WRITE_INTERVAL_MS, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
+import { LOCK_STALE_MS, PrReviewDrafts, REFUSED_MS, reviewDraftFilePath, SUBMITTED_KEEP_MS, WRITE_INTERVAL_MS, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
@@ -431,7 +431,7 @@ describe('a write goes through a temporary file and a rename', () => {
       })
     })
 
-    it.each<['EACCES' | 'EPERM']>([['EACCES'], ['EPERM']])('a folder that takes no file (%s, no lock there): told as it is at once, not as a lock of another writer', { timeout: ms(60_000) }, async (code) => {
+    it.each<['EACCES' | 'EPERM']>([['EACCES'], ['EPERM']])('a folder that takes no file (%s, no lock there): told as it is after REFUSED_MS, not as a lock of another writer', { timeout: ms(60_000) }, async (code) => {
       await withLockDisk(async (disk) => {
         const s = await setup()
         ok(await s.call('prReview.saveComment', save(12, 'First.')))
@@ -441,6 +441,40 @@ describe('a write goes through a temporary file and a rename', () => {
         expect(answer.problem).toBe(`The review draft is not written yet: ${code}: refused by the test. worfy tries again every 5 s, and when it quits`)
         s.drafts.flushSync()
         expect(performance.now() - from).toBeLessThan(LOCK_STALE_MS)
+      })
+    })
+
+    // worfy-polish ticket 378: five refusals in a row, 20 to 50 ms, ended the write.
+    it('a folder refused for a moment (an antivirus, an indexer): waited out for REFUSED_MS, by the clock and not by the tries', { timeout: ms(60_000) }, async () => {
+      await withLockDisk(async (disk) => {
+        const s = await setup()
+        ok(await s.call('prReview.saveComment', save(12, 'First.')))
+        const from = Date.now()
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(from)
+        try {
+          const tried = async (more: number): Promise<void> => {
+            const at = disk.tries
+            await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(at + more), { timeout: ms(5_000) })
+          }
+          const viewed = (blob: string) => s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: blob } }))
+          disk.lock = 'EPERM'
+          const change = viewed('b10b')
+          await tried(12)
+          clock.mockReturnValue(from + REFUSED_MS - 1)
+          await tried(12)
+          disk.lock = null
+          expect((await change).problem).toBeNull()
+          expect(s.onDisk()?.viewed).toEqual({ a: 'b10b' })
+
+          // Another change counts from its own first refusal, and a second of them is the folder's.
+          disk.lock = 'EPERM'
+          const late = viewed('b10c')
+          await tried(1)
+          clock.mockReturnValue(from + 2 * REFUSED_MS - 1)
+          expect((await late).problem).toContain('EPERM: refused by the test')
+        } finally {
+          clock.mockRestore()
+        }
       })
     })
 
@@ -604,6 +638,29 @@ describe('a write goes through a temporary file and a rename', () => {
     writeFileSync(s.file, good.slice(0, 20))
     now += WRITE_INTERVAL_MS
     await expect(s.drafts.flush()).rejects.toThrow(/not JSON/u)
+    writeFileSync(s.file, good)
+    await s.drafts.flush()
+    expect(s.onDisk()?.payload.comments.map((each) => each.body)).toEqual(['First.', 'Second.'])
+  })
+
+  // worfy-polish ticket 378: the parser quotes what it stopped at.
+  it('a file that is not JSON: the reason has none of its text, in the log and in the answer', async () => {
+    const warned: string[] = []
+    let now = 0
+    const s = await setup({ now: () => now, warn: (message) => void warned.push(message) })
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    ok(await s.call('prReview.saveComment', save(30, 'Second.')))
+    const good = readFileSync(s.file, 'utf8')
+    writeFileSync(s.file, 'Private words of a comment')
+    now += WRITE_INTERVAL_MS
+    await expect(s.drafts.flush()).rejects.toThrow('is not JSON (26 characters)')
+    const answer = ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull))
+    // The look at the Project's drafts reads the file for its age too.
+    await s.drafts.list(s.profileDir)
+    expect(answer.problem).toBe(`The review draft ${s.file} is not JSON (26 characters)`)
+    expect(warned).toHaveLength(2)
+    for (const line of warned) expect(line).toContain('is not JSON (26 characters)')
+    expect([...warned, answer.problem].join('\n')).not.toMatch(/Private|words/u)
     writeFileSync(s.file, good)
     await s.drafts.flush()
     expect(s.onDisk()?.payload.comments.map((each) => each.body)).toEqual(['First.', 'Second.'])
