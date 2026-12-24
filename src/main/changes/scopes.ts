@@ -270,8 +270,8 @@ async function unreadable(context: ChangesContext, path: string): Promise<boolea
 
 /**
  * The files of `git diff <revs>` against the work tree, in one run of git. `--numstat` ends the whole run at the first
- * file it cannot open (exit code 128); only then the names are read alone (`--raw`, which opens no file), and the files
- * that can be opened are counted ASKED_PATHS at a time. One that cannot stays in the list with its counts unknown. The
+ * file it cannot open (exit code 128); only then the names are read alone (`--raw`: it counts no lines, and a file it
+ * cannot open while it looks for renames is no failure to it), and the files that can be opened are counted ASKED_PATHS at a time. One that cannot stays in the list with its counts unknown. The
  * failure is told by trying to open the files, not by git's words, which come in the person's language: when every file
  * opens, or git fails again, it is an error as any other.
  */
@@ -285,21 +285,25 @@ async function workTreeDiff(context: ChangesContext, revs: string[], renames: '-
   const names = read.code === null ? null : await diff(['--raw'])
   if (names?.code !== 0) throw failed('git diff', read)
   const all = parseRawList(names.stdout)
+  // The files that do not open and the folders they are in: a path given to git stands for all under it too, so a file
+  // whose name is now such a folder is not asked for either.
   const closed = new Set<string>()
   await runPool(all, UNTRACKED_AT_ONCE, async (file) => {
-    if (file.status !== 'D' && (await unreadable(context, file.path))) closed.add(file.path)
+    if (file.status === 'D' || !(await unreadable(context, file.path))) return
+    for (let end = file.path.length; end > 0; end = file.path.lastIndexOf('/', end - 1)) closed.add(file.path.slice(0, end))
   })
   if (closed.size === 0) throw failed('git diff', read)
-  // A path given to git stands for all under it too: a file whose name is now the folder of a closed one is not asked for.
-  const blocked = new Set(all.filter((file) => [file.path, file.oldPath].some((path) => path !== null && [...closed].some((each) => each === path || each.startsWith(`${path}/`)))))
+  const blocked = new Set(all.filter((file) => closed.has(file.path) || (file.oldPath !== null && closed.has(file.oldPath))))
   const counted = new Map<string, ListedFile>()
   await runPool(chunksOf(all.filter((file) => !blocked.has(file))), UNTRACKED_AT_ONCE, async (files) => {
     const part = await diff(counts, files)
     if (part.code !== 0) throw failed('git diff', part)
     for (const file of parseDiffList(part.stdout)) counted.set(file.path, file)
   })
-  // Of a file git was asked for and did not name only the stat changed, unless its name is not in NFC (see withoutTouched).
-  const listed = all.flatMap((file) => (blocked.has(file) ? file : (counted.get(file.path) ?? (file.path === file.path.normalize('NFC') ? [] : file))))
+  // Of a file git was asked for and did not name only the stat changed, unless git could not find it by the name it was
+  // given: one not in NFC (see withoutTouched), or not in UTF-8, which is read with U+FFFD in place of its bytes.
+  const found = (path: string): boolean => path === path.normalize('NFC') && !path.includes('\uFFFD')
+  const listed = all.flatMap((file) => (blocked.has(file) ? file : (counted.get(file.path) ?? (found(file.path) ? [] : file))))
   return withoutTouched(context, revs, listed)
 }
 

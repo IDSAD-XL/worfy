@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 392 · PR: - · Language: ru
 
 ## 2. Что случилось: имена и проверка файлов
 
-Code: `src/main/changes/scopes.ts:278-292` · key lines: 283, 285, 292
+Code: `src/main/changes/scopes.ts:278-295` · key lines: 283, 285, 295
 
 ```ts
 async function workTreeDiff(context: ChangesContext, revs: string[], renames: '-M' | '--no-renames', options: ReadOptions = {}): Promise<ListedFile[]> {
@@ -23,9 +23,12 @@ async function workTreeDiff(context: ChangesContext, revs: string[], renames: '-
   const names = read.code === null ? null : await diff(['--raw'])
   if (names?.code !== 0) throw failed('git diff', read)
   const all = parseRawList(names.stdout)
+  // The files that do not open and the folders they are in: a path given to git stands for all under it too, so a file
+  // whose name is now such a folder is not asked for either.
   const closed = new Set<string>()
   await runPool(all, UNTRACKED_AT_ONCE, async (file) => {
-    if (file.status !== 'D' && (await unreadable(context, file.path))) closed.add(file.path)
+    if (file.status === 'D' || !(await unreadable(context, file.path))) return
+    for (let end = file.path.length; end > 0; end = file.path.lastIndexOf('/', end - 1)) closed.add(file.path.slice(0, end))
   })
   if (closed.size === 0) throw failed('git diff', read)
 ```
@@ -34,23 +37,24 @@ async function workTreeDiff(context: ChangesContext, revs: string[], renames: '-
 - Почему здесь: ticket просит не добавлять запусков git обычному чтению и оставить другой сбой ошибкой. Через эту функцию идут и список, и «uncommitted».
 - Без него: один такой файл прячет весь список в All changes, Uncommitted и Compare against.
 - Требование: [Что делаем](../issues/392-changes-файл-git-который-нельзя-прочитать-не-прячет-список.md#что-делаем)
-- Риски и пробелы test-ов: на Windows файл, занятый другой программой, не проверен; test на другой сбой git идёт и там.
+- Риски и пробелы test-ов: на Windows настоящий занятый файл не проверен; `EBUSY` и другой сбой git подставлены в test-ах, они идут и там.
 
 ## 3. Остальные файлы считаются по путям
 
-Code: `src/main/changes/scopes.ts:293-304` · key lines: 294, 298, 302
+Code: `src/main/changes/scopes.ts:296-308` · key lines: 296, 300, 305
 
 ```ts
-  // A path given to git stands for all under it too: a file whose name is now the folder of a closed one is not asked for.
-  const blocked = new Set(all.filter((file) => [file.path, file.oldPath].some((path) => path !== null && [...closed].some((each) => each === path || each.startsWith(`${path}/`)))))
+  const blocked = new Set(all.filter((file) => closed.has(file.path) || (file.oldPath !== null && closed.has(file.oldPath))))
   const counted = new Map<string, ListedFile>()
   await runPool(chunksOf(all.filter((file) => !blocked.has(file))), UNTRACKED_AT_ONCE, async (files) => {
     const part = await diff(counts, files)
     if (part.code !== 0) throw failed('git diff', part)
     for (const file of parseDiffList(part.stdout)) counted.set(file.path, file)
   })
-  // Of a file git was asked for and did not name only the stat changed, unless its name is not in NFC (see withoutTouched).
-  const listed = all.flatMap((file) => (blocked.has(file) ? file : (counted.get(file.path) ?? (file.path === file.path.normalize('NFC') ? [] : file))))
+  // Of a file git was asked for and did not name only the stat changed, unless git could not find it by the name it was
+  // given: one not in NFC (see withoutTouched), or not in UTF-8, which is read with U+FFFD in place of its bytes.
+  const found = (path: string): boolean => path === path.normalize('NFC') && !path.includes('\uFFFD')
+  const listed = all.flatMap((file) => (blocked.has(file) ? file : (counted.get(file.path) ?? (found(file.path) ? [] : file))))
   return withoutTouched(context, revs, listed)
 }
 ```
@@ -59,7 +63,7 @@ Code: `src/main/changes/scopes.ts:293-304` · key lines: 294, 298, 302
 - Почему здесь: ticket требует верный счёт у остальных файлов. Предел в 50 путей — тот же, что у 390, из-за длины командной строки Windows.
 - Без него: известны были бы только имена, без строк.
 - Требование: [Что делаем](../issues/392-changes-файл-git-который-нельзя-прочитать-не-прячет-список.md#что-делаем)
-- Риски и пробелы test-ов: имя в NFD на macOS остаётся без счёта, как в 390. Повторный сбой git — ошибка, это держит test со сломанным объектом.
+- Риски и пробелы test-ов: имя в NFD на macOS и имя не в UTF-8 остаются в списке без счёта. Повторный сбой git — ошибка, это держит test со сломанным объектом.
 
 ## 4. Открывается ли файл
 
@@ -94,7 +98,7 @@ async function unreadable(context: ChangesContext, path: string): Promise<boolea
 ## 6. Как проверено
 
 - `node scripts/vitest-electron.mjs` на всех test-ах Changes — exit 0; изменённый блок с `--repeats 9` — exit 0; на прежнем коде 7 новых test-ов красные.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 18 mutant-ов красные. gate fast не запускался: полный run делает CI.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 18 mutant-ов и ещё 13 после review красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
@@ -104,8 +108,8 @@ async function unreadable(context: ChangesContext, path: string): Promise<boolea
 
 ### 2. Почему прежний файл, на месте которого теперь папка с нечитаемым файлом, остаётся без счёта?
 Ответ: путь для git значит и всё, что под ним. Запрос этого имени снова наткнулся бы на закрытый файл.
-Строки: `src/main/changes/scopes.ts:293-294`
+Строки: `src/main/changes/scopes.ts:288-296`
 
 ### 3. Что будет, если сломан и объект git, и файл нельзя прочитать?
 Ответ: чтение по путям снова кончится ошибкой, и она станет ответом: неполный список за полный не выдаётся.
-Строки: `src/main/changes/scopes.ts:297-298`
+Строки: `src/main/changes/scopes.ts:299-300`
