@@ -2,8 +2,10 @@
 // worfy, a Session Node's Session (a Product Session too) opens there while it does not run. The view
 // says it is not running and offers Resume, which goes through `sessions.resume` — the path that keeps
 // the Node's Vendor and kind — and then shows the live view; main's refusal shows in the view. A
-// Session started in a terminal or Claude desktop keeps its old line and offers nothing. The panel is
-// rendered against a fake bridge: no main process, no ~/.claude.
+// Session started in a terminal or Claude desktop keeps its old line and offers nothing. Where a Session was
+// started goes by the rule of History (session-source.ts, ticket 375): the Orchestrator's conversations are
+// worfy's, the current one opens the Orchestrator, and a Session that runs outside worfy offers no Resume. The
+// panel is rendered against a fake bridge: no main process, no ~/.claude.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -70,18 +72,33 @@ async function openReadOnly(nodeId = NODE) {
 }
 
 describe('the line under the read-only transcript (read-only-line.ts)', () => {
+  const worfy = { subagent: false, source: 'worfy', orchestrator: false, running: false, elsewhere: null, resumable: true } as const
+
   it('a worfy Session that does not run offers Resume; one that runs, its live view', () => {
-    expect(readOnlyLine({ subagent: false, worfy: { running: false }, desktop: false })).toEqual({ text: 'Not running — Resume to continue', action: 'resume' })
-    expect(readOnlyLine({ subagent: false, worfy: { running: true }, desktop: false })).toEqual({ text: 'Running in worfy', action: 'open' })
+    expect(readOnlyLine(worfy)).toEqual({ text: 'Not running — Resume to continue', action: 'resume' })
+    expect(readOnlyLine({ ...worfy, running: true })).toEqual({ text: 'Running in worfy', action: 'open' })
   })
 
-  it('a Session started in a terminal or Claude desktop keeps its line and offers nothing', () => {
-    expect(readOnlyLine({ subagent: false, worfy: null, desktop: false })).toEqual({ text: 'Read-only: started in terminal', action: null })
-    expect(readOnlyLine({ subagent: false, worfy: null, desktop: true })).toEqual({ text: 'Read-only: started in Claude desktop', action: null })
+  it('one that runs outside worfy says where, and offers nothing; worfy running it wins over its process in the registry', () => {
+    expect(readOnlyLine({ ...worfy, elsewhere: 'terminal' })).toEqual({ text: 'Still running in terminal', action: null })
+    expect(readOnlyLine({ ...worfy, elsewhere: 'desktop' })).toEqual({ text: 'Still running in Claude desktop', action: null })
+    expect(readOnlyLine({ ...worfy, orchestrator: true, elsewhere: 'terminal' })).toEqual({ text: 'Still running in terminal', action: null })
+    expect(readOnlyLine({ ...worfy, running: true, elsewhere: 'terminal' })).toEqual({ text: 'Running in worfy', action: 'open' })
+  })
+
+  it("the Orchestrator's current conversation opens the Orchestrator; a Session of worfy main cannot resume offers nothing", () => {
+    expect(readOnlyLine({ ...worfy, orchestrator: true })).toEqual({ text: "The Orchestrator's conversation", action: 'open' })
+    expect(readOnlyLine({ ...worfy, resumable: false })).toEqual({ text: 'Read-only: started in worfy', action: null })
+  })
+
+  it('a Session started in a terminal or Claude desktop keeps its line and offers nothing; an unknown one names no place', () => {
+    expect(readOnlyLine({ ...worfy, source: 'terminal' })).toEqual({ text: 'Read-only: started in terminal', action: null })
+    expect(readOnlyLine({ ...worfy, source: 'desktop' })).toEqual({ text: 'Read-only: started in Claude desktop', action: null })
+    expect(readOnlyLine({ ...worfy, source: null })).toEqual({ text: 'Read-only', action: null })
   })
 
   it("a Subagent's transcript stays read-only, of any Session", () => {
-    expect(readOnlyLine({ subagent: true, worfy: { running: false }, desktop: false })).toEqual({ text: 'Read-only: Subagent transcript', action: null })
+    expect(readOnlyLine({ ...worfy, subagent: true })).toEqual({ text: 'Read-only: Subagent transcript', action: null })
   })
 
   it("finds the worfy Node by the view's Node, else by the Session it names; never a Node worfy did not start", () => {
@@ -170,6 +187,118 @@ describe('Resume in the read-only view of a worfy Session', () => {
     await openReadOnly(`session:${SESSION}`)
     expect(screen.getByTestId('session-read-only').textContent).toBe('Read-only: started in Claude desktop')
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+  })
+})
+
+// worfy-polish ticket 375: a hit of «In transcripts» in the Command palette opens a Session by its id, with no Node.
+describe('where the Session was started, by the rule of History', () => {
+  const PALETTE = `session:${SESSION}`
+  const orchestratorNode = { ...sessionNode('orch', { sessionId: SESSION, vendor: 'claude' }), kind: 'orchestrator' }
+  const orchestratorView = (state: string) => ({ projectId: PROJECT, nodeId: 'orch', sessionId: SESSION, state, error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
+  const recorded = (more: Record<string, unknown>) => {
+    answers['claudeHome.sessions'] = () => ({ live: [], history: [{ sessionId: SESSION, title: 'Release talk', size: 10, modifiedAt: 0, live: false, cwd: ROOT, ...more }] })
+  }
+  /** A live Claude Code process of the Session in the registry, as main pushes it. */
+  const live = (entrypoint: string) => {
+    const result = { ok: true, value: { live: [{ sessionId: SESSION, pid: 4242, cwd: ROOT, status: 'busy', entrypoint, startedAt: 0, updatedAt: 0 }] } }
+    answers['claudeHome.watchLive'] = () => ({ version: 1, result })
+  }
+  const shown = () => ({
+    line: screen.getByTestId('session-read-only').textContent,
+    source: screen.getByTestId('session-source').textContent,
+    actions: screen.queryAllByRole('button', { name: /^(Resume|Open)$/ }).map((button) => button.textContent),
+  })
+
+  beforeEach(() => {
+    nodes = []
+    answers['claudeHome.watchLive'] = () => ({ version: 1, result: { ok: true, value: { live: [] } } })
+  })
+
+  it("the Orchestrator's current conversation is worfy's, and Open shows the Orchestrator", async () => {
+    nodes = [orchestratorNode]
+    recorded({ entrypoint: 'sdk-ts' })
+    const navigation = await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: "The Orchestrator's conversation", source: `worfy · ${ROOT}`, actions: ['Open'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect(navigation.useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: 'orch', projectId: PROJECT })
+    expect(resumes()).toEqual([])
+  })
+
+  it('while the Orchestrator runs it, its own process in the registry is not «elsewhere»', async () => {
+    nodes = [orchestratorNode]
+    recorded({ entrypoint: 'sdk-ts' })
+    live('sdk-ts')
+    answers['orchestrator.view'] = (input) => ({ view: (input as { nodeId: string }).nodeId === 'orch' ? orchestratorView('busy') : null })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Running in worfy', source: `worfy · ${ROOT}`, actions: ['Open'] })
+  })
+
+  it("an earlier conversation of the Orchestrator is worfy's, with Resume, as its row of History", async () => {
+    nodes = [{ ...orchestratorNode, data: { sessionId: '11111111-1111-4111-8111-111111111111' } }]
+    recorded({ entrypoint: 'sdk-ts' })
+    const navigation = await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Not running — Resume to continue', source: `worfy · ${ROOT}`, actions: ['Resume'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    expect(resumes()).toEqual([{ projectId: PROJECT, sessionId: SESSION }])
+    expect(navigation.useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: NODE, projectId: PROJECT })
+  })
+
+  it('a finished Session of Claude desktop says so without a Node, as History does', async () => {
+    recorded({ entrypoint: 'claude-desktop' })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in Claude desktop', source: 'Claude desktop', actions: [] })
+  })
+
+  it('a finished Session of a terminal says terminal, `claude -p` too', async () => {
+    recorded({ entrypoint: 'sdk-cli' })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in terminal', source: `terminal · ${ROOT}`, actions: [] })
+  })
+
+  it('a Session of worfy the person went on with in a terminal runs there: no Resume until it ends', async () => {
+    nodes = [PRODUCT_NODE]
+    recorded({ entrypoint: 'sdk-ts' })
+    live('cli')
+    await openReadOnly()
+    expect(screen.getByTestId('session-state').textContent).toBe('busy')
+    expect(shown()).toEqual({ line: 'Still running in terminal', source: `worfy · ${ROOT}`, actions: [] })
+  })
+
+  it('the history says a Session is live, the registry no longer does: it is finished, and worfy\'s', async () => {
+    recorded({ entrypoint: 'sdk-ts', live: true })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Not running — Resume to continue', source: `worfy · ${ROOT}`, actions: ['Resume'] })
+  })
+
+  it('a live Session the history does not name yet goes by its process', async () => {
+    answers['claudeHome.sessions'] = () => ({ live: [], history: [] })
+    live('claude-desktop')
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in Claude desktop', source: 'Claude desktop', actions: [] })
+  })
+
+  it('a Session nothing is known of names no place', async () => {
+    answers['claudeHome.sessions'] = () => ({ live: [], history: [] })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only', source: '', actions: [] })
+  })
+
+  it('a Codex thread worfy started, without a Node, has no Resume here: main would look for it in the Claude home', async () => {
+    recorded({ vendor: 'codex', origin: 'worfy' })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in worfy', source: `worfy · ${ROOT}`, actions: [] })
+  })
+
+  it('a Session main runs on a Session Node whose data does not name it yet opens there', async () => {
+    recorded({ entrypoint: 'sdk-ts' })
+    answers['sessions.views'] = () => ({ views: [liveView('busy')] })
+    const navigation = await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Running in worfy', source: `worfy · ${ROOT}`, actions: ['Open'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect(navigation.useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: NODE, projectId: PROJECT })
   })
 })
 

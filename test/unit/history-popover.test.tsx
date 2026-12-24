@@ -119,6 +119,15 @@ describe('History: where a Session was started', () => {
 // worfy-multi-vendor ticket 27: a Codex thread of the Project is a row too. Its Resume does not ask
 // main's rule of Resume (which reads the Claude home): it asks first whether the thread may be open in
 // a terminal, puts the thread's read-only Node with its Vendor on the Canvas, then resumes it there.
+// One rule for History and for the read-only view of a Session (session-source.ts, worfy-polish ticket 375).
+describe('History: a transcript that records no place', () => {
+  it('goes by its read-only Node, else it is of a terminal', async () => {
+    nodes = [node('session:s1', 'session', { sessionId: 's1', origin: 'external', source: 'desktop', cwd: ROOT })]
+    sessions = [history('s1', undefined), history('s2', undefined)]
+    await expectSources({ s1: 'desktop', s2: 'terminal' })
+  })
+})
+
 describe('History: a Codex thread', () => {
   const codex = (sessionId: string, origin: 'worfy' | 'external'): HistorySession => ({ ...history(sessionId, undefined), cwd: `${ROOT}/src`, vendor: 'codex', origin })
 
