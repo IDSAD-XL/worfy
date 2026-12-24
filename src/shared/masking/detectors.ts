@@ -69,9 +69,12 @@ const REFERENCE = new RegExp(
   String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
 )
 
+/** The end of inline code, with the marks of the sentence around it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
+const CLOSING_BACKTICK = /^`+[.,:)]*$/
+
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
-  return !REFERENCE.test(value)
+  return !REFERENCE.test(value) && !CLOSING_BACKTICK.test(value)
 }
 
 /** Words that stand where a secret would, in examples, types and empty settings. */
@@ -403,7 +406,9 @@ const DETECTORS: readonly Detector[] = [
   { type: 'PASSWORD', find: findUserPasswords },
   { type: 'PASSWORD', find: findMysqlPasswords },
   optionValues('PASSWORD', 'password|passwd'),
-  optionValues('SECRET', 'token|secret|api-key|apikey'),
+  // Not SECRET, the type of a piece hidden by hand: a word given as a token is not looked for elsewhere (HistoryMasker).
+  optionValues('TOKEN', 'token'),
+  optionValues('SECRET', 'secret|api-key|apikey'),
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
   byPattern(
