@@ -19,6 +19,7 @@ import type { ScheduleView } from '../../src/shared/ipc/schedules'
 import { parseRrule } from '../../src/shared/schedules/recurrence'
 import type { RunRepositoryLine, ScheduledRun } from '../../src/shared/schedules/schedule'
 import { ms } from '../time-scale'
+import { chooseOption, isTicked, optionLabels, valueOf } from './own-fields'
 
 const SHOP = 'shop-0000000a'
 const DOCS = 'docs-0000000b'
@@ -128,14 +129,15 @@ async function editor(edited?: ScheduleView, answers: Record<string, Answer> = {
   const onClose = vi.fn()
   render(<ScheduleEditor schedule={edited} timeZone="Europe/Berlin" onClose={onClose} />)
   // The Projects are read: the Project field holds them.
-  await waitFor(() => expect(within(dialog()).getByLabelText('Project').querySelectorAll('option').length).toBe(3))
+  await waitFor(() => expect(optionLabels(field('Project'))).toHaveLength(3))
   return { onClose }
 }
 
 const dialog = (): HTMLElement => screen.getByRole('dialog')
 const field = (label: string): HTMLInputElement => within(dialog()).getByLabelText(label)
 const change = (label: string, value: string): void => {
-  fireEvent.change(field(label), { target: { value } })
+  if (field(label).getAttribute('role') === 'combobox') chooseOption(field(label), value)
+  else fireEvent.change(field(label), { target: { value } })
 }
 const button = (name: string): HTMLElement => within(dialog()).getByRole('button', { name })
 const nextRuns = (): string[] => within(dialog()).queryAllByTestId('schedule-next-run').map((each) => each.textContent ?? '')
@@ -151,7 +153,7 @@ describe('New schedule', () => {
     change('Date', '2026-11-30')
     change('Time', '07:40')
     // The Time zone is the Machine's until the person picks another.
-    expect(field('Time zone').value).toBe('Europe/Berlin')
+    expect(valueOf(field('Time zone'))).toBe('Europe/Berlin')
     const rule = { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'], byHour: [7], byMinute: 40, start: '2026-11-30T07:40', timeZone: 'Europe/Berlin' }
     await waitFor(() => expect(sent('schedules.nextRuns').at(-1)).toEqual({ rule }))
     await waitFor(() => expect(nextRuns()).toEqual(['Mon 30 Nov, 07:40', 'Tue 1 Dec, 07:40', 'Wed 2 Dec, 07:40']))
@@ -520,11 +522,11 @@ describe('Edit', () => {
     await editor(schedule(1, { rule: { freq: 'DAILY', interval: 1, byHour: [6], byMinute: 5, start: '2026-11-02T06:05', timeZone: 'America/New_York' }, limits: { fiveHour: 70, week: null } }))
     expect(field('Name').value).toBe('schedule 1')
     expect(field('Prompt').value).toBe('Audit the modules.')
-    expect(field('When').value).toBe('daily')
+    expect(valueOf(field('When'))).toBe('daily')
     expect(field('Date').value).toBe('2026-11-02')
     expect(field('Time').value).toBe('06:05')
-    expect(field('Time zone').value).toBe('America/New_York')
-    expect(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' })).toHaveProperty('checked', false)
+    expect(valueOf(field('Time zone'))).toBe('America/New_York')
+    expect(isTicked(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))).toBe(false)
     expect(field('5-hour window threshold').value).toBe('70')
     expect(field('Weekly threshold').value).toBe('')
   })
