@@ -32,6 +32,10 @@ const electron = vi.hoisted(() => {
 /** What the start did with the archive. */
 const seen = vi.hoisted(() => ({ homes: [] as unknown[], deps: [] as AutoArchiveDeps[], starts: [] as number[], stops: 0 }))
 
+/** What Codex tells the archive of its threads; null: it is silent. */
+const codex = vi.hoisted(() => ({ threads: null as { sessionId: string; lastAt: string }[] | null }))
+vi.mock('../../src/main/vendors/codex/thread-times', () => ({ codexThreadTimes: () => async () => codex.threads }))
+
 vi.mock('../../src/main/layout/archive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/layout/archive')>()
   class StartedArchiver extends actual.AutoArchiver {
@@ -162,6 +166,33 @@ describe('the automatic archive in src/main/index.ts', () => {
     expect([...deps.running()]).not.toContain('sdk-cut')
   })
 
+  it('counts a Codex Session from its thread, as a Claude Code one from its transcript, and brings it back by a list made for a window (worfy-polish ticket 411)', async () => {
+    const { projectStore } = await import('../../src/main/projects/store')
+    const { layoutStore } = await import('../../src/main/layout/store')
+    const { runningArchiver } = await import('../../src/main/layout/archive')
+    const { codexSessionsListeners } = await import('../../src/main/vendors/codex/sessions-on-canvas')
+    const folder = mkdtempSync(join(resources, 'codex-'))
+    execFileSync('git', ['init', '--quiet', folder])
+    const added = await projectStore().add(folder, { keepActive: true })
+    if (added.status !== 'added') throw new Error('the Project was not added')
+    const { project } = added
+    onTestFinished(() => projectStore().remove(project.id))
+    mkdirSync(projectStore().dataDir(project.id), { recursive: true })
+    const id = '0199aaaa-0000-7000-8000-000000000001'
+    const thread = (at: number) => ({ sessionId: id, lastAt: new Date(at).toISOString() })
+    const store = layoutStore()
+    store.apply(project.id, { op: 'create', node: { id: 'codex', kind: 'session', x: 0, y: 0, w: 300, h: 120, touchedAt: Date.now() - 48 * 3_600_000, data: { sessionId: id, origin: 'external', source: 'terminal', cwd: project.path, vendor: 'codex' } } }, null)
+    const archived = () => store.get(project.id).layout.nodes[0]!.archived ?? null
+    codex.threads = [thread(Date.now() - 60_000)]
+    await runningArchiver()!.run(project)
+    expect(archived()).toBeNull()
+    codex.threads = [thread(Date.now() - 25 * 3_600_000)]
+    await runningArchiver()!.run(project)
+    const at = archived()!.at
+    for (const listener of codexSessionsListeners) listener(project.path, [thread(at + 1000) as never])
+    expect(archived()).toBeNull()
+  })
+
   it('reads the Setting of Settings → Canvas at every run: 24 h by default, the person\'s threshold and switch after a change', async () => {
     const { appSettingsStore } = await import('../../src/main/settings/store')
     const deps = seen.deps[0]!
@@ -222,5 +253,6 @@ describe('the automatic archive in src/main/index.ts', () => {
     for (const listener of electron.quit) listener()
     expect(seen.stops).toBe(1)
     expect(runningArchiver()).toBeNull()
+    expect((await import('../../src/main/vendors/codex/sessions-on-canvas')).codexSessionsListeners.size).toBe(0)
   })
 })

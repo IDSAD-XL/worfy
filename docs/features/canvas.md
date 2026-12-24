@@ -149,10 +149,16 @@ not pinned and not touched by the user within the threshold, once one of these h
   Canvas. Never turns the rule off.
 - "…and when their Ticket is done" is on (default) and its Ticket is done, an hour after the last record.
 
-A transcript that tells no time counts from the Node's last touch. A toast says "Archived N finished sessions" with
+A transcript that tells no time counts from the Node's last touch. The last record of a Codex Session is the last change
+of its thread, which worfy asks Codex for in the folder of every Vendor account, and only when the rule has a Codex Node
+to decide on. While Codex does not answer within 10 seconds, or cannot be read in one of the folders, its Nodes stay; the
+rule takes the others meanwhile and asks again 10 minutes later. A toast says "Archived N finished sessions" with
 Undo, which brings back that batch alone and is not a step of ⌘Z. "Archive N" next to the Trash lists archived Sessions
 without a Binding, newest first, with a search by title, Restore on each row and "Restore all from today". Those with a
-Binding are in the history of their Ticket or Epic. A Session that resumes comes back. A restored Node returns to its
+Binding are in the history of their Ticket or Epic. A Session that resumes comes back. Codex does not say which
+of its Sessions run, so an archived one comes back when its thread changed after the archive and worfy lists the threads:
+within half a minute while a window shows the Project, for Codex's own folder; a thread in the folder of another Vendor
+account, only when the rule asks Codex about another Node of the Project. A restored Node returns to its
 old place if clear, otherwise to the nearest clear place. The palette's "Archive finished sessions now" is one step of
 ⌘Z, and uses 24 h while the setting is Never. Archive on the line under a Session Node's header archives that Node
 alone, at once, as one step of ⌘Z. It is inactive, saying why, while the Session runs, before it has started, and on a
@@ -227,6 +233,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/main/layout/viewports.ts` | The camera per Project per Machine, in `viewports.json` |
 | `src/main/layout/trash.ts`, `src/shared/ipc/trash.ts` | Trash folders, kinds that can go, refusals, the purge at app start |
 | `src/main/layout/archive.ts` | The archive rule, its timer, and which Projects a tick reads |
+| `src/main/vendors/codex/thread-times.ts` | When each Codex thread last changed, for the archive rule |
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | The IPC of the Layout, and the save on quit |
 | `src/renderer/canvas/Canvas.tsx` | The React Flow surface, gestures and zoom keys |
 | `src/renderer/canvas/useLayout.ts` | The store of the Layout in the window, optimistic operations |
@@ -269,6 +276,7 @@ goes this way from the start, because a call may wait for the link and run after
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
 - `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
+- `test/contract/codex-thread-times.test.ts`: what Codex tells the archive of its threads, folder by folder.
 - `test/contract/archive-ticks.test.ts`: which Projects a tick of the archive reads, and the same decisions as reading all.
 - `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: the popovers of the Trash, the Archive and a history.
 - `test/unit/pinning.test.tsx`, `test/e2e/pin-tags.spec.ts`: pins and tags.

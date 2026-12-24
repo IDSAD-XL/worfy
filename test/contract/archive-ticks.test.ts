@@ -222,6 +222,33 @@ const finishTicket = (world: World, num: number, state: string): void => {
   world.workflow = { ...world.workflow, tickets: world.workflow.tickets.map((ticket) => (ticket.num === num ? { ...ticket, state } : ticket)) }
 }
 
+describe('a Project with a Codex Session (worfy-polish ticket 411)', () => {
+  it('is run at every tick while Codex is silent, then not before the hour or the Session is due', async () => {
+    const world = new World(1)
+    // With the ticket-done rule a Session of another Vendor runs its Project at every tick (its Binding has no stamp).
+    world.settings = { idleMs: 24 * HOUR, ticketDone: false }
+    let thread: number | null = null
+    const codexHistory = vi.fn(async () => (thread === null ? null : [{ sessionId: 'x', lastAt: new Date(thread).toISOString() }]))
+    const machine = machineOf(world, true, { codexHistory })
+    const made = node('x') as Extract<LayoutOpInput, { op: 'create' }>
+    machine.store.apply('p0', { op: 'create', node: { ...made.node, touchedAt: START - 48 * HOUR, data: { ...made.node.data, vendor: 'codex' } } }, null)
+    const tick = async (): Promise<number> => {
+      const before = codexHistory.mock.calls.length
+      await machine.archiver.runAll()
+      world.now += ARCHIVE_TICK_MS
+      return codexHistory.mock.calls.length - before
+    }
+    expect([await tick(), await tick()]).toEqual([1, 1])
+    expect(archivedIds(machine, 'p0')).toEqual([])
+    thread = world.now - 23.5 * HOUR
+    // Asked now; then left alone till the thread is 24 h old, though the Node was last touched long ago.
+    expect([await tick(), await tick(), await tick(), await tick()]).toEqual([1, 0, 0, 0])
+    expect(archivedIds(machine, 'p0')).toEqual([])
+    expect(await tick()).toBe(1)
+    expect(archivedIds(machine, 'p0')).toEqual(['session:x'])
+  })
+})
+
 /** Three Projects, each with a Session that ended an hour or less ago and one that ended at the world's start. */
 async function settled(): Promise<{ world: World; machine: Machine; tick: () => Promise<string[]> }> {
   const world = new World(3)

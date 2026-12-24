@@ -1091,6 +1091,129 @@ describe('a Product Session leaves the Canvas only by the user (worfy-product-se
 /** The layout.archived events window `window` got. */
 const batchEvents = (window: number) => electron.sent.filter((message) => message.window === window && message.channel === `${IPC_CHANNEL_PREFIX}layout.archived`).map((message) => message.payload)
 
+describe('a Codex Session is idle since its thread last changed (worfy-polish ticket 411; ADR-0076, point 1)', () => {
+  /** A Codex Session Node nobody touched for 48 h, or for `touched` ms; null: it has no clock. */
+  const codexNode = (sessionId: string, y = 0, touched: number | null = 48 * HOUR, data: Record<string, unknown> = {}): LayoutOpInput => ({
+    op: 'create',
+    node: { id: `session:${sessionId}`, kind: 'session', x: 0, y, w: 300, h: 120, touchedAt: touched === null ? null : world.now - touched, data: { sessionId, origin: 'external', source: 'terminal', cwd: '/p', vendor: 'codex', ...data } },
+  })
+  const archivedIds = () => nodes().filter(isArchived).map((node) => node.id)
+
+  for (const [where, data] of [
+    ['in a terminal', {}],
+    ['in worfy before a restart', { origin: 'worfy' }],
+  ] as const) {
+    it(`one that worked ${where} a minute ago stays, by the timer and by «Archive finished sessions now»; past the threshold it goes`, async () => {
+      apply(codexNode('x', 0, 48 * HOUR, data))
+      const codexHistory = vi.fn(transcripts(['x', 60_000]))
+      const archive = archiver({ codexHistory })
+      expect(await archive.run({ id: PROJECT, path: repo })).toBe(0)
+      expect(await archive.candidatesNow(PROJECT)).toEqual([])
+      expect(codexHistory).toHaveBeenCalledTimes(2)
+      expect(archivedIds()).toEqual([])
+      codexHistory.mockImplementation(transcripts(['x', 25 * HOUR]))
+      expect(await archive.candidatesNow(PROJECT)).toEqual([{ id: 'session:x', sessionId: 'x', rule: 'idle' }])
+      expect(await archive.run({ id: PROJECT, path: repo })).toBe(1)
+      expect(archivedIds()).toEqual(['session:x'])
+    })
+  }
+
+  it('the ticket-done rule counts its hour from the thread too', async () => {
+    apply(codexNode('x'))
+    const done = { epics: ['e'], tickets: [{ epic: 'e', num: 1, state: 'done', branch: null }] }
+    const rule = { workflow: () => Promise.resolve(done), bindings: () => Promise.resolve(new Map([['x', { kind: 'ticket' as const, epic: 'e', num: 1 }]])) }
+    expect(await archiver({ ...rule, codexHistory: transcripts(['x', 30 * 60_000]) }).run({ id: PROJECT, path: repo })).toBe(0)
+    expect(await archiver({ ...rule, codexHistory: transcripts(['x', 2 * HOUR]) }).run({ id: PROJECT, path: repo })).toBe(1)
+    expect(nodeOf('session:x')!.archived!.rule).toBe('ticket-done')
+  })
+
+  for (const [how, codexHistory] of [
+    ['does not answer', () => Promise.resolve(null)],
+    ['fails', () => Promise.reject(new Error('the app-server is gone'))],
+  ] as const) {
+    it(`a Codex that ${how}: its Nodes stay and get no clock, the Session of Claude Code goes in the same run`, async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      onTestFinished(() => errors.mockRestore())
+      apply(codexNode('x'))
+      apply(codexNode('clockless', 400, null))
+      apply(sessionNode('claude', 0, 800))
+      world.history = transcripts(['claude', 25 * HOUR])
+      const archive = archiver({ codexHistory })
+      expect(await archive.candidatesNow(PROJECT)).toEqual([{ id: 'session:claude', sessionId: 'claude', rule: 'idle' }])
+      expect(await archive.run({ id: PROJECT, path: repo })).toBe(1)
+      expect(archivedIds()).toEqual(['session:claude'])
+      expect(nodeOf('session:clockless')!.touchedAt).toBeNull()
+    })
+  }
+
+  it('a thread Codex answers without counts as a Session with no transcript: from the last touch, or from a clock the run starts', async () => {
+    apply(codexNode('gone'))
+    apply(codexNode('clockless', 400, null))
+    expect(await archiver({ codexHistory: () => Promise.resolve([]) }).run({ id: PROJECT, path: repo })).toBe(1)
+    expect(archivedIds()).toEqual(['session:gone'])
+    expect(nodeOf('session:clockless')!.touchedAt).toEqual(expect.any(Number))
+  })
+
+  it('a Codex Node nobody ever touched, as that of a Session in a terminal is made, is decided on by its thread alone', async () => {
+    apply(codexNode('x', 0, null))
+    expect(await archiver({ codexHistory: transcripts(['x', 60_000]) }).run({ id: PROJECT, path: repo })).toBe(0)
+    expect(nodeOf('session:x')!.touchedAt).toBeNull()
+    expect(await archiver({ codexHistory: transcripts(['x', 25 * HOUR]) }).run({ id: PROJECT, path: repo })).toBe(1)
+    expect(archivedIds()).toEqual(['session:x'])
+  })
+
+  it('Codex is not asked while no Codex Node is to decide on: touched within the threshold, kept, run by worfy, or of Claude Code', async () => {
+    apply(codexNode('fresh', 0, HOUR))
+    apply(codexNode('kept', 400))
+    apply({ op: 'keep', id: 'session:kept', keep: true })
+    apply(codexNode('own', 800))
+    apply(sessionNode('claude', 0, 1200))
+    world.history = transcripts(['claude', 25 * HOUR])
+    const codexHistory = vi.fn(() => Promise.resolve([]))
+    const archive = archiver({ codexHistory, running: () => new Set(['own']) })
+    expect(await archive.run({ id: PROJECT, path: repo })).toBe(1)
+    expect(await archive.candidatesNow(PROJECT)).toEqual([])
+    expect(codexHistory).not.toHaveBeenCalled()
+    expect(archivedIds()).toEqual(['session:claude'])
+  })
+
+  it('an archived one comes back once its thread changed after the archive, by a list made for a window or by a run', async () => {
+    apply(codexNode('x'))
+    apply(codexNode('y', 400))
+    const old = transcripts(['x', 25 * HOUR], ['y', 25 * HOUR])
+    const codexHistory = vi.fn(old)
+    const archive = archiver({ codexHistory })
+    expect(await archive.run({ id: PROJECT, path: repo })).toBe(2)
+    const at = nodeOf('session:x')!.archived!.at
+    const thread = (sessionId: string, changed: number) => ({ sessionId, lastAt: new Date(changed).toISOString() })
+    // The list Codex gives as it was: they stay archived.
+    archive.noteCodex(repo, [...(await old()), { sessionId: 'x' }])
+    archive.noteCodex(repo, [thread('x', at)])
+    archive.noteCodex(join(scratch, 'elsewhere'), [thread('x', at + 1000)])
+    expect(archivedIds()).toEqual(['session:x', 'session:y'])
+    archive.noteCodex(repo, [thread('x', at + 1000), thread('y', at - 1000)])
+    expect(archivedIds()).toEqual(['session:y'])
+    // A run that asks Codex about another Node sees it as well.
+    apply(codexNode('z', 800))
+    codexHistory.mockImplementation(() => Promise.resolve([thread('z', world.now), thread('y', at + 1000)]))
+    expect(await archive.run({ id: PROJECT, path: repo })).toBe(0)
+    expect(archivedIds()).toEqual([])
+  })
+
+  it('a list of Codex brings back no Node of Claude Code, and reads no Layout nobody opened', async () => {
+    apply(sessionNode('claude'))
+    world.history = transcripts(['claude', 25 * HOUR])
+    const archive = archiver()
+    expect(await archive.run({ id: PROJECT, path: repo })).toBe(1)
+    const later = [{ sessionId: 'claude', lastAt: new Date(world.now + HOUR).toISOString() }]
+    archive.noteCodex(repo, later)
+    expect(archivedIds()).toEqual(['session:claude'])
+    await start()
+    archiver().noteCodex(repo, later)
+    expect(store.peek(PROJECT)).toBeUndefined()
+  })
+})
+
 describe('the toast of a batch and its Undo (worfy-canvas ticket 10; ADR-0076, point 8)', () => {
   it('layout.restoreBatch brings back exactly its own batch: not another batch, not a Node the user restored and moved since', async () => {
     apply(sessionNode('a'))

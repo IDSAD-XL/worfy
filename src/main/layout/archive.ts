@@ -9,6 +9,10 @@
 // - A run during which `git worktree list` failed archives nothing and starts no clock: a worktree
 //   outside the root then drops out of the live Sessions (and maybe of the transcripts), and a
 //   Session running there would look finished (ADR-0076, Amendments).
+// - A Codex Session is idle since its thread last changed, which Codex tells (AutoArchiveDeps.codexHistory,
+//   src/main/vendors/codex/thread-times.ts), asked only by a run that has a Codex Node to decide on. While Codex does not
+//   answer, the run leaves its Nodes and starts no clock for them; the Nodes of Claude Code go on, and the next tick asks
+//   again. A thread Codex answered without counts as a Session without a transcript (worfy-polish ticket 411).
 // - AutoArchiver runs a Project of this Machine when main first reads its Layout, and then every
 //   ARCHIVE_TICK_MS with the others (point 3; ADR-0076, Amendments). main does it, not a window: two screens of one Project archive once (ADR-0053), and
 //   a Project watched only by a read-only Linked machine is archived too (ADR-0066). One run of a
@@ -16,7 +20,9 @@
 //   undo history records it (ADR-0016).
 // - A Session that came back to life (`claude --resume`) is restored by main, also without a
 //   screen (point 6): whenever main sees the Project's live Sessions — on its own runs and on every
-//   read of a registry watcher (src/main/ipc/claude-home.ts, liveSessionListeners).
+//   read of a registry watcher (src/main/ipc/claude-home.ts, liveSessionListeners). Codex tells no live Sessions: an
+//   archived Codex Node comes back once its thread changed after the archive, by the lists main reads anyway — those
+//   the windows poll (codexSessionsListeners) and its own runs' (seeCodex); no Codex is started to look for one.
 // - A run takes only a Project whose Layout main already holds — a window, a Linked machine or main
 //   itself read it. A Project nobody opened since the start keeps its layout.json unread, as before
 //   the archive; its first run comes the moment main reads it (LayoutStore.onFirstRead), so a
@@ -134,6 +140,9 @@ const sessionOf = (node: LayoutNode): string | null => {
   const id = node.data.sessionId
   return typeof id === 'string' && id !== '' ? id : null
 }
+
+/** A Session Node of a Codex Session: its last record is in Codex's history, not under the Claude home. */
+const isCodexNode = (node: LayoutNode): boolean => node.data.vendor === 'codex'
 
 /** A Session Node that passed the cheap checks of the rule, and how long its Session has been idle. */
 interface IdleSession {
@@ -368,6 +377,11 @@ export interface AutoArchiveDeps {
   live(project: ArchiveProject): Promise<readonly LiveSessionLike[]>
   /** The Project's transcripts, with the time of their last record. */
   history(project: ArchiveProject): Promise<readonly HistoryLike[]>
+  /**
+   * The Codex threads of this Machine, of any folder, with the time each last changed; null when Codex did not answer.
+   * Asked only for a Project with a Codex Node to decide on. Without it the rule takes no Codex Node.
+   */
+  codexHistory?(): Promise<readonly HistoryLike[] | null>
   /** Ids of the Sessions worfy itself runs now: live, whatever the registry says. */
   running(): ReadonlySet<string>
   /**
@@ -402,6 +416,8 @@ const sameRoot = (a: string, b: string): boolean => samePath(process.platform, r
 /** What a run reads before the rule: the transcripts, and the workflow model and Bindings when the ticket-done rule needs them. */
 interface RuleReads {
   history: readonly HistoryLike[]
+  /** Codex answered: its threads are in `history`. When it was silent, or not asked, the run leaves its Nodes. */
+  codexTold: boolean
   workflow: BindingWorkflow | undefined
   bindings: ReadonlyMap<string, BindingTarget | null>
   /** The worktree list did not fail during the reads; when it did, the run archives nothing and starts no clock. */
@@ -560,7 +576,7 @@ export class AutoArchiver {
     }
     // shortcut: one `touch` (and one layout.changed) per Node, only on the first run after an old Layout
     // is read; redo as one operation if a Layout with hundreds of such Nodes makes that run slow.
-    const clockless = reads.worktreesListed ? sessionsWithoutClock(this.ruleNodes(project.id), this.liveOf(project.id), reads.history) : []
+    const clockless = reads.worktreesListed ? sessionsWithoutClock(this.ruleNodes(project.id, reads.codexTold), this.liveOf(project.id), reads.history) : []
     for (const id of clockless) this.deps.store.apply(project.id, { op: 'touch', id }, null)
     return { archived: found.length, left: reads.worktreesListed ? this.left(project.id, reads.history, reads.bindings, settings) : null }
   }
@@ -614,36 +630,55 @@ export class AutoArchiver {
    */
   private async read(project: ArchiveProject, settings: ArchiveSettings): Promise<RuleReads> {
     const failures = this.deps.worktreeFailures()
-    const history = await this.deps.history(project)
+    const [claude, threads] = await Promise.all([this.deps.history(project), this.codexThreads(project.id, settings)])
+    const codexTold = threads !== null
+    if (codexTold) this.seeCodex(project, threads)
+    const history = [...claude, ...(threads ?? [])]
     let workflow: BindingWorkflow | undefined
     let bindings: ReadonlyMap<string, BindingTarget | null> = new Map()
     // Which Bindings to read is decided on the live Sessions main saw before this run, not on the
     // fresh read below, which has to stay last so nothing waits between it and the write. A Session
     // that died since was live then: its Binding is not read, and the ticket-done rule takes it on a
     // later run. A Session that came back to life is read for nothing: the rule leaves it anyway.
-    const needed = bindingsNeeded(this.ruleNodes(project.id), this.liveOf(project.id), history, this.now(), settings)
+    const needed = bindingsNeeded(this.ruleNodes(project.id, codexTold), this.liveOf(project.id), history, this.now(), settings)
     if (needed.length > 0) {
       workflow = await this.deps.workflow(project)
       bindings = await this.deps.bindings(project, needed, workflow)
     }
     await this.readLive(project)
-    return { history, workflow, bindings, worktreesListed: this.deps.worktreeFailures() === failures }
+    return { history, codexTold, workflow, bindings, worktreesListed: this.deps.worktreeFailures() === failures }
+  }
+
+  /** What Codex says of its threads; null when it is silent, or not asked: no Codex Node is to decide on. */
+  private async codexThreads(projectId: string, { idleMs }: ArchiveSettings): Promise<readonly HistoryLike[] | null> {
+    const now = this.now()
+    const due = finishedSessions(this.ruleNodes(projectId), this.liveOf(projectId), []).some(({ node }) => isCodexNode(node) && (node.touchedAt == null || (idleMs !== null && now - node.touchedAt >= idleMs)))
+    if (!due) return null
+    try {
+      return (await this.deps.codexHistory?.()) ?? null
+    } catch (error) {
+      console.error('[archive] the Codex history could not be read', error)
+      return null
+    }
   }
 
   /**
    * The rule on the Project's Layout and live Sessions as main knows them now; nothing when the
    * worktree list failed during the reads, since a Session live in a worktree may be missing from them.
    */
-  private candidatesOf(projectId: string, { history, workflow, bindings, worktreesListed }: RuleReads, settings: ArchiveSettings): ArchiveCandidate[] {
+  private candidatesOf(projectId: string, { history, codexTold, workflow, bindings, worktreesListed }: RuleReads, settings: ArchiveSettings): ArchiveCandidate[] {
     if (!worktreesListed) return []
-    return archiveCandidates(this.ruleNodes(projectId), this.liveOf(projectId), history, workflow, bindings, this.now(), settings)
+    return archiveCandidates(this.ruleNodes(projectId, codexTold), this.liveOf(projectId), history, workflow, bindings, this.now(), settings)
   }
 
-  /** The Nodes the rule looks at: those of the Layout as it is now, without the ones that wait for a person after a restart. */
-  private ruleNodes(projectId: string): LayoutNode[] {
+  /**
+   * The Nodes the rule looks at: those of the Layout as it is now, without the ones that wait for a person after a
+   * restart, and without the Codex ones when Codex told the run nothing of them.
+   */
+  private ruleNodes(projectId: string, codexTold = true): LayoutNode[] {
     const { nodes } = this.deps.store.get(projectId).layout
     const waiting = this.deps.waiting?.(projectId)
-    return waiting === undefined || waiting.size === 0 ? nodes : nodes.filter((node) => !waiting.has(node.id))
+    return nodes.filter((node) => waiting?.has(node.id) !== true && (codexTold || !isCodexNode(node)))
   }
 
   /** What a registry watcher read (liveSessionListeners): the root names a Project of this Machine, or nothing happens. */
@@ -680,6 +715,21 @@ export class AutoArchiver {
         const id = sessionOf(node)
         return id !== null && alive.has(id)
       })
+      .map((node) => node.id)
+    if (back.length > 0) this.deps.store.apply(project.id, { op: 'restore', ids: back }, null)
+  }
+
+  /** What Codex listed for a window (codexSessionsListeners): the root names a Project of this Machine, or nothing happens. */
+  noteCodex(projectRoot: string, threads: readonly HistoryLike[]): void {
+    const project = this.deps.projects().find((each) => sameRoot(each.path, projectRoot))
+    if (project !== undefined) this.seeCodex(project, threads)
+  }
+
+  /** Restores the archived Codex Nodes whose thread changed after they were archived: the Session was resumed, or never ended. */
+  private seeCodex(project: ArchiveProject, threads: readonly HistoryLike[]): void {
+    const lastAt = new Map(threads.map((thread) => [thread.sessionId, Date.parse(thread.lastAt ?? '')]))
+    const back = archivedSessionNodes(this.deps.store.peek(project.id)?.layout.nodes ?? [])
+      .filter((node) => isCodexNode(node) && (lastAt.get(sessionOf(node) ?? '') ?? Number.NaN) > (node.archived?.at ?? Number.POSITIVE_INFINITY))
       .map((node) => node.id)
     if (back.length > 0) this.deps.store.apply(project.id, { op: 'restore', ids: back }, null)
   }

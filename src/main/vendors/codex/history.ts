@@ -33,7 +33,7 @@ import { isInsidePath, wholeTitle } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
 import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import { turnForWindow } from '../../usage/transcript-index/turns'
-import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type StartCodex } from './account'
+import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type CodexAsk, type StartCodex } from './account'
 import { CodexItems } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
@@ -248,6 +248,23 @@ export interface CodexHistoryOptions {
   platform?: NodeJS.Platform
 }
 
+/** Every thread `thread/list` gives of a started app-server, of any folder: the newest first, THREAD_PAGES pages at most. */
+export async function listCodexThreads(ask: CodexAsk): Promise<Thread[]> {
+  const all: Thread[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < THREAD_PAGES; page++) {
+    const answer: ThreadListResponse = await ask.request<ThreadListResponse, 'thread/list'>(
+      'thread/list',
+      { limit: THREAD_PAGE, sortKey: 'updated_at', sortDirection: 'desc', sourceKinds: [...HISTORY_SOURCE_KINDS], archived: false, ...(cursor === null ? {} : { cursor }) },
+      CODEX_ASK_TIMEOUT_MS,
+    )
+    all.push(...answer.data)
+    cursor = answer.nextCursor ?? null
+    if (cursor === null) break
+  }
+  return all
+}
+
 /** The history part of the Codex driver over `options`. */
 export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart {
   const start = options.start ?? appCodexStarter
@@ -256,22 +273,7 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
   return {
     async list(cwd) {
       if (!(await codexThere(homes))) return []
-      const threads = await withCodex(start, undefined, async (ask) => {
-        const all: Thread[] = []
-        let cursor: string | null = null
-        for (let page = 0; page < THREAD_PAGES; page++) {
-          const answer: ThreadListResponse = await ask.request<ThreadListResponse, 'thread/list'>(
-            'thread/list',
-            { limit: THREAD_PAGE, sortKey: 'updated_at', sortDirection: 'desc', sourceKinds: [...HISTORY_SOURCE_KINDS], archived: false, ...(cursor === null ? {} : { cursor }) },
-            CODEX_ASK_TIMEOUT_MS,
-          )
-          all.push(...answer.data)
-          cursor = answer.nextCursor ?? null
-          if (cursor === null) break
-        }
-        return all
-      })
-      return codexHistorySessions(threads, cwd, platform)
+      return codexHistorySessions(await withCodex(start, undefined, listCodexThreads), cwd, platform)
     },
     async read(id) {
       if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)

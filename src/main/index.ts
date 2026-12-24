@@ -74,7 +74,8 @@ import { HarnessLagChecks } from './update/harness-lag'
 import { updateEnabled } from './update/stable-copy'
 import { updateDir, updateStateFile } from './update/state'
 import { appCodexBindingSignals } from './vendors/codex/binding'
-import { appCodexSessions } from './vendors/codex/sessions-on-canvas'
+import { appCodexSessions, codexSessionsListeners, type CodexSessionsListener } from './vendors/codex/sessions-on-canvas'
+import { codexThreadTimes } from './vendors/codex/thread-times'
 import { appWindows } from './sign-in-windows'
 import { createMainWindow, installWebPolicy, rendererEntry } from './window'
 
@@ -442,9 +443,9 @@ const ARCHIVE_WORKFLOW_SUBSCRIBER = 'auto-archive'
  * Starts the automatic archive (src/main/layout/archive.ts) over the app's stores: the Layouts, the
  * Projects of this Machine, the registry under the Claude home, the Sessions worfy runs, the
  * workflow models, the Bindings and the Setting of Settings → Canvas, read at every run. The
- * registry watchers' reads of live Sessions bring a resumed Session back at once. It is the app's
- * archiver, which «Archive finished sessions now» asks (runningArchiver). Returns the function that
- * stops it.
+ * registry watchers' reads of live Sessions, and the windows' lists of the Codex ones, bring a resumed
+ * Session back. It is the app's archiver, which «Archive finished sessions now» asks (runningArchiver).
+ * Returns the function that stops it.
  */
 function installAutoArchive(): () => void {
   const registry = archiveRegistry({ homes: claudeHomes })
@@ -463,6 +464,7 @@ function installAutoArchive(): () => void {
     projects: () => projectStore().list(),
     live: (project) => registry.live(local(project.path)),
     history: async (project) => (await registry.sessions(local(project.path))).history,
+    codexHistory: codexThreadTimes(),
     running: () => new Set(sharedRegistry().list().filter((session) => session.state !== 'closed').flatMap((session) => (session.sdkSessionId === null ? [session.sessionId] : [session.sessionId, session.sdkSessionId]))),
     // Read from live-sessions.json at the first question, so the first run knows them, before continuity.ts decides.
     waiting: (projectId) => sharedLiveSessions().waitingNodes(projectId),
@@ -494,10 +496,13 @@ function installAutoArchive(): () => void {
   })
   const onLive: LiveSessionsListener = (projectRoot, live) => archiver.noteLive(projectRoot, live)
   liveSessionListeners.add(onLive)
+  const onCodex: CodexSessionsListener = (projectRoot, sessions) => archiver.noteCodex(projectRoot, sessions)
+  codexSessionsListeners.add(onCodex)
   const stop = startAppArchiver(archiver, archiveTickMs(process.env))
   return () => {
     stop()
     liveSessionListeners.delete(onLive)
+    codexSessionsListeners.delete(onCodex)
     void workflowHub.drop(ARCHIVE_WORKFLOW_SUBSCRIBER)
   }
 }
