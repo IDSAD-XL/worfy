@@ -226,7 +226,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <GuideHost />
       {/* Library (worfy-results ticket 06): every Result of a Project over any view; «View all» and the line of Code stories of Results and the palette open it. */}
       <LibraryHost />
-      <MachineDialogs />
+      {/* "Link a machine…" and the windows of a Linked machine: they outlive a hidden sidebar and First run (machines/machine-dialogs.ts). */}
+      <ErrorBoundary scope="section" name="MachineDialogs">
+        <MachineDialogs />
+      </ErrorBoundary>
       {/* Project settings and the steps of Add project: the Projects section opens them, and they outlive a hidden sidebar (worfy-polish ticket 400). */}
       <ErrorBoundary scope="section" name="ProjectWindows">
         <ProjectWindows />

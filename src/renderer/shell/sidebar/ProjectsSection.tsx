@@ -29,10 +29,11 @@ import { Dialog } from '../../theme/kit/Dialog'
 import { MenuItem } from '../../theme/kit/Menu'
 import { Tooltip } from '../../theme/kit/Tooltip'
 import { StatusChip } from '../../theme/primitives'
+import { dismissToast, showToast } from '../../toast/toasts'
 import { openFirstRun } from '../first-run-store'
 import { ProjectSettings } from '../ProjectSettings'
 import { showSidebarSection } from '../sidebar-scope'
-import { focusSidebarToggle } from '../sidebar-visibility'
+import { useFocusAfterWindow } from '../sidebar-visibility'
 import { SidebarSection } from '../SidebarSection'
 import { MachineName } from './MachinesSection'
 
@@ -475,7 +476,8 @@ interface ProjectWindowsState {
   settingsFor: { machine: string | null; project: ProjectView } | undefined
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   removing: ProjectView | undefined
-  connecting: { machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts } | undefined
+  /** `turn` — the step of "Add project" that opened the window. */
+  connecting: { turn: number; machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts } | undefined
   /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
   picking:
     | { kind: 'machine' }
@@ -492,35 +494,68 @@ const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined
  */
 const useProjectWindows = create<ProjectWindowsState>(() => CLOSED)
 
-const setMessage = (message: Message | undefined): void => useProjectWindows.setState({ message })
+const TOAST_KEY = 'projects-error'
+
+/** Whether the section, where a message is read, is on screen: not with the Sidebar hidden, nor with another section in its panel. */
+const sectionShown = (): boolean => {
+  const section = document.querySelector('[data-section-id="ProjectsSection"]')
+  return section !== null && section.closest('[hidden]') === null
+}
+
+const setMessage = (message: Message | undefined): void => {
+  dismissToast(TOAST_KEY)
+  useProjectWindows.setState({ message })
+}
 const setSettingsFor = (settingsFor: ProjectWindowsState['settingsFor']): void => useProjectWindows.setState({ settingsFor })
 const setRemoving = (removing: ProjectWindowsState['removing']): void => useProjectWindows.setState({ removing })
 const setConnecting = (connecting: ProjectWindowsState['connecting']): void => useProjectWindows.setState({ connecting })
 const setPicking = (picking: ProjectWindowsState['picking']): void => useProjectWindows.setState({ picking })
 
-const fail = (error: string): void => setMessage({ kind: 'error', text: readableReason(error) })
+const fail = (error: string): void => {
+  const text = readableReason(error)
+  if (sectionShown()) setMessage({ kind: 'error', text })
+  else showToast({ kind: 'error', key: TOAST_KEY, testId: 'projects-error-toast', text })
+}
+
+/**
+ * The step "Add project" is at (worfy-polish ticket 402). A new "Add project", a Machine chosen in it and the close of
+ * its window take the next number, so the answer an earlier step still waits for finds itself late: it opens, closes and says nothing.
+ */
+let turn = 0
+const late = (mine: number): boolean => mine !== turn
+
+/** Closes the window of "Add project" on screen, and makes what its steps still wait for late. */
+const closeAddProject = (): void => {
+  turn += 1
+  setPicking(undefined)
+  setConnecting(undefined)
+}
 
 /**
  * A Project added on Machine `machine` (null — this Machine): the list, the notice, and the window
  * on it. Added here, it is this Machine's active Project: a window on a Linked machine comes back to
  * show it. Added on a Linked machine, its active Project stays; this window opens the new one there.
+ * Added by a step that is late, it only joins the list: main has it.
  */
-const added = async (machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
+const added = async (mine: number, machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
   acceptMachineProjects(machine, state)
+  if (late(mine)) return
   if (notice) setMessage({ kind: 'notice', text: notice })
   if (machine === null && windowMachine() === null) return
   const failure = await openProject(machine, project.id)
-  if (failure !== undefined) fail(failure)
+  if (failure !== undefined && !late(mine)) fail(failure)
 }
 
 /** The folder `path` of Machine `machine`: known to its Harness — added; new — the connect dialog. */
 const inspect = async (machine: string | null, machineName: string, path: string, vendorAccounts: ChosenAccounts): Promise<void> => {
+  const mine = turn
   const inspected = await invokeOn(machine, 'projects.connect.inspect', { path, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
+  if (inspected.ok && inspected.value.status === 'added') return added(mine, machine, inspected.value.state, inspected.value.project, inspected.value.notice)
+  if (late(mine)) return
   if (!inspected.ok) return fail(inspected.error)
   const answer = inspected.value
   if (answer.status === 'rejected') return fail(answer.reason)
-  if (answer.status === 'new') return setConnecting({ machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome, vendorAccounts })
-  await added(machine, answer.state, answer.project, answer.notice)
+  if (answer.status === 'new') setConnecting({ turn: mine, machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome, vendorAccounts })
 }
 
 /**
@@ -529,7 +564,9 @@ const inspect = async (machine: string | null, machineName: string, path: string
  * say, a build from before the accounts — the folder comes next as before.
  */
 const chooseAccounts = async (machine: string | null, machineName: string): Promise<void> => {
+  const mine = ++turn
   const choices = await invokeOn(machine, 'projects.accounts.choices')
+  if (late(mine)) return
   const vendors = choices.ok ? accountsToChoose(choices.value) : []
   if (vendors.length === 0) return pickOn(machine, machineName, undefined)
   // The Machine step closes in a commit of its own, for the focus, as pickOn says.
@@ -539,6 +576,7 @@ const chooseAccounts = async (machine: string | null, machineName: string): Prom
 
 /** The folder on Machine `machine`: this Machine's system picker, or a Linked machine's folders inside worfy. */
 const pickOn = async (machine: string | null, machineName: string, vendorAccounts: ChosenAccounts): Promise<void> => {
+  const mine = turn
   if (machine !== null) {
     // The window on screen (the Machine step, the connect dialog) closes first, in a commit of its
     // own: a window of the kit gives the focus back to what opened it as it closes, and the folder
@@ -552,9 +590,11 @@ const pickOn = async (machine: string | null, machineName: string, vendorAccount
     return setPicking({ kind: 'browse', machine, name: machineName, vendorAccounts })
   }
   setMessage(undefined)
+  // Another folder is another form, from its first step.
   setConnecting(undefined)
   setPicking(undefined)
   const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'project' })
+  if (late(mine)) return
   if (!picked.ok) return fail(picked.error)
   if (picked.value.path === null) return
   await inspect(null, machineName, picked.value.path, vendorAccounts)
@@ -574,15 +614,15 @@ const remove = async (machine: string | null, project: ProjectView): Promise<voi
 export function ProjectWindows() {
   const { settingsFor, removing, connecting, picking } = useProjectWindows()
   const open = settingsFor !== undefined || removing !== undefined || connecting !== undefined || picking !== undefined
-  useEffect(() => {
-    if (!open) return
-    return () => {
-      // The row or the button that opened the window went away with the Sidebar: the kit had nothing to give the focus to.
-      if (document.activeElement === document.body) focusSidebarToggle(document)
-    }
-  }, [open])
+  useFocusAfterWindow(open)
   // Gone with the shell, or with a window that failed to render: Reload of the error boundary starts with none open.
-  useEffect(() => () => useProjectWindows.setState(CLOSED), [])
+  useEffect(
+    () => () => {
+      turn += 1
+      useProjectWindows.setState(CLOSED)
+    },
+    [],
+  )
   return (
     <>
       {removing ? (
@@ -605,13 +645,13 @@ export function ProjectWindows() {
 
       {picking?.kind === 'machine' ? (
         <MachineChoice
-          onCancel={() => setPicking(undefined)}
+          onCancel={closeAddProject}
           onChoose={(option) => void chooseAccounts(option.machine, option.name)}
         />
       ) : null}
 
       {picking?.kind === 'accounts' ? (
-        <AddProjectAccounts vendors={picking.vendors} onCancel={() => setPicking(undefined)} onChoose={(chosen) => void pickOn(picking.machine, picking.name, chosen)} />
+        <AddProjectAccounts vendors={picking.vendors} onCancel={closeAddProject} onChoose={(chosen) => void pickOn(picking.machine, picking.name, chosen)} />
       ) : null}
 
       {picking?.kind === 'browse' ? (
@@ -620,7 +660,7 @@ export function ProjectWindows() {
           machineName={picking.name}
           title="Add project"
           hint="Choose the folder of a git repository, or the folder above the repositories of one project."
-          onCancel={() => setPicking(undefined)}
+          onCancel={closeAddProject}
           onChoose={(path) => {
             setPicking(undefined)
             void inspect(picking.machine, picking.name, path, picking.vendorAccounts)
@@ -634,16 +674,16 @@ export function ProjectWindows() {
           machine={connecting.machine}
           machineName={connecting.machineName}
           harnessHome={connecting.harnessHome}
-          onClose={() => setConnecting(undefined)}
+          onClose={closeAddProject}
           vendorAccounts={connecting.vendorAccounts}
           onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
           onFirstRun={() => {
-            setConnecting(undefined)
+            closeAddProject()
             openFirstRun()
           }}
           onConnected={(connected) => {
-            setConnecting(undefined)
-            void added(connecting.machine, connected.state, connected.project, connected.notice)
+            if (!late(connecting.turn)) setConnecting(undefined)
+            void added(connecting.turn, connecting.machine, connected.state, connected.project, connected.notice)
           }}
         />
       ) : null}
@@ -676,10 +716,10 @@ export default function ProjectsSection() {
 
   // With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker as before.
   const addProject = async (): Promise<void> => {
-    // Its steps and their messages are in this section: it comes into the panel, from Getting started too.
+    // The messages of its steps are in this section: it comes into the panel, from Getting started too.
     showSidebarSection('ProjectsSection')
     setMessage(undefined)
-    setConnecting(undefined)
+    closeAddProject()
     if (groups !== null && (link?.linked.length ?? 0) > 0) return setPicking({ kind: 'machine' })
     await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
   }

@@ -21,7 +21,8 @@
 // and its backdrop. A press on the backdrop closes it only on the first step, Esc on every step but
 // while Connect writes. FolderBrowser is drawn inside it and over it. Once an answer or a field of the
 // draft is changed (worfy-polish ticket 400), the backdrop does not close it, and Esc and Cancel ask in
-// the footer first (useDiscardQuestion.ts).
+// the footer first (useDiscardQuestion.ts); so do "Choose another folder…" and "First-run checks…", and all of them
+// over a draft nobody changed, in words about the draft (ticket 402).
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import '../canvas/actions/actions.css'
 import './connect-project.css'
@@ -233,14 +234,20 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     void call('projects.connect.stop', { draftId: step.draftId })
   }
 
-  const discard = (): void => {
+  const stopAndClose = (): void => {
     if (step.kind === 'drafting') void call('projects.connect.stop', { draftId: step.draftId })
     onClose()
   }
-  const edited = mode !== 'silent' || workflowFolder !== null || (draft !== null && drafted !== null && fieldsSay(draft) !== fieldsSay(drafted))
-  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose: discard })
+  const answered = mode !== 'silent' || workflowFolder !== null
+  const draftEdited = draft !== null && drafted !== null && fieldsSay(draft) !== fieldsSay(drafted)
+  /** What closing would lose: the draft a Session wrote is its work, also when nobody changed it. */
+  const unsaved = draftEdited ? 'edits' : draft !== null ? 'draft' : answered ? 'edits' : undefined
+  const { asking, close: closeOrAsk, leave, discard, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited: unsaved !== undefined, onClose: stopAndClose })
   const close = (): void => {
     if (!writing) closeOrAsk()
+  }
+  const toFirstRun = (): void => {
+    if (!writing) leave(onFirstRun)
   }
 
   const startDraft = async (): Promise<void> => {
@@ -472,7 +479,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button type="button" className="w-action" onClick={onPickAnother}>
+          <button type="button" className="w-action" onClick={() => leave(onPickAnother)}>
             Choose another folder…
           </button>
           <button ref={cancelButton} type="button" className="w-action" onClick={close}>
@@ -533,7 +540,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
             Back
           </button>
           {remote ? null : (
-            <button type="button" className="w-action w-action--primary" onClick={onFirstRun}>
+            <button type="button" className="w-action w-action--primary" onClick={toFirstRun}>
               First-run checks…
             </button>
           )}
@@ -596,7 +603,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
               ))}
             </ul>
           ) : null}
-          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={onFirstRun} />
+          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={toFirstRun} />
           <section style={styles.section} aria-label="Profile">
             <h3 style={styles.sectionTitle}>Profile</h3>
             <div style={styles.grid}>
@@ -709,7 +716,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       labelledBy={titleId}
       className=""
       // On the first step only, as the window always did, and not over a changed answer.
-      closeOnBackdrop={step.kind === 'mode' && !edited}
+      closeOnBackdrop={step.kind === 'mode' && unsaved === undefined}
       style={styles.dialog}
       data-testid="connect-project"
       data-step={step.kind}
@@ -732,7 +739,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
         </ol>
       </div>
       <div style={styles.body}>{body}</div>
-      <div style={styles.footer}>{asking ? <DiscardQuestion onKeep={keep} onDiscard={discard} /> : footer}</div>
+      <div style={styles.footer}>{asking ? <DiscardQuestion about={unsaved} onKeep={keep} onDiscard={discard} /> : footer}</div>
       {/* A window of its own, drawn inside this one in the React tree: Esc there closes it alone. */}
       {browsing && typeof machine === 'string' ? (
         <FolderBrowser
