@@ -29,6 +29,7 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: долгие tools приходят; потерянный ответ не назван ответом сервиса; после возврата связи статус верный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · 3e48108b53246b44c79e45b4b8d9786cc985af6c
 - [x] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
   - evidence: commit pass · A long sign-in and a long answer over a link are not shown as a refusal (worfy-polish/376) · - - · d0366cd4f9e45d258eef210c52018aa283b12919
 - [ ] CI PR-а зелёный.
@@ -49,7 +50,8 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
 **Закрытый экран** (review, раунд 1). Экран, которого уже нет, больше не спрашивает ни о входе, ни о tools и не показывает потерянный ответ
 отказом. Настоящий отказ сервиса он по-прежнему называет в toast-е.
 
-**Возврат связи.** Раздел перечитывает статусы сам, когда Machine снова online или связь поднята заново. Причина отказа сервиса при этом остаётся в строке.
+**Возврат связи.** Раздел перечитывает статусы сам, когда Machine снова online или связь поднята заново. Причина отказа сервиса при этом остаётся в строке,
+а отказ, который пришёл, пока связи не было, показан после её возврата (review, раунд 2).
 Срок ответа связи не менялся.
 
 Проверено на двух концах настоящей связи в одном процессе с коротким сроком, не на двух компьютерах. Mutant-ы — вместе с ticket-ом 364.

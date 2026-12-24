@@ -35,7 +35,7 @@ Code: `src/main/integrations/auth/oauth.ts:255-266` · key lines: 257, 263, 265
 
 ## 3. Один вход на Integration
 
-Code: `src/main/integrations/auth/oauth.ts:885-916` · key lines: 888, 894, 905, 906
+Code: `src/main/integrations/auth/oauth.ts:885-918` · key lines: 888, 894, 905, 906, 913
 
 ```ts
   async signIn(id: string, request: { via: SignInVia } = { via: 'window' }): Promise<IntegrationSignIn> {
@@ -65,14 +65,16 @@ Code: `src/main/integrations/auth/oauth.ts:885-916` · key lines: 888, 894, 905,
           if (this.running.get(id) === attempt) this.running.delete(id)
         }),
     }
-    attempt.outcome.catch(() => undefined)
+    // From here on, the wait for a Sign out or for the sign-in before included: nothing of it holds the sign-in for good.
+    const timer = setTimeout(() => attempt.end(OUT_OF_TIME), this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
+    attempt.outcome.catch(() => undefined).finally(() => clearTimeout(timer))
     this.running.set(id, attempt)
     this.ended.set(id, attempt.outcome)
     return attempt.outcome
   }
 ```
 
-- Что делает: тот же путь присоединяется к идущему входу и ещё раз открывает его страницу; другой путь завершает прежний вход и ждёт, пока тот закроется. Начатый во время Sign out вход ждёт его конца.
+- Что делает: тот же путь присоединяется к идущему входу и ещё раз открывает его страницу; другой путь завершает прежний вход и ждёт, пока тот закроется. Начатый во время Sign out вход ждёт его конца, и срок 10 минут считает это ожидание.
 - Почему здесь: `oauth.ts` назван в «Где в коде»; правило «один вход на Integration» записано в Amendment к ADR-0111.
 - Без него: старый вход, закрываясь, мог бы стереть client, который зарегистрировал новый, а Sign out — стереть вход, начатый после него.
 - Требование: [Что делаем](../issues/364-вход-integration-в-браузере-по-умолчанию.md#что-делаем)
@@ -121,7 +123,7 @@ function signInPage(url: URL): string {
 
 ## 6. Строка, пока вход идёт
 
-Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72, 77, 82
+Code: `src/renderer/integrations/SignInLines.tsx:52-91` · key lines: 63, 65, 74, 79, 84
 
 ```tsx
   return (
@@ -135,9 +137,9 @@ Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72
       onBlur={() => (inside.current = false)}
     >
       <span role="status" className="w-signing__text">
-        {via === undefined ? null : signingInText(via, machine)}
+        {via === undefined ? null : waiting ? 'Signing out first…' : signingInText(via, machine)}
       </span>
-      {via === 'browser' ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
+      {via === 'browser' && !waiting ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
       {why === null ? null : (
         <span role="alert" className="w-signing__problem" data-testid="integration-sign-in-problem">
           {why}
@@ -145,12 +147,12 @@ Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72
       )}
       {via === undefined && !(failed && problem?.via === 'browser') ? null : (
         <span className="w-signing__acts">
-          {via === 'browser' ? (
+          {via === 'browser' && !waiting ? (
             <Button disabled={disabled} onClick={() => void signIns.openAgain(id)} data-testid="integration-open-again">
               Open again
             </Button>
           ) : null}
-          {via === 'window' ? null : (
+          {via === 'window' || waiting ? null : (
             <Button disabled={disabled} onClick={via === undefined ? onUseWindow : () => signIns.useWindow(id)} data-testid="integration-use-window">
               Use a worfy window
             </Button>
@@ -166,11 +168,11 @@ Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72
   )
 ```
 
-- Что делает: говорит, где закончить вход и на какой Machine, и даёт «Open again», «Use a worfy window» и «Cancel».
+- Что делает: говорит, где закончить вход и на какой Machine, и даёт «Open again», «Use a worfy window» и «Cancel». Пока вход ждёт конца Sign out, говорит «Signing out first…» и даёт только «Cancel».
 - Почему здесь: папка `src/renderer/integrations/` названа в «Где в коде»; отдельный файл нужен, потому что те же строки стоят в четырёх местах: раздел Project-а, Settings, Add integration и chip «MCP n/m».
 - Без него: человек видел бы только «Signing in» и не мог бы ни вернуться к странице, ни отменить вход.
 - Требование: [Что делаем](../issues/364-вход-integration-в-браузере-по-умолчанию.md#что-делаем)
-- Риски и пробелы test-ов: раскладка проверена глазами на снимках обеих тем, широкое и узкое окно; данные на них вымышленные.
+- Риски и пробелы test-ов: раскладка проверена глазами на снимках обеих тем, широкое и узкое окно; данные на них вымышленные. О Sign out, начатом в другом окне worfy, строка не знает и говорит о браузере раньше, чем он откроется.
 
 ## 7. Что сознательно не меняли
 
@@ -179,14 +181,14 @@ Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72
 
 ## 8. Как проверено
 
-- Test-ы Integrations и их прямых пользователей, изменённые test-ы с `--repeats 9` (кроме «asks main once» в `mcp-chip`: с повторами он падает и без этих правок), `pnpm lint`, `pnpm typecheck` — exit 0. 72 mutant на оба ticket-а (364 и 376), все красные.
+- Test-ы Integrations и их прямых пользователей, изменённые test-ы с `--repeats 9` (кроме «asks main once» в `mcp-chip`: с повторами он падает и без этих правок), `pnpm lint`, `pnpm typecheck` — exit 0. 96 mutant на оба ticket-а (364 и 376), все красные.
 - e2e через браузер-заглушку и через окно написан, но локально не запускался: его, как и полный run, делает CI. gate fast не запускался. Настоящий вход в сервис не проверялся.
 
 ## Проверить себя
 
 ### 1. Человек нажал «Use a worfy window», а вкладка браузера потом вернулась с верным кодом. Что произойдёт?
 Ответ: ничего: выбор другого пути завершил первый вход, его listener закрыт, а новый вход начинается после этого закрытия.
-Строки: `src/main/integrations/auth/oauth.ts:885-916`
+Строки: `src/main/integrations/auth/oauth.ts:885-918`
 
 ### 2. Почему браузеру не говорят «Signed in» сразу, как пришёл код?
 Ответ: код ещё надо обменять на token, и сервис может отказать; ответ страницы ждёт конца входа.

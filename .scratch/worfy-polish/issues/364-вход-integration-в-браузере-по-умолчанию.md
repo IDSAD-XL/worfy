@@ -32,6 +32,7 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
 
 - [x] Test: Sign in и Re-sign in вызывают `via: 'browser'`; «Use a worfy window» во время входа закрывает listener и открывает окно; Cancel закрывает всё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · 3e48108b53246b44c79e45b4b8d9786cc985af6c
 - [x] Test: ответ с чужим `state`, ответ после Cancel и второй ответ не меняют вход.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: отказ сервиса и адрес, который он не принял: строка возвращается к прежнему статусу с причиной.
@@ -41,6 +42,7 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
 - [ ] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
 - [x] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 31 mutants of review round 1 (41 more in the first round, with worfy-polish/376) · mac - · af025130fc8fa89480c59575b27084b974d4ef15
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 24 mutants of review round 2 (with worfy-polish/376) · mac - · 3e48108b53246b44c79e45b4b8d9786cc985af6c
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Вход в Jira через браузер по умолчанию с аккаунтом Google и passkey.
 
@@ -69,5 +71,9 @@ Linear, не проверено. Если порт занят или client за
 ошибки и в журнал. Refresh, на который сервис ответил после нового входа или Sign out, ничего не пишет. Вход, начатый во время Sign out,
 ждёт его конца. Кнопки действий в chip-е — `Button` из `src/renderer/theme`. Focus остаётся в строке, когда её кнопка исчезла.
 
-Mutant-ы: 41 первого раунда и 31 второго на этот ticket и 376 вместе, все красные. e2e через браузер-заглушку и через окно написан, запускает его CI. gate fast и приложение
+**После review (раунд 2).** Причина отказа «Turn off for this Session» остаётся в строке chip-а: с подключением уходит только причина входа.
+Popover chip-а сдвигается, когда причина делает его шире. Вход, начатый во время Sign out, говорит «Signing out first…» с одной кнопкой Cancel
+(в том окне, где нажали Sign out), и срок 10 минут считает и это ожидание.
+
+Mutant-ы: 41 первой версии, 31 раунда 1 и 24 раунда 2 на этот ticket и 376 вместе, все красные. e2e через браузер-заглушку и через окно написан, запускает его CI. gate fast и приложение
 локально не запускались, Windows не проверялась, настоящего входа в сервис не было. Снимки сделаны на вымышленных данных.

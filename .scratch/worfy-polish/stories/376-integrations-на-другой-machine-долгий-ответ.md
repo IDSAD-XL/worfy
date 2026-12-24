@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 376 · PR: - · Language: ru
 
 ## 2. Экран спрашивает о том же входе
 
-Code: `src/renderer/integrations/sign-in.ts:102-133` · key lines: 107, 108, 115, 128
+Code: `src/renderer/integrations/sign-in.ts:125-157` · key lines: 130, 131, 138, 151
 
 ```ts
       const ask = async (entry: Entry): Promise<SignInOutcome> => {
@@ -41,6 +41,7 @@ Code: `src/renderer/integrations/sign-in.ts:102-133` · key lines: 107, 108, 115
         // Nobody asks after it any more, so a lost answer says nothing about the sign-in: it may go on there.
         const reason = result.ok || entry.ending || (lost && !alive.current) ? null : signInReason(asked, result.error)
         setProblem(id, reason === null ? null : { via: entry.via, reason, lost })
+        if (lost && sent && !entry.ending) lostEnds.current.set(id, { projectId, via: entry.via })
         if (result.ok) return { state: 'signed-in', signIn: result.value.signIn }
         if (reason === null) return { state: 'cancelled' }
         return { state: 'failed', reason }
@@ -55,13 +56,13 @@ Code: `src/renderer/integrations/sign-in.ts:102-133` · key lines: 107, 108, 115
 
 ## 3. Main отвечает, чем кончился вход
 
-Code: `src/main/integrations/auth/oauth.ts:922-927` · key lines: 924, 925, 926
+Code: `src/main/integrations/auth/oauth.ts:924-929` · key lines: 926, 927, 928
 
 ```ts
   async follow(id: string): Promise<IntegrationSignIn> {
     const integration = this.integration(id)
     const outcome = this.ended.get(id)
-    if (outcome === undefined) throw new Error(`${integration.label}: no sign-in is open.`)
+    if (outcome === undefined) throw new Error(`${integration.label}: ${NO_SIGN_IN}`)
     return outcome
   }
 ```
@@ -74,7 +75,7 @@ Code: `src/main/integrations/auth/oauth.ts:922-927` · key lines: 924, 925, 926
 
 ## 4. Долгий список tools
 
-Code: `src/renderer/integrations/IntegrationsSection.tsx:272-278` · key lines: 274, 275, 278
+Code: `src/renderer/integrations/IntegrationsSection.tsx:278-284` · key lines: 280, 281, 284
 
 ```tsx
       let result = await call('integrations.tools', { projectId: project.id, id })
@@ -120,15 +121,15 @@ Code: `src/main/integrations/proxy.ts:276-288` · key lines: 279, 282, 284
 
 ## 6. Machine вернулась
 
-Code: `src/renderer/integrations/IntegrationsSection.tsx:205-221` · key lines: 215, 218
+Code: `src/renderer/integrations/IntegrationsSection.tsx:208-224` · key lines: 218, 221
 
 ```tsx
-function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () => void }) {
+function LinkWatch({ machine, onLink }: { machine: string; onLink: (online: boolean, back: boolean) => void }) {
   const now = useLinked()?.machines.find((each) => each.id === machine)
   const known = useRef<{ online: boolean; epoch: number } | null>(null)
-  const latest = useRef(onReturn)
+  const latest = useRef(onLink)
   useEffect(() => {
-    latest.current = onReturn
+    latest.current = onLink
   })
   const online = now?.online
   const epoch = now?.epoch
@@ -136,13 +137,13 @@ function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () =
     if (online === undefined || epoch === undefined) return
     const was = known.current
     known.current = { online, epoch }
-    if (was !== null && online && (!was.online || was.epoch !== epoch)) latest.current()
+    latest.current(online, was !== null && online && (!was.online || was.epoch !== epoch))
   }, [online, epoch])
   return null
 }
 ```
 
-- Что делает: перечитывает раздел, когда Machine снова online или связь поднята заново.
+- Что делает: говорит разделу, есть ли связь и вернулась ли она. После возврата раздел перечитывает статусы и один раз спрашивает, чем кончился вход, итог которого связь потеряла: отказ получает свою причину.
 - Почему здесь: `IntegrationsSection.tsx` назван в «Где в коде».
 - Без него: строка держала бы старый статус, пока раздел не откроют заново.
 - Требование: [Что делаем](../issues/376-integrations-на-другой-machine-долгий-ответ.md#что-делаем)
@@ -154,15 +155,15 @@ function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () =
 
 ## 8. Как проверено
 
-- `test/contract/integrations-over-link.test.tsx`: настоящая связь с коротким сроком, stub-сервис, раздел и chip. С `--repeats 9` — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 72 mutant на оба ticket-а (364 и 376), все красные.
+- `test/contract/integrations-over-link.test.tsx`: настоящая связь с коротким сроком, stub-сервис, раздел и chip. С `--repeats 9` — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 96 mutant на оба ticket-а (364 и 376), все красные.
 - Полный run и e2e делает CI; gate fast не запускался.
 
 ## Проверить себя
 
 ### 1. Вход на другой Machine кончился отказом ровно между двумя вопросами экрана. Что увидит человек?
 Ответ: причину отказа: main хранит итог последнего входа и отдаёт его, не начиная нового.
-Строки: `src/main/integrations/auth/oauth.ts:922-927`
+Строки: `src/main/integrations/auth/oauth.ts:924-929`
 
 ### 2. Экран закрыли, пока вход идёт. Что остановится?
 Ответ: только вопросы экрана; сам вход идёт на той Machine дальше.
-Строки: `src/renderer/integrations/sign-in.ts:102-133`
+Строки: `src/renderer/integrations/sign-in.ts:125-157`
