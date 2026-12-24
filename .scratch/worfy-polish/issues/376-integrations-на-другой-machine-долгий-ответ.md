@@ -24,13 +24,13 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
 ## Готово, когда
 
 - [x] Test на двух Machine: вход длится дольше срока связи — строка ждёт и становится «Signed in»; вход отменён или отклонён там — причина здесь.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: то же из chip-а MCP.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: долгие tools приходят; потерянный ответ не назван ответом сервиса; после возврата связи статус верный.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
-  - evidence: commit pass · A long sign-in and a long answer over a link are not shown as a refusal (worfy-polish/376) · - - · 6b8918d98894d6c8bf56a07550805796a4249a0b
+  - evidence: commit pass · A long sign-in and a long answer over a link are not shown as a refusal (worfy-polish/376) · - - · d0366cd4f9e45d258eef210c52018aa283b12919
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -46,6 +46,10 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
 **Tools.** Вопрос повторяется, пока не вышел срок самой проверки (`TOOLS_CHECK_MS`, 2 минуты); повтор присоединяется к списку, который уже читается
 (`serviceToolsOf` в `src/main/integrations/proxy.ts`). Потерянный ответ назван именем Machine, а не ответом сервиса.
 
-**Возврат связи.** Раздел перечитывает статусы сам, когда Machine снова online или связь поднята заново. Срок ответа связи не менялся.
+**Закрытый экран** (review, раунд 1). Экран, которого уже нет, больше не спрашивает ни о входе, ни о tools и не показывает потерянный ответ
+отказом. Настоящий отказ сервиса он по-прежнему называет в toast-е.
+
+**Возврат связи.** Раздел перечитывает статусы сам, когда Machine снова online или связь поднята заново. Причина отказа сервиса при этом остаётся в строке.
+Срок ответа связи не менялся.
 
 Проверено на двух концах настоящей связи в одном процессе с коротким сроком, не на двух компьютерах. Mutant-ы — вместе с ticket-ом 364.

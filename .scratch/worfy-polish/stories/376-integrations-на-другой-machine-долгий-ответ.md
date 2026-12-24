@@ -10,14 +10,22 @@ Kind: pr · Epic: worfy-polish · Ticket: 376 · PR: - · Language: ru
 
 ## 2. Экран спрашивает о том же входе
 
-Code: `src/renderer/integrations/sign-in.ts:90-111` · key lines: 94, 95, 97, 103
+Code: `src/renderer/integrations/sign-in.ts:102-133` · key lines: 107, 108, 115, 128
 
 ```ts
       const ask = async (entry: Entry): Promise<SignInOutcome> => {
         let asked: string = channel
         let result: IpcResult<{ signIn: IntegrationSignIn }> = channel === 'integrations.signIn' ? await call(channel, { ...input, via }) : await call(channel, input)
         // The link stopped waiting and the sign-in goes on there: the same one again, as long as the screen shows it.
-        while (!result.ok && LINK_NO_ANSWER.test(result.error) && alive.current && entries.current.get(id) === entry) {
+        // Ended for the other way on another screen: that one, as long as this screen did not ask for the end itself.
+        while (!result.ok && alive.current && entries.current.get(id) === entry) {
+          const replaced = !entry.ending && result.error.includes(SIGN_IN_REPLACED)
+          if (!replaced && !LINK_NO_ANSWER.test(result.error)) break
+          if (replaced) {
+            entry.via = entry.via === 'browser' ? 'window' : 'browser'
+            const now = entry.via
+            setRunning((was) => ({ ...was, [id]: now }))
+          }
           const again = await call('integrations.signInFollow', input)
           // A build before ticket 376 has no such channel: what the link said stays the answer.
           if (!again.ok && !LINK_LOST_ANSWER.test(again.error) && !again.error.startsWith(handlerFailure('integrations.signInFollow', ''))) break
@@ -29,23 +37,25 @@ Code: `src/renderer/integrations/sign-in.ts:90-111` · key lines: 94, 95, 97, 10
         if (now !== undefined && now !== entry) return now.outcome
         entries.current.delete(id)
         setRunning((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
-        const reason = result.ok || entry.ending ? null : signInReason(asked, result.error)
-        setProblem(id, reason === null ? null : { via, reason })
+        const lost = !result.ok && LINK_LOST_ANSWER.test(result.error)
+        // Nobody asks after it any more, so a lost answer says nothing about the sign-in: it may go on there.
+        const reason = result.ok || entry.ending || (lost && !alive.current) ? null : signInReason(asked, result.error)
+        setProblem(id, reason === null ? null : { via: entry.via, reason, lost })
         if (result.ok) return { state: 'signed-in', signIn: result.value.signIn }
         if (reason === null) return { state: 'cancelled' }
         return { state: 'failed', reason }
       }
 ```
 
-- Что делает: когда связь не дождалась, спрашивает `integrations.signInFollow`, пока экран открыт, и показывает конец того же входа.
+- Что делает: когда связь не дождалась, спрашивает `integrations.signInFollow`, пока экран открыт, и показывает конец того же входа. За входом, который другой экран начал заново другим путём, следит так же.
 - Почему здесь: строка и chip названы в «Где в коде»; общий файл нужен, потому что вход из них один и тот же.
-- Без него: строка писала бы «did not answer in time» и снова давала Sign in, хотя вход на той Machine продолжается.
+- Без него: строка писала бы «did not answer in time» и снова давала Sign in, хотя вход на той Machine продолжается, а закрытый экран показывал бы toast с отказом.
 - Требование: [Что делаем](../issues/376-integrations-на-другой-machine-долгий-ответ.md#что-делаем)
 - Риски и пробелы test-ов: сборка без `signInFollow` на другой Machine получает прежний текст с пояснением, что вход там может идти; проверено на ответе-заглушке, не на старой сборке.
 
 ## 3. Main отвечает, чем кончился вход
 
-Code: `src/main/integrations/auth/oauth.ts:900-905` · key lines: 902, 903, 904
+Code: `src/main/integrations/auth/oauth.ts:922-927` · key lines: 924, 925, 926
 
 ```ts
   async follow(id: string): Promise<IntegrationSignIn> {
@@ -64,18 +74,19 @@ Code: `src/main/integrations/auth/oauth.ts:900-905` · key lines: 902, 903, 904
 
 ## 4. Долгий список tools
 
-Code: `src/renderer/integrations/IntegrationsSection.tsx:268-273` · key lines: 270, 273
+Code: `src/renderer/integrations/IntegrationsSection.tsx:272-278` · key lines: 274, 275, 278
 
 ```tsx
       let result = await call('integrations.tools', { projectId: project.id, id })
       // The link stopped waiting before the check did: asked again, it joins the one under way there (IntegrationProxy.serviceToolsOf).
-      while (!result.ok && LINK_NO_ANSWER.test(result.error) && shown.current && Date.now() - asked < TOOLS_CHECK_MS) result = await call('integrations.tools', { projectId: project.id, id })
+      while (!result.ok && LINK_NO_ANSWER.test(result.error) && shown.current && tests.current.get(id) === number && Date.now() - asked < TOOLS_CHECK_MS) result = await call('integrations.tools', { projectId: project.id, id })
+      if (tests.current.get(id) !== number) return
       const answer: ToolsAnswer = result.ok
         ? { state: 'known', ...result.value }
         : { state: 'known', status: { state: 'error', message: integrationReason('integrations.tools', result.error) }, tools: null, hidden: [], unanswered: true }
 ```
 
-- Что делает: повторяет вопрос, пока не вышел срок самой проверки (`TOOLS_CHECK_MS`), а потерянный ответ помечает `unanswered`.
+- Что делает: повторяет вопрос, пока не вышел срок самой проверки (`TOOLS_CHECK_MS`), а потерянный ответ помечает `unanswered`. Более ранний ответ не заменяет более поздний.
 - Почему здесь: `src/renderer/integrations/IntegrationsSection.tsx` назван в «Где в коде».
 - Без него: строка говорила бы «<host> answered: …», хотя сервис ничего не отвечал.
 - Требование: [Что делаем](../issues/376-integrations-на-другой-machine-долгий-ответ.md#что-делаем)
@@ -143,15 +154,15 @@ function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () =
 
 ## 8. Как проверено
 
-- `test/contract/integrations-over-link.test.tsx`: настоящая связь с коротким сроком, stub-сервис, раздел и chip. С `--repeats 9`, `pnpm lint` и `pnpm typecheck` — exit 0. 41 mutant на оба ticket-а (364 и 376), все красные.
+- `test/contract/integrations-over-link.test.tsx`: настоящая связь с коротким сроком, stub-сервис, раздел и chip. С `--repeats 9` — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. 72 mutant на оба ticket-а (364 и 376), все красные.
 - Полный run и e2e делает CI; gate fast не запускался.
 
 ## Проверить себя
 
 ### 1. Вход на другой Machine кончился отказом ровно между двумя вопросами экрана. Что увидит человек?
 Ответ: причину отказа: main хранит итог последнего входа и отдаёт его, не начиная нового.
-Строки: `src/main/integrations/auth/oauth.ts:900-905`
+Строки: `src/main/integrations/auth/oauth.ts:922-927`
 
 ### 2. Экран закрыли, пока вход идёт. Что остановится?
 Ответ: только вопросы экрана; сам вход идёт на той Machine дальше.
-Строки: `src/renderer/integrations/sign-in.ts:90-111`
+Строки: `src/renderer/integrations/sign-in.ts:102-133`

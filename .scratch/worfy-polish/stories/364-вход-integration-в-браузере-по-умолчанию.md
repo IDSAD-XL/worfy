@@ -10,7 +10,7 @@ Sign in открывал окно worfy. Google просил в нём passkey �
 
 ## 2. Listener берёт один ответ
 
-Code: `src/main/integrations/auth/oauth.ts:256-267` · key lines: 258, 264, 266
+Code: `src/main/integrations/auth/oauth.ts:255-266` · key lines: 257, 263, 265
 
 ```ts
   const server: Server = createServer((incoming, response) => {
@@ -35,20 +35,22 @@ Code: `src/main/integrations/auth/oauth.ts:256-267` · key lines: 258, 264, 266
 
 ## 3. Один вход на Integration
 
-Code: `src/main/integrations/auth/oauth.ts:866-894` · key lines: 869, 874, 884
+Code: `src/main/integrations/auth/oauth.ts:885-916` · key lines: 888, 894, 905, 906
 
 ```ts
   async signIn(id: string, request: { via: SignInVia } = { via: 'window' }): Promise<IntegrationSignIn> {
     const integration = this.integration(id)
     const before = this.running.get(id)
     if (before !== undefined && before.via === request.via) {
-      // A browser that does not open now does not end the sign-in in the page opened before.
-      await before.openAgain?.().catch(() => undefined)
+      // A browser that does not open now does not end the sign-in in the page opened before, and one that hangs does not
+      // hold its answer.
+      void before.openAgain?.().catch(() => undefined)
       return before.outcome
     }
-    before?.end(REPLACED)
+    before?.end(SIGN_IN_REPLACED)
     const control = new AbortController()
     let kept = false
+    const aborted = new Promise<void>((resolve) => control.signal.addEventListener('abort', () => resolve(), { once: true }))
     const attempt: Attempt = {
       via: request.via,
       end: (reason) => {
@@ -57,6 +59,7 @@ Code: `src/main/integrations/auth/oauth.ts:866-894` · key lines: 869, 874, 884
       openAgain: null,
       // The one before is closed whole first: its clean-up must not touch the client this one registers.
       outcome: Promise.resolve(before?.outcome.catch(() => undefined))
+        .then(() => Promise.race([this.signingOut.get(id), aborted]))
         .then(() => this.run(integration, attempt, control.signal, () => (kept = true)))
         .finally(() => {
           if (this.running.get(id) === attempt) this.running.delete(id)
@@ -69,15 +72,15 @@ Code: `src/main/integrations/auth/oauth.ts:866-894` · key lines: 869, 874, 884
   }
 ```
 
-- Что делает: тот же путь присоединяется к идущему входу и ещё раз открывает его страницу; другой путь завершает прежний вход и ждёт, пока тот закроется.
+- Что делает: тот же путь присоединяется к идущему входу и ещё раз открывает его страницу; другой путь завершает прежний вход и ждёт, пока тот закроется. Начатый во время Sign out вход ждёт его конца.
 - Почему здесь: `oauth.ts` назван в «Где в коде»; правило «один вход на Integration» записано в Amendment к ADR-0111.
-- Без него: старый вход, закрываясь, мог бы стереть client, который зарегистрировал новый.
+- Без него: старый вход, закрываясь, мог бы стереть client, который зарегистрировал новый, а Sign out — стереть вход, начатый после него.
 - Требование: [Что делаем](../issues/364-вход-integration-в-браузере-по-умолчанию.md#что-делаем)
 - Риски и пробелы test-ов: если token-ы уже сохранены, Cancel ничего не отменяет: вход уже состоялся.
 
 ## 4. Адрес listener-а в регистрации
 
-Code: `src/main/integrations/auth/oauth.ts:355-364` · key lines: 358
+Code: `src/main/integrations/auth/oauth.ts:351-360` · key lines: 354
 
 ```ts
 function clientMetadataOf(id: string, scope: string | undefined, redirectUrl: string = redirectUrlOf(id)): OAuthClientMetadata {
@@ -100,7 +103,7 @@ function clientMetadataOf(id: string, scope: string | undefined, redirectUrl: st
 
 ## 5. Какую страницу можно открыть
 
-Code: `src/main/integrations/auth/oauth.ts:687-691` · key lines: 689
+Code: `src/main/integrations/auth/oauth.ts:691-695` · key lines: 693
 
 ```ts
 function signInPage(url: URL): string {
@@ -118,31 +121,47 @@ function signInPage(url: URL): string {
 
 ## 6. Строка, пока вход идёт
 
-Code: `src/renderer/integrations/SignInLines.tsx:53-76` · key lines: 56, 58, 63, 66, 71
+Code: `src/renderer/integrations/SignInLines.tsx:50-89` · key lines: 61, 63, 72, 77, 82
 
 ```tsx
   return (
-    <div className="w-signing" data-testid="integration-signing-in" data-via={via}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      className={state === 'idle' ? 'w-signing w-signing--idle' : 'w-signing'}
+      data-testid={state === 'idle' ? undefined : failed ? 'integration-sign-in-failed' : 'integration-signing-in'}
+      data-via={via}
+      onFocus={() => (inside.current = true)}
+      onBlur={() => (inside.current = false)}
+    >
       <span role="status" className="w-signing__text">
-        {signingInText(via, machine)}
+        {via === undefined ? null : signingInText(via, machine)}
       </span>
       {via === 'browser' ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
-      {why}
-      <span className="w-signing__acts">
-        {via === 'browser' ? (
-          <>
+      {why === null ? null : (
+        <span role="alert" className="w-signing__problem" data-testid="integration-sign-in-problem">
+          {why}
+        </span>
+      )}
+      {via === undefined && !(failed && problem?.via === 'browser') ? null : (
+        <span className="w-signing__acts">
+          {via === 'browser' ? (
             <Button disabled={disabled} onClick={() => void signIns.openAgain(id)} data-testid="integration-open-again">
               Open again
             </Button>
-            <Button disabled={disabled} onClick={() => signIns.useWindow(id)} data-testid="integration-use-window">
+          ) : null}
+          {via === 'window' ? null : (
+            <Button disabled={disabled} onClick={via === undefined ? onUseWindow : () => signIns.useWindow(id)} data-testid="integration-use-window">
               Use a worfy window
             </Button>
-          </>
-        ) : null}
-        <Button disabled={disabled} onClick={() => void signIns.cancel(id)} data-testid="integration-sign-in-cancel">
-          Cancel
-        </Button>
-      </span>
+          )}
+          {via === undefined ? null : (
+            <Button disabled={disabled} onClick={() => void signIns.cancel(id)} data-testid="integration-sign-in-cancel">
+              Cancel
+            </Button>
+          )}
+        </span>
+      )}
     </div>
   )
 ```
@@ -160,15 +179,15 @@ Code: `src/renderer/integrations/SignInLines.tsx:53-76` · key lines: 56, 58, 63
 
 ## 8. Как проверено
 
-- Test-ы Integrations и их прямых пользователей, изменённые test-ы с `--repeats 9`, `pnpm lint`, `pnpm typecheck` — exit 0. 41 mutant на оба ticket-а (364 и 376), все красные.
+- Test-ы Integrations и их прямых пользователей, изменённые test-ы с `--repeats 9` (кроме «asks main once» в `mcp-chip`: с повторами он падает и без этих правок), `pnpm lint`, `pnpm typecheck` — exit 0. 72 mutant на оба ticket-а (364 и 376), все красные.
 - e2e через браузер-заглушку и через окно написан, но локально не запускался: его, как и полный run, делает CI. gate fast не запускался. Настоящий вход в сервис не проверялся.
 
 ## Проверить себя
 
 ### 1. Человек нажал «Use a worfy window», а вкладка браузера потом вернулась с верным кодом. Что произойдёт?
 Ответ: ничего: выбор другого пути завершил первый вход, его listener закрыт, а новый вход начинается после этого закрытия.
-Строки: `src/main/integrations/auth/oauth.ts:866-894`
+Строки: `src/main/integrations/auth/oauth.ts:885-916`
 
 ### 2. Почему браузеру не говорят «Signed in» сразу, как пришёл код?
 Ответ: код ещё надо обменять на token, и сервис может отказать; ответ страницы ждёт конца входа.
-Строки: `src/main/integrations/auth/oauth.ts:256-267`
+Строки: `src/main/integrations/auth/oauth.ts:255-266`

@@ -31,16 +31,16 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
 ## Готово, когда
 
 - [x] Test: Sign in и Re-sign in вызывают `via: 'browser'`; «Use a worfy window» во время входа закрывает listener и открывает окно; Cancel закрывает всё.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: ответ с чужим `state`, ответ после Cancel и второй ответ не меняют вход.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: отказ сервиса и адрес, который он не принял: строка возвращается к прежнему статусу с причиной.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: Linked machine: строка называет Machine.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0 · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [ ] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
 - [x] Mutant-ы красные.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/contract/integrations-over-link.test.tsx test/unit/integrations-section.test.tsx` exit 0, exit 1 on each of 41 mutants (with worfy-polish/376) · mac - · 4d122d52d1df29a189b0acc0b65dbe79ca3d5efe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 31 mutants of review round 1 (41 more in the first round, with worfy-polish/376) · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Вход в Jira через браузер по умолчанию с аккаунтом Google и passkey.
 
@@ -64,5 +64,10 @@ Linear, не проверено. Если порт занят или client за
 
 **Решение** записано в Amendment к ADR-0111: оно меняет ответ Q4 (а) spec-а `worfy-integrations`.
 
-Mutant-ы: 41 на этот ticket и 376 вместе, все красные. e2e через браузер-заглушку и через окно написан, запускает его CI. gate fast и приложение
+**После review (раунд 1).** Вход, который другой экран начал заново другим путём, chip и Health не показывают отказом, а следят за новым;
+причина прежнего отказа уходит, когда Integration подключена. Срок 10 минут один на весь вход. Код, verifier и `state` не попадают в текст
+ошибки и в журнал. Refresh, на который сервис ответил после нового входа или Sign out, ничего не пишет. Вход, начатый во время Sign out,
+ждёт его конца. Кнопки действий в chip-е — `Button` из `src/renderer/theme`. Focus остаётся в строке, когда её кнопка исчезла.
+
+Mutant-ы: 41 первого раунда и 31 второго на этот ticket и 376 вместе, все красные. e2e через браузер-заглушку и через окно написан, запускает его CI. gate fast и приложение
 локально не запускались, Windows не проверялась, настоящего входа в сервис не было. Снимки сделаны на вымышленных данных.
