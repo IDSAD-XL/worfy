@@ -33,12 +33,19 @@ Source: сообщение владельца и его согласие с оп
 ## Готово, когда
 
 - [x] Test: второе сообщение и сообщение после перезапуска продолжают ту же Session; «New chat» начинает новую.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat.test.ts test/contract/assistant-session-claude.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] Test: сжатие один раз в срок; нет его у короткого разговора, при новом сообщении до срока, после сна машины и при Limits; сбой сжатия разговор не теряет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat.test.ts test/unit/assistant-chat-app.test.ts test/contract/assistant-session-claude.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] Test: автоматическое пробуждение идёт в своей Session; его итог приходит в чат-Session со следующим сообщением как данные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] Test: resume не удался — новая Session, одна строка человеку, сообщение ушло один раз.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat.test.ts test/unit/assistant-window.test.ts test/contract/assistant-session-claude.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] Test: набор tools, запреты и подтверждения чата те же, что до изменения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session-options.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] Test: transcript не виден в Project-ах; расход, предел и остановка действуют.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-registry.test.ts test/contract/work-track-service.test.ts test/contract/work-track-transcripts.test.ts test/contract/usage-service.test.ts test/unit/agent-cost.test.ts test/unit/own-sessions.test.ts test/unit/assistant-chat.test.ts --repeats 9` exit 0 · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 38 mutants red · mac - · 89d04ca81947387b852f106c960a173b374f6d3f
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: разговор помнит сказанное раньше, после перезапуска worfy тоже.
   - needs: mac stable
