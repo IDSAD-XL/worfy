@@ -29,6 +29,7 @@ import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Select } from '../theme/Select'
+import { showToast } from '../toast/toasts'
 
 export interface ProjectSettingsProps {
   /** `path`, the repository root, opens "Edit profile"; without it the button is not shown. */
@@ -177,6 +178,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   })
   const [tab, setTab] = useState<'general' | 'integrations'>('general')
   const [profileSaved, setProfileSaved] = useState<string>()
+  // Of the window, not of the section "Team reviewer": Integrations takes the section away while its Session starts.
+  const [reviewer, setReviewer] = useState<ReviewerWork>(NO_REVIEWER_WORK)
   // The window gives the focus back to "Edit profile…" when it closes (theme/kit/Dialog.tsx).
   const closeProfile = (): void => setEditingProfile(false)
   // A Project of a Linked machine that shares it read-only (worfy-link ticket 25): the settings show, Save is off.
@@ -283,10 +286,33 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     // The own word list goes on its own `local` channel to the Masking store, never with the settings.
     const wordsSaved = wordsEdited ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
     setSaving(false)
+    if (wordsSaved?.ok === true) setLoadedWords(words)
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
     // "Edit profile" may hold edits of its own, and it would close with this window.
     else if (!editingProfileNow.current) onClose()
   }
+
+  /**
+   * "Build" or "Update" of the team reviewer was answered; `refused` — why no Session started. Started, the window closes,
+   * so the new Session Node is in sight, unless edits, "Edit profile" with edits of its own, or Integrations would close with it.
+   */
+  const reviewerBuilt = (refused: string | undefined): void => {
+    if (refused === undefined && !edited && !editingProfile && tab === 'general') return onClose()
+    setReviewer({ busy: false, started: refused === undefined, failure: refused })
+    if (tab === 'general') return
+    const key = `team-reviewer:${project.id}`
+    if (refused === undefined) showToast({ kind: 'success', key, text: `The team reviewer's Session has started on the Canvas of ${project.name}.` })
+    else showToast({ kind: 'error', key, text: `Team reviewer: ${refused}` })
+  }
+  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press. Closed
+  // meanwhile, nobody is told: the window open then is another one.
+  const reviewerBuiltNow = useRef(reviewerBuilt)
+  useEffect(() => {
+    reviewerBuiltNow.current = reviewerBuilt
+    return () => {
+      reviewerBuiltNow.current = () => undefined
+    }
+  })
 
   // The defaults depend on the Harness on the machine (worfy-harness ticket 12): main says which.
   // They are the defaults of the action templates: the shell chosen for the Terminals stays.
@@ -466,13 +492,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         </section>
       )}
 
-      <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} onBuilt={() => {
-          // "Edit profile" may hold edits of its own, and it would close with this window.
-          if (edited || editingProfile) return false
-          onClose()
-          return true
-        }}
-      />
+      <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} edited={edited} work={reviewer} onWork={setReviewer} onBuilt={(refused) => reviewerBuiltNow.current(refused)} />
 
       <p style={{ ...styles.hint, margin: '0 0 var(--space-1)' }}>Placeholders</p>
       <ul style={styles.placeholders} aria-label="Placeholders">
@@ -789,17 +809,29 @@ function CodeStoriesSection({ root, machine, readOnly }: CodeStoriesSectionProps
   )
 }
 
+/** What a button of "Team reviewer" does or did. */
+interface ReviewerWork {
+  /** main has not answered yet. */
+  busy: boolean
+  /** "Build" or "Update" started its Session, and the window stayed open. */
+  started: boolean
+  failure: string | undefined
+}
+
+const NO_REVIEWER_WORK: ReviewerWork = { busy: false, started: false, failure: undefined }
+
 interface TeamReviewerSectionProps {
   projectId: string
   /** As ProjectSettingsProps.machine: the calls go to the Project's Machine. */
   machine: string | null | undefined
   /** A Project of a Linked machine shared read-only: the state shows, the buttons do not. */
   readOnly: boolean
-  /**
-   * "Build" or "Update" started the Session: the dialog closes, so the new Session Node is in sight, and answers
-   * true. A dialog with edits not saved, or with "Edit profile" open, stays open and answers false, so the edits are not lost.
-   */
-  onBuilt: () => boolean
+  /** General has edits not saved: the line of a started Session says how to leave with them. */
+  edited: boolean
+  work: ReviewerWork
+  onWork: (work: ReviewerWork) => void
+  /** "Build" or "Update" was answered: undefined — its Session started, else why not. */
+  onBuilt: (refused: string | undefined) => void
 }
 
 /**
@@ -810,22 +842,14 @@ interface TeamReviewerSectionProps {
  * --refresh, which reads the pull requests since and shows the diff of the rules before it replaces
  * anything. "Delete" erases the private folder after a confirmation.
  */
-function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamReviewerSectionProps) {
+function TeamReviewerSection({ projectId, machine, readOnly, edited, work, onWork, onBuilt }: TeamReviewerSectionProps) {
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
   const [state, setState] = useState<TeamReviewerState>()
-  const [failure, setFailure] = useState<string>()
+  // Why the state could not be read.
+  const [unread, setUnread] = useState<string>()
   const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [started, setStarted] = useState(false)
-  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press. Closed
-  // meanwhile, nobody is told: the window open then is another one.
-  const builtNow = useRef(onBuilt)
-  useEffect(() => {
-    builtNow.current = onBuilt
-    return () => {
-      builtNow.current = () => true
-    }
-  })
+  const { busy, started } = work
+  const failure = work.failure ?? unread
 
   useEffect(() => {
     let active = true
@@ -833,7 +857,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
     void (machine === undefined ? invoke('projects.reviewer.get', id) : invokeOn(machine, 'projects.reviewer.get', id)).then((result) => {
       if (!active) return
       if (result.ok) setState(result.value)
-      else setFailure(result.error)
+      else setUnread(result.error)
     })
     return () => {
       active = false
@@ -841,28 +865,24 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
   }, [projectId, machine])
 
   const build = async (): Promise<void> => {
-    setBusy(true)
+    onWork({ ...work, busy: true })
     const result = await call('projects.reviewer.build', state?.status === 'built' ? { id: projectId, refresh: true } : { id: projectId })
-    setBusy(false)
-    if (!result.ok) {
-      setFailure(result.error)
-      return
-    }
+    if (!result.ok) return onBuilt(result.error)
     // The other windows close their offer by main's event; this one does not wait for it, and an older main on a Linked
     // machine sends none. A Project of another Machine than the window's has no offer here.
     if (machine === undefined || machine === windowMachine()) closeReviewOffer(projectId)
-    if (!builtNow.current()) setStarted(true)
+    onBuilt(undefined)
   }
 
   const remove = async (): Promise<void> => {
-    setBusy(true)
+    onWork({ ...work, busy: true })
     const result = await call('projects.reviewer.delete', { id: projectId })
-    setBusy(false)
+    onWork({ busy: false, started, failure: result.ok ? undefined : result.error })
     setConfirming(false)
     if (result.ok) {
-      setFailure(undefined)
+      setUnread(undefined)
       setState(result.value)
-    } else setFailure(result.error)
+    }
   }
 
   const buttons = !readOnly && state !== undefined && state.status !== 'unavailable'
@@ -896,7 +916,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
       ) : null}
       {started ? (
         <span role="status" style={styles.hint}>
-          The Session has started on the Canvas. Save or Cancel your changes to see it.
+          The Session has started on the Canvas. {edited ? 'Save or Cancel your changes to see it.' : 'Close this window to see it.'}
         </span>
       ) : null}
       {failure !== undefined ? (

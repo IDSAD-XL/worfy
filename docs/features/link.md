@@ -89,6 +89,7 @@ folders in one process.
 Both windows then say `Linked with <name>`, and each Machine lists the other under Machines. The link works both ways,
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
+Hiding the sidebar (⌘B) leaves the window open with the address and the code typed in it.
 
 **The addresses.** The window shows this Machine's local-network addresses and its Tailscale ones, which have a mark.
 While "Link through Tailscale" is off the server takes nobody over those: they come last, and the tooltip of the mark
@@ -518,7 +519,7 @@ per retry.
 | Access marks; routing a channel from a window | `src/shared/ipc/channels.ts`, `src/renderer/ipc.ts` |
 | Groups in the sidebar, reload on a new epoch, read-only level | `src/renderer/projects/useProjects.ts`, `src/renderer/projects/read-only.ts` |
 | The link state in the renderer; access lines | `src/renderer/machines/useMachines.ts` |
-| "Link a machine" | `src/renderer/machines/LinkMachineDialog.tsx` |
+| "Link a machine" | `src/renderer/machines/LinkMachineDialog.tsx`, which the shell draws through `src/renderer/machines/MachineDialogs.tsx` |
 | Remove and Change address | `src/renderer/machines/MachineDialogs.tsx`, `src/renderer/machines/ChangeAddressDialog.tsx`, `src/renderer/machines/machine-dialogs.ts` |
 | The dot; the toast about a file | `src/renderer/machines/machines-dot.ts`, `src/renderer/machines/useFileElsewhere.ts` |
 | Machines section; Projects groups; Settings → Machines; palette commands | `src/renderer/shell/sidebar/MachinesSection.tsx`, `src/renderer/shell/sidebar/ProjectsSection.tsx`, `src/renderer/settings/MachinesSection.tsx`, `src/renderer/palette/commands.ts` |

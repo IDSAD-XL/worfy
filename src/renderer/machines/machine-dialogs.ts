@@ -1,11 +1,12 @@
-// Which window of a Linked machine is open (worfy-link ticket 37), outside React: the sidebar's
+// Which window of the Linked machines is open (worfy-link ticket 37), outside React: the sidebar's
 // Machines section, Settings → Machines and the command palette open one through askRemoveMachine and
-// openChangeAddress; MachineDialogs.tsx, in the shell, shows it. Also the look the two windows share.
+// openChangeAddress, the Machines section and the checks of First run open "Link a machine…" through openLinkMachine;
+// MachineDialogs.tsx, in the shell, shows it. Also the look of the first two.
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
 import type { LayerName } from '../theme/kit/layer'
 
-type MachineDialog = { kind: 'remove' | 'address'; id: string }
+type MachineDialog = { kind: 'remove' | 'address'; id: string } | { kind: 'link' }
 
 export const useMachineDialog = create<{ dialog: MachineDialog | undefined }>(() => ({ dialog: undefined }))
 
@@ -17,6 +18,11 @@ export function askRemoveMachine(id: string): void {
 /** Opens "Change address…" of Linked machine `id`. */
 export function openChangeAddress(id: string): void {
   useMachineDialog.setState({ dialog: { kind: 'address', id } })
+}
+
+/** Opens "Link a machine" (LinkMachineDialog.tsx). */
+export function openLinkMachine(): void {
+  useMachineDialog.setState({ dialog: { kind: 'link' } })
 }
 
 export function closeMachineDialog(): void {

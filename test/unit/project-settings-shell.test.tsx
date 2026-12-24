@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reviewOfferKey, showReviewOffer } from '../../src/renderer/projects/review-offer'
 import { ProjectSettings } from '../../src/renderer/shell/ProjectSettings'
-import { isToastShown, resetToasts } from '../../src/renderer/toast/toasts'
+import { isToastShown, resetToasts, toasts } from '../../src/renderer/toast/toasts'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
 
 // The shell of a Project's Terminals in "Project settings…" (worfy-windows ticket 10). The field is
@@ -343,6 +343,65 @@ describe('Team reviewer in Project settings', () => {
     expect(within(section()).getByRole('alert').textContent).toBe('The Project is not in the list')
   })
 
+  // The tab General, and this section with it, goes away under Integrations (worfy-polish ticket 402).
+  describe('with the tab Integrations open when the answer comes', () => {
+    const tab = (name: string): Promise<void> => act(async () => void fireEvent.click(screen.getByRole('tab', { name })))
+    const said = (): string[] => toasts.getState().toasts.map((toast) => `${toast.kind}: ${toast.text}`)
+    async function buildThenIntegrations(): Promise<{ onClose: () => void; answer: (value: unknown) => Promise<void> }> {
+      let give: (value: unknown) => void = () => undefined
+      main.answers['projects.reviewer.build'] = new Promise((resolve) => (give = resolve)) as never
+      const { onClose } = await open()
+      await press('Build')
+      await tab('Integrations')
+      return { onClose, answer: (value) => act(async () => give(value)) }
+    }
+
+    it('a started Session is said by a toast, the window stays, and General says it too', async () => {
+      const { onClose, answer } = await buildThenIntegrations()
+      await answer({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(said()).toEqual([`success: The team reviewer's Session has started on the Canvas of ${PROJECT.name}.`])
+      await tab('General')
+      expect(within(section()).getByRole('status').textContent).toBe('The Session has started on the Canvas. Close this window to see it.')
+      fireEvent.change(screen.getByLabelText('Ship ticket'), { target: { value: 'x' } })
+      expect(within(section()).getByRole('status').textContent).toBe('The Session has started on the Canvas. Save or Cancel your changes to see it.')
+    })
+
+    it('a refusal is said by a toast and on General', async () => {
+      const { answer } = await buildThenIntegrations()
+      await answer({ ok: false, error: 'The Project is not in the list' })
+      expect(said()).toEqual(['error: Team reviewer: The Project is not in the list'])
+      await tab('General')
+      expect(within(section()).getByRole('alert').textContent).toBe('The Project is not in the list')
+      expect(button('Build').disabled).toBe(false)
+    })
+
+    it('with General open the section alone says it: no toast', async () => {
+      main.answers['projects.reviewer.build'] = { ok: false, error: 'The Project is not in the list' }
+      await open()
+      await press('Build')
+      expect(within(section()).getByRole('alert').textContent).toBe('The Project is not in the list')
+      expect(said()).toEqual([])
+    })
+
+    it('back on General before the answer, "Build" cannot be pressed again, and the window then closes as before', async () => {
+      const { onClose, answer } = await buildThenIntegrations()
+      await tab('General')
+      expect(button('Build').disabled).toBe(true)
+      await answer({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(said()).toEqual([])
+    })
+
+    it('the window closed before the answer: nothing is said', async () => {
+      const { onClose, answer } = await buildThenIntegrations()
+      cleanup()
+      await answer({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
+      expect(said()).toEqual([])
+      expect(onClose).not.toHaveBeenCalled()
+    })
+  })
+
   // worfy-polish ticket 360: the toast's own "Build" would start a second Session.
   describe('with the offer to build it on screen', () => {
     const offered = (): boolean => isToastShown(reviewOfferKey(PROJECT.id))
@@ -424,6 +483,17 @@ describe('Team reviewer in Project settings', () => {
     expect(asked('projects.reviewer.delete')).toEqual([{ machine: 'mini-machine', channel: 'projects.reviewer.delete', input: { id: PROJECT.id } }])
     await press('Build')
     expect(asked('projects.reviewer.build')).toEqual([{ machine: 'mini-machine', channel: 'projects.reviewer.build', input: { id: PROJECT.id } }])
+  })
+
+  it('a refused "Delete" says why and can be pressed again', async () => {
+    main.answers['projects.reviewer.get'] = { ok: true, value: { status: 'built', builtAt: BUILT_AT, pullRequests: 4 } }
+    main.answers['projects.reviewer.delete'] = { ok: false, error: 'the folder is in use' }
+    await open()
+    await press('Delete')
+    await press('Delete')
+    expect(within(section()).getByRole('alert').textContent).toBe('the folder is in use')
+    expect(stateText()).toBe('Built 2026-11-01, 4 PRs')
+    expect(button('Delete').disabled).toBe(false)
   })
 
   it('"Delete" asks first: "Keep" deletes nothing, "Delete" erases and shows the state after', async () => {
