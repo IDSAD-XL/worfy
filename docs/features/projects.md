@@ -170,11 +170,20 @@ GitHub, no model. A read-only screen of a Linked machine does not ask.
 Esc and Cancel close the dialog and stop a running draft, but not while Connect writes. A click outside closes it only on
 the Mode step. Once the mode, the Workflow folder or a field of the draft is changed, a click outside does not close it,
 and Esc and Cancel ask "Close without saving your edits?" first, on every step: "Discard edits" closes the dialog, "Keep
-editing", Esc or a further edit goes back to it. A draft nobody changed, with the account the form chose by itself, and
-a change taken back are no edits.
+editing", Esc or a further edit goes back to it. A draft nobody changed is lost work of its Session too, with the account
+the form chose by itself or a change taken back: there the question is "Close without connecting? The draft Claude wrote
+will be lost.", with "Keep draft" and "Discard draft". "Choose another folder…" and "First-run checks…" ask the same, and
+go on once the edits or the draft are discarded.
+
+A step that answers late, for example of a slow Linked machine, changes nothing on screen once "Add project" was closed or
+started anew: it opens no window, and the open one keeps its folder and answers. A Project the late step did add joins the
+list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it.
+Another folder always starts the form from its first step.
 
 Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
-"Remove project…" stay with what was typed in them. A message about them waits above the list until the sidebar is back.
+"Remove project…" stay with what was typed in them. While the Projects section is not on screen, with the sidebar hidden
+or another section in it, a toast says why something failed, a folder that does not fit for example. Any other message
+waits above the list.
 
 **The GitHub account.** The form lists the accounts gh knows for the hosts of the folder's `origin` remotes, each with its
 write access. Preselected is the active account with write access, else the first account with it, else none. The choice
@@ -494,7 +503,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   `fetched_at`, the last read of the history, and only without either the time the skill file was written. `<N> PRs`
   and the short history come from `meta.json` of `review-history`. After an update the person accepted, the date is
   that of the update and `<N>` adds the pull requests it read (`analysed_pull_requests`), until a whole build reads the
-  history again. "Build" starts the same Session as the offer and closes the dialog. Once built, "Update" takes its place and starts the
+  history again. "Build" starts the same Session as the offer and closes the dialog, or says so in it and in a toast when
+  the tab Integrations is open by then. Once built, "Update" takes its place and starts the
   Session of the reminder, with `--refresh`. "Delete"
   asks first, then erases that folder and nothing else. A read-only Linked machine sees the state without the buttons.
   Once built, the reviewer reaches every Claude Code Session of the Project that a person is at, as `/human-review`: the

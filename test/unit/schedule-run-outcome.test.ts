@@ -22,7 +22,7 @@ import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -30,7 +30,7 @@ import { TASKS_GRACE_MS } from '../../src/shared/autopilot/cycle'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import type { SessionAccount } from '../../src/shared/vendors/account'
-import { scheduledRunSchema } from '../../src/shared/schedules/schedule'
+import { SCHEDULE_HISTORY_MAX, scheduledRunSchema } from '../../src/shared/schedules/schedule'
 
 const SCHEDULE_ID = '0b5f2d1c-7a3e-4c8b-9d6f-1e2a3b4c5d6e'
 const ROOT = '/projects/demo'
@@ -964,6 +964,93 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect(h.notes).toEqual([])
   })
 
+  describe('a quit in the wait for the turn after the last task (worfy-polish ticket 403)', () => {
+    /** worfy goes `ms` into the wait of a run whose last turn ended with `end`; the line it leaves. */
+    const quitInTheWait = async (end: AgentEvent, meanwhile: AgentEvent[] = []) => {
+      let departing = false
+      const h = harness({ departing: () => departing })
+      await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      for (const event of [state('busy'), tasks('t1'), end, state('idle'), tasks()]) h.session.emit(event)
+      await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS / 2)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+      departing = true
+      for (const event of [...meanwhile, state('closed')]) h.session.emit(event)
+      await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS)
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+      expect(h.lines).toHaveLength(1)
+      expect(h.notes).toEqual([])
+      return structuredClone(h.lines[0]!)
+    }
+
+    it.each([
+      ['Done', result(), { kind: 'done' }],
+      ['an Error', result({ isError: true, error: 'API Error: 500' }), { kind: 'error', reason: 'API Error: 500' }],
+    ] as const)('the run is over, %s: the start after does not continue it', async (_name, end, outcome) => {
+      const left = await quitInTheWait(end)
+      expect(left).toMatchObject({ outcome: null, closing: { at: PLANNED, outcome }, worktree: WORKTREE })
+      const h = harness()
+      const resume = vi.fn(() => Promise.resolve<RunSession>(h.session))
+      const { line } = await h.runs.afterRestart(SCHEDULE_ID, left, resume)
+      expect(resume).not.toHaveBeenCalled()
+      expect(line).toMatchObject({ outcome, worktree: null })
+      expect(h.removed).toEqual([WORKTREE])
+    })
+
+    it('a message a person wrote as worfy went, which waits in the queue, makes it Needs you', async () => {
+      expect(await quitInTheWait(result(), [queue('one more thing')])).toMatchObject({ outcome: null, closing: { outcome: { kind: 'needs-you', reason: 'you wrote in its Session' } } })
+    })
+
+    it('a turn that started after the task is work under way: cut off, whatever the quit makes of it', async () => {
+      const left = await quitInTheWait(result(), [state('busy'), result({ interrupted: true }), state('idle')])
+      expect(left).toMatchObject({ outcome: null, endedAt: null })
+      expect(left).not.toHaveProperty('closing')
+    })
+
+    it('a task the quit itself ended is work under way: cut off, whatever comes between it and the close', async () => {
+      let departing = false
+      const { h } = await waiting({ departing: () => departing })
+      departing = true
+      for (const event of [tasks(), queue(), state('closed')]) h.session.emit(event)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null })
+      expect(h.lines.at(-1)).not.toHaveProperty('closing')
+    })
+
+    it('a quit called off after a task ended in it: the run ends by its last turn, as ever', async () => {
+      let departing = false
+      const { h, ended } = await waiting({ departing: () => departing })
+      departing = true
+      h.session.emit(tasks())
+      departing = false
+      await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS)
+      expect((await ended).outcome).toEqual({ kind: 'done' })
+    })
+
+    it('a run past its 2 hours in that wait is Timed out, whatever its last turn ended with', async () => {
+      let departing = false
+      const { h } = await waiting({ departing: () => departing })
+      h.session.emit(tasks())
+      void h.runs.timeOut(SCHEDULE_ID, MINUTE)
+      departing = true
+      h.session.emit(state('closed'))
+      expect(h.lines.at(-1)).toMatchObject({ outcome: null, closing: { outcome: { kind: 'timed-out' } } })
+      await vi.advanceTimersByTimeAsync(MINUTE)
+    })
+
+    it('a task ended in a quit that was called off says nothing of the next quit', async () => {
+      let departing = false
+      const { h } = await waiting({ departing: () => departing })
+      departing = true
+      h.session.emit(tasks())
+      departing = false
+      for (const event of [state('busy'), tasks('t2'), result(), state('idle'), tasks()]) h.session.emit(event)
+      departing = true
+      h.session.emit(state('closed'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.lines.at(-1)).toMatchObject({ outcome: null, closing: { outcome: { kind: 'done' } } })
+    })
+  })
+
   it("the quit's own Interrupt is no person's: the run is cut off, not given to anybody", async () => {
     const h = harness({ departing: () => true })
     await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
@@ -1433,6 +1520,237 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('ScheduledRuns: the end of a run that could not be written (worfy-polish ticket 403)', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  const FAILED = [{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1', root: ROOT }]
+  const failure = result({ isError: true, error: 'API Error: 500' })
+
+  /** A harness whose disk is full while `disk.full`; from the last write of a run on with `from: 'outcome'`, at any write else. */
+  function onDisk(over: Parameters<typeof harness>[0] = {}, from: 'outcome' | 'any' = 'outcome') {
+    const disk = { full: true, tries: [] as number[], gone: false, unreadable: false, noHistory: false, code: 'ENOSPC', log: [] as string[] }
+    const lines: ScheduledRun[] = []
+    const current = schedule()
+    const h = harness({
+      store: {
+        get: () => {
+          if (disk.gone) throw new Error(`No schedule with id ${SCHEDULE_ID}`)
+          if (disk.unreadable) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' })
+          return current
+        },
+        history: () => {
+          if (disk.noHistory) throw new Error('EIO: i/o error, read')
+          return [...lines].reverse()
+        },
+        putRun: (_id, line) => {
+          if (disk.gone) throw new Error(`No schedule with id ${SCHEDULE_ID}`)
+          if (line.outcome !== null) disk.tries.push(Date.now())
+          if (disk.full && (from === 'any' || line.outcome !== null)) throw Object.assign(new Error(`${disk.code}: open '/data/.runs.json.${disk.tries.length}.tmp'`), { code: disk.code })
+          const index = lines.findIndex((each) => each.id === line.id)
+          if (index === -1) lines.push(line)
+          else lines[index] = line
+        },
+        pause: () => current,
+        dropConsent: () => current,
+      },
+      log: (message) => disk.log.push(message),
+      ...over,
+    })
+    return { h, disk, lines }
+  }
+
+  it('is tried again after a growing pause until it is written, and told once, then', async () => {
+    const { h, disk, lines } = onDisk()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    // The run is over for worfy: the next date does not wait for the disk.
+    expect((await ended).outcome).toEqual({ kind: 'error', reason: 'API Error: 500' })
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    expect(lines).toEqual([expect.objectContaining({ outcome: null, closing: { at: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } } })])
+    expect(h.notes).toEqual([])
+    await vi.advanceTimersByTimeAsync(5 * HOUR)
+    const pauses = disk.tries.slice(1).map((at, n) => at - disk.tries[n]!)
+    expect(pauses.slice(0, 3)).toEqual([WRITE_RETRY_MS, 2 * WRITE_RETRY_MS, 4 * WRITE_RETRY_MS])
+    expect(Math.max(...pauses)).toBe(WRITE_RETRY_MAX_MS)
+    expect(h.notes).toEqual([])
+    // Hours of it leave one timer and one line of the log.
+    expect(vi.getTimerCount()).toBe(1)
+    expect(disk.log.filter((line) => line.includes('not written'))).toHaveLength(1)
+    disk.full = false
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MAX_MS)
+    expect(lines).toEqual([expect.objectContaining({ endedAt: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' }, worktree: null })])
+    expect(lines[0]).not.toHaveProperty('closing')
+    expect(h.notes).toEqual(FAILED)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(h.notes).toEqual(FAILED)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('worfy goes before it is written: the start after writes it and tells of it, the first and only time', async () => {
+    const gone = onDisk()
+    await gone.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(gone.h.notes).toEqual([])
+    const h = harness()
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, structuredClone(gone.lines[0]!), null)
+    expect(line).toMatchObject({ endedAt: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } })
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('no line of the run is on the disk: the start after has nothing to tell of, so it is told at once, and its line comes later', async () => {
+    const { h, disk, lines } = onDisk({}, 'any')
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.notes).toEqual(FAILED)
+    disk.full = false
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+    expect(lines).toEqual([expect.objectContaining({ outcome: { kind: 'error', reason: 'API Error: 500' } })])
+    expect(h.notes).toEqual(FAILED)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([
+    ['another run is unfinished there', '00000000-0000-4000-8000-000000000009', null],
+    ['the line of its date there is a «Missed» of the quit', '00000000-0000-4000-8000-000000000001', { kind: 'missed', reason: 'worfy closed', count: 1 }],
+  ] as const)('so it is when %s', async (_name, id, outcome) => {
+    const { h, lines } = onDisk({}, 'any')
+    lines.push({ ...cutOffLine({}), id, outcome })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED, '00000000-0000-4000-8000-000000000001')
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('so it is when the history cannot be read: no start is known to tell of it', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    disk.noHistory = true
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('the log says each new cause once', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const failures = (): number => disk.log.filter((line) => line.includes('not written')).length
+    expect(failures()).toBe(1)
+    disk.code = 'EACCES'
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(failures()).toBe(2)
+  })
+
+  it('worfy goes in the pause, the disk free again: how it ended is on the line, and the start after ends it so and tells of it once', async () => {
+    const gone = onDisk({}, 'any')
+    gone.disk.full = false
+    await gone.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.disk.full = true
+    gone.h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    // Nothing on the disk says that the run is over: a start would take it for cut off.
+    expect(gone.lines[0]).not.toHaveProperty('closing')
+    gone.disk.full = false
+    gone.h.runs.recordUnwritten()
+    expect(gone.lines).toEqual([expect.objectContaining({ outcome: null, endedAt: null, closing: { at: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } } })])
+    // Notifications have stopped by then, and no later try writes an end nobody hears of.
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(gone.h.notes).toEqual([])
+    expect(gone.lines[0]?.outcome).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    const h = harness()
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, structuredClone(gone.lines[0]!), null)
+    expect(line).toMatchObject({ endedAt: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } })
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('at that last try a run already told of gets its outcome, and one cut off by a restart stays as it was', async () => {
+    const told = onDisk({}, 'any')
+    await told.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    told.h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    const cut = onDisk()
+    cut.lines.push(cutOffLine({}))
+    await cut.h.runs.afterRestart(SCHEDULE_ID, cut.lines[0]!, null)
+    for (const { h, disk } of [told, cut]) {
+      disk.full = false
+      h.runs.recordUnwritten()
+    }
+    expect(told.lines).toEqual([expect.objectContaining({ outcome: { kind: 'error', reason: 'API Error: 500' } })])
+    expect(told.h.notes).toEqual(FAILED)
+    expect(cut.lines).toEqual([cutOffLine({})])
+  })
+
+  it('the disk full again later: the end of the next run is tried again too', async () => {
+    const { h, disk, lines } = onDisk()
+    for (const n of [1, 2]) {
+      disk.full = true
+      await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(failure)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.notes).toHaveLength(n - 1)
+      disk.full = false
+      await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+      expect(lines.map(({ outcome }) => outcome?.kind)).toEqual(Array(n).fill('error'))
+      expect(h.notes).toHaveLength(n)
+    }
+  })
+
+  it('a list of Schedules that cannot be read does not make it deleted', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    disk.unreadable = true
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+    expect(h.notes).toEqual([])
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('its Schedule is deleted meanwhile: it is told, and nothing is tried any more', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    disk.gone = true
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+    expect(h.notes).toEqual(FAILED)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('so is the end of a run that did not start, and of one not continued after a restart', async () => {
+    const start = onDisk({ startSession: () => Promise.reject(new Error('no agent')) })
+    const { line } = await start.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'error', reason: 'The Session could not start: no agent' })
+    const cut = onDisk()
+    cut.lines.push(cutOffLine({}))
+    await cut.h.runs.afterRestart(SCHEDULE_ID, cut.lines[0]!, null)
+    for (const { h, disk, lines } of [start, cut]) {
+      expect(h.notes).toEqual([])
+      expect(lines[0]?.outcome).toBeNull()
+      disk.full = false
+    }
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+    expect(start.h.notes.map(({ body }) => body)).toEqual(['Failed in demo: The Session could not start: no agent'])
+    expect(cut.h.notes.map(({ body }) => body)).toEqual([INTERRUPTED_BODY])
+    for (const { lines } of [start, cut]) expect(lines[0]?.outcome).not.toBeNull()
+  })
+
+  it('no more ends of one Schedule wait than its history holds: the oldest go, one timer for all', async () => {
+    const { h, disk, lines } = onDisk({ startSession: () => Promise.reject(new Error('no agent')) })
+    for (let n = 0; n < SCHEDULE_HISTORY_MAX + 5; n++) await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(vi.getTimerCount()).toBe(1)
+    disk.full = false
+    await vi.advanceTimersByTimeAsync(WRITE_RETRY_MS)
+    expect(lines.map(({ outcome }) => outcome === null)).toEqual([...Array<boolean>(5).fill(true), ...Array<boolean>(SCHEDULE_HISTORY_MAX).fill(false)])
+    expect(h.notes).toHaveLength(SCHEDULE_HISTORY_MAX)
   })
 })
 

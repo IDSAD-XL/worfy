@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { z } from 'zod'
 import { create } from 'zustand'
-import type { Layout } from '../../../shared/layout/types'
+import { replacesUnseen, type Layout } from '../../../shared/layout/types'
 import { invoke, readableReason, windowMachine } from '../../ipc'
 import { showToast } from '../../toast/toasts'
 import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
@@ -14,7 +14,8 @@ import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
 // - The Canvas sends it again (useResendUnsaved): at once when it is there, then every RESEND_MS while it stays.
 // - Each time main's own Layout is read first, by the rule of `textVersion` (src/main/mcp/canvas-server.ts): the text
 //   replaces only a text it was typed over (`known`) or an empty one. When someone else changed the note meanwhile,
-//   nothing is written, and the note offers to keep both.
+//   nothing is written, and the note offers to keep both. Every write names the texts it may replace (`textOver`), and
+//   main compares once more as it writes; an older worfy on a Linked machine does not know the field and only writes.
 // - A note deleted meanwhile has nowhere to show the text: a toast offers it to copy.
 // - Only the notes of the Project on screen are sent; those of another one wait until its Canvas opens.
 // - shortcut: two windows that both hold an unsaved text of one note have one entry in the storage, the later one, redo
@@ -105,13 +106,20 @@ function drop(key: string): void {
   }
 }
 
+/**
+ * Whether the window's copy of the note, `now`, proves that main has the unsaved text: it is the text sent last, and main
+ * had none like it before. Otherwise the copy may be older than a write whose answer was lost, and only the resend, which
+ * reads main's own, can tell (worfy-polish ticket 401).
+ */
+export const toldSaved = (note: UnsavedNote, now: string): boolean => now === note.text && note.known.indexOf(now) === note.known.length - 1
+
 /** main has `text` in the note: it is no longer unsaved, unless more was typed since. */
 export function noteSaved(key: string, text: string): void {
   if (unsavedNote(key)?.text === text) drop(key)
 }
 
 /** Whether the note now has a text of someone else, which the unsaved one would replace unseen. */
-export const changedElsewhere = (note: UnsavedNote, now: string): boolean => now !== '' && now !== note.text && !note.known.includes(now)
+export const changedElsewhere = (note: UnsavedNote, now: string): boolean => replacesUnseen(now, note.text, note.known)
 
 /** A note's text in a Layout; undefined when the note is not there. */
 function textIn(layout: Layout | undefined, nodeId: string): string | undefined {
@@ -151,7 +159,7 @@ async function resend(projectId: string, nodeId: string, layout: Layout): Promis
   if (now === note.text) return saved(projectId, nodeId, note)
   if (changedElsewhere(note, now)) return
   keepUnsaved(key, { ...note, known: [now, note.text] })
-  const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text } })
+  const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text }, textOver: [now] })
   if (refusal === undefined) return saved(projectId, nodeId, note)
   const left = unsavedNote(key)
   if (left !== undefined) keepUnsaved(key, { ...left, reason: refusal })

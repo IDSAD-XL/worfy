@@ -230,6 +230,26 @@ describe('layout store: operations', () => {
     expect(store.get(PROJECT)).toEqual(before)
   })
 
+  it('patchData with textOver is refused when the text is another one by now, and nothing changes', async () => {
+    const write = (text: string, textOver?: string[]) => apply({ op: 'patchData', id: 'n1', data: { text }, ...(textOver === undefined ? {} : { textOver }) })
+    await applied(note('n1', { data: { text: 'theirs' } }))
+    const before = store.get(PROJECT)
+    electron.sent.length = 0
+    for (const over of [[], ['seen'], ['seen', '']]) expect(await write('mine', over)).toEqual({ ok: false, error: expect.stringMatching(/changed elsewhere/) })
+    expect(store.get(PROJECT)).toEqual(before)
+    expect(electron.sent).toEqual([])
+    // Over a text the writer knows, over the same text, and over an empty one, which has nothing to lose.
+    expect(await write('mine', ['seen', 'theirs'])).toMatchObject({ ok: true })
+    // The other windows hear of the write without the texts it could replace.
+    expect(electron.sent.map((message) => (message.payload as { op?: unknown }).op)).toStrictEqual([{ op: 'patchData', id: 'n1', data: { text: 'mine' } }])
+    expect(await write('mine', [])).toMatchObject({ ok: true })
+    expect(await write('', ['mine'])).toMatchObject({ ok: true })
+    expect(await write('again', ['seen'])).toMatchObject({ ok: true })
+    // Without it, as an older worfy on a Linked machine sends it: written over anything.
+    expect(await write('over it')).toMatchObject({ ok: true })
+    expect(nodeOf(store.get(PROJECT).layout, 'n1')?.data).toEqual({ text: 'over it' })
+  })
+
   it('a Project that is not in the list has no Layout', async () => {
     expect(await call('layout.get', { projectId: 'nope-00000000' })).toEqual({ ok: false, error: expect.stringMatching(/No Project with id nope-00000000/) })
     expect(await apply(note('n1'), 'nope-00000000')).toMatchObject({ ok: false })

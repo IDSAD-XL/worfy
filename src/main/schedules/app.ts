@@ -3,7 +3,8 @@
 // scheduler (scheduler.ts) over main's clock and the system's sleep. src/main/index.ts starts it after the attention
 // core, whose items it raises, and stops it on will-quit. A run a restart cut off goes on after the checks of
 // continuity.ts, over the same parts of the machine as a person's Session (restartCheckParts; ticket 16, ADR-0108), and
-// a Session the quit closes leaves its run cut off (the registry's isDeparting). worfy-polish 218: the model of a Codex
+// a Session the quit closes leaves its run cut off (the registry's isDeparting; by it the scheduler takes no date then,
+// worfy-polish 403). worfy-polish 218: the model of a Codex
 // run is checked against the models a live Codex Session lists, Remove worktree of the history comes here, and each
 // change of a Project's PR inbox puts the PR of a run's branch on its line. worfy-polish 342: the repositories of a
 // Project over several are those its Profile names at the start of the run (projectRepositories), and a PR of such a run
@@ -212,6 +213,7 @@ export function startSchedules(power: PowerEvents): () => void {
     runs: appScheduledRuns(),
     projectPaused,
     keepAwake: () => new KeepAwake(electronPowerDeps(), 'prevent-app-suspension'),
+    departing: () => sharedRegistry().isDeparting(),
     now: appNow,
     restart: restartRun,
     onChange: (listener) => {
@@ -225,6 +227,7 @@ export function startSchedules(power: PowerEvents): () => void {
   appScheduler = scheduler
   return () => {
     scheduler.stop()
+    appScheduledRuns().recordUnwritten()
     stopPower()
     stopPrs()
   }

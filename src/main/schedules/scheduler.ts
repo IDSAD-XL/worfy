@@ -20,6 +20,10 @@
 //   (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped: Project is paused» and no notification; a Run now (runNow, ticket 08), which a person clicks, goes. The rest is
 //   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
 //   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
+// - While worfy goes (`departing`: from the start of a quit or an Update to will-quit, seconds, worfy-polish ticket 403) no
+//   date is dealt with: it stays due, for the catch-up of the next start. A date whose run waits its turn waits on, and
+//   gets its «Missed (1)» at will-quit; a Run now is refused. The scheduler looks again every QUIT_LOOK_MS: once the quit
+//   is called off, the dates that came meanwhile go on by the rules above.
 // - A run goes at most RUN_LIMIT_MS from its start by the clock: then its turn is interrupted, and a minute later
 //   (TIMEOUT_GRACE_MS) it is stopped if the turn has not ended; the outcome is Timed out (ScheduledRuns.timeOut).
 // - FAILURES_TO_PAUSE runs in a row that ended Error or Timed out pause the Schedule «after 3 failed runs» with an
@@ -67,8 +71,17 @@ export const FAILURES_TO_PAUSE = 3
 /** How long the scheduler waits before it tries again a date it could not deal with (a write that failed). */
 export const RETRY_MS = 60_000
 
+/** How often the scheduler looks whether worfy still goes, while it does (`departing`). */
+export const QUIT_LOOK_MS = 1_000
+
 /** Why a Run now did not start while worfy quits. */
 const QUITTING = 'worfy is quitting: the run did not start'
+
+/**
+ * What a failure is told apart by in the log: its code (ENOSPC, EACCES), since the text of an error of the file system may
+ * name a new temporary file each time (writeJsonFile); without one, its text.
+ */
+export const causeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? String(error)
 
 /** How many dates are counted at once: the rule's own check counts 500. */
 const BATCH = 500
@@ -96,6 +109,8 @@ export interface ScheduleSchedulerDeps {
   projectPaused(projectId: string): boolean
   /** A new keep-awake, for one run. */
   keepAwake(): RunKeepAwake
+  /** Whether worfy goes: a quit or an Update has begun (SessionRegistry.isDeparting). Without it, only stop() tells. */
+  departing?(): boolean
   /** main's clock, ms. */
   now(): number
   /**
@@ -219,6 +234,10 @@ export class ScheduleScheduler {
   private readonly reasons = new Map<string, { first: number; reason: MissedReason }>()
   /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
   private failedAt: number | null = null
+  /** Why the dates of a Schedule could not be dealt with at the last look (causeOf): the log says each cause once, not at every try. */
+  private readonly failing = new Map<string, string>()
+  /** The dates whose turn came while worfy goes: each waits here for the end of that (letGo). */
+  private held: (() => void)[] = []
   private unsubscribe: (() => void) | null = null
 
   constructor(private readonly deps: ScheduleSchedulerDeps) {}
@@ -323,6 +342,16 @@ export class ScheduleScheduler {
       }
     }
     this.launching.clear()
+    this.letGo()
+  }
+
+  private departing(): boolean {
+    return this.deps.departing?.() === true
+  }
+
+  /** The dates held while worfy went look again: the quit was called off, or the scheduler stopped. */
+  private letGo(): void {
+    for (const go of this.held.splice(0)) go()
   }
 
   /** The Mac goes to sleep: the timer stands. */
@@ -346,7 +375,7 @@ export class ScheduleScheduler {
    * run ended before it could; rejects with the reason when nothing started at its turn (paused, deleted, worfy quits).
    */
   runNow(scheduleId: string): Promise<void> {
-    if (!this.started) return Promise.reject(new Error(QUITTING))
+    if (!this.started || this.departing()) return Promise.reject(new Error(QUITTING))
     const schedule = this.list().find(({ id }) => id === scheduleId)
     if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
     if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
@@ -392,6 +421,7 @@ export class ScheduleScheduler {
   plan(): void {
     this.clear()
     if (!this.started || this.asleep) return
+    if (this.departing()) return this.tickIn(QUIT_LOOK_MS)
     const now = this.deps.now()
     let next = Infinity
     for (const schedule of this.list()) {
@@ -402,7 +432,10 @@ export class ScheduleScheduler {
     for (const { at, timingOut } of this.deadlines.values()) if (!timingOut) next = Math.min(next, at)
     if (next === Infinity) return
     const retry = this.failedAt !== null && now - this.failedAt < RETRY_MS
-    const wait = next <= now ? (retry ? RETRY_MS : 0) : Math.min(next - now, MAX_TIMER_MS)
+    this.tickIn(next <= now ? (retry ? RETRY_MS : 0) : Math.min(next - now, MAX_TIMER_MS))
+  }
+
+  private tickIn(wait: number): void {
     this.timer = (this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => {
       this.timer = null
       this.tick('timer')
@@ -443,12 +476,19 @@ export class ScheduleScheduler {
       this.log(`[schedules] ${scheduleId}: the run went past 2 hours`)
       void this.deps.runs.timeOut(scheduleId, TIMEOUT_GRACE_MS).catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the run could not be timed out`, error))
     }
+    // Every date stays due: for the next start, or for the look after the quit was called off.
+    if (this.departing()) return this.plan()
+    this.letGo()
     this.failedAt = null
     for (const schedule of this.list()) {
       try {
         this.due(schedule, now, from)
+        this.failing.delete(schedule.id)
       } catch (error) {
         this.failedAt = now
+        const cause = causeOf(error)
+        if (this.failing.get(schedule.id) === cause) continue
+        this.failing.set(schedule.id, cause)
         this.log(`[schedules] ${schedule.id}: the dates due could not be dealt with`, error)
       }
     }
@@ -539,6 +579,12 @@ export class ScheduleScheduler {
   private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number, lineId?: string): Promise<Launch> {
     // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
     // the person pause or delete the Schedule. The date stays dealt with (at a quit stop() wrote its line); nothing starts.
+    while (this.started && this.departing()) {
+      if (kind === 'run now') return { underWay: false, notStarted: QUITTING }
+      // Not given up yet: the quit may be called off. stop() writes its line.
+      this.plan()
+      await new Promise<void>((go) => this.held.push(go))
+    }
     if (!this.started) return { underWay: false, notStarted: QUITTING }
     const schedule = this.list().find((each) => each.id === due.id)
     if (schedule === undefined || schedule.paused !== null) {

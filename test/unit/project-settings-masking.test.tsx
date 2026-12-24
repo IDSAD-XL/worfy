@@ -376,6 +376,21 @@ describe('closing Project settings with edits not saved (worfy-polish 400)', () 
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it('own words saved under "Edit profile…" are no edit any more (worfy-polish 402)', async () => {
+    const answer = hold('projects.masking.words.set')
+    const { onClose } = await open({ project: { ...PROJECT, path: '/repos/demo' } })
+    type(words(), `${OWN}\n\n`)
+    fireEvent.click(button('Save'))
+    await act(async () => void fireEvent.click(button('Edit profile…')))
+    await answer({ ok: true, value: { words: OWN.split('\n') } })
+    escape()
+    expect(onClose).not.toHaveBeenCalled()
+    act(() => template().focus())
+    escape()
+    expect(question()).toBeNull()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('"Edit profile…" opened while a Save runs stays when it is saved; the settings under it then close without a question', async () => {
     const profile = (): HTMLElement | null => screen.queryByRole('dialog', { name: /^Edit profile/ })
     const answer = hold('projects.settings.set')

@@ -373,7 +373,7 @@ with `downloaded`), `qmd-refresh` is the Stop hook that updates the index when a
 collections. `qmd-collections` reads the documents from that copy in Full mode (it clones the copy
 when there is none, with the token of `github.account` for an origin on https://github.com and git's usual
 credentials for any other; a copy of another repository, left by a removed
-project of the same name, is renamed to `<copy>.before-<UTC time>` and a new one is cloned) and from the Workflow folder in Silent mode
+project of the same name, is renamed to `<copy>.before-<UTC time>` and a new one is cloned; a copy deleted later is cloned again by the same command) and from the Workflow folder in Silent mode
 (`workflow.folder`, by default `$HARNESS_HOME/projects/<name>/workflow`); it writes `index.yml` (a
 dated copy of the old one next to it), the `qmd` field of `profile.json` and nothing in the project's
 repository.

@@ -7,6 +7,10 @@ export interface DiscardQuestionState {
   asking: boolean
   /** Esc and Cancel: closes a dialog without edits, asks over edits; Esc at the question is `keep`. */
   close: () => void
+  /** Another way out that drops the edits as well (Add project's "Choose another folder…"): taken at once without edits, asks over them. */
+  leave: (way: () => void) => void
+  /** "Discard edits": the way out the question was asked on. */
+  discard: () => void
   /** "Keep editing": only takes the question back, also when the edits are gone meanwhile (Edit profile read the Profile again). */
   keep: () => void
   /** An edit: it answers the question, and the focus stays where the person types. */
@@ -20,6 +24,8 @@ export function useDiscardQuestion({ edited, onClose }: { edited: boolean; onClo
   const cancelButton = useRef<HTMLButtonElement>(null)
   /** What had the focus as the question was asked; Cancel itself is taken off the page while it stands. */
   const askedFrom = useRef<Element | null>(null)
+  /** The way out the question was asked on; null — `onClose`. */
+  const asked = useRef<(() => void) | null>(null)
 
   // The question takes the focus (DiscardQuestion.tsx); answered, it gives it back to the field or the Cancel it was asked from.
   useEffect(() => {
@@ -32,15 +38,21 @@ export function useDiscardQuestion({ edited, onClose }: { edited: boolean; onClo
   }, [asking])
 
   const keep = (): void => setAsking(false)
-  const close = (): void => {
-    if (asking) return keep()
-    if (!edited) return onClose()
+  const ask = (way: (() => void) | null): void => {
+    if (!edited) return (way ?? onClose)()
+    asked.current = way
     askedFrom.current = document.activeElement
     setAsking(true)
   }
+  const close = (): void => {
+    if (asking) keep()
+    else ask(null)
+  }
+  const leave = (way: () => void): void => ask(way)
+  const discard = (): void => (asked.current ?? onClose)()
   const answerByEdit = (): void => {
     askedFrom.current = null
     setAsking(false)
   }
-  return { asking, close, keep, answerByEdit, cancelButton }
+  return { asking, close, leave, discard, keep, answerByEdit, cancelButton }
 }

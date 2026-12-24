@@ -659,7 +659,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
 | `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads. A copy of another repository is not pulled but replaced, as `qmd-collections` does it |
-| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
+| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile, and clones the copy they read when it is gone. `--missing` prints the collections whose folder is gone, as JSON, and changes nothing. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
 | `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
 **qmd.** The MCP server starts only after the user agreed to the models, with qmd installed and node 22.14 or newer (23.6 or newer on the 23 line). Otherwise
@@ -685,6 +685,14 @@ password: without credentials they fail, and the index stays as it is.
 qmd starts the pull in the folder of the collection, and a folder that is not there ends the update of every Project. So where the
 main branch has no Tickets folder, `qmd-collections`, `qmd-sync-main` and each update the Harness starts make an empty one in the
 copy, for all connected Projects. git does not see it, and Tickets that come to the main branch later are indexed by the next update.
+A folder that nothing in the copy can stand for is passed over instead: a copy that was deleted whole, the copy of a removed
+Project whose collections stayed, a folder of yours with an `update:` line. An update the Harness starts gives qmd a copy of
+`index.yml` without the `update:` lines of such collections (`~/.cache/qmd/update-config/index.yml`), and the others are updated.
+qmd then finds no documents in the collection, so the search has none of it until the folder is back. The Harness does not remove
+such a collection by itself: `~/.cache/qmd/refresh.log` and the row "qmd collections" of [First run](onboarding.md) name it with the command to run,
+which is `qmd-collections <project>` for the copy of a connected Project (it clones the copy again, or exits 1 with the reason), and
+`qmd collection remove <name>` for any other. When the Profile of its Project cannot be read, they name that file to mend instead.
+A `qmd update` typed by hand still stops there.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 

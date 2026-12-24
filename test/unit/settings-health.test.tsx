@@ -6,6 +6,7 @@ import type { MigrationPlan } from '../../src/shared/ipc/harness-migration'
 import { SIGN_IN_REPLACED } from '../../src/shared/ipc/integrations'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
+import { MachineDialogs } from '../../src/renderer/machines/MachineDialogs'
 import { acceptProjectsState, openProject } from '../../src/renderer/projects/useProjects'
 import { SettingsDialogView } from '../../src/renderer/settings/SettingsDialog'
 import { collectSections, settingsSections } from '../../src/renderer/settings/sections'
@@ -69,6 +70,8 @@ function renderApp(options: { firstRun?: boolean } = {}) {
       <button type="button">opener</button>
       {options.firstRun ? <FirstRun /> : null}
       <SettingsDialogView sections={sections()} />
+      {/* The shell draws "Link a machine…" (worfy-polish ticket 402). */}
+      <MachineDialogs />
     </>,
   )
 }
@@ -1327,10 +1330,38 @@ describe('Settings → Health: the buttons of Codex, Browser and Link (worfy-aut
     rowsWith(check('linked-machine', 'Linked machines', 'Linked machine', { status: 'fail', detail: 'pc answered with another certificate', actions: [{ id: 'link-machine', label: 'Link a machine…' }], opensFirstRun: false }))
     renderApp()
     const health = await openHealth()
-    fireEvent.click(within(rowOf(health, 'linked-machine')).getByRole('button', { name: 'Link a machine…' }))
-    expect(await screen.findByTestId('link-machine-dialog')).toBeTruthy()
+    const opener = within(rowOf(health, 'linked-machine')).getByRole('button', { name: 'Link a machine…' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByTestId('link-machine-dialog')
     expect(settings()).toBeTruthy()
     expect(callsOf('firstRun.run')).toEqual([])
+    // Its own Esc closes it alone, and the focus goes back to the button of the row.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('link-machine-dialog')).toBeNull())
+    expect(settings()).toBeTruthy()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  // Linked, the row is over and its button gone (worfy-polish ticket 402): the focus is not left on the page behind.
+  it.each([
+    ['its button', true],
+    ['the window, when the row is gone,', false],
+  ])('«Link a machine…» of First run gives the focus back to %s', async (_what, stays) => {
+    rowsWith(check('linked-machine', 'Linked machines', 'Linked machine', { status: 'fail', detail: 'pc answered with another certificate', actions: [{ id: 'link-machine', label: 'Link a machine…' }], opensFirstRun: false }))
+    renderApp({ firstRun: true })
+    act(() => openFirstRun())
+    const opener = await waitFor(() => within(rowOf(firstRun(), 'linked-machine')).getByRole('button', { name: 'Link a machine…', hidden: true }))
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByTestId('link-machine-dialog')
+    if (!stays) act(() => useFirstRun.setState({ report: { checkedAt: '2026-11-19T00:01:00.000Z', checks: [] } }))
+    // Esc on First run's own window does nothing while the window over it is open.
+    fireEvent.keyDown(firstRun(), { key: 'Escape' })
+    expect(firstRun()).toBeTruthy()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('link-machine-dialog')).toBeNull())
+    expect(document.activeElement).toBe(stays ? opener : firstRun())
   })
 
   it("«Open Browser» makes the row's Project the current one, shows its Browser on the Canvas and closes Settings", async () => {

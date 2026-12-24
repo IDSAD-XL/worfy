@@ -59,7 +59,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 - `qmd-copy.cjs` — the git copy of a project's main branch that qmd reads: where it lies, whether it holds the
   project's repository or another one (one repository written as https and as ssh is the same), who else reads
   the folder, and the clone that takes the place of a copy of another repository, which is kept under another
-  name; also the empty folder of a collection the repository has no files for, without which qmd stops.
+  name; also the empty folder of a collection the repository has no files for, without which qmd stops, and the
+  index.yml that `qmd update` gets when the folder of a collection is gone, without the command of that collection.
   `bin/qmd-collections`, `bin/qmd-sync-main`, `bin/project-connect` and the update of `qmd-common.cjs` use it.
 - `input-words.json` — words of the languages people write tickets and texts in, other than English. This
   is data about the input of projects, not a protocol of the Harness: the Harness itself writes and
