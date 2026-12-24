@@ -138,6 +138,23 @@ const runRepositorySchema = z.object({
 })
 export type RunRepositoryLine = z.output<typeof runRepositorySchema>
 
+/**
+ * A review draft a run started in Review mode (worfy-polish ticket 372). `starting` — on the line before the draft is
+ * written, so a crash in between is told from a Discard; `writing`; `done`; `stopped` — not finished; `past` — reviewed,
+ * and its draft waits for nobody: the person submitted it, or a later run replaced it; `person` — the person's before the
+ * run finished it (discarded, changed, stopped, or given to an Agent review); `empty` — the run ended with nothing in it
+ * and without `done`: not reviewed, and the draft is gone.
+ */
+const runReviewSchema = z.object({
+  /** The repository on GitHub, `owner/name`. */
+  repo: z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/),
+  pr: z.int().positive(),
+  /** The commit it reviews. */
+  head: z.string().regex(/^[0-9a-f]{40,64}$/iu),
+  state: z.enum(['starting', 'writing', 'done', 'stopped', 'past', 'person', 'empty']),
+})
+export type RunReview = z.output<typeof runReviewSchema>
+
 /** A scheduled run: one line of the history of a Schedule. */
 export const scheduledRunSchema = z.object({
   id: z.uuid(),
@@ -179,6 +196,8 @@ export const scheduledRunSchema = z.object({
   skillsMissing: reasonText.optional(),
   /** The PR of the branch, when the PR inbox sees one. */
   pr: z.url({ protocol: /^https$/ }).nullable(),
+  /** The review drafts the run started, in their order (worfy-polish ticket 372); absent when it started none. */
+  reviews: z.array(runReviewSchema).optional(),
   /**
    * The repositories of a run over several (worfy-polish ticket 342); absent on a run in the Project's one. `worktree` is
    * then the run's folder above their worktrees while anything is left in it, `branch` the name they share while one of

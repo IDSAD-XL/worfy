@@ -580,6 +580,20 @@ describe('a write goes through a temporary file and a rename', () => {
     expect(s.onDisk()?.state).toBe('submitting')
   })
 
+  it('removeIf looks at the draft with what waits, and takes that away with it: nothing brings the draft back (worfy-polish 372)', async () => {
+    let now = 0
+    const s = await setup({ now: () => now })
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    ok(await s.call('prReview.saveComment', save(30, 'Second.')))
+    expect(s.onDisk()?.payload.comments).toHaveLength(1)
+    expect(await s.drafts.removeIf(s.profileDir, API, PR, (draft) => draft.payload.comments.length === 1)).toBe(false)
+    expect(await s.drafts.removeIf(s.profileDir, API, PR, (draft) => draft.payload.comments.length === 2)).toBe(true)
+    now += WRITE_INTERVAL_MS
+    await s.drafts.flush()
+    expect(s.onDisk()).toBeNull()
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft).toBeNull()
+  })
+
   it('the changes waiting are kept when the file cannot be read at the time of the write, and written once it can', async () => {
     let now = 0
     const s = await setup({ now: () => now })

@@ -14,7 +14,7 @@ import { agentEnv } from '../agent/env'
 import { toEveryWindow } from '../broadcast'
 import { healthReports } from '../first-run/health-reports'
 import { appGithubHealth } from '../github/github-health'
-import { PrInbox, remoteRepos, type PrInboxProject } from '../github/inbox'
+import { PrInbox, remoteHosts, remoteRepos, type PrInboxProject } from '../github/inbox'
 import { PrInboxDigest } from '../github/inbox-digest'
 import { PrReplySender } from '../github/pr-reply-send'
 import type { PrInboxSource } from '../notify'
@@ -69,6 +69,9 @@ async function repoFolders(root: string): Promise<string[]> {
   const layout = await projectLayouts().get(root)
   return layout.repos.length > 0 ? layout.repos.map((repo) => repo.path) : [root]
 }
+
+/** The servers of the Project's repositories and their names there, one not on github.com included. */
+export const projectRemotes = async (root: string): Promise<{ host: string; repo: string }[]> => remoteHosts(await repoFolders(root))
 
 let shared: PrInbox | undefined
 let sharedSender: PrReplySender | undefined

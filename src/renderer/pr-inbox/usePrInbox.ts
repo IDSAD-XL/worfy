@@ -157,10 +157,15 @@ export interface PullRef {
   number: number
 }
 
+/** A PR an entry asks for. `search`: the inbox need not have it (the review draft of a scheduled run): it is searched for then. */
+export interface AskedPull extends PullRef {
+  search?: true
+}
+
 /** What the view was last asked to show: one PR, one group, or the top. `seq` tells two equal asks apart. */
 export interface PrInboxFocus {
   projectId: string
-  pr: PullRef | null
+  pr: AskedPull | null
   group: PrInboxGroup | null
   seq: number
 }
@@ -170,7 +175,7 @@ export const usePrInboxFocus = create<{ focus: PrInboxFocus | null }>(() => ({ f
 let focusSeq = 0
 
 /** Asks the view to show the Project's inbox at `pr` (that PR selected) or at `group`. */
-export function focusPrInbox(projectId: string, pr: PullRef | null = null, group: PrInboxGroup | null = null): void {
+export function focusPrInbox(projectId: string, pr: AskedPull | null = null, group: PrInboxGroup | null = null): void {
   usePrInboxFocus.setState({ focus: { projectId, pr, group, seq: ++focusSeq } })
 }
 

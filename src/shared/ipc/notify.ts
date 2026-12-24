@@ -48,7 +48,8 @@ export type PipelineOpen = z.output<typeof pipelineOpenSchema>
 
 /**
  * A PR of the PR inbox (worfy-pr-inbox ticket 07): a new review request, or a new reply in a thread of the user's PR.
- * The window opens the Pull requests view of the Project of this Machine on that PR (openPrInboxOf).
+ * The window opens the Pull requests view of the Project of this Machine on that PR (openPrInboxOf). `search`: a PR a
+ * scheduled run reviewed (worfy-polish ticket 372), which need not be in the inbox: it is searched for then.
  */
 export const prInboxOpenSchema = z.object({
   view: z.literal('pull-requests'),
@@ -56,6 +57,7 @@ export const prInboxOpenSchema = z.object({
   /** `owner/name`. */
   repo: z.string().min(1),
   number: z.number().int().positive(),
+  search: z.literal(true).optional(),
 })
 export type PrInboxOpen = z.output<typeof prInboxOpenSchema>
 

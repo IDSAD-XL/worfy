@@ -69,8 +69,11 @@ const KNOWN_SOURCES: Readonly<Record<string, McpServerSource>> = {
   plugin: 'worfy',
 }
 
+/** The server a scheduled run starts its review drafts with (worfy-polish ticket 372, src/main/mcp/review-server.ts). */
+export const REVIEW_SERVER_NAME = 'worfy-review'
+
 /** The MCP servers worfy itself registers in a Session: its in-process servers. */
-export const WORFY_SERVER_NAMES: readonly string[] = [CANVAS_SERVER_NAME, BROWSER_SERVER_NAME, MIND_MAP_SERVER_NAME]
+export const WORFY_SERVER_NAMES: readonly string[] = [CANVAS_SERVER_NAME, BROWSER_SERVER_NAME, MIND_MAP_SERVER_NAME, REVIEW_SERVER_NAME]
 
 /**
  * Whether `row` is one of worfy's own servers (worfy-mcp-live ticket 09, owner's Q2): source worfy and a name

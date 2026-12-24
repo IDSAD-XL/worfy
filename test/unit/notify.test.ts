@@ -283,10 +283,22 @@ describe('Notifier', () => {
     expect(shown).toEqual([])
     notifier.scheduleNote({ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session' })
     expect(shown).toEqual([{ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session', projectRoot: null }])
+    shown.length = 0
     runs.delete('run-session')
     notifier.sessionEvent('other', init('/Users/test/beta'))
     notifier.sessionEvent('other', result())
-    expect(shown).toHaveLength(2)
+    expect(shown).toHaveLength(1)
+  })
+
+  it("a run's note with review drafts names the first for a click here; a Linked machine gets the Session's note without it (worfy-polish ticket 372)", () => {
+    const shown: Note[] = []
+    const sent: unknown[] = []
+    const notifier = new Notifier({ focused: () => false, show: (note) => shown.push(note), open: () => undefined, now: () => 1_000_000 }, { sessions: NO_MASKING, send: (note) => sent.push(note()) })
+    const review = { projectId: 'alpha-1', repo: 'example-org/app', number: 41 }
+    const said = { title: 'Morning review', body: 'Done in alpha. 1 review draft waits for you in Review mode', sessionId: 'run-session', projectRoot: null }
+    notifier.scheduleNote({ title: said.title, body: said.body, sessionId: said.sessionId, review })
+    expect(shown).toEqual([{ ...said, review }])
+    expect(sent).toEqual([said])
   })
 
   it('sends one notification per Session in 10 s, each Session on its own', () => {
@@ -682,6 +694,14 @@ function fakeWindow(id: number, { loading = false, minimized = false, onSend = (
 describe('a click on a notification', () => {
   const note: Note = { title: 'alpha', body: 'Needs permission: Bash ls', sessionId: 's1', projectRoot: null }
   const SIGNAL = { channel: 'worfy:notify.open', payload: {} }
+
+  it("of a run that left review drafts: the window gets the pull request, not the Session (worfy-polish ticket 372)", () => {
+    const pending = new PendingOpens()
+    electron.windows = [fakeWindow(1).window]
+    openNote({ ...note, review: { projectId: 'alpha-1', repo: 'example-org/app', number: 41 } }, pending, vi.fn(), NORMAL_WINDOWS)
+    expect(pending.take(1)).toEqual({ view: 'pull-requests', projectId: 'alpha-1', repo: 'example-org/app', number: 41, search: true })
+    electron.windows = []
+  })
 
   it('raises the open window, keeps the note for it and signals its overlay to take it', () => {
     const pending = new PendingOpens()

@@ -33,6 +33,18 @@ export const GUARD_DATA_VARIABLE = 'WORFY_GUARD_DATA_DIR'
  */
 export const SCHEDULED_RUN_VARIABLE = 'WORFY_SCHEDULED_RUN'
 
+/**
+ * The id of the scheduled run, beside its mark (worfy-polish ticket 372): in a run bin/pr-review-draft writes only the
+ * review drafts that name this one (`agent.run`).
+ */
+export const SCHEDULED_RUN_ID_VARIABLE = 'WORFY_SCHEDULED_RUN_ID'
+
+/**
+ * Starts the review draft of a pull request (`<owner>/<name>#<N>`) for a scheduled run: answers what the agent does next,
+ * rejects with the reason it may not (src/main/schedules/reviews.ts).
+ */
+export type ReviewStarter = (pull: string) => Promise<string>
+
 /** The guard's variables of a Session: none for a manual Session of worfy at its default data folder. */
 export function guardVariables(unattended: boolean, env: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
   return {
@@ -207,6 +219,8 @@ export interface SessionStart {
   mcpOff?: readonly string[] | undefined
   /** The folder of the Project's private skills of a scheduled run (SessionLaunch.privateSkills); only the Claude driver takes it. */
   privateSkills?: string | undefined
+  /** The way of a scheduled run to start review drafts (SessionLaunch.startReview); only the Claude driver takes it. */
+  startReview?: ReviewStarter | undefined
   /**
    * The Vendor account the Session runs under, from its record (SessionLaunch.account, worfy-accounts ticket 06): the
    * same for every process of the Session. The driver puts the account's folder into its agent's environment from
