@@ -347,6 +347,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
     ...period.sources.map((source) => ({ label: `${CHECK_LABELS[source.source as CheckKind] ?? source.source} checks`, detail: `${source.calls} checks`, tokens: source.tokens })),
     { label: 'Wakes', detail: `${period.wakes.count} wakes`, tokens: period.wakes.total.tokens },
     { label: 'Conversation', detail: `${period.conversation.calls} messages`, tokens: period.conversation.tokens },
+    { label: 'Summary', detail: `${period.summary.calls} requests`, tokens: period.summary.tokens },
   ]
   return (
     <>
@@ -393,9 +394,9 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
             ))}
           </div>
         ) : null}
-        <p className="w-asst-set__note">Tokens are counted for every call: Assistant Sessions and each check of a source. The shares of the Limits are estimates: worfy sees only the whole percentage of each window. The week’s share comes from the Limits ledger, which counts every response on this Machine, the terminal’s too; until the ledger has an estimate, and for the other windows, it is worked out from the Assistant’s own cost.</p>
+        <p className="w-asst-set__note">Tokens are counted for every call: Assistant Sessions, each check of a source and each text of Summary. The shares of the Limits are estimates: worfy sees only the whole percentage of each window. The week’s share comes from the Limits ledger, which counts every response on this Machine, the terminal’s too; until the ledger has an estimate, and for the other windows, it is worked out from the Assistant’s own cost.</p>
       </div>
-      <SettingRow label="Daily limit of automatic wakes" description={`Today: ${view.wakesToday} of ${limit}. Your own messages do not count.`} testId="settings-assistant-wake-limit">
+      <SettingRow label="Daily limit of automatic wakes" description={`Today: ${view.wakesToday} of ${limit}. Your own messages do not count. Ten updates of the text in Summary count as one wake for the text only; they never hold back a wake.`} testId="settings-assistant-wake-limit">
         <Select
           aria-label="Daily limit of automatic wakes"
           value={String(limit)}

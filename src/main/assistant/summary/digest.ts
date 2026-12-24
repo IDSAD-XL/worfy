@@ -1,0 +1,345 @@
+// What the text of Summary is written from (worfy-polish ticket 370): the facts of worfy as short records, the marks that
+// say whether anything changed since a text was written, and the digest a request reads.
+//
+// - A record (SummaryEntry) is one thing: a Session, a question already answered, an item that waits, a Ticket in work, a
+//   Run, a Schedule. Its `mark` holds what makes a text about it old: not the times, and not what an agent writes while
+//   it still works, or every line of an agent would ask for a new text. `until`: when it leaves by its age alone — that
+//   is no change of the state.
+// - The digest is one JSON object per line. A text inside a JSON string cannot end it, so nothing a Session, a Ticket or a
+//   stranger wrote can pose as another record or as the instructions, which go apart (instructions.ts). What other people
+//   wrote — Slack, Jira, the title of a pull request — stands in `from_other_people`.
+// - Its size is bounded: each text is cut (after the masking, never inside a placeholder), and records go in by their
+//   weight — what waits and what was answered first — while they fit in DIGEST_MAX characters.
+// - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
+import { createHash } from 'node:crypto'
+import type { AttentionItem } from '../../../shared/assistant/attention'
+import { isUrgentItem, SOURCE_LABELS, SUMMARY_HOURS } from '../../../shared/assistant/window'
+import type { AutopilotState } from '../../../shared/ipc/autopilot'
+import { PR_INBOX_GROUP_TITLES, type PrInboxGroup } from '../../../shared/ipc/pr-inbox'
+import { ticketKey, type Epic, type Ticket } from '../../../shared/workflow/types'
+import { cutMasked } from '../../agent/session/masking'
+import { AUTOPILOT_STOP_WORDS } from '../core/sources'
+import type { SessionNote } from './sessions'
+
+/** The most characters of a digest. */
+export const DIGEST_MAX = 16_000
+/** The most characters of a message or a question in it. */
+export const DIGEST_TEXT_MAX = 400
+/** The most characters of a title or a reason in it. */
+export const DIGEST_LINE_MAX = 200
+/** How far back what is over is told of, and how far ahead a Schedule's next run. */
+export const LOOK_BACK_MS = SUMMARY_HOURS * 60 * 60_000
+
+/** Whose text it is, which says what masks it: a Session's, a Project's, or no Project's. */
+export type EntryOwner = { kind: 'session'; id: string; cwd: string | null; projectId: string } | { kind: 'project'; projectId: string } | { kind: 'machine' }
+
+/** Masks a text of the record's owner and cuts it to `max`; null and blanks give undefined, so the field is left out. */
+export type Say = (text: string | null | undefined, max?: number) => string | undefined
+
+export interface SummaryEntry {
+  id: string
+  owner: EntryOwner
+  /** Lower goes into the digest first. */
+  rank: number
+  at: number
+  /** When it leaves by its age, ms; null while it holds. */
+  until: number | null
+  /** Null: nothing about it makes a text old by itself. */
+  mark: unknown
+  record(say: Say): Record<string, unknown>
+}
+
+export interface ScheduleNote {
+  id: string
+  projectId: string
+  name: string
+  /** Since when a run of it goes on. */
+  running: number | null
+  /** Its last run that ended. */
+  ended: { at: number; outcome: string; reason: string | null } | null
+  next: number | null
+}
+
+export interface SummaryFacts {
+  now: number
+  projects: readonly { id: string; name: string }[]
+  sessions: readonly SessionNote[]
+  /** What waits for the person, as Waits for you shows it. */
+  items: readonly AttentionItem[]
+  workflows: ReadonlyMap<string, { epics: readonly Epic[]; tickets: readonly Ticket[] }>
+  autopilot: ReadonlyMap<string, AutopilotState>
+  schedules: readonly ScheduleNote[]
+  /** When the person's answer to a Ticket went to its Orchestrator, while the Ticket has not changed since. */
+  answeredAt(projectId: string, ticket: Ticket): number | null
+}
+
+const RANK = { waits: 0, answered: 1, works: 2, ticket: 3, over: 4 } as const
+
+const WAITS = 'waits for the person'
+const ANSWERED = 'question the person has already answered'
+
+/** The item kinds of a Session its own record tells already. */
+const TOLD_BY_SESSION: ReadonlySet<string> = new Set(['question', 'permission', 'waiting', 'turn-end', 'error'])
+
+const two = (value: number): string => String(value).padStart(2, '0')
+
+/** `2026-12-24 03:10`, in the Machine's zone. */
+export function clockText(at: number): string {
+  const time = new Date(at)
+  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())} ${two(time.getHours())}:${two(time.getMinutes())}`
+}
+
+function sessionEntries(note: SessionNote, projectId: string, project: string, now: number): SummaryEntry[] {
+  const owner: EntryOwner = { kind: 'session', id: note.id, cwd: note.cwd, projectId }
+  const out: SummaryEntry[] = note.answered
+    .filter((each) => each.at > now - LOOK_BACK_MS)
+    .map((each, index) => ({
+      id: `answered:${note.id}:${index}`,
+      owner,
+      rank: RANK.answered,
+      at: each.at,
+      until: each.at + LOOK_BACK_MS,
+      mark: [each.question, each.answer, each.at],
+      record: (say) => ({ kind: ANSWERED, project, question: say(each.question), answer: each.answer === null ? 'the person declined to answer' : say(each.answer), answered_at: clockText(each.at) }),
+    }))
+  const waits = note.open.length > 0
+  const works = note.state === 'works'
+  const over = !waits && !works
+  // Nothing was heard of it since worfy started, or it is long over.
+  if (over && ((note.asked === null && note.said === null) || note.at <= now - LOOK_BACK_MS)) return out
+  const state = waits ? WAITS : works ? 'works now' : note.state === 'error' ? 'stopped with an error' : note.state === 'closed' ? 'finished and closed' : 'ended its turn'
+  const asks = (kind: 'question' | 'permission', say: Say): (string | undefined)[] | undefined => {
+    const own = note.open.filter((each) => each.kind === kind)
+    return own.length === 0 ? undefined : own.map((each) => say(each.text))
+  }
+  out.push({
+    id: `session:${note.id}`,
+    owner,
+    rank: waits ? RANK.waits : works ? RANK.works : RANK.over,
+    at: note.at,
+    until: over ? note.at + LOOK_BACK_MS : null,
+    // What the agent writes counts once its turn is over.
+    mark: [state, note.open, note.asked, over ? note.said : null],
+    record: (say) => ({
+      kind: 'session',
+      project,
+      state,
+      questions: asks('question', say),
+      asks_permission_for: asks('permission', say),
+      agent_said_before: say(note.saidBefore),
+      then_the_agent_was_told: say(note.asked),
+      then_the_agent_said: say(note.said),
+      since: clockText(note.at),
+    }),
+  })
+  return out
+}
+
+function itemEntry(item: AttentionItem, project: string | undefined, answeredAt: number | null): SummaryEntry {
+  const { projectId, subject, message } = item
+  const owner: EntryOwner = projectId === null ? { kind: 'machine' } : subject.kind === 'session' ? { kind: 'session', id: subject.id, cwd: null, projectId } : { kind: 'project', projectId }
+  const text = item.whole ?? item.text
+  const urgent = isUrgentItem(item)
+  const at = item.lastAt ?? item.startedAt
+  const pr = item.source === 'pr-inbox'
+  const said = (say: Say): Record<string, unknown> => {
+    if (message !== undefined) return { from_other_people: { author: say(message.author, DIGEST_LINE_MAX), text: say(text) } }
+    if (pr) return { what: PR_INBOX_GROUP_TITLES[item.kind as PrInboxGroup] ?? 'Needs you', from_other_people: { title: say(subject.label, DIGEST_LINE_MAX) } }
+    return { text: say(text) }
+  }
+  return {
+    id: `item:${item.id}`,
+    owner,
+    rank: answeredAt === null ? RANK.waits : RANK.answered,
+    at: answeredAt ?? at,
+    until: null,
+    mark: [item.kind, text, urgent, answeredAt !== null],
+    record: (say) => ({
+      kind: answeredAt === null ? WAITS : ANSWERED,
+      project,
+      source: SOURCE_LABELS[item.source] ?? item.source,
+      ...(urgent ? { urgent: true } : {}),
+      ...said(say),
+      ...(answeredAt === null ? { since: clockText(at) } : { answered_at: clockText(answeredAt) }),
+    }),
+  }
+}
+
+function ticketEntries(projectId: string, project: string, { epics, tickets }: { epics: readonly Epic[]; tickets: readonly Ticket[] }, now: number): SummaryEntry[] {
+  const titles = new Map(epics.map((epic) => [epic.epic, epic.title]))
+  const owner: EntryOwner = { kind: 'project', projectId }
+  const out: SummaryEntry[] = []
+  const active = new Set<string>()
+  for (const ticket of tickets) {
+    const at = Date.parse(ticket.statusAt ?? '')
+    const works = ticket.state === 'work'
+    if (!works && !(ticket.state === 'done' && at > now - LOOK_BACK_MS)) continue
+    active.add(ticket.epic)
+    out.push({
+      id: `ticket:${projectId}:${ticketKey(ticket)}`,
+      owner,
+      rank: works ? RANK.ticket : RANK.over,
+      at: Number.isNaN(at) ? 0 : at,
+      until: works ? null : at + LOOK_BACK_MS,
+      mark: [ticket.state, ticket.title],
+      record: (say) => ({
+        kind: 'ticket',
+        project,
+        number: `${ticket.epic} ${two(ticket.num)}`,
+        about: say(ticket.title, DIGEST_LINE_MAX),
+        epic: say(titles.get(ticket.epic), DIGEST_LINE_MAX),
+        state: works ? 'in work' : 'done',
+        ...(Number.isNaN(at) ? {} : { since: clockText(at) }),
+      }),
+    })
+  }
+  for (const name of active) {
+    const own = tickets.filter((ticket) => ticket.epic === name)
+    const count = (state: Ticket['state']): number => own.filter((ticket) => ticket.state === state).length
+    out.push({
+      id: `epic:${projectId}:${name}`,
+      owner,
+      rank: RANK.ticket,
+      at: 0,
+      until: null,
+      // The records of its Tickets say what changed; one of them leaving by its age must not make the Epic news.
+      mark: null,
+      record: (say) => ({ kind: 'epic', project, name, about: say(titles.get(name), DIGEST_LINE_MAX), tickets: own.length, done: count('done'), in_work: count('work'), blocked: count('blocked') }),
+    })
+  }
+  return out
+}
+
+const WAITS_FOR: Readonly<Record<NonNullable<AutopilotState['waitingFor']>, string>> = {
+  limits: 'the Limits to reset',
+  'daily-share': "tomorrow's share of the budget",
+  'five-hour': 'the 5-hour window to reset',
+  'start-window': 'the hours it may start in',
+  retry: 'a try again after an API error',
+  orchestrator: 'the Orchestrator to be free',
+}
+
+function autopilotEntry(projectId: string, project: string, state: AutopilotState, itemRuns: ReadonlySet<string>, now: number): SummaryEntry | null {
+  const made = (rank: number, at: number, until: number | null, words: string, more: Record<string, unknown> = {}): SummaryEntry => ({
+    id: `autopilot:${projectId}`,
+    owner: { kind: 'project', projectId },
+    rank,
+    at,
+    until,
+    mark: [state.epic, words],
+    record: () => ({ kind: 'autopilot run', project, epic: state.epic ?? undefined, state: words, ...more }),
+  })
+  if (state.status !== 'stopped') {
+    const words = state.stopping ? 'finishes its last Tickets and stops' : state.status === 'waiting' ? `waits for ${WAITS_FOR[state.waitingFor ?? 'limits']}` : 'runs now'
+    return made(RANK.works, now, null, words, { wave: state.wave })
+  }
+  if (state.cutOff !== undefined) {
+    return state.cutOff.goesOn === true
+      ? made(RANK.works, state.cutOff.at, null, 'was cut off by a restart and goes on by itself')
+      : made(RANK.waits, state.cutOff.at, null, `${WAITS}: it was cut off by a restart, Resume or Discard`)
+  }
+  const { ended } = state
+  // An item that waits may tell of the Run already.
+  if (ended === undefined || ended.at <= now - LOOK_BACK_MS || (state.run !== undefined && itemRuns.has(state.run))) return null
+  const why = state.reason === null ? '' : `: ${AUTOPILOT_STOP_WORDS[state.reason]}`
+  return made(RANK.over, ended.at, ended.at + LOOK_BACK_MS, `stopped${why}`, { tickets_done: ended.done, tickets_blocked: ended.blocked, at: clockText(ended.at) })
+}
+
+function scheduleEntries(note: ScheduleNote, project: string, now: number): SummaryEntry[] {
+  const made = (what: string, rank: number, at: number, until: number | null, mark: unknown, fields: (say: Say) => Record<string, unknown>): SummaryEntry => ({
+    id: `schedule:${note.id}:${what}`,
+    owner: { kind: 'project', projectId: note.projectId },
+    rank,
+    at,
+    until,
+    mark: [note.name, mark],
+    record: (say) => ({ kind: 'schedule', project, name: say(note.name, DIGEST_LINE_MAX), ...fields(say) }),
+  })
+  const out: SummaryEntry[] = []
+  const { running, ended, next } = note
+  if (running !== null) out.push(made('running', RANK.works, running, null, running, () => ({ state: 'runs now', since: clockText(running) })))
+  if (ended !== null && ended.at > now - LOOK_BACK_MS) {
+    out.push(made('ended', RANK.over, ended.at, ended.at + LOOK_BACK_MS, [ended.at, ended.outcome], (say) => ({ state: `last run: ${ended.outcome}`, reason: say(ended.reason, DIGEST_LINE_MAX), at: clockText(ended.at) })))
+  }
+  // Its next run is told of, but a date that comes near is no news.
+  if (next !== null && next > now && next < now + LOOK_BACK_MS) out.push({ ...made('next', RANK.over, 0, next, null, () => ({ state: 'runs next', at: clockText(next) })), mark: null })
+  return out
+}
+
+/** Every record the facts give, the weightiest first, then the newest. */
+export function entriesOf(facts: SummaryFacts): SummaryEntry[] {
+  const { now } = facts
+  const names = new Map(facts.projects.map((project) => [project.id, project.name]))
+  const out: SummaryEntry[] = []
+  const noted = new Set<string>()
+  for (const note of facts.sessions) {
+    const project = note.projectId === null ? undefined : names.get(note.projectId)
+    if (note.projectId === null || project === undefined) continue
+    noted.add(note.id)
+    out.push(...sessionEntries(note, note.projectId, project, now))
+  }
+  for (const item of facts.items) {
+    const { projectId } = item
+    // Of a Project not in the list: left out, or gone.
+    if (projectId !== null && !names.has(projectId)) continue
+    if (item.source === 'session' && noted.has(item.subject.id) && TOLD_BY_SESSION.has(item.kind)) continue
+    const ticket = item.source === 'ticket-waits' && projectId !== null ? facts.workflows.get(projectId)?.tickets.find((each) => ticketKey(each) === item.subject.id) : undefined
+    out.push(itemEntry(item, projectId === null ? undefined : names.get(projectId), ticket === undefined || projectId === null ? null : facts.answeredAt(projectId, ticket)))
+  }
+  const itemRuns = new Set(facts.items.flatMap((item) => (item.subject.kind === 'run' ? [item.subject.id] : [])))
+  for (const [id, name] of names) {
+    const model = facts.workflows.get(id)
+    if (model !== undefined) out.push(...ticketEntries(id, name, model, now))
+    const state = facts.autopilot.get(id)
+    const entry = state === undefined ? null : autopilotEntry(id, name, state, itemRuns, now)
+    if (entry !== null) out.push(entry)
+  }
+  for (const note of facts.schedules) {
+    const project = names.get(note.projectId)
+    if (project !== undefined) out.push(...scheduleEntries(note, project, now))
+  }
+  return out.sort((a, b) => a.rank - b.rank || b.at - a.at)
+}
+
+/** What a text was written about: the mark of each record, and when it leaves by its age. */
+export interface SummaryMark {
+  mark: string
+  until: number | null
+}
+
+export function marksOf(entries: readonly SummaryEntry[]): SummaryMark[] {
+  return entries.flatMap((entry) => (entry.mark === null ? [] : [{ mark: createHash('sha256').update(JSON.stringify([entry.id, entry.mark])).digest('hex').slice(0, 24), until: entry.until }]))
+}
+
+/** Whether what `then` was written about is not what is `now`: a record came or changed, or one left before its age. */
+export function marksChanged(then: readonly SummaryMark[], now: readonly SummaryMark[], at: number): boolean {
+  const before = new Set(then.map((each) => each.mark))
+  const after = new Set(now.map((each) => each.mark))
+  return now.some((each) => !before.has(each.mark)) || then.some((each) => !after.has(each.mark) && (each.until === null || each.until > at))
+}
+
+/** The digest of `entries` for the model. `maskOf` answers null for an owner whose texts may not go. */
+export function digestText(entries: readonly SummaryEntry[], now: number, maskOf: (owner: EntryOwner) => ((text: string) => string) | null, max = DIGEST_MAX): string {
+  const lines = [JSON.stringify({ kind: 'now', time: clockText(now), zone: Intl.DateTimeFormat().resolvedOptions().timeZone })]
+  const rest = (count: number): string => JSON.stringify({ kind: 'left out', records: count, why: 'they do not fit here; the tab Waits for you shows everything that waits' })
+  let size = lines[0]!.length + 1 + rest(entries.length).length
+  let leftOut = 0
+  for (const entry of entries) {
+    const mask = maskOf(entry.owner)
+    if (mask === null) continue
+    const say: Say = (text, cut = DIGEST_TEXT_MAX) => {
+      if (text === null || text === undefined || text.trim() === '') return undefined
+      const masked = mask(text).replace(/\s+/gu, ' ').trim()
+      return masked.length > cut ? `${cutMasked(masked, cut - 1)}…` : masked
+    }
+    const line = JSON.stringify(entry.record(say))
+    if (size + line.length + 1 > max) {
+      leftOut += 1
+      continue
+    }
+    lines.push(line)
+    size += line.length + 1
+  }
+  if (leftOut > 0) lines.push(rest(leftOut))
+  return lines.join('\n')
+}

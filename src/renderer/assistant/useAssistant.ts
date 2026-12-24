@@ -54,6 +54,27 @@ function takeView(view: AssistantView): void {
   useAssistant.setState((state) => ({ view, closed: stillClosed(state.closed, view) }))
 }
 
+let summaryShown = false
+
+function tellSummary(op: 'open' | 'close'): void {
+  void invoke('assistant.summary', { op }).then((result) => {
+    if (!result.ok) console.warn('assistant.summary failed:', result.error)
+  })
+}
+
+/** Whether the tab Summary is on the screen of this window: its text is written only while it is (worfy-polish 370). */
+export function showSummary(shown: boolean): void {
+  if (shown === summaryShown) return
+  summaryShown = shown
+  tellSummary(shown ? 'open' : 'close')
+}
+
+/** «Update now» of a text of Summary that could not be written. */
+export async function updateSummary(): Promise<void> {
+  const result = await invoke('assistant.summary', { op: 'again' })
+  if (!result.ok) refused('Update now', result.error)
+}
+
 let followers = 0
 let stop: (() => void) | null = null
 
@@ -79,6 +100,8 @@ export function followAssistant(): () => void {
       if (!live) return
       if (!result.ok) return console.error('assistant.open failed:', result.error)
       if (!heard) takeView(result.value.view)
+      // Main counts only a window that follows the view, so a tab shown before this answer is told of now.
+      if (summaryShown) tellSummary('open')
       if (result.value.reveal) revealAssistant()
     })
     stop = () => {

@@ -98,6 +98,22 @@ describe('the token summary', () => {
     expect(week.wakes.byWake.map((wake) => wake.id)).toEqual(['w0', 'w1'])
   })
 
+  it('counts the requests for the text of Summary by themselves, never as a wake, and their number of the day (worfy-polish 370)', () => {
+    let clock = Date.UTC(2026, 10, 24, 21, 30)
+    const ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
+    ledger.noteCall(call({ kind: 'summary' }, 400))
+    clock = NOW
+    ledger.noteCall(call({ kind: 'summary' }, 100))
+    ledger.noteCall(call({ kind: 'summary' }, 200))
+    const { day, week } = ledger.summary()
+    expect(day.summary).toMatchObject({ calls: 2, tokens: 330 })
+    expect(week.summary).toMatchObject({ calls: 3, tokens: 770 })
+    expect(day.total.tokens).toBe(330)
+    expect(day.wakes).toMatchObject({ count: 0, total: { tokens: 0, calls: 0 } })
+    expect(ledger.automaticWakesToday()).toBe(0)
+    expect(ledger.summaryRequestsToday()).toBe(2)
+  })
+
   it('keeps the calls in the data folder only, and a restart reads them back', () => {
     const ledger = new AssistantUsageLedger({ dataDir: dir, now: () => NOW })
     ledger.noteCall(call({ kind: 'source-check', source: 'slack' }, 100))

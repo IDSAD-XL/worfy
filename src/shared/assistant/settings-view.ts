@@ -74,6 +74,8 @@ export const usagePeriodViewSchema = z.object({
     byWake: z.array(z.object({ id: z.string(), at: z.number(), urgent: z.boolean(), tokens: z.number().nonnegative() })),
   }),
   conversation: tokenCountSchema,
+  /** The requests for the text of Summary. */
+  summary: tokenCountSchema,
 })
 export type UsagePeriodView = z.output<typeof usagePeriodViewSchema>
 

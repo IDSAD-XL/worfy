@@ -1,0 +1,365 @@
+// When the text of the Assistant's Summary is written, and what the request reads (worfy-polish ticket 370;
+// src/main/assistant/summary/): over Sessions whose events the test sends and a model that is a stand-in (summary-world.ts).
+// The clock is a fake one: an instant of 2026-12-24, three in the night in Kyiv, as in the owner's case.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS, SUMMARY_TIMEOUT_MS } from '../../src/main/assistant/summary/teller'
+import { removeTestTree } from '../remove'
+import { answers, asks, ends, prompt, says, SHOP, summaryWorld, waits, type SummaryWorld } from '../summary-world'
+
+const NIGHT = Date.UTC(2026, 11, 24, 1, 10)
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const QUESTION = 'Charge VAT on the shipping?'
+
+let dir: string
+let worlds: SummaryWorld[]
+beforeEach(() => {
+  vi.useFakeTimers({ now: NIGHT, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  dir = mkdtempSync(join(tmpdir(), 'worfy-summary-'))
+  worlds = []
+})
+afterEach(() => {
+  for (const each of worlds) each.stop()
+  vi.useRealTimers()
+  removeTestTree(dir)
+})
+
+/** A world whose tab is closed, with a Session of shop-api that asks QUESTION. */
+async function world(kept?: Parameters<typeof summaryWorld>[1]): Promise<SummaryWorld> {
+  const w = summaryWorld(join(dir, String(worlds.length)), kept)
+  worlds.push(w)
+  // The models of the Projects come in.
+  await vi.advanceTimersByTimeAsync(0)
+  w.session('s1')
+  w.event('s1', prompt('Add VAT to the cart'))
+  w.event('s1', asks('q1', QUESTION))
+  return w
+}
+
+/** The same, the tab open and its first text written and shown. */
+async function shown(text = 'shop-api waits for your answer about VAT on the shipping.'): Promise<SummaryWorld> {
+  const w = await world()
+  w.teller.open('window')
+  await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+  await w.asked[0]!.answer(text)
+  await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+  expect(w.teller.view()).toMatchObject({ shown: { text }, writing: false, problem: null })
+  expect(w.asked).toHaveLength(1)
+  return w
+}
+
+const pr = (n: number) => waits({ id: `pr-${n}`, subject: { kind: 'pr', id: `o/r#${n}`, label: `o/r#${n} Change ${n}` } })
+
+describe('the answer of the person while the tab is open (the owner’s case)', () => {
+  it('marks the text at once, asks once, names the question answered, and the new text shows', async () => {
+    const w = await shown()
+    expect(w.asked[0]!.records).toContainEqual(expect.objectContaining({ kind: 'session', project: 'shop-api', state: 'waits for the person', questions: [QUESTION] }))
+
+    w.event('s1', answers('q1', QUESTION, 'Yes, at 20 %'))
+    await vi.advanceTimersByTimeAsync(0)
+    // At once: the old text stays readable, marked whole; no request yet.
+    expect(w.teller.view()).toMatchObject({ shown: { text: expect.stringContaining('waits for your answer') }, writing: true })
+    expect(w.asked).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+    const { records } = w.asked[1]!
+    expect(records).toContainEqual(expect.objectContaining({ kind: 'question the person has already answered', project: 'shop-api', question: QUESTION, answer: 'Yes, at 20 %' }))
+    expect(records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'works now' }))
+    expect(records.filter((each) => each.state === 'waits for the person' || each.kind === 'waits for the person')).toEqual([])
+
+    await w.asked[1]!.answer('You decided to charge VAT on the shipping; the agent works on it.')
+    expect(w.teller.view()).toMatchObject({ shown: { id: 'text-2', text: 'You decided to charge VAT on the shipping; the agent works on it.' }, writing: false, problem: null })
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(2)
+  })
+
+  it('an answer written as a plain message counts too: the request says what the agent asked and what it was told after', async () => {
+    const w = await shown()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    w.event('s1', says('Shall I drop the old price list?'))
+    w.event('s1', ends())
+    w.event('s1', prompt('Yes, drop it'))
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked[1]!.records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'works now', agent_said_before: 'Shall I drop the old price list?', then_the_agent_was_told: 'Yes, drop it' }))
+    expect(w.asked[1]!.instructions).toContain('whatever the agent asked before it has its answer')
+  })
+
+  it('the answer to a Ticket counts as given while its Orchestrator has not recorded it', async () => {
+    const w = await shown()
+    const ticket = { epic: 'cart', num: 3, title: 'Round the totals', state: 'open' as const, statusAt: '2026-12-23T10:00:00Z', blockedReason: null, waits: 'owner', question: 'Round up or down?' }
+    w.workflow(SHOP.path, { tickets: [ticket] })
+    w.items.push(waits({ id: 't3', source: 'ticket-waits', kind: 'waits', subject: { kind: 'ticket', id: 'cart/3', label: 'cart 03' }, text: 'Round up or down?' }))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked[1]!.records).toContainEqual(expect.objectContaining({ kind: 'waits for the person', source: 'Ticket', text: 'Round up or down?' }))
+    await w.asked[1]!.answer('One question waits.')
+    w.answers.push({ epic: 'cart', num: 3, at: Date.now(), state: 'open', statusAt: ticket.statusAt, blockedReason: null })
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+    expect(w.asked[2]!.records).toContainEqual(expect.objectContaining({ kind: 'question the person has already answered', text: 'Round up or down?' }))
+  })
+})
+
+describe('how many requests', () => {
+  it('five changes in a row give one', async () => {
+    const w = await shown()
+    for (let n = 1; n <= 5; n++) {
+      w.items.push(pr(n))
+      w.changed()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(w.teller.view().writing).toBe(true)
+    }
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+    expect(w.asked[1]!.records.filter((each) => each.source === 'Pull requests')).toHaveLength(5)
+    await w.asked[1]!.answer('Five pull requests wait.')
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(2)
+  })
+
+  it('changes that do not stop still give a request, and two are never closer than the spacing', async () => {
+    const w = await shown()
+    const at: number[] = []
+    for (let second = 1; second <= 120; second++) {
+      w.items.push(pr(second))
+      w.changed()
+      await vi.advanceTimersByTimeAsync(1_000)
+      if (w.asked.length > at.length + 1) {
+        at.push(Date.now())
+        await w.asked.at(-1)!.answer(`Text ${second}.`)
+      }
+    }
+    expect(at.length).toBeGreaterThanOrEqual(3)
+    for (let n = 1; n < at.length; n++) expect(at[n]! - at[n - 1]!).toBeGreaterThanOrEqual(SUMMARY_EVERY_MS)
+  })
+
+  it('a change while a request is out gives one more after it; never two at once', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+    w.items.push(pr(2))
+    w.changed()
+    w.items.push(pr(3))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS + SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+    await w.asked[1]!.answer('One pull request waits.')
+    // The text is there, and already marked: it does not know of the other two.
+    expect(w.teller.view()).toMatchObject({ shown: { text: 'One pull request waits.' }, writing: true })
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(3)
+    await w.asked[2]!.answer('Three wait.')
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(3)
+    expect(w.teller.view()).toMatchObject({ shown: { text: 'Three wait.' }, writing: false })
+  })
+
+  it('a closed tab asks for nothing, whatever happens; opened again, one request tells of all of it', async () => {
+    const w = await world()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toEqual([])
+    expect(w.teller.view()).toEqual({ shown: null, writing: false, problem: null })
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(1)
+    await w.asked[0]!.answer('A question and a pull request wait.')
+    w.teller.close('window')
+    w.items.push(pr(2))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(1)
+  })
+
+  it('a tab closed before the pause ends takes the request with it', async () => {
+    const w = await world()
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS - 1)
+    w.teller.close('window')
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toEqual([])
+    expect(w.teller.view().writing).toBe(false)
+  })
+
+  it('nothing changed: the tab opened again shows the text that was, with no request', async () => {
+    const w = await shown()
+    w.teller.close('window')
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    w.teller.open('window')
+    w.changed()
+    // What an agent writes while it works is no change of the state, nor is an event that says nothing new.
+    w.event('s1', says('Reading the cart'))
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    expect(w.asked).toHaveLength(1)
+    expect(w.teller.view()).toMatchObject({ shown: { id: 'text-1', at: NIGHT + SUMMARY_PAUSE_MS }, writing: false })
+  })
+
+  it('what ended long ago leaves by its age without a request; what is gone before it asks for one', async () => {
+    const w = await shown()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    w.event('s1', says('Done: VAT is on the shipping.'))
+    w.event('s1', ends())
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[1]!.answer('VAT is done; one pull request waits.')
+    await vi.advanceTimersByTimeAsync(17 * HOUR)
+    expect(w.asked).toHaveLength(2)
+    // The pull request was merged.
+    w.items.length = 0
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    // Nothing is left to tell: no request, and no text about what is gone.
+    expect(w.asked).toHaveLength(2)
+    expect(w.teller.view()).toEqual({ shown: null, writing: false, problem: null })
+    expect(w.kept.value).toBeUndefined()
+  })
+
+  it('a text of the process before is shown at once; a state that is the same asks for nothing', async () => {
+    const before = await shown()
+    const kept = before.kept.value!
+    const w = await world(kept)
+    expect(w.teller.view().shown).toEqual({ id: 'text-1', at: kept.at, text: kept.text })
+    w.teller.open('window')
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toEqual([])
+  })
+})
+
+describe('a request that gives no text', () => {
+  it('leaves the text that was, with the reason, and is not tried again by itself', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[1]!.fail(new Error('overloaded: «Add VAT to the cart»'))
+    const stale = { shown: { id: 'text-1', at: NIGHT + SUMMARY_PAUSE_MS }, writing: false, problem: { kind: 'failed', until: null } }
+    expect(w.teller.view()).toMatchObject(stale)
+    w.changed()
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(w.asked).toHaveLength(2)
+    expect(w.teller.view()).toMatchObject(stale)
+    // Nothing of what was sent or answered is in the log.
+    expect(w.logged).toEqual(['[assistant] the text of the Summary was not written (Error)'])
+
+    // The next change asks again.
+    w.items.push(pr(2))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(3)
+    await w.asked[2]!.answer('Two pull requests wait.')
+    expect(w.teller.view()).toMatchObject({ shown: { text: 'Two pull requests wait.' }, writing: false, problem: null })
+  })
+
+  it('the button asks again at once, for the same state too; pressed twice it asks once', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[1]!.fail()
+    w.teller.again()
+    w.teller.again()
+    expect(w.asked).toHaveLength(3)
+    expect(w.teller.view().writing).toBe(true)
+    await w.asked[2]!.answer('One pull request waits.')
+    expect(w.teller.view()).toMatchObject({ shown: { text: 'One pull request waits.' }, problem: null })
+  })
+
+  it('the Limits hold it: no request, the reason and when they let go; not tried when they do, only at a change', async () => {
+    const w = await shown()
+    const until = Date.now() + HOUR
+    w.verdict = { ok: false, reason: 'limits', window: 'five_hour', status: 'allowed', utilization: 0.9, until }
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.teller.view()).toMatchObject({ shown: { text: expect.any(String) }, writing: false, problem: { kind: 'limits', until } })
+    w.verdict = { ok: true }
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(w.asked).toHaveLength(1)
+    w.items.push(pr(2))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+  })
+
+  it('the daily limit holds it the same way, reached while the request waited too', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.teller.view().writing).toBe(true)
+    w.verdict = { ok: false, reason: 'daily-limit', wakes: 20, limit: 20, until: NIGHT + 20 * HOUR }
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(1)
+    expect(w.teller.view()).toMatchObject({ writing: false, problem: { kind: 'daily-limit' } })
+  })
+
+  it('a request with no answer in time is stopped', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS + SUMMARY_TIMEOUT_MS)
+    expect(w.asked[1]!.signal.aborted).toBe(true)
+    expect(w.teller.view()).toMatchObject({ writing: false, problem: { kind: 'timed-out', until: null } })
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(2)
+  })
+
+  it('an answer without words counts as none', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[1]!.answer(' \n ')
+    expect(w.teller.view()).toMatchObject({ shown: { id: 'text-1' }, problem: { kind: 'failed' } })
+  })
+
+  it('the Assistant is off: nothing goes, and a request that is out stops; on again, it is written', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    w.on = false
+    w.changed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.asked[1]!.signal.aborted).toBe(true)
+    expect(w.teller.view()).toMatchObject({ shown: { id: 'text-1' }, writing: false, problem: { kind: 'off' } })
+    w.teller.again()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(2)
+    w.on = true
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(3)
+  })
+
+  it('after stop() nothing goes and no timer is left', async () => {
+    const w = await shown()
+    w.items.push(pr(1))
+    w.changed()
+    w.stop()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(w.asked).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the cost', () => {
+  it('each request is noted as the Assistant’s, one that failed too', async () => {
+    const w = await shown()
+    expect(w.calls).toEqual([{ kind: 'summary', source: null, wakeId: null, model: 'claude-haiku-5-5', usage: { inputTokens: 900, outputTokens: 60, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, costUsd: 0.0004 }])
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    await w.asked[1]!.fail()
+    expect(w.calls).toHaveLength(2)
+  })
+})

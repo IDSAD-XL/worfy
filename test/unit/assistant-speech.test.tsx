@@ -38,7 +38,7 @@ const view = (items: WindowItem[], on = true): AssistantView => ({
   proposals: [],
   journal: [],
   conversation: [],
-  summary: { id: 'd', since: 0, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], morning: null, rating: null },
+  summary: { since: 0, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], text: { shown: null, writing: false, problem: null, rating: null } },
   usage: { today: 0, week: 0, fiveHour: null, sevenDay: null, estimate: true },
   workHours: true,
   linked: [],

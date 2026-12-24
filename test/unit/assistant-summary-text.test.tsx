@@ -1,0 +1,168 @@
+// The text of what goes on now in the tab Summary (src/renderer/assistant/SummaryText.tsx, worfy-polish ticket 370): the
+// moment it holds for, «Updating…» over the whole of it, why it could not be written anew, and that nothing in it is more
+// than words. IPC is replaced; the section's store and components are real.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantView, SummaryProblem } from '../../src/shared/assistant/window'
+
+const ipc = vi.hoisted(() => ({ invoke: vi.fn(), heard: new Map<string, (payload: unknown) => void>() }))
+
+vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/ipc')>()),
+  hasPreloadBridge: () => true,
+  invoke: ipc.invoke,
+  subscribe: (channel: string, listener: (payload: unknown) => void) => {
+    ipc.heard.set(channel, listener)
+    return () => void ipc.heard.delete(channel)
+  },
+}))
+
+const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
+const { followAssistant, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+
+const NOW = new Date(2026, 11, 24, 3, 40).getTime()
+const AT = new Date(2026, 11, 24, 3, 10).getTime()
+const OLD = 'shop-api waits for your answer: should the shipping carry VAT?'
+type Text = AssistantView['summary']['text']
+const text = (over: Partial<Text> = {}): Text => ({ shown: { id: 'text-1', at: AT, text: OLD }, writing: false, problem: null, rating: null, ...over })
+
+const view = (of: Text, over: Partial<AssistantView> = {}): AssistantView => ({
+  on: true,
+  projects: 1,
+  items: [],
+  snoozed: [],
+  hidden: [],
+  proposals: [],
+  journal: [],
+  conversation: [],
+  summary: { since: 0, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], text: of },
+  usage: { today: 0, week: 0, fiveHour: 0, sevenDay: 0, estimate: true },
+  workHours: true,
+  linked: [],
+  offer: { owed: false, notice: false },
+  ...over,
+})
+const card = (): HTMLElement => screen.getByTestId('assistant-now')
+/** The time as this machine writes it. */
+const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const told = (): unknown[] => ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.summary').map(([, input]) => (input as { op: string }).op)
+
+/** The panel over the view main sends, as the rail has it. */
+function Panel() {
+  const now = useAssistant((state) => state.view)
+  return now === null ? null : <AssistantPanel view={now} />
+}
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  ipc.heard.clear()
+  ipc.invoke.mockReset()
+  ipc.invoke.mockResolvedValue({ ok: true, value: {} })
+  useAssistant.setState({ view: null, tab: 'summary', focus: null, closed: [], gone: [], prepare: null })
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('the text of Summary on the screen', () => {
+  it('an answer of the person: the old text is marked «Updating…» at once, and the new one takes its place', () => {
+    ipc.invoke.mockReturnValue(new Promise(() => undefined))
+    const stop = followAssistant()
+    const send = (of: Text): void => act(() => ipc.heard.get('assistant.changed')!(view(of)))
+    send(text())
+    render(<Panel />)
+    expect(card().dataset['state']).toBe('ready')
+    expect(within(card()).getByRole('status').textContent).toBe(`As of ${clock(AT)}`)
+    send(text({ writing: true }))
+    expect(card().dataset['state']).toBe('updating')
+    expect(card().getAttribute('aria-busy')).toBe('true')
+    expect(within(card()).getByRole('status').textContent).toBe('Updating…')
+    expect(card().textContent).toContain(OLD)
+    send(text({ shown: { id: 'text-2', at: NOW, text: 'The VAT question is answered.\n\nshop-api goes on with the cart.' } }))
+    expect(card().dataset['state']).toBe('ready')
+    expect(card().textContent).not.toContain(OLD)
+    expect([...card().querySelectorAll('.w-asst-now__text p')].map((each) => each.textContent)).toEqual(['The VAT question is answered.', 'shop-api goes on with the cart.'])
+    expect(within(card()).getByRole('status').textContent).toBe(`As of ${clock(NOW)}`)
+    stop()
+  })
+
+  const LATER = new Date(2026, 11, 24, 5, 0).getTime()
+  it.each<[SummaryProblem, string]>([
+    [{ kind: 'failed', until: null }, 'The request failed.'],
+    [{ kind: 'timed-out', until: null }, 'No answer came in time.'],
+    [{ kind: 'limits', until: LATER }, `The Limits hold it until ${clock(LATER)}.`],
+    [{ kind: 'limits', until: null }, 'The Limits hold it.'],
+    [{ kind: 'daily-limit', until: null }, 'The daily limit of the Assistant is used.'],
+  ])('a text that could not be written anew ($kind) stays, with its time, the reason and «Update now»', async (problem, reason) => {
+    render(<AssistantPanel view={view(text({ problem }))} />)
+    expect(card().textContent).toContain(OLD)
+    expect(within(card()).getByRole('status').textContent).toBe(`Not updated since ${clock(AT)}. ${reason}`)
+    fireEvent.click(within(card()).getByRole('button', { name: 'Update now' }))
+    await waitFor(() => expect(told()).toEqual(['open', 'again']))
+  })
+
+  it('with the Assistant off the text says so, and there is nothing to press', () => {
+    render(<AssistantPanel view={view(text({ problem: { kind: 'off', until: null } }), { on: false })} />)
+    expect(within(card()).getByRole('status').textContent).toContain('Assistant is off.')
+    expect(within(card()).queryByRole('button', { name: 'Update now' })).toBeNull()
+  })
+
+  it('a text of another day names the day', () => {
+    const at = AT - 24 * 3_600_000
+    render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at, text: OLD } }))} />)
+    expect(within(card()).getByRole('status').textContent).toBe(`As of ${new Date(at).toLocaleDateString([], { weekday: 'short' })} ${clock(at)}`)
+  })
+
+  it('nothing to tell, and a first text on its way, each have a line of their own and no rating', () => {
+    const { rerender } = render(<AssistantPanel view={view(text({ shown: null }))} />)
+    expect(card().textContent).toContain('Nothing goes on, and nothing waits for you.')
+    rerender(<AssistantPanel view={view(text({ shown: null, writing: true }))} />)
+    expect(card().textContent).toContain('worfy writes what goes on now.')
+    expect(within(card()).queryByRole('button', { name: 'Like' })).toBeNull()
+  })
+
+  it('links, Markdown and HTML of the answer are words: nothing in it can be pressed or loaded', () => {
+    const said = 'See [the PR](https://git.example.com/pr/1), https://git.example.com and <img src="https://git.example.com/x.png"> **now**, `/deploy`.'
+    render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: said } }))} />)
+    const body = card().querySelector('.w-asst-now__text')!
+    expect(body.textContent).toBe(said)
+    expect(body.querySelectorAll('a, img, button, strong, code, [role]')).toHaveLength(0)
+  })
+
+  it('like goes to the text shown, by its id', async () => {
+    render(<AssistantPanel view={view(text({ rating: 'dislike' }))} />)
+    expect(within(card()).getByRole('button', { name: 'Dislike' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(card()).getByRole('button', { name: 'Like' }))
+    await waitFor(() => expect(ipc.invoke).toHaveBeenCalledWith('assistant.rate', { target: { kind: 'summary', id: 'text-1' }, rating: 'like' }))
+  })
+})
+
+describe('main hears whether the tab is on the screen', () => {
+  const visibility = (state: DocumentVisibilityState): void => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  }
+
+  it('open with the tab, close with another tab, with a hidden window and with the section', () => {
+    const { unmount } = render(<AssistantPanel view={view(text())} />)
+    expect(told()).toEqual(['open'])
+    visibility('hidden')
+    expect(told()).toEqual(['open', 'close'])
+    visibility('visible')
+    act(() => useAssistant.setState({ tab: 'waits' }))
+    expect(told()).toEqual(['open', 'close', 'open', 'close'])
+    act(() => useAssistant.setState({ tab: 'summary' }))
+    unmount()
+    expect(told()).toEqual(['open', 'close', 'open', 'close', 'open', 'close'])
+  })
+
+  it('a tab shown before main follows the window is told of again after it does', async () => {
+    let follow: (value: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation((channel: string) => (channel === 'assistant.open' ? new Promise((done) => (follow = done)) : Promise.resolve({ ok: true, value: {} })))
+    const stop = followAssistant()
+    const { unmount } = render(<AssistantPanel view={view(text())} />)
+    expect(told()).toEqual(['open'])
+    await act(async () => follow({ ok: true, value: { view: view(text()), reveal: false } }))
+    expect(told()).toEqual(['open', 'open'])
+    unmount()
+    stop()
+  })
+})

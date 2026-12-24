@@ -71,6 +71,7 @@
     "test/scaled-waits.ts",
     "test/shell-stub.ts",
     "test/stale-leftovers.ts",
+    "test/summary-world.ts",
     "test/timings-reporter.ts",
     "test/flaky.ts",
     "test/flaky-reporter.ts",

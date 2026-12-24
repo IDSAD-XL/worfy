@@ -41,6 +41,7 @@ function period(of: UsagePeriod): UsagePeriodView {
       byWake: of.wakes.byWake.map((wake) => ({ id: wake.id, at: wake.at, urgent: wake.urgent, tokens: wake.total.tokens })).reverse(),
     },
     conversation: count(of.conversation),
+    summary: count(of.summary),
   }
 }
 

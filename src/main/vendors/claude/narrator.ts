@@ -14,6 +14,9 @@
 // test/fixtures/agent-scripts/<WORFY_NARRATOR_SCRIPT or "narrator">.jsonl; WORFY_NARRATOR_FIRST_MS and
 // WORFY_NARRATOR_EVERY_MS shorten the cadence then, so an e2e run need not wait 20 s. Neither is read otherwise.
 //
+// The text of the Assistant's Summary (assistant-summary.ts, worfy-polish ticket 370) goes the same way with words of its
+// own: haikuRequest and claudeHaikuQuery serve both.
+//
 // The SDK and the app are loaded at the first real request.
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,7 +44,14 @@ export const narratorDir = (dataDir: string): string => join(dataDir, NARRATOR_D
  */
 export const NARRATOR_MAX_OUTPUT_TOKENS = 4096
 
-export interface NarratorOptionsInput {
+/** What one request is told and how long its answer may be; the narrator's when absent. */
+export interface HaikuWords {
+  systemPrompt?: string
+  /** The most the answer may take, in tokens, thinking included. */
+  maxOutputTokens?: number
+}
+
+export interface NarratorOptionsInput extends HaikuWords {
   /** The agent environment (agentEnv()); its API keys are dropped again here. */
   env: Readonly<Env>
   runtime: RuntimeInfo
@@ -49,11 +59,11 @@ export interface NarratorOptionsInput {
   stderr?: ((data: string) => void) | undefined
 }
 
-/** What one request of the narrator starts Claude Code with. */
+/** What one request — the narrator's, or the Assistant's for Summary (assistant-summary.ts) — starts Claude Code with. */
 export function narratorOptions(input: NarratorOptionsInput): Options {
   const env = withoutApiKeys(input.env)
   for (const key of API_KEY_VARS) delete env[key]
-  env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(NARRATOR_MAX_OUTPUT_TOKENS)
+  env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(input.maxOutputTokens ?? NARRATOR_MAX_OUTPUT_TOKENS)
   const executable = claudeExecutablePath(input.runtime)
   return {
     cwd: input.cwd,
@@ -66,7 +76,7 @@ export function narratorOptions(input: NarratorOptionsInput): Options {
     permissionMode: 'dontAsk',
     maxTurns: 1,
     persistSession: false,
-    systemPrompt: NARRATOR_SYSTEM_PROMPT,
+    systemPrompt: input.systemPrompt ?? NARRATOR_SYSTEM_PROMPT,
     env,
     ...(executable === undefined ? {} : { pathToClaudeCodeExecutable: executable }),
     ...(input.stderr === undefined ? {} : { stderr: input.stderr }),
@@ -78,51 +88,57 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const stopped = (): Error => new Error('the request was stopped')
 
 /**
- * The narrator's request over `start`: the digest as the one user message, no tool allowed, the text of the
- * turn's `result` as the answer. Rejects when the result is an error or never comes, and when `signal` stops it;
- * the query is closed in every case. The result's cost goes to the cost of the turns that are not the Assistant's
+ * One request to Haiku over `start`: `text` as the one user message, no tool allowed, the text of the turn's `result` as
+ * the answer. Rejects when the result is an error or never comes, and when `signal` stops it; the query is closed in
+ * every case. `ended` gets the `result`, an error's too: what it cost is noted there, once and in one place.
+ */
+export async function haikuRequest(start: QueryFactory, cwd: string, text: string, signal: AbortSignal, ended: (result: Record<string, unknown>) => void): Promise<string> {
+  if (signal.aborted) throw stopped()
+  const stderr: string[] = []
+  const query = await start({
+    prompt: oneMessage(text),
+    cwd,
+    resume: undefined,
+    stderr: (data) => stderr.push(data),
+    settings: { ...DEFAULT_SETTINGS, model: NARRATOR_MODEL },
+    canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'The narrator uses no tools.' }),
+    unattended: false,
+  })
+  const close = (): void => query.close()
+  if (signal.aborted) {
+    close()
+    throw stopped()
+  }
+  signal.addEventListener('abort', close, { once: true })
+  try {
+    for await (const message of query) {
+      if (signal.aborted) break
+      if (!isRecord(message) || message.type !== 'result') continue
+      ended(message)
+      if (message.subtype === 'success' && message.is_error !== true && typeof message.result === 'string') return message.result
+      const errors = Array.isArray(message.errors) ? `: ${message.errors.map(String).join('; ')}` : ''
+      throw new Error(`no line from ${NARRATOR_MODEL} (${String(message.subtype)}${errors})`)
+    }
+    if (signal.aborted) throw stopped()
+    const said = stderr.join('').trim().split('\n').at(-1)
+    throw new Error(`Claude Code ended before the line${said ? `: ${said}` : ''}`)
+  } finally {
+    signal.removeEventListener('abort', close)
+    close()
+  }
+}
+
+/**
+ * The narrator's request over `start`. Its cost goes to the cost of the turns that are not the Assistant's
  * (turn-cost.ts): one request is one process of one turn.
  */
 export const narratorAskOver =
   (start: QueryFactory, cwd: string): NarratorAsk =>
-  async (digest, signal) => {
-    if (signal.aborted) throw stopped()
-    const stderr: string[] = []
-    const query = await start({
-      prompt: oneMessage(digest),
-      cwd,
-      resume: undefined,
-      stderr: (data) => stderr.push(data),
-      settings: { ...DEFAULT_SETTINGS, model: NARRATOR_MODEL },
-      canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'The narrator uses no tools.' }),
-      unattended: false,
-    })
-    const close = (): void => query.close()
-    if (signal.aborted) {
-      close()
-      throw stopped()
-    }
-    signal.addEventListener('abort', close, { once: true })
-    try {
-      for await (const message of query) {
-        if (signal.aborted) break
-        if (!isRecord(message) || message.type !== 'result') continue
-        noteOneTurnResult(message)
-        if (message.subtype === 'success' && message.is_error !== true && typeof message.result === 'string') return message.result
-        const errors = Array.isArray(message.errors) ? `: ${message.errors.map(String).join('; ')}` : ''
-        throw new Error(`no line from ${NARRATOR_MODEL} (${String(message.subtype)}${errors})`)
-      }
-      if (signal.aborted) throw stopped()
-      const said = stderr.join('').trim().split('\n').at(-1)
-      throw new Error(`Claude Code ended before the line${said ? `: ${said}` : ''}`)
-    } finally {
-      signal.removeEventListener('abort', close)
-      close()
-    }
-  }
+  (digest, signal) =>
+    haikuRequest(start, cwd, digest, signal, noteOneTurnResult)
 
-/** Claude Code of one narrator request, through the Agent SDK, in a folder made at the call. */
-export const claudeNarratorQuery: QueryFactory = async (request) => {
+/** Claude Code of one request told `words` (the narrator's by default), through the Agent SDK, in a folder made at the call. */
+export const claudeHaikuQuery = (words: HaikuWords = {}): QueryFactory => async (request) => {
   const [{ query }, { app }, { agentEnv }] = await Promise.all([import('@anthropic-ai/claude-agent-sdk'), import('electron'), import('../../agent/env')])
   mkdirSync(request.cwd, { recursive: true })
   const options = narratorOptions({
@@ -130,6 +146,7 @@ export const claudeNarratorQuery: QueryFactory = async (request) => {
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     cwd: request.cwd,
     stderr: request.stderr,
+    ...words,
   })
   return query({ prompt: request.prompt, options }) as unknown as Awaited<ReturnType<QueryFactory>>
 }
@@ -147,7 +164,7 @@ function msOf(value: string | undefined): number | undefined {
  */
 export function narratorFromEnv(dataDir: string, appPath: string, env: NodeJS.ProcessEnv = process.env): { ask: NarratorAsk; cadence: Partial<NarratorCadence> } {
   const cwd = narratorDir(dataDir)
-  if (env.WORFY_AGENT !== 'fake') return { ask: narratorAskOver(claudeNarratorQuery, cwd), cadence: {} }
+  if (env.WORFY_AGENT !== 'fake') return { ask: narratorAskOver(claudeHaikuQuery(), cwd), cadence: {} }
   const log = env.WORFY_AGENT_LOG
   const fake = fakeQueryFactory({
     scriptsDir: env.WORFY_AGENT_SCRIPTS ?? join(appPath, 'test', 'fixtures', 'agent-scripts'),

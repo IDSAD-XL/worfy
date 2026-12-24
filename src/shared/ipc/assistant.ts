@@ -155,6 +155,12 @@ export const assistantCheckNow = invokeChannel('assistant.checkNow', z.object({ 
  */
 export const assistantOffer = invokeChannel('assistant.offer', z.object({ answer: offerAnswerSchema }), z.object({}), 'local')
 
+/**
+ * The tab Summary in this window (worfy-polish 370): `open` while it shows and `close` once it does not, so its text is
+ * written only while someone looks; `again` — «Update now» after a text that could not be written.
+ */
+export const assistantSummary = invokeChannel('assistant.summary', z.object({ op: z.enum(['open', 'close', 'again']) }), z.object({}), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'assistant.offer': typeof assistantOffer
@@ -178,5 +184,6 @@ declare module './channels' {
     'assistant.resumeDuty': typeof assistantResumeDuty
     'assistant.pauseAfter': typeof assistantPauseAfter
     'assistant.checkNow': typeof assistantCheckNow
+    'assistant.summary': typeof assistantSummary
   }
 }

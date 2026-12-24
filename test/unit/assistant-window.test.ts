@@ -511,18 +511,23 @@ describe('like and dislike', () => {
     expect(w.window.view().journal[0]?.rating).toBe('like')
   })
 
-  it('a rating of a message, a proposal or the summary is kept and shown', () => {
+  it('a rating of a message, a proposal or the text of Summary is kept and shown', () => {
+    let text = 'text-1'
+    const w = world({}, { summaryText: () => ({ shown: { id: text, at: T0, text: 'A Session asks which SDK to use.' }, writing: false, problem: null }) })
     w.window.noteAssistantMessage('batch', 'Two things wait for you in shop-api.')
     const message = w.window.view().conversation[0]!
     w.window.rate({ kind: 'message', id: message.id }, 'dislike')
-    const summary = w.window.view().summary
-    w.window.rate({ kind: 'summary', id: summary.id }, 'like')
+    w.window.rate({ kind: 'summary', id: 'text-1' }, 'like')
     const proposal = w.book.create({ title: 'Look at PR #87', why: 'Teammate B asked.', item: null, prepare: null })
     w.window.rate({ kind: 'proposal', id: proposal.id }, 'like')
     const view = w.window.view()
     expect(view.conversation[0]?.rating).toBe('dislike')
-    expect(view.summary.rating).toBe('like')
+    expect(view.summary.text.rating).toBe('like')
     expect(view.proposals[0]?.rating).toBe('like')
+    // The rating is of the text it was given to: the next text has none, and the one gone takes no more.
+    text = 'text-2'
+    expect(w.window.view().summary.text.rating).toBeNull()
+    expect(() => w.window.rate({ kind: 'summary', id: 'text-1' }, 'dislike')).toThrow('This text is no longer shown')
   })
 
   it('refuses a rating of a message that is not there', () => {
@@ -622,9 +627,7 @@ describe('the summary and the usage', () => {
     ])
     expect(summary.first[0]).toBe(w.window.view().items[0]?.id)
     expect(summary.first).toHaveLength(3)
-    expect(summary.morning).toBeNull()
-    w.window.noteAssistantMessage('morning', 'Good morning. Two things stopped overnight.')
-    expect(w.window.view().summary.morning?.text).toBe('Good morning. Two things stopped overnight.')
+    expect(summary.text).toEqual({ shown: null, writing: false, problem: null, rating: null })
   })
 
   it("shows the Assistant's tokens and its share of the Limits as an estimate", () => {
@@ -694,7 +697,7 @@ describe('the conversation', () => {
 })
 
 describe("the texts of the Assistant's wakes (worfy-assistant ticket 14)", () => {
-  it('the text of a morning or a batch wake joins the conversation; the morning one is the summary', () => {
+  it('the text of a morning or a batch wake joins the conversation, and none is the text of Summary (worfy-polish 370)', () => {
     const w = world()
     w.window.noteWakeRun({ reason: 'morning', outcome: 'answered', text: 'Good morning. One Run stopped overnight.' })
     w.window.noteWakeRun({ reason: 'batch', outcome: 'answered', text: 'Two things wait in shop-api.' })
@@ -703,7 +706,7 @@ describe("the texts of the Assistant's wakes (worfy-assistant ticket 14)", () =>
       ['morning', 'Good morning. One Run stopped overnight.'],
       ['batch', 'Two things wait in shop-api.'],
     ])
-    expect(view.summary.morning?.text).toBe('Good morning. One Run stopped overnight.')
+    expect(view.summary.text.shown).toBeNull()
   })
 
   it('a run that did not answer posts no message, nor one with no text', () => {
@@ -733,7 +736,6 @@ describe('the introduction in the section (worfy-assistant ticket 16)', () => {
       ['assistant', 'intro', 'A setup to start with:', setup.id],
     ])
     expect(view.proposals.map((proposal) => proposal.id)).toContain(setup.id)
-    expect(view.summary.morning).toBeNull()
   })
 
   it('the view says the offer as the introduction answers it; none without one', () => {
@@ -751,8 +753,8 @@ describe('changes', () => {
     w.core.ingest(slack())
     await settled(w)
     expect(told).toBe(1)
-    w.book.create({ title: 'x', why: 'y', item: null, prepare: null })
-    w.window.rate({ kind: 'summary', id: w.window.view().summary.id }, 'like')
+    const proposal = w.book.create({ title: 'x', why: 'y', item: null, prepare: null })
+    w.window.rate({ kind: 'proposal', id: proposal.id }, 'like')
     await settled(w)
     expect(told).toBe(2)
     stop()
