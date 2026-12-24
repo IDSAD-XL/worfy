@@ -1,7 +1,8 @@
 # 370 — Assistant: Summary рассказывает простыми словами, что происходит в worfy сейчас
 
 Type: task
-Status: claimed 2026-12-24T02:47Z
+Status: done 2026-12-24T04:45Z
+PR: #3371
 Branch: worfy-polish/370
 Blocked by: 366, 367
 Source: сообщения владельца, 2026-12-24 (замена утренней Summary; после ответа весь текст помечается «обновляется», и Haiku пишет его заново)
@@ -44,9 +45,11 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 - [x] Test: утро без пунктов не будит модель; настройки с Duty «Morning summary» читаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-wake-planner.test.ts test/unit/assistant-wake-loop.test.ts test/unit/assistant-duties.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Снимки на обеих темах: готовый текст, «Updating…», не обновлено. Только свои компоненты. Нет данных владельца.
+  - evidence: screenshot pass · agent check of the tab Summary (a finished text, Updating…, not updated), dark and light, with invented data, kept outside the repo; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 396219293187959d295adb97913d6b5c67b16ceb
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 66 mutants red · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3368 · - - · 20658757d87bf1f9458a2f7ed81ac7bd934f5ffb
 - [ ] (вручную) Mac Stable: после ответа в Session текст Summary меняется и больше не просит этого решения.
   - needs: mac stable
 

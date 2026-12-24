@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus, ProjectIntegration } from '../../src/shared/integrations/types'
-import type { IntegrationToolInfo } from '../../src/shared/ipc/integrations'
+import { NO_SIGN_IN, SIGN_IN_REPLACED, TOOLS_CHECK_MS, type IntegrationToolInfo } from '../../src/shared/ipc/integrations'
+import type { LinkedState } from '../../src/shared/ipc/linked'
 import { flush } from './kit-window'
 
 // Project settings → Integrations (worfy-integrations ticket 08): the rows of «worfy integrations» in every status,
@@ -26,7 +27,8 @@ const answer = async (machine: string | null | undefined, channel: string, input
   if (set === undefined) return { ok: false, error: `no answer for ${channel}` }
   return typeof set === 'function' ? set(input) : set
 }
-vi.mock('../../src/renderer/ipc', () => ({
+vi.mock('../../src/renderer/ipc', async (original) => ({
+  readableReason: (await original<typeof import('../../src/renderer/ipc')>()).readableReason,
   invoke: (channel: string, input?: unknown) => answer(undefined, channel, input),
   invokeOn: (machine: string | null, channel: string, input?: unknown) => answer(machine, channel, input),
   subscribe: () => () => undefined,
@@ -38,9 +40,11 @@ vi.mock('../../src/renderer/projects/useProjects', async (original) => ({
   useReadOnly: (machine: string | null) => main.readOnly[machine ?? ''] ?? null,
   useProjects: () => ({ projects: [{ id: PROJECT.id, name: PROJECT.name, path: PROJECT.path }] }),
 }))
+vi.mock('../../src/renderer/machines/useMachines', async (original) => ({ ...(await original<object>()), useMachineName: (id: string | null) => (id === 'mac-b' ? 'Beta' : undefined) }))
 vi.mock('../../src/renderer/session/store', async (original) => ({ ...(await original<object>()), useLatestMcp: () => main.rows }))
 
 const { IntegrationsSection } = await import('../../src/renderer/integrations/IntegrationsSection')
+const { acceptLinkedState } = await import('../../src/renderer/projects/useProjects')
 
 const PROJECT = { id: 'demo-00000001', name: 'demo', path: '/work/demo' }
 
@@ -538,7 +542,7 @@ describe('Sign in with OAuth', () => {
     expect(button.disabled).toBe(false)
     fireEvent.click(button)
     await flush()
-    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: O.id, via: 'browser' }])
     expect(row(O.id).dataset.status).toBe('checking')
     // main after the sign-in: the service answers its tools.
     main.answers['integrations.tools'] = { ok: true, value: { status: { state: 'signed-in' }, tools: TOOLS, hidden: [] } }
@@ -576,7 +580,7 @@ describe('Sign in with OAuth', () => {
     await open()
     fireEvent.click(within(row(O.id)).getByTestId('integration-sign-in'))
     await flush()
-    expect(screen.getByTestId('integrations-problem').textContent).toContain('access_denied')
+    expect(within(row(O.id)).getByTestId('integration-sign-in-problem').textContent).toContain('access_denied')
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
   })
 
@@ -591,7 +595,7 @@ describe('Sign in with OAuth', () => {
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
     fireEvent.click(within(row(O.id)).getByTestId('integration-sign-in'))
     await flush()
-    expect(screen.getByTestId('integrations-problem').textContent).toContain(error)
+    expect(within(row(O.id)).getByTestId('integration-sign-in-problem').textContent).toContain(error)
     expect(within(row(O.id)).getByTestId('integration-status').textContent).toBe('Sign-in needed')
     expect(within(row(O.id)).getByTestId('integration-sign-in')).toBeTruthy()
   })
@@ -621,7 +625,7 @@ describe('Sign in with OAuth', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Re-sign in' }))
     await flush()
     await flush()
-    expect(screen.getByTestId('integrations-problem').textContent).toContain('invalid_grant')
+    expect(within(row(O.id)).getByTestId('integration-sign-in-problem').textContent).toContain('invalid_grant')
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
     fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
     expect((await screen.findByTestId('integration-sign-out')).getAttribute('aria-disabled')).not.toBe('true')
@@ -644,6 +648,42 @@ describe('Sign in with OAuth', () => {
     closeWindow({ ok: false, error: 'The sign-in window was closed before the sign-in finished.' })
     await flush()
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    // The person asked for that end: it needs no reason.
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+  })
+
+  // worfy-polish ticket 364, review round 2.
+  it('a sign-in asked for while Sign out goes on says so with Cancel alone, on any screen; then where to finish it', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    let out: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signOut'] = () => new Promise<Answer>((resolve) => (out = resolve))
+    main.answers['integrations.signIn'] = () => new Promise<Answer>(() => undefined)
+    const choose = async (name: string): Promise<void> => {
+      fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+      await flush()
+    }
+    const buttons = (): (string | null)[] => within(lines()).getAllByRole('button').map((button) => button.textContent)
+    await open()
+    await choose('Sign out')
+    // The section opened anew is another screen: the Sign out was not asked for in it.
+    cleanup()
+    await open()
+    await choose('Re-sign in')
+    expect(within(lines()).getByRole('status').textContent).toBe('Signing out first…')
+    expect(lines().textContent).not.toContain('use a worfy window')
+    expect(buttons()).toEqual(['Cancel'])
+    out({ ok: true, value: { status: { state: 'needs-sign-in' } } })
+    await flush()
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in your browser')
+    expect(buttons()).toEqual(['Open again', 'Use a worfy window', 'Cancel'])
+
+    // One asked for after a Sign out waits for nothing, not even at first.
+    cleanup()
+    await open()
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Re-sign in' }))
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in your browser')
   })
 
   it('an answer of the service that comes while the sign-in window is open stays when the window closes', async () => {
@@ -672,7 +712,397 @@ describe('Sign in with OAuth', () => {
     fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Re-sign in' }))
     await flush()
-    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: O.id, via: 'browser' }])
+  })
+
+  // worfy-polish ticket 364: the default browser, and what the row says and offers while the person is in it.
+  /** What the service answers once signed in. */
+  const AFTER: Answer = { ok: true, value: { status: { state: 'signed-in' }, tools: TOOLS, hidden: [] } }
+  /** A row whose sign-in goes on; `end` answers its nth call. */
+  async function signingIn(props: Parameters<typeof open>[0] = {}): Promise<{ end: (answer: Answer, n?: number) => Promise<void> }> {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    const ends: ((answer: Answer) => void)[] = []
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+    main.answers['integrations.signInOpenAgain'] = { ok: true, value: { opened: true } }
+    main.answers['integrations.signInCancel'] = { ok: true, value: { cancelled: true } }
+    await open(props)
+    fireEvent.click(within(row(O.id)).getByTestId('integration-sign-in'))
+    await flush()
+    return {
+      end: async (answer, n = ends.length) => {
+        ends[n - 1]!(answer)
+        await flush()
+      },
+    }
+  }
+  const lines = (): HTMLElement => within(row(O.id)).getByTestId('integration-signing-in')
+  const press = async (name: string): Promise<void> => {
+    fireEvent.click(within(row(O.id)).getByRole('button', { name }))
+    await flush()
+  }
+
+  it('while the browser is open the row says where to finish, and Open again opens the page once more', async () => {
+    const { end } = await signingIn()
+    expect(within(row(O.id)).getByTestId('integration-status').textContent).toBe('Signing in')
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in your browser')
+    expect(within(lines()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Open again', 'Use a worfy window', 'Cancel'])
+    await press('Open again')
+    expect(asked('integrations.signInOpenAgain')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+    expect(asked('integrations.signIn')).toHaveLength(1)
+    // A browser that did not open says so beside the buttons; the sign-in goes on.
+    main.answers['integrations.signInOpenAgain'] = { ok: false, error: 'integrations.signInOpenAgain failed: Jira — client A: your browser did not open. Use a worfy window.' }
+    await press('Open again')
+    expect(within(lines()).getByRole('alert').textContent).toBe('Jira — client A: your browser did not open. Use a worfy window.')
+    await end(signedIn)
+    expect(within(row(O.id)).queryByTestId('integration-signing-in')).toBeNull()
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+  })
+
+  it('«Use a worfy window» takes the place of the browser: the row waits for the window, not for the end of the browser`s', async () => {
+    const { end } = await signingIn()
+    await press('Use a worfy window')
+    expect(asked('integrations.signIn')).toEqual([
+      { projectId: PROJECT.id, id: O.id, via: 'browser' },
+      { projectId: PROJECT.id, id: O.id, via: 'window' },
+    ])
+    // Main ends the browser's one.
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in was ended: another way to sign in was chosen.' }, 1)
+    expect(lines().dataset.via).toBe('window')
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in the worfy window')
+    expect(within(lines()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Cancel'])
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+    main.calls.length = 0
+    await end(signedIn, 2)
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(asked('integrations.tools')).toHaveLength(1)
+  })
+
+  it('Cancel ends it, and the row is as before with no reason: the person asked for that', async () => {
+    const { end } = await signingIn()
+    await press('Cancel')
+    expect(asked('integrations.signInCancel')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in was cancelled.' })
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    expect(within(row(O.id)).queryByTestId('integration-signing-in')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a Cancel that main refused leaves the sign-in on, and an end of it later has its reason', async () => {
+    const { end } = await signingIn()
+    main.answers['integrations.signInCancel'] = { ok: false, error: 'integrations.signInCancel: Beta is unreachable' }
+    await press('Cancel')
+    expect(within(lines()).getByRole('alert').textContent).toBe('The connection to Beta was lost.')
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in did not finish in 10 minutes.' })
+    expect(within(row(O.id)).getByRole('alert').textContent).toBe('Jira — client A: The sign-in did not finish in 10 minutes.')
+  })
+
+  it('one that failed in the browser has its reason in the row and «Use a worfy window»; one that failed in the window, the reason alone', async () => {
+    const { end } = await signingIn()
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: the service does not accept the address your browser would come back to on this computer. Use a worfy window.' })
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    const failed = within(row(O.id)).getByTestId('integration-sign-in-failed')
+    expect(within(failed).getByRole('alert').textContent).toMatch(/^Jira — client A: the service does not accept the address/u)
+    await press('Use a worfy window')
+    expect(asked('integrations.signIn').at(-1)).toEqual({ projectId: PROJECT.id, id: O.id, via: 'window' })
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in window was closed before the sign-in finished.' })
+    expect(within(row(O.id)).getByRole('alert').textContent).toContain('window was closed')
+    expect(within(within(row(O.id)).getByTestId('integration-sign-in-failed')).queryByRole('button')).toBeNull()
+  })
+
+  it('«Sign in in a worfy window» stands in «…» too, for a second account, and waits while a sign-in goes on', async () => {
+    const { end } = await signingIn()
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    expect((await screen.findByTestId('integration-sign-in-window')).getAttribute('aria-disabled')).toBe('true')
+    await end(signedIn)
+    const item = await screen.findByTestId('integration-sign-in-window')
+    expect(item.textContent).toMatch(/^Sign in in a worfy window.*second account of the same service/u)
+    fireEvent.click(item)
+    await flush()
+    expect(asked('integrations.signIn').at(-1)).toEqual({ projectId: PROJECT.id, id: O.id, via: 'window' })
+  })
+
+  it('on a Linked machine the row names it, for the browser and for the window', async () => {
+    await signingIn({ machine: 'mac-b' })
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in your browser on Beta')
+    await press('Use a worfy window')
+    expect(within(lines()).getByRole('status').textContent).toBe('Finish signing in in the worfy window on Beta')
+  })
+
+  it('a sign-in that goes on when the section opens is followed, not started: its end shows here', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    await open()
+    expect(asked('integrations.signIn')).toEqual([])
+    expect(asked('integrations.signInFollow')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+    expect(lines().dataset.via).toBe('browser')
+    end(signedIn)
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+  })
+
+  it('one that another screen moved to the window is followed there', async () => {
+    const { end } = await signingIn()
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'window' }] } }
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>(() => undefined)
+    await end({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in was ended: another way to sign in was chosen.' })
+    await flush()
+    expect(lines().dataset.via).toBe('window')
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+  })
+
+  // worfy-polish ticket 376; over a real link: test/contract/integrations-over-link.test.tsx.
+  it('a Linked machine whose build cannot say how the sign-in ends: the row names it and says the sign-in may go on there', async () => {
+    const { end } = await signingIn({ machine: 'mac-b' })
+    main.answers['integrations.signInFollow'] = { ok: false, error: 'integrations.signInFollow is not open to Linked machines' }
+    await end({ ok: false, error: 'integrations.signIn: Beta did not answer in time' })
+    await flush()
+    expect(within(row(O.id)).getByRole('alert').textContent).toBe('Beta did not answer in time. The sign-in may still go on there.')
+    expect(asked('integrations.signIn')).toHaveLength(1)
+  })
+
+  it('a list of the tools that never comes over the link is asked until the check`s own limit, and is not told as the service`s answer', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    main.answers['integrations.tools'] = () => {
+      now += TOOLS_CHECK_MS / 4
+      return { ok: false, error: 'integrations.tools: Beta did not answer in time' }
+    }
+    await open({ machine: 'mac-b' })
+    vi.mocked(Date.now).mockRestore()
+    expect(asked('integrations.tools')).toHaveLength(4)
+    expect(row(O.id).dataset.status).toBe('error')
+    expect(within(row(O.id)).getByTestId('integration-sub').textContent).toBe('Jira and Confluence · Beta did not answer in time.')
+  })
+
+  // worfy-polish ticket 364, review round 1.
+  it('a section gone while the link gives no answer asks neither after the sign-in nor for the tools again', async () => {
+    const { end } = await signingIn({ machine: 'mac-b' })
+    main.answers['integrations.signInFollow'] = { ok: false, error: 'integrations.signInFollow: Beta did not answer in time' }
+    cleanup()
+    await end({ ok: false, error: 'integrations.signIn: Beta did not answer in time' })
+    expect(asked('integrations.signInFollow')).toEqual([])
+
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    let answerTools: (answer: Answer) => void = () => undefined
+    main.answers['integrations.tools'] = () => new Promise<Answer>((resolve) => (answerTools = resolve))
+    await open({ machine: 'mac-b' })
+    main.calls.length = 0
+    cleanup()
+    answerTools({ ok: false, error: 'integrations.tools: Beta did not answer in time' })
+    await flush()
+    expect(asked('integrations.tools')).toEqual([])
+  })
+
+  it('one replaced more than once is followed to the last one, and a replaced one whose end was asked for here is not', async () => {
+    const { end } = await signingIn()
+    const follows: Answer[] = [{ ok: false, error: `integrations.signInFollow failed: Jira — client A: ${SIGN_IN_REPLACED}` }, signedIn]
+    main.answers['integrations.signInFollow'] = () => follows.shift()!
+    await end({ ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` })
+    expect(asked('integrations.signInFollow')).toHaveLength(2)
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+
+    // Cancel pressed here just as another screen chose the other way: that one is not this screen's to wait for.
+    cleanup()
+    const cancelled = await signingIn()
+    main.calls.length = 0
+    await press('Cancel')
+    await cancelled.end({ ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` })
+    expect(asked('integrations.signInFollow')).toEqual([])
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+  })
+
+  // worfy-polish ticket 376, review round 2; a refusal over a real link: test/contract/integrations-over-link.test.tsx.
+  describe('a sign-in whose end the link lost, once the Machine is back', () => {
+    let revision = 0
+    const link = async (online: boolean): Promise<void> => {
+      act(() => acceptLinkedState({ revision: ++revision, machines: [{ id: 'mac-b', online, epoch: 1 }] } as unknown as LinkedState))
+      await flush()
+    }
+    const followed = (error: string): Answer => ({ ok: false, error: `integrations.signInFollow failed: Jira — client A: ${error}` })
+    const alert = (): string | null => within(row(O.id)).queryByRole('alert')?.textContent ?? null
+    /** The link goes while the person is in the browser; `before` runs just before it does. */
+    async function lost(before: () => Promise<void> = async () => undefined): Promise<void> {
+      await link(true)
+      const { end } = await signingIn({ machine: 'mac-b' })
+      await before()
+      await link(false)
+      await end({ ok: false, error: 'integrations.signIn: Beta is unreachable' })
+      expect(asked('integrations.signInFollow')).toEqual([])
+    }
+
+    it('one that failed there has its reason; of one that nothing is known of the row says nothing', async () => {
+      await lost()
+      expect(alert()).toBe('The connection to Beta was lost. The sign-in may still go on there.')
+      main.answers['integrations.signInFollow'] = followed('the service did not sign you in: refused')
+      await link(true)
+      expect(asked('integrations.signInFollow')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+      expect(alert()).toBe('Jira — client A: the service did not sign you in: refused')
+      // It is asked about once.
+      await link(false)
+      await link(true)
+      expect(asked('integrations.signInFollow')).toHaveLength(1)
+
+      // worfy started anew there, or it is of a build that has no such channel.
+      for (const answer of [followed(NO_SIGN_IN), { ok: false as const, error: 'integrations.signInFollow is not open to Linked machines' }]) {
+        cleanup()
+        main.calls.length = 0
+        await lost()
+        main.answers['integrations.signInFollow'] = answer
+        await link(true)
+        expect(asked('integrations.signInFollow')).toHaveLength(1)
+        expect(alert()).toBeNull()
+      }
+    })
+
+    it('one cancelled here needs no reason', async () => {
+      await lost(() => press('Cancel'))
+      expect(alert()).toBeNull()
+      main.answers['integrations.signInFollow'] = followed('The sign-in was cancelled.')
+      await link(true)
+      expect(alert()).toBeNull()
+    })
+
+    it('one that goes on there and is cancelled here has no reason either, though the link brings two answers', async () => {
+      await lost()
+      main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+      const ends: ((answer: Answer) => void)[] = []
+      main.answers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+      await link(true)
+      expect(lines().dataset.via).toBe('browser')
+      expect(ends).toHaveLength(2)
+      project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+      await press('Cancel')
+      for (const end of ends.reverse()) {
+        end(followed('The sign-in was cancelled.'))
+        await flush()
+      }
+      expect(row(O.id).dataset.status).toBe('needs-sign-in')
+      expect(alert()).toBeNull()
+    })
+  })
+
+  it('an earlier answer with the tools does not take the place of a later one', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    const answers: ((answer: Answer) => void)[] = []
+    main.answers['integrations.tools'] = () => new Promise<Answer>((resolve) => void answers.push(resolve))
+    const choose = async (name: string): Promise<void> => {
+      fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+      await flush()
+    }
+    await open()
+    await choose('Test')
+    expect(answers).toHaveLength(2)
+    answers[1]!(AFTER)
+    await flush()
+    answers[0]!({ ok: true, value: { status: { state: 'needs-sign-in' }, tools: null, hidden: [] } })
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(within(row(O.id)).getByTestId('integration-cost').textContent).toContain('3 tools')
+
+    // Nor does one that comes after Sign out: the row needs a sign-in.
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await choose('Test')
+    await choose('Sign out')
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    answers[2]!(AFTER)
+    await flush()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+  })
+
+  it('the live region stands in the row before there is anything to say, and stays the same one', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    await open()
+    const region = within(row(O.id)).getByRole('status')
+    expect(region.textContent).toBe('')
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    await press('Sign in')
+    expect(within(row(O.id)).getByRole('status')).toBe(region)
+    expect(region.textContent).toBe('Finish signing in in your browser')
+    end(signedIn)
+    await flush()
+    expect(within(row(O.id)).getByRole('status')).toBe(region)
+    expect(region.textContent).toBe('')
+  })
+
+  it('the focus stays in the row when the button that had it goes away, and is not taken from a person who is elsewhere', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    const ends: ((answer: Answer) => void)[] = []
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+    await open()
+    const box = within(row(O.id)).getByRole('status').parentElement!
+    const pressFocused = async (name: string): Promise<void> => {
+      within(row(O.id)).getByRole('button', { name }).focus()
+      await press(name)
+    }
+    await pressFocused('Sign in')
+    expect(document.activeElement).toBe(box)
+    await pressFocused('Use a worfy window')
+    expect(document.activeElement).toBe(box)
+    ends[1]!({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in window was closed before the sign-in finished.' })
+    await flush()
+    expect(document.activeElement).toBe(box)
+
+    await pressFocused('Sign in')
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    ends[2]!(signedIn)
+    await flush()
+    expect(document.activeElement).toBe(elsewhere)
+    elsewhere.remove()
+  })
+
+  it('the lines of a sign-in asked for here come and change without taking the focus from elsewhere', async () => {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    try {
+      elsewhere.focus()
+      await signingIn()
+      expect(lines().dataset.via).toBe('browser')
+      expect(document.activeElement).toBe(elsewhere)
+      await press('Use a worfy window')
+      expect(lines().dataset.via).toBe('window')
+      expect(document.activeElement).toBe(elsewhere)
+    } finally {
+      elsewhere.remove()
+    }
+  })
+
+  it('one that goes on from elsewhere does not take the focus when it shows', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>(() => undefined)
+    await open()
+    expect(lines()).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('with read-only access a sign-in that goes on there is shown with its buttons off', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    main.readOnly['mac-b'] = 'Shared read-only by mac-b.'
+    await open({ machine: 'mac-b' })
+    const buttons = (): { name: string | null; off: boolean }[] => [...row(O.id).querySelectorAll<HTMLButtonElement>('.w-signing button')].map((button) => ({ name: button.textContent, off: button.disabled }))
+    expect(buttons()).toEqual([
+      { name: 'Open again', off: true },
+      { name: 'Use a worfy window', off: true },
+      { name: 'Cancel', off: true },
+    ])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' } }] } }
+    end({ ok: false, error: 'integrations.signInFollow failed: Jira — client A: refused' })
+    await flush()
+    expect(buttons()).toEqual([{ name: 'Use a worfy window', off: true }])
   })
 
   it('a token Integration has no Re-sign in: its Sign in takes a token', async () => {
@@ -746,17 +1176,18 @@ describe('Add integration closed without Done', () => {
     expect(row(A.id).dataset.status).toBe('signed-in')
   })
 
-  it('Cancel while the sign-in window is open shows the Integration at once, and its status once the sign-in has ended', async () => {
+  it('Close while the sign-in goes on shows the Integration at once, and its status once the sign-in has ended', async () => {
     const form = await openForm(O, { state: 'needs-sign-in' })
     fireEvent.click(within(form).getByRole('radio', { name: /sign in/iu }))
     let end: (answer: Answer) => void = () => undefined
     main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
     fireEvent.click(screen.getByTestId('add-integration-save'))
     await flush()
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }))
     await flush()
+    expect(asked('integrations.signInCancel')).toEqual([])
     expect(row(O.id).dataset.status).toBe('needs-sign-in')
-    // The person finishes in the sign-in window.
+    // The person finishes in the browser.
     project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
     main.calls.length = 0
     end({ ok: true, value: { signIn: { account: null, site: null, at: '2026-12-23T00:00:00.000Z' } } })
@@ -776,7 +1207,8 @@ describe('Add integration closed without Done', () => {
     main.answers[channel] = () => new Promise<Answer>((resolve) => (end = resolve))
     fireEvent.click(screen.getByTestId('add-integration-save'))
     await flush()
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    // A sign-in that goes on has a Cancel of its own; the window's button leaves it alone.
+    fireEvent.click(within(form).getByRole('button', { name: channel === 'integrations.signIn' ? 'Close' : 'Cancel' }))
     await flush()
     return async (answer) => {
       end(answer)

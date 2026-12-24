@@ -40,6 +40,7 @@ const projects = [
   { id: 'alpha-0000000a', name: 'alpha' },
   { id: 'beta-0000000b', name: 'beta' },
 ]
+const notHere = (): Promise<never> => Promise.reject(new Error('not here'))
 const dataDir = (id: string): string => join(scratch, 'projects', id)
 
 beforeEach(async () => {
@@ -233,7 +234,7 @@ describe('a Project turning an Integration on or off', () => {
       projects: { list: () => projects, dataDir },
       proxy: () => proxy,
       closeConnections: async () => undefined,
-      oauth: () => ({ signIn: () => Promise.reject(new Error('not here')), signOut: () => Promise.reject(new Error('the partition could not be cleared')) }),
+      oauth: () => ({ signIn: notHere, signingIn: () => null, follow: notHere, openAgain: notHere, cancel: notHere, signOut: () => Promise.reject(new Error('the partition could not be cleared')) }),
     })
     const oauthJira = store.add({ service: 'custom', label: 'Jira OAuth', auth: 'oauth', transport: { kind: 'http', url: stub.url } }).id
     writeProjectIntegrations(dataDir(projects[0]!.id), [...readEntries(projects[0]!.id), { id: oauthJira, enabled: true, tools: 'all', autopilot: false }])

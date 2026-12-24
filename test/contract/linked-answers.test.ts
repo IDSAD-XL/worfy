@@ -344,6 +344,13 @@ describe('the runs of a Schedule', () => {
     expect(await outcomes(calls.here)).toEqual(runs.map((each) => each.outcome))
   })
 
+  it('how a run that still closes ended is not sent: it goes there, masked, once it is the outcome (worfy-polish ticket 396)', async () => {
+    runs = [{ ...run(null), closing: { at: 2, outcome: { kind: 'error', reason: `${BY_HAND} refused ${TOKEN}` } } }]
+    expect(await calls.there('schedules.history', { id: schedule.id })).toEqual({ runs: [run(null)] })
+    expect(await calls.there('schedules.list', undefined)).toMatchObject({ schedules: [{ lastRun: { outcome: null } }] })
+    expect(JSON.stringify(await calls.there('schedules.list', undefined))).not.toContain('closing')
+  })
+
   it('schedules.list: the prompt and the last run are masked, and the Schedule’s name stays', async () => {
     runs = [run({ kind: 'error', reason: `no ${TOKEN}` })]
     const first = async (ask: Calls['here']) => ((await ask('schedules.list', undefined)) as { schedules: unknown[] }).schedules[0]

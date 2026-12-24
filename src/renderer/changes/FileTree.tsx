@@ -9,9 +9,16 @@ import type { ReactNode } from 'react'
 import type { ChangedFile } from '../../shared/changes/types'
 import { count, MANY_FILES, nameOf, treeOf, type FileEntry, type RepoFiles } from './diff-window'
 
-/** «+12 −3», or «binary»; the counts without a separator of thousands. */
+/** «+12 −3», «binary», or «—» when the lines could not be counted; the counts without a separator of thousands. */
 export function FileStats({ file }: { file: Pick<ChangedFile, 'additions' | 'deletions' | 'binary'> }) {
-  if (file.binary || file.additions === null || file.deletions === null) return <span className="w-changes__stats w-changes__muted">binary</span>
+  if (file.binary) return <span className="w-changes__stats w-changes__muted">binary</span>
+  if (file.additions === null || file.deletions === null) {
+    return (
+      <span className="w-changes__stats w-changes__muted" title="Lines not counted">
+        —
+      </span>
+    )
+  }
   return (
     <span className="w-changes__stats">
       {file.additions > 0 ? <span className="w-changes__add-n">+{count(file.additions)}</span> : null}

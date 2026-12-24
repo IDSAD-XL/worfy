@@ -1,11 +1,15 @@
 // "Nothing works" (worfy-update ticket 04, spec R6) over a fake Session registry and a fake
-// Autopilot, and "Restart when idle" over them: the restart itself is a stand-in that only counts.
+// Autopilot, and "Restart when idle" over them: the restart itself is a stand-in that only counts. The
+// scheduled runs (worfy-polish ticket 396) are those of a real ScheduleScheduler over stand-ins.
 // No process is started, no app quits.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
+import type { RunStarted } from '../../src/main/schedules/run'
+import { ScheduleScheduler, type ScheduleSchedulerDeps } from '../../src/main/schedules/scheduler'
 import { autopilotRuns, idle, IdleWatch, IDLE_POLL_MS, type IdleRun, type IdleSession } from '../../src/main/update/idle'
 import { RestartIntent } from '../../src/main/update/restart'
+import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 
 /** A registry of Sessions the test sets, and the observers it tells of each event. */
 function fakeWorld() {
@@ -186,6 +190,54 @@ describe('IdleWatch', () => {
     expect(heard).toEqual([false])
     warn.mockRestore()
     stop()
+  })
+})
+
+describe('a scheduled run in flight (worfy-polish ticket 396)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('is work from its start to its end, with no Session in a turn: while its worktree is made and while it closes', async () => {
+    const schedule = { id: 's1', projectId: 'p1', paused: null, handledUntil: Date.now(), rule: { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2099-01-01T07:40', timeZone: 'UTC' } } as unknown as Schedule
+    let sessionStarted: (run: RunStarted) => void = () => undefined
+    let ended: (line: ScheduledRun) => void = () => undefined
+    const scheduler = new ScheduleScheduler({
+      store: { list: () => [schedule], stateOf: () => 'Active', history: () => [] } as unknown as ScheduleSchedulerDeps['store'],
+      runs: { running: () => false, start: () => new Promise<RunStarted>((started) => (sessionStarted = started)) } as unknown as ScheduleSchedulerDeps['runs'],
+      projectPaused: () => false,
+      keepAwake: () => ({ start: () => undefined, stop: () => undefined }),
+      now: () => Date.now(),
+      log: () => undefined,
+    })
+    scheduler.start()
+    const world = fakeWorld()
+    const watch = new IdleWatch({ sources: world.sources, observe: world.observe })
+    const stop = watch.start()
+    const restartNow = vi.fn(() => Promise.resolve({ outcome: 'quitting' as const }))
+    const intent = new RestartIntent({ idle: watch, restartNow })
+    expect(watch.idle).toBe(true)
+
+    const started = scheduler.runNow('s1')
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(watch.idle).toBe(false)
+    expect(await intent.arm()).toEqual({ outcome: 'waiting' })
+    // The fetch before the Session: minutes, on a slow network.
+    await vi.advanceTimersByTimeAsync(120_000)
+    const line = { id: 'r1', startedAt: Date.now(), outcome: null } as ScheduledRun
+    sessionStarted({ line, ended: new Promise((end) => (ended = end)) })
+    await started
+    for (const state of ['busy', 'idle', 'closed'] as const) world.state('s1', state)
+    // The turn is over and the Session closed; the run puts its worktree away.
+    await vi.advanceTimersByTimeAsync(5 * IDLE_POLL_MS)
+    expect(watch.idle).toBe(false)
+    expect(restartNow).not.toHaveBeenCalled()
+
+    ended({ ...line, outcome: { kind: 'done' } })
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(watch.idle).toBe(true)
+    expect(restartNow).toHaveBeenCalledTimes(1)
+    stop()
+    scheduler.stop()
   })
 })
 

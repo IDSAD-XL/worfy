@@ -189,6 +189,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
         return Promise.resolve(true)
       },
     },
+    worktreeInUse: () => Promise.resolve(null),
     approval: () => Promise.resolve(approval),
     startSession: canvasRunSessions(nodes),
     attention: { raise: () => undefined, resolve: () => undefined },

@@ -183,7 +183,9 @@ test('Project settings: "Default vendor" says the Orchestrator runs on it from i
       await dialog.screenshot({ path: test.info().outputPath(`orchestrator-vendor-${scheme}.png`) })
     }
     await window.emulateMedia({ colorScheme: null })
+    // Cancel over an edit asks first (worfy-polish ticket 400).
     await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.getByRole('button', { name: 'Discard edits' }).click()
     await expect(dialog).toHaveCount(0)
   } finally {
     await launched.close()

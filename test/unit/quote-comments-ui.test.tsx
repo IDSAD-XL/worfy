@@ -17,7 +17,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { useQuoteComments, type QuoteCommentsLayer, type QuoteCommentsOptions } from '../../src/renderer/session/QuoteComments'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import { agentItems, agentText, parseQuoted, quoteAnchor, type CodeComment, type CommentImage, type QuoteComment } from '../../src/renderer/session/quote-comments'
-import { addDraft, flushQuotes, forgetQuotesInMemory, imageDataOf, markPending, readQuotes } from '../../src/renderer/session/quote-store'
+import { addDraft, flushQuotes, forgetQuotesInMemory, imageDataOf, markPending, quotePopover, readQuotes } from '../../src/renderer/session/quote-store'
 import { QuotedPrompt } from '../../src/renderer/session/QuotedPrompt'
 import { SentQuotesContext } from '../../src/renderer/session/sent-quotes'
 import { Transcript } from '../../src/renderer/session/Transcript'
@@ -404,10 +404,9 @@ describe('a popover whose Session is out of sight (worfy-polish ticket 359)', ()
     storeKey = `${own}-other`
     rerender(<Harness />)
     expect(screen.queryByTestId('quote-popover')).toBeNull()
-    await act(async () => {
-      release()
-      await new Promise((done) => setTimeout(done, 0))
-    })
+    await act(async () => release())
+    // Read while the other Session is on screen, however long the reading takes: Save refuses before its end.
+    await waitFor(() => expect(quotePopover(own)).toMatchObject({ reading: 0, images: [{ name: 'shot.png' }] }))
     storeKey = own
     rerender(<Harness />)
     fireEvent.click(await screen.findByTestId('quote-popover-save'))

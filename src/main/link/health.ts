@@ -1,12 +1,16 @@
 // The Linked machine row of Health check (worfy-auth-check ticket 08): one row of this Machine, failed
 // while a Linked machine answers with another certificate than the one remembered at linking, or while
 // the link secrets file is set aside as unreadable (secrets.ts) — its tokens are gone, so every Linked
-// machine needs linking again. The step is the same for both: link again by code, with «Link a machine…».
+// machine needs linking again. The step links again by code, with «Link a machine…». After a lost secrets
+// file it starts on the other Machine: this one has a new certificate, and a Linked machine refuses its id
+// with another certificate until it is removed there (service.ts, checkPeerId), one failed attempt each time.
 //
-// What takes a problem off: a Machine linked again by code, or a connection that opens to it; a Machine
-// that is no longer linked. The secrets problem goes with the first Machine linked again or connected
-// after it: the store holds a working token again. Non-critical (src/shared/health/severity.ts): one
-// Linked machine is gone, the rest of worfy works. The row names Machines and a file name, never a token.
+// What takes a problem off: a Machine linked again by code, a connection that opens to it or comes from it
+// (the server takes one only with the remembered certificate), or its refusal of another link protocol, which
+// it gives after showing that certificate; a Machine that is no longer linked. The secrets problem goes with
+// the first Machine linked again or dialled with success after it: the store holds a working token again.
+// Non-critical (src/shared/health/severity.ts): one Linked machine is gone, the rest of worfy works. The row
+// names Machines and a file name, never a token.
 import type { HealthReports } from '../first-run/health-reports'
 
 /** The part of the Health check report the link tells. */
@@ -16,6 +20,9 @@ export type LinkHealthReports = Pick<HealthReports, 'reportFailure' | 'reportOk'
 const SECRETS = '\u0000secrets'
 
 export const LINK_AGAIN_STEP = 'Link it again by code: open Link a machine… on both computers'
+
+export const REMOVE_THERE_FIRST_STEP =
+  'On each Linked machine first remove this one: Machines in its sidebar, the row of this Machine, Remove. Then link it again by code: open Link a machine… on both computers'
 
 export class LinkHealth {
   private readonly problems = new Map<string, string>()
@@ -38,8 +45,11 @@ export class LinkHealth {
     if (this.problems.delete(SECRETS) || had) this.tell()
   }
 
-  /** Machine `id` is no longer linked: nothing to fix there any more. */
-  forgotten(id: string): void {
+  /**
+   * Nothing to fix with Machine `id` any more: it is no longer linked, or it showed the
+   * remembered certificate (service.ts, certificateProved). The secrets problem stays: neither shows that a token of this side works.
+   */
+  settled(id: string): void {
     if (this.problems.delete(id)) this.tell()
   }
 
@@ -55,6 +65,6 @@ export class LinkHealth {
       this.reports.reportOk('linked-machine', undefined)
       return
     }
-    this.reports.reportFailure('linked-machine', undefined, [...this.problems.values()].join('; '), LINK_AGAIN_STEP, [{ id: 'link-machine', label: 'Link a machine…' }])
+    this.reports.reportFailure('linked-machine', undefined, [...this.problems.values()].join('; '), this.problems.has(SECRETS) ? REMOVE_THERE_FIRST_STEP : LINK_AGAIN_STEP, [{ id: 'link-machine', label: 'Link a machine…' }])
   }
 }

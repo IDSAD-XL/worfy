@@ -45,8 +45,8 @@ export const mcpServerRowSchema = z.object({
   /** The label of an Integration (source `integration`): «Jira — client A»; absent for every other server. */
   label: z.string().min(1).optional(),
   /**
-   * The id of an Integration (source `integration`, worfy-integrations ticket 09): its Sign in opens worfy's own
-   * sign-in window (`integrations.signIn`), never the Vendor's. Absent for every other server.
+   * The id of an Integration (source `integration`, worfy-integrations ticket 09): its Sign in is worfy's own
+   * (`integrations.signIn`), never the Vendor's. Absent for every other server.
    */
   integrationId: z.string().min(1).optional(),
   /** A line under the row that is no error: an Integration's server that replaces a server of the user's config in this Session. */
@@ -69,8 +69,11 @@ const KNOWN_SOURCES: Readonly<Record<string, McpServerSource>> = {
   plugin: 'worfy',
 }
 
+/** The server a scheduled run starts its review drafts with (worfy-polish ticket 372, src/main/mcp/review-server.ts). */
+export const REVIEW_SERVER_NAME = 'worfy-review'
+
 /** The MCP servers worfy itself registers in a Session: its in-process servers. */
-export const WORFY_SERVER_NAMES: readonly string[] = [CANVAS_SERVER_NAME, BROWSER_SERVER_NAME, MIND_MAP_SERVER_NAME]
+export const WORFY_SERVER_NAMES: readonly string[] = [CANVAS_SERVER_NAME, BROWSER_SERVER_NAME, MIND_MAP_SERVER_NAME, REVIEW_SERVER_NAME]
 
 /**
  * Whether `row` is one of worfy's own servers (worfy-mcp-live ticket 09, owner's Q2): source worfy and a name

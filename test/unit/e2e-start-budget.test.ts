@@ -1,8 +1,12 @@
 // The budget of the Auberge-sized start in test/e2e/epic-frame.spec.ts: test/e2e/start-budget.ts.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RUNNER_REFERENCE_START } from '../e2e/runner-reference-start'
+import { RUNNER_PROBE, RUNNER_REFERENCE_START } from '../e2e/runner-reference-start'
 import {
   conversationStartBudget,
+  machineLine,
+  machineOf,
   measuresReference,
   overCeiling,
   REFERENCE_LIMIT_MS,
@@ -12,6 +16,7 @@ import {
   slowReference,
   startBudget,
   startFailures,
+  startLimits,
 } from '../e2e/start-budget'
 
 const CI = { GITHUB_ACTIONS: 'true' }
@@ -170,6 +175,99 @@ describe('every check of the Auberge-sized start (startFailures)', () => {
     const failures = startFailures(3_001, 0, {})
     expect(failures).toHaveLength(1)
     expect(failures[0]).toMatch(/3001 ms, over 3000 ms/)
+  })
+})
+
+describe('a slow runner against a slow worfy (machineOf, startLimits; worfy-polish ticket 399)', () => {
+  // windows-e2e jobs of main, 2026-12-05..24: the one-Ticket start R, the Auberge-sized start N, and the time of
+  // window.spec.ts:16 in the same job, a start of Electron that ends before any window. The probe window did not exist
+  // yet; on the 8 Windows runners of run 51634986195, which timed both, it took 0.98 to 1.13 of that start, so
+  // that start stands for it here.
+  const NORMAL = [
+    { reference: 880, auberge: 2539, probe: 372 },
+    { reference: 927, auberge: 1810, probe: 372 },
+    { reference: 1002, auberge: 2735, probe: 456 },
+    { reference: 1206, auberge: 2403, probe: 537 },
+    { reference: 1249, auberge: 3101, probe: 594 },
+    { reference: 1479, auberge: 4554, probe: 611 },
+    { reference: 1611, auberge: 5349, probe: 636 },
+    { reference: 1637, auberge: 5382, probe: 652 },
+    { reference: 1704, auberge: 3349, probe: 858 },
+    { reference: 1720, auberge: 3453, probe: 766 },
+    { reference: 1766, auberge: 4362, probe: 847 },
+  ]
+  // Run 51618994210, windows-e2e (7/8), 2026-12-24: both attempts on one runner, every test of the job about twice as slow.
+  const SLOW_RUNNER = [
+    { reference: 4073, auberge: 7047, probe: 1200 },
+    { reference: 4421, auberge: 12_680, probe: 1200 },
+  ]
+  const windows = (probe: number) => machineOf([probe, probe, probe], 'win32')
+
+  it('passes both starts of the slow runner, and names it in the log', () => {
+    for (const { reference, auberge, probe } of SLOW_RUNNER) {
+      expect(startFailures(auberge, reference, CI), 'without its speed').not.toEqual([])
+      expect(startFailures(auberge, reference, CI, windows(probe)), `${auberge} against ${reference}`).toEqual([])
+    }
+    const line = machineLine([1190, 1200, 1300], machineOf([1190, 1200, 1300], 'win32'))
+    expect(line).toMatch(/SLOW RUNNER, probe window 1190 ms, 1200 ms, 1300 ms/)
+    expect(line).toMatch(/1\.95 × its usual time/)
+    expect(line).toMatch(/one-Ticket limit 4870 ms, ceiling 14221 ms/)
+  })
+
+  it('fails a worfy twice as slow on every normal runner, and on the slow one', () => {
+    for (const { reference, auberge, probe } of [...NORMAL, ...SLOW_RUNNER]) {
+      const failures = startFailures(2 * auberge, 2 * reference, CI, windows(probe)).join('\n')
+      expect(failures, `${2 * reference} at ${probe}`).toMatch(/one-Ticket Project became interactive .*the start of worfy got slower/)
+    }
+    // Without the speed of the runner a doubled start passed on the fast ones.
+    expect(startFailures(2 * 1810, 2 * 927, CI)).toEqual([])
+  })
+
+  it('passes every start of a normal runner', () => {
+    for (const { reference, auberge, probe } of NORMAL) expect(startFailures(auberge, reference, CI, windows(probe)), `${auberge} against ${reference}`).toEqual([])
+  })
+
+  it('gives a normal runner no more than the plain limits, and a faster one a smaller one-Ticket limit', () => {
+    for (const { probe } of NORMAL) {
+      const limits = startLimits(windows(probe))
+      expect(limits.referenceMs, `${probe}`).toBeLessThanOrEqual(REFERENCE_LIMIT_MS)
+      expect(limits.ceilingMs, `${probe}`).toBe(RUNNER_START_CAP_MS)
+    }
+    expect(startLimits({ probeMs: 308, times: 0.5 })).toEqual({ referenceMs: 1_250, ceilingMs: 7_300 })
+    expect(startLimits({ probeMs: 918, times: 1.49 })).toEqual({ referenceMs: 2_500, ceilingMs: 7_300 })
+    expect(startLimits({ probeMs: 924, times: RUNNER_PROBE.slowFrom })).toEqual({ referenceMs: 3_750, ceilingMs: 10_950 })
+  })
+
+  it('judges the machine by the median probe against the usual one of its system', () => {
+    expect(RUNNER_PROBE.usualMs.win32).toBe(616)
+    expect(machineOf([2_000, 616, 500], 'win32')).toEqual({ probeMs: 616, times: 1 })
+  })
+
+  it('names the speed of the runner when a start is over the ceiling', () => {
+    expect(overCeiling(7_301, CI, windows(616))).toMatch(/ceiling of 7300 ms.*the probe window.*took 616 ms, 1\.00 × its usual time/)
+    expect(overCeiling(14_222, CI, windows(1200))).toMatch(/ceiling of 14221 ms.*took 1200 ms, 1\.95 × its usual time/)
+    expect(overCeiling(7_301, CI)).not.toMatch(/probe window/)
+  })
+
+  it('has its usual time from the Electron worfy runs on', () => {
+    const { devDependencies } = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { devDependencies: { electron: string } }
+    expect(
+      Number.parseInt(devDependencies.electron, 10),
+      'package.json has another major Electron than RUNNER_PROBE was measured on. Measure the usual probe time again: take the "runner speed:" lines of ' +
+        'the windows-e2e jobs that run test/e2e/epic-frame.spec.ts, and write usualMs, source and electronMajor into test/e2e/runner-reference-start.ts',
+    ).toBe(RUNNER_PROBE.electronMajor)
+  })
+
+  it('keeps the plain limits when the machine is not measured: a failed probe, no probe, a system without a usual time', () => {
+    for (const machine of [machineOf([1200, null, 1200], 'win32'), machineOf([], 'win32'), machineOf([1200, 1200, 1200], 'darwin')]) {
+      expect(machine).toBeNull()
+      expect(startLimits(machine)).toEqual({ referenceMs: REFERENCE_LIMIT_MS, ceilingMs: RUNNER_START_CAP_MS })
+    }
+    expect(machineLine([1200, null, 1200], null)).toBe('runner speed: probe window 1200 ms, failed, 1200 ms; not judged, so the limits are the plain ones')
+  })
+
+  it('changes nothing off GitHub Actions', () => {
+    expect(startFailures(3_001, 0, {}, windows(1200))).toEqual(startFailures(3_001, 0, {}))
   })
 })
 

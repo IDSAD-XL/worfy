@@ -620,8 +620,8 @@ describe('"Remove project…" on the Demo project', () => {
   async function renderSection(): Promise<void> {
     preload(twoDone())
     const { acceptGettingStarted } = await import('../../src/renderer/getting-started/store')
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<><ProjectsSection /><ProjectWindows /></>)
     act(() => acceptGettingStarted(twoDone()))
     const read = await callOf('projects.list')
     await act(async () => read.answer({ ok: true, value: list }))

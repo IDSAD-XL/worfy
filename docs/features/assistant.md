@@ -117,7 +117,9 @@ The buttons of an item:
 **Prepare** opens "Prepare a Session": the Project, "New Session on the Canvas", "Claude Code", and "The exact text the
 Session starts with". Text from outside is quoted in it as data, with its source and author. Edit lets the user change
 the text. Nothing starts until "Start Session", and the Session gets exactly the text shown. A Session starts only in a
-Project of this Machine.
+Project of this Machine. Esc, Cancel and a press beside the window close it; over an edited text the press does nothing,
+and Esc and Cancel ask "Close without saving your edits?" first: only "Discard edits" closes it. While the Session starts
+the window stays, and a refused start leaves the text in it.
 
 **Like and dislike** stand on every item, proposal, journal row and message, and on the text of Summary. A like of an item says "Noted.
 I’ll keep showing items like this from Work stands." A dislike of an item, or of a journal row it caused, removes the

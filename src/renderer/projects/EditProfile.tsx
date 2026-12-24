@@ -27,7 +27,7 @@
 // the focus goes back to "Edit profile…" there. While a save or a move runs, neither Esc nor the
 // backdrop closes it. With unsaved edits (worfy-polish ticket 374) the backdrop does not close it, and
 // Esc and Cancel ask in the footer first: only "Discard edits" closes it, any other answer, Esc and a
-// further edit too, goes back to the form.
+// further edit too, goes back to the form (useDiscardQuestion.ts).
 //
 // A Profile without `mcp.allowed` gives its Sessions the default servers (DEFAULT_MCP_SERVERS), so the
 // field shows those; left as it is, it stays absent on Save. Under a list without one of them a line says
@@ -52,10 +52,12 @@ import { DEFAULT_MCP_SERVERS } from '../../shared/workflow/mcp-servers'
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { McpProfileStatus } from '../session/McpChip'
 import { Dialog } from '../theme/kit/Dialog'
+import { DiscardQuestion } from './DiscardQuestion'
 import { GithubAccount } from './GithubAccount'
 import { MoveWorkflow } from './MoveWorkflow'
 import { fieldStyles, issuesAt, text } from './profile-fields'
 import { ListField, SelectField, TextField } from './ProfileFields'
+import { useDiscardQuestion } from './useDiscardQuestion'
 
 export interface EditProfileProps {
   project: { name: string; path: string }
@@ -94,7 +96,6 @@ const styles = {
   footerMessage: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' },
   /** Under the field, as close to it as a hint. */
   missing: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-1)', margin: 'calc(-1 * var(--space-1)) 0 var(--space-2)' },
-  footerQuestion: { flex: 1, display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 },
   footerError: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
@@ -154,17 +155,10 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   /** The account step's read of the accounts runs: true from the moment the step opens until they came. */
   const [readingAccounts, setReadingAccounts] = useState(false)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
-  /** Esc or Cancel came over unsaved edits: the footer asks whether to drop them. */
-  const [asking, setAsking] = useState(false)
   /** Counts the presses of "Add to the list": the list input, which keeps what is typed, starts again from the value. */
   const [serversAdded, setServersAdded] = useState(0)
   const titleId = useId()
-  const questionId = useId()
   const checkSeq = useRef(0)
-  const keepButton = useRef<HTMLButtonElement>(null)
-  const cancelButton = useRef<HTMLButtonElement>(null)
-  /** What had the focus as the question was asked; Cancel itself is taken off the page while it stands. */
-  const askedFrom = useRef<Element | null>(null)
   const serversCell = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -185,18 +179,6 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     }
   }, [project.path, machine, reads])
 
-  // The question takes the focus; answered, it gives it back to the field or the Cancel it was asked from.
-  useEffect(() => {
-    if (asking) {
-      keepButton.current?.focus()
-      return
-    }
-    const from = askedFrom.current
-    askedFrom.current = null
-    if (from === null) return
-    if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus()
-    else cancelButton.current?.focus()
-  }, [asking])
   // The button is gone with its line once pressed: the focus goes to the field it filled.
   useEffect(() => {
     if (serversAdded > 0) serversCell.current?.querySelector('input')?.focus()
@@ -205,6 +187,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   const read = load.kind === 'form' ? load.read : null
   const edited = read !== null && JSON.stringify(values) !== JSON.stringify(read.values)
   const locked = saving || moving || viewOnly !== null
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
 
   const check = async (next: ProfileEditValues): Promise<void> => {
     const seq = ++checkSeq.current
@@ -222,18 +205,13 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     const next = { ...values, ...changes }
     setValues(next)
     setMessage(null)
-    // An edit answers the question, and the focus stays where the person types.
-    askedFrom.current = null
-    setAsking(false)
+    answerByEdit()
     void check(next)
   }
 
   /** Esc and Cancel. */
   const close = (): void => {
-    if (saving || moving) return
-    if (!edited) return onClose()
-    if (!asking) askedFrom.current = document.activeElement
-    setAsking(!asking)
+    if (!saving && !moving) closeOrAsk()
   }
 
   /** What the field "MCP servers" shows: the Profile's list, or the default one its Sessions get without it. */
@@ -598,17 +576,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       <div style={styles.body}>{body}</div>
       <div style={styles.footer}>
         {asking ? (
-          <div role="alertdialog" aria-labelledby={questionId} style={styles.footerQuestion}>
-            <span id={questionId} style={styles.footerMessage}>
-              Close without saving your edits?
-            </span>
-            <button ref={keepButton} type="button" className="w-action" onClick={() => setAsking(false)}>
-              Keep editing
-            </button>
-            <button type="button" className="w-action" onClick={onClose}>
-              Discard edits
-            </button>
-          </div>
+          <DiscardQuestion onKeep={keep} onDiscard={onClose} />
         ) : (
           <>
             {footerText}

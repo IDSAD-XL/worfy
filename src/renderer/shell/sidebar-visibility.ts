@@ -8,14 +8,16 @@
 // is in the toolbar while the sidebar is hidden (worfy-polish ticket 94), the same button in the focus
 // mode bar, and View ▸ Toggle Sidebar of the app menu (Cmd/Ctrl+B), which reaches the window as
 // `menu.command`.
-import { createElement, useCallback, type ReactElement } from 'react'
+import { createElement, useCallback, useEffect, type ReactElement } from 'react'
 import { create } from 'zustand'
+import { underFocusCover } from '../focus/cover'
 import { focusModeActive, useFocusState } from '../focus/focus-state'
 import { hasPreloadBridge } from '../ipc'
 import { followMenuCommand } from '../menu-command'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { ariaKeys, label } from '../shortcuts/match'
+import { KIT_DIALOG_ATTRIBUTE } from '../theme/kit/Dialog'
 import { Tooltip } from '../theme/kit/Tooltip'
 
 /** Which of the two saved answers counts: the one of focus mode while it is on screen. */
@@ -86,6 +88,32 @@ export interface SidebarToggleProps {
 
 /** Marks the button for the shell, which gives it the focus when the sidebar goes away with the focus in it. */
 export const SIDEBAR_TOGGLE_SELECTOR = '[data-sidebar-toggle]'
+
+/**
+ * Gives the keyboard focus to the button on screen that hides or shows the sidebar: for a focus whose own element went
+ * away with the sidebar. Not to one under focus mode's layer, where the toolbar is inert.
+ */
+export function focusSidebarToggle(within: ParentNode): void {
+  const toggle = [...within.querySelectorAll<HTMLElement>(SIDEBAR_TOGGLE_SELECTOR)].find((button) => !underFocusCover(button))
+  toggle?.focus({ preventScroll: true })
+}
+
+/**
+ * For a window the shell draws while `open`. It gives the focus back to what opened it (theme/kit/Dialog.tsx); when that
+ * went away meanwhile, with the Sidebar or with its row, the focus falls to the page. It goes then to the window that is
+ * still open under this one, or without one to the button of the Sidebar.
+ */
+export function useFocusAfterWindow(open: boolean): void {
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      if (document.activeElement !== document.body) return
+      const under = [...document.querySelectorAll<HTMLElement>(`[${KIT_DIALOG_ATTRIBUTE}]`)].at(-1)
+      if (under === undefined) focusSidebarToggle(document)
+      else under.focus({ preventScroll: true })
+    }
+  }, [open])
+}
 
 /** The button that hides and shows the sidebar: the same in the sidebar, in the toolbar and in the focus mode bar. */
 export function SidebarToggle({ visible, onToggle, className }: SidebarToggleProps): ReactElement {

@@ -38,7 +38,7 @@ import { changeUpdateState, readUpdateState } from './state'
 
 type Env = Readonly<Record<string, string | undefined>>
 
-const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working or Autopilot runs', busy: true }
+const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working, or Autopilot or a scheduled run is under way', busy: true }
 /** How a build that is not ahead of the running commit stands to it (aheadOfRunning). */
 const NOT_AHEAD = { behind: 'it is older than', identical: 'it is the same as', diverged: 'it has diverged from' } as const
 const QUITTING: RestartAnswer = { outcome: 'refused', reason: 'worfy is quitting' }
@@ -540,7 +540,7 @@ export class Restarts {
 
   /**
    * What `action` would do now, or the refusal. `look`: whether something at work refuses it — as last
-   * seen, or `fresh`: the Sessions and Autopilot looked at now (Autopilot is looked at only every 2 s);
+   * seen, or `fresh`: the Sessions, the scheduled runs and Autopilot looked at now (Autopilot is looked at only every 2 s);
    * `none` for "Restart now", which the quit's grace lets the work end for.
    */
   private plan(action: 'install' | 'rollback', look: IdleLook): Plan | RestartAnswer {

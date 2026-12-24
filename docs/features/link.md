@@ -89,6 +89,15 @@ folders in one process.
 Both windows then say `Linked with <name>`, and each Machine lists the other under Machines. The link works both ways,
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
+Hiding the sidebar (⌘B) leaves the window open with the address and the code typed in it.
+
+**The addresses.** The window shows this Machine's local-network addresses and its Tailscale ones, which have a mark.
+While "Link through Tailscale" is off the server takes nobody over those: they come last, and the tooltip of the mark
+says to turn the setting on. A public address, IPv6 or IPv4, is not shown: the server drops a peer that comes over it.
+After a change of network an open window shows the new addresses, 5 to 10 seconds later (see
+[Reconnect](#reconnect-change-address-remove)). A change of IPv6 addresses alone shows with the next code.
+A name typed instead of an address may resolve to several. worfy dials the local ones, and the Tailscale ones while the
+setting is on, one after another, until one answers. A name with no such address is dialled at all it has.
 
 **The list.** Bonjour searches while the window is open and shows the worfy it finds on the local network, without
 this Machine; the Machines already linked get their own "Already linked" rows. It keeps at most 64 announcements. An
@@ -127,7 +136,10 @@ with another certificate, with a text that asks to remove it first; a worfy of a
 names both versions.
 
 **Closing the window.** Close, Esc or a click outside closes the window. Linking stays open while any window of this
-Machine has it open. When the last one closes, an attempt in flight is cut off and stores nothing.
+Machine has it open. When the last one closes, an attempt in flight is cut off and stores nothing, on the side that
+shows the code and on the side that types it, also while the address is still dialled. When the side with the code has
+stored the link by then and the typing side has not, the first one drops it again. If the two were linked before, that
+earlier link then ends on both sides too, because the new one had replaced it. A link both sides have stored stays.
 
 #### States of a Linked machine
 
@@ -135,7 +147,7 @@ Machine has it open. When the last one closes, an attempt in flight is cut off a
 |---|---|
 | Online | A connection is open, opened by either side |
 | Sleeping | It said it was going to sleep, has not said it woke, and no connection has opened since. This wins over a connection that has not dropped yet |
-| Offline | No connection, without such a message. worfy keeps trying |
+| Offline | No connection, without such a message. worfy keeps trying. When the Machine answers but speaks another link protocol, a hint in the row says to update worfy on both computers |
 | Certificate changed | The last dial met a certificate other than the remembered one. The tooltip asks to remove it and link again |
 
 A dot on the "Machines" tab of the sidebar's rail shows while another section is in the panel. It is amber when any
@@ -162,7 +174,8 @@ a dial runs, Reconnect shows "Connecting…" and is inactive.
 One dial tries, in this order and with a limit of 10 seconds per step: the remembered address; the Machine's `.local`
 name, when known; its MagicDNS name, when known and while "Link through Tailscale" is on; the address where Bonjour
 sees it now, when that is somewhere else. A Machine that answers "not linked" ends the dial at once. Another protocol
-at the remembered address skips the names, but the address where Bonjour sees it is still tried.
+at the remembered address skips the names, but the address where Bonjour sees it is still tried. Another protocol at a
+name skips nothing: an old copy of the data folder may answer there, and the next name may lead to the Machine itself.
 
 Bonjour searches while a Linked machine is unavailable, and its announcement gets one dial there at once. Each address
 other than the remembered one counts only when the remembered certificate answers there. The new address is then kept.
@@ -186,16 +199,19 @@ it gets a refusal and forgets this Machine too. Removing the last Linked machine
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.
 
 "Certificate changed" clears when the remembered certificate answers again, for example when another worfy had taken
-the address. A Machine that really has a new certificate has to be removed, on the side that remembers the old one,
-and linked again.
+the address. It is enough that the Machine connects by itself, since a connection is taken only with that certificate
+and the key to it, or that it refuses this link protocol, which it does after showing the certificate. A Machine that
+really has a new certificate has to be removed, on the side that remembers the old one, and linked again.
 
 **In Health check.** The group Linked machines has one "Linked machine" row, failed and non-critical, while a Linked
 machine is "Certificate changed" or while the secrets file was set aside as unreadable. The row names the Machine, or
 the file it was set aside as (`secrets.json.unreadable-<time>`), and never a token. Its step is to link again by code,
-and "Link a machine…" opens that dialog over Health check. A connection that opens to the Machine, linking it again or
-removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or
-connected. The row never opens First run by itself. Settings → Health is of this Machine in a window on a Linked machine
-too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
+and "Link a machine…" opens that dialog over Health check. After a lost secrets file this Machine has a new certificate,
+so the step starts on the other one: remove this Machine there, under Machines. Until then it refuses to link with the
+text for a wrong code, and each try counts as a failed attempt. A connection to or from the Machine, linking it again
+or removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or this
+one connects to a Machine with its token. The row never opens First run by itself. Settings → Health is of this
+Machine in a window on a Linked machine too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
 **Open Health check** ([Gate and GitHub](gate-and-github.md#pr-and-ci-badges)). Under a notice of a Session there it does the
 same: "Harness did not load" ([Harness](harness.md)) and a Codex Session without a GitHub token ([Vendors](vendors.md)).
 
@@ -284,7 +300,8 @@ shows them and sends commands. Opening a Project there keeps its Orchestrator an
 active Project, and its active Project does not change.
 
 - **Shared by every screen:** the Layout, Cards, Sessions, Terminal and Autopilot state. Layout changes apply in the
-  order they arrive, and the last one wins.
+  order they arrive, and the last one wins. The text of a Note is the exception: it does not replace a text its writer
+  has not seen ([Canvas](canvas.md)).
 - **Own to each screen:** selection, Edge highlight, Find and open panels. ⌘Z (Ctrl+Z on Windows)
   undoes only that screen's own changes. The live camera is the window's own, and one saved camera per Project is kept
   on the screen's Machine.
@@ -404,11 +421,16 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   in the middle makes the transcripts differ, and the key confirmation fails on both sides. A captured exchange cannot
   be checked against other codes offline. Each side introduces itself only after the other's confirmation held. The
   side that shows the code stores the link once the typing side has accepted it, and the typing side stores it after
-  that, so it never dials with a token the other does not know.
+  that, so it never dials with a token the other does not know. Then the typing side closes the socket. The side with
+  the code waits for that close, 15 seconds at most, before it says "Linked with" and dials. A close with code 4001 or
+  4002 says that the typing side kept nothing, and the link is dropped.
 - **Tokens.** Each side issues the other 32 random bytes. It keeps only the SHA-256 hash of the token it issued, and
   the token it presents goes to the secrets file. Entering needs both the token and the certificate of one Linked
   machine. A 401 from a Machine whose certificate checked out means it has forgotten this one, so this side forgets it
-  too.
+  too. The one exception is a link just stored whose socket broke, or stayed open past the 15 seconds: after its first
+  401 worfy dials once more a second later, and the second 401 counts. Another dial that gets a 401 meanwhile, such as
+  Change address…, waits for that one and then tries again. A 401 to the token of an earlier link does not
+  touch the link made since.
 - **An address is only a hint.** A Bonjour announcement or an address typed by hand proves nothing until the
   remembered certificate answers there. An incoming connection that passed the checks updates the remembered address
   too. The `.local` name is learnt only from an announcement at the address of an open connection.
@@ -498,7 +520,7 @@ per retry.
 | Access marks; routing a channel from a window | `src/shared/ipc/channels.ts`, `src/renderer/ipc.ts` |
 | Groups in the sidebar, reload on a new epoch, read-only level | `src/renderer/projects/useProjects.ts`, `src/renderer/projects/read-only.ts` |
 | The link state in the renderer; access lines | `src/renderer/machines/useMachines.ts` |
-| "Link a machine" | `src/renderer/machines/LinkMachineDialog.tsx` |
+| "Link a machine" | `src/renderer/machines/LinkMachineDialog.tsx`, which the shell draws through `src/renderer/machines/MachineDialogs.tsx` |
 | Remove and Change address | `src/renderer/machines/MachineDialogs.tsx`, `src/renderer/machines/ChangeAddressDialog.tsx`, `src/renderer/machines/machine-dialogs.ts` |
 | The dot; the toast about a file | `src/renderer/machines/machines-dot.ts`, `src/renderer/machines/useFileElsewhere.ts` |
 | Machines section; Projects groups; Settings → Machines; palette commands | `src/renderer/shell/sidebar/MachinesSection.tsx`, `src/renderer/shell/sidebar/ProjectsSection.tsx`, `src/renderer/settings/MachinesSection.tsx`, `src/renderer/palette/commands.ts` |
@@ -515,13 +537,16 @@ for all of them: the close goes to M only when the last window lets go.
 
 **Tests.**
 
-- Contract: `test/contract/link-pairing.test.ts` (RFC 9382 vectors, pairing), `test/contract/link-server.test.ts` (the
+- Contract: `test/contract/link-pairing.test.ts` (RFC 9382 vectors, pairing), `test/contract/link-pairing-end.test.ts`
+  (a late last message, a link not confirmed, the window closed on the typing side), `test/contract/link-by-name.test.ts`
+  (names, also with several addresses), `test/contract/link-server.test.ts` (the
   certificate, the checks before the handshake, revoke, the heartbeat, size limits),
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
-  Windows firewall hint), `test/contract/linked-ipc.test.ts`, `test/contract/acceptance-linked.test.ts` (the queue and
-  the decision over the link, the build from `hello`), `test/contract/schedules-linked.test.ts` (what a Linked machine
-  sees of the Schedules, the pause at each level).
+  Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new
+  addresses in an open window, the hint of another link protocol), `test/contract/linked-ipc.test.ts`,
+  `test/contract/acceptance-linked.test.ts` (the queue and the decision over the link, the build from `hello`),
+  `test/contract/schedules-linked.test.ts` (what a Linked machine sees of the Schedules, the pause at each level).
 - Unit: `test/unit/link-checks.test.ts` (address ranges, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
   `test/unit/acceptance-linked-build.test.ts`.

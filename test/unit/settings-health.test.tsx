@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Check, FirstRunReport } from '../../src/shared/ipc/first-run'
 import type { MigrationPlan } from '../../src/shared/ipc/harness-migration'
+import { SIGN_IN_REPLACED } from '../../src/shared/ipc/integrations'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
+import { MachineDialogs } from '../../src/renderer/machines/MachineDialogs'
 import { acceptProjectsState, openProject } from '../../src/renderer/projects/useProjects'
 import { SettingsDialogView } from '../../src/renderer/settings/SettingsDialog'
 import { collectSections, settingsSections } from '../../src/renderer/settings/sections'
@@ -68,6 +70,8 @@ function renderApp(options: { firstRun?: boolean } = {}) {
       <button type="button">opener</button>
       {options.firstRun ? <FirstRun /> : null}
       <SettingsDialogView sections={sections()} />
+      {/* The shell draws "Link a machine…" (worfy-polish ticket 402). */}
+      <MachineDialogs />
     </>,
   )
 }
@@ -555,9 +559,41 @@ describe('Settings → Health: actions', () => {
     fireEvent.click(within(jira).getByRole('button', { name: 'Sign in' }))
     await flush()
     await flush()
-    expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira' }])
+    expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira', via: 'browser' }])
     expect(callsOf('firstRun.run')).toEqual([])
     expect(callsOf('firstRun.checks').length).toBeGreaterThan(checksBefore)
+  })
+
+  // worfy-polish ticket 364, review round 1.
+  it('a sign-in another screen started again in the worfy window is followed; one that failed is no news once the Integration is signed in', async () => {
+    const refused = report()
+    const project = { id: 'alpha-1', name: 'alpha' }
+    refused.checks.push(
+      check('integration', 'Projects', 'Integration', { status: 'fail', project, subject: { id: 'int-jira', label: 'Jira — client A' }, detail: 'Jira — client A: sign-in needed', actions: [{ id: 'integration-sign-in', label: 'Sign in', integration: 'int-jira' }], opensFirstRun: false }),
+    )
+    let now = refused
+    handlers['firstRun.checks'] = () => ({ ok: true, value: now })
+    handlers['integrations.signIn'] = () => ({ ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` })
+    let end: (answer: Answer) => void = () => undefined
+    handlers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    renderApp()
+    const health = await openHealth()
+    const jira = (): HTMLElement => [...health.querySelectorAll<HTMLElement>('[data-check="integration"]')].find((each) => each.textContent?.includes('Jira — client A') === true)!
+    fireEvent.click(within(jira()).getByRole('button', { name: 'Sign in' }))
+    await flush()
+    await flush()
+    expect(health.textContent).toContain('Finish signing in in the worfy window')
+    expect(health.textContent).not.toContain('another way to sign in was chosen')
+    end({ ok: false, error: 'integrations.signInFollow failed: Jira — client A: The sign-in was cancelled.' })
+    await flush()
+    await flush()
+    expect(health.textContent).toContain('Jira — client A: The sign-in was cancelled.')
+    // Signed in from another screen: the checks read again have no such row.
+    now = report()
+    fireEvent.click(within(health).getByRole('button', { name: 'Check again' }))
+    await flush()
+    await flush()
+    expect(health.textContent).not.toContain('The sign-in was cancelled.')
   })
 
   it('without a Project the GitHub sign-in is a command to copy, as in First run', async () => {
@@ -1294,10 +1330,38 @@ describe('Settings → Health: the buttons of Codex, Browser and Link (worfy-aut
     rowsWith(check('linked-machine', 'Linked machines', 'Linked machine', { status: 'fail', detail: 'pc answered with another certificate', actions: [{ id: 'link-machine', label: 'Link a machine…' }], opensFirstRun: false }))
     renderApp()
     const health = await openHealth()
-    fireEvent.click(within(rowOf(health, 'linked-machine')).getByRole('button', { name: 'Link a machine…' }))
-    expect(await screen.findByTestId('link-machine-dialog')).toBeTruthy()
+    const opener = within(rowOf(health, 'linked-machine')).getByRole('button', { name: 'Link a machine…' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByTestId('link-machine-dialog')
     expect(settings()).toBeTruthy()
     expect(callsOf('firstRun.run')).toEqual([])
+    // Its own Esc closes it alone, and the focus goes back to the button of the row.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('link-machine-dialog')).toBeNull())
+    expect(settings()).toBeTruthy()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  // Linked, the row is over and its button gone (worfy-polish ticket 402): the focus is not left on the page behind.
+  it.each([
+    ['its button', true],
+    ['the window, when the row is gone,', false],
+  ])('«Link a machine…» of First run gives the focus back to %s', async (_what, stays) => {
+    rowsWith(check('linked-machine', 'Linked machines', 'Linked machine', { status: 'fail', detail: 'pc answered with another certificate', actions: [{ id: 'link-machine', label: 'Link a machine…' }], opensFirstRun: false }))
+    renderApp({ firstRun: true })
+    act(() => openFirstRun())
+    const opener = await waitFor(() => within(rowOf(firstRun(), 'linked-machine')).getByRole('button', { name: 'Link a machine…', hidden: true }))
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByTestId('link-machine-dialog')
+    if (!stays) act(() => useFirstRun.setState({ report: { checkedAt: '2026-11-19T00:01:00.000Z', checks: [] } }))
+    // Esc on First run's own window does nothing while the window over it is open.
+    fireEvent.keyDown(firstRun(), { key: 'Escape' })
+    expect(firstRun()).toBeTruthy()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('link-machine-dialog')).toBeNull())
+    expect(document.activeElement).toBe(stays ? opener : firstRun())
   })
 
   it("«Open Browser» makes the row's Project the current one, shows its Browser on the Canvas and closes Settings", async () => {
@@ -1407,7 +1471,7 @@ describe('Settings → Health: the sign-ins in a window on a Linked machine', ()
     fireEvent.click(within(rowOf(health, 'integration')).getByRole('button', { name: 'Sign in' }))
     await flush()
     await flush()
-    expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira' }])
+    expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira', via: 'browser' }])
     expect(writesThere()).toEqual([])
   })
 })

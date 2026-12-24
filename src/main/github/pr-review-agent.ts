@@ -14,31 +14,40 @@
 //   depend on the file events of the OS. Not a poll of the file's stat (chokidar `usePolling`, fs.watchFile): that poll
 //   takes its first state from a stat that runs later, on the thread pool, and a write landing before it was never seen.
 //   It ends when the draft says the agent is done or stopped, when the Session's turn ends (the draft is then marked
-//   done) or the Session closes (stopped), and on Stop.
+//   done) or the Session closes (stopped), and on Stop. A mark of the end that failed is tried again at the next look; a
+//   draft that cannot be read then is given END_LOOKS looks (worfy-polish ticket 378).
 // - Stop and Take over (`prReview.stopAgent`): the Session is halted — its turn interrupted, its queue held — and the
 //   draft is marked `stopped`, keeping what the agent wrote. bin/pr-review-draft refuses a stopped review.
 // - worfy quit, updated or crashed while the Session wrote: the draft still says `writing`, and nobody writes. A read of
 //   the draft for the view (`settled`) marks it `stopped` then, as Stop does. A Session the person continued that is in
 //   a turn at that read writes on: it is watched again. An Agent review of this run is left alone: its Session is known
 //   here from before the mark (`begun`) until its watch ends, since it is idle until its first turn.
+// - The drafts of a scheduled run (worfy-polish ticket 372; src/main/schedules/reviews.ts): one Session writes several, so
+//   its turns and its state decide nothing here. The run opens (openRun), starts each draft (startForRun, refused while
+//   an Agent review of the PR starts), and ends all of them at once (closeRun); until then `settled` leaves them alone.
+//   After a restart it takes up the ones it was writing (takeUpRun). Stop and Take over of such a draft end the writing of that
+//   draft alone: the run goes on with its other pull requests.
 // Nothing here reaches GitHub; the Session's own writes there are refused by the skill's text and the guard hook.
 import { existsSync } from 'node:fs'
 import type { SessionState } from '../../shared/agent/events'
-import { submitPending, TEXTS_LOCKED, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
+import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { AGENT_REVIEW_VENDOR, agentReviewText } from '../../shared/projects/action-templates'
+import type { RunReview } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
 import type { Session } from '../agent/session'
 import { privateFolder, reviewerSkill } from '../projects/review-offer'
-import type { PrReviewDrafts } from './pr-review-draft'
+import { ReviewDraftRefusal, RunDraftRefusal, type PrReviewDrafts } from './pr-review-draft'
 
 /** How often the draft file and the Session are looked at while an Agent review writes. */
 export const AGENT_POLL_MS = 500
+/** This many looks in a row at the draft of a review that is over may fail to read it; then it stays without the mark. */
+export const END_LOOKS = 10
 
 /** What a Session of an Agent review needs: its first message, its stop, its state. */
 export type AgentSession = Pick<Session, 'send' | 'halt' | 'state'>
 
 export interface PrReviewAgentDeps {
-  drafts: Pick<PrReviewDrafts, 'draft' | 'setAgent' | 'changeNow'>
+  drafts: Pick<PrReviewDrafts, 'draft' | 'setAgent' | 'changeNow' | 'startForRun' | 'removeIf'>
   /** The Project's Profile folder (readProfileFolder): the Team reviewer lies in its private folder. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
   /** "New session" on Claude Code: a new Session Node of the Project (src/main/agent/node-sessions.ts). */
@@ -60,17 +69,36 @@ export interface AgentReviewStart {
   fill: 'new' | 'add'
 }
 
+/** A pull request of a Project whose review draft is on this machine. */
+export interface ReviewPull {
+  projectId: string
+  root: string
+  repo: string
+  number: number
+}
+
+/** How a draft of a scheduled run ended, as its line says it (RunReview of src/shared/schedules/schedule.ts). */
+export type RunDraftState = Exclude<RunReview['state'], 'starting' | 'writing'>
+
 interface Watch {
   timer: ReturnType<typeof setInterval> | null
   /** The draft as the watch last saw it (JSON), null before a first read: another one is a change. */
   seen: string | null
   sessionId: string
+  /** The scheduled run that writes the draft: its Session tells nothing of this draft. Null for an Agent review. */
+  run: string | null
   /** The Session was seen in a turn: back to idle, the turn is over. */
   turned: boolean
   ending: boolean
+  /** How many looks in a row could not read the draft since the review was over. */
+  unread: number
+  /** The mark of the end failed, and the log says so. */
+  told: boolean
 }
 
 const keyOf = (root: string, repo: string, pr: number): string => `${root}\0${repo.toLowerCase()}#${pr}`
+/** Thrown inside a change of a draft that has nothing to change: the file stays as it is, and that is no failure. */
+const LEAVE = new ReviewDraftRefusal('nothing to change')
 const IN_TURN: ReadonlySet<SessionState> = new Set(['busy', 'needs_permission'])
 
 export class PrReviewAgent {
@@ -78,6 +106,8 @@ export class PrReviewAgent {
   private readonly starting = new Set<string>()
   /** The Sessions of the Agent reviews being started: the draft names one before its watch is in place. */
   private readonly begun = new Set<string>()
+  /** The scheduled runs whose drafts are not ended yet, by id; `open` — whether the run may start another. */
+  private readonly runs = new Map<string, { open: boolean }>()
   private readonly warn: (message: string) => void
 
   constructor(private readonly deps: PrReviewAgentDeps) {
@@ -99,7 +129,7 @@ export class PrReviewAgent {
       if (draft !== null && draft.state !== 'draft') throw new Error(`This review is ${draft.state}: it is not changed any more`)
       // A Submit that may be on GitHub keeps the texts that went: the agent would change them.
       if (draft !== null && submitPending(draft)) throw new Error(TEXTS_LOCKED)
-      if (draft?.agent?.state === 'writing' && this.live(draft.agent.sessionId)) throw new Error(`Agent review is writing the review of ${repo}#${number} already: Stop it first`)
+      if (draft?.agent?.state === 'writing' && this.writes(draft.agent)) throw new Error(`Agent review is writing the review of ${repo}#${number} already: Stop it first`)
       if (fill === 'new' && draft !== null && (draft.payload.comments.length > 0 || draft.payload.body !== '')) throw new Error('This pull request has a review draft already: Ask the agent to add comments to it')
       const teamReviewer = await this.teamReviewer(root)
       const view = this.deps.sessions.create(projectId, undefined, AGENT_REVIEW_VENDOR)
@@ -127,14 +157,16 @@ export class PrReviewAgent {
    * agent wrote. Two windows reading at once, a start or the agent's `done` meanwhile: the mark is changed only while
    * the file still names that Session as writing.
    */
-  async settled(pull: { projectId: string; root: string; repo: string; number: number }, read: PrReviewDraftAnswer): Promise<PrReviewDraftAnswer> {
+  async settled(pull: ReviewPull, read: PrReviewDraftAnswer): Promise<PrReviewDraftAnswer> {
     const { projectId, root, repo, number } = pull
     const agent = read.draft?.agent
     if (agent?.state !== 'writing' || read.draft?.state !== 'draft') return read
-    const { sessionId } = agent
+    const { sessionId, run } = agent
+    if (run !== undefined && this.runs.has(run)) return read
     if (this.begun.has(sessionId) || [...this.watches.values()].some((watch) => watch.sessionId === sessionId)) return read
-    if (this.inTurn(sessionId)) {
-      await this.follow(pull, sessionId, true)
+    // The Session of a run that is over may be a person's by now: its turn writes no draft of the run.
+    if (run === undefined && this.inTurn(sessionId)) {
+      await this.follow(pull, sessionId, { turned: true })
       return read
     }
     let answer: PrReviewDraftAnswer
@@ -153,11 +185,12 @@ export class PrReviewAgent {
   }
 
   /** Stop and Take over: the Session halted, the draft `stopped` with what the agent wrote. Refused without an Agent review. */
-  async stop(input: { projectId: string; root: string; repo: string; number: number }): Promise<PrReviewDraftAnswer> {
+  async stop(input: ReviewPull): Promise<PrReviewDraftAnswer> {
     const { projectId, root, repo, number } = input
     const current = await this.deps.drafts.draft(root, repo, number)
     const agent = current.draft?.agent
     if (agent === undefined) throw new Error(current.problem ?? `No Agent review writes the review of ${repo}#${number}`)
+    if (agent.run !== undefined) return this.stopRunDraft(input, agent.run)
     await this.end(keyOf(root, repo, number))
     try {
       await this.session(agent.sessionId).halt()
@@ -170,6 +203,121 @@ export class PrReviewAgent {
     return answer
   }
 
+  // ── the drafts of a scheduled run ────────────────────────────────────────
+
+  /** The run `id` may start drafts from now on, until sealRun. */
+  openRun(id: string): void {
+    this.runs.set(id, { open: true })
+  }
+
+  /** The run starts no draft any more, one being started included; those it writes stay as they are until closeRun. */
+  sealRun(id: string): void {
+    const run = this.runs.get(id)
+    if (run !== undefined) run.open = false
+  }
+
+  /** The run `id` starts the review draft of `pull` on `head` (PrReviewDrafts.startForRun); rejects with the reason. */
+  async startForRun(pull: ReviewPull, start: { run: string; head: string; sessionId: string; reviewedBefore?: boolean }): Promise<ReviewDraft> {
+    const { root, repo, number } = pull
+    const key = keyOf(root, repo, number)
+    const draft = await this.deps.drafts.startForRun(root, repo, number, { ...start, writing: (id) => this.runs.has(id) }, () => {
+      if (this.runs.get(start.run)?.open !== true) throw new RunDraftRefusal('The run is over: it starts no review any more')
+      // The person's click came first: its Session has no mark in the draft yet.
+      if (this.starting.has(key)) throw new RunDraftRefusal(`An Agent review of ${repo}#${number} is starting: its draft is not touched`)
+    })
+    await this.follow(pull, start.sessionId, { run: start.run })
+    this.deps.changed({ projectId: pull.projectId, repo, number })
+    return draft
+  }
+
+  /**
+   * The run `id` goes on after a restart of worfy, in the Session `sessionId`: the drafts it was writing are written again,
+   * also one a window read meanwhile and found nobody writing (settled). One the person changed, stopped or submitted is
+   * not, also when GitHub refused that Submit or did not confirm it (untouchedRunDraft).
+   * Answers for each of `pulls` whether its draft is one of this run; one that could not be read counts as such. Never rejects.
+   */
+  async takeUpRun(id: string, pulls: readonly ReviewPull[], sessionId: string): Promise<boolean[]> {
+    this.openRun(id)
+    const held: boolean[] = []
+    for (const pull of pulls) {
+      const { root, repo, number } = pull
+      let mine = true
+      try {
+        const answer = await this.deps.drafts.changeNow(root, repo, number, (draft) => {
+          mine = draft?.agent?.run === id
+          if (draft?.agent === undefined || !mine || draft.agent.state === 'done' || !untouchedRunDraft(draft)) throw LEAVE
+          return { ...draft, agent: { ...draft.agent, sessionId, state: 'writing' } }
+        })
+        if (answer.draft?.agent?.run === id && answer.draft.agent.state === 'writing') await this.follow(pull, sessionId, { run: id })
+      } catch (error) {
+        if (error !== LEAVE) this.warn(`[pr-review] the draft of ${repo}#${number} was not taken up again: ${String(error)}`)
+      }
+      held.push(mine)
+      this.deps.changed({ projectId: pull.projectId, repo, number })
+    }
+    return held
+  }
+
+  /**
+   * The run `id` is over: each draft of `pulls` it still writes becomes `over`, and one with nothing in it goes
+   * (unwrittenRunDraft). Answers how each stands, in their order; never rejects.
+   */
+  async closeRun(id: string, pulls: readonly ReviewPull[], over: 'done' | 'stopped'): Promise<RunDraftState[]> {
+    this.sealRun(id)
+    const states = await Promise.all(pulls.map((pull) => this.closeRunDraft(id, pull, over)))
+    this.runs.delete(id)
+    return states
+  }
+
+  private async closeRunDraft(id: string, pull: ReviewPull, over: 'done' | 'stopped'): Promise<RunDraftState> {
+    const { projectId, root, repo, number } = pull
+    let state: RunDraftState = over
+    await this.end(keyOf(root, repo, number), id)
+    // A draft that cannot be read for a moment is tried again, as often as the watch of an Agent review does.
+    for (let look = 1; ; look++) {
+      try {
+        if (await this.deps.drafts.removeIf(root, repo, number, (draft) => draft.agent?.run === id && unwrittenRunDraft(draft))) state = 'empty'
+        else
+          await this.deps.drafts.changeNow(root, repo, number, (draft) => {
+            const agent = draft?.agent
+            if (draft === null || agent === undefined || agent.run !== id) {
+              // Only a draft this run finished gives way to another run (runDraft).
+              state = agent?.run === undefined ? 'person' : 'past'
+              throw LEAVE
+            }
+            const theirs = agent.state === 'stopped' && agent.touched === true
+            state = theirs ? 'person' : draft.state !== 'draft' ? 'past' : agent.state === 'writing' ? over : agent.state
+            // Nothing to write: the mark says it is over already, or the review went to GitHub.
+            if (agent.state !== 'writing' || draft.state !== 'draft') throw LEAVE
+            return { ...draft, agent: { ...agent, state: over } }
+          })
+        break
+      } catch (error) {
+        if (error === LEAVE) break
+        if (look >= END_LOOKS) {
+          this.warn(`[pr-review] the draft of ${repo}#${number} was not marked ${over}: ${String(error)}`)
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, this.deps.pollMs ?? AGENT_POLL_MS))
+      }
+    }
+    this.deps.changed({ projectId, repo, number })
+    return state
+  }
+
+  /** Stop and Take over of a draft a scheduled run writes: this draft alone, the run goes on with the others. */
+  private async stopRunDraft(pull: ReviewPull, run: string): Promise<PrReviewDraftAnswer> {
+    const { projectId, root, repo, number } = pull
+    await this.end(keyOf(root, repo, number), run)
+    const answer = await this.deps.drafts.changeNow(root, repo, number, (draft) => {
+      if (draft === null) throw new ReviewDraftRefusal(`There is no review draft of ${repo}#${number}`)
+      if (draft.state !== 'draft' || draft.agent?.run !== run) return draft
+      return { ...draft, agent: { ...draft.agent, touched: true, state: draft.agent.state === 'writing' ? 'stopped' : draft.agent.state } }
+    })
+    this.deps.changed({ projectId, repo, number })
+    return answer
+  }
+
   /** How many drafts are watched now. */
   watching(): number {
     return this.watches.size
@@ -177,6 +325,7 @@ export class PrReviewAgent {
 
   /** Every watch ends: worfy quits. The drafts stay as they are; the next run settles them when it reads them. */
   async closeAll(): Promise<void> {
+    for (const run of this.runs.values()) run.open = false
     await Promise.all([...this.watches.keys()].map((key) => this.end(key)))
   }
 
@@ -190,6 +339,11 @@ export class PrReviewAgent {
   /** The Session a draft names; one resumed after a restart is listed under a temporary id until its agent reports. */
   private session(sessionId: string): AgentSession {
     return this.deps.registry.find(sessionId) ?? this.deps.registry.get(sessionId)
+  }
+
+  /** Whether the Agent review or the scheduled run a draft names writes it now, not one that ended without its mark. */
+  private writes(agent: NonNullable<ReviewDraft['agent']>): boolean {
+    return agent.run === undefined ? this.live(agent.sessionId) : this.runs.has(agent.run)
   }
 
   private live(sessionId: string): boolean {
@@ -208,11 +362,11 @@ export class PrReviewAgent {
     }
   }
 
-  /** Watches the draft file of the review the Session `sessionId` writes; `turned` — it is in a turn already. */
-  private async follow(pull: { projectId: string; root: string; repo: string; number: number }, sessionId: string, turned = false): Promise<void> {
+  /** Watches the draft file of the review the Session `sessionId` writes; `turned` — it is in a turn already; `run` — for a scheduled run. */
+  private async follow(pull: ReviewPull, sessionId: string, { turned = false, run = null }: { turned?: boolean; run?: string | null } = {}): Promise<void> {
     const key = keyOf(pull.root, pull.repo, pull.number)
     await this.end(key)
-    const entry: Watch = { sessionId, turned, ending: false, seen: null, timer: null }
+    const entry: Watch = { sessionId, run, turned, ending: false, unread: 0, told: false, seen: null, timer: null }
     this.watches.set(key, entry)
     // Before the Session's first word: what it writes afterwards differs from this first state.
     const first = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
@@ -223,7 +377,7 @@ export class PrReviewAgent {
   }
 
   /** Ends the watch when the review is over: the draft says so, or the Session's turn ended or it closed. */
-  private async look(key: string, pull: { projectId: string; root: string; repo: string; number: number }, entry: Watch): Promise<void> {
+  private async look(key: string, pull: ReviewPull, entry: Watch): Promise<void> {
     try {
       await this.lookNow(key, pull, entry)
     } catch (error) {
@@ -231,7 +385,7 @@ export class PrReviewAgent {
     }
   }
 
-  private async lookNow(key: string, pull: { projectId: string; root: string; repo: string; number: number }, entry: Watch): Promise<void> {
+  private async lookNow(key: string, pull: ReviewPull, entry: Watch): Promise<void> {
     if (this.watches.get(key) !== entry || entry.ending) return
     let state: SessionState | null = null
     try {
@@ -240,37 +394,51 @@ export class PrReviewAgent {
       // Gone: its Node closed.
     }
     if (state !== null && IN_TURN.has(state)) entry.turned = true
-    const over = state === null || state === 'closed' || state === 'error' ? 'stopped' : entry.turned && state === 'idle' ? 'done' : null
+    // A scheduled run writes several drafts in its turns: closeRun says when they are over.
+    const over = entry.run !== null ? null : state === null || state === 'closed' || state === 'error' ? 'stopped' : entry.turned && state === 'idle' ? 'done' : null
     const { draft, problem } = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
     if (this.watches.get(key) !== entry || entry.ending) return
     if (draft === null && problem !== null) {
       // Not read this time (a file being replaced, a disk busy for a moment): the next look reads it — while the
-      // Session writes. Once it is over, the draft cannot be marked: the watch ends as it is.
-      if (over === null) return
+      // Session writes, and for END_LOOKS more once it is over. Then the draft cannot be marked: the watch ends as it is,
+      // and the view reads the draft again, which shows the reason or marks it (settled).
+      if (over === null || ++entry.unread < END_LOOKS) return
       this.warn(`[pr-review] the Agent review of ${pull.repo}#${pull.number} is over, its draft was not marked ${over}: ${problem}`)
       await this.end(key)
+      this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
       return
     }
+    entry.unread = 0
     const seen = JSON.stringify(draft)
     if (seen !== entry.seen) {
       entry.seen = seen
       this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
     }
-    const mine = draft?.agent?.sessionId === entry.sessionId
+    // The Vendor may rename the Session of a run between two drafts: a run's draft is known by the run.
+    const mine = entry.run === null ? draft?.agent?.sessionId === entry.sessionId : draft?.agent?.run === entry.run
     if (!mine || draft?.agent?.state !== 'writing' || draft.state !== 'draft') {
       await this.end(key)
       return
     }
     if (over === null) return
     entry.ending = true
-    await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: { sessionId: entry.sessionId, state: over } })
+    try {
+      await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: { sessionId: entry.sessionId, state: over } })
+    } catch (error) {
+      // Not taken, so nothing writes it later (a write the disk refused is taken, and drafts tries it again): the next look does.
+      entry.ending = false
+      if (!entry.told) this.warn(`[pr-review] the Agent review of ${pull.repo}#${pull.number} is over, its draft is not marked ${over} yet: ${String(error)}`)
+      entry.told = true
+      return
+    }
     await this.end(key)
     this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
   }
 
-  private async end(key: string): Promise<void> {
+  /** Ends the watch of `key`; with `run`, only that run's. */
+  private async end(key: string, run?: string): Promise<void> {
     const entry = this.watches.get(key)
-    if (entry === undefined) return
+    if (entry === undefined || (run !== undefined && entry.run !== run)) return
     this.watches.delete(key)
     if (entry.timer !== null) clearInterval(entry.timer)
   }

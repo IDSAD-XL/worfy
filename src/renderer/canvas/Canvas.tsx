@@ -70,6 +70,7 @@ import { nodeTypes as registeredNodeTypes, UNKNOWN_NODE_TYPE, type CanvasFlowNod
 import { UnknownNode } from './UnknownNode'
 import { applyRecorded, type Group, type LayoutChannel, type RecordOptions } from './history'
 import { LoadingProgress } from './LoadingProgress'
+import { useResendUnsaved } from './nodes/note-unsaved'
 import { lockedForReadOnly } from './read-only-nodes'
 import { currentLayout, LayoutOpsContext, screenChannel, useLayout, type LayoutOps } from './useLayout'
 // Every Node type is drawn inside the chrome (tags, the pinned frame); pinned Nodes are placed
@@ -218,12 +219,15 @@ function Flow({ projectId, state, opening }: FlowProps) {
         fallback: () => latest.current.layout,
       }))
     return {
+      projectId,
       // Every operation sent here is a user's gesture and is recorded for ⌘Z (history.ts, ticket 30).
-      async apply(op: LayoutOpInput, group?: Group, options?: RecordOptions) {
-        await applyRecorded(projectId, op, channelNow(), group, options)
+      apply(op: LayoutOpInput, group?: Group, options?: RecordOptions) {
+        return applyRecorded(projectId, op, channelNow(), group, options)
       },
     }
   }, [projectId])
+
+  useResendUnsaved(projectId)
 
   /**
    * A resize step of a Layout Node, with each edge that ran into a neighbour stopped NODE_GAP short

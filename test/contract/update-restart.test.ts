@@ -956,7 +956,7 @@ describe('Roll back', () => {
     const idle = new FakeIdle(false)
     const { restarts: subject, quit } = restarts(idle)
     const confirm = vi.fn(() => Promise.resolve(true))
-    expect(await subject.rollback(confirm)).toMatchObject({ outcome: 'refused', busy: true })
+    expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a Session is working, or Autopilot or a scheduled run is under way', busy: true })
     expect(confirm).not.toHaveBeenCalled()
 
     idle.set(true)

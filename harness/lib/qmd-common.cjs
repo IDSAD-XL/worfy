@@ -1,6 +1,6 @@
 // What the qmd scripts of the Harness share (bin/qmd-mcp, bin/qmd-refresh, bin/qmd-sync-main,
 // bin/qmd-collections, bin/qmd-install): where qmd keeps its files on this system, the pinned qmd and its models, which qmd to start and how, the
-// lock of an index update, and the update itself.
+// token for the pulls of the copies, the lock of an index update, and the update itself.
 //
 // `node qmd-common.cjs --update-job <qmd> <label> <stamp|no-stamp>` is that update as a process of its own:
 // qmd-mcp and qmd-refresh start it in the background with the qmd they found and write its pid into the lock.
@@ -240,6 +240,21 @@ function qmdEnv(extra = {}) {
     return env
 }
 
+// --- git with the token of a profile's account ------------------------------------------------
+// The arguments for a git command that talks to the origin of a copy: the token of the gh account, the active gh
+// account untouched. The token of github.com by name, since GH_HOST changes the host gh takes without one, and for
+// https://github.com only: another server must not get it, and there, as without an account, git takes the
+// credentials of the person as usual.
+const GITHUB_HELPER = "credential.https://github.com.helper"
+const gitAuth = (account) =>
+    account ? ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=!f() { echo username=x-access-token; echo password=$(gh auth token --hostname github.com --user ${account}); }; f`] : []
+
+// The environment of a git that nobody watches (the Stop hook, an update in the background): it fails where git would
+// ask a person for a password. No question in the terminal, no askpass program, no window of Git Credential Manager.
+// Variables and not `-c credential.interactive=false`: they reach the git of the `update:` lines too, which qmd
+// starts, and git before 2.47 does not know that setting.
+const NOBODY_TO_ASK = Object.freeze({ GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never" })
+
 // --- index.yml: collections are keys indented by 2 under `collections:`, fields by 4 ---------
 function unquote(v) {
     v = v.trim()
@@ -318,6 +333,17 @@ function writeLockPid(pid) {
     }
 }
 
+// Whoever runs `qmd update` under the lock gives it this variable with the pid it wrote into the lock: the
+// `update:` lines qmd runs (bin/qmd-sync-main) then know that the lock is held for them.
+const LOCK_HOLDER = "QMD_LOCK_HOLDER"
+function lockHeldForUs() {
+    try {
+        return Boolean(process.env[LOCK_HOLDER]) && fs.readFileSync(path.join(lockDir(), "pid"), "utf8").trim() === process.env[LOCK_HOLDER]
+    } catch {
+        return false
+    }
+}
+
 const timestamp = () => {
     const d = new Date()
     const two = (n) => String(n).padStart(2, "0")
@@ -342,9 +368,12 @@ function runUpdate(qmd, label, stamp) {
         if (stamp) fs.writeFileSync(indexedFile(), "")
         const log = fs.openSync(logFile(), "a")
         const say = (line) => fs.writeSync(log, `${line}\n`)
-        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ QMD_EMBED_MODEL: EMBED_MODEL }), windowsHide: true }
+        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ ...NOBODY_TO_ASK, QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
         say(`== ${timestamp()} refresh${label}`)
-        const update = spawnSync(...qmdCommand(qmd, ["update"]), options)
+        // Required here: that file requires this one.
+        const { keepFolders, passOver } = require("./qmd-copy.cjs")
+        keepFolders()
+        const update = spawnSync(...qmdCommand(qmd, ["update"]), { ...options, env: { ...options.env, ...passOver(say) } })
         say(`update rc=${rcOf(update)}`)
         if (update.signal) say(`embed skipped: qmd update ended by ${update.signal}`)
         else if (modelsAgreed()) {
@@ -384,7 +413,9 @@ module.exports = {
     DEFAULT_GENERATE_MODEL,
     EMBED_MODEL,
     GREP_FALLBACK,
+    LOCK_HOLDER,
     MODEL_BYTES,
+    NOBODY_TO_ASK,
     QMD_PACKAGE,
     QMD_VERSION,
     RERANK_MODEL,
@@ -396,12 +427,14 @@ module.exports = {
     cacheDir,
     dropLock,
     findQmd,
+    gitAuth,
     gitBashDir,
     harnessHome,
     home,
     indexYml,
     indexedFile,
     lockDir,
+    lockHeldForUs,
     logFile,
     modelsAgreed,
     nodeTooOld,

@@ -805,6 +805,10 @@ describe('Masking time on long lines', () => {
     ['commands in JSON', '{"command":"curl -u \\"a:b\\" x"},'],
     ['mysql commands', 'mysql '],
     ['escaped assignments', 'TOKEN=a\\&b '],
+    ['curl proxy passwords in open quotes', 'curl -U "'],
+    ['curl commands of a diff', '+curl -u a '],
+    ['escaped JSON values', '\\\\\\"token\\\\\\":\\\\\\"a\\\\\\",'],
+    ['passwords in inline code', '`curl -u a:hunter2` '],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]

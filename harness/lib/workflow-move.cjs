@@ -17,11 +17,14 @@
 //     that mode; Full mode for a project of several repositories; a Workflow folder inside the repository
 //     (by its real path: a link on the way counts) or, when the move would create it, inside any git work
 //     tree; a folder that is not a git repository of its own or has no branch checked out; uncommitted or
-//     untracked files in the repository or the Workflow folder; a file of the move already at its new place;
-//     an open PR of a ticket's branch (gh unable to tell is a refusal too; gh is asked under the GH_TOKEN of the
-//     profile's github.account, `gh auth token -u <account>`, and under the caller's own without one). `resolved` is
-//     `bin/profile --json`'s `_resolved`. plan.ignored: the files the receiving side's .gitignore ignores; the
-//     move adds them all the same (`git add -f`), so nothing is left out of its commit.
+//     untracked files in the repository or the Workflow folder; files under the workflow paths that git ignores
+//     on the side they would leave (only tracked files move: these would stay behind unseen; the refusal names
+//     them); a workflow path with files there of which git lists none under that name; a file of the move already at its new place; an open PR of a ticket's branch (gh unable to tell is a
+//     refusal too; gh is asked under the GH_TOKEN of the profile's github.account, `gh auth token -u <account>`,
+//     and under the caller's own without one). `resolved` is `bin/profile --json`'s `_resolved`. plan.ignored: the files the receiving side's .gitignore ignores; the
+//     move adds them all the same (`git add -f`), so nothing is left out of its commit. The files a system leaves in
+//     folders it shows (SYSTEM_FILES) are nobody's work: untracked or ignored, they stop no move, take no place and
+//     stay where they are; a tracked one moves like any file, and never over another.
 //   runMove(plan, { failAt, killAt, alive }) → state
 //     Writes the marker of the move (markerPath: the plan, next to profile.json), then copies the tracked
 //     files of each path to the other side, commits them there, removes them on this side with `git rm` and
@@ -42,9 +45,9 @@
 //     from what git says now, but only while each side is as that move left it: at the commit the marker
 //     recorded or the move's own commit on top of it (changing only the move's files), and in the working
 //     tree nothing but the move's own removals (the side the files left) or its own copies with the content
-//     they had where they came from (the side they came to). Anything else — a person's new file, an edit, a
-//     commit, a reset — is a problem that names the marker, and nothing is touched. A marker that cannot be
-//     read throws an error that says to check both sides and delete it by hand.
+//     they had where they came from (the side they came to), files of SYSTEM_FILES aside. Anything else — a
+//     person's new file (one at the place of a file that moved, ignored or not), an edit, a commit, a reset — is a problem that names the marker, and nothing is touched.
+//     A marker that cannot be read throws an error that says to check both sides and delete it by hand.
 "use strict"
 
 const fs = require("node:fs")
@@ -162,11 +165,40 @@ function ownRepository(folder) {
     return top.status === 0 && !top.error && realDir(top.stdout.trim()) === realDir(folder)
 }
 
-/** The tracked files of `rel` in the repository at `root`, with "/" between parts. */
-function trackedFiles(root, rel) {
-    const r = git(root, ["ls-files", "-z", "--", rel])
+/** What `git ls-files` lists of `rel` in the repository at `root`, with "/" between parts: the tracked files without `args`. */
+function listFiles(root, rel, args = []) {
+    const r = git(root, ["ls-files", "-z", ...args, "--", rel])
     if (r.status !== 0 || r.error) throw new Error(`git ls-files in ${root} failed: ${said(r)}`)
     return r.stdout.split("\0").filter(Boolean)
+}
+
+/** The files Finder and Windows Explorer write into the folders they show, by name, whatever its case. */
+const SYSTEM_FILES = [".DS_Store", "Thumbs.db", "desktop.ini"]
+const isSystemFile = (file) => SYSTEM_FILES.some((name) => name.toLowerCase() === file.slice(file.lastIndexOf("/") + 1).toLowerCase())
+
+/** Whether `p` is a file or a link, or a folder with anything but system files below it (or one that cannot be read). */
+function isTaken(p) {
+    if (!fs.existsSync(p) && !isLink(p)) return false
+    try {
+        if (!fs.lstatSync(p).isDirectory()) return true
+        return fs.readdirSync(p, { withFileTypes: true }).some((e) => (e.isDirectory() ? isTaken(path.join(p, e.name)) : !isSystemFile(e.name)))
+    } catch {
+        return true
+    }
+}
+
+/** What stands at the place of `file` in `root`: the file itself, or a part of its path that is no folder; null — nothing does. */
+function atPlaceOf(root, file) {
+    const parts = file.split("/")
+    for (let i = 1; i <= parts.length; i++) {
+        const p = parts.slice(0, i)
+        try {
+            if (!fs.lstatSync(path.join(root, ...p)).isDirectory() || i === parts.length) return p.join("/")
+        } catch {
+            return null
+        }
+    }
+    return null
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -284,8 +316,7 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
         // Through links: a folder reached through a link into the repository is inside it.
         workflow = resolveThroughLinks(folder ?? path.join(profileDir, "workflow"))
         if (fs.existsSync(workflow)) {
-            const entries = fs.readdirSync(workflow)
-            if (entries.length === 0) createFolder = "init"
+            if (!isTaken(workflow)) createFolder = "init"
         } else {
             createFolder = "make"
             // The topmost folder the move makes: an undo removes up to it, once each is empty.
@@ -318,9 +349,11 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
         }
         if (git(side.root, ["symbolic-ref", "-q", "HEAD"]).status !== 0) problems.push(`${side.what} has no branch checked out (detached HEAD): the move would commit on no branch`)
         // Every untracked file, whatever status.showUntrackedFiles says.
-        const status = git(side.root, ["status", "--porcelain", "--untracked-files=all"])
-        if (status.status !== 0 || status.error) problems.push(`git status in ${side.what} failed: ${said(status)}`)
-        else if (status.stdout.trim() !== "") problems.push(`${side.what} has uncommitted changes: commit or stash them first`)
+        try {
+            if (changesOf(side.root).length > 0) problems.push(`${side.what} has uncommitted changes: commit or stash them first`)
+        } catch (e) {
+            problems.push(e.message)
+        }
     }
     if (problems.length > 0) return { problems, plan: null }
 
@@ -334,13 +367,31 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
     const product = { rel: PRODUCT_DIR[from], to: PRODUCT_DIR[to] }
     const overlap = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
     if (product.rel && product.to && !paths.some((p) => overlap(p, product.rel) || overlap(p, product.to))) pairs.push(product)
+    const [sourceSide, targetSide] = to === "silent" ? ["the repository", "the Workflow folder"] : ["the Workflow folder", "the repository"]
+    // The files git ignores on this side: only tracked files move, so these would stay where nothing reads them.
+    let unseen = []
     for (const pair of pairs) {
-        const files = trackedFiles(source, pair.rel)
-        if (files.length === 0) continue
-        if (fs.existsSync(path.join(target, ...pair.to.split("/"))))
-            problems.push(`${pair.to} is already in ${to === "silent" ? "the Workflow folder" : "the repository"}: nothing is moved over it`)
+        const ignoredHere = listFiles(source, pair.rel, ["--others", "--ignored", "--exclude-standard"]).filter((f) => !isSystemFile(f))
+        unseen = unseen.concat(ignoredHere)
+        const files = listFiles(source, pair.rel)
+        if (files.length === 0) {
+            // Files on the disk that git knows under another name (docs/ADR for docs/adr), or behind a link it ignores.
+            if (ignoredHere.length === 0 && isTaken(path.join(source, ...pair.rel.split("/"))))
+                problems.push(`git lists no file under ${pair.rel} in ${sourceSide}, though files are there: the move would leave them behind. Its name in git differs in case, or a link leads there: make the path in git and in the Profile the same`)
+            continue
+        }
+        const there = (file) => path.join(target, ...file.split("/"))
+        // A system file takes no place, but the move does not write over one either: the rollback would delete it.
+        const taken = isTaken(there(pair.to)) ? pair.to : files.map((f) => pair.to + f.slice(pair.rel.length)).find((f) => fs.existsSync(there(f)))
+        if (taken !== undefined) problems.push(`${taken} is already in ${targetSide}: nothing is moved over it`)
         moves.push({ ...pair, files })
     }
+    // A repository inside this one is listed as a folder, with "/" at the end: git adds none of its files.
+    const [nested, loose] = [unseen.filter((f) => f.endsWith("/")), unseen.filter((f) => !f.endsWith("/"))]
+    if (loose.length > 0)
+        problems.push(`git ignores workflow files in ${sourceSide}, and the move would leave them behind (${shown(loose)}): add them to git (git add -f) and commit, or take them out of there`)
+    if (nested.length > 0)
+        problems.push(`git ignores repositories of their own among the workflow files in ${sourceSide}, and the move would leave them behind (${shown(nested)}): take these folders out of there`)
     // The files the receiving side's .gitignore would leave out of its commit: added all the same, and said.
     let ignored = []
     const all = moves.flatMap((m) => m.files.map((f) => targetName(moves, f)))
@@ -439,7 +490,13 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
         if (files.length === 0) return state
         step("to-commit", () => {
             // -f: a file the receiving side's .gitignore ignores (plan.ignored) moves with the rest.
-            must(git(plan.target, ["add", "-f", "--", ...targetRels]), "git add of the moved files")
+            // The system files that stood there already are not the move's and stay out of its commit; one that was
+            // tracked where it came from is, and is added by its own name.
+            const notSystem = SYSTEM_FILES.map((name) => `:(exclude,icase,glob)**/${name}`)
+            must(git(plan.target, ["add", "-f", "--", ...targetRels, ...notSystem]), "git add of the moved files")
+            const system = state.copied.filter(isSystemFile)
+            if (system.length > 0)
+                must(gitIn(plan.target, ["--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"], system.join("\0")), "git add of the moved files")
             must(git(plan.target, [...commitArgs(plan.target), "commit", "-q", "--no-verify", "-m", text.to]), `git commit in ${plan.target}`)
             state.toCommitted = true
         })
@@ -659,6 +716,9 @@ function statusOf(root) {
     return entries
 }
 
+/** What statusOf lists without the new system files: they are nobody's change. */
+const changesOf = (root) => statusOf(root).filter((e) => !(e.xy === "??" && isSystemFile(e.file)))
+
 /** Every file of `root` below it, with "/" between parts, the .git folder left out. */
 function filesUnder(root) {
     const out = []
@@ -711,16 +771,19 @@ function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
     // files left: the move's own removals. On the side they came to, before its commit: the move's copies, each
     // with the content it had where it came from. Anything else is a person's change: nothing is touched.
     if (from.at) {
-        const entries = statusOf(plan.source)
-        const foreign = entries.filter((e) => !(from.at === "before" && (e.xy === "D " || e.xy === " D") && listed.has(e.file))).map((e) => e.file)
+        const entries = changesOf(plan.source)
+        const changed = entries.filter((e) => !(from.at === "before" && (e.xy === "D " || e.xy === " D") && listed.has(e.file))).map((e) => e.file)
+        // What stands at the place of a file the move removed, a system file too: the rollback would write over it, and
+        // git status does not name it when git ignores the path.
+        const removed = from.at === "committed" ? files : entries.filter((e) => e.xy === "D " && listed.has(e.file)).map((e) => e.file)
+        const foreign = [...new Set([...changed, ...removed.map((f) => atPlaceOf(plan.source, f)).filter((f) => f !== null)])]
         if (foreign.length > 0) problems.push(`${plan.source} has changes since ${named} (${shown(foreign)}): commit, move or remove them by hand, then move again`)
     }
     if (to.at && plan.createFolder && !targetGit) {
-        const foreign = filesUnder(plan.target).filter((f) => !listedCopies.has(f))
+        const foreign = filesUnder(plan.target).filter((f) => !listedCopies.has(f) && !isSystemFile(f))
         if (foreign.length > 0) problems.push(`${plan.target} has files since ${named} (${shown(foreign)}): move or remove them by hand, then move again`)
     } else if (to.at) {
-        const entries = statusOf(plan.target)
-        const foreign = entries.filter((e) => !(to.at === "before" && (e.xy === "??" || e.xy === "A ") && listedCopies.has(e.file))).map((e) => e.file)
+        const foreign = changesOf(plan.target).filter((e) => !(to.at === "before" && (e.xy === "??" || e.xy === "A ") && listedCopies.has(e.file))).map((e) => e.file)
         if (foreign.length > 0) problems.push(`${plan.target} has changes since ${named} (${shown(foreign)}): commit, move or remove them by hand, then move again`)
     }
     // The copies on the side the files came to, before its commit, still hold what the move wrote: the bytes of

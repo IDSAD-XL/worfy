@@ -49,7 +49,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 |---|---|---|
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
-| "worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
+| "worfy restarts when no Session is working, no Autopilot Wave or scheduled run is under way and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
 | "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
@@ -71,7 +71,7 @@ or, for a built Update, "Restart now", and while something works "Restart when i
 the build began, for example "Building worfy <version>… 2/3 Installing dependencies · 3:12", and "Show log" opens the log
 of the build so far. A check that "Check now" ran and that was skipped shows
 its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session is working, no
-Autopilot Wave is under way and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
+Autopilot Wave or scheduled run is under way and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
 holds the switch, and "Roll back to previous version" the button "Roll back" (see below). Where Update is off, the block
 is not there.
 
@@ -169,7 +169,11 @@ again by itself: the next new commit of `main` is built as usual, and "Update wo
 **The restart.** A built Update is installed by a press of "Restart now" or "Restart when idle", in the toast, the
 version popover, Settings or the Command palette, or at a Wave boundary when that switch is on (above). "Restart now" is always offered; while something works, "Restart when idle"
 stands next to it. Nothing works when no Session is in a turn (busy or waiting for a permission), no Session has a
-background task, and no Autopilot run is at work. A run that waits for the Limits, the budget or the Start window is not
+background task, no scheduled run is under way and no Autopilot run is at work. A scheduled run
+([Schedules](schedules.md)) is under way from its date to its end, also while no Session of it is in a turn: its worktree
+is made (a slow `git fetch` takes up to 2 minutes), its Session starts or closes, its worktree is put away. Each of these
+steps has its limit and the run its 2 hours, so the wait ends; a run that ended Needs you is over, and its Session counts
+as any other. An Autopilot run that waits for the Limits, the budget or the Start window is not
 at work: the restart suspends it, and after the start it goes on with the same wait. A run with a Wave in work, one that
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.

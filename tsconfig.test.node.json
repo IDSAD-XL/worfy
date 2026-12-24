@@ -64,6 +64,7 @@
     "test/harness-shell-tests.ts",
     "test/quarantine.ts",
     "test/remove.ts",
+    "test/scheduled-run-commands.ts",
     "test/script-node.ts",
     "test/session-variables.ts",
     "test/setup-contract.ts",

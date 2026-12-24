@@ -26,6 +26,7 @@ import {
   MODELS_ANSWER_FILE,
   modelCacheDir,
   modelPlan,
+  npmPrefix,
   profileDocsLanguages,
   QMD_MODELS,
   QMD_PACKAGE,
@@ -39,7 +40,6 @@ import type { HarnessStatus } from '../../shared/ipc/harness'
 import type { CheckId, FirstRunReport, RunnableAction } from '../../shared/ipc/first-run'
 import type { ProfileRun } from '../workflow/profile'
 import { formatBytes, type Env, type ProjectProfile } from './checks'
-import { runTool } from './tools'
 
 /** What the dialog shows; its buttons are "Confirm" and "Cancel". */
 export interface Confirmation {
@@ -129,12 +129,6 @@ const failed = (message: string, check?: CheckId): Outcome => ({ outcome: 'faile
 /** The rows one action answers for: a run that did not fail clears the failures of all of them. */
 const ROWS_OF: Partial<Record<RunnableAction, readonly CheckId[]>> = { 'harness-install': ['harness', 'harness-dependencies'] }
 
-/** `npm prefix -g`: where `npm install -g` puts qmd. Read only; null when npm does not answer. */
-async function npmPrefix(env: Env): Promise<string | null> {
-  const run = await runTool('npm', ['prefix', '-g'], env, 15_000)
-  return run.code === 0 ? run.stdout.trim() || null : null
-}
-
 const tail = (text: string, lines = 5): string =>
   text
     .split('\n')
@@ -172,8 +166,8 @@ export class FirstRunActions {
     return this.last
   }
 
-  /** Runs one action after its dialog; one at a time. */
-  async run(action: RunnableAction, context: ActionContext = {}): Promise<ActionResult> {
+  /** Runs one action after its dialog; one at a time. `checking` — called when the checks after it begin, not when the last ones are given back. */
+  async run(action: RunnableAction, context: ActionContext = {}, checking: () => void = () => undefined): Promise<ActionResult> {
     if (this.running) throw new Error('another action is running: wait for it to finish')
     this.running = true
     try {
@@ -183,7 +177,9 @@ export class FirstRunActions {
       if (result.outcome === 'failed') this.failures.set(check ?? CHECK_OF[action], result.message ?? 'failed')
       // A confirmed gh-login goes on in the Terminal: checking now would only delay it, so the
       // screen keeps the last checks and the user checks again when signed in.
-      const report = result.outcome === 'confirmed' && this.last !== null ? this.last : await this.report()
+      const again = result.outcome === 'confirmed' ? this.last : null
+      if (again === null) checking()
+      const report = again ?? (await this.report())
       return { ...result, report }
     } finally {
       this.running = false

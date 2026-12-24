@@ -10,15 +10,24 @@ const USER = String.raw`[^\s:'"]{1,128}:`
 const PASSWORD = String.raw`(?!\\?["'])(?:(?<=[^\\\]]"(?:${USER})?)(?:\\.|[^"\\\n]){1,512}(?=")|(?<=[^\\\]]'(?:${USER})?)[^'\n]{1,512}(?=')|(?<=[\\\]]["'](?:${USER})?)[^"'\\\n]{1,512}(?=\\["'])|[^\s'"]{1,512})`
 /** The arguments before an option. A `;`, `&` or `|` in quotes does not end the command. */
 const ARGUMENTS = String.raw`(?:[^\n;&|"']{0,200}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')){0,6}?[^\n;&|"']{0,200}?\s`
-const CURL = String.raw`(?<![^\s;&|("'${'`'}])(?:[A-Za-z0-9_.~/-]{0,128}\/)?curl(?=\s)`
+const NOT_BEFORE_COMMAND = String.raw`[^\s;&|("'${'`'}]`
+/**
+ * Where a command word may start: at the start of the text, after a space, `;`, `&`, `|`, `(`, a quote or a backtick, and
+ * after the `+`, `-` or `++` of a line of a diff that stands there itself. Not in `my-curl`, `--curl` or `https://x.io/curl`.
+ */
+export const COMMAND_START = String.raw`(?:(?<!${NOT_BEFORE_COMMAND})|(?<=(?<!${NOT_BEFORE_COMMAND})(?:\+{1,2}|-)))`
+const CURL = String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?curl(?=\s)`
 
 /** `redis://:password@host`: a URL with no user. */
 export const URL_WITHOUT_USER = /(?<=[A-Za-z0-9]):\/\/:(?<value>[^\s/@'"]{1,512})(?=@)/dg
-/** `curl -uuser:password`, `-su user:password`, `-u user:"password"`. The flags before `u` take no value. */
-export const CURL_PASSWORD = new RegExp(
-  String.raw`${CURL}${ARGUMENTS}-[BfgGiIjJkLlnNOqRsSvV#0-3]{0,8}u[^\S\n]{0,8}(?:\\?["'])?${USER}(?:${OPEN})?(?<value>${PASSWORD})`,
-  'dg',
-)
+/** Flags of curl that take no value and may stand before the letter of an option. */
+const FLAGS = '-[BfgGiIjJkLlnNOqRsSvV#0-3]{0,8}'
+const curlPassword = (option: string): RegExp =>
+  new RegExp(String.raw`${CURL}${ARGUMENTS}${option}(?:\\?["'])?${USER}(?:${OPEN})?(?<value>${PASSWORD})`, 'dg')
+/** `curl -uuser:password`, `-su user:password`, `-u user:"password"`. */
+export const CURL_PASSWORD = curlPassword(String.raw`${FLAGS}u[^\S\n]{0,8}`)
+/** `curl -Uuser:password`, `-U user:password`, `--proxy-user user:password`. Apart from `-u`: one command may have both. */
+export const CURL_PROXY_PASSWORD = curlPassword(String.raw`(?:${FLAGS}U[^\S\n]{0,8}|--proxy-user(?:=|[^\S\n]{1,8}))`)
 /** `mysql -p'password'`, `mysql -p"password"`. */
 export const MYSQL_QUOTED_PASSWORD = new RegExp(String.raw`\b(?:mysql(?:dump|admin)?|mariadb(?:-dump)?)\b${ARGUMENTS}-p${OPEN}(?<value>${PASSWORD})`, 'dg')
 
@@ -42,3 +51,17 @@ export const ESCAPED_VALUES = [
   escapedValue(String.raw`"(?<value>[^"\n]{0,512}\\"TAIL)(?=")`, String.raw`(?:\\.|[^"\\\n]){1,512}`),
   escapedValue(String.raw`(?<value>[^\s'"&;|]{0,256}\\TAIL)`, String.raw`[&;|](?:\\.|[^\s'"${'`'},;&|)\]}\\]){1,512}`),
 ]
+
+/**
+ * `"name":"value"` of JSON, and of JSON that stands in a string of other JSON, there once more, and so on: each time a
+ * quote gets one backslash more than twice as many as it had. Group `name` decides whether the value is a secret. The
+ * value goes on over the quotes and backslashes of its own and ends at a quote with as many backslashes as the first.
+ */
+export const JSON_VALUES = [0, 1, 3, 7].map((slashes) => {
+  const quote = String.raw`\\{${slashes}}"`
+  const own = String.raw`\\{${2 * slashes + 2}}|\\{${2 * slashes + 1}}"|\\{${slashes + 1}}(?=[^\\"])`
+  return new RegExp(
+    String.raw`(?<!\\)${quote}(?<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})${quote}[ \t]{0,8}:[ \t]{0,8}${quote}(?<value>(?:[^\\"\n]|${own}){1,8192})(?=${quote})`,
+    'dg',
+  )
+})

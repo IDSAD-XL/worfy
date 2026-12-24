@@ -10,7 +10,7 @@ import { openChanges, setChangesScope, useChangesView, type ChangesSubject } fro
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { DiffPane, READS_AT_ONCE, type ChangesThread, type DiffPaneProps } from '../../src/renderer/changes/DiffPane'
 import { FileTree } from '../../src/renderer/changes/FileTree'
-import { fileKey, sideBySideRows, windowOf } from '../../src/renderer/changes/diff-window'
+import { NOTE_HEIGHT, fileKey, sideBySideRows, unreadHeight, windowOf } from '../../src/renderer/changes/diff-window'
 import type { ChangedFile, ChangesScope, DiffLine, FileDiff } from '../../src/shared/changes/types'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
@@ -370,6 +370,20 @@ describe('the diff', () => {
 })
 
 describe('the tree', () => {
+  it('a file whose lines could not be counted shows a dash in the tree and in its header, a binary one «binary»; opened, it says why', async () => {
+    files = [changed('src/orders/cart.ts'), changed('assets/logo.png', { binary: true, additions: null, deletions: null }), changed('locked.txt', { status: 'A', additions: null, deletions: null, untracked: true })]
+    const invoke = (globalThis as { worfy?: WorfyBridge }).worfy!.invoke as unknown as (channel: string, input: Record<string, unknown>) => Promise<unknown>
+    ;(globalThis as { worfy?: { invoke: unknown } }).worfy!.invoke = (channel: string, input: Record<string, unknown>) =>
+      channel === 'changes.file' && input.path === 'locked.txt' ? Promise.resolve({ ok: false, error: 'Permission denied' }) : invoke(channel, input)
+    await open()
+    const stats = (within_: HTMLElement) => [...within_.querySelectorAll('.w-changes__stats')].map((each) => each.textContent).sort()
+    expect(stats(screen.getByTestId('changes-tree'))).toEqual(['+2 −1', 'binary', '—'])
+    const head = [...diff().querySelectorAll<HTMLElement>('[data-testid="changes-file"]')].find((each) => each.dataset.path === 'locked.txt')!
+    expect(stats(head)).toEqual(['—'])
+    await vi.waitFor(() => expect(diff().textContent).toContain('Permission denied'))
+    expect(unreadHeight(files[2]!)).toBe(NOTE_HEIGHT)
+  })
+
   it('puts the workflow files last, in the folded group Workflow files, out of the diff until it is opened', async () => {
     await open()
     const group = screen.getByTestId('changes-workflow-group')

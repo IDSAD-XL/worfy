@@ -189,14 +189,25 @@ shows the icon "Move old Harness…", and the version chip has a red dot. The fo
 
 A row that cannot be removed offers Keep alone and says why. The old hook `hooks/session-end.sh`, which kept the log of
 a retrospective reminder the plugin no longer has, counts as a Harness file: its row and the row of its record in
-`settings.json` offer Remove. What the form does not list stays in `~/.claude`. Move is
-inactive, and the form says why, until the plugin is installed, enabled and of this build's version.
+`settings.json` offer Remove. A hook has its row also when it runs its file through an interpreter: `bash`, `sh`, `zsh`,
+`node` or `python3`, with a path and options before the file. When the same command also runs something that is not the
+old Harness's, the row starts at Keep and says that Remove takes the whole command; Move is refused until you set the
+file to Keep, set the hook to Remove, or change the command in `settings.json`. A tail that does nothing of its own,
+such as `|| true`, `; exit 0`, `&` or a redirect, does not count, and a check such as `[ -x <file> ] &&` does not
+either. A hook of the qmd scripts with a command of yours in it has such a row too, and does not go with the qmd row.
+When worfy cannot tell what a hook command runs (behind `env`, `timeout`, `bun`, `uv` or `cd`, or inside `bash -c`) and
+the command names a file the move can take, its row offers Keep alone, and Move is refused while that file is set to
+Remove. Your own script that only gets such a path as an argument has no row, stays, and does not stop the move. What
+the form does not list stays in `~/.claude`. Move is inactive, and the form says why, until the plugin is installed,
+enabled and of this build's version.
 
 After a consent dialog, everything the move takes or changes is copied to a folder `backup-<date>` in the Harness home,
-and only then do the steps run. A step that fails undoes the move and is named in the form. After a move the form shows
-the backup and the one command that undoes it, `node <backup>/restore.mjs`. That command needs neither worfy nor the
-plugin, and it disables the plugin first. It keeps what changed after the move in the folder `after` of the backup, and
-a second run changes nothing. Sessions already running keep the old hooks until they restart.
+and only then do the steps run. A Harness file that is a link, a relative one too, is copied and put back as that link;
+what it leads to is not touched. `~/.claude` may be a link itself: the files change in the folder it leads to. A step
+that fails undoes the move and is named in the form. After a move the form shows the backup and the one command that
+undoes it, `node <backup>/restore.mjs`. That command needs neither worfy nor the plugin, and it disables the plugin
+first. It keeps what changed after the move in the folder `after` of the backup, and a second run changes nothing.
+Sessions already running keep the old hooks until they restart.
 
 #### In Codex
 
@@ -332,6 +343,7 @@ that Machine itself.
 | `src/main/harness/migrate/plan.ts` | The rows of the move form, read from disk. Writes nothing |
 | `src/main/harness/migrate/apply.ts` | The move, step by step: backup, settings, `.claude.json`, CLAUDE.md, state, files, `bin/epic-status`, commit |
 | `src/main/harness/migrate/restore.ts` | The manifest and `restore.mjs` |
+| `src/main/harness/migrate/hook-command.ts` | Which file a hook command runs |
 | `src/main/harness/migrate/profiles.ts` | Profiles of schema 1 become schema 2 |
 | `src/main/ipc/harness-migration.ts`, `src/shared/ipc/harness-migration.ts`, `src/renderer/harness/MigrationForm.tsx` | The offer and the dialog of the move, its channels and the form |
 
@@ -633,7 +645,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |
 | `review-draft-lint` | Checks a review draft before a person sees it: the length of each comment by its tier, traces of the workflow in any mode, AI authorship lines, personal data and the project's forbidden words. With `--skill`, checks that every rule of a generated review skill points at a section of its `research.md`. With `--reply`, checks the draft of replies of skill `pr-reply`: the same rules for each reply still in draft, named `items[<i>]`, an empty reply, one length limit for every reply (the largest tier of `--rules`, else of the template's `lint.json`), and exit 2 for a file of the wrong shape; `--reply -` reads the draft from stdin |
 | `pr-reply-draft` | The only writer of the draft of replies of skill `pr-reply`. Takes the replies of a run on stdin, checks them with `review-draft-lint --reply` (with the team reviewer's limits when it is built) and writes nothing on a finding. Otherwise merges them into `<Profile folder>/state/pr-inbox/drafts/<owner>-<name>-<N>.json`: sent and discarded replies stay, a reply the person edited (`edited: true`) or whose Send GitHub did not confirm (`sentBody`) stays while its thread waits, the drafts of threads that no longer wait become discarded, the rest are replaced. A Session cannot write the Profile folder without a permission prompt; the script can |
-| `pr-review-draft` | The only writer an Agent review has for the review draft of someone else's pull request, `<Profile folder>/state/pr-review/<owner>-<name>-<N>.json`, which worfy creates when it starts the review. Commands: `comment <path> <line>` (with `--start-line` and `--side`), `summary`, `verdict` (the verdict the agent suggests; the person chooses the real one) and `done`. Changes only what the agent wrote: the person's comments never, the summary only while it is empty or the agent's. Refuses with exit 1 without a draft, on a draft being submitted or submitted, and after Stop. worfy's main process writes the same file: each writer holds the lock `<file>.lock` for its read and write, then renames a temporary file into place |
+| `pr-review-draft` | The only writer an Agent review has for the review draft of someone else's pull request, `<Profile folder>/state/pr-review/<owner>-<name>-<N>.json`, which worfy creates when it starts the review. Commands: `comment <path> <line>` (with `--start-line` and `--side`), `summary`, `verdict` (the verdict the agent suggests; the person chooses the real one) and `done`. Changes only what the agent wrote: the person's comments never, the summary only while it is empty or the agent's. Refuses with exit 1 without a draft, on a draft being submitted or submitted, and after Stop. In a run of a Schedule it writes only a draft that this run started with `review_draft_start` and has not finished. worfy's main process writes the same file: each writer holds the lock `<file>.lock` for its read and write, then renames a temporary file into place. Both wait 15 s for a lock another writer holds, and one second when the folder refuses the lock file (an antivirus or an indexer may have it for a moment). The script asks git for the commented lines before it takes the lock, however slow git is, and renames only while the lock is still its own: a lock lost meanwhile means the change is made again on what the file holds then |
 | `review-history` | Reads the review history of a Project's pull requests on GitHub through `gh api graphql`, keeps the words of the team's reviewers in `<Profile folder>/state/human-review/` and says how much there is, with a token estimate: the input of the team reviewer skill. `put` and `install` write the files of that skill's generator there, under a closed list of names. No model runs in it |
 | `shortcut-ledger` | Lists the `shortcut:` comments of a work tree, one row each |
 | `verdict` | Prints a reviewer's answer from its verdict line on: the first line that starts with `VERIFIED` or `REJECTED` (also after `NARROW:`, bold, a heading mark or a backtick; never inside a fenced code block), a sentence above it and the markup dropped. Exit 1 when no line carries a verdict; nothing is guessed. Skill `epic-wave` records a verifier's verdict through it, and the app reads verdicts by the same rule |
@@ -646,14 +658,41 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `loop-log` | The loops the call log saw: each case of an agent that repeated a call a fourth time, and the count of cases |
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
-| `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads |
-| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
+| `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads. A copy of another repository is not pulled but replaced, as `qmd-collections` does it |
+| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile, and clones the copy they read when it is gone. `--missing` prints the collections whose folder is gone, as JSON, and changes nothing. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
 | `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
 **qmd.** The MCP server starts only after the user agreed to the models, with qmd installed and node 22.14 or newer (23.6 or newer on the 23 line). Otherwise
 it stops with one line that says why, and agents search with grep over the Profile's `qmd.fallback_grep`. One index serves all Projects, and it may lag behind: agents
 check what it finds against the working tree. Installing qmd and its models is an action of [First run](onboarding.md), and without the app
 the script `qmd-install` does it after the same question.
+In Full mode the documents are read from a git copy of the main branch, `~/.cache/qmd/<project>-<branch>`, which stays when the
+Project is removed. When a Project finds a copy there of another repository (a removed Project had the same name, or its origin
+changed), `qmd-collections` and `qmd-sync-main` clone its own repository next to the copy, under the lock of the index update,
+and put the clone in its place. The old copy is never deleted: it is renamed to `<copy>.before-<UTC time>`, the message names it,
+and a person deletes it. The same repository written another way (https or ssh, with or without `.git`, a user in the URL, a host
+name of `~/.ssh/config`) is not another one. The copy stays as it is, and the scripts name the folder and both origins without user
+or token, when the clone fails, when `qmd.mirror.path` of the Profile names the folder, when another Project or a collection that
+is not the Project's reads it, and when that cannot be told: the Profile of another Project cannot be read, or `index.yml` has
+lines in a form qmd does not write. When a repository of the Project has no known origin, a connected Project goes on with the
+copy, and a Project that is being connected gets an error instead of a copy that may be another repository's. On an error
+`qmd-collections` exits 1, and `qmd-sync-main` leaves the reason in
+`~/.cache/qmd/sync-failed-<project>`: until it is settled, collections that already read the copy still answer from it. On Windows a copy cannot be
+replaced from inside `qmd update`, and that reason names the command to run: `qmd-collections <project>`.
+The token of the Profile's `github.account` goes to `https://github.com` only. For an origin on another server (GitLab, GitHub
+Enterprise) git uses the credentials the person has for it. An update in the background and the check of the Stop hook ask nobody for a
+password: without credentials they fail, and the index stays as it is.
+qmd starts the pull in the folder of the collection, and a folder that is not there ends the update of every Project. So where the
+main branch has no Tickets folder, `qmd-collections`, `qmd-sync-main` and each update the Harness starts make an empty one in the
+copy, for all connected Projects. git does not see it, and Tickets that come to the main branch later are indexed by the next update.
+A folder that nothing in the copy can stand for is passed over instead: a copy that was deleted whole, the copy of a removed
+Project whose collections stayed, a folder of yours with an `update:` line. An update the Harness starts gives qmd a copy of
+`index.yml` without the `update:` lines of such collections (`~/.cache/qmd/update-config/index.yml`), and the others are updated.
+qmd then finds no documents in the collection, so the search has none of it until the folder is back. The Harness does not remove
+such a collection by itself: `~/.cache/qmd/refresh.log` and the row "qmd collections" of [First run](onboarding.md) name it with the command to run,
+which is `qmd-collections <project>` for the copy of a connected Project (it clones the copy again, or exits 1 with the reason), and
+`qmd collection remove <name>` for any other. When the Profile of its Project cannot be read, they name that file to mend instead.
+A `qmd update` typed by hand still stops there.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 
@@ -740,6 +779,7 @@ Main tests: `harness/bin/tests/` and `harness/hooks/tests/` are shell tests, whi
 `test/contract/harness-scripts-1.test.ts` to `test/contract/harness-scripts-4.test.ts`.
 `harness/bin/tests/plugin-neutral.test.sh` is the test of the text above. `test/contract/harness-plugin.test.ts` pins
 the manifest and keeps out of `harness/` what is not the Harness. Also `test/contract/harness-qmd.test.ts`,
+`test/contract/harness-qmd-copy.test.ts` (whose repository the copy of qmd holds),
 `test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts`,
 `test/unit/agent-options.test.ts`, `test/unit/claude-init-plugins.test.ts` and `test/unit/claude-harness-hooks.test.ts`
 (the copy that did not load), and `test/e2e/harness-did-not-load.spec.ts` (its notice). The guarantees:

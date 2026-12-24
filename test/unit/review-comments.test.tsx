@@ -139,6 +139,7 @@ const withComments = (comments: { comment: ReviewComment; by: 'person' | 'agent'
 interface Fake {
   calls: { channel: string; input: Record<string, unknown> }[]
   draft: ReviewDraft | null
+  emit: (channel: string, payload: unknown) => void
 }
 
 let main: Fake
@@ -146,7 +147,15 @@ let main: Fake
 type Answers = Record<string, (input: Record<string, unknown>) => IpcResult<unknown>>
 
 function preload(start: { draft?: ReviewDraft | null; answers?: Answers } = {}): void {
-  const fake: Fake = { calls: [], draft: start.draft ?? null }
+  const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
+  let next = 0
+  const fake: Fake = {
+    calls: [],
+    draft: start.draft ?? null,
+    emit: (channel, payload) => {
+      for (const each of handlers.values()) if (each.channel === channel) each.handler(payload)
+    },
+  }
   const draftAnswer = () => ({ ok: true as const, value: { repo: REPO, pr: NUMBER, draft: fake.draft, problem: null } })
   /** The comment a `ref` names, as main finds it. */
   const locate = (ref: unknown): number => commentPlace(fake.draft!.payload.comments, ref as ReviewCommentRef)
@@ -213,8 +222,12 @@ function preload(start: { draft?: ReviewDraft | null; answers?: Answers } = {}):
       fake.calls.push({ channel, input: input as Record<string, unknown> })
       return Promise.resolve(answer(channel, input as Record<string, unknown>) as never)
     },
-    on: () => 0,
-    off: () => undefined,
+    on: (channel, handler) => {
+      next += 1
+      handlers.set(next, { channel, handler: handler as (payload: unknown) => void })
+      return next
+    },
+    off: (id) => void handlers.delete(id),
   }
   main = fake
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
@@ -1422,6 +1435,58 @@ describe('the summary typed in Finish review and the end of the review (worfy-po
     main.draft = null
     await mountReview()
     expect(await openedSummary()).toBe('')
+  })
+
+  describe('a scheduled run that wrote nothing takes its draft away (worfy-polish 372)', () => {
+    const changed = () => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER })
+    const runs = (over: Partial<ReviewDraft> = {}): ReviewDraft => draftOf({ agent: { sessionId: 's-1', state: 'stopped', run: 'run-1' }, ...over })
+
+    it('the person reads on: Review mode starts a draft of theirs, with the summary and the comment they typed', async () => {
+      preload({ draft: runs(), answers })
+      await mountReview()
+      await typeAndCancel()
+      fireEvent.click(within(line(2)).getByTestId('changes-line-plus'))
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.change(field(), { target: { value: 'A long careful comment' } })
+      expect(calls('prReview.start')).toHaveLength(1)
+      main.draft = null
+      // Twice: the second word of main comes before the answer of the start.
+      act(() => {
+        changed()
+        changed()
+      })
+      await waitFor(() => expect(calls('prReview.start')).toHaveLength(2))
+      expect(calls('prReview.start')[1]).toMatchObject({ head: HEAD, files: [expect.anything(), expect.anything()] })
+      await waitFor(() => expect(main.draft).toEqual(draftOf()))
+      await settle()
+      expect(field().value).toBe('A long careful comment')
+      expect(screen.getAllByTestId('pr-review-viewed').length).toBeGreaterThan(0)
+      fireEvent.click(within(popover()).getByTestId('changes-comment-save'))
+      await waitFor(() => expect(main.draft?.payload.comments).toEqual([on(2, 'A long careful comment')]))
+      expect(await openedSummary()).toBe('The old review.')
+      expect(calls('prReview.start')).toHaveLength(2)
+    })
+
+    it('Discard of such a draft starts none, whatever main says first', async () => {
+      preload({
+        draft: runs({ startedOn: NEW_HEAD }),
+        answers: {
+          ...answers,
+          'prReview.discard': () => {
+            main.draft = null
+            changed()
+            return { ok: true, value: { repo: REPO, pr: NUMBER, draft: null, problem: null } }
+          },
+        },
+      })
+      const { mode } = await mountReview()
+      fireEvent.click(screen.getByTestId('pr-review-discard'))
+      fireEvent.click(within(await screen.findByTestId('pr-review-discard-confirm')).getByTestId('pr-review-discard-ok'))
+      await waitFor(() => expect(mode.useReviewMode.getState().open).toBeNull())
+      await settle()
+      expect(calls('prReview.start')).toHaveLength(1)
+      expect(main.draft).toBeNull()
+    })
   })
 
   it('a review not finished keeps it: Review mode closed and opened again gives it back', async () => {

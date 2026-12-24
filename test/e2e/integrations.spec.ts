@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { startOAuthStub } from '../fixtures/integrations/oauth-stub'
 import { STUB_TOOLS, startServiceStub, type ServiceStub } from '../fixtures/integrations/service-stub'
@@ -20,9 +20,12 @@ import { launchApp } from './helpers'
 // neither token is in the files worfy keeps outside its secret store. The section is shot in the light and the dark
 // theme; with WORFY_EVIDENCE_DIR set, the shots are copied there.
 //
-// worfy-integrations ticket 09: Sign in with OAuth in worfy's own window against the OAuth stub
+// worfy-integrations ticket 09: Sign in with OAuth against the OAuth stub
 // (test/fixtures/integrations/oauth-stub.ts), an Integration turned on while a Session runs reaching it on Restart, and
 // a refused refresh read as «Sign-in needed» in the row, in the chip «MCP n/m» and in Settings → Health.
+//
+// worfy-polish ticket 364: Sign in opens the person's default browser, which a stand-in plays here (browserOf): no
+// browser opens. «Use a worfy window» closes the listener of the browser's sign-in and signs in in a worfy window.
 //
 // worfy-polish ticket 184: a sign-in window worfy destroys gets a late event of macOS, and main goes on.
 
@@ -71,6 +74,25 @@ interface Bridge {
 
 const bridgeCall = (window: Page, channel: string, input: unknown) =>
   window.evaluate(([name, value]) => (globalThis as unknown as { worfy: Bridge }).worfy.invoke(name as string, value), [channel, input] as const)
+
+/**
+ * A stand-in of the person's default browser: main's shell.openExternal only records the page, and `visit` goes through
+ * it as the person does there — the service approves at once — up to the page of worfy the browser ends on.
+ */
+async function browserOf(app: ElectronApplication): Promise<{ pages(): Promise<string[]>; visit(page: string): Promise<{ status: number; text: string }> }> {
+  await app.evaluate(({ shell }) => {
+    const pages: string[] = []
+    Object.assign(globalThis, { browserPages: pages })
+    shell.openExternal = async (url: string) => void pages.push(url)
+  })
+  return {
+    pages: () => app.evaluate(() => [...(globalThis as unknown as { browserPages: string[] }).browserPages]),
+    visit: async (page) => {
+      const answer = await fetch(page)
+      return { status: answer.status, text: await answer.text() }
+    },
+  }
+}
 
 /** Project settings of `name`, on its Integrations tab. */
 async function openIntegrations(window: Page, name: string): Promise<Locator> {
@@ -197,7 +219,7 @@ test('Add integration signs in to a custom server, a second Project signs in to 
   }
 })
 
-test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the running Session; a refused refresh is «Sign-in needed» in the row, the chip and Settings → Health', async () => {
+test('Sign in with OAuth in the default browser; Restart gives the Integration to the running Session; a refused refresh is «Sign-in needed» in the row, the chip and Settings → Health', async () => {
   const oauth = await startOAuthStub()
   const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'session-mcp' }
   const app = await launchApp({ env })
@@ -214,8 +236,9 @@ test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the
     await input.press('Enter')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
 
-    // Add integration → Custom server → «Sign in with the server»: the service's page in worfy's window, which the stub
-    // approves at once; then the tools, as after a token.
+    // Add integration → Custom server → «Sign in with the server»: the service's page in the default browser, which the
+    // stub approves at once; then the tools, as after a token.
+    const browser = await browserOf(app.app)
     const settings = await openIntegrations(window, 'alpha')
     await settings.getByTestId('integrations-add').click()
     const dialog = window.getByTestId('add-integration')
@@ -227,6 +250,9 @@ test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the
     await expect(form.getByLabel('API token', { exact: true })).toHaveCount(0)
     await expect(dialog.getByTestId('add-integration-save')).toHaveText('Sign in with the server')
     await dialog.getByTestId('add-integration-save').click()
+    await expect(form.getByRole('status')).toHaveText('Finish signing in in your browser')
+    await expect.poll(async () => (await browser.pages()).length).toBe(1)
+    expect(await browser.visit((await browser.pages())[0]!)).toMatchObject({ status: 200, text: expect.stringContaining('go back to worfy') })
     await expect(dialog.getByTestId('add-integration-result-status')).toHaveText(/^Signed in · \d+ tools? · ~\d+ tokens$/u)
     expect(oauth.registrations).toHaveLength(1)
     expect(oauth.authorizations).toHaveLength(1)
@@ -265,7 +291,7 @@ test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the
     await again.getByRole('button', { name: 'Close' }).click()
     await expect(again).toHaveCount(0)
 
-    // The chip says so, and its Sign in is worfy's window, not Claude Code's.
+    // The chip says so, and its Sign in is worfy's, not Claude Code's.
     await chip.click()
     await expect(tracker.getByTestId('mcp-row-status')).toHaveText('needs auth')
     await expect(tracker.getByTestId('mcp-row-error')).toHaveText('Sign-in needed: Tracker A. Ask the user to sign in in worfy.')
@@ -285,6 +311,42 @@ test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the
     await shoot(window, health, 'health-row', '09')
   } finally {
     await app.close()
+    await oauth.close()
+  }
+})
+
+test('Cancel ends a sign-in in the browser; «Use a worfy window» takes the place of another, and a late answer of the browser finds nobody', async () => {
+  const oauth = await startOAuthStub()
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
+  try {
+    const { window } = launched
+    const browser = await browserOf(launched.app)
+    const added = await bridgeCall(window, 'integrations.add', { projectId: ALPHA, service: 'custom', label: 'Tracker A', auth: 'oauth', transport: { kind: 'http', url: oauth.url } })
+    expect(added.ok, JSON.stringify(added)).toBe(true)
+    const settings = await openIntegrations(window, 'alpha')
+    const row = settings.getByTestId('integration-row')
+    const lines = row.getByTestId('integration-signing-in')
+
+    await row.getByTestId('integration-sign-in').click()
+    await expect(lines.getByRole('status')).toHaveText('Finish signing in in your browser')
+    await expect.poll(async () => (await browser.pages()).length).toBe(1)
+    await lines.getByRole('button', { name: 'Open again' }).click()
+    await expect.poll(browser.pages).toEqual([(await browser.pages())[0], (await browser.pages())[0]])
+    await lines.getByRole('button', { name: 'Cancel' }).click()
+    await expect(lines).toHaveCount(0)
+    await expect(row).toHaveAttribute('data-status', 'needs-sign-in')
+    await expect(row.getByRole('alert')).toHaveCount(0)
+    await expect(browser.visit((await browser.pages())[0]!)).rejects.toThrow()
+
+    // The sign-in window of worfy goes through the stub's page by itself.
+    await row.getByTestId('integration-sign-in').click()
+    await expect.poll(async () => (await browser.pages()).length).toBe(3)
+    await lines.getByRole('button', { name: 'Use a worfy window' }).click()
+    await expect(row).toHaveAttribute('data-status', 'signed-in')
+    await expect(browser.visit((await browser.pages())[2]!)).rejects.toThrow()
+    await expect.poll(() => launched.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  } finally {
+    await launched.close()
     await oauth.close()
   }
 })
@@ -329,7 +391,7 @@ test('the sign-in window ends with a refusal, with a success and by the person c
     const added = await bridgeCall(window, 'integrations.add', { projectId: ALPHA, service: 'custom', label: 'Tracker A', auth: 'oauth', transport: { kind: 'http', url: oauth.url } })
     const id = added.value?.integration?.id
     expect(id, JSON.stringify(added)).toBeDefined()
-    const signIn = () => bridgeCall(window, 'integrations.signIn', { projectId: ALPHA, id })
+    const signIn = () => bridgeCall(window, 'integrations.signIn', { projectId: ALPHA, id, via: 'window' })
     const counts = () =>
       launched.app.evaluate(({ BrowserWindow }) => ({
         ...(globalThis as unknown as { signInWindows: { opened: number; destroyed: number; late: number } }).signInWindows,
@@ -338,7 +400,7 @@ test('the sign-in window ends with a refusal, with a success and by the person c
 
     const refused = await signIn()
     expect(refused.ok).toBe(false)
-    expect(refused.error).toContain('the service did not sign you in: access_denied')
+    expect(refused.error).toContain('the service did not sign you in: the sign-in was cancelled or refused on its page')
     await expect.poll(counts).toEqual({ opened: 1, destroyed: 1, late: 1, left: 1 })
 
     expect(await signIn()).toMatchObject({ ok: true })

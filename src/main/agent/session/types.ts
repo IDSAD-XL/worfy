@@ -6,7 +6,7 @@ import type { AgentEvent, QueueSnapshot, SessionCacheFacts, SessionState } from 
 import type { EffortChoice, PermissionModeChoice, SessionSettings } from '../../../shared/agent/settings'
 import type { SessionKind } from '../../../shared/ipc/sessions'
 import type { ToolUseGuard } from '../../vendors/claude/options'
-import type { AgentProcess } from '../../vendors/session'
+import type { AgentProcess, ReviewStarter } from '../../vendors/session'
 import type { UserContent } from '../attachments'
 import type { CommandInfoLike } from '../commands'
 import type { ProfileChangeAsker } from '../../mcp/canvas-server'
@@ -246,6 +246,8 @@ export interface QueryRequest {
   pushGuard?: ToolUseGuard | undefined
   /** The folder of the Project's private skills of a scheduled run (worfy-polish ticket 369); read only with `pushGuard`. */
   privateSkills?: string | undefined
+  /** How a scheduled run starts a review draft (worfy-polish ticket 372): its server `worfy-review`, only with `pushGuard`. */
+  startReview?: ReviewStarter | undefined
 }
 
 /** What a PreToolUse hook of Claude Code tells of one tool call. */

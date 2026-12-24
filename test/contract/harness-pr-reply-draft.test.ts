@@ -209,6 +209,15 @@ describe('pr-reply-draft', () => {
     expect(readFileSync(file, 'utf8')).toBe(before)
   })
 
+  // worfy-polish ticket 385: the parser quotes what it stopped at.
+  it('names the draft file that is not JSON and its size, never its text', { timeout: ms(30_000) }, () => {
+    reset('Private words of a comment')
+    const run = write(replies([thread('PRRT_a', 'Fine.')]))
+    expect(run.status, run.stdout + run.stderr).toBe(2)
+    expect(run.stderr).toBe(`pr-reply-draft: the draft file ${file} is not JSON (26 characters): nothing written\n`)
+    expect(run.stdout + run.stderr).not.toMatch(/Private|words/u)
+  })
+
   it('finds the project by -C, refuses a folder of no registered project, and refuses unknown arguments', { timeout: ms(30_000) }, () => {
     reset(null)
     const away = write(replies([thread('PRRT_a', 'Fine.')]), [], outside)

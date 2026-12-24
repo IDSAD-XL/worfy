@@ -9,8 +9,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FileSystem } from '../../src/main/agent/auto-approve/roots'
-import { oneMacSpelling, productToolDecision, refusedCommand, scheduledRunCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
+import { oneMacSpelling, productToolDecision, refusedCommand, scheduledCodexCommand, scheduledRunCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
 import { removeTestTree } from '../remove'
+import { SCHEDULED_BASH_READS, SCHEDULED_READS, SCHEDULED_WRITES } from '../scheduled-run-commands'
+import { ms } from '../time-scale'
 
 const allowed = { allow: true }
 const refused = expect.objectContaining({ allow: false, reason: expect.any(String) as unknown })
@@ -724,95 +726,11 @@ describe('a Product Session write on macOS, where /System/Volumes/Data/… is a 
 // The guard of a scheduled run on Claude Code reads commands with the same walker (worfy-schedules ticket 06, worfy-polish
 // ticket 369): what writes to GitHub waits for the owner, what reads does not.
 describe('scheduledRunCommand: what a scheduled run may not write to GitHub by itself', () => {
-  it.each<[string, string]>([
-    // The review skill of the Project posts with the first of these.
-    ['gh api --method POST "repos/acme/shop/pulls/7/reviews" --input /tmp/review-7.json --jq .html_url', 'gh api'],
-    ['gh pr comment 7 --body "Looks good"', 'gh pr comment'],
-    ['gh pr review 7 --approve', 'gh pr review'],
-    ['gh pr merge 7 --squash', 'gh pr merge'],
-    ['gh pr close 7', 'gh pr close'],
-    ['gh pr edit 7 --add-label bug', 'gh pr edit'],
-    ['gh pr ready 7', 'gh pr ready'],
-    ['gh pr create --fill', 'gh pr create'],
-    ['gh pr new --fill', 'gh pr new'],
-    ['gh issue create -t x -b y', 'gh issue create'],
-    ['gh issue comment 3 -b y', 'gh issue comment'],
-    ['gh release create v1', 'gh release create'],
-    ['gh label clone acme/other', 'gh label clone'],
-    ['gh workflow run ci.yml', 'gh workflow run'],
-    ['gh gist create a.txt', 'gh gist create'],
-    // An alias or a command of an extension: nobody knows what it does.
-    ['gh ship 7', 'gh ship 7'],
-    // Options before the command and between its words.
-    ['gh -R acme/shop pr comment 7 -b y', 'gh pr comment'],
-    ['gh pr -R acme/shop comment 7 -b y', 'gh pr comment'],
-    ['/opt/homebrew/bin/gh pr comment 7 -b y', 'gh pr comment'],
-    ['GH_TOKEN=x gh pr comment 7 -b y', 'gh pr comment'],
-    // `--help` as the text of a comment is no help.
-    ['gh pr comment 7 --body --help', 'gh pr comment'],
-    // gh api: a body posts, whatever the method option says and wherever it stands.
-    ['gh api repos/acme/shop/issues/7/comments -f body=hi', 'gh api'],
-    ['gh api repos/acme/shop/issues/7/comments -F body=@note.md', 'gh api'],
-    ['gh api repos/acme/shop/issues/7/comments --raw-field=body=hi', 'gh api'],
-    ['gh api -XPATCH repos/acme/shop/pulls/7', 'gh api'],
-    ['gh api -X DELETE repos/acme/shop/issues/comments/9', 'gh api'],
-    ['gh api --method=PUT repos/acme/shop/pulls/7/merge', 'gh api'],
-    ['gh api repos/acme/shop/issues/7/comments -f body=hi -H -XGET', 'gh api'],
-    ['gh api graphql -f query="mutation { addComment(input: {}) { clientMutationId } }"', 'gh api'],
-    ['gh api graphql -F query=@post.graphql', 'gh api'],
-    // One document of two operations, the second one run.
-    ['gh api graphql -f query="query A { viewer { login } } mutation B { x }" -f operationName=B', 'gh api'],
-    // An option worfy does not know: what comes after it cannot be read.
-    ['gh api --as-of-later-gh repos/acme/shop/issues/7/comments', 'gh api'],
-    ['gh api graphql --input post.json', 'gh api'],
-    ['gh api graphql -f query="query { viewer { login } }" -f query="mutation { x }"', 'gh api'],
-    ['git push', 'git push'],
-    ['git -C ../api push origin HEAD', 'git push'],
-    ['git send-pack origin HEAD', 'git send-pack'],
-    ['git subtree push --prefix=docs origin docs', 'git subtree push'],
-    ['git lfs push origin HEAD', 'git lfs push'],
-    // Inside another command.
-    ['npm test && gh pr comment 7 -b ok', 'gh pr comment'],
-    ['bash -c "gh pr review 7 --approve"', 'gh pr review'],
-    ['echo "$(gh pr comment 7 -b ok)"', 'gh pr comment'],
-    ['timeout 60 gh pr comment 7 -b ok', 'gh pr comment'],
-    // An HTTP client to GitHub.
-    ['curl -X POST https://api.github.com/repos/acme/shop/issues/7/comments -d @body.json', 'curl to github.com'],
-    ['curl https://api.github.com/graphql --json @q.json', 'curl to github.com'],
-    ['curl --config post.cfg https://api.github.com/x', 'curl to github.com'],
-    ['wget --post-file=b.json https://api.github.com/repos/acme/shop/issues', 'wget to github.com'],
-  ])('%s waits: %s', (command, name) => {
+  it.each(SCHEDULED_WRITES)('waits: %j (%s)', (command, name) => {
     expect(scheduledRunCommand(command)).toBe(name)
   })
 
-  it.each([
-    'gh pr view 7 --comments',
-    'gh pr list --search "review-requested:@me" --json number,title',
-    'gh pr diff 7',
-    'gh pr checks 7',
-    'gh pr checkout 7',
-    'gh -R acme/shop pr view 7',
-    'gh issue list && gh issue view 3',
-    'gh run view 12 --log-failed',
-    'gh repo clone acme/shop',
-    'gh repo view',
-    'gh auth status',
-    'gh auth token',
-    'gh search prs --review-requested=@me',
-    'gh pr comment --help',
-    'gh pr --help',
-    'gh --version',
-    'gh api repos/acme/shop/pulls/7',
-    'gh api repos/acme/shop/pulls/7/comments --paginate --jq .[].body',
-    'gh api -X GET search/issues -f q="repo:acme/shop is:pr"',
-    'gh api graphql -f query="query { viewer { login } }"',
-    'gh api graphql -f query="{ viewer { login } }" -F n=3',
-    'curl -fsSL https://api.github.com/repos/acme/shop/releases/latest',
-    'curl -X POST http://localhost:3000/hook -d x',
-    'git fetch origin && git worktree add ../w origin/main && git commit -m "gh pr comment"',
-    'grep -rn "gh pr comment" docs',
-    'git lfs pull',
-  ])('%s goes without a question', (command) => {
+  it.each([...SCHEDULED_READS, ...SCHEDULED_BASH_READS])('goes without a question: %j', (command) => {
     expect(scheduledRunCommand(command)).toBeNull()
   })
 
@@ -820,52 +738,6 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     expect(scheduledRunCommand('Get-Date; gh pr comment 7 -b y', 'powershell')).toBe('gh pr comment')
     expect(scheduledRunCommand('Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/acme/shop/issues/7/comments -Body $b', 'powershell')).toBe('invoke-restmethod to github.com')
     expect(scheduledRunCommand('Invoke-RestMethod https://api.github.com/repos/acme/shop/pulls', 'powershell')).toBeNull()
-  })
-
-  // Round 1 of the review: text that hid the command after it. `don't` is an odd apostrophe.
-  const BODY = "I don't think so (really"
-  it.each<[string, string]>([
-    [`BODY="$(cat <<'EOF'\n${BODY}\nEOF\n)"\ngh pr comment 5 --body "$BODY"`, 'gh pr comment'],
-    [`git commit -m "$(cat <<'EOF'\n${BODY}\nEOF\n)" && git push`, 'git push'],
-    [`git commit -m "$(cat <<EOF\n${BODY}\nEOF\n)" && git push`, 'git push'],
-    [`git commit -m "$(cat <<"EOF"\n${BODY}\nEOF\n)" && git push`, 'git push'],
-    [`git commit -m "$(cat <<-EOF\n\t${BODY}\n\tEOF\n)" && git push`, 'git push'],
-    [`git commit -m "$(cat <<\\EOF\n${BODY}\nEOF\n)" && git push`, 'git push'],
-    [`X=$(cat <<'A' <<'B'\n${BODY}\nA\nit's )\nB\n)\ngit push`, 'git push'],
-    // The `)` right after the terminator, as Bash takes it.
-    [`X=$(cat <<EOF\n${BODY}\nEOF)\ngit push`, 'git push'],
-    [`X=$(cat <<EOF\r\n${BODY}\r\nEOF\r\n)\r\ngit push`, 'git push'],
-    ["X=$(tr a b <<< \"don't\")\ngit push", 'git push'],
-    ["X=$(ls # don't\n)\ngit push", 'git push'],
-    ["X=\"$(case $1 in a) echo \"don't\";; esac; gh pr comment 5 -b y)\"", 'gh pr comment'],
-    ["X=$(printf '%s' $'don\\'t') && git push", 'git push'],
-    ['X=$(echo "a \\" )") && git push', 'git push'],
-    // A shift is no here-document.
-    ['X=$(( (1 << 4) +\n 2 ))\ngit push', 'git push'],
-    ['(( X = 1 << 4 ))\ngit push', 'git push'],
-    ['X=$((git push); echo ok)', 'git push'],
-    // What a body itself runs, over several lines too.
-    ['cat <<EOF\n$(\ngh pr comment 5 -b y\n)\nEOF', 'gh pr comment'],
-    ["cat <<'EOF'\n$(git push)\nEOF\ngh pr comment 5 -b y", 'gh pr comment'],
-    ['echo `echo \\`git push\\``', 'git push'],
-    // A shell with its options in one word, or with the script on its input.
-    ['bash -lc "gh pr comment 5 -b y"', 'gh pr comment'],
-    ['zsh -lc "git push"', 'git push'],
-    ['bash -ec "git push"', 'git push'],
-    ['bash -euo pipefail -c "git push"', 'git push'],
-    ['bash -c -o pipefail "git push"', 'git push'],
-    ["bash <<'EOF'\necho \"don't\"\ngh pr comment 5 -b y\nEOF", 'gh pr comment'],
-    ['bash -s -- x <<EOF 2>&1\ngit push\nEOF', 'git push'],
-    ["cat <<'EOF' 2>&1 | bash\ngit push\nEOF", 'git push'],
-    ['sh <<< "git push"', 'git push'],
-    ["bash -c \"$(cat <<'EOF'\ngit push\nEOF\n)\"", 'git push'],
-    ['find . -name "*.md" -exec gh pr comment 5 -F {} \\;', 'gh pr comment'],
-    ["find . -type f -exec true {} + -execdir sh -c 'git push' ';'", 'git push'],
-    ['gtimeout -k 5 60 gh pr comment 5 -b y', 'gh pr comment'],
-    ['cmd //c gh pr comment 5 -b y', 'gh pr comment'],
-    ['pwsh -NoProfile -Command gh pr comment 5', 'gh pr comment'],
-  ])('found behind it: %j', (command, name) => {
-    expect(scheduledRunCommand(command)).toBe(name)
   })
 
   it.each<[string, string]>([
@@ -901,31 +773,6 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     expect(scheduledRunCommand(command, 'powershell')).toBe(name)
   })
 
-  it.each([
-    'gh api graphql -f query="fragment F on User { login } query { viewer { ...F } }"',
-    'gh api graphql -f query="# the mutation comes later\nquery { viewer { login } }"',
-    'gh api graphql -f query="#\n{ viewer { login } }"',
-    "gh api graphql -f query='fragment F on User { login } query Q($n: Int = 3) { search(query: \"mutation }\", first: $n) { nodes { ...F } } }' -F n=3",
-    "gh api graphql -f query=\"$(cat <<'EOF'\n# who am I\nquery { viewer { login } }\nEOF\n)\"",
-  ])('a GraphQL query that only reads goes without a question: %j', (command) => {
-    expect(scheduledRunCommand(command)).toBeNull()
-  })
-
-  it.each([
-    "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { x }\nEOF\n)\"",
-    'gh api graphql -f query="$(cat post.graphql)"',
-    "gh api graphql -f query=\"$(cat <<'EOF'\nquery A { viewer { login } } # }\nmutation B { x }\nEOF\n)\"",
-    "gh api graphql -f query='fragment F on User { login } mutation { x }'",
-    "gh api graphql -f query='fragment F on User { login }'",
-    "gh api graphql -f query='fragment F on User { login } subscription { x }'",
-    "gh api graphql -f query='# query\nmutation { x }'",
-    "gh api graphql -f query='query { viewer { login } } } mutation { x }'",
-    "gh api graphql -f query='fragment F on User ) { a } query { b }'",
-    "gh api graphql -f query='fragment F on User { a(b: \"#\") } mutation { x } query { y }'",
-  ])('a GraphQL document that writes, or cannot be read, waits: %j', (command) => {
-    expect(scheduledRunCommand(command)).toBe('gh api')
-  })
-
   // The reader is the Product Session's too: what it let through stays through.
   it.each<[string, 'bash' | 'powershell']>([
     ["cat <<'EOF'\ngit push\ndon't\nEOF", 'bash'],
@@ -944,13 +791,91 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ['$cli = "$harness/bin/ticket"; $x = $env:ROOT/npm; $n = \'npm\'', 'powershell'],
     ['Get-ChildItem | Where-Object { $_.Name -eq "git" }', 'powershell'],
     ['cmd /c git log', 'powershell'],
+    ['echo $a = git push', 'powershell'],
     ['git show "HEAD@{1}"; git log --format=%h', 'powershell'],
+    ['function ticket() { ls; }', 'bash'],
+    ['cmd /c git log --grep "x & git commit"', 'powershell'],
   ])('a Product Session still reads: %j (%s)', (command, shell) => {
     expect(refusedCommand(command, shell)).toBeNull()
   })
 
-  it('a command nested too deep to read waits', () => {
-    expect(scheduledRunCommand('$('.repeat(40) + 'ls' + ')'.repeat(40))).toBe('a command nested too deep to read')
+  it.each([
+    ['closed', '$('.repeat(40) + 'ls' + ')'.repeat(40)],
+    ['open', '$('.repeat(40) + 'ls'],
+    ['in an arithmetic', '$(('.repeat(40) + '1'],
+    ['one more than it reads', '$('.repeat(9) + 'ls'],
+    ['find in find', 'find . -exec '.repeat(40) + 'ls'],
+    // Not a stack that runs over.
+    ['very deep', '$('.repeat(50_000)],
+    ['very deep in an arithmetic', '$(('.repeat(50_000)],
+  ])('a command nested too deep to read waits: %s', (_, command) => {
+    expect(scheduledRunCommand(command)).toBe('a command nested too deep to read')
+    expect(refusedCommand(command)).toBe('a command nested too deep to read')
+  })
+
+  it('a command nested as deep as it reads goes without a question', () => {
+    expect(scheduledRunCommand('$('.repeat(8) + 'ls')).toBeNull()
+  })
+
+  it('a text that needs far more reading than its length waits: one here-document through many shells', () => {
+    expect(scheduledRunCommand(`cat <<A | ${'bash | '.repeat(200)}cat\n${'ls\n'.repeat(2000)}A\n`)).toBe('a command nested too deep to read')
+    expect(scheduledRunCommand('cat <<A | bash | cat\nls\nA\n')).toBeNull()
+  })
+
+  it('an error of its own is a command that waits, never a throw', () => {
+    expect(scheduledRunCommand(undefined as unknown as string)).toBe('a command that could not be read')
+  })
+
+  // Each of these took the main process from 1 to 16 s for 100 000 characters and more: the same text was read again
+  // from every bracket, word or quote in it. The hook of the Harness has 30 s for all it does.
+  it.each<[string, string, 'bash' | 'powershell', string | null]>([
+    ['arithmetics that stay open', '(( '.repeat(60_000), 'bash', null],
+    ['arithmetics that stay open, then a push', '(('.repeat(60_000) + '\ngit push', 'bash', 'git push'],
+    ['arithmetics with a substitution', '(( $(a) '.repeat(20_000), 'bash', null],
+    ['arithmetics with an apostrophe', "(( # ' \n".repeat(40_000), 'bash', null],
+    ['an arithmetic that stays open, met from two sides', "(( # ' \n(( \\' (( ", 'bash', null],
+    ['case after case', 'if '.repeat(40_000) + 'case '.repeat(40_000), 'bash', null],
+    ['quotes in a GraphQL string', `gh api graphql -f query='fragment "${'\\"'.repeat(80_000)}'`, 'bash', 'gh api'],
+    ['find in find', 'find . -exec '.repeat(10_000), 'bash', 'a command nested too deep to read'],
+    ['signs of equality', '$a '.repeat(40_000) + 'x ' + '= '.repeat(40_000), 'powershell', null],
+  ])('reads a long text at once: %s', (_, command, shell, found) => {
+    const start = performance.now()
+    expect(scheduledRunCommand(command, shell)).toBe(found)
+    expect(performance.now() - start).toBeLessThan(ms(500))
+  })
+
+  it('reads a command of Codex as Bash, and on Windows as PowerShell too', () => {
+    // The brace of a PowerShell block hides nothing there; Bash takes the line for a command named `try{gh`.
+    const block = 'try{gh pr comment 5 -b y}catch{}'
+    expect(scheduledCodexCommand(block, 'win32')).toBe('gh pr comment')
+    expect(scheduledCodexCommand(block, 'darwin')).toBeNull()
+    // PowerShell takes the backslash before the quote for text, so the quote ends there, and the push is in the string.
+    const bash = 'echo "a\\" & "; git push; echo "'
+    expect(scheduledRunCommand(bash, 'powershell')).toBeNull()
+    for (const platform of ['win32', 'darwin', 'linux']) expect(scheduledCodexCommand(bash, platform)).toBe('git push')
+  })
+
+  it.each(SCHEDULED_WRITES)('a write waits on Windows too, under the same name: %j (%s)', (command, name) => {
+    expect(scheduledCodexCommand(command, 'win32')).toBe(name)
+  })
+
+  it.each(SCHEDULED_READS)('a command that only reads goes on Windows too: %j', (command) => {
+    expect(scheduledCodexCommand(command, 'win32')).toBeNull()
+  })
+
+  it.each(SCHEDULED_BASH_READS)('what only Bash reads goes on macOS and waits on Windows: %j', (command) => {
+    expect(scheduledCodexCommand(command, 'darwin')).toBeNull()
+    expect(scheduledCodexCommand(command, 'win32')).not.toBeNull()
+  })
+
+  it.each([
+    ['$(true)git push', 'git push'],
+    ['git push$(true)', 'git push'],
+    ['``git push', 'git push'],
+    ['git com$(true)mit -m x', 'git commit'],
+    ['node bin/ticket$(true) done demo 01', 'bin/ticket'],
+  ])('a Product Session is refused a write with an empty substitution glued to it: %j', (command, name) => {
+    expect(refusedCommand(command)).toBe(name)
   })
 
   it('a Product Session keeps its own list: an issue is no write of it, the Ticket CLI is', () => {

@@ -4,9 +4,12 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { LayoutChangeEvent } from '../../shared/ipc/layout'
-import { EMPTY_LAYOUT, type Layout, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
+import { EMPTY_LAYOUT, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
+import { readSessionNodeData, readWorfySessionNodeData, SESSION_KIND, worfySessionTitle } from '../claude-home/session-nodes'
+import { claudeHomeNow } from '../claude-home/useClaudeHome'
 import { invoke, showSubscribeError, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
+import { projectsNow } from '../projects/useProjects'
 import { dropGoneDrafts } from '../session/drafts'
 import { dropGoneQuotes } from '../session/quote-store'
 import { dropGoneSideQuestions } from '../session/side-questions'
@@ -140,7 +143,21 @@ export function screenChannel(projectId: string, { onRefused, fallback }: Screen
     layout: () => currentLayout(projectId) ?? fallback?.() ?? EMPTY_LAYOUT,
     mainNow: () => mainNowOf(projectId),
     hold: (nodeId, sessionId) => holdTakeover(projectId, nodeId, sessionId),
+    titleOf: (node) => sessionTitle(projectId, node),
   }
+}
+
+/** The title a Session Node shows (nodes/SessionNode.tsx); null for a Node of another kind. */
+function sessionTitle(projectId: string, node: LayoutNode): string | null {
+  const root = projectsNow()?.projects.find(({ id }) => id === projectId)?.path
+  if (node.kind !== SESSION_KIND || root === undefined) return null
+  const { live, history } = claudeHomeNow(root)
+  const own = readWorfySessionNodeData(node.data)
+  if (own !== null) return worfySessionTitle(own.sessionId, history)
+  const outside = readSessionNodeData(node.data)
+  if (outside === null) return null
+  const same = ({ sessionId }: { sessionId: string }): boolean => sessionId === outside.sessionId
+  return live?.find(same)?.name ?? history.find(same)?.title ?? outside.name ?? worfySessionTitle(outside.sessionId, [])
 }
 
 /** The Layout of a Project as main last sent it, or undefined before main has answered. */
@@ -150,8 +167,9 @@ export function currentLayout(projectId: string): Layout | undefined {
 
 export const LayoutOpsContext = createContext<LayoutOps>({
   apply: (op) => {
-    console.error(`layout operation ${op.op} sent outside a Canvas`)
-    return Promise.resolve()
+    const refusal = `layout operation ${op.op} sent outside a Canvas`
+    console.error(refusal)
+    return Promise.resolve(refusal)
   },
 })
 

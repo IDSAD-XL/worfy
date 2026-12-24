@@ -247,6 +247,11 @@ export function parseDiffList(output: string): ListedFile[] {
   })
 }
 
+/** The files of `diff --raw -z --no-abbrev` alone, their lines not counted: also those of which only the stat changed. */
+export function parseRawList(output: string): ListedFile[] {
+  return readList(splitZ(output)).raw.map((entry) => ({ ...entry, additions: null, deletions: null, binary: false }))
+}
+
 /** One file of a patch, as parsePatch reads it. */
 export interface FilePatch {
   /** The old and the new path; null on the side the file is not on (`/dev/null`). */

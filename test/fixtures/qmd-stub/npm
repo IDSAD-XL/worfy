@@ -1,4 +1,6 @@
 #!/bin/sh
-# npm (see ./node): logs its arguments to $CALLS; fails as npm does when NPM_STUB_CODE is not 0.
+# npm (see ./node): logs its arguments to $CALLS. `npm prefix -g` prints NPM_STUB_PREFIX, and fails
+# without one; any other call fails as npm does when NPM_STUB_CODE is not 0.
 printf 'npm %s mark=%s\n' "$*" "$LOGIN_MARK" >>"$CALLS"
+if [ "$1" = prefix ]; then [ -n "$NPM_STUB_PREFIX" ] || exit 1; printf '%s\n' "$NPM_STUB_PREFIX"; exit 0; fi
 [ "${NPM_STUB_CODE:-0}" -eq 0 ] || { printf 'npm warn something\nnpm error code EACCES\n' >&2; exit "$NPM_STUB_CODE"; }

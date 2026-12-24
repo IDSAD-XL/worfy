@@ -25,6 +25,12 @@ import { profileRunner, readResolvedProfile, type ProfileEnv, type ProfileMissRe
 import type { KeptWorktrees, RunWorktrees } from './run'
 import { sameSpelling, straightBelow } from './same-folder'
 
+/** Whether a worktree went; `branch kept`: it did, its branch did not. */
+export type WorktreeRemoved = boolean | 'branch kept'
+
+/** What of its worktree and branch a line names after `removed`. */
+export const namedAfter = (removed: WorktreeRemoved): Partial<Record<'worktree' | 'branch', null>> => (removed === false ? {} : removed === true ? { worktree: null, branch: null } : { worktree: null })
+
 /** A repository of the Project as a run takes it. */
 export interface RunRepository {
   /** Its place in the Project folder, with `/`: what its line and every message name. */
@@ -38,7 +44,7 @@ export interface RepositoryGit extends Pick<RunWorktrees, 'isRepository' | 'remo
   placeInRepository(root: string): Promise<string | null>
   /** The git folder all worktrees of the repository share, by its real path. */
   commonDir(root: string): Promise<string>
-  /** The commit a run starts from, after a fetch of the default branch; `offline`: the fetch failed. */
+  /** The commit a run starts from, after a fetch of the default branch; `offline`: origin could not be reached. */
   startOf(root: string): Promise<{ base: string; offline: boolean }>
   /** Whether the repository has the branch, or lists a worktree at `path`. */
   taken(root: string, branch: string, path: string): Promise<boolean>
@@ -209,10 +215,10 @@ async function dropEmpty(folder: string, repositories: readonly { repository: st
   for (const each of [...between].sort((a, b) => b.length - a.length)) if (await straightBelow(dirname(folder), each)) await rmdir(each).catch(() => undefined)
 }
 
-/** What is left of the run in its folder, by what `repositories` still name. */
+/** What is left of the run in its folder, by what `repositories` still name: a worktree among them keeps the folder on the line, gone or not, for Remove worktree. */
 async function left(folder: string | null, branch: string | null, repositories: RunRepositoryLine[]): Promise<RunPlaces> {
   return {
-    worktree: folder !== null && (await isThere(folder)) ? folder : null,
+    worktree: folder !== null && (repositories.some((each) => each.worktree !== null) || (await isThere(folder))) ? folder : null,
     branch: repositories.some((each) => each.branch !== null) ? branch : null,
     repositories,
   }
@@ -317,7 +323,7 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
         places.repositories.map(async (each) => {
           if (each.worktree === null || each.branch === null) return each
           const at = await repositoryRoot(root, each.repository).catch(() => null)
-          return at !== null && (await git.removeIfClean(at, { path: each.worktree, branch: each.branch, base: each.base })) ? { ...each, worktree: null, branch: null } : each
+          return at === null ? each : { ...each, ...namedAfter(await git.removeIfClean(at, { path: each.worktree, branch: each.branch, base: each.base })) }
         }),
       )
       if (folder !== null) {

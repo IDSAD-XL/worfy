@@ -16,7 +16,7 @@ import type { SecretSource } from './auth/tokens'
 /** What a Session is told for a token Integration whose sign-in the service refused, and what the row says to do. */
 export const TOKEN_STEP = 'Put in a new token in Project settings → Integrations: a Session never signs in itself.'
 /** The step of an OAuth Integration's row. */
-export const OAUTH_STEP = 'Sign in again: worfy opens the service’s sign-in window. Autopilot never signs in itself.'
+export const OAUTH_STEP = 'Sign in again: worfy opens the service’s page in your browser. Autopilot never signs in itself.'
 
 /** The Projects of this Machine, as the rows need them. */
 export interface HealthProjects {

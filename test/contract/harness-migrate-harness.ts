@@ -4,7 +4,7 @@
 // longer than 1000 lines.
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, relative, sep } from 'node:path'
 import { afterAll, afterEach, beforeEach } from 'vitest'
@@ -186,7 +186,7 @@ export function useSandbox(): void {
 }
 
 /**
- * Files (hash and mode) and folders of a tree: equal maps mean byte-equal trees. `.git` folders
+ * Files (hash and mode), links (the text of each) and folders of a tree: equal maps mean byte-equal trees. `.git` folders
  * and backups of a move are left out unless asked: a restore leaves its revert in the history.
  * Keys, and the `rel` that `skip` gets, are written with `/` on every system.
  */
@@ -200,7 +200,7 @@ export function treeOf(dir: string, { skip = (rel: string) => rel.split('/').inc
       if (entry.isDirectory()) {
         out[`${rel}/`] = 'dir'
         walk(path)
-      } else if (entry.isSymbolicLink()) out[rel] = `link`
+      } else if (entry.isSymbolicLink()) out[rel] = `link to ${readlinkSync(path)}`
       else out[rel] = `${createHash('sha256').update(readFileSync(path)).digest('hex')} ${(statSync(path).mode & 0o777).toString(8)}`
     }
   }

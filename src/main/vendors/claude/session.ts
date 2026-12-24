@@ -895,6 +895,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       ...(folders === undefined ? {} : { toolUse: folders.record, processEnv: folders.started }),
       ...pushGuardOf(opts, folders),
       ...(opts.privateSkills === undefined ? {} : { privateSkills: opts.privateSkills }),
+      ...(opts.startReview === undefined ? {} : { startReview: opts.startReview }),
     })
     return handle
   }

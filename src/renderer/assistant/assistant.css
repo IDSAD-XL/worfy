@@ -1174,8 +1174,17 @@
 /* Prepare. */
 .w-asst-prepare {
   width: min(620px, calc(100vw - 40px));
-  display: flex;
-  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+  /* Not a flex column: in a low window it would squeeze the box of the exact text and cut its end off, instead of scrolling. */
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+  overflow: hidden auto;
+  outline: none;
 }
 .w-asst-prepare__head {
   display: flex;

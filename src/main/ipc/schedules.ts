@@ -94,6 +94,12 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
 
   /** `run` with its texts masked: by the table of its Session, else by the detectors of the Project at `cwd`. */
   const runForLinked = (textsOf: TextsOf, cwd: string | null, run: ScheduledRun): ScheduledRun => {
+    if (run.closing !== undefined) {
+      // How a run that still closes ended is main's own record: the Linked machine reads it, masked, as the outcome.
+      const shown = { ...run }
+      delete shown.closing
+      return runForLinked(textsOf, cwd, shown)
+    }
     const { outcome } = run
     const text = (words: string): string => masked(textsOf, { id: run.sessionId, cwd }, words, SCHEDULE_REASON_MAX)
     if (outcome?.kind === 'needs-you' || outcome?.kind === 'error') return { ...run, outcome: { ...outcome, reason: text(outcome.reason) } }

@@ -81,6 +81,10 @@ the Prompt, the Project, the Vendor or the Model shows "This change needs a new 
 Any other change, the name, the rule or the Limits, is a **Save** and keeps the consent. A refusal of main stays in the
 editor.
 
+A press beside the editor does not close it. With unsaved edits Esc and Cancel ask "Close without saving your edits?" in
+place of the buttons, as [Edit profile](projects.md) does: "Discard edits" closes the editor, "Keep editing", Esc or a
+further edit goes back to it. Without edits Esc and Cancel close it at once.
+
 An inactive Accept or Save looks inactive, and a line right above the buttons says why, one reason at a time:
 
 | Reason | The line |
@@ -99,9 +103,9 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 #### In the Assistant's chat
 
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
-change any field on the card and press Accept; Edit… opens the editor with the card's fields. main gives the Assistant the
-names of the Project's own skills, so it writes `/human-review` into the prompt, not a path to a file; the card on Codex
-has the same line as the editor. A change of a Schedule,
+change any field on the card and press Accept; Edit… opens the editor with what is filled in on the card, a field that is
+not right yet and its error too. main gives the Assistant the names of the Project's own skills, so it writes
+`/human-review` into the prompt, not a path to a file; the card on Codex has the same line as the editor. A change of a Schedule,
 and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
 An inactive Accept of a card says why above the buttons, as in the editor, and a card whose Accept gives consent has the
 line "Runs in:" for a Project over several repositories. A Schedule the user could not accept, in a Project where a run
@@ -147,10 +151,17 @@ is held by Work's window only. There is no cap on the runs of different Schedule
 The History of a card holds the last 50 runs of the Schedule, newest first. A line has the planned time, how it came
 ("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
 found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
-it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
+it), "offline" when the server could not be reached and the run started from the local default branch, and "worktree kept" with
 **Remove worktree** when the run left its worktree. "Without the project's skills: <reason>" says that the Project's
 [own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
 [PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
+
+A run that put [reviews into Review mode](#reviews-of-pull-requests) says "Reviewed 4 pull requests" ("Reviewing" while it
+runs, "No review finished" when none is) over a link for each, `owner/name#41`. The link opens the PR in the
+[Pull requests view](pr-inbox.md) of the Project, where Review mode shows the draft: in the inbox, or, when the inbox does
+not have the PR because nobody asked you for its review, in the search for it. "not finished" stands beside a draft the run
+did not finish, "handled by you" beside one you stopped, changed or discarded while the run wrote it, and "not reviewed"
+beside one the run ended with nothing in it.
 
 A run over several repositories has a line of each under its branch: the repository, its own PR, its own "offline", and,
 once the run ended, "worktree kept", "branch kept" (the worktree is gone, a branch with commits is there) or "nothing
@@ -159,7 +170,7 @@ beside them. Outcomes:
 
 | Outcome | Meaning |
 |---|---|
-| Running | The run goes on |
+| Running | The run goes on, or its Session still closes and its worktree is put away |
 | Done | The turn ended without a request and without an error, and no background task was left |
 | Needs you: <reason> | A request waits in park, the Vendor is signed out, the Limits ran out during the run, or a person took the Session over: they interrupted its turn or wrote in it |
 | Error: <reason> | The worktree, the Session or the turn failed |
@@ -198,6 +209,7 @@ over the first 500 dates.
 | Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
+| The question over unsaved edits, the same as in "Edit profile" | `src/renderer/projects/useDiscardQuestion.ts`, `src/renderer/projects/DiscardQuestion.tsx` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
 | Settings → Schedules | `src/renderer/settings/SchedulesSection.tsx` |
 
@@ -225,7 +237,15 @@ Then it fetches the default branch and makes a worktree on a new branch:
 
 - the branch `schedule/<slug>/<YYYY-MM-DD-HHmm>`, the date in the rule's time zone;
 - the folder `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, with `-2`, `-3` for a name already taken;
-- the base `origin/<default branch>`; without the network, the local default branch.
+- the base `origin/<default branch>`, the branch that `origin/HEAD` names in your clone. When the fetch of it fails, worfy asks
+  the server once more. A branch the server no longer has (`main` renamed to `trunk`) gives way to the server's default
+  branch now, and a branch it still has is fetched again; your `origin/HEAD` and the settings of the repository stay as they
+  are. When the server cannot be reached, and in a repository without an `origin`, the base is the local default branch and
+  the line says "offline". When the server is there but refuses, or the second fetch fails, the run is an Error that names
+  the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
+  behind a proxy, and one of a server whose ssh alias stands only in a config file that your own `core.sshCommand` names
+  (`ssh -F`). A run does not read the base
+  branch of the Profile (`worktree.base`).
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
@@ -236,23 +256,29 @@ roots are the run's worktree, its folder of temporary files and the Session's sc
 its `.scratch` are not. A Session without a person does not change its permission mode. It does not start Autopilot:
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
-**What a run writes to GitHub waits for the owner.** On Claude Code, `git push`, `gh pr create` and every other write to
-GitHub of a run wait for the owner's Allow or Deny in park, through Bash, PowerShell and Monitor alike, in every
-Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses them:
+**What a run writes to GitHub waits for the owner.** `git push`, `gh pr create` and every other write to GitHub of a run
+never go out by themselves, on Claude Code and on Codex by one rule. On Claude Code they wait for the owner's Allow or Deny
+in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
+notification; no answer within 60 minutes refuses them. Codex has no way to wait, so the Harness guard refuses them at
+once: the run leaves its commits on its branch and shows in its last message the text it would have posted
+([Skills, agents and hooks](skills-agents-and-hooks.md)). Without the Harness nothing holds a run on Codex. What counts as a
+write:
 
 - a comment, a review, a merge, an edit or a close of a pull request, an issue, a release: any command of `gh` that worfy
   does not know to only read, an alias or an extension too;
-- `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query;
+- `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query, a query the shell appends the
+  text of a variable to among them (`'query { … }'$MORE`); a variable as a value inside the query is fine;
 - `curl`, `wget` and the web commands of PowerShell when they write to github.com.
 
 It finds them inside other commands too: in `$(…)`, `bash -lc`, a here-document given to a shell, `find -exec`, `cmd /c`,
-an assignment or a block of PowerShell.
+an assignment or a block of PowerShell. A command it cannot read, one nested more than eight levels deep for example, waits
+like a write.
 
 Reading goes without a question: `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checkout`, `gh api` with GET, `git fetch`.
 The command is read as text: a script of the repository that runs `gh` or `git push` inside is not seen, nor is a write
-through an MCP server. On Codex the Harness guard refuses `git push` and `gh pr create` at once and nothing else of this
-list ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner
-allows the push.
+through an MCP server. Codex on Windows does not say which shell runs a command, so there it is read as PowerShell and as
+Bash, and waits when either reading finds a write. A PR comes only when the prompt asks for one and the owner allows the
+push.
 
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
 "Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
@@ -341,16 +367,70 @@ run takes again at its start: a repository that is gone by then makes the run an
 A run on Claude Code gets the private skills of its Project, the
 [team reviewer](human-review.md) `/human-review` among them, as a Session with a person does; Autopilot and every other
 Session without a person do not ([ADR-0102](../adr/0102-private-project-skills-in-profile-folder.md), its Amendment). So a
-Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before your Allow.
+Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before you send it.
 
-**The drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. worfy tells the
-Session that this message must hold the whole draft: the pull request, the verdict, and each comment with its file and
-line. You post them by hand. After a Done run its worktree and its temporary files are gone, so the Session cannot be
-continued: do not ask it to post, and a path to a draft file in it leads nowhere.
+**Other drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. That is a
+comment or an issue, and a review the run did not put into [Review mode](#reviews-of-pull-requests), as on Codex. worfy
+tells a Session on Claude Code that this message must hold the whole draft: the pull request, the verdict, and each
+comment with its file and line. The same goes for a review your prompt asks for and Review mode
+[cannot take](#reviews-of-pull-requests). You post them by hand. After a Done run its worktree and its temporary files are gone, so
+the Session cannot be continued: do not ask it to post, and a path to a draft file in it leads nowhere.
 
 worfy reads the Profile folder at the start of each run, and again when it continues one after
 a restart. A read that fails does not stop the run: it goes without the skills, and its line of the
 [History](#history) says "Without the project's skills: <reason>". A run on Codex does not get them.
+
+#### Reviews of pull requests
+
+A run on Claude Code whose prompt asks for reviews puts them into [Review mode](pr-inbox.md), as an
+Agent review does: worfy opens a review draft of the pull request on its head, and the run writes its comments, its
+summary and the verdict it suggests there. In the morning the pull request has the chip **Review draft**; you read, change
+and submit the review. The run writes nothing of it to GitHub: only your **Submit review** does. The last message of the
+run lists what it reviewed and what it did not, with the reasons.
+
+The run names a pull request, and worfy decides. It reads the pull request on GitHub as the Project's account. worfy starts
+no draft when somebody has the review already, and the run then writes nothing of it:
+
+- one with a review draft of yours: any you started, also an empty one, one you submitted, and one of a run you changed;
+- one an Agent review writes now, or is starting;
+- one an earlier run reviewed at the same commit, also when that run did not finish it, and, for an earlier run of the same
+  Schedule, when you discarded its draft: Discard means "not at this commit". After new commits worfy opens a new draft in
+  the place of the old one, unless you commented in it, changed or stopped it, or marked a file Viewed.
+
+The new draft takes the place of a finished one too, also when you have not read it yet: its comments were on the lines of
+older commits. It does so when the new review begins, so a run that crashes before its first comment leaves neither the old
+review nor a new one; the next run then starts it again. A look at a draft does not keep it: a comment or a Viewed mark does.
+
+worfy cannot take the review into Review mode at all when the pull request is your own, closed or merged, of a repository
+that is not the Project's, or on a GitHub Enterprise server, when GitHub could not be read, and when the Project has no
+Profile folder. When your prompt asks for such a review, the run writes the whole of it into its last message.
+
+One run starts at most 10 reviews: it has 2 hours, and a review takes some ten minutes. The last message names the pull
+requests left over. None of this ends the run: it goes on with the next.
+
+**A review that found nothing is a review.** The run then writes a summary of one line and ends the draft. A draft the run
+left with nothing in it and never ended is not a review: worfy removes it when the run ends, does not count it, and the next
+run may start it again. When you are reading that pull request in Review mode then, you go on in a draft of your own, with the
+summary and the comment you were typing.
+
+**You may step in while the run writes.** **Stop**, **Take over**, a comment of yours and **Discard** end the writing of that
+draft alone; the comments written so far stay, except after Discard, and the run goes on with its other pull requests.
+Review mode says so while a run writes: "your first comment stops it, and the review is yours."
+
+**No draft stays "being written".** The end of the run, whatever its outcome, ends its drafts: after Done they are finished,
+after any other end "Agent stopped" with the comments written so far. A run worfy continues after a restart goes on with
+its drafts, except those you stopped, changed or submitted meanwhile. When it is not continued, they are stopped at the
+start of worfy. A draft that cannot be read just as the run ends is tried for about 5 seconds; one that cannot be read longer
+shows "Agent stopped" the next time Review mode reads it.
+
+One notification tells of all of them: "Done in shop. 3 review drafts wait for you in Review mode". A click on it opens the
+first of them in the Pull requests view; on a Linked machine it opens the Session of the run. A review you submitted while
+the run went on is not counted. A run that ends otherwise adds the number to the notification it sends anyway, and a click
+on that one opens the Session.
+
+**With "Read pull requests from GitHub" off** in the Project's settings the drafts are made all the same. The Pull requests
+view then says that pull requests are not read and lists none, so a draft has no chip in a list to be found by: the links
+in the History, the notification, and a search for `owner/name#41` lead to it.
 
 #### Timing
 
@@ -379,6 +459,10 @@ A date whose run has no line yet when worfy quits (it waits for the run before i
 of the run takes the place of that one: a date has one line in the history. A date that worfy could not deal with (its history or its
 line could not be read or written) stays due, and worfy tries it again a minute later.
 
+A date that comes while worfy is quitting, by a quit or an Update, starts no run and stays due: the next start catches it
+up. Run now is refused in these seconds: "worfy is quitting: the run did not start". A run past its 2 hours is still
+interrupted.
+
 #### A restart of worfy
 
 A run that worfy's restart cut off goes on by itself after the start, under the rules of
@@ -387,7 +471,29 @@ within the hour, its 2 hours not over, its Project not paused. It goes on under 
 run whose Project uses another account by then is not continued
 ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
-there. Its date was dealt with before it started, so it never gets a second run.
+there. When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
+over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
+
+A run that is over is never Interrupted, however worfy goes: a quit, an Update or a crash. How it ended is written on its
+line in the moment it ends, before worfy waits for the process of its Session (up to 9.5 seconds), for git and for the
+review drafts. The history shows Running until these are done. When worfy goes before that, the next start does what is
+left — a clean worktree goes, the drafts end — and the same line gets the outcome the run had, with its own notification if
+that outcome has one. The Session is not continued. A run past its 2 hours whose turn is being interrupted as worfy quits is
+over too: Timed out. Before the next start removes the worktree of a run on Claude Code, it waits for the previous
+processes of the Session and stops those that worfy left, as for a run that goes on; no other Schedule and no date waits for
+that. When such a process stays, or another program runs the Session, the worktree stays: "worktree kept". The previous
+process of a run on Codex is not looked for. With either, a worktree you opened a Session in stays. A worktree
+that git had removed as worfy went is not named any more, and its branch goes while it has no commit past its base.
+"Restart when idle" waits for a run under way, from its date until
+all of this is done ([Updates](updates.md)).
+
+**A full disk.** When worfy cannot write how a run ended, it tries again after 5 seconds, then after twice as long each time,
+up to 10 minutes, until the line is written or worfy quits. The history shows Running until then, and the notification comes
+with the line, once. When worfy quits first, it tries once more to write how the run ended, and the next start tells of the
+run. Only a run with no line on the disk at all is told of at once. These tries hold up nothing: no date, no other Schedule,
+no Update and no quit. A date itself starts its run only once worfy can mark it on the disk as dealt with; until then it
+stays due. If the disk was full already as the run ended and still is when worfy quits, nothing on it says that the run is
+over, and the next start takes it for cut off.
 
 #### Failures and what you see
 
@@ -400,6 +506,9 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
 | worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | —; the one of its open request closes | — |
 | worfy closed during a run for more than an hour | — | Interrupted | —; the one of its open request closes | Yes |
+| worfy goes while a run that is over still closes | The next start puts away what is left; a worktree somebody works in stays | The outcome the run had | By that outcome | By that outcome |
+| A date comes while worfy is quitting | No run; the next start catches it up | Catch-up for HH:MM | — | — |
+| The end of a run cannot be written (a full disk) | Tried again until it is written; the next start does it when worfy quits first | Running, then the outcome the run had | By that outcome, once | By that outcome, once |
 | worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
@@ -407,6 +516,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The previous run still goes | No run | Skipped: previous run still in progress | — | — |
 | The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
 | A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
+| A run ends Done with drafts in Review mode | Its drafts are finished | Done; the pull requests it reviewed | — | Yes, one for the run |
 | A turn ends with live background tasks, or one ended in it | The run waits for them and the turn after them, within its 2 hours | The outcome at its end | — | — |
 | A person interrupts the turn, or writes in the Session | The Session is theirs, the worktree stays | Needs you | Yes | Yes |
 | A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
@@ -416,14 +526,17 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
 | The worktree (of several repositories: any of them) or the Session failed to start | The worktrees already made go | Error (the reason) | — | Yes |
 | Three failures in a row | The Schedule pauses | — | Yes | Yes |
-| No network for `git fetch` | The worktree starts from the local default branch | The line says "offline" | — | — |
+| The server of `origin` cannot be reached | The worktree starts from the local default branch | The line says "offline" | — | — |
+| The default branch was renamed on the server | The worktree starts from the new one | — | — | — |
+| The server is there, but the default branch could not be fetched | No run | Error (the branch and git's reason) | — | Yes |
 
 Notes on the table:
 
 - **Model not available.** Only for Codex, and only while a Codex Session runs in worfy: its `model/list` is the list the
   id is checked against. Otherwise the id is taken as the Schedule holds it, and a model the Vendor refuses fails in the
   Session. The Model field is the exact id, typed, so a Schedule has no alias for worfy to resolve again before a run.
-- **No network.** The history line says "offline".
+- **The server cannot be reached.** No network, no such host, or nobody answers there: worfy opens a connection to see. The
+  history line says "offline".
 - **Attention items.** The Assistant's built-in duty Waits for you shows the items of the source `schedule`, each kind,
   with Open; Open goes to the Schedule's Project.
 - A notification names the Schedule (its title) and the Project, never the text of the prompt. It goes out with the
@@ -469,7 +582,9 @@ nothing.
 **The run's own approval policy** ([ADR-0098](../adr/0098-approval-policy.md), its Amendment for scheduled runs): the
 roots are the run's own folders, the rest of worfy's data folder is a hard deny, and `git push` and `gh pr create` have
 no allow rule. On Claude Code a hook on each shell call finds what writes to GitHub and asks the policy first: a hard deny
-is refused at once, anything else waits for the owner. The Session gets the Project's private skills only together with
+is refused at once, anything else waits for the owner. On Codex the guard hook of the Harness asks the same function: the
+Harness runs with plain Node, so `scripts/build-scheduled-rule.mjs` builds the function into one module of it, and a test is
+red when the module is not what the app's source gives. The Session gets the Project's private skills only together with
 that hook. The Session starts through the seam of the Vendors ([ADR-0094](../adr/0094-vendor-seam.md)), so Claude
 Code and Codex take one path, and carries the mark `WORFY_SCHEDULED_RUN`.
 
@@ -487,7 +602,9 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
-| The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts` |
+| The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts`; on Codex `harness/hooks/guard.mjs` with `harness/lib/scheduled-run-command.mjs` |
+| The review drafts of a run: what it may name, the limit of 10, their end | `src/main/schedules/reviews.ts`; the drafts themselves — `startForRun` of `src/main/github/pr-review-draft.ts`, `src/main/github/pr-review-agent.ts` |
+| The tool `review_draft_start` and what the Session is told of it; the script it writes with | `src/main/mcp/review-server.ts`, `src/main/mcp/agent-instructions-review.md`; `harness/bin/pr-review-draft` |
 | What the Session of a run is told of its last message | `SCHEDULED_RUN_INSTRUCTIONS` in `src/main/vendors/claude/options.ts` |
 | The Project's private skills of a run, and their names for the Assistant and the editor | `src/main/schedules/skills.ts`, `codexSkillsLine` in `src/shared/schedules/acceptance.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
@@ -499,9 +616,11 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
 `test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
-`test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/contract/schedule-accept-place.test.ts`,
+`test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/unit/scheduled-rule-build.test.ts`,
+`test/contract/scheduled-run-writes.test.ts`, `test/contract/schedule-accept-place.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
-`test/contract/schedule-tray-wiring.test.ts`,
+`test/contract/schedule-tray-wiring.test.ts`, `test/contract/schedule-review-drafts.test.ts`,
+`test/contract/schedule-review-tool.test.ts`,
 `test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.

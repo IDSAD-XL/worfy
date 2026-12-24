@@ -356,9 +356,9 @@ const opensAtStart = (check: Check): boolean => check.status === 'fail' && check
 
 /** Runs the local checks (with the failures of the last actions) and hands them to the Health check report. */
 async function localReport(): Promise<{ local: FirstRunReport; merged: FirstRunReport }> {
-  const startedAt = Date.now()
+  const began = health.begin()
   const local = await appActions().report()
-  return { local, merged: health.setChecks(local, startedAt) }
+  return { local, merged: health.setChecks(local, began) }
 }
 
 /** The checks the screen showed last, for the mark. */
@@ -427,8 +427,10 @@ export default [
   defineHandler(firstRunRun, async ({ action, projectName, projectId, login }, { event }) => {
     asking = BrowserWindow.fromWebContents(event.sender)
     try {
-      const result = await appActions().run(action, { projectName, projectId, login })
-      let report = remember(health.setChecks(result.report))
+      // null: nothing was checked after the action ("Sign in…"), and the report stays as it is.
+      let began = null as number | null
+      const result = await appActions().run(action, { projectName, projectId, login }, () => (began = health.begin()))
+      let report = remember(began === null ? (health.current() ?? result.report) : health.setChecks(result.report, began))
       // "Use <login>" changed what the GitHub access rows read: they are checked again before the answer.
       if (action === 'use-login' && result.outcome === 'done') {
         await health.checkNetwork()

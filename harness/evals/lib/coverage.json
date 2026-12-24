@@ -163,6 +163,8 @@
     "lib/profile-rules.cjs": ["bin/profile"],
     "lib/protected-areas.cjs": ["hooks/guard.mjs"],
     "lib/qmd-common.cjs": ["bin/qmd-refresh"],
+    "lib/qmd-copy.cjs": ["bin/qmd-sync-main"],
+    "lib/scheduled-run-command.mjs": ["hooks/guard.mjs"],
     "lib/tickets-place.cjs": ["bin/land"],
     "lib/verdict.cjs": ["reviewer-verdict", "bin/land", "bin/verdict"],
     "lib/workflow-traces.cjs": ["bin/review-draft-lint", "bin/silent-check"]
@@ -185,6 +187,7 @@
     "hooks/worktree-create.sh": "An unprobed draft that hooks.json does not register: nothing runs it.",
     "lib/README.md": "The guide to the libraries of lib/: nothing runs it.",
     "lib/draft-schema.cjs": "Loaded only by bin/profile-set and bin/project-connect, which no case runs.",
+    "lib/scheduled-run-command.d.mts": "The TypeScript declarations of lib/scheduled-run-command.mjs for the tests: nothing runs them.",
     "lib/workflow-move.cjs": "Loaded only by bin/profile-set, which no case runs.",
     "skills/overnight-fix-loop/SKILL.md": "Cases deferred until the owner decides after the first full run of the eval set.",
     "skills/overnight-fix-loop/agents/openai.yaml": "The Codex manifest that keeps the skill manual-only in Codex: Claude Code, which runs the eval cases, does not read it.",

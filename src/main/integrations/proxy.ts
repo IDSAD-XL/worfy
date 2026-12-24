@@ -251,6 +251,8 @@ export class IntegrationProxy {
   private readonly statuses = new Map<string, IntegrationProxyStatus>()
   /** The last list of each Integration's tools, for a Session that starts while the service refuses the sign-in. */
   private readonly lastTools = new Map<string, ServiceTool[]>()
+  /** The list of an Integration's tools a screen asked for that goes on, and the sign-in it was asked with (serviceToolsOf). */
+  private readonly checks = new Map<string, { fingerprint: string; tools: Promise<ServiceTool[]> }>()
   private sdk: Promise<McpSdk> | null = null
   private readonly oauth: (integration: Integration) => OAuthTransport | undefined
 
@@ -267,10 +269,22 @@ export class IntegrationProxy {
 
   /**
    * The service's whole tool list for the screen's count and Test (worfy-integrations ticket 08), before any filter,
-   * on the shared connection; it fails as a Session's tools/list does, and leaves status() as that would.
+   * on the shared connection; it fails as a Session's tools/list does, and leaves status() as that would. Asked again
+   * while one goes on with the same sign-in, it answers with that one: a screen whose call the link cut short asks until
+   * the answer comes (worfy-polish ticket 376), and must not start a list each time.
    */
   serviceToolsOf(id: string): Promise<ServiceTool[]> {
-    return this.serviceTools(id, this.store.get(id)?.label ?? id)
+    const fingerprint = this.fingerprint(id)
+    const known = this.checks.get(id)
+    if (known?.fingerprint === fingerprint) return known.tools
+    const tools = this.serviceTools(id, this.store.get(id)?.label ?? id)
+    const check = { fingerprint, tools }
+    this.checks.set(id, check)
+    const over = (): void => {
+      if (this.checks.get(id) === check) this.checks.delete(id)
+    }
+    tools.then(over, over)
+    return tools
   }
 
   /**

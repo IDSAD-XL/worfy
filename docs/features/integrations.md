@@ -91,13 +91,15 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   service's text, tokens hidden. A refusal from Atlassian is an error with the link to the admin's switch, since a right
   token the admin turned off cannot be told from a wrong one.
 - **With the sign-in page** («Sign in with Atlassian», «Sign in with Linear»…) there is no token field: saving adds the
-  Integration and opens the service's sign-in page in a worfy window titled «Sign in — <label>». The user signs in
-  there; the window closes by itself once the service has given the sign-in. The screen opens the sign-in only in a
-  worfy window: it has no button for the system browser.
+  Integration and opens the service's sign-in page in the user's default browser, where their logins, passwords and
+  passkeys are. Meanwhile the form says where to finish it, with the buttons of
+  [a sign-in that goes on](#a-sign-in-that-goes-on). When it failed, the last step says why and has **Use a worfy
+  window**.
 - **Closing the window** any way — Done, Cancel, Esc, a press outside it — reads the Project's list again, so an
   Integration added by then shows. Closing it does not end a sign-in or a check that is running: the Integration is
-  already on the Machine, its row says `Sign-in needed`, and the list is read once more when the sign-in or the check ends. One that
-  fails then says why above the list, with the Integration's label.
+  already on the Machine, its row shows the sign-in that goes on or says `Sign-in needed`, and the list is read once
+  more when the sign-in or the check ends. One that fails then says why in the row or under the list, with the
+  Integration's label.
 - **A custom server** takes an address and a way to sign in, or a command with its arguments (separated by spaces) and
   its environment variables. A variable marked Secret goes to worfy's secret store, not into the Integration's list.
 
@@ -109,7 +111,7 @@ without a token; asking registers no client and keeps nothing.
 
 | The server answers | The form offers |
 |---|---|
-| 401, and its authorization server registers clients on the fly | «Sign in with <name>», picked, and a token as the second way. The sign-in is the same as for any service: the service's page in a worfy window. |
+| 401, and its authorization server registers clients on the fly | «Sign in with <name>», picked, and a token as the second way. The sign-in is the same as for any service: the service's page in the default browser. |
 | 401, and its authorization server has no registration of clients | Only the token field, with the reason: «The OAuth of this server lets in only the clients it knows, and worfy cannot register with it. Use a token, or add the server as a Custom server with a header of its own.» |
 | 200 with an MCP answer to `initialize` (a JSON-RPC result naming the protocol version, in JSON or an event stream): a public server | Only «No sign-in»: no token field and no sign-in window. Add adds the Integration and lists its tools. |
 | Anything else: a redirect (to a login page, say), a 200 that is not an MCP answer (an HTML page), a JSON-RPC error, a 401 without OAuth metadata | Only the token field. |
@@ -134,9 +136,9 @@ Under «worfy integrations» each Integration of the Project has a row:
   the stdio command. A sign-in through the service's page names no account and no site, so its row shows the address.
   A Basic token's e-mail is the account. «Also used in <Projects>» names the other Projects that have it on.
 - **The status**: `Signed in`, `Sign-in needed` (with Sign in), `Error` with what the service answered, `Checking`.
-  `Sign-in needed` adds that Sessions get «Sign-in needed» from its tools. A sign-in window closed before the end, or a
-  sign-in that failed, puts back what the row showed before Sign in was pressed, unless it cost the sign-in kept
-  before: a code the service refused does, and the row says `Sign-in needed`.
+  `Sign-in needed` adds that Sessions get «Sign-in needed» from its tools. While a sign-in goes on the row says
+  `Signing in`. One that was cancelled or failed puts back what the row showed before Sign in was pressed, unless it
+  cost the sign-in kept before: a code the service refused does, and the row says `Sign-in needed`.
 - **The tools and their price**, «41 tools · ~9k tokens», or with a filter «12 of 41 tools · ~3k tokens». The price is
   counted after the Project's Tools filter, because that is what the Project's Sessions get in every request to the
   model.
@@ -155,7 +157,7 @@ Under «worfy integrations» each Integration of the Project has a row:
   «Off in Codex: not allowed for "Work"» when for one. Once a Vendor has two accounts or more on the Machine, a hint
   under Accounts says that All lets a work Integration reach a personal account too.
 - **«…»**: Test (asks the service for the tools again; at `Sign-in needed` only while a token is kept, see below), Rename (the label changes on the whole Machine), Re-sign in
-  (only for an Integration that signs in through the service's page), Sign out, Disable or Enable in this Project, and
+  and Sign in in a worfy window (only for an Integration that signs in through the service's page), Sign out, Disable or Enable in this Project, and
   Remove from Machine…, which asks first when another Project has the Integration on, and then takes it out of every
   Project of the Machine.
 
@@ -169,6 +171,27 @@ records nothing here.
 service to revoke them, where the service has a revocation address, and clears the cookies of its sign-in window. It
 erases the client worfy is registered as too, so it stays active at `Sign-in needed` while anything of the sign-in is
 kept. Remove signs out first.
+
+#### A sign-in that goes on
+
+Sign in and Re-sign in open the service's page in the user's default browser. Until it is
+over the row says «Finish signing in in your browser» and has three buttons:
+
+- **Open again** opens the same page once more: a closed tab, another browser window.
+- **Use a worfy window** ends the sign-in in the browser and opens one in a window of worfy's, titled «Sign in —
+  <label>», which closes by itself once the service has given the sign-in. The window keeps cookies of its own for each
+  Integration, so it is the way to a **second account of the same service**: the browser would sign in with the account
+  it knows. It also helps when the service does not send the browser back to this computer. «…» has the same as **Sign
+  in in a worfy window**.
+- **Cancel** ends the sign-in. The row is as before it.
+
+The browser's tab ends on a page of worfy's own that says whether the sign-in is finished, and worfy comes to the
+front. A sign-in that failed says why in its row, with Use a worfy window beside the reason. The same lines stand in
+Add integration, in Settings → Integrations and in the chip «MCP n/m». The section and Settings opened while a sign-in
+goes on show it too; the chip shows only the ones started in it. One sign-in per Integration goes on at a time, on
+whatever screen: when another screen chooses the other way, the one that started it follows the new one. The whole
+sign-in has 10 minutes; one not over by then fails. A sign-in started while Sign out goes on begins once that is over;
+until then its row says "Signing out first…" with Cancel alone, in the window where Sign out was chosen.
 
 #### From Claude Code
 
@@ -190,13 +213,14 @@ Settings → Integrations lists every Integration of the Machine with its status
 under them «Used in» (the Projects that use it), On in and Accounts; Remove asks first when any Project has it on. What
 the service answered to an error stands on a line of its own. The status is the one a Project's section shows, as far as
 worfy knows it without asking the service: a sign-in refused or an error met in a Session stands here too. An Integration that signs in through the service's page and
-needs a sign-in or has an error has Sign in too, through the first Project that uses it. One no Project uses shows «Not used in any
+needs a sign-in or has an error has Sign in too, through the first Project that uses it, with the lines of
+[a sign-in that goes on](#a-sign-in-that-goes-on). One no Project uses shows «Not used in any
 Project»; one on in all Projects shows «All Projects» and names those that turned it off. On in and Accounts work as in
 a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
 one line with Clean up. When the Machine's list could not be read (its file damaged or of another version, and set
 aside), a line names the set-aside file and says Clean up waits: every entry would look removed.
 The list is this Machine's in every window: in one that shows a Linked machine, Sign in, On in, Accounts and the other
-buttons still work on this Machine, and the sign-in window opens here.
+buttons still work on this Machine, and the sign-in opens here.
 
 #### In a Session
 
@@ -219,8 +243,9 @@ buttons still work on this Machine, and the sign-in window opens here.
   Sign out, Remove and a new sign-in take the tokens in memory away too.
 - A new sign-in is kept whole or not at all: when the disk refuses it, or the service refuses its code, Sign in or Re-sign in ends with an error, and the
   sign-in before it, if there was one, goes on working.
-- In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in opens worfy's
-  sign-in window, never Claude Code's or Codex's. An Integration the Project turned on after the Session started stands
+- In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in is worfy's
+  own, in the default browser, never Claude Code's or Codex's: the row then has the lines of [a sign-in that goes
+  on](#a-sign-in-that-goes-on). An Integration the Project turned on after the Session started stands
   in the group «Enabled in this Project after this Session started.» with Restart Session, which restarts the Session
   with the same conversation and gives it the Integration. That Restart is offered only to a Session a person is at.
   Details: [MCP servers of a Session](mcp-servers.md#integrations).
@@ -245,7 +270,14 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 
 - With read-only access the section shows the list and the status, and every control but Test in «…» is inactive (Test only reads the server's tools).
 - With full access the ticks Enabled, Off here and Autopilot, the Tools filter, Rename, On in, Accounts and Sign in
-  work. The sign-in window opens on the Project's machine, where the person signs in.
+  work. The sign-in opens on the Project's machine, in the default browser or the worfy window there, and the row names
+  it: «Finish signing in in your browser on <Machine>».
+- The link waits 30 seconds for an answer; a sign-in may take the person 10 minutes. The row goes on waiting for the
+  same sign-in and never starts a second one; a sign-in refused or cancelled there says why here. A list of the tools
+  that takes the service longer than the link waits comes too, up to the check's own limit of about two minutes.
+- When the other Machine does not answer, the row says so by its name: that is not an answer of the service. When the
+  Machine is back, the section reads the statuses again: a sign-in that still goes on there shows again, and one that
+  was refused there meanwhile has its reason in the row.
 - Add integration, a token, Sign out and Remove stay on the Project's machine: «On the Project's machine only: a token
   never crosses the link.»
 
@@ -277,12 +309,20 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 - **The sign-in.** A token is checked with the service's `initialize`. A sign-in through the service's page is OAuth 2.1
   with PKCE, by the MCP SDK's client: it finds the service's sign-in server, registers worfy as a client once per
   Integration, and asks for the catalogue's scopes, or for those the server names when the catalogue has none. Each Integration's window has its own cookie partition, so a second
-  account of one service does not pick up the first one's login. The redirect comes back to `127.0.0.1` and is caught by
-  the window, with no listening port. A sign-in not over in 10 minutes fails. A service may forget the client worfy
+  account of one service does not pick up the first one's login; there the redirect to `127.0.0.1` is caught by
+  the window, with no listening port. A sign-in in the browser comes back to a listener on `127.0.0.1` (RFC 8252) that
+  takes one answer with this sign-in's own `state` and closes at once — on that answer, on Cancel, on another way chosen,
+  on Sign out and at 10 minutes. An answer that comes later, or with another `state`, changes nothing. The page the tab
+  ends on says how the sign-in ended in worfy's words, without the code, a token or a text of the service, and takes the
+  code out of the address bar. The service names the address of its sign-in page, so worfy opens only `https://` (`http://` only on this computer). The listener's address is registered with its port, and later sign-ins listen on the same port again: a service may
+  compare the address letter by letter. When another program has taken the port, or the client was registered by a worfy
+  window, worfy registers another client. A service that refuses such an address at the registration is told as that,
+  with the worfy window as the other way; one that shows an error on its own page is seen only by the person, so the row
+  says what to do then. A service may forget the client worfy
   registered; its page then shows an error and never redirects back, at every sign-in. So a sign-in that ends without a
-  redirect — its window closed, or out of time — while no token of the Integration works throws that client away, and the
+  redirect — cancelled, its window closed, or out of time — while no token of the Integration works throws that client away, and the
   next Sign in registers another. A client typed in by a person, not registered by worfy, goes only with Sign out. With
-  tokens that still work, closing the window of a Re-sign in changes nothing. The access token is refreshed inside the
+  tokens that still work, ending a Re-sign in changes nothing. The access token is refreshed inside the
   connection, one refresh at a time, because both services tried rotate the refresh token: a second refresh with the
   old one would lose the sign-in.
 - **The catalogue is data in worfy's code.** worfy's own checked list is one file; the rows from Claude plugins are a
@@ -365,7 +405,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | The catalogue row main adds from; the stand-in rows of the e2e (`WORFY_CLAUDE_PLUGINS_FILE`, a test override, not a setting) | `src/main/integrations/service-entry.ts` |
 | The Machine's list and secret store; the Project's field `integrations` | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
-| Sign-in with OAuth, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
+| Sign-in with OAuth, the listener and the page of the browser, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | The proxy, the filter, the price | `src/main/integrations/proxy.ts` |
 | The server names; the names Claude Code's files give its own servers; the answers of «Always allow» with their server | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
 | Which Integrations a Session gets: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
@@ -375,11 +415,15 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | Health check rows | `src/main/integrations/health.ts` |
 | Channels `integrations.*`; Add to claude.ai (`integrations.claudeAi`, `integrations.addToClaudeAi`) and its rows «claude.ai only» (`CLAUDE_AI_ONLY`) | `src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts`, `src/shared/integrations/catalogue.ts` |
 | The section, Add integration, From Claude Code, the price | `src/renderer/integrations/IntegrationsSection.tsx`, `src/renderer/integrations/AddIntegrationDialog.tsx`, `src/renderer/integrations/ClaudeServers.tsx`, `src/renderer/integrations/dialogs.tsx`, `src/renderer/integrations/model.ts`, `src/renderer/integrations/cost.ts` |
+| The lines of a sign-in that goes on, shared by the section, Add integration, Settings and the chip | `src/renderer/integrations/sign-in.ts`, `src/renderer/integrations/SignInLines.tsx`, `src/renderer/session/McpChip.tsx` |
 | The tab in Project settings; Settings → Integrations | `src/renderer/shell/ProjectSettings.tsx`, `src/renderer/settings/IntegrationsSection.tsx` |
 
 **Data flow.** For a row from Claude plugins the form first calls `integrations.signInWay`, which main answers only
 for a row whose server decides, by asking the row's own address. Add integration calls `integrations.add` and `integrations.setSecret` (which checks a token) or
-`integrations.signIn` (which opens the window). The Machine's list goes to `<WORFY_DATA_DIR>/integrations/integrations.json`,
+`integrations.signIn` (which opens the browser, or the window with `via: 'window'`, and answers when the sign-in is over). `integrations.signInFollow`
+answers how the one that goes on ends and starts none — for a screen that did not start it, and after a call the link cut
+short; `integrations.signInOpenAgain` and `integrations.signInCancel` are its buttons, and `signingIn` in the lists of
+statuses says that one goes on. The Machine's list goes to `<WORFY_DATA_DIR>/integrations/integrations.json`,
 the secrets to `integrations/secrets.json` under `<id>:access`, `<id>:refresh`, `<id>:client` and `<id>:env:<NAME>`, and
 the Project's entry `{ id, enabled, tools, autopilot }` to the `integrations` field of `<Project data folder>/settings.json`.
 On in and Accounts are kept in the Machine's list (`onIn`, `accounts`; absent — «Projects that turn it on» and All) and
@@ -398,15 +442,17 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-store.test.ts` | The list without a secret, the secrets 0600 in a 0700 folder, the unique label, Remove with its secrets, the secrets of an Integration replaced in one write or kept in memory, the Project's field, nothing written outside worfy's data folder; the server names: given once, kept over Rename and Remove of others, a list from before names, a damaged list and its file deleted. |
 | `test/unit/integrations-auth-headers.test.ts` | The headers of Bearer, Basic and a header of its own, no token in an error. |
 | `test/contract/integrations-token-auth.test.ts` | The token checked with `initialize`: right, refused, a 403 with the service's text, two Integrations on one address, the `gh` account's token; a row from Claude plugins on a server without OAuth: the token field, a server that does not answer, Add keeping the way told. |
-| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, refreshed tokens and a new sign-in the disk refuses to keep, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
-| `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition. |
+| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, refreshed tokens and a new sign-in the disk refuses to keep, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
+| `test/contract/integrations-browser-sign-in.test.ts` | Sign in in the default browser: a foreign `state`, a second answer and one after Cancel change nothing; Cancel, the other way, Sign out and the time limit close the listener; a refusal and an address the service does not take; the address registered with its port and used again; no code, state or token on the page or in the log. |
+| `test/contract/integrations-over-link.test.tsx` | Two Machines over a real link that gives up before the person or the service is done: one sign-in followed to its end from the section and the chip, refused or cancelled there, a long list of the tools, a lost answer named by the Machine, the statuses and the reason of a refusal read again when the link is back. |
+| `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition; the browser's listener, its one answer and its page. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret, a secret the service quotes back hidden. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
-| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; a sign-in closed or failed giving the row back, Test of a kept token; On in, Off here, «Off: not allowed for …»; Accounts hidden with one account and All, shown with two or when limited. |
+| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; the lines of a sign-in that goes on with its three buttons, one closed or failed giving the row back, Test of a kept token; On in, Off here, «Off: not allowed for …»; Accounts hidden with one account and All, shown with two or when limited. |
 | `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
@@ -416,4 +462,4 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |
-| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |
+| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in a stand-in of the default browser and in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |

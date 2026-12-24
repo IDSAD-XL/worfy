@@ -154,7 +154,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
   focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches; typing
-  alone never does. A blank field and Enter give the inbox back. Under the field the view says, before Enter, what
+  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
+  and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
 - **The scope menu**: **This Project** (the default) — the Project's repositories on GitHub; **Organizations of this
   Project** — every repository of the owners of those repositories; **All of GitHub** — everything the account can
@@ -321,6 +322,16 @@ When worfy quit, updated or crashed while the agent wrote, nobody writes that re
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
 agent to add comments**. A Session you continued before, still at work when the draft is read, goes on writing.
+When the agent finished and worfy could not mark the draft as finished (the file could not be read at that moment), worfy
+tries again every half a second, and **Finish review** works once the mark is there. A draft that cannot be read for about 5
+seconds then is not tried any more: Review mode reads it again and says why it cannot be shown, or shows "Agent stopped".
+
+**Reviews of a Schedule.** A [scheduled run](schedules.md#reviews-of-pull-requests) on Claude Code may put its reviews here
+too: the PR gets the chip Review draft, and Review mode shows the draft as after an Agent review. **Stop** and
+**Take over** end the writing of that draft alone and leave the run to its other pull requests; so does a comment of yours
+while it writes. A draft of yours is never touched by a run. A PR that a run reviewed and that is not in the inbox (nobody
+asked you for its review) is found by the search for `owner/name#41`, whose rows show the chip too: the links of the
+Schedule's History and its notification open that search.
 
 **On a Linked machine** Start review is inactive with "Review on the machine of the Project". **View changes** opens
 Review mode read only: the diff and the threads, "Read only" in the head, no Viewed, no draft, no bar, no **+**.
@@ -496,7 +507,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
   only the user's text (`edited`), a discard, the mark of a Send in flight and the reason a Send failed (both in
   `error`), the text that Send posted (`sentBody`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
   its text, and right before the rename its inode, size and modification time: a Session that wrote new drafts
-  meanwhile is not overwritten. One change of a file at a time, so two clicks on Send post once
+  meanwhile is not overwritten. The reason of a draft file that is not JSON gives its size, never its text, in worfy and in
+  the scripts `pr-reply-draft` and `pr-review-draft`. One change of a file at a time, so two clicks on Send post once
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), points 2–6).
 - Every entry that opens the view goes through one function. With a PR it leaves an ask; the view takes it once the
   snapshot is there, then clears it, so coming back to the view does not select that PR again.
@@ -518,7 +530,9 @@ draft: Start review is inactive there, and Review mode opens read only through *
   reads the draft again. An edit, a move (`prReview.saveComment`) and a delete (`prReview.deleteComment`) name the comment by its file, its lines and side,
   its text and its place (`ref`, found by `commentPlace`): one not there as named is refused, never taken for a neighbour with the same text.
   A write of the draft file that failed is tried again every `DRAFT_RETRY_MS` until it succeeds or worfy quits; till then every
-  answer carries `problem` beside the draft, and Review mode reads the draft as often. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  answer carries `problem` beside the draft, and Review mode reads the draft as often. A folder that refuses the lock of the draft
+  file is tried for a second (`REFUSED_MS`) before the write counts as failed: an antivirus or an indexer may have the folder
+  for a moment. At quit that second is one for all the drafts that wait. The reason of a draft file that is not JSON gives its size, never its text. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)
