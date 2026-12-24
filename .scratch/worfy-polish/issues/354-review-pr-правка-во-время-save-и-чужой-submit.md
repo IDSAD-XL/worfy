@@ -1,7 +1,8 @@
 # 354 — Review pull request-а: текст, набранный во время Save, и Submit при открытом другом PR
 
 Type: task
-Status: claimed 2026-12-23T23:09Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/354
 Blocked by: 348
 Source: review тикета 348 (дефекты review pull request-а), 2026-12-24; первые три дефекта подтверждены probe-ами и на main `2fa900806`
@@ -42,6 +43,7 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
   - evidence: test-run pass · `pnpm lint` exit 0; 27 mutants red · mac - · 8313836928807492b271a09ecb69846559fc036d
   - evidence: test-run pass · `pnpm lint` exit 0; 41 mutants red · mac - · 4259717ebb9ded7088a08f0f5a82649ce47fd71e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3349 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

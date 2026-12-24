@@ -1,7 +1,8 @@
 # 358 — Terminal AI: ответ не забирает фокус и не стирает новую строку, панель не теряет слова, обрыв ssh не отключает функции
 
 Type: task
-Status: claimed 2026-12-23T23:55Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/358
 Blocked by: None — can start immediately
 Source: чтение `src/main/terminal-ai/`, `src/main/terminal/osc.ts` и панели ⌘I на main `1c6ffd717`, 2026-12-24; красные test-ы
@@ -46,6 +47,7 @@ Source: чтение `src/main/terminal-ai/`, `src/main/terminal/osc.ts` и па
   - evidence: test-run pass · 19 mutants, one at a time, each red: `node scripts/vitest-electron.mjs` on the tests of its rule exit 1 · mac - · 40ab4e9dda185e0c1cc0016bd082cb2daff2e995
   - evidence: test-run pass · 9 mutants of review round 1, one at a time, each red: `node scripts/vitest-electron.mjs` on the tests of its rule exit 1 · mac - · df7c4afb5ee735f802b219f188afd1b951232e81
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3353 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

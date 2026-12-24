@@ -1,7 +1,8 @@
 # 361 — Linked machine: короткий пароль из таблицы Masking не заменяется внутри обычных слов
 
 Type: task
-Status: claimed 2026-12-24T00:16Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/361
 Blocked by: None — can start immediately
 Source: сообщение владельца со снимками экрана, 2026-12-24
@@ -46,6 +47,7 @@ Source: сообщение владельца со снимками экрана
   - evidence: commit pass · short passwords and plain words of the Masking table leave the text around them alone · - - · d96b3cdaf9f3e382db28778dbc79ecfd5579a98d
   - evidence: commit pass · judge a secret of the table without its closing marks · - - · 08f714918918044d32b800ae07cdd9c5cd2565df
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3355 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 355 — Обновлённые token-ы OAuth пишутся одной записью: отказ диска не стирает вход
 
 Type: task
-Status: claimed 2026-12-23T23:56Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/355
 Blocked by: None — can start immediately
 Source: чтение `src/main/integrations/` на main `1c6ffd717`, 2026-12-24; красный test
@@ -35,6 +36,7 @@ Access token Integration истёк, worfy обновил его. `saveTokens` (
   - evidence: commit pass · worfy-polish/355: write a refreshed OAuth sign-in in one write · - - · 95039abea92895882eb34e0b88f77282050907de
   - evidence: commit pass · worfy-polish/355: a new sign-in is kept whole or not at all, and a held write is tried once a second · - - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3351 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

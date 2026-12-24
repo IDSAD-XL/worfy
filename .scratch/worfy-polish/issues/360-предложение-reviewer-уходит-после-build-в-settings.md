@@ -1,7 +1,8 @@
 # 360 — Предложение собрать reviewer уходит, когда reviewer уже собирают из Project settings
 
 Type: task
-Status: claimed 2026-12-23T23:56Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/359
 Blocked by: None — can start immediately
 Source: чтение `src/renderer/projects/review-offer.ts` на main `1c6ffd717`, 2026-12-24; красный test
@@ -27,6 +28,7 @@ Source: чтение `src/renderer/projects/review-offer.ts` на main `1c6ffd71
 - [x] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-shell.test.tsx test/unit/review-offer-toast.test.ts test/contract/projects.test.ts` exit 0, exit 1 on each of 5 mutants · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3354 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

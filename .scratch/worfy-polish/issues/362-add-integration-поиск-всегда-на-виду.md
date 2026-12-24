@@ -1,7 +1,8 @@
 # 362 — Add integration: поиск всегда на виду
 
 Type: task
-Status: claimed 2026-12-24T00:21Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/356
 Blocked by: None — can start immediately
 Source: сообщение владельца со снимком экрана, 2026-12-24
@@ -32,6 +33,7 @@ Source: сообщение владельца со снимком экрана, 
 - [x] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
   - evidence: commit pass · Add integration: the search stays in view, and one area scrolls between it and Cancel · - - · bfc25f7cdc2e7062ec33edadc250d8c83c9ed809
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3352 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

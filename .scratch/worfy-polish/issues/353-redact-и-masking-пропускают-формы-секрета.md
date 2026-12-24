@@ -1,7 +1,8 @@
 # 353 — Terminal AI и Masking: пропущенные формы секрета в командной строке
 
 Type: task
-Status: claimed 2026-12-23T22:42Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/353
 Blocked by: None — can start immediately
 Source: чтение `src/shared/terminal-ai/redact.ts` на main `2fa900806`, 2026-12-24; 12 красных случаев в redact, 4 в Masking
@@ -43,6 +44,7 @@ Masking (`src/shared/masking/detectors.ts`) пропускает redis без и
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: commit pass · Keep main's patterns of a secret and add narrow ones beside them · - - · 3850a287a4be7f5d48ef20e48d3185efda881659
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3347 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

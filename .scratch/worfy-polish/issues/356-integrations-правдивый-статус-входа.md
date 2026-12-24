@@ -1,7 +1,8 @@
 # 356 — Integrations: статус входа говорит правду после закрытого окна входа и после перезапуска
 
 Type: task
-Status: claimed 2026-12-23T23:54Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/356
 Blocked by: None — can start immediately
 Source: чтение `src/renderer/integrations/` и `src/main/ipc/integrations.ts` на main `1c6ffd717`, 2026-12-24; два красных test-а
@@ -34,6 +35,7 @@ Source: чтение `src/renderer/integrations/` и `src/main/ipc/integrations.
 - [x] Mutant-ы красные.
   - evidence: commit pass · Integrations: the sign-in status is true after a closed sign-in window and after a restart · - - · 7c9a9ceda27b98a34889040c9d8002494dd8919e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3352 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

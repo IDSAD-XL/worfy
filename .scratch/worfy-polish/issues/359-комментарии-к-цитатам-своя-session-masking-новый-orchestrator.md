@@ -1,7 +1,8 @@
 # 359 — Комментарии к цитатам и коду остаются у своей Session, уходят один раз и не пропадают у нового Orchestrator-а
 
 Type: task
-Status: claimed 2026-12-23T23:56Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/359
 Blocked by: None — can start immediately
 Source: чтение `src/renderer/session/` и `src/renderer/changes/` на main `1c6ffd717`, 2026-12-24; красные test-ы
@@ -45,6 +46,7 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/unit/quote-store.test.tsx test/unit/quote-comments-ui.test.tsx test/contract/masking-link.test.ts test/contract/masking-send.test.ts` exit 0, exit 1 on each of 12 mutants · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/unit/quote-store.test.tsx test/contract/agent-session.test.ts test/contract/masking-send.test.ts --repeats 9` exit 0, exit 1 on each of 12 mutants of round 2 · mac - · b1a2ae81c
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3354 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 

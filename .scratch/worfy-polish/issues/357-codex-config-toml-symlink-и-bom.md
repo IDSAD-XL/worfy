@@ -1,7 +1,8 @@
 # 357 — Fix общих MCP-входов Codex не ломает config.toml, который symlink или начинается с BOM
 
 Type: task
-Status: claimed 2026-12-23T23:54Z
+Status: done 2026-12-24T01:06Z
+PR: #3356
 Branch: worfy-polish/356
 Blocked by: None — can start immediately
 Source: чтение `src/main/vendors/account-folders.ts` на main `1c6ffd717`, 2026-12-24; красный test
@@ -30,6 +31,7 @@ Fix строки «MCP sign-ins shared with other accounts» пишет ключ
 - [x] Mutant-ы красные.
   - evidence: commit pass · Codex: the Fix of the shared MCP sign-ins keeps a linked config.toml and a BOM · - - · c8e913bbabcae7fd408564882cc2972fa07a1ffc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3352 · - - · d9960f25aaf19c349e4cd7a2e54e63dd65c1eb1f
 
 ## Где в коде
 
