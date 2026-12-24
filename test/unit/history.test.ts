@@ -1,7 +1,7 @@
 // Undo and redo of the Layout (src/renderer/canvas/history.ts, ticket 30) against main's own Layout
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
@@ -103,7 +103,7 @@ describe('history: the stack', () => {
     await user({ op: 'move', id: 'b', x: 70, y: 70 })
     agent({ op: 'remove', id: 'b' })
     expect(await history().undo()).toBe(false)
-    expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: PROJECT, text: 'Undo did not finish: The Layout has no Node with id b' }])
+    expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: PROJECT, text: 'Undo did not finish: the Nodes it changed are no longer on the Canvas' }])
     expect(await history().undo()).toBe(true)
     expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
   })
@@ -115,7 +115,7 @@ describe('history: the stack', () => {
     expect(refusedText()).toBeUndefined()
     agent({ op: 'remove', id: 'a' })
     expect(await history().redo()).toBe(false)
-    expect(refusedText()).toBe('Redo did not finish: The Layout has no Node with id a')
+    expect(refusedText()).toBe('Redo did not finish: the Nodes it changed are no longer on the Canvas')
   })
 
   it('the history of one Project is not the history of another', async () => {
@@ -269,8 +269,9 @@ describe('history: the undo of a Restore (review of PR #654)', () => {
     agent({ op: 'archive', batch: 'b1', nodes: [{ id: 'a', rule: 'idle' }] })
     agent({ op: 'archive', batch: 'b2', nodes: [{ id: 'b', rule: 'idle' }] })
     await user({ op: 'restore', ids: ['a', 'b'] })
-    // An agent removes Node a: the archive of its batch is refused.
-    agent({ op: 'remove', id: 'a' })
+    // main refuses the archive of the first batch, whose Node is there.
+    channel.send = (op) => (op.op === 'archive' && op.batch === 'b1' ? (sent.push(op), Promise.resolve('no')) : send(op))
+    onTestFinished(() => void (channel.send = (op) => send(op)))
     sent = []
     await history().undo()
     expect(sent).toHaveLength(1)
@@ -630,7 +631,7 @@ describe('history: a group move one of whose Nodes is gone (worfy-polish 395)', 
     sent = []
     expect(await history().undo()).toBe(false)
     expect(sent).toHaveLength(1)
-    expect(refusedText()).toBe('Undo did not finish: Node s is pinned to the screen; unpin it before a move')
+    expect(refusedText()).toBe('Undo did not finish: “Session” is pinned to the screen; unpin it before a move')
     expect(history().canUndo).toBe(false)
   })
 
@@ -642,9 +643,97 @@ describe('history: a group move one of whose Nodes is gone (worfy-polish 395)', 
     sent = []
     expect(await history().undo()).toBe(false)
     expect(sent).toEqual([])
-    expect(refusedText()).toBe('Undo did not finish: the Nodes it moved are no longer on the Canvas')
+    expect(refusedText()).toBe('Undo did not finish: the Nodes it changed are no longer on the Canvas')
     expect(await history().undo()).toBe(true)
     expect(nodeOf('a')).toMatchObject({ x: 0, y: 500 })
+  })
+})
+
+describe('history: an archive or a restore of several Sessions one of which is gone (worfy-polish 404)', () => {
+  const GONE = 'the Nodes it changed are no longer on the Canvas'
+  const archive: LayoutOpInput = { op: 'archive', batch: 'now', nodes: ['a', 'b', 'c'].map((id) => ({ id, rule: 'idle' })) }
+  const restore: LayoutOpInput = { op: 'restore', ids: ['a', 'b', 'c'] }
+  const session = (id: string, x: number) => note(id, { kind: 'session', x, data: { sessionId: `S-${id}` } })
+  /** Which of the three are archived; undefined for one that is gone. */
+  const archived = () => ['a', 'b', 'c'].map((id) => nodeOf(id) && nodeOf(id)!.archived != null)
+  const remove = (...ids: string[]) => ids.forEach((id) => agent({ op: 'remove', id }))
+
+  beforeEach(() => {
+    session('a', 0)
+    session('b', 400)
+    session('c', 800)
+  })
+
+  /** a and b archived in one batch, c in another; their places are taken, so a restore puts them elsewhere. */
+  const inArchive = () => {
+    agent({ op: 'archive', batch: 'b1', nodes: [{ id: 'a', rule: 'idle', at: 1_000 }, { id: 'b', rule: 'idle', at: 1_000 }] })
+    agent({ op: 'archive', batch: 'b2', nodes: [{ id: 'c', rule: 'idle', at: 2_000 }] })
+    for (const [id, x] of [['n1', 0], ['n2', 400], ['n3', 800]] as const) note(id, { x })
+  }
+
+  it('⌘Z and ⇧⌘Z of an archive bring back and archive the Sessions that are left', async () => {
+    await user(archive)
+    remove('b')
+    expect(await history().undo()).toBe(true)
+    expect(archived()).toEqual([false, undefined, false])
+    expect(await history().redo()).toBe(true)
+    expect(archived()).toEqual([true, undefined, true])
+    expect(refusedText()).toBeUndefined()
+  })
+
+  it.each(['a', 'c'])('⌘Z and ⇧⌘Z of a restore archive the Sessions that are left at their old places, and bring them back, without %s', async (gone) => {
+    inArchive()
+    await user(restore)
+    remove(gone)
+    const left = ['a', 'b', 'c'].map((id) => id !== gone)
+    expect(await history().undo()).toBe(true)
+    expect(archived()).toEqual(left.map((here) => (here ? true : undefined)))
+    expect(['a', 'b', 'c'].map((id) => nodeOf(id)?.x)).toEqual([0, 400, 800].map((x, index) => (left[index] === true ? x : undefined)))
+    expect(await history().redo()).toBe(true)
+    expect(archived()).toEqual(left.map((here) => (here ? false : undefined)))
+    expect(refusedText()).toBeUndefined()
+  })
+
+  it.each([
+    ['an archive', 'undo', archive],
+    ['an archive', 'redo', archive],
+    ['a restore', 'undo', restore],
+    ['a restore', 'redo', restore],
+  ] as const)('with none of the Sessions left %s drops its %s with a toast and sends nothing', async (_name, direction, op) => {
+    if (op.op === 'restore') inArchive()
+    await user(op)
+    if (direction === 'redo') expect(await history().undo()).toBe(true)
+    remove('a', 'b', 'c')
+    sent = []
+    expect(await history()[direction]()).toBe(false)
+    expect(sent).toEqual([])
+    expect(refusedText()).toBe(`${direction === 'undo' ? 'Undo' : 'Redo'} did not finish: ${GONE}`)
+    expect([history().canUndo, history().canRedo]).toEqual([false, false])
+  })
+
+  it('a gesture of one restore per Session (Restore all) is undone and redone for the Sessions that are left', async () => {
+    inArchive()
+    await grouped(async (group) => {
+      for (const id of ['a', 'b', 'c']) await user({ op: 'restore', ids: [id] }, group)
+    })
+    remove('b')
+    expect(await history().undo()).toBe(true)
+    expect(archived()).toEqual([true, undefined, true])
+    expect(await history().redo()).toBe(true)
+    expect(archived()).toEqual([false, undefined, false])
+    remove('a', 'c')
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe(`Undo did not finish: ${GONE}`)
+    expect(history().canUndo).toBe(false)
+  })
+
+  it('the toast of a refusal names a Session as its Node shows it, never by its id', async () => {
+    inArchive()
+    const titled: LayoutChannel = { ...channel, titleOf: (node) => (node.id === 'b' ? 'Fix the login' : null) }
+    await applyRecorded(PROJECT, restore, titled)
+    agent({ op: 'pin', id: 'b', pinned: true, x: 10, y: 10, w: 220, h: 120 })
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe('Undo did not finish: “Fix the login” is pinned to the screen; unpin it before a move')
   })
 })
 
@@ -680,7 +769,7 @@ describe('history: one gesture, one step', () => {
       await user({ op: 'move', id: 'a', x: 10, y: 0 }, group)
       await user({ op: 'move', id: 'b', x: 20, y: 0 }, group)
     })
-    agent({ op: 'remove', id: 'b' })
+    agent({ op: 'pin', id: 'b', pinned: true, x: 10, y: 10, w: 220, h: 120 })
     expect(await history().undo()).toBe(false)
     expect(nodeOf('a')).toMatchObject({ x: 0 })
   })
