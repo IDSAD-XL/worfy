@@ -233,6 +233,23 @@ describe('where the Session was started, by the rule of History', () => {
     expect(shown()).toEqual({ line: 'Running in worfy', source: `worfy · ${ROOT}`, actions: ['Open'] })
   })
 
+  it('a conversation the Orchestrator runs before its Node names it is the current one', async () => {
+    nodes = [{ ...orchestratorNode, data: {} }]
+    recorded({ entrypoint: 'sdk-ts' })
+    answers['orchestrator.view'] = (input) => ({ view: (input as { nodeId: string }).nodeId === 'orch' ? orchestratorView('idle') : null })
+    const navigation = await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Running in worfy', source: `worfy · ${ROOT}`, actions: ['Open'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect(navigation.useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: 'orch', projectId: PROJECT })
+  })
+
+  it('a Session Node that starts, before main has the id of its session, runs the Session it names', async () => {
+    nodes = [PRODUCT_NODE]
+    answers['sessions.views'] = () => ({ views: [{ ...liveView('starting'), sdkSessionId: null }] })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Running in worfy', source: `worfy · ${ROOT}`, actions: ['Open'] })
+  })
+
   it("an earlier conversation of the Orchestrator is worfy's, with Resume, as its row of History", async () => {
     nodes = [{ ...orchestratorNode, data: { sessionId: '11111111-1111-4111-8111-111111111111' } }]
     recorded({ entrypoint: 'sdk-ts' })

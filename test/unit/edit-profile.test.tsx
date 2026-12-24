@@ -536,6 +536,14 @@ describe('Edit profile', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit profile…' }))
     })
 
+    it('asked with the focus fallen to the page, "Keep editing" leaves the focus on Cancel, in the window', async () => {
+      const form = await openEdited()
+      act(() => (document.activeElement as HTMLElement).blur())
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      fireEvent.click(within(form).getByRole('button', { name: 'Keep editing' }))
+      expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Cancel' }))
+    })
+
     it('an edit made while the question stands is an answer: the form goes on', async () => {
       const form = await openEdited()
       fireEvent.keyDown(input(form, 'verify'), { key: 'Escape' })
