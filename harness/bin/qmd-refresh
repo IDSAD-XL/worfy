@@ -191,7 +191,7 @@ for (const profile of MIRRORS) {
     if (err && !QUIET) process.stderr.write(`${err}\n`)
     const [copy, branch, account] = out.split("\t")
     if (!fs.existsSync(path.join(copy, ".git"))) {
-        warn(`copy ${copy} (profile ${profile}) is missing, skipped — start a session with qmd-mcp first`)
+        warn(`copy ${copy} (profile ${profile}) is missing, skipped — run qmd-collections ${profile}, which clones it again`)
         continue
     }
     COPIES.push({ copy, branch, account })

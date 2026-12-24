@@ -371,8 +371,9 @@ function runUpdate(qmd, label, stamp) {
         const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ ...NOBODY_TO_ASK, QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
         say(`== ${timestamp()} refresh${label}`)
         // Required here: that file requires this one.
-        require("./qmd-copy.cjs").keepFolders()
-        const update = spawnSync(...qmdCommand(qmd, ["update"]), options)
+        const { keepFolders, passOver } = require("./qmd-copy.cjs")
+        keepFolders()
+        const update = spawnSync(...qmdCommand(qmd, ["update"]), { ...options, env: { ...options.env, ...passOver(say) } })
         say(`update rc=${rcOf(update)}`)
         if (update.signal) say(`embed skipped: qmd update ended by ${update.signal}`)
         else if (modelsAgreed()) {

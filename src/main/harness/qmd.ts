@@ -29,6 +29,7 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
+import { z } from 'zod'
 import { agentEnv, getVar } from '../agent/env'
 import { installCommand, toolStart, windowsProgram } from '../first-run/tools'
 import { endOnExit, killTree, runHarnessScript, type SpawnProcess } from '../workflow/profile'
@@ -487,5 +488,24 @@ export async function setupCollections(options: QmdOptions & { binDir: string; p
     return { code: run.code, output: `${run.stdout}${run.stderr}` }
   } catch (error) {
     return { code: null, output: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** A collection of the index that qmd cannot update since its folder is not there: what to do in words, and as a command when one does it. */
+const missingFolderSchema = z.object({ name: z.string(), text: z.string(), command: z.string().nullable() })
+export type MissingFolder = z.infer<typeof missingFolderSchema>
+
+/**
+ * `<binDir>/qmd-collections --missing`: the collections of the index whose folder is gone. The script only reads.
+ * None when the script does not answer with that: one of an older Harness ends with a usage error, and the rows of
+ * the Harness say what else is wrong with it.
+ */
+export async function missingFolders(options: QmdOptions & { binDir: string; timeoutMs?: number }): Promise<MissingFolder[]> {
+  const env = await loginEnv(options)
+  try {
+    const run = await runHarnessScript(join(options.binDir, 'qmd-collections'), ['--missing'], { ...env, HARNESS_HOME: options.harnessHome }, { timeoutMs: options.timeoutMs ?? 15_000 })
+    return z.array(missingFolderSchema).parse(JSON.parse(run.stdout))
+  } catch {
+    return []
   }
 }

@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// qmd-collections --missing — prints the collections of index.yml that qmd cannot update since their folder is not there,
+// as JSON: [{ name, text, command }] (missingFolders of lib/qmd-copy.cjs). Only reads; the worfy app shows them.
+//
 // qmd-collections <project> — puts the project's documents into the global qmd index
 // and names the collections in its profile. qmd is part of the Harness: worfy or bin/qmd-install installs it
 // with the user's answer, and qmd-install --yes <project> runs this script after the install.
@@ -32,6 +35,7 @@
 // A profile that already names collections, all of them in index.yml (for example acme, tickets,
 // memory), gets no new ones: only the `update:` of the collections of this project that run another
 // qmd-sync-main, or the plugin's in the older form without `node`, is rewritten to the line above.
+// The copy of a Full mode project is cloned again when it is not there and these collections read it.
 // Names, paths and patterns stay — except the path of <project>-memory: when it reads this project's
 // memory folder in another Claude folder (the project moved to another Vendor account, its Sessions run
 // with that account's CLAUDE_CONFIG_DIR), it is rewritten to the memory folder in CLAUDE_CONFIG_DIR of
@@ -55,7 +59,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, keepFolders, ownCopy, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, within, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -86,7 +90,13 @@ const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, HOME)
 
 // --- arguments ---------------------------------------------------------------------------
 const args = process.argv.slice(2)
-if (args.length !== 1 || !args[0] || args[0].startsWith("-")) die(2, "usage: qmd-collections <project>")
+if (args.length === 1 && args[0] === "--missing") {
+    // Not the empty folder of a copy that the next update makes by itself (keepFolders).
+    const gone = missingFolders().filter((c) => !c.kept)
+    process.stdout.write(`${JSON.stringify(gone.map(({ name, text, command }) => ({ name, text, command })))}\n`)
+    process.exit(0)
+}
+if (args.length !== 1 || !args[0] || args[0].startsWith("-")) die(2, "usage: qmd-collections <project> | --missing")
 const NAME = args[0]
 if (!/^[A-Za-z0-9._-]+$/.test(NAME)) die(2, `"${NAME}" is not a profile name`)
 
@@ -285,17 +295,40 @@ const copyFacts = () => {
     if (!copy || !branch) die(1, `qmd-sync-main --describe ${NAME} printed no copy and branch: ${d.stdout.trim()}`)
     return { copy, branch, auth: q.gitAuth(account), there: fs.existsSync(path.join(copy, ".git")) }
 }
+const withLock = (work) => {
+    takeLock("nothing changed, run qmd-collections again later")
+    try {
+        return work()
+    } finally {
+        q.dropLock()
+    }
+}
+// Clones the copy where there is none, next to its place: a run that is killed leaves no half of a copy there. Returns
+// the reason when it cannot, else null.
+function cloneCopy({ copy, branch, auth }) {
+    try {
+        if (fs.existsSync(copy) && fs.readdirSync(copy).length > 0) return `${copy} exists and is not a git copy — not cloning into it`
+        const origin = run("git", ["-C", MATCH, "remote", "get-url", "origin"])
+        if (origin.status !== 0 || !origin.stdout.trim()) return `${MATCH} has no origin to clone the copy from`
+        fs.mkdirSync(path.dirname(copy), { recursive: true })
+        if (fs.existsSync(copy)) fs.rmdirSync(copy) // empty, by the check above
+        putClone(copy, origin.stdout.trim(), branch, auth)
+    } catch (error) {
+        return withoutUser(`the copy ${copy} cannot be made: ${error.message}`)
+    }
+    say(`cloned the copy of ${branch}: ${copy}`)
+    return null
+}
+// The copy of a connected project is gone (a cleaned ~/.cache): cloned again, under the lock, since index.yml has the
+// collections already and an update may start in them. Another run may have been first.
+function restoreCopy(facts) {
+    const error = withLock(() => (fs.existsSync(path.join(facts.copy, ".git")) ? null : cloneCopy(facts)))
+    if (error !== null) die(1, error)
+    return true
+}
 // A copy that holds another repository (a removed project had the same name) is cloned anew, or refused: exit 1.
 // Whether it was cloned anew.
 function checkCopy({ copy, branch, auth }) {
-    const withLock = (work) => {
-        takeLock("nothing changed, run qmd-collections again later")
-        try {
-            return work()
-        } finally {
-            q.dropLock()
-        }
-    }
     const own = ownCopy({ name: NAME, copy, branch, named: copyOf(P).named, collections: named, connected: named.length > 0, auth, repos: REPOS, withLock })
     if (own && own.error) die(1, own.error)
     if (own) say(own.replaced)
@@ -324,7 +357,12 @@ if (named.length > 0) {
     } else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
     if (MODE === "full") {
         const facts = copyFacts()
-        if (checkCopy(facts)) say("qmd indexes the new copy on its next update")
+        const read = named.map((n) => index.collections.get(n)).some((c) => c.path && within(expandHome(c.path), facts.copy))
+        if (!facts.there && read ? restoreCopy(facts) : checkCopy(facts)) {
+            // Without this file the next check of qmd-refresh updates, though the main branch has not moved.
+            fs.rmSync(q.indexedFile(), { force: true })
+            say("qmd indexes the new copy on its next update")
+        }
         keepFolders()
     }
     process.exit(0)
@@ -336,18 +374,11 @@ let update = null // the update: of those collections
 let facts = null // the git copy of a Full mode project, as copyFacts gives it
 if (MODE === "full") {
     facts = copyFacts()
-    const { copy, branch, auth } = facts
-    source = copy
+    source = facts.copy
     update = updateLine(NAME)
     if (!facts.there) {
-        if (fs.existsSync(copy) && fs.readdirSync(copy).length > 0)
-            die(1, `${copy} exists and is not a git copy — not cloning into it`)
-        const origin = run("git", ["-C", MATCH, "remote", "get-url", "origin"])
-        if (origin.status !== 0 || !origin.stdout.trim()) die(1, `${MATCH} has no origin to clone the copy from`)
-        fs.mkdirSync(path.dirname(copy), { recursive: true })
-        const clone = run("git", [...auth, "clone", "-q", "--depth", "1", "--branch", branch, origin.stdout.trim(), copy])
-        if (clone.status !== 0) die(1, withoutUser(`cloning ${origin.stdout.trim()} (${branch}) into ${copy} failed: ${(clone.stderr || "").trim()}`))
-        say(`cloned the copy of ${branch}: ${copy}`)
+        const error = cloneCopy(facts)
+        if (error !== null) die(1, error)
     }
 } else if (MODE === "silent") {
     const folder = P.workflow && typeof P.workflow.folder === "string" ? path.normalize(expandHome(P.workflow.folder)) : path.join(HARNESS_HOME, "projects", NAME, "workflow")
@@ -482,7 +513,7 @@ const release = (signal) => {
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, release)
 let updated
 try {
-    updated = run(...q.qmdCommand(qmd, ["update"]), { cwd: HOME, stdio: "inherit", env: qmdEnv })
+    updated = run(...q.qmdCommand(qmd, ["update"]), { cwd: HOME, stdio: "inherit", env: { ...qmdEnv, ...passOver(say) } })
 } finally {
     fs.rmSync(LOCK, { recursive: true, force: true })
     holding = false

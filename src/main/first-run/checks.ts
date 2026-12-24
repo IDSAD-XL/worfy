@@ -76,7 +76,7 @@ import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { claudeSignedIn } from '../vendors/claude/account'
 import { accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
 import { hasLegacyHarness, type PlanOptions } from '../harness/migrate/plan'
-import { MIN_NODE_MAJOR, modelPlan, profileDocsLanguages, QMD_NODE_NEED, QMD_VERSION, qmdState, type QmdHomes } from '../harness/qmd'
+import { MIN_NODE_MAJOR, missingFolders, modelPlan, profileDocsLanguages, QMD_NODE_NEED, QMD_VERSION, qmdState, type QmdHomes } from '../harness/qmd'
 import { programStart } from '../program'
 import { ghAccounts, isTokenVariable, parseAuthEntries, type AuthEntry } from '../github/auth-text'
 import { environmentEntry, environmentToken, removeVariableCommand, repoAccess, signInWithoutVariables, sourceText, tokenSource, variableHome, type RepoAccess, type TokenSource } from '../github/auth-diagnosis'
@@ -981,7 +981,19 @@ async function qmdRows(deps: CheckDeps, machine: Machine): Promise<QmdRows> {
   return { qmd, models, collections: await collections(deps, installed) }
 }
 
+/**
+ * The collections of each Project, and those of any Project, a removed one too, whose folder is gone: qmd passes them
+ * over at each update. The command beside the hint is that of the first one, the hint has them all.
+ */
 async function collections(deps: CheckDeps, qmdInstalled: boolean): Promise<Row> {
+  const set = await collectionsSet(deps, qmdInstalled)
+  const gone = await missingFolders({ ...deps.homes, env: deps.env, binDir: join(deps.homes.harnessHome, 'plugin', 'bin'), timeoutMs: deps.harnessScriptTimeoutMs })
+  if (gone.length === 0) return set
+  const hint = [set.hint, ...gone.map((each) => each.text)].filter((text) => text !== '').join('. ')
+  return { ...set, status: 'warn', detail: `${set.detail}; no folder for ${gone.map((each) => each.name).join(', ')}`, hint, command: gone[0]?.command ?? null }
+}
+
+async function collectionsSet(deps: CheckDeps, qmdInstalled: boolean): Promise<Row> {
   const projects = await deps.projects()
   const profiled = projects.filter((project) => project.profile !== null)
   if (profiled.length === 0) return row('ok', projects.length === 0 ? 'no connected Projects' : 'no connected Project has a Profile')

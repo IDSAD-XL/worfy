@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FirstRunActions, type Confirmation } from '../../src/main/first-run/actions'
 import { askAccount, HARNESS_SCRIPT_HINTS, oldHarnessPresent, runChecks, runTool, type AccountQuery, type CheckDeps, type ProjectProfile } from '../../src/main/first-run/checks'
@@ -740,6 +740,32 @@ describe('first-run checks', () => {
     expect(checkOf(report, 'qmd-collections').status).toBe('ok')
   })
 
+  it('qmd collections: a collection whose folder is gone is named with the command, by the script of the Harness itself; one of an older Harness changes nothing', async () => {
+    tools(...ALL_TOOLS, 'qmd')
+    const script = join(harnessHome, 'plugin', 'bin', 'qmd-collections')
+    mkdirSync(join(harnessHome, 'plugin', 'bin'), { recursive: true })
+    const config = join(home, '.config', 'qmd')
+    mkdirSync(config, { recursive: true })
+    const disk = join(home, 'disk')
+    writeFileSync(join(config, 'index.yml'), `collections:\n  disk:\n    path: ${JSON.stringify(disk)}\n    update: git pull\n`)
+    // The node of this run, not the stand-in, starts the script.
+    const env = loginEnv({ HOME: home, USERPROFILE: home, PATH: [NODE_DIR, bin].join(delimiter) })
+    const none = { projects: () => Promise.resolve([]) }
+    writeFileSync(script, nodeScript(`require(${JSON.stringify(join(REPO, 'harness', 'bin', 'qmd-collections'))})`))
+    const row = checkOf(await runChecks(deps(env, none)), 'qmd-collections')
+    expect(row).toMatchObject({ status: 'warn', detail: 'no connected Projects; no folder for disk', command: 'qmd collection remove disk' })
+    expect(row.hint).toContain(`disk: its folder ${disk} is not there`)
+    // Beside a Project without collections: its hint and its button stay.
+    const both = checkOf(await runChecks(deps(env, { projects: () => Promise.resolve([{ name: 'alpha', profile: 'alpha', collections: [] }]) })), 'qmd-collections')
+    expect(both).toMatchObject({ status: 'warn', detail: 'none for alpha; no folder for disk', actions: [{ id: 'qmd-collections' }] })
+    expect(both.hint).toMatch(/^Set them up: .*\. disk: its folder /)
+    // The usage error of an older Harness, and JSON of another form.
+    for (const answer of ['console.error("usage: qmd-collections <project>"); process.exit(2)', 'console.log(JSON.stringify({ missing: [] }))']) {
+      writeFileSync(script, nodeScript(answer))
+      expect(checkOf(await runChecks(deps(env, none)), 'qmd-collections')).toMatchObject({ status: 'ok', command: null })
+    }
+  })
+
   it('write nothing: every file in HOME, the Claude home and the Project keeps its mtime, and no file comes or goes', async () => {
     tools(...ALL_TOOLS, 'qmd')
     // A plugin folder, so the Harness check runs `claude plugin list` too.
@@ -961,7 +987,8 @@ describe('first-run actions', () => {
     expect(shown[0]?.message).toContain('alpha')
     expect(shown[0]?.detail).toContain(`${script} alpha`)
     expect(shown[0]?.detail).toContain('index.yml')
-    expect(calls().filter((line) => line.startsWith('qmd-collections'))).toEqual([])
+    // The row itself asks the script what is missing, which writes nothing.
+    expect(calls().filter((line) => line.startsWith('qmd-collections') && !line.startsWith('qmd-collections --missing'))).toEqual([])
   })
 
   it('qmd collections: Confirm runs the script for each Project without collections, then the checks run again', async () => {
@@ -970,7 +997,7 @@ describe('first-run actions', () => {
     const result = await actions(collectionsEnv(), [true], [], [ALPHA, { name: 'beta', profile: 'beta', collections: ['beta-docs'] }]).run('qmd-collections')
     expect(result.outcome).toBe('done')
     const log = calls()
-    const ran = log.filter((line) => line.startsWith('qmd-collections'))
+    const ran = log.filter((line) => line.startsWith('qmd-collections') && !line.startsWith('qmd-collections --missing'))
     expect(ran).toEqual([`qmd-collections alpha home=${harnessHome}`])
     // The checks ran again after the script.
     expect(log.slice(log.indexOf(ran[0] ?? '') + 1)).toEqual(expect.arrayContaining(['node --version', 'qmd --version']))

@@ -29,12 +29,15 @@ const { sameRepository, withoutUser } = createRequire(import.meta.url)(join(REPO
 /**
  * `qmd update`: each `update:` line as `bash -c <line>` in the folder of its collection, then the documents there. As in
  * qmd 2.8.3 the run ends at the first line that cannot start, and that is also a line whose folder is not there
- * (updateCollections in dist/cli/qmd.js); a collection without a line and without its folder has no documents.
+ * (updateCollections in dist/cli/qmd.js); a collection without a line and without its folder has no documents, and a
+ * file in the place of its folder ends the run (fast-glob throws ENOTDIR). index.yml is looked for as qmd does it, not
+ * as the Harness does: qmd knows no QMD_INDEX_YML.
  */
 const QMD = `#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path"), { spawnSync } = require("node:child_process")
 const q = require(process.env.STAND_IN_LIB)
-const file = q.indexYml(), args = process.argv.slice(2)
+const config = process.env.QMD_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(process.env.HOME, ".config"), "qmd")
+const file = path.join(config, "index.yml"), args = process.argv.slice(2)
 const blocks = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split(/\\n(?=  \\S)/).slice(1) : []
 const name = (block) => /^  (\\S+):/.exec(block)[1]
 const field = (block, key) => q.unquote((new RegExp("^    " + key + ":(.*)$", "m").exec(block) || ["", ""])[1])
@@ -52,6 +55,7 @@ if (args[0] === "update") {
       fs.appendFileSync(process.env.STAND_IN_OUT + ".log", run.error ? String(run.error) : run.stdout + run.stderr)
       if (run.status !== 0) process.exit(1)
     }
+    try { fs.readdirSync(cwd) } catch (error) { if (error.code === "ENOTDIR") throw error }
     files[name(block)] = fs.existsSync(cwd) ? fs.readdirSync(cwd).filter((each) => each.endsWith(".md")) : []
     const adr = path.join(cwd, "docs", "adr")
     if (fs.existsSync(adr)) read[name(block)] = fs.readdirSync(adr).map((each) => fs.readFileSync(path.join(adr, each), "utf8").trim())
@@ -560,7 +564,10 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     const log = join(dirname(copy), 'refresh.log')
     writeFileSync(join(copy, 'work'), 'a file in the place of the folder\n')
     expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
-    expect(readFileSync(log, 'utf8')).toMatch(/update rc=1\n/)
+    // Windows answers for a folder below a file as for one that is not there, and qmd goes on.
+    expect(readFileSync(log, 'utf8')).toContain(WINDOWS ? 'update rc=0\n' : 'update rc=1\n')
+    // The copy is there: to clone it again would change nothing.
+    expect(readFileSync(log, 'utf8')).toContain('remove the collection with: qmd collection remove site-tickets')
     writeFileSync(index, `collections:\n  mine: { path: /x, pattern: "**/*.md" }\n  notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n`)
     expect(await script(UPDATE_JOB, ...updateJob())).toMatchObject({ code: 0, stderr: '' })
     expect(readFileSync(log, 'utf8')).toMatch(/update rc=0\n/)
@@ -571,17 +578,17 @@ describe('a collection of the copy whose folder is not in the repository', () =>
   it('no folder is made where there is no copy, outside the copy, or for a line of the person', async () => {
     const { origin } = ticketless({}, { collections: ['site-tickets'] })
     recorded()
-    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect((await script('qmd-sync-main', 'site')).code).toBe(0)
     expect(existsSync(copy)).toBe(false)
     mkdirSync(copy, { recursive: true }) // empty: a clone still takes it
-    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect((await script('qmd-sync-main', 'site')).code).toBe(0)
     expect(readdirSync(copy)).toEqual([])
     clone(origin, copy)
     const elsewhere = join(home, 'elsewhere')
     for (const [path, update] of [[elsewhere, 'qmd-sync-main site'], [`${copy}-2`, 'qmd-sync-main site'], [join(copy, '.scratch'), 'git pull']] as const) {
       removeTestTree(join(root, 'notes'))
       recorded(path, update)
-      expect((await script('qmd-collections', 'site')).code).toBe(0)
+      expect((await script('qmd-sync-main', 'site')).code).toBe(0)
       expect(existsSync(path), path).toBe(false)
     }
     // Written inside the copy, but a link of the repository leads out of it.
@@ -589,8 +596,209 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     symlinkSync(elsewhere, join(copy, 'work'), 'junction')
     removeTestTree(join(root, 'notes'))
     recorded()
-    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect((await script('qmd-sync-main', 'site')).code).toBe(0)
     expect(readdirSync(elsewhere)).toEqual([])
+  })
+})
+
+describe('a collection whose folder is not there at all', () => {
+  const line = (project: string): string => `node "${slashed(join(BIN, 'qmd-sync-main'))}" ${project}`
+  /** The Project `site`, connected, and its copy deleted by a person (a cleaned ~/.cache). */
+  async function withoutCopy(): Promise<ReturnType<typeof repo>> {
+    const made = repo('client-a')
+    register('site', [made.work])
+    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    removeTestTree(copy)
+    return made
+  }
+  /** One more commit in main with another decision. */
+  function decide(work: string, text: string): void {
+    writeFileSync(join(work, 'docs', 'adr', '0001.md'), `${text}\n`)
+    git(work, 'commit', '-q', '-a', '-m', 'two')
+    git(work, 'push', '-q', 'origin', 'main')
+  }
+  const gone = async (): Promise<{ name: string; text: string; command: string | null }[]> => JSON.parse((await script('qmd-collections', '--missing')).stdout) as { name: string; text: string; command: string | null }[]
+
+  it('qmd-collections of the Project clones the copy again, and the next check of the Stop hook indexes it', async () => {
+    await withoutCopy()
+    writeFileSync(join(dirname(copy), 'last-index'), '')
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`cloned the copy of main: ${copy}`)
+    expect(adrOf(copy)).toBe('decision of client-a')
+    expect([existsSync(join(dirname(copy), 'refresh.lock')), existsSync(join(dirname(copy), 'last-index')), kept(), await gone()]).toEqual([false, false, [], []])
+    // Again: the copy is there, and nothing is cloned.
+    expect((await script('qmd-collections', 'site')).stdout).not.toContain('cloned')
+  })
+
+  it('a run that is killed before its clone is whole leaves no copy, and the next run is not held up by what it left', async () => {
+    await withoutCopy()
+    expect((await cutAtRename('kill', 'qmd-collections')).code).toBe(9)
+    expect([existsSync(copy), asides().length]).toEqual([false, 1])
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect([adrOf(copy), kept()]).toEqual(['decision of client-a', []])
+  })
+
+  it('a folder named in qmd.mirror.path is filled again by the same rules', async () => {
+    const mirror = join(root, 'mirror')
+    register('site', [repo('client-a').work], { mirror: { path: mirror } })
+    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    removeTestTree(mirror)
+    mkdirSync(mirror) // empty: taken, and not kept under another name
+    expect((await script('qmd-collections', 'site')).code).toBe(0)
+    expect([adrOf(mirror), readdirSync(root).filter((entry) => entry.startsWith('mirror'))]).toEqual(['decision of client-a', ['mirror']])
+  })
+
+  it.each([
+    ['the clone fails', (work: string) => git(work, 'remote', 'set-url', 'origin', pathToFileURL(join(root, 'gone.git')).href), 'failed: '],
+    ['the repository has no origin', (work: string) => git(work, 'remote', 'remove', 'origin'), 'has no origin to clone the copy from'],
+    ['files of a person are in the place of the copy', () => (mkdirSync(copy), writeFileSync(join(copy, 'mine.txt'), 'mine')), 'is not a git copy'],
+    ['a file is in the place of the copy', () => writeFileSync(copy, 'mine'), 'cannot be made: '],
+  ])('it cannot be cloned again: exit 1 with the reason, the lock let go (%s)', async (_name, spoil, reason) => {
+    const { work } = await withoutCopy()
+    spoil(work)
+    const run = await script('qmd-collections', 'site')
+    expect([run.code, run.stderr]).toEqual([1, expect.stringContaining(reason)])
+    expect(run.stderr).not.toContain('    at ')
+    expect(existsSync(join(dirname(copy), 'refresh.lock'))).toBe(false)
+  })
+
+  it('the copy that another run makes while this one waits for the end of an index update stays', async () => {
+    await withoutCopy()
+    const lock = join(dirname(copy), 'refresh.lock')
+    mkdirSync(lock)
+    writeFileSync(join(lock, 'pid'), String(process.pid))
+    let ended = false
+    const waiting = script('qmd-collections', 'site').finally(() => (ended = true))
+    // A script that does not wait has cloned long before this.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect([ended, existsSync(copy)]).toEqual([false, false])
+    clone(join(root, 'client-a.git'), copy)
+    writeFileSync(join(copy, 'mine.txt'), 'mine')
+    removeTestTree(lock)
+    const run = await waiting
+    expect([run.code, run.stdout.includes('cloned the copy'), existsSync(join(copy, 'mine.txt'))]).toEqual([0, false, true])
+  })
+
+  it('the command clones the copy only where that brings the folder back', async () => {
+    await withoutCopy()
+    const [cloning, removing] = [expect.stringContaining('qmd-collections') as string, 'qmd collection remove site-docs']
+    expect((await gone())[0]!.command).toEqual(cloning)
+    amend('site', { mode: 'silent' }) // it reads the Workflow folder now
+    expect((await gone())[0]!.command).toBe(removing)
+    amend('site', { mode: 'full' })
+    writeFileSync(index, readFileSync(index, 'utf8').replaceAll('site-main', 'an-older-folder'))
+    expect((await gone())[0]!.command).toBe(removing)
+  })
+
+  it('a Profile that cannot be read: it is to be mended, and no command removes the collection', async () => {
+    await withoutCopy()
+    writeFileSync(profileOf('site'), '{ "qmd": ')
+    expect((await gone())[0]).toEqual({ name: 'site-docs', text: expect.stringContaining(`mend the Profile ${profileOf('site')}, which cannot be read`) as string, command: null })
+    expect((await gone())[0]!.text).not.toContain('remove')
+  })
+
+  it('a name of several words is quoted in the command', async () => {
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  My Notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n    update: git pull\n`)
+    expect(await gone()).toMatchObject([{ name: 'My Notes', command: 'qmd collection remove "My Notes"' }])
+  })
+
+  it('a file in the place of the folder is named too', async () => {
+    const { origin, work } = repo('client-a')
+    register('site', [work], { collections: ['site-tickets'] })
+    clone(origin, copy)
+    writeFileSync(join(copy, 'tickets'), 'a file\n')
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  site-tickets:\n    path: ${JSON.stringify(join(copy, 'tickets'))}\n    update: ${JSON.stringify(line('site'))}\n`)
+    expect(await gone()).toMatchObject([{ name: 'site-tickets', command: 'qmd collection remove site-tickets' }])
+  })
+
+  it('the copy of index.yml cannot be written: the log says so, qmd stops as it would have, the lock is let go', async () => {
+    await withoutCopy()
+    writeFileSync(join(dirname(copy), 'update-config'), 'a file in the place of the folder')
+    await script(UPDATE_JOB, ...updateJob())
+    expect(readFileSync(join(dirname(copy), 'refresh.log'), 'utf8')).toMatch(/cannot be written, so qmd stops[^]*update rc=1\n/)
+    expect(existsSync(join(dirname(copy), 'refresh.lock'))).toBe(false)
+  })
+
+  it('collections a person made elsewhere get no copy they would not read', async () => {
+    register('site', [repo('client-a').work], { collections: ['notes'] })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n    pattern: "**/*.md"\n`)
+    expect(await script('qmd-collections', 'site')).toMatchObject({ code: 0, stderr: '' })
+    expect(existsSync(copy)).toBe(false)
+  })
+
+  /** `site` without its copy above `blog`, whose main branch has moved. `removed`: `site` is removed with --no-qmd. */
+  async function above(removed: boolean): Promise<string> {
+    await withoutCopy()
+    const { work } = repo('client-b')
+    clone(join(root, 'client-a.git'), copy)
+    register('blog', [work])
+    expect((await script('qmd-collections', 'blog')).code).toBe(0)
+    if (removed) expect((await script('project-connect', '--remove', 'site', '--no-qmd')).code).toBe(0)
+    removeTestTree(copy)
+    decide(work, 'a later decision')
+    expect((await qmdUpdate()).code).toBe(1)
+    return readFileSync(index, 'utf8')
+  }
+
+  it.each([
+    ['its Project is connected', false, 'qmd-refresh', () => ['--force', '--wait']],
+    ['its Project was removed with --no-qmd', true, 'qmd-refresh', () => ['--force', '--wait']],
+    ['its Project is connected; the update in the background', false, UPDATE_JOB, updateJob],
+    ['its Project was removed; the update in the background', true, UPDATE_JOB, updateJob],
+  ])('the other Projects are updated, and the log names the collection and the command (%s)', async (_name, removed, name, args) => {
+    const before = await above(removed)
+    await script(name, ...args())
+    const log = readFileSync(join(dirname(copy), 'refresh.log'), 'utf8')
+    expect(log).toMatch(/update rc=0\n/)
+    expect(searched()).toEqual({ 'blog-docs': ['a later decision'] })
+    expect(readFileSync(index, 'utf8')).toBe(before)
+    expect(existsSync(copy)).toBe(false)
+    const said = removed ? 'qmd collection remove site-docs' : `node "${join(BIN, 'qmd-collections')}" site`
+    expect(log.split('\n').find((each) => each.startsWith('site-docs: '))).toBe((await gone())[0]!.text)
+    expect(await gone()).toEqual(['site-docs', 'site-tickets'].map((each) => ({ name: each, text: expect.stringContaining(removed ? `qmd collection remove ${each}` : said) as string, command: removed ? `qmd collection remove ${each}` : said })))
+  })
+
+  it('the connection of another Project succeeds and says what was passed over', async () => {
+    await above(true)
+    register('shop', [repo('client-c').work])
+    const run = await script('qmd-collections', 'shop')
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain('qmd-collections: site-docs: its folder ')
+    expect(searched()).toEqual({ 'blog-docs': ['a later decision'], 'shop-docs': ['decision of client-c'] })
+  })
+
+  it('a collection of the person with a command of its own is passed over too, and comes back with its folder', async () => {
+    const [notes, disk] = [join(root, 'notes'), join(root, 'disk')]
+    mkdirSync(notes)
+    writeFileSync(join(notes, 'mine.md'), 'mine\n')
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  disk:\n    path: ${JSON.stringify(disk)}\n    update: "echo ran > ran.md"\n  notes:\n    path: ${JSON.stringify(notes)}\n    update: printf %s "$QMD_INDEX_YML" > index-seen\n`)
+    mkdirSync(dirname(copy), { recursive: true })
+    await script(UPDATE_JOB, ...updateJob())
+    // The scripts of the Harness that qmd starts read the real file.
+    expect(readFileSync(join(notes, 'index-seen'), 'utf8')).toBe(index)
+    expect(files()).toEqual({ disk: [], notes: ['mine.md'] })
+    expect(await gone()).toMatchObject([{ name: 'disk', command: 'qmd collection remove disk' }])
+    mkdirSync(disk)
+    await script(UPDATE_JOB, ...updateJob())
+    expect(files()).toEqual({ disk: ['ran.md'], notes: ['mine.md'] })
+    expect(await gone()).toEqual([])
+  })
+
+  it('--missing only reads, and does not name a folder that the next update makes itself', async () => {
+    const { origin, work } = repo('client-a')
+    register('site', [work], { collections: ['site-tickets'] })
+    expect(await gone()).toEqual([]) // no index.yml
+    clone(origin, copy)
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  site-tickets:\n    path: ${JSON.stringify(join(copy, 'work', 'tickets'))}\n    update: ${JSON.stringify(line('site'))}\n`)
+    expect(await gone()).toEqual([])
+    expect(existsSync(join(copy, 'work'))).toBe(false)
   })
 })
 
@@ -718,7 +926,7 @@ describe('the copy stays as it is', () => {
     // The first clone, and the pull of a copy that is the Project's own: some versions of git name the user of the URL there.
     removeTestTree(copy)
     const first = await script('qmd-collections', 'site')
-    expect(first.stderr).toContain('cloning http://127.0.0.1:1/team/site.git (main) into')
+    expect(first.stderr).toContain(`the copy ${copy} cannot be made: cloning http://127.0.0.1:1/team/site.git (main) failed: `)
     clone(b.origin, copy)
     git(copy, 'remote', 'set-url', 'origin', 'http://127.0.0.1:1/team/site.git')
     const pull = await scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-remote.cjs'))}`, ASK_URL: 'http://alice:s3cret@127.0.0.1:1/team/site.git' }, 'qmd-sync-main', 'site')
