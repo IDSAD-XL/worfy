@@ -69,7 +69,7 @@ export interface ShellState {
   awaitingInput: boolean
   /** A command runs (between C and D). */
   commandRunning: boolean
-  /** A program switched to the alternate screen and has not switched back. */
+  /** A program switched to the alternate screen and has not switched back, and its command still runs. */
   altScreen: boolean
   /** The exit code of the last finished command. */
   exitCode: number | null
@@ -399,6 +399,9 @@ export class ShellTracker {
         if (this.output !== null) this.lastOutput = this.output.text()
         this.output = null
         this.commandRunning = false
+        // The shell has its prompt back: a full-screen program that died without leaving the alternate
+        // screen (ssh lost its connection) holds the Terminal no more.
+        this.altScreen = false
         this.runningCommand = null
         return { type: 'command-finished', command, exitCode: signal.exitCode }
       }

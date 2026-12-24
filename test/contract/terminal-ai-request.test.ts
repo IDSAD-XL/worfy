@@ -664,6 +664,8 @@ type PanelAssist = Pick<AssistService, 'state' | 'subscribe' | 'request'>
 interface PanelOptions extends StartOptions {
   /** The service the channels ask, made from the real one; the real one without it. */
   assist?: (service: AssistService) => PanelAssist
+  /** The link the channels push to, made from the real one; the real one without it. */
+  link?: (link: ShellLink) => Pick<ShellLink, 'connected' | 'push' | 'onConnection'>
   /** The channels hear no event of the shells: a change can only come from the link or the settings. */
   noShellEvents?: boolean
 }
@@ -689,10 +691,11 @@ async function panel(options: PanelOptions = {}) {
   }
   const handlers = new Map<string, Listener>()
   const assist: PanelAssist = options.assist?.(s.service) ?? s.service
+  const link = options.link?.(s.link) ?? s.link
   await registerIpc(
     { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
     {
-      modules: { './terminal-ai-request.ts': async () => terminalAiRequestHandlers({ registry: () => shells, link: () => s.link, assist: () => Promise.resolve(assist) }) },
+      modules: { './terminal-ai-request.ts': async () => terminalAiRequestHandlers({ registry: () => shells, link: () => link, assist: () => Promise.resolve(assist) }) },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     },
   )
@@ -811,6 +814,76 @@ describe('the channels of the ⌘I panel', () => {
     await vi.waitFor(() => expect(p.registry.shellState(KEY)?.commandRunning).toBe(true), WAIT)
     expect(await p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })).toEqual({ ok: true, value: { ok: false, message: 'Terminal is busy' } })
     expect(p.requests()).toEqual([])
+  })
+
+  it('a full-screen program that died without leaving the alternate screen (ssh lost its connection): the panel answers', async (context) => {
+    needsZsh(context)
+    const p = await panel()
+    p.answers(answering())
+    // What a Terminal gets from vim or tmux on the far side of an ssh that then dies.
+    await p.t.run("printf '\\e[?1049h'; false")
+    expect(p.registry.shellState(KEY)).toMatchObject({ commandRunning: false, awaitingInput: true })
+    expect(await p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect((await p.probe()).line).toBe(ANSWER), WAIT)
+  })
+
+  it('a full-screen program that runs still holds the Terminal: the model is not asked', async (context) => {
+    needsZsh(context)
+    const p = await panel()
+    p.answers(answering())
+    p.t.type("printf '\\e[?1049h'; sleep 2\r")
+    await vi.waitFor(() => expect(p.registry.shellState(KEY)?.altScreen).toBe(true), WAIT)
+    expect(await p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })).toEqual({ ok: true, value: { ok: false, message: 'Terminal is busy' } })
+    expect(p.requests()).toEqual([])
+  })
+
+  it('a command that starts while the request waits cancels it: the line typed since stays', async (context) => {
+    needsZsh(context)
+    const p = await panel()
+    p.answers(answering(2500))
+    const pending = p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })
+    await sleep(300)
+    await p.t.run('true')
+    // At once, not when the model has answered.
+    expect(await pending).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    p.t.type('echo typed-after-the-command')
+    await vi.waitFor(async () => expect((await p.probe()).line).toBe('echo typed-after-the-command'), WAIT)
+    await sleep(2500)
+    expect((await p.probe()).line).toBe('echo typed-after-the-command')
+    expect(p.requests().filter((entry) => !entry.cancelled)).toEqual([])
+  })
+
+  it('a request whose command still runs is "Cancelled", not "The shell is gone"', async (context) => {
+    needsZsh(context)
+    const p = await panel()
+    p.answers(answering(1200))
+    const pending = p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })
+    await sleep(300)
+    p.t.type('sleep 3\r')
+    expect(await pending).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(p.registry.shellState(KEY)?.commandRunning).toBe(true)
+  })
+
+  it('a shell that takes no insert is gone only when it is not connected any more: one that is has just left its line for a command', async (context) => {
+    needsZsh(context)
+    let gone = false
+    let pushed = false
+    const p = await panel({
+      link: (link) => ({
+        connected: (terminal) => !(gone && pushed) && link.connected(terminal),
+        push: () => {
+          pushed = true
+          return false
+        },
+        onConnection: (listener) => link.onConnection(listener),
+      }),
+    })
+    p.answers(answering(0))
+    const ask = () => p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })
+    expect(await ask()).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    pushed = false
+    gone = true
+    expect(await ask()).toEqual({ ok: true, value: { ok: false, message: 'The shell is gone' } })
   })
 
   it('a request the panel cancels puts nothing into the line', async (context) => {

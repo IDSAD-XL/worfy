@@ -179,6 +179,60 @@ describe('the Fix button of a Terminal Node', () => {
     expect(screen.queryByTestId('terminal-fix-refused')).toBeNull()
   })
 
+  describe('where the focus goes when the answer comes', () => {
+    const elsewhere: HTMLTextAreaElement[] = []
+    /** A field somewhere else in the window, the input of another Session, with the focus in it. */
+    const typeElsewhere = (): HTMLTextAreaElement => {
+      const field = document.createElement('textarea')
+      elsewhere.push(field)
+      document.body.append(field)
+      act(() => field.focus())
+      expect(document.activeElement).toBe(field)
+      return field
+    }
+    afterEach(() => {
+      for (const field of elsewhere.splice(0)) field.remove()
+    })
+    const answered = (main: FakeMain) => answer(callsOf(main, 'terminalAi.fix.run')[0], { ok: true, value: { ok: true } })
+
+    it('the user went on to another field: it stays there', async () => {
+      const main = await terminalNode({ available: true })
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      const field = typeElsewhere()
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before)
+      expect(document.activeElement).toBe(field)
+    })
+
+    it('on the Fix button, or on nothing: to the terminal', async () => {
+      const main = await terminalNode({ available: true })
+      const button = screen.getByRole('button', { name: 'Fix' })
+      act(() => button.focus())
+      fireEvent.click(button)
+      expect(document.activeElement).toBe(button)
+      const before = focused.count
+      await answered(main)
+      expect(focused.count).toBe(before + 1)
+
+      act(() => main.changed({ available: true }))
+      expect(document.activeElement).toBe(document.body)
+      fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+      await answer(callsOf(main, 'terminalAi.fix.run')[1], { ok: true, value: { ok: true } })
+      expect(focused.count).toBe(before + 2)
+    })
+
+    it('a press keeps the focus in this Terminal, and takes it from a field outside: nothing typed on there ends up in the line', async () => {
+      await terminalNode({ available: true })
+      const button = screen.getByRole('button', { name: 'Fix' })
+      // fireEvent answers false when the default, the focus going to the button, was prevented.
+      typeElsewhere()
+      expect(fireEvent.mouseDown(button)).toBe(true)
+      act(() => screen.getByRole('button', { name: 'Close terminal' }).focus())
+      expect(fireEvent.mouseDown(button)).toBe(false)
+    })
+  })
+
   it('a refusal shows its reason in an error toast of the window that stays; the button stays; the next press takes the toast down', async () => {
     const main = await terminalNode({ available: true })
     vi.useFakeTimers()

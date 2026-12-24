@@ -465,6 +465,17 @@ describe('the channels of the Fix button', () => {
     expect(s.requests()).toEqual([])
   })
 
+  it('a full-screen program that died without leaving the alternate screen (ssh lost its connection): Fix answers', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering())
+    // What a Terminal gets from vim or tmux on the far side of an ssh that then dies.
+    await s.run("printf '\\e[?1049h'; false")
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    expect(await s.fix()).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect(await s.line()).toBe(ANSWER), WAIT)
+  })
+
   it('an answer that comes after a new command started is not put into the line', async (context) => {
     needsZsh(context)
     const s = await start()

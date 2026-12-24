@@ -11,14 +11,15 @@
 // src/main/terminal-ai/features/command-request.ts), with the line the panel read off the screen of
 // the Terminal, and the command of the answer goes to the
 // shell as `insert`: it lands in the line and never runs. One request per Terminal: a new one, the
-// panel closing (`terminalAi.request.cancel`) and the client going cancel the one before. Neither the
-// words, nor the line, nor the answer reach the log or an error.
+// panel closing (`terminalAi.request.cancel`), the client going and a command that starts in the shell,
+// from whichever screen, cancel the one before: the line it was asked for is gone. Neither the words,
+// nor the line, nor the answer reach the log or an error.
 import { clientOf, type Client } from '../clients'
 import type { ShellEvent, ShellState } from '../terminal/osc'
 import { appAssist, type AssistService } from '../terminal-ai/assist'
 import { NOT_READY, refusalText, requestCommand } from '../terminal-ai/features/command-request'
 import type { ShellLink } from '../terminal-ai/shell-link'
-import { terminalAiRequest, terminalAiRequestCancel, terminalAiRequestChanged, terminalAiRequestState, type TerminalAiRequestState } from '../../shared/ipc/terminal-ai-request'
+import { REQUEST_CANCELLED, terminalAiRequest, terminalAiRequestCancel, terminalAiRequestChanged, terminalAiRequestState, type TerminalAiRequestState } from '../../shared/ipc/terminal-ai-request'
 import { featureEnabled } from '../../shared/terminal-ai/settings'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { terminalKey, terminalNodeRegistry, terminalShellLink } from './terminal'
@@ -40,7 +41,8 @@ export function terminalAiRequestHandlers(deps: TerminalAiRequestDeps): HandlerM
   const watched = new WeakSet<Client>()
   /** The request of the panel in flight, by Terminal. */
   const inFlight = new Map<string, { abort: AbortController; client: Client | undefined }>()
-  let wired: Promise<void> | null = null
+  let shellsWired = false
+  let assistWired: Promise<void> | null = null
 
   const stateOf = async (key: string): Promise<TerminalAiRequestState> => {
     const assist = await deps.assist()
@@ -66,15 +68,25 @@ export function terminalAiRequestHandlers(deps: TerminalAiRequestDeps): HandlerM
     for (const key of followed.keys()) void refresh(key).catch(() => undefined)
   }
 
-  /** The sources of a change, listened to from the first call on. */
+  /**
+   * The sources of a change, listened to from the first call on. The shells first and at once, so no
+   * command that starts is missed while the assist service loads; the settings after it.
+   */
   const wire = (): Promise<void> => {
-    wired ??= (async () => {
-      const assist = await deps.assist()
+    if (!shellsWired) {
+      shellsWired = true
       deps.link().onConnection((key) => void refresh(key).catch(() => undefined))
-      deps.registry().onShellEvent((key) => void refresh(key).catch(() => undefined))
+      deps.registry().onShellEvent((key, event) => {
+        // A new command starts: the answer would replace a line typed after it.
+        if (event.type === 'command-started') inFlight.get(key)?.abort.abort()
+        void refresh(key).catch(() => undefined)
+      })
+    }
+    assistWired ??= (async () => {
+      const assist = await deps.assist()
       assist.subscribe(refreshAll)
     })()
-    return wired
+    return assistWired
   }
 
   const leave = (client: Client): void => {
@@ -118,12 +130,14 @@ export function terminalAiRequestHandlers(deps: TerminalAiRequestDeps): HandlerM
       inFlight.set(key, { abort, client })
       if (client !== undefined) watch(client)
       try {
+        await wire()
         const answer = await requestCommand({ shellState: (terminal) => deps.registry().shellState(terminal), assist: deps.assist }, key, text, line, abort.signal)
         if (answer === null) return { ok: false, message: NOT_READY }
-        if (!answer.ok) return { ok: false, message: refusalText(answer) ?? 'Cancelled' }
-        if (abort.signal.aborted) return { ok: false, message: 'Cancelled' }
+        if (!answer.ok) return { ok: false, message: refusalText(answer) ?? REQUEST_CANCELLED }
+        if (abort.signal.aborted) return { ok: false, message: REQUEST_CANCELLED }
         // The command lands in the line; Enter stays the user's.
-        if (!link.push(key, { type: 'insert', text: answer.command })) return { ok: false, message: 'The shell is gone' }
+        // A shell that still counts as connected but takes nothing has left its line: a command is starting.
+        if (!link.push(key, { type: 'insert', text: answer.command })) return { ok: false, message: link.connected(key) ? REQUEST_CANCELLED : 'The shell is gone' }
         return { ok: true }
       } finally {
         if (inFlight.get(key)?.abort === abort) inFlight.delete(key)

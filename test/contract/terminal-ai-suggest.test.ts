@@ -606,6 +606,16 @@ describe('the Suggestion from the model on a real zsh', () => {
     expect(shown(t.text())).not.toMatch(ZSH_ERROR)
   })
 
+  it('after a full-screen program that died without leaving the alternate screen (ssh lost its connection) the model is asked again', async () => {
+    const { t, answers, askAbout } = await start()
+    answers([{ feature: 'suggest', match: TYPED, answer: ANSWER, delayMs: 0 }])
+    await t.run("printf '\\e[?1049h'; false")
+    t.type(TYPED)
+    const ask = await askAbout(TYPED)
+    expect(await t.greyShown('untu bash')).toMatch(lineWithGrey(TYPED, 'untu bash'))
+    expect(ask.shows).toEqual(['untu bash'])
+  })
+
   it('typing while the answer is awaited cancels the ask, and the old answer is not shown', async () => {
     const { t, answers, requests, askAbout, claims } = await start()
     answers([
