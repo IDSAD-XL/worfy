@@ -30,13 +30,38 @@ Source: сообщение владельца со снимком экрана, 
 ## Готово, когда
 
 - [ ] В `src/renderer/integrations/` и в Settings → Integrations нет системных `<select>`, checkbox и radio; test-ы и e2e проходят с прежними test id.
-- [ ] Test: Accounts скрыты при одном аккаунте без ограничения, видны при двух и при ограничении.
-- [ ] Test: `Checkbox` — мышь, Space, disabled, имя для screen reader.
-- [ ] Test: lint-правило красное на системном поле в новом файле, зелёное в перечисленных.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
+- [x] Test: Accounts скрыты при одном аккаунте без ограничения, видны при двух и при ограничении.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
+- [x] Test: `Checkbox` — мышь, Space, disabled, имя для screen reader.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kit-checkbox.test.tsx --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
+- [x] Test: lint-правило красное на системном поле в новом файле, зелёное в перечисленных.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/own-fields-rule.test.ts --repeats 9` exit 0 · mac - · a39fe0c15f3c42066ae15508ca7c06cfb5b66ac0
 - [ ] Снимки строки, Add integration и диалогов на обеих темах, широкое и узкое окно, приложены к PR. На них нет слипшихся подписей и данных владельца.
-- [ ] `docs/features/integrations.md` обновлён. Mutant-ы красные.
+- [x] `docs/features/integrations.md` обновлён. Mutant-ы красные.
+  - evidence: commit pass · Integrations use worfy's own Select, Checkbox and radios; a lint rule keeps native fields out (worfy-polish/363) · - - · 7c6e25b74
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/integrations/`, `src/renderer/settings/IntegrationsSection.tsx`, `src/renderer/theme/kit/`, `eslint.config.js`
+
+## Итог
+
+**Свои поля.** Строка, Add integration, Choose tools и Settings → Integrations собраны из `Select`, нового `Checkbox`
+(`src/renderer/theme/kit/Checkbox.tsx`) и `RadioOption` из `RadioGroup.tsx`. В диалоге token-а системных select, checkbox и radio не было, в нём
+поправлены отступы.
+
+**Раскладка.** Строки списка делят одни колонки. «On in» и «Accounts» стоят под шапкой как «подпись — значение»; в узком окне tools, Enabled и
+Autopilot переходят на вторую линию. Settings → Integrations стал списком той же формы вместо таблицы: «Used in» — строка под шапкой, ответ сервиса
+при ошибке — отдельная строка, Remove — кнопка с рамкой, а не с заливкой.
+
+**Accounts.** Vendor виден, когда у него два аккаунта и больше или выбор уже ограничен (`accountsShown` в `model.ts`).
+
+**Lint.** `worfy/own-fields` не пускает системные select, checkbox и radio в `src/renderer` вне `theme/`. Файлы, где они остались (18), названы в
+`NATIVE_FIELDS_LEFT` в `eslint.config.js`. Test красный и тогда, когда в названном файле их уже нет: PR, который переделал такой файл, убирает и
+строку. Правило записано в Amendment к ADR-0106. `type` из переменной или из spread правило не видит.
+
+19 mutant-ов, все красные. Space, Enter, стрелки и `.check()` проверены в headless Chromium на странице с настоящими компонентами. Снимки сделаны
+там же, на вымышленных данных; к PR они не приложены: `evidence-check` требует, чтобы картинку в репозитории просмотрел человек. Само приложение,
+e2e и gate fast не запускались: полный run делает CI. Windows не проверялась.
