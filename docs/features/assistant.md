@@ -170,7 +170,10 @@ first three items, each with Prepare or Open; and "Was this summary useful?" wit
 "Done on its own", "Your actions". The tab shows the last 200 rows; the journal keeps 14 days.
 
 **Chat** is the conversation. The user writes at any moment in the box at the foot ("Ask Assistant, or tell it what to
-change…"); Enter sends, Shift+Enter starts a new line. The answer comes when the Assistant's Session ends; until then
+change…"); Enter sends, Shift+Enter starts a new line. The box grows with its text to 200 pixels, as a Session's field
+does, then scrolls, and is one line again after a send. What is typed and not sent stays as its draft: it is there after
+another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
+take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant's Session ends; until then
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
 answered." after the next start. Under each message is the time it was written, in 24 h (an answer shows the
 time it came); a message of another day has its date before the time, and the tooltip gives the full time. What the Assistant wrote on its own wakes (morning, batch, urgent) joins the

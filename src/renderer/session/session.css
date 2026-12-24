@@ -2054,6 +2054,13 @@
   object-fit: cover;
 }
 
+/* An attachment of a draft that is gone (worfy-polish ticket 368): the reason stands under the field. */
+.w-attachment[data-gone],
+.w-attachment-thumb[data-gone] .w-attachment-thumb__open {
+  border-color: var(--blocked-ring);
+  border-style: dashed;
+}
+
 /* The name and the size, for a screen reader only: the eye has the title on hover. */
 .w-attachment-thumb__label {
   position: absolute;

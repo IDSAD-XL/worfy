@@ -4,7 +4,6 @@ import {
   fileTooLarge,
   imageTooLarge,
   tooManyAttachments,
-  type Attachment,
   type AttachmentSource,
   type AttachResult,
 } from '../../shared/agent/attachments'
@@ -74,27 +73,33 @@ export async function readFiles(all: readonly File[], kind: FileKind, room: numb
   return { sources, refused }
 }
 
-/** Has main check the read files for the Session `sessionId`; main is not asked about none. */
-export async function checkFiles({ sources, refused }: ReadFiles, sessionId: string, invoke: AttachInvoke): Promise<AttachOutcome> {
+/**
+ * Has main check the read files for the Session `sessionId`; main is not asked about none. `holder`: the images are for a
+ * draft of that holder, and main keeps a copy of them for it (drafts.ts, draftHolder).
+ */
+export async function checkFiles({ sources, refused }: ReadFiles, sessionId: string, invoke: AttachInvoke, holder?: string): Promise<AttachOutcome> {
   if (sources.length === 0) return { results: [], refused }
-  const result = await invoke('agent.attach', { sessionId, sources })
+  const result = await invoke('agent.attach', { sessionId, sources, ...(holder === undefined ? {} : { holder }) })
   return result.ok ? { results: result.value.results, refused } : { results: [], refused: [...refused, result.error] }
 }
 
 /** Reads the files, then has main check them. */
-export async function attachFiles(files: readonly File[], kind: FileKind, room: number, sessionId: string, invoke: AttachInvoke): Promise<AttachOutcome> {
-  return checkFiles(await readFiles(files, kind, room), sessionId, invoke)
+export async function attachFiles(files: readonly File[], kind: FileKind, room: number, sessionId: string, invoke: AttachInvoke, holder?: string): Promise<AttachOutcome> {
+  return checkFiles(await readFiles(files, kind, room), sessionId, invoke, holder)
 }
+
+/** An attachment main took, with the hash of the copy it keeps of an image for the draft. */
+export type Taken = Pick<Extract<AttachResult, { ok: true }>, 'attachment' | 'ref'>
 
 /**
  * What a field makes of main's answer when it comes: the attachments it still has `room` for, and
  * the problem to show — every refusal, and the names left out — or null when there is none.
  */
-export function takeAttached({ results, refused }: AttachOutcome, room: number): { taken: Attachment[]; problem: string | null } {
-  const ok = results.flatMap((result) => (result.ok ? [result.attachment] : []))
+export function takeAttached({ results, refused }: AttachOutcome, room: number): { taken: Taken[]; problem: string | null } {
+  const ok = results.flatMap((result) => (result.ok ? [{ attachment: result.attachment, ref: result.ref }] : []))
   const fits = Math.max(0, room)
   const taken = ok.slice(0, fits)
-  const left = ok.slice(fits).map((attachment) => attachment.name)
+  const left = ok.slice(fits).map(({ attachment }) => attachment.name)
   const reasons = [...refused, ...results.flatMap((result) => (result.ok ? [] : [result.error])), ...(left.length > 0 ? [tooManyAttachments(left)] : [])]
   return { taken, problem: reasons.length > 0 ? reasons.join('\n') : null }
 }

@@ -117,11 +117,17 @@ its Vendor. Picking a hit opens the Session. The details are in [App shell](app-
 
 **Read-only view.** A Session started elsewhere opens in the same view, marked "Read-only: started in terminal" or "Read-only:
 started in Claude desktop". A Subagent's opens as "Read-only: Subagent transcript". Without a file it says "No transcript of this
-Session yet". A Session worfy started on a Session Node, a Product Session too, opens here while it does not run, for example
-after a restart of worfy. Its source reads "worfy" and its line "Not running — Resume to continue", with Resume beside it.
-Resume continues the Session on its Node with the Node's Vendor and kind, as the Node's own Resume does, and the view
-becomes the live one. A refusal of Resume shows next to the button. While worfy runs that Session, the line reads "Running
-in worfy", and Open shows the live view. A Codex thread started outside worfy opens there too: its transcript is read from Codex, whole, its answers
+Session yet". A Session worfy started, a Product Session and an earlier conversation of the Orchestrator too, opens here
+while it does not run, for example after a restart of worfy or from "In transcripts". Its source reads "worfy" and its
+line "Not running — Resume to continue", with Resume beside it. Resume continues the Session on its Node with the Node's
+Vendor and kind, as the Node's own Resume does, or on a new Node when none names it, and the view becomes the live one. A
+refusal of Resume shows next to the button. While worfy runs that Session, the line reads "Running in worfy", and Open
+shows the live view. The Orchestrator's current conversation reads "The Orchestrator's conversation" while it does not
+run, with Open to the Orchestrator. A Session of worfy that a process outside worfy runs reads "Still running in terminal"
+or "Still running in Claude desktop" and has no Resume until that process ends. Where a Session was started goes by the
+rule of the history ([Sessions](sessions.md)). Until the Canvas's Nodes and the live Sessions are read, the line is
+"Read-only" with no button. A Codex thread worfy started has Resume while a Node names it, a read-only one too; without a
+Node it reads "Read-only: started in worfy", and its Resume is in the history. A Codex thread started outside worfy opens there too: its transcript is read from Codex, whole, its answers
 are labelled `codex`, and its chip says `unknown`, because Codex does not say whether the thread still runs. While a Subagent's transcript is open, the back arrow or ⌘[ goes to what started it.
 
 #### Windows
@@ -175,7 +181,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
-| Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts` |
+| Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts`, `src/renderer/session/session-source.ts` |
 | Loading and following a file | `src/renderer/claude-home/useClaudeHome.ts` |
 
 **Data flow.** The renderer asks `claudeHome.transcript` for the last window. Main reads the lines, parses them and answers events

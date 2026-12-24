@@ -404,6 +404,16 @@ describe('Team reviewer in Project settings', () => {
     expect(within(section()).getByRole('status').textContent).toBe('The Session has started on the Canvas. Save or Cancel your changes to see it.')
   })
 
+  it('an edit made after the press of "Build" and before its answer keeps the window open too', async () => {
+    main.answers['projects.reviewer.build'] = { ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } }
+    const { onClose } = await open()
+    fireEvent.click(button('Build'))
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: '/ship-ticket {epic} {NN} now' } })
+    await act(async () => {})
+    expect(onClose).not.toHaveBeenCalled()
+    expect(within(section()).getByRole('status').textContent).toContain('The Session has started on the Canvas.')
+  })
+
   it('"Build" and "Delete" of a Project on a Linked machine go to that Machine', async () => {
     main.answers['projects.reviewer.get'] = { ok: true, value: { status: 'built', builtAt: BUILT_AT, pullRequests: 4 } }
     main.answers['projects.reviewer.build'] = { ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } }

@@ -13,6 +13,9 @@
 // (what the renderer has: a pasted image, a dropped file) or `agent.attachPick` (main's own file
 // dialog, behind "+"); `agent.commands` lists the slash commands and skills of the Session.
 //
+// worfy-polish ticket 368: `agent.attach` keeps a copy of an image for the draft it is attached to, and
+// `agent.draftImages` tells main which of those copies the drafts still have.
+//
 // Ticket 21: outside bypassPermissions Claude Code asks before tools; the request arrives as a
 // `permission_request` event and `agent.permission` answers it.
 //
@@ -154,22 +157,33 @@ export const agentSideAnswer = eventChannel(
 /** What main makes of each thing attached, in the order given: an attachment, or why it was refused. */
 const attachResults = z.object({ results: z.array(attachResultSchema) })
 
+/** Whose drafts hold an image: a uuid the storage of the window has (src/renderer/session/drafts.ts). */
+const holder = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'the holder must be a uuid')
+
 /** Checks pasted and dropped things, and copies what needs copying (src/main/agent/attachments.ts). */
 /**
- * `keep`: main also keeps a copy of each image it answers, `<sha256>.<ext>` in its images folder, and
+ * `holder`: main keeps a copy of each image for the draft of a message, and names it in `ref`, until agent.draftImages
+ * says no draft of that holder has it (worfy-polish ticket 368); an image whose copy it could not write is attached all
+ * the same, with no `ref`. `keep`: main also keeps a copy of each image it answers, `<sha256>.<ext>` in its images folder, and
  * refuses an image whose copy it could not write; a `kept` source reads such a copy back (the images
  * of comments on quotes, worfy-polish ticket 102).
  */
 export const agentAttach = invokeChannel(
   'agent.attach',
-  z.object({ sessionId, sources: z.array(attachmentSourceSchema).min(1).max(MAX_ATTACHMENTS), keep: z.boolean().default(false) }),
+  z.object({ sessionId, sources: z.array(attachmentSourceSchema).min(1).max(MAX_ATTACHMENTS), keep: z.boolean().default(false), holder: holder.optional() }),
   attachResults,
   'project',
   'write',
 )
 
-/** "+": main's file dialog; no results when the user cancels it. */
-export const agentAttachPick = invokeChannel('agent.attachPick', z.object({ sessionId }), attachResults, 'desktop')
+/** "+": main's file dialog; no results when the user cancels it. `holder` as in agent.attach. */
+export const agentAttachPick = invokeChannel('agent.attachPick', z.object({ sessionId, holder: holder.optional() }), attachResults, 'desktop')
+
+/**
+ * Every image the drafts of `holder` have now, by its `ref`: main deletes the copies it kept for that holder's drafts
+ * and no draft has any more (src/main/agent/draft-images.ts; worfy-polish ticket 368).
+ */
+export const agentDraftImages = invokeChannel('agent.draftImages', z.object({ holder, refs: z.array(z.string().regex(/^[0-9a-f]{64}$/)) }), z.object({}), 'project', 'write')
 
 /** The slash menu's rows: the slash commands and skills Claude Code reports for the Session. */
 export const agentCommands = invokeChannel('agent.commands', z.object({ sessionId }), z.object({ commands: z.array(slashCommandSchema) }), 'project', 'read')
@@ -370,6 +384,7 @@ declare module './channels' {
     'agent.sideAnswer': typeof agentSideAnswer
     'agent.attach': typeof agentAttach
     'agent.attachPick': typeof agentAttachPick
+    'agent.draftImages': typeof agentDraftImages
     'agent.commands': typeof agentCommands
     'agent.interrupt': typeof agentInterrupt
     'agent.moveToBackground': typeof agentMoveToBackground

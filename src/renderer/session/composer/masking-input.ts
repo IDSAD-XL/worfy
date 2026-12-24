@@ -137,10 +137,10 @@ export interface TakenChoice {
   /**
    * The message was not sent, and its text, its files or both are back in the field: so are its choices, and with
    * neither back none are. When something `stands` in the field by then, or a level was chosen in it meanwhile, the level
-   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back with
-   * the text alone, since the next message's text did not ask for it.
+   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back only
+   * with a text that finds none `typed` there, since the next message's text did not ask for it.
    */
-  giveBack(back: { text: boolean; files: boolean; stands: boolean }): void
+  giveBack(back: { text: boolean; files: boolean; typed: boolean; stands: boolean }): void
 }
 
 /** What main answered for a Session. */
@@ -186,14 +186,11 @@ function hidingBoth(now: ProjectMasking | undefined, back: ProjectMasking | unde
 const sameSession = (one: DraftSession, other: DraftSession): boolean => one.sessionId === other.sessionId || one.conversation === other.conversation
 
 /** The level of the field, and whose it is while the field is empty, once a message that was not sent is back in it. */
-function levelBack({ now, back, chosenIn, text, standing, here, project }: {
+function levelBack({ now, back, standing, here, project }: {
   /** The choices of the field now. */
   now: DraftMasking | null
-  /** The level the message went at; none: the Project's. It was chosen in the Session `chosenIn`. */
+  /** The level the message went at; none: the Project's. */
   back: ProjectMasking | undefined
-  chosenIn: DraftSession | null
-  /** The message's text is back, not its files alone. */
-  text: boolean
   /** Something stood in the field already, in the Session `here`. */
   standing: boolean
   here: DraftSession | null
@@ -204,14 +201,11 @@ function levelBack({ now, back, chosenIn, text, standing, here, project }: {
   const meanwhile = chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))
   if (standing || meanwhile) {
     const override = hidingBoth(chosen.override, back, project)
-    return override === chosen.override ? chosen : { override, levelOf: standing || text ? null : chosenIn }
+    return override === chosen.override ? chosen : { override, levelOf: null }
   }
-  // A text takes its level to whichever Session has the draft; files alone leave it with the one it was chosen in.
-  return { override: back, levelOf: text ? null : chosenIn }
+  // What came back, a text or files, takes its level to whichever Session has the draft.
+  return { override: back, levelOf: null }
 }
-
-/** The fields shown now with a file in them, by draft: a file is its field's alone, so the draft does not tell of it. */
-const withFiles = new Map<string, Set<object>>()
 
 /**
  * The Masking of the input field of Session `sessionId` and its conversation (the SDK session id); the choices are of
@@ -275,27 +269,14 @@ export function useInputMasking(sessionId: string | null, conversation: string |
       showSubscribeError('projects.settings.changed', error)
     }
   }, [running, draft])
-  const field = useRef({})
-  useLayoutEffect(() => {
-    if (draft === undefined || !content.files) return
-    const [me, those] = [field.current, withFiles.get(draft) ?? new Set<object>()]
-    withFiles.set(draft, those.add(me))
-    return () => {
-      those.delete(me)
-      if (those.size === 0) withFiles.delete(draft)
-    }
-  }, [draft, content.files])
   // What another Session's level was chosen for is in the field: the level is this Session's from now on, so emptying
   // the text by hand keeps it, as it does there. Written into a field that was empty, the text is not that level's.
   const wasEmpty = useRef(false)
-  // The files of a send that failed are on their way back into the field: not written there, they have their level.
-  const comingBack = useRef(false)
   // The Session it was taken over for last: once each, so two fields of one draft never take it from each other in turn.
   const takenFor = useRef<string | null>(null)
   useLayoutEffect(() => {
-    const written = wasEmpty.current && !empty && !comingBack.current
+    const written = wasEmpty.current && !empty
     wasEmpty.current = empty
-    if (!empty) comingBack.current = false
     if (empty || sessionId === null || stored?.override === undefined) return
     if (written && !levelHere) setStored({ ...stored, override: undefined })
     else if (stored.levelOf === null || (!levelHere && takenFor.current !== sessionId)) {
@@ -346,18 +327,16 @@ export function useInputMasking(sessionId: string | null, conversation: string |
       setPreviewOf(null)
       return {
         choice: choice(),
-        giveBack: ({ text, files, stands }) => {
+        giveBack: ({ text, files, typed, stands }) => {
           if (text && preview) setPreviewOf(sessionId)
           if (!text && !files) return
-          comingBack.current = files && !stands
           const [hereThen, byProject] = [hereNow.current, projectNow.current]
-          const standing = stands || (draft !== undefined && withFiles.has(draft))
           setStored((now) => {
-            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereThen, project: byProject })
+            const level = levelBack({ now, back: override ?? undefined, standing: stands, here: hereThen, project: byProject })
             if (stored === null) return now === null ? null : { ...now, ...level }
             // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
             const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
-            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
+            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text && !typed ? stored.reveal : [])])] } : { ...now, ...level }
           })
         },
       }

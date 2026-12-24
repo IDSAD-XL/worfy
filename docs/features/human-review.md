@@ -101,7 +101,7 @@ Claude Code loads the `.claude/skills/` of an added directory, so `/human-review
 **"Team reviewer" in "Project settings…".** The section shows `Not built`, `Built <date>, <N> PRs`, or
 `Too little history: <N> of 30`, or `Not available: <reason>` when the Profile folder cannot be read. The date is when the person kept the result, else the last whole read of the
 history; after an update the person accepted, it is the date of that update, and `<N>` adds the pull requests the
-update read. "Build" starts the generator's Session and closes the dialog, unless a field of the dialog was edited: then the
+update read. "Build" starts the generator's Session and closes the dialog, unless a field of the dialog was edited or "Edit profile" is open over it: then the
 dialog stays open and says the Session has started. Once the reviewer is built, "Update" takes its
 place. "Delete" asks first, then erases the private folder and nothing else.
 

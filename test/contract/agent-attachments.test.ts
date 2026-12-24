@@ -3,11 +3,12 @@
 // refuses a wrong shape and drops keys outside the contract; what reaches Claude Code is the
 // message whole, image blocks included; nothing is written into the Project or the Claude home.
 // worfy-ui ticket 28: the prompt event names the attachments without paths or bytes, and main keeps
-// one copy of each sent image, `<data>/attachments/images/<sha256>.<ext>`.
+// one copy of each sent image, `<data>/attachments/images/<sha256>.<ext>`. worfy-polish ticket 368: it
+// keeps one of an image of a message not sent yet too, until no draft has it (agent-draft-images.test.ts).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, unlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -420,6 +421,99 @@ describe('agent.attach and agent.attachPick', () => {
     expect(results.slice(0, 20).every((each) => each.ok)).toBe(true)
     expect(results[20]).toEqual({ ok: false, name: 'f20.txt, f21.txt', error: 'A message takes up to 20 attachments: f20.txt, f21.txt left out' })
     expect(readdirSync(attachmentsDir)).toHaveLength(20)
+  })
+
+  // worfy-polish ticket 368: what was attached and not sent yet stays in the field over a change of Session and a restart.
+  describe('for a draft (`holder`)', () => {
+    const HOLDER = '11111111-1111-4111-8111-111111111111'
+    const marks = join('data', 'attachments', 'drafts')
+    /** The marks written long ago: a fresh one is left alone for a minute. */
+    const age = async () => {
+      const dir = join(scratch, marks)
+      for (const name of readdirSync(dir)) await utimes(join(dir, name), new Date(2026, 0, 1), new Date(2026, 0, 1))
+    }
+    const pasted = { kind: 'pasted', name: 'shot.png', data: PNG.toString('base64') } as const
+    const kept = { kind: 'kept', name: 'shot.png', ref: PNG_REF, mediaType: 'image/png' } as const
+
+    it('an image is kept by its hash until no draft has it; a file is not copied for it', async () => {
+      await writeFile(join(outside, 'shot.png'), PNG)
+      const h = await harness('message-input', [join(outside, 'shot.png')])
+      const id = await h.start()
+      await writeFile(join(project, 'a.txt'), 'a')
+      const { results } = await h.ok<{ results: unknown[] }>('agent.attach', { sessionId: id, sources: [pasted, { kind: 'path', path: join(project, 'a.txt') }], holder: HOLDER })
+      expect(results).toEqual([
+        { ok: true, attachment: image, ref: PNG_REF },
+        { ok: true, attachment: { kind: 'file', name: 'a.txt', path: join(project, 'a.txt'), size: 1, copied: false } },
+      ])
+      expect(await h.ok('agent.attachPick', { sessionId: id, holder: HOLDER })).toEqual({ results: [{ ok: true, attachment: image, ref: PNG_REF }] })
+      expect(readdirSync(imagesDir)).toEqual([`${PNG_REF}.png`])
+      await age()
+      await h.ok('agent.draftImages', { holder: HOLDER, refs: [PNG_REF] })
+      expect(await h.ok('agent.attach', { sessionId: id, sources: [kept] })).toEqual({ results: [{ ok: true, attachment: image }] })
+      await h.ok('agent.draftImages', { holder: HOLDER, refs: [] })
+      expect(readdirSync(imagesDir)).toEqual([])
+      expect(await h.ok('agent.attach', { sessionId: id, sources: [kept] })).toMatchObject({ results: [{ ok: false, name: 'shot.png' }] })
+    })
+
+    it.each(['sent', 'kept with a comment'])('an image %s stays once its draft is gone', async (how) => {
+      const h = await harness()
+      const id = await h.start()
+      await h.ok('agent.attach', { sessionId: id, sources: [pasted], holder: HOLDER })
+      if (how === 'sent') {
+        await h.ok('agent.send', { sessionId: id, text: 'look', attachments: [image] })
+        await vi.waitFor(() => expect(h.results()).toBe(1))
+      } else await h.ok('agent.attach', { sessionId: id, sources: [pasted], keep: true })
+      expect(readdirSync(join(scratch, marks))).toEqual([])
+      await h.ok('agent.draftImages', { holder: HOLDER, refs: [] })
+      expect(readdirSync(imagesDir)).toEqual([`${PNG_REF}.png`])
+    })
+
+    it('without a holder, and for an image main could not copy, there is no hash; the image is taken all the same', async () => {
+      const h = await harness()
+      const id = await h.start()
+      expect(await h.ok('agent.attach', { sessionId: id, sources: [pasted] })).toEqual({ results: [{ ok: true, attachment: image }] })
+      expect(existsSync(imagesDir)).toBe(false)
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await mkdir(dirname(imagesDir), { recursive: true })
+      await writeFile(imagesDir, 'a file where the folder goes')
+      expect(await h.ok('agent.attach', { sessionId: id, sources: [pasted], holder: HOLDER })).toEqual({ results: [{ ok: true, attachment: image }] })
+    })
+
+    it('a file attached before is looked at again: as it is now, or the reason a send would give; nothing is copied', async () => {
+      const h = await harness()
+      const id = await h.start()
+      await writeFile(join(outside, 'notes.txt'), 'notes')
+      await writeFile(join(project, 'a.txt'), 'a')
+      const paths = [{ kind: 'path', path: join(outside, 'notes.txt') }, { kind: 'path', path: join(project, 'a.txt') }]
+      const { results } = await h.ok<{ results: { attachment: { name: string; path: string; copied: boolean } }[] }>('agent.attach', { sessionId: id, sources: paths })
+      const again = results.map(({ attachment: { name, path, copied } }) => ({ kind: 'attached', name, path, copied }))
+      const before = readdirSync(attachmentsDir)
+      expect(await h.ok('agent.attach', { sessionId: id, sources: again })).toEqual({ results })
+      await writeFile(join(project, 'a.txt'), 'longer')
+      await unlink(results[0]!.attachment.path)
+      const now = await h.ok<{ results: { ok: boolean; name?: string; error?: string }[] }>('agent.attach', { sessionId: id, sources: again })
+      expect(now.results[1]).toMatchObject({ ok: true, attachment: { name: 'a.txt', size: 6 } })
+      expect(now.results[0]).toMatchObject({ ok: false, name: 'notes.txt' })
+      const send = await h.call('agent.send', { sessionId: id, text: 'go', attachments: [results[0]!.attachment] })
+      expect(send).toEqual({ ok: false, error: `agent.send failed: ${now.results[0]!.error}` })
+      expect(readdirSync(attachmentsDir)).toEqual(before)
+    })
+
+    it('a path outside the Project named as an attached one is refused, as a send refuses it', async () => {
+      const h = await harness()
+      const id = await h.start()
+      await writeFile(join(outside, 'secret.txt'), 'secret')
+      const { results } = await h.ok<{ results: { ok: boolean }[] }>('agent.attach', { sessionId: id, sources: [false, true].map((copied) => ({ kind: 'attached', name: 'secret.txt', path: join(outside, 'secret.txt'), copied })) })
+      expect(results.map((each) => each.ok)).toEqual([false, false])
+    })
+
+    it('refuses a holder that is no uuid and a hash that is no sha256: both name files', async () => {
+      const h = await harness()
+      const id = await h.start()
+      expect(await h.call('agent.attach', { sessionId: id, sources: [pasted], holder: '../../x' })).toMatchObject({ ok: false })
+      expect(await h.call('agent.draftImages', { holder: '../../x', refs: [] })).toMatchObject({ ok: false })
+      expect(await h.call('agent.draftImages', { holder: HOLDER, refs: ['../x'] })).toMatchObject({ ok: false })
+    })
   })
 
   it('refuses attachPick for a Session that does not exist, without opening the dialog', async () => {
