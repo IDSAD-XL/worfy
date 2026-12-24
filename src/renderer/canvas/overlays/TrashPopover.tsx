@@ -9,6 +9,7 @@ import { invoke, subscribe } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { Popover } from '../../theme/kit/Popover'
+import { trashReason } from '../history'
 import './trash.css'
 
 export const order = 30
@@ -69,10 +70,10 @@ export default function TrashPopover() {
 
   if (projectId === undefined) return null
 
-  const restore = (label: string) => {
+  const restore = (entry: TrashEntry) => {
     setError(undefined)
-    void invoke('trash.restore', { projectId, label }).then((result) => {
-      if (!result.ok) setError(result.error)
+    void invoke('trash.restore', { projectId, label: entry.label }).then((result) => {
+      if (!result.ok) setError(trashReason(result.error, { entry }))
     })
   }
 
@@ -102,7 +103,7 @@ export default function TrashPopover() {
                 {entry.title ?? entry.nodeId}
               </span>
               <span className="w-trash__time">{ago(entry.trashedAt, openedAt)}</span>
-              <button type="button" className="w-trash__restore" {...writeAction(readOnly, () => restore(entry.label))}>
+              <button type="button" className="w-trash__restore" {...writeAction(readOnly, () => restore(entry))}>
                 Restore
               </button>
             </li>
