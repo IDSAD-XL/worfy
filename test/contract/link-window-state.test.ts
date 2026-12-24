@@ -75,7 +75,7 @@ it('the open "Link a machine" gets the new address of this Machine after a chang
   })
   const a = await bench.machine('alpha')
   await a.service.stop()
-  a.service = await LinkService.start({ dataDir: a.dataDir, buildKind: 'packaged', buildVersion: '0.2.0+bench', listenHost: '127.0.0.1', listInterfaces: true, hostname: () => 'alpha.local', networkInterfaces: interfaces })
+  a.service = await LinkService.start({ dataDir: a.dataDir, buildKind: 'packaged', buildVersion: '0.2.0+bench', listenHost: '127.0.0.1', listInterfaces: true, hostname: () => 'alpha', networkInterfaces: interfaces })
   const { state } = await windowOn(a.service, 'link.open', { networkInterfaces: interfaces, networkPollMs: 20 })
   const port = bench.portOf(a)
   expect(state.addresses).toEqual([`192.168.1.20:${port}`])
