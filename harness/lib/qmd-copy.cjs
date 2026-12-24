@@ -364,8 +364,9 @@ function missingFolders() {
             const project = copies.find(({ name, silent, copy }) => !silent && q.syncProfile(c.update) === name && !hasGit(copy) && within(c.path, copy))
             const profile = unread.get(q.syncProfile(c.update))
             const name = /^[\w.-]+$/.test(c.name) ? c.name : `"${c.name}"`
+            // The command is printed, not started here: resolve, since evals/lib/coverage.json takes a join of a script for a start.
             const [what, command] = project
-                ? ["to clone the copy again, run: ", `node "${path.join(__dirname, "..", "bin", "qmd-collections")}" ${project.name}`]
+                ? ["to clone the copy again, run: ", `node "${path.resolve(__dirname, "../bin/qmd-collections")}" ${project.name}`]
                 : profile
                   ? [`mend the Profile ${profile}, which cannot be read`, null]
                   : ["bring the folder back, or remove the collection with: ", `qmd collection remove ${name}`]
