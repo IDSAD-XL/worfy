@@ -21,10 +21,31 @@ Command palette → «In transcripts»: разговор Orchestrator-а и Sess
 
 ## Готово, когда
 
-- [ ] Test: Orchestrator текущий и прежний, Claude desktop, terminal, Session worfy, живой процесс вне worfy.
-- [ ] `docs/features/sessions.md` говорит то же. Mutant-ы красные.
+- [x] Test: Orchestrator текущий и прежний, Claude desktop, terminal, Session worfy, живой процесс вне worfy.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-read-only-resume.test.tsx test/unit/history-popover.test.tsx --repeats 9` exit 0 · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
+- [x] `docs/features/sessions.md` говорит то же. Mutant-ы красные.
+  - evidence: test-run pass · `pnpm lint` exit 0 with check-feature-docs, 18 mutants red · mac - · 08fa06298dce4860048dc08e6d4ca58aad954203
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/HistoryPopover.tsx`
+
+## Итог
+
+**Одно правило на оба места.** Правило History вынесено в `src/renderer/session/session-source.ts`, по нему говорит и окно Session только для чтения.
+Session Claude desktop без Node больше не называется «started in terminal». Transcript без `entrypoint` в обоих местах берёт место у своего
+read-only Node; раньше History в этом случае всегда говорила «terminal».
+
+**Orchestrator.** Текущий разговор: «The Orchestrator's conversation» (пока он работает, «Running in worfy») и Open, который ведёт к Orchestrator-у.
+Прежний: `worfy` и Resume, как его строка в History.
+
+**Процесс вне worfy.** Session worfy, которую продолжили в terminal или Claude desktop, говорит «Still running in terminal» или «Still running in
+Claude desktop». Это те же слова, которыми main отказывает в Resume; кнопки нет, пока процесс жив. У Session, начатой в terminal и ещё живой, строка
+прежняя, «Read-only: started in terminal»: она верна, а Resume там никогда не было.
+
+**Рядом.** Thread Codex, начатый в worfy и без Node, говорит «Read-only: started in worfy» без Resume: main ищет Session без Node только у Claude Code,
+Node для такого thread-а ставит Resume в History. Пока о Session ничего не известно, строка просто «Read-only».
+
+Test-ы: `test/unit/session-read-only-resume.test.tsx`, `test/unit/history-popover.test.tsx`. 18 mutant-ов, все красные. Описание: `docs/features/sessions.md`
+и `docs/features/transcripts-and-usage.md`. Приложение и e2e не запускались, gate fast не запускался: полный run делает CI. Windows не проверялась.
