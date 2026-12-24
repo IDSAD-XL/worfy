@@ -82,7 +82,7 @@ type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }
  * `server`: for a tool of an MCP server, the one its name leads to in the process that asks (AskServer); an answer
  * remembered for another one under the same name does not answer the request. It never goes out with the event either.
  * `agent`: the Subagent that asks, by the Vendor's id (Claude: agentID, the id of its task; Codex: its thread); absent or
- * null — the main thread, whose request ends with its turn. It does not go out with the event.
+ * null — the main thread, whose request ends with its turn; UNKNOWN_AGENT (permissions.ts) — not known. It does not go out with the event.
  */
 export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer; agent?: string | null }
 

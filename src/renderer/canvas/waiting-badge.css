@@ -1,0 +1,27 @@
+/* The badges of WaitingBadge.tsx: a status chip that is also a button. */
+.w-badge-button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  /* Rounded at rest too: the hover veil of a control fills the box (worfy-polish ticket 221). */
+  border-radius: var(--radius-button);
+  background: none;
+  font: inherit;
+}
+.w-badge-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Their row under the header of the Orchestrator Node (nodes/OrchestratorNode.tsx): the header has no room beside its
+   title, state and button. No row while nothing waits. */
+.w-waiting-row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3) 0;
+}
+.w-waiting-row:empty {
+  display: none;
+}

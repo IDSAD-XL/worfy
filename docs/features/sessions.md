@@ -485,11 +485,12 @@ request either, the chat says the Session waits for an answer this window cannot
 
 **A request of a Subagent in the background.** The end of a turn cancels the requests of that turn only. A permission
 request or a question of a Subagent that works on in the background keeps its card, and the answer goes to that
-Subagent. The Session is `idle` meanwhile and takes messages; its Node shows "Needs permission" or "Waits for answer",
-"Needs you" lists the request, and "Restart when idle" waits. A turn that starts meanwhile is at `needs_permission`
-until the answer. The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
+Subagent. The Session is `idle` meanwhile and takes messages; its Node shows "Needs permission" or "Waits for answer"
+(the Orchestrator's Node in a row under its header), "Needs you" lists the request, and "Restart when idle" waits. A
+turn that starts meanwhile is at `needs_permission` until the answer. The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
 background ends and no turn runs, on Interrupt of a later turn, on `/clear`, and when the Session closes, restarts or
-crashes. A request worfy cannot match to a Subagent waits as long as any of them lives. Codex does not list its
+crashes. A request worfy cannot match to a Subagent waits as long as any of them lives; a proposed Profile change is
+always such a request, since the tool is not told who calls it. Codex does not list its
 Subagents: a request of one waits until its own turn or thread ends, or Codex withdraws it.
 
 **Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message

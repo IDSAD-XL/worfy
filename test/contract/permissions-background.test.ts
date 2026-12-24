@@ -9,10 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LaunchApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { PARK_EXPIRED_HINT, PARK_LIMIT_MS } from '../../src/main/agent/auto-approve/park'
 import { fakeQueryFactory, FakeReleases } from '../../src/main/agent/fake-query'
+import { UNKNOWN_AGENT } from '../../src/main/agent/permissions'
+import { PROFILE_CHANGE_SUBJECT, profileChangeAsker } from '../../src/main/agent/profile-change'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { sessionsOf } from '../../src/main/ipc/update'
 import { idle } from '../../src/main/update/idle'
-import { CANCELLED_MESSAGE } from '../../src/main/vendors/claude/session'
+import { CANCELLED_MESSAGE, claudeSessions } from '../../src/main/vendors/claude/session'
+import type { SessionStart } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { removeTestTree } from '../remove'
@@ -35,6 +38,8 @@ let base: string
 let registry: SessionRegistry
 let releases: FakeReleases
 let requests: QueryRequest[]
+/** What the driver got to start the Session with: its gate among it. */
+let started: SessionStart | null
 let events: AgentEvent[]
 
 beforeEach(() => {
@@ -42,6 +47,7 @@ beforeEach(() => {
   mkdirSync(join(base, 'project'))
   mkdirSync(join(base, 'scripts'))
   requests = []
+  started = null
   events = []
   releases = new FakeReleases()
 })
@@ -58,10 +64,17 @@ const PARKS: LaunchApproval = { mode: () => 'on', environment: () => ({}), judge
 async function turn(lines: unknown[], { parks = false } = {}): Promise<Session> {
   writeFileSync(join(base, 'scripts', 'turn.jsonl'), [message, init, ...lines].map((line) => JSON.stringify(line)).join('\n') + '\n')
   const factory = fakeQueryFactory({ scriptsDir: join(base, 'scripts'), script: 'turn', record: () => undefined, releases })
-  registry = new SessionRegistry((request) => {
+  const claude = claudeSessions((request) => {
     requests.push(request)
     return factory(request)
-  }, () => null, () => null)
+  }, { model: () => null, effort: () => null })
+  registry = new SessionRegistry({
+    start: (opts) => {
+      started = opts
+      return claude.start(opts)
+    },
+    resume: (id, opts) => claude.resume(id, opts),
+  })
   const sink = (_id: string, event: AgentEvent): void => void events.push(event)
   const session = parks
     ? registry.start(join(base, 'project'), undefined, sink, DEFAULT_SETTINGS, { unattended: true, approval: PARKS })
@@ -85,6 +98,16 @@ async function ask(agent: string | null, command: string): Promise<Asked> {
   let answer: unknown
   void requests[0]!.canUseTool('Bash', { command }, { signal: wait.signal, toolUseID: `toolu_${command}`, ...(agent === null ? {} : { agentID: agent }) }).then((got) => (answer = got))
   const opened = () => events.find((event) => event.type === 'permission_request' && (event.input as { command?: string }).command === command)
+  await vi.waitFor(() => expect(opened()).toBeDefined())
+  return { answer: () => answer, requestId: (opened() as { requestId: string }).requestId, withdraw: () => wait.abort() }
+}
+
+/** A call of `profile_propose`, as the canvas makes it: the tool is not told which thread called. */
+async function propose(): Promise<Asked> {
+  const wait = new AbortController()
+  let answer: unknown
+  void profileChangeAsker(started!)({ field: 'workflow.ci_check', current: null, proposed: 'ci-ok', reason: 'one check covers every job' }, wait.signal).then((got) => (answer = got))
+  const opened = () => events.find((event) => event.type === 'permission_request' && event.subject === PROFILE_CHANGE_SUBJECT)
   await vi.waitFor(() => expect(opened()).toBeDefined())
   return { answer: () => answer, requestId: (opened() as { requestId: string }).requestId, withdraw: () => wait.abort() }
 }
@@ -143,6 +166,17 @@ describe('a request of a Subagent in the background waits on after the end of th
     expect(open(session)).toHaveLength(1)
     expect(session.answerQuestion(open(session)[0] ?? '', [{ selected: ['Disk'], other: null }])).toBe(true)
     expect(await reply).toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which cache?': 'Disk' } } })
+  })
+
+  it('a proposed Profile change, whose caller worfy does not know: it waits while a Subagent lives, and names no one', async () => {
+    const session = await turn([tasks(task('t1')), release('turn'), result, release('rest')])
+    await listed(session, 't1')
+    const asked = await propose()
+    await endTurn(session)
+    expect(open(session)).toEqual([asked.requestId])
+    expect(JSON.stringify([events, session.openRequests()])).not.toContain(UNKNOWN_AGENT)
+    session.answerPermission(asked.requestId, 'allow')
+    await vi.waitFor(() => expect(asked.answer()).toBe('accept'))
   })
 
   it('an agent that never listed its tasks: the request waits, and the Session is not free', async () => {
@@ -298,6 +332,39 @@ describe('what takes such a request off', () => {
     releases.release('then')
     await gone(session, asked)
     expect(session.state).toBe('error')
+  })
+
+  describe('a proposed Profile change, whose caller worfy does not know', () => {
+    /** The Session idle after its turn with the proposal open; `next`: what the script does once released. */
+    async function proposed(then: unknown[], live = [task('t1')]): Promise<{ session: Session; asked: Asked }> {
+      const session = await turn([tasks(...live), release('turn'), result, release('then'), ...then, release('rest')])
+      await listed(session, ...live.map((each) => each.task_id))
+      const asked = await propose()
+      await endTurn(session)
+      return { session, asked }
+    }
+
+    it('no Subagent lives: the end of the turn', async () => {
+      const { session, asked } = await proposed([], [])
+      await gone(session, asked)
+      expect(asked.answer()).toBe('cancelled')
+    })
+
+    it.each([
+      ['the last Subagent ended', [tasks()], async () => undefined],
+      ['/clear', [cleared], async () => undefined],
+      ['Interrupt of the next turn', [init, { fake: 'wait_interrupt' }, result], async (session: Session) => {
+        await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+        expect(await session.interrupt()).toBe(true)
+      }],
+      ['the Session closes', [], async (session: Session) => session.close()],
+    ] as const)('%s', async (_name, then, act) => {
+      const { session, asked } = await proposed([...then])
+      expect(open(session)).toEqual([asked.requestId])
+      releases.release('then')
+      await act(session)
+      await gone(session, asked)
+    })
   })
 
   it('a Force stop of the run', async () => {

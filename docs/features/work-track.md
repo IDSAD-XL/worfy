@@ -122,7 +122,8 @@ colour it shows, the latest of those.
    colour: the agent's process stopped with one, or a part of a turn ended with one (not one you interrupted). Both come
    from worfy's journal of the Session's states, carry no text on the lane and name themselves in the tooltip with fixed
    words, `Waits for you · permission` or `Turn ended with an error`, and their times. A wait not answered yet grows
-   up to now. They are not work: no hours and no Epic lane. A Session of the Canvas with no transcript yet, such as one
+   up to now, past the end of the turn too when a Subagent in the background asked. A wait whose end the journal lost ends
+   where the Session worked on with no open request, or stopped. They are not work: no hours and no Epic lane. A Session of the Canvas with no transcript yet, such as one
    waiting on its first call, gets its lane by its Node's title when it has a wait or an error in the period.
 3. **Gate runs**: each gate run of the Project's worktrees.
 

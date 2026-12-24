@@ -7,6 +7,7 @@
 // permission mode and no Always allow of the tool call answers it — only a person does. Its subject is a name no
 // tool has, and it offers no `allow_always`, so the gate neither answers it from its list nor learns from it:
 // every proposal is asked anew.
+import { UNKNOWN_AGENT } from './permissions'
 import { shownValue, type ProfileChangeAsker, type ProfileChangeProposal } from '../mcp/canvas-server'
 import type { PermissionOption } from '../../shared/agent/events'
 import type { SessionStart } from '../vendors/session'
@@ -47,6 +48,8 @@ export function profileChangeAsker(opts: Pick<SessionStart, 'permissions' | 'una
       blockedPath: null,
       suggestions: [],
       options: PROFILE_CHANGE_OPTIONS.map((option) => ({ ...option })),
+      // A canvas tool is not told which thread called it: it may be a Subagent in the background (worfy-polish ticket 408).
+      agent: UNKNOWN_AGENT,
       signal,
     })
     if (picked === null) return 'cancelled'

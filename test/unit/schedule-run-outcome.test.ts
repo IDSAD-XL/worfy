@@ -301,7 +301,7 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(next.take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
   })
 
-  it("a Subagent's request that waits on after the turn: answered, the run goes on; a run a person took over names no request that still waits (worfy-polish ticket 408)", () => {
+  it("a Subagent's request that waits on after the turn: answered, the run goes on; a run a person took over says that it waited (worfy-polish ticket 408)", () => {
     const open = (): RunWatch => {
       const watch = new RunWatch('Claude Code', () => PLANNED)
       for (const event of [tasks('t1'), parked('r1'), state('needs_permission')]) watch.take(event)
@@ -315,7 +315,7 @@ describe('RunWatch: the events of the Session make the outcome', () => {
 
     const written = open()
     written.take(queue('And the docs?'))
-    expect(written.take(result())).toEqual(needsYou('you wrote in its Session'))
+    expect(written.take(result())).toEqual(needsYou('Bash waited for your answer when the run ended'))
   })
 
   it('a turn that starts while the request waits is a new turn: its own end is judged', () => {
@@ -333,7 +333,8 @@ describe('RunWatch: the events of the Session make the outcome', () => {
       for (const event of [parked('r1'), state('needs_permission')]) watch.take(event)
       return watch
     }
-    expect(open().take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+    // Codex lists no tasks: its Subagent may wait on in the Session, so the words do not say the wait is over.
+    expect(open().take(result())).toEqual(needsYou('Bash waited for your answer when the run ended'))
     expect(open().take(result({ isError: true, error: 'API Error: 500' }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 500' } }])
     expect(open().take(result({ interrupted: true }))).toEqual(needsYou('its turn was interrupted'))
     const answered = open()
@@ -739,8 +740,8 @@ describe('ScheduledRuns: one run', () => {
 
     it('open at a clean end: Needs you, whose own item stays', async () => {
       const h = await endedWith([result()])
-      expect(h.lines.at(-1)).toMatchObject({ outcome: { kind: 'needs-you', reason: 'Bash stopped waiting before you answered' }, worktree: WORKTREE })
-      expect(h.items.at(-1)?.text).toBe('Nightly audit needs you: Bash stopped waiting before you answered')
+      expect(h.lines.at(-1)).toMatchObject({ outcome: { kind: 'needs-you', reason: 'Bash waited for your answer when the run ended' }, worktree: WORKTREE })
+      expect(h.items.at(-1)?.text).toBe('Nightly audit needs you: Bash waited for your answer when the run ended')
       expect(h.resolvedItems).toEqual([])
       expect(h.removed).toEqual([])
     })

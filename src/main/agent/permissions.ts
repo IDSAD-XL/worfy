@@ -57,6 +57,12 @@ export type { CanUseToolHandler, PermissionAnswer, PermissionRequestOptions } fr
 /** How an open request ended: an option picked, questions answered or declined, or cancelled. */
 type Outcome = { kind: 'option'; id: string } | { kind: 'answers'; answers: Record<string, string> } | { kind: 'declined' } | { kind: 'cancelled' }
 
+/**
+ * The `agent` of a request worfy cannot match to the thread that asked: not the main thread's, whose turn cannot end
+ * with a call of its own open, and no id of a Subagent. It waits as long as any Subagent may live. Shown to no one.
+ */
+export const UNKNOWN_AGENT = 'worfy:unknown-agent'
+
 interface Pending {
   /** What an `allow_always` answer to it remembers: `remember` of the request, else its subject; null: nothing, and none remembered answers it. */
   key: string | null

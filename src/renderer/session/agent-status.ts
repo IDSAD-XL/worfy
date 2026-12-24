@@ -288,13 +288,13 @@ function ending(status: AgentStatus, subagents: ReadonlyMap<string, Thread>, kee
 
 /**
  * What still waits once the turn ended: not what the main thread or a foreground Subagent asked, but a request of a
- * Subagent in the background (worfy-polish ticket 408). One of a call this list does not know stays, too: the steps of a
+ * Subagent in the background (worfy-polish ticket 408). One of no call or of a call this list does not know stays, too: the steps of a
  * Subagent are kept apart (store.ts), and main resolves what it takes off by itself.
  */
 function waitingOn(status: AgentStatus): readonly Waiting[] {
   const over = new Set(callsOf(status.main))
   for (const [key, thread] of status.subagents) if (!status.background.has(key)) for (const call of callsOf(thread)) over.add(call)
-  return status.waiting.filter((each) => each.toolUseId !== null && !over.has(each.toolUseId))
+  return status.waiting.filter((each) => each.toolUseId === null || !over.has(each.toolUseId))
 }
 
 /** The status after one more event of the Session; `index` is the event's place in the Session's list of events. */

@@ -401,8 +401,8 @@ describe('the waits and errors of the Sessions from their journals of states (wo
       waitLine('2026-02-20T08:05:00.000Z', 'end', 'r-old'),
       waitLine('2026-03-06T11:50:00.000Z', 'start', 'r-2', 'question'),
     ])
-    // A wait with no end in the journal ends when the Session went idle.
-    await journal(B, [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-3'), { at: T('2026-03-04T13:20:00.000Z'), kind: 'state', state: 'idle' }])
+    // A wait with no end in the journal ends when the Session closed.
+    await journal(B, [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-3'), { at: T('2026-03-04T13:20:00.000Z'), kind: 'state', state: 'closed' }])
     // The journal of a Session of no Node and no transcript of this Project is not read.
     await journal('e0e0e0e0-0000-4000-8000-00000000000e', [waitLine('2026-03-05T10:00:00.000Z', 'start', 'r-4')])
 
@@ -439,6 +439,42 @@ describe('the waits and errors of the Sessions from their journals of states (wo
     expect(stateFacts(without)).toEqual([])
     expect(brief(empty)).toEqual(brief(without))
     expect(empty.sessions).toEqual(without.sessions)
+  })
+
+  it('draws a wait past the end of the turn to its own end: a Subagent in the background asked (worfy-polish ticket 408)', async () => {
+    const state = (at: string, value: string) => ({ at: T(at), kind: 'state', state: value })
+    const waits = [
+      state('2026-03-04T09:00:00.000Z', 'busy'),
+      waitLine('2026-03-04T09:01:00.000Z', 'start', 'r-8'),
+      state('2026-03-04T09:01:00.001Z', 'needs_permission'),
+      result('2026-03-04T09:02:00.000Z', false),
+      state('2026-03-04T09:02:00.001Z', 'idle'),
+      // The next turn begins with the request open.
+      state('2026-03-04T09:10:00.000Z', 'busy'),
+      state('2026-03-04T09:10:00.001Z', 'needs_permission'),
+      result('2026-03-04T09:12:00.000Z', false),
+      state('2026-03-04T09:12:00.001Z', 'idle'),
+    ]
+    await journal(A, waits)
+    const drawn = async () => stateFacts(await service().read(PROJECT, WEEK, { wait: true }))
+    expect(await drawn()).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:01:00.000Z'), null, null]])
+    await journal(A, [...waits, waitLine('2026-03-04T09:40:00.000Z', 'end', 'r-8')])
+    expect(await drawn()).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:01:00.000Z'), iso('2026-03-04T09:40:00.000Z'), 'ok']])
+  })
+
+  it('a wait whose own end the journal lost ends where the Session worked with no request open, not now', async () => {
+    const state = (at: string, value: string) => ({ at: T(at), kind: 'state', state: value })
+    const asked = waitLine('2026-03-04T09:01:00.000Z', 'start', 'r-9')
+    const ended = async (...lines: unknown[]) => {
+      await journal(A, [state('2026-03-04T09:00:00.000Z', 'busy'), asked, ...lines] as never)
+      return stateFacts(await service().read(PROJECT, WEEK, { wait: true })).map((fact) => fact[4])
+    }
+    // Answered in the turn: it leaves needs_permission.
+    expect(await ended(state('2026-03-04T09:01:00.001Z', 'needs_permission'), state('2026-03-04T09:05:00.000Z', 'busy'))).toEqual([iso('2026-03-04T09:05:00.000Z')])
+    // Over between the turns: the next one begins and does not wait. The later start of the Session is not its end.
+    expect(await ended(state('2026-03-04T09:06:00.000Z', 'idle'), state('2026-03-04T09:07:00.000Z', 'busy'), state('2026-03-04T09:08:00.000Z', 'idle'), state('2026-03-05T09:00:00.000Z', 'starting'))).toEqual([iso('2026-03-04T09:07:00.000Z')])
+    // A turn that has only begun may wait yet: the line of it is about to be written.
+    expect(await ended(state('2026-03-04T09:06:00.000Z', 'idle'), state('2026-03-04T09:07:00.000Z', 'busy'))).toEqual([null])
   })
 
   it('ends a wait with no end when the Session starts again: a wait does not outlive its process', async () => {

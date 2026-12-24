@@ -114,9 +114,9 @@ async function runLeftToThePerson(tool: string): Promise<void> {
   const { ended } = await runs.start(SCHEDULE_ID, 'scheduled', now)
   asks(`left-${tool}`, tool)
   turnEnds()
-  expect((await ended).outcome).toEqual({ kind: 'needs-you', reason: `${tool} stopped waiting before you answered` })
+  expect((await ended).outcome).toEqual({ kind: 'needs-you', reason: `${tool} waited for your answer when the run ended` })
 }
-const LEFT: [string, string] = ['Write stopped waiting before you answered', 'new']
+const LEFT: [string, string] = ['Write waited for your answer when the run ended', 'new']
 
 /** worfy quits under the run, and starts again over the same files; answers the line it cut off. */
 async function restart(): Promise<ScheduledRun> {
@@ -184,7 +184,7 @@ describe.each([
 
   it('it ends Needs you too: both wait, each with an item of its own', async () => {
     await runLeftToThePerson('Bash')
-    expect(items()).toEqual([LEFT, ['Bash stopped waiting before you answered', 'new']])
+    expect(items()).toEqual([LEFT, ['Bash waited for your answer when the run ended', 'new']])
   })
 })
 

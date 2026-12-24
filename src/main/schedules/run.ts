@@ -600,17 +600,18 @@ export class RunWatch {
     return [{ kind: 'needs-you', reason }]
   }
 
-  /** Whether a run that ends with `outcome` needs a person; a failure is told as it is, not by a request it withdrew. */
+  /** Whether a run that ends with `outcome` needs a person; a failure is told as it is, not by a request it left or withdrew. */
   private needsPerson(outcome: RunOutcome): boolean {
     if (this.withdrawn !== null && outcome.kind !== 'error') this.needs ??= `${this.withdrawn} stopped waiting before you answered`
+    // Still in park as the run ends: the Session withdraws it now, or its Subagent goes on waiting there (worfy-polish
+    // ticket 408; Codex lists no tasks, so the run cannot tell which). The words hold for both.
+    const [open] = this.parked.values()
+    if (this.ended && open !== undefined && outcome.kind !== 'error') this.needs ??= `${open.tool} waited for your answer when the run ended`
     return this.needs !== null
   }
 
   private end(outcome: RunOutcome): RunSignal[] {
     this.ended = true
-    // A request still in park with no task left ends with the run, unanswered: the Session withdraws it right after the
-    // `result`. That of a live task waits on, for the person the Session goes to (worfy-polish ticket 408).
-    if (this.tasks === 0) for (const { tool } of this.parked.values()) this.withdrawn ??= tool
     // A message still in the queue would close with the Session; the failure it waits behind stays in the history.
     if (!this.needsPerson(outcome) && this.queued > 0) this.needs = outcome.kind === 'error' ? `${WROTE}, and its turn failed: ${outcome.reason}` : WROTE
     return [{ kind: 'end', outcome: this.needs === null ? outcome : { kind: 'needs-you', reason: this.needs } }]
