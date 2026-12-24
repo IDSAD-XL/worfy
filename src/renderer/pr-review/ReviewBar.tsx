@@ -93,7 +93,7 @@ export function ReviewBar({ draft, count, canChange, moved, finishWhy, onStop, o
           <b>Agent is writing the review…</b>
           <span className="w-changes__muted">
             {plural(count.agent, 'comment')} so far ·{' '}
-            {draft.agent?.run === undefined ? 'you can read and write your own comments; the agent does not touch them.' : 'a scheduled run writes it. A comment of yours stops the agent here, and the review is yours then.'}
+            {draft.agent?.run === undefined ? 'you can read and write your own comments; the agent does not touch them.' : 'a scheduled run writes it; your first comment stops it, and the review is yours.'}
           </span>
         </span>
         <span className="w-changes__spacer" />

@@ -391,7 +391,7 @@ run may start it again.
 
 **You may step in while the run writes.** **Stop**, **Take over**, a comment of yours and **Discard** end the writing of that
 draft alone; the comments written so far stay, except after Discard, and the run goes on with its other pull requests.
-Review mode says so while a run writes: "A comment of yours stops the agent here, and the review is yours then."
+Review mode says so while a run writes: "your first comment stops it, and the review is yours."
 
 **No draft stays "being written".** The end of the run, whatever its outcome, ends its drafts: after Done they are finished,
 after any other end "Agent stopped" with the comments written so far. A run worfy continues after a restart goes on with

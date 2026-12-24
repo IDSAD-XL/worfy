@@ -839,6 +839,13 @@ describe('no draft stays «being written»', () => {
       expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
     })
 
+    it('nor does its line keep the next run away when the Project was gone at that start and nothing could be looked at', LONG, async () => {
+      const lines = await crashed()
+      const next = worfy({ lines: [{ ...lines[0]!, endedAt: NOW, outcome: { kind: 'interrupted' } }] })
+      await start(next)
+      expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    })
+
     it('the draft was written, the line was not told: the run goes on writing it', LONG, async () => {
       const lines = await crashed()
       put({ pr: 1, agent: { sessionId: 'session-1', state: 'writing', run: lines[0]!.id } })
