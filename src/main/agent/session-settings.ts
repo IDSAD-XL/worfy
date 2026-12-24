@@ -26,6 +26,7 @@ import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionKind } from '../../shared/ipc/sessions'
 import type { SessionAccount } from '../../shared/vendors/account'
 import type { MaskedNode } from '../masking/store'
+import type { ReviewStarter } from '../vendors/session'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import type { LaunchApproval } from './auto-approve/run-approval'
 
@@ -68,6 +69,11 @@ export interface SessionLaunch {
    * the run reads it and hands it over here. Absent: none. An attended Session reads the folder itself at its start.
    */
   privateSkills?: string
+  /**
+   * How the Session of a scheduled run starts a review draft in Review mode (worfy-polish ticket 372): the tool of
+   * src/main/mcp/review-server.ts. Absent: the Session has no such tool.
+   */
+  startReview?: ReviewStarter
   /**
    * The Vendor account the Session runs under (worfy-accounts ticket 06, ADR-0125), as its record keeps it: every
    * process of the Session — after a crash, a Restart, a switch between attended and unattended — starts under it,

@@ -4,6 +4,8 @@
 // (src/main/github/pr-review-draft.ts, ticket 07). It changes only what the agent wrote (`by: 'agent'`), the summary only
 // while it is empty or the agent's, and refuses without a draft, on a draft being submitted or submitted, and after
 // Stop / Take over. The last case races it with main: both write the same file 200 times at once, and no change is lost.
+// The lines of a comment are read before the lock is taken, however slow git is, and a lock lost all the same writes nothing
+// (review round 1 of worfy-polish ticket 372). In a scheduled run (worfy-polish ticket 372) it writes only a draft that run started and has not finished.
 // Every run gets a temporary HARNESS_HOME, HOME and project; the texts are invented.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
@@ -14,6 +16,7 @@ import { PrReviewDrafts } from '../../src/main/github/pr-review-draft'
 import { reviewDraftSchema, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { withoutSessionVariables } from '../session-variables'
 import { ms } from '../time-scale'
 
 const CLI = join(process.cwd(), 'harness', 'bin', 'pr-review-draft')
@@ -71,11 +74,11 @@ function env(): NodeJS.ProcessEnv {
   // The gate runs the tests with CLAUDE_GATE_CONFIG naming the registry of this machine; the scripts would read
   // that one instead of the temporary HARNESS_HOME.
   for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_GATE_RESOLVE', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete out[name]
-  return out
+  return withoutSessionVariables(out)
 }
 
-function draftCli(args: string[], input?: string, extra: NodeJS.ProcessEnv = {}): Run {
-  const run = spawnSync(scriptNode(), [CLI, ...args], { cwd: repo, encoding: 'utf8', env: { ...env(), ...extra }, ...(input === undefined ? {} : { input }) })
+function draftCli(args: string[], input?: string, extra: NodeJS.ProcessEnv = {}, cwd = repo): Run {
+  const run = spawnSync(scriptNode(), [CLI, ...args], { cwd, encoding: 'utf8', env: { ...env(), ...extra }, ...(input === undefined ? {} : { input }) })
   return { status: run.status, stdout: run.stdout, stderr: run.stderr }
 }
 
@@ -211,6 +214,33 @@ describe('pr-review-draft', () => {
     }
   })
 
+  it('in a scheduled run: only a draft this run started and still writes; any other stays as it is', { timeout: ms(60_000) }, () => {
+    const RUN = { WORFY_SCHEDULED_RUN: '1', WORFY_SCHEDULED_RUN_ID: 'run-1' }
+    const own = { sessionId: 'session-1', state: 'writing' as const, run: 'run-1' }
+    reset(draft({ agent: own }))
+    expect(draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Hello.'], undefined, RUN)).toMatchObject({ status: 0 })
+    expect(draftCli([SLUG, 'done'], undefined, RUN)).toMatchObject({ status: 0 })
+    expect(saved().agent).toEqual({ ...own, state: 'done' })
+
+    const personal = draft()
+    delete personal.agent
+    const cases: [string, ReviewDraft, NodeJS.ProcessEnv][] = [
+      ['a draft of the person', personal, RUN],
+      ['an Agent review the person started', draft(), RUN],
+      ['a draft of another run', draft({ agent: { ...own, run: 'run-0' } }), RUN],
+      ['its own, done', draft({ agent: { ...own, state: 'done' } }), RUN],
+      ['a run worfy gave no drafts', draft({ agent: { ...own, run: '' } }), { WORFY_SCHEDULED_RUN: '1' }],
+    ]
+    for (const [what, content, extra] of cases) {
+      reset(content)
+      const before = readFileSync(file, 'utf8')
+      for (const args of [['comment', 'src/cart.ts', '3', 'Hello.'], ['summary', 'Hi.'], ['verdict', 'comment'], ['done']]) expect(draftCli([SLUG, ...args], undefined, extra).status, `${args[0]} on ${what}`).toBe(1)
+      expect(readFileSync(file, 'utf8'), what).toBe(before)
+    }
+    reset(null)
+    expect(draftCli([SLUG, 'done'], undefined, RUN).stderr).toContain('start it with the tool review_draft_start first')
+  })
+
   it('refuses a broken draft file, a draft of another PR, bad arguments and a folder of no project', { timeout: ms(30_000) }, () => {
     reset('{ half')
     expect(draftCli([SLUG, 'done']).stderr).toContain('is not JSON')
@@ -273,6 +303,88 @@ describe('pr-review-draft', () => {
     }
     const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 3))
     expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(leftovers()).toEqual([])
+  })
+
+  /**
+   * The script runs with stand-ins. Its git is node itself: `node -C <dir> show <sha>:<file>` runs the file `show` of the
+   * folder the script stands in, on Windows too, where a script has no `#!` line. So the profile is a stand-in as well.
+   */
+  function withGit(show: string): { cwd: string; extra: NodeJS.ProcessEnv } {
+    const cwd = mkdtempSync(join(root, 'git-'))
+    writeFileSync(join(cwd, 'show'), show)
+    writeFileSync(join(cwd, 'profile.cjs'), `process.stdout.write(${JSON.stringify(profileDir)})\n`)
+    return { cwd, extra: { EVAL_GIT: scriptNode(), CLAUDE_PROFILE_BIN: join(cwd, 'profile.cjs') } }
+  }
+  const FILE = (): string => JSON.stringify(file)
+  /** Main saves a comment of the person: what of the draft file `show` does while git reads the lines. */
+  const PERSON_SAVES = (): string =>
+    `const draft = JSON.parse(fs.readFileSync(${FILE()}, 'utf8')); draft.payload.comments.push({ path: 'src/cart.ts', line: 6, side: 'RIGHT', body: 'Mine.' }); draft.anchors.push({ text: '  return items', by: 'person' }); fs.writeFileSync(${FILE()}, JSON.stringify(draft));\n`
+
+  it('a slow git holds no lock: main writes meanwhile, and both comments are there', { timeout: ms(30_000) }, () => {
+    const { cwd, extra } = withGit(
+      `const fs = require('node:fs'); fs.writeFileSync('locked', String(fs.existsSync(${FILE()} + '.lock')));\n${PERSON_SAVES()}process.stdout.write('one\\ntwo\\nthree\\n')\n`,
+    )
+    reset(draft())
+    const run = draftCli(['-C', repo, SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, extra, cwd)
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(readFileSync(join(cwd, 'locked'), 'utf8')).toBe('false')
+    expect(saved().payload.comments.map((each) => each.body)).toEqual(['Why an array?', 'Mine.', 'Why three?'])
+    expect(saved().anchors.at(-1)).toEqual({ text: 'three', by: 'agent' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('a draft that moved to another commit while git read the lines: they are read again at that commit', { timeout: ms(30_000) }, () => {
+    const next = 'b'.repeat(40)
+    // Named by the commit asked for: the last argument is <sha>:<file>.
+    const { cwd, extra } = withGit(
+      `const fs = require('node:fs'); const sha = process.argv.at(-1).split(':')[0]; fs.appendFileSync('asked', sha + '\\n');\n` +
+        `const draft = JSON.parse(fs.readFileSync(${FILE()}, 'utf8')); draft.anchoredOn = ${JSON.stringify(next)}; fs.writeFileSync(${FILE()}, JSON.stringify(draft)); process.stdout.write('line of ' + sha + '\\n')\n`,
+    )
+    reset(draft())
+    expect(draftCli(['-C', repo, SLUG, 'comment', 'src/cart.ts', '1', 'Why?'], undefined, extra, cwd)).toMatchObject({ status: 0 })
+    expect(readFileSync(join(cwd, 'asked'), 'utf8').trim().split('\n')).toEqual([head, next])
+    expect(saved().anchors.at(-1)).toEqual({ text: `line of ${next}`, by: 'agent' })
+
+    // A Stop meanwhile is seen under the lock.
+    const stopped = withGit(`const fs = require('node:fs'); const draft = JSON.parse(fs.readFileSync(${FILE()}, 'utf8')); draft.agent.state = 'stopped'; fs.writeFileSync(${FILE()}, JSON.stringify(draft)); process.stdout.write('x\\n')\n`)
+    reset(draft())
+    const refused = draftCli(['-C', repo, SLUG, 'comment', 'src/cart.ts', '1', 'Why?'], undefined, stopped.extra, stopped.cwd)
+    expect(refused).toMatchObject({ status: 1, stderr: expect.stringContaining('was stopped') as string })
+    expect(saved().payload.comments).toHaveLength(1)
+    expect(leftovers()).toEqual([])
+  })
+
+  it('a draft that moves each time git reads the lines: given up after five tries, with nothing written', { timeout: ms(30_000) }, () => {
+    // Each read of git leaves the draft on a commit of its own.
+    const { cwd, extra } = withGit(
+      `const fs = require('node:fs'); fs.appendFileSync('asked', 'x'); const n = fs.readFileSync('asked', 'utf8').length;\n` +
+        `const draft = JSON.parse(fs.readFileSync(${FILE()}, 'utf8')); draft.anchoredOn = String(n % 10).repeat(40); fs.writeFileSync(${FILE()}, JSON.stringify(draft)); if (n > 20) process.exit(1); process.stdout.write('one\\n')\n`,
+    )
+    reset(draft())
+    const run = draftCli(['-C', repo, SLUG, 'comment', 'src/cart.ts', '1', 'Why?'], undefined, extra, cwd)
+    expect(run).toMatchObject({ status: 2, stderr: expect.stringContaining('changed each time it was written: nothing written, try again') as string })
+    expect(readFileSync(join(cwd, 'asked'), 'utf8')).toHaveLength(5)
+    expect(saved().payload.comments).toHaveLength(1)
+    expect(leftovers()).toEqual([])
+  })
+
+  it('a lock another writer took over before the rename: nothing of the old copy is written, that lock stays, and the change is made anew', { timeout: ms(30_000) }, () => {
+    // Loaded into the script: as it writes its temporary file, main takes the lock over and saves a comment of the person;
+    // it lets go of the lock when the script asks for it again.
+    const preload = join(root, 'take-lock.cjs')
+    writeFileSync(
+      preload,
+      `const fs = require('node:fs'); const { openSync, writeFileSync } = fs; const lock = ${FILE()} + '.lock'; let state = 'before';\n` +
+        `fs.writeFileSync = (to, ...rest) => { const written = writeFileSync(to, ...rest); if (state === 'before' && String(to).endsWith('.tmp')) { state = 'taken'; writeFileSync(lock, '1\\n'); fs.writeFileSync = writeFileSync; ${PERSON_SAVES().trim()} } return written }\n` +
+        `fs.openSync = (path, ...rest) => { if (state === 'taken' && String(path).endsWith('.lock')) { state = 'over'; writeFileSync(process.env.SEEN, fs.existsSync(lock) ? fs.readFileSync(lock, 'utf8') : 'gone'); fs.rmSync(lock, { force: true }) } return openSync(path, ...rest) }\n`,
+    )
+    const seen = join(root, 'lock-seen')
+    reset(draft())
+    const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, { NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, SEEN: seen })
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(readFileSync(seen, 'utf8')).toBe('1\n')
+    expect(saved().payload.comments.map((each) => each.body)).toEqual(['Why an array?', 'Mine.', 'Why three?'])
     expect(leftovers()).toEqual([])
   })
 

@@ -136,7 +136,7 @@ export function sharedPrReviewAgent(): PrReviewAgent {
   return agent
 }
 
-let sharedGithub: ((projectId: string) => GhCall) | undefined
+let sharedGithub: ((root: string) => GhCall) | undefined
 let sharedSubmitter: PrReviewSubmitter | undefined
 
 /** gh as the PR inbox runs it: WORFY_GH (a stand-in in tests) with the app's environment, else `gh` with the login shell's. */
@@ -172,20 +172,17 @@ export function sharedPrReviewSubmitter(): PrReviewSubmitter {
 
 /**
  * gh as the PR inbox runs it — WORFY_GH (a stand-in in tests) with the app's environment, else `gh` with the login
- * shell's — as the account the Project's Profile names (accountAuth), made on first use.
+ * shell's — as the account the Profile of the Project at `root` names (accountAuth), made on first use.
  */
-function appGithub(projectId: string): GhCall {
+export function projectGithub(root: string): GhCall {
   if (sharedGithub === undefined) {
     const run = appGh()
     const auth = accountAuth({ account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account, run })
-    sharedGithub = (id) => {
-      const root = projectStore().get(id).path
-      return async (args) => run(args, root, await auth(root))
-    }
+    sharedGithub = (at) => async (args) => run(args, at, await auth(at))
   }
-  return sharedGithub(projectId)
+  return sharedGithub(root)
 }
 
-const sharedAccess: PrReviewDraftsAccess = { drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: appGithub, agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox }
+const sharedAccess: PrReviewDraftsAccess = { drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: (projectId) => projectGithub(projectStore().get(projectId).path), agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox }
 
 export default prReviewHandlers() satisfies HandlerModule

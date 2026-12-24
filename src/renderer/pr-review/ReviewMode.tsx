@@ -14,6 +14,8 @@
 //   (Since my review). Submit sends that same commit (ticket 11), so a comment's line and the commit it goes on agree.
 //   A draft with nothing in it (emptyReview, and no summary typed) starts again on the new head by itself; one that did
 //   not leaves Discard active (worfy-polish ticket 327).
+// - A scheduled run that ends with nothing written removes its draft (worfy-polish ticket 372). A person who reads the PR
+//   then goes on: Start review makes a draft of their own, and the summary and the comment they typed stay.
 // - A comment typed and not saved keeps Review mode open: Close and Escape say so (leaveReviewMode), and a review
 //   submitted or discarded with one closes it once the comment is saved or cancelled (endReviewMode).
 // - Read again on entering, by Refresh, at the window's focus when the last read is older than REVIEW_STALE_MS, and
@@ -40,7 +42,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/changes'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
 import '../../shared/ipc/pr-review'
-import { DRAFT_RETRY_MS, emptyReview, REVIEW_FILES_MAX, submitPending, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
+import { DRAFT_RETRY_MS, emptyReview, REVIEW_FILES_MAX, submitPending, unwrittenRunDraft, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { type DiffPaneHandle } from '../changes/DiffPane'
 import { DiffScreen } from '../changes/DiffScreen'
 import { orderedFiles, toggledWith, type DiffLayout, type FileEntry, type RepoFiles } from '../changes/diff-window'
@@ -97,11 +99,28 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   // ── the draft ──
   const [draftRead, setDraftRead] = useState<{ draft: ReviewDraft | null; problem: string | null } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** The draft shown last. */
+  const shown = useRef<ReviewDraft | null>(null)
+  /** Discard was pressed here: the draft is gone because the person said so. */
+  const discarded = useRef(false)
+  /** The run took its empty draft away, and Start review is asked again: until its answer no draft is no end of a review. */
+  const again = useRef(false)
+  const started = useRef(false)
+  const [startCount, setStartCount] = useState(0)
   const takeAnswer = useCallback(
     (answer: Pick<PrReviewDraftAnswer, 'draft' | 'problem'>) => {
+      const gone = answer.draft === null && answer.problem === null
+      // Nothing of the person was in it, and Discard was not pressed here: the end of the run took it away.
+      if (gone && !discarded.current && shown.current !== null && unwrittenRunDraft(shown.current)) {
+        again.current = true
+        started.current = false
+        setStartCount((count) => count + 1)
+      }
+      // A draft that could not be read is still the one shown.
+      if (answer.draft !== null || gone) shown.current = answer.draft
       // No draft: the review a summary was typed for is over, discarded here or in another window. Start a new review
       // discards a submitted one first, so its summary goes here too. A draft that could not be read is not gone.
-      if (answer.draft === null && answer.problem === null) forgetSummary(projectId, repo, number)
+      if (gone && !again.current) forgetSummary(projectId, repo, number)
       setDraftRead({ draft: answer.draft, problem: answer.problem })
     },
     [projectId, repo, number],
@@ -173,7 +192,6 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const allEntries = useMemo(() => orderedFiles(repos, '', true), [repos])
 
   // ── Start review: the draft on the head, the marks of github.com; then the Session of an Agent review ──
-  const started = useRef(false)
   // The files of the head, read without an error: a failed read (5xx, rate limit) would start the draft without the
   // marks of github.com, and a draft that exists is never started again. Refresh reads the files again.
   const filesRead = list !== null && list.value !== null && scope.kind === 'all' && list.value.repos.every((each) => each.error === null)
@@ -183,6 +201,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     // A draft keeps marks for at most REVIEW_FILES_MAX files (GitHub lists no more; local git may).
     const files = allEntries.slice(0, REVIEW_FILES_MAX).map((entry) => ({ path: entry.file.path, blob: viewedBlobOf(entry) }))
     void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files, restart: typedSummary(projectId, repo, number) === undefined }).then((answer) => {
+      again.current = false
       if (!answer.ok) {
         setNotice(failureReason('prReview.start', answer.error))
         return
@@ -197,7 +216,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         readDraft()
       })
     })
-  }, [local, subject, filesRead, allEntries, projectId, repo, number, row, readDraft, takeAnswer])
+  }, [local, subject, filesRead, allEntries, projectId, repo, number, row, readDraft, takeAnswer, startCount])
 
   // ── the commits since the draft's ──
   const [newCommits, setNewCommits] = useState<{ of: string; count: number | null } | null>(null)
@@ -275,10 +294,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       const blob = isViewed(draft, entry) ? null : viewedBlobOf(entry)
       void invoke('prReview.setViewed', { projectId, repo, number, head: subject.headOid, path: entry.file.path, blob }).then((answer) => {
         if (!answer.ok) setNotice(failureReason('prReview.setViewed', answer.error))
-        else if (answer.value.draft !== null) setDraftRead({ draft: answer.value.draft, problem: answer.value.problem })
+        else if (answer.value.draft !== null) takeAnswer(answer.value)
       })
     },
-    [local, subject, draft, projectId, repo, number],
+    [local, subject, draft, projectId, repo, number, takeAnswer],
   )
 
   // ── Finish review (ticket 11) ──
@@ -346,6 +365,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       // The review that ended does not close the new one once the comment kept from it is saved or cancelled.
       useReviewMode.setState({ over: false })
       started.current = false
+      discarded.current = false
       setGeneration((value) => value + 1)
     })
   }
@@ -482,8 +502,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     // A draft whose Submit may be on GitHub is discarded too, after the bar's warning: the lookup can fail for good.
     if (!canChange && !(local && draft !== null && submitPending(draft))) return
     setNotice(null)
+    discarded.current = true
     void invoke('prReview.discard', { projectId, repo, number }).then((answer) => {
       if (!answer.ok) {
+        discarded.current = false
         setNotice(failureReason('prReview.discard', answer.error))
         return
       }

@@ -102,6 +102,7 @@ import type { SessionCacheFacts } from '../../../shared/agent/events'
 import { GUARD_LOG_VARIABLE } from '../../../shared/autopilot/guard-deny'
 import { DEFAULT_SETTINGS, EFFORT_LEVELS, PERMISSION_MODES, type EffortChoice, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { BROWSER_SERVER_NAME } from '../../../shared/browser/tools'
+import { REVIEW_SERVER_NAME } from '../../../shared/agent/mcp-status'
 import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
 import type { SessionKind } from '../../../shared/ipc/sessions'
 import { MIND_MAP_SERVER_NAME } from '../../../shared/product/tools'
@@ -255,6 +256,14 @@ export interface MindMapAttachment {
   instructions: string
 }
 
+/** The server a scheduled run starts its review drafts with (worfy-polish ticket 372). */
+export interface ReviewAttachment {
+  /** The `worfy-review` MCP server bound to the run (reviewServer). */
+  server: ClaudeMcpServer
+  /** Appended to the claude_code system prompt after the text of a scheduled run (src/main/mcp/agent-instructions-review.md). */
+  instructions: string
+}
+
 /** A Profile's list of MCP servers with `worfy-mind-map` in it: a Product Session's own server, whatever the list names. */
 export function withMindMapServer(allowlist: readonly string[]): readonly string[] {
   return allowlist.includes(MIND_MAP_SERVER_NAME) ? allowlist : [...allowlist, MIND_MAP_SERVER_NAME]
@@ -310,6 +319,8 @@ export interface SessionOptionsInput {
   browser?: BrowserAttachment | null | undefined
   /** The Mind map server of a Product Session (worfy-product-session ticket 04); read only with `kind: 'product'`. */
   mindMap?: MindMapAttachment | null | undefined
+  /** The review server of a scheduled run (worfy-polish ticket 372); read only unattended and with `pushGuard`, whatever the Profile's list names. */
+  review?: ReviewAttachment | null | undefined
   /**
    * The Integrations of the Session's Project (worfy-integrations ticket 06, ADR-0111), each the SDK server of its
    * proxy under its server name: passed in `mcpServers` next to worfy-canvas, out of reach of the Profile's list,
@@ -469,9 +480,10 @@ export function waveInstructions(epic: string): string {
 /**
  * The text appended to the system prompt of a scheduled run's Session (worfy-polish ticket 369). The run's worktree and its
  * folder of temporary files are removed when it ends, and a Session without its folder cannot be continued: what it only
- * drafted is there for the user in its last message alone.
+ * drafted is there for the user in its last message alone — or in Review mode (worfy-polish ticket 372, `review`). A run
+ * that ended Needs you is a person's Session from then on, with this text still in it: it says so.
  */
-export const SCHEDULED_RUN_INSTRUCTIONS = `This Session is a run of a worfy Schedule: nobody answers in it. What it writes to GitHub waits for the user's Allow. If you draft something for GitHub and do not post it (a review, a comment, an issue), your last message must hold the full text of all of it: for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text. This holds when a skill tells you to name a file with the draft instead: the worktree and the temporary files are removed when the run ends, and this Session cannot be continued then.`
+export const SCHEDULED_RUN_INSTRUCTIONS = `This Session is a run of a worfy Schedule: worfy started it, and nobody answers in it while the run goes on. What it writes to GitHub waits for the user's Allow. If you draft something for GitHub and do not post it (a review, a comment, an issue), your last message must hold the full text of all of it: for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text. This holds when a skill tells you to name a file with the draft instead: when the run ends by itself, its temporary files and a worktree without changes are removed, and this Session cannot be continued. Only a review you wrote into worfy's Review mode needs no copy in the last message. When the run ends because it needs the user, or because they stepped in, they go on with you in this Session and its worktree: from then on they answer, and you start no more reviews in Review mode.`
 
 /** The tool call a guard decides on, besides its tool, input and folder: its id, and the signal Claude Code aborts when it gives up on the call. */
 export interface ToolUseCall {
@@ -1062,7 +1074,14 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   }
   if (input.instructions !== undefined && input.instructions !== '') appended.push(input.instructions)
   if (input.epic !== undefined && input.epic !== '') appended.push(waveInstructions(input.epic))
-  if (input.unattended === true && input.pushGuard !== undefined) appended.push(SCHEDULED_RUN_INSTRUCTIONS)
+  if (input.unattended === true && input.pushGuard !== undefined) {
+    appended.push(SCHEDULED_RUN_INSTRUCTIONS)
+    // A way to start review drafts is a scheduled run's alone (worfy-polish ticket 372).
+    if (input.review != null) {
+      servers[REVIEW_SERVER_NAME] = sdkServerConfig(input.review.server)
+      appended.push(input.review.instructions)
+    }
+  }
   if (appended.length > 0) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: appended.join('\n') }
   if (input.harnessPlugin != null) {
     options.plugins = [{ type: 'local', path: input.harnessPlugin, skipMcpDiscovery: true }]

@@ -18,6 +18,9 @@
 //   waiting for the next write.
 // - A draft whose Submit may be on GitHub (submitPending, ADR-0112, point 6) keeps the texts that went: a comment is
 //   neither saved nor deleted (TEXTS_LOCKED) until the next Submit finds the review or posts them.
+// - The draft of a scheduled run (worfy-polish ticket 372) names its run (`agent.run`). A later run takes the place of the
+//   draft of an earlier one alone, and only while no person changed it (untouchedRunDraft): decided and written in one
+//   change under the lock (startForRun). A change of the person ends the run's writing of that draft (byPerson).
 // - Discard removes the file; a mark `submitting` younger than LISTING_WAIT_MS stays (its POST may still run). A
 //   submitted draft is kept SUBMITTED_KEEP_MS (the link to the review) and removed at the first look at the Project's
 //   drafts after worfy starts.
@@ -42,6 +45,8 @@ import {
   sameCommit,
   submitPending,
   TEXTS_LOCKED,
+  untouchedRunDraft,
+  unwrittenRunDraft,
   type AgentReviewState,
   type PrReviewDraftAnswer,
   type PrReviewDraftRow,
@@ -68,6 +73,8 @@ const FILE = /^[A-Za-z0-9-]+-[A-Za-z0-9._-]+-\d+\.json$/u
 
 /** A refusal the view shows as it is. */
 export class ReviewDraftRefusal extends Error {}
+/** A scheduled run may not start a draft because somebody has the review already, or the run is over (worfy-polish ticket 372). */
+export class RunDraftRefusal extends ReviewDraftRefusal {}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 /** Why a write failed, for the person and the log: without the call and its path, a temporary file or the lock, whose name says nothing and changes with each try. */
@@ -118,6 +125,15 @@ function linesOf(text: string, size: number): string[] {
   return lines.length === size + 1 && lines.at(-1) === '' ? lines.slice(0, -1) : lines
 }
 
+/**
+ * The draft after a change of the person: one of a scheduled run is theirs from now on, and its run writes it no more
+ * (bin/pr-review-draft refuses a stopped review). An Agent review the person started goes on beside them, as before.
+ */
+function byPerson(draft: ReviewDraft): ReviewDraft {
+  if (draft.agent?.run !== undefined) draft.agent = { ...draft.agent, touched: true, state: draft.agent.state === 'writing' ? 'stopped' : draft.agent.state }
+  return draft
+}
+
 /** A comment of the person, new (no `ref`) or a change of `ref`; either way it is the person's now. `anchor` has exactly its lines. */
 export function putComment(draft: ReviewDraft, input: { ref?: ReviewCommentRef | undefined; comment: ReviewComment; anchor: string }): ReviewDraft {
   const next = textsEditable(draft)
@@ -134,7 +150,7 @@ export function putComment(draft: ReviewDraft, input: { ref?: ReviewCommentRef |
     next.payload.comments[index] = input.comment
     next.anchors[index] = anchor
   }
-  return next
+  return byPerson(next)
 }
 
 export function removeComment(draft: ReviewDraft, ref: ReviewCommentRef): ReviewDraft {
@@ -142,14 +158,58 @@ export function removeComment(draft: ReviewDraft, ref: ReviewCommentRef): Review
   const index = locate(next, ref)
   next.payload.comments.splice(index, 1)
   next.anchors.splice(index, 1)
+  return byPerson(next)
+}
+
+/**
+ * The Agent review of the draft (ticket 08): its Session and whether it writes, is done or was stopped. Started by the
+ * person over the draft of a scheduled run, it is no run's draft any more.
+ */
+export function setAgent(draft: ReviewDraft, agent: { sessionId: string; state: AgentReviewState }): ReviewDraft {
+  const next = editable(draft)
+  const another = next.agent?.sessionId !== agent.sessionId
+  next.agent = { ...next.agent, ...agent }
+  if (another) {
+    delete next.agent.run
+    delete next.agent.touched
+  }
   return next
 }
 
-/** The Agent review of the draft (ticket 08): its Session and whether it writes, is done or was stopped. */
-export function setAgent(draft: ReviewDraft, agent: { sessionId: string; state: AgentReviewState }): ReviewDraft {
-  const next = editable(draft)
-  next.agent = { ...next.agent, ...agent }
-  return next
+/** What a scheduled run starts the review draft of a pull request with (worfy-polish ticket 372). */
+export interface RunDraftStart {
+  /** The head of the pull request: its new draft starts on it. */
+  head: string
+  /** The run, by the id of its line. */
+  run: string
+  sessionId: string
+  /** Whether the run `id` writes drafts now: the mark `writing` of any other run was left by one that ended. */
+  writing: (id: string) => boolean
+  /** An earlier run reviewed this very commit: without its draft, the person discarded it. */
+  reviewedBefore?: boolean
+}
+
+/**
+ * The draft of `repo`#`pr` as a scheduled run starts it: a new one, or a new one in the place of an earlier run's that
+ * no person changed, once the head moved. Any other draft stays, with the reason of the refusal.
+ */
+export function runDraft(draft: ReviewDraft | null, repo: string, pr: number, start: RunDraftStart): ReviewDraft {
+  const slug = `${repo}#${pr}`
+  if (draft === null && start.reviewedBefore === true) throw new RunDraftRefusal(`An earlier run reviewed ${slug} at this commit (${start.head.slice(0, 7)}) already, and the user discarded its draft`)
+  if (draft !== null) {
+    if (draft.state !== 'draft') throw new RunDraftRefusal(`The review of ${slug} in worfy is ${draft.state}: it stays as it is`)
+    const { agent } = draft
+    if (agent?.state === 'writing' && (agent.run === undefined || start.writing(agent.run))) throw new RunDraftRefusal(`An Agent review writes the review draft of ${slug}: it is not touched`)
+    if (!untouchedRunDraft(draft)) throw new RunDraftRefusal(`${slug} has a review draft of the user in worfy: it stays as it is`)
+    // A run that crashed left it with nothing in it: that commit was not reviewed.
+    if (sameCommit(draftCommitOf(draft), start.head) && !unwrittenRunDraft(draft)) {
+      const at = draftCommitOf(draft).slice(0, 7)
+      throw new RunDraftRefusal(
+        agent?.state === 'done' ? `An earlier run reviewed ${slug} at this commit (${at}) already: its draft waits for the user` : `An earlier run began the review of ${slug} at this commit (${at}) and did not finish it: its draft waits for the user`,
+      )
+    }
+  }
+  return { ...newReviewDraft(repo, pr, start.head), agent: { sessionId: start.sessionId, state: 'writing', run: start.run } }
 }
 
 /** Marks `path` Viewed at `blob`, or not Viewed with null. */
@@ -552,6 +612,39 @@ export class PrReviewDrafts {
   }
 
   /**
+   * A scheduled run starts the review draft of `repo`#`pr` (runDraft); rejects with the reason, the file as it was, when it
+   * may not. Decided again on what the file holds under its lock, and written there in the same step: a click of the
+   * person comes either before it, and the run is refused, or after it, on the run's draft. `mayWrite` throws when the
+   * run may start nothing any more. Written at once or not at all.
+   */
+  async startForRun(root: string, repo: string, pr: number, start: RunDraftStart, mayWrite: () => void): Promise<ReviewDraft> {
+    // How the change went the last time it was applied: under the lock a refusal only drops it (applied).
+    let refused: unknown = null
+    let started: ReviewDraft | null = null
+    const answer = await this.changeNow(
+      root,
+      repo,
+      pr,
+      (draft) => {
+        started = null
+        try {
+          mayWrite()
+          started = runDraft(draft, repo, pr, start)
+          refused = null
+          return started
+        } catch (error) {
+          refused = error
+          throw error
+        }
+      },
+      { orDrop: true },
+    )
+    if (refused !== null) throw refused
+    if (answer.problem !== null || started === null) throw new ReviewDraftRefusal(answer.problem ?? `The review draft of ${repo}#${pr} was not written`)
+    return started
+  }
+
+  /**
    * Start review (ticket 09): the draft of the PR as it is; without one, a new one on `head` with the files the account
    * marked Viewed on github.com (`viewed`, called once here; null — no reader). A read that fails starts the draft
    * without marks, and is not tried again: the draft is there. `restart` — a draft of another commit with nothing in it
@@ -617,6 +710,24 @@ export class PrReviewDrafts {
         this.drop(file)
         await rm(file, { force: true })
         return { repo, pr, draft: null, problem: null }
+      })
+    })
+  }
+
+  /**
+   * Removes the draft of `repo`#`pr` when `gone` says so of it, as the file and the changes waiting for it have it, in one
+   * step under the lock; answers whether it did.
+   */
+  async removeIf(root: string, repo: string, pr: number, gone: (draft: ReviewDraft) => boolean): Promise<boolean> {
+    const file = await this.file(root, repo, pr)
+    return this.exclusive(file, async () => {
+      if ((await this.read(file)) === null) return false
+      return withLock(file, async () => {
+        const draft = applied(await this.read(file), this.pending.get(file)?.changes ?? [], file, repo, pr, () => undefined)
+        if (draft === null || !gone(draft)) return false
+        this.drop(file)
+        await rm(file, { force: true })
+        return true
       })
     })
   }
@@ -707,14 +818,18 @@ export class PrReviewDrafts {
     const file = await this.file(root, repo, pr)
     return this.exclusive(file, async () => {
       // Refused now, with the reason, when it does not apply to what the view sees.
-      const draft = change((await this.answer(file, repo, pr)).draft)
+      const { draft: before } = await this.answer(file, repo, pr)
+      const theirs = before?.agent?.touched === true
+      const draft = change(before)
+      // The change that makes a run's draft the person's goes out at once: until it is in the file, the run's script writes on.
+      const now = options.now === true || (draft.agent?.touched === true && !theirs)
       const pending = this.pending.get(file) ?? { changes: [], timer: null, problem: null, repo, pr }
       pending.changes.push(change)
       this.pending.set(file, pending)
       const wait = (this.lastWrite.get(file) ?? -Infinity) + WRITE_INTERVAL_MS - this.now()
-      if (wait <= 0 || options.now === true) {
+      if (wait <= 0 || now) {
         try {
-          await this.write(file, options.now === true)
+          await this.write(file, now)
         } catch (error) {
           // The file has it already: only the clean-up after the rename failed (the temporary file, the lock).
           if (this.pending.get(file)?.changes.includes(change) !== true) return { repo, pr, draft, problem: null }

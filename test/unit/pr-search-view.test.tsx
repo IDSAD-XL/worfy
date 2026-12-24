@@ -745,6 +745,46 @@ describe('review round 1: pages, the pull memory, the window focus, the pause', 
     expect(screen.getAllByTestId('pr-inbox-group')).toHaveLength(2)
     expect(selected()).toEqual([`${API}#118`])
   })
+
+  describe('a PR an entry asks for that need not be in the inbox (the review of a scheduled run, worfy-polish 372)', () => {
+    const ask = async (pr: { repo: string; number: number; search?: true }): Promise<void> => {
+      const { focusPrInbox } = await import('../../src/renderer/pr-inbox/usePrInbox')
+      act(() => focusPrInbox(PROJECT, pr))
+    }
+    const ONE = { 'prSearch.run': () => ({ ok: true as const, value: result([searchRow(RETRY, false)]) }) }
+
+    it('the inbox lacks it: the search for it shows it, and Review mode opens from there; no word that it is not in the inbox', async () => {
+      await view(ONE)
+      await ask({ repo: WEB, number: 77, search: true })
+      await waitFor(() => expect(screen.getByTestId('pr-search-heading').textContent).toContain('1 result'))
+      expect(runs()).toEqual([{ projectId: PROJECT, text: `${WEB}#77`, scope: 'project', cursor: null }])
+      expect(field().value).toBe(`${WEB}#77`)
+      expect(selected()).toEqual([`${WEB}#77`])
+      await waitFor(() => expect(pane().dataset.number).toBe('77'))
+      expect(within(pane()).getByRole('button', { name: /Start review/ })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: /Clear/ }))
+      await waitFor(() => expect(screen.queryByTestId('pr-search-results')).toBeNull())
+      expect(screen.queryByTestId('pr-inbox-missing')).toBeNull()
+    })
+
+    it('the inbox has it: its row there, without a search', async () => {
+      await view(ONE)
+      await ask({ repo: API, number: 118, search: true })
+      await waitFor(() => expect(selected()).toEqual([`${API}#118`]))
+      expect(runs()).toEqual([])
+      expect(screen.queryByTestId('pr-search-results')).toBeNull()
+    })
+
+    it('with the reading of pull requests off it is found all the same', async () => {
+      preload({ ...ONE, 'prInbox.get': () => ({ ok: true, value: { ...SNAPSHOT, enabled: false, viewer: null, groups: [], readAt: null, nextSearchAt: null } }) })
+      const { PullRequestsView } = await import('../../src/renderer/pr-inbox/PrInboxView')
+      render(<PullRequestsView />)
+      await waitFor(() => expect(screen.getByTestId('pr-inbox-off')).toBeTruthy())
+      await ask({ repo: WEB, number: 77, search: true })
+      await waitFor(() => expect(selected()).toEqual([`${WEB}#77`]))
+      expect(pane().dataset.number).toBe('77')
+    })
+  })
 })
 
 // A loaded machine (load average 40+ in the gate): Testing Library's wait is done once the DOM shows the answer, and it

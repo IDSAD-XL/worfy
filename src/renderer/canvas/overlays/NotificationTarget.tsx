@@ -92,7 +92,7 @@ export default function NotificationTarget() {
     if ('view' in note && note.view === 'pull-requests') {
       if (projects !== undefined) {
         dropNote(pending)
-        void openPrInboxOf(note.projectId, projects.activeId ?? undefined, { repo: note.repo, number: note.number }).then((problem) => {
+        void openPrInboxOf(note.projectId, projects.activeId ?? undefined, { repo: note.repo, number: note.number, ...(note.search === true ? { search: true as const } : {}) }).then((problem) => {
           if (problem !== undefined) console.error('a notification could not open the Pull requests view of its Project:', problem)
         })
         return

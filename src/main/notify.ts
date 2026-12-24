@@ -126,6 +126,8 @@ export interface SharedNote {
 export interface Note extends SharedNote {
   /** The Linked machine whose Session this is (worfy-link ticket 13); absent for a Session of this Machine. */
   machineId?: string
+  /** A pull request a click opens in the place of the Session (ScheduleNote.review); never sent to a Linked machine. */
+  review?: { projectId: string; repo: string; number: number }
 }
 
 /**
@@ -299,6 +301,7 @@ interface SaidNote extends Omit<SharedNote, 'title' | 'body'> {
   title: NoteText
   body: NoteText
   cwd: string | null
+  review?: Note['review']
 }
 
 /** The key of a Session in NoteDisplay: its Machine (empty for this one) and its id. */
@@ -378,7 +381,7 @@ export class Notifier {
    */
   scheduleNote(note: ScheduleNote & { sessionId: string }): void {
     const cwd = note.root ?? this.cwds.get(note.sessionId) ?? null
-    this.notify({ title: note.title, body: (mask) => mask(note.body), sessionId: note.sessionId, projectRoot: null, cwd })
+    this.notify({ title: note.title, body: (mask) => mask(note.body), sessionId: note.sessionId, projectRoot: null, cwd, ...(note.review === undefined ? {} : { review: note.review }) })
   }
 
   /** A note a Linked machine decided on (src/main/link/notes.ts): shown here by this Machine's rules, sent nowhere. */
@@ -461,9 +464,9 @@ export class Notifier {
 
   /** A note this Machine decided on: shown here by its own rules, and sent to the Linked machines whatever they are. */
   private notify(note: SaidNote): void {
-    const { title, body, cwd, ...rest } = note
+    const { title, body, cwd, review, ...rest } = note
     const here = (text: NoteText): string => (typeof text === 'string' ? text : text((quoted) => quoted))
-    this.display.show({ title: here(title), body: clip(here(body)), ...rest })
+    this.display.show({ title: here(title), body: clip(here(body)), ...rest, ...(review === undefined ? {} : { review }) })
     const { link } = this
     if (link === undefined) return
     const owner: TextOwner = { id: rest.sessionId, cwd }
@@ -887,6 +890,8 @@ function holdFor(window: BrowserWindow, note: DisplayNote | PrInboxNote, pending
     id,
     'pr' in note
       ? { view: 'pull-requests', projectId: note.pr.projectId, repo: note.pr.repo, number: note.pr.number }
+      : 'review' in note && note.review !== undefined
+      ? { view: 'pull-requests', ...note.review, search: true }
       : note.sessionId === null
       ? {
           view: 'pipeline',
@@ -999,6 +1004,7 @@ export const electronPrInboxNoteDeps: PrInboxNoteDeps = thisPlatformDeps.prInbox
  * of failures. Its title is the Schedule's name and its text names the Project, never the text of the prompt: a note
  * reaches Linked machines and the lock screen. With the run's Session a click opens it and the note goes to the Linked
  * machines as that Session's; without one (a run that never started) a click raises worfy's window and opens nothing.
+ * With `review` a click opens that pull request in the Pull requests view instead, on this Machine.
  */
 export interface ScheduleNote {
   title: string
@@ -1006,6 +1012,8 @@ export interface ScheduleNote {
   sessionId: string | null
   /** The Project's root, with a Session: its Masking hides the values of an error on a Linked machine, the Session closed by then. */
   root?: string
+  /** The first review draft a Done run left for the person (worfy-polish ticket 372). */
+  review?: { projectId: string; repo: string; number: number }
 }
 
 let scheduleNotes: ((note: ScheduleNote) => void) | null = null

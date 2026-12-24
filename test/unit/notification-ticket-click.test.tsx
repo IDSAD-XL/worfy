@@ -91,6 +91,22 @@ describe('a click on a notification of a Ticket that waits for the owner (worfy-
     expect(main.calls).toContainEqual({ channel: 'projects.select', input: { id: 'atalaya-00000002' } })
   })
 
+  it.each([true, undefined])('of a PR (search: %s): the Pull requests view of its Project on that PR, searched for when the inbox lacks it if the note says so', async (search) => {
+    preload({
+      projects: PROJECTS,
+      pipelines: {},
+      models: {},
+      answers: { 'sessions.views': () => ({ views: [] }), 'notify.pending': () => ({ note: { view: 'pull-requests', projectId: 'atalaya-00000002', repo: 'example-org/app', number: 41, search } }) },
+    })
+    const { default: NotificationTarget } = await import('../../src/renderer/canvas/overlays/NotificationTarget')
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { usePrInboxFocus } = await import('../../src/renderer/pr-inbox/usePrInbox')
+    render(<NotificationTarget />)
+    await waitFor(() => expect(useNavigation.getState().view).toBe('pull-requests'))
+    expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: 'atalaya-00000002' })
+    expect(usePrInboxFocus.getState().focus?.pr).toEqual({ repo: 'example-org/app', number: 41, ...(search === true ? { search } : {}) })
+  })
+
   it('of the active Project: only the view changes', async () => {
     preload({
       projects: PROJECTS,

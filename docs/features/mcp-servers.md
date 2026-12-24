@@ -2,7 +2,8 @@
 
 One Feature. The **MCP servers of a Session** are the servers whose tools the agent of a running Session gets: the
 user's own (from the user's config, a Project's `.mcp.json` or claude.ai connectors) and worfy's (`worfy-canvas`,
-`worfy-browser`, `worfy-mind-map` and the Harness plugin's server). This page covers the chip «MCP n/m» in the bar under
+`worfy-browser`, `worfy-mind-map`, in a run of a [Schedule](schedules.md#reviews-of-pull-requests) `worfy-review`, and the
+Harness plugin's server). This page covers the chip «MCP n/m» in the bar under
 a Session's input field, its popover, the actions on a server, taking in a server added while the Session runs, the servers the Project
 does not allow, the same status in Project settings, and the rows of the [Integrations](integrations.md) a Project turns on. Which servers a Session gets at its start is on
 [Sessions](sessions.md#how-it-works); Claude Code and Codex are on [Vendors](vendors.md). New to the terms: start with
@@ -41,7 +42,7 @@ does not allow, the same status in Project settings, and the rows of the [Integr
   there is no "Allow all": the row's own Allow does the same. "Allow all" is the one primary button of the popover;
   each row's Allow is a secondary button.
 - A row has a button for each action main offers for it; the window adds none of its own. A row of worfy's own
-  servers (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`) has no Turn off for this Session; a failed one still
+  servers (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`, `worfy-review`) has no Turn off for this Session; a failed one still
   offers Reconnect. While an action runs, the
   buttons of its row wait, and "Allow all" and "Restart Session" wait too. A refused action shows a toast that names the action, the server and the reason, and the
   reason stays in the row ("Allow failed: …") until the next action there succeeds; the rows after an action come with
@@ -75,7 +76,7 @@ does not allow, the same status in Project settings, and the rows of the [Integr
   stays written. Once the tasks end, the same button works, with no new read of the rows. An Autopilot Session is not
   touched by this rule: Allow there writes the list with no Restart, as described below.
 - **Turn off for this Session** changes neither the Profile nor the user's config: a new Session gets the server again.
-  worfy's own servers (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`) are never turned off: their rows offer no Turn
+  worfy's own servers (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`, `worfy-review`) are never turned off: their rows offer no Turn
   off, and main refuses a Turn off of such a server asked for all the same, before anything restarts. A server of a
   plugin the user installed shows the source worfy too, and keeps Turn off.
 - **Allow** writes the Profile through the Harness, as Edit profile does. A Profile with no list gets the default list
