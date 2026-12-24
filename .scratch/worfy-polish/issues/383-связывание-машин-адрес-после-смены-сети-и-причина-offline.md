@@ -31,10 +31,13 @@ Source: чтение кода 2026-12-24 (остаток проверки, из 
 - [x] Test на каждый из трёх пунктов, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0; на коде до исправления новые test-ы красные · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0; на коде до исправления новые test-ы красные · mac - · 002dff0487c35fc37ca4ef2f55372f83f72d2740
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0 после замечаний review · mac - · e2c0e332f7e57464314c48d642e7ed04a21fcc51
 - [x] Прежние test-ы link зелёные; смена сертификата по-прежнему показывает отметку, пока связь не восстановлена.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link- test/unit/link- test/unit/machines- test/unit/docs` exit 0 · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link- test/contract/linked- test/unit/link- test/unit/linked- test/unit/machines- test/unit/docs` exit 0 · mac - · e2c0e332f7e57464314c48d642e7ed04a21fcc51
 - [x] Mutant-ы красные. `docs/features/link.md` говорит то же, что код.
   - evidence: commit pass · `worfy-polish/383: new addresses in the open window, "Certificate changed" goes with an incoming connection, a hint for another link protocol`; 15 mutant-ов красные · - - · af58ab46396e0d1de9878fae1a75047f3213f042
+  - evidence: commit pass · `worfy-polish/383: a protocol refusal proves the certificate, does not end the search by name, and is forgotten once connected`; 22 mutant-а красные · - - · e2c0e332f7e57464314c48d642e7ed04a21fcc51
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
