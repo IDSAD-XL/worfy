@@ -1790,7 +1790,7 @@ describe("the app's reader (mutation-2026-12-13-r5 ticket 04)", () => {
     vi.spyOn(reader, 'snapshot').mockImplementation((projectId) => ({ ...snapshot(projectId), signInFailed: projectId === failed.id }))
     expect(sent).toEqual([])
 
-    app.healthReports().setChecks({ checks: [], checkedAt: new Date(START).toISOString() })
+    app.healthReports().setChecks({ checks: [], checkedAt: new Date(START).toISOString() }, app.healthReports().begin())
     expect(sent).toEqual([{ channel: `${IPC_CHANNEL_PREFIX}prInbox.changed`, payload: { projectId: 'p1' } }])
   })
 })

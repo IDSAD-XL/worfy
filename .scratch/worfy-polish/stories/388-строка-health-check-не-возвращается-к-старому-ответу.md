@@ -11,104 +11,114 @@ Kind: pr · Epic: worfy-polish · Ticket: 388 · PR: - · Language: ru
 
 ## 2. Какой из двух ответов остаётся
 
-Code: `src/main/first-run/health-reports.ts:304-316` · key lines: 307, 308, 314
+Code: `src/main/first-run/health-reports.ts:304-319` · key lines: 307, 313, 315
 
 ```ts
-  private place(made: Stored, startedAt: number, earlier?: ReadonlySet<Answer>): Stored | null {
-    const key = keyOfCheck(made.check)
+  /** What is known of the row `key` from something that began after `began`. */
+  private newer(key: string, began: number): Answer | undefined {
     const known = this.aside.get(key) ?? this.storedAt(key)
-    const newer = known !== undefined && earlier?.has(known) !== true && (this.beganAfter(known, startedAt) || (known.rechecked && known.startedAt === startedAt))
-    if (!newer) {
-      this.aside.delete(key)
-      this.supersede(key, startedAt)
-      return made
-    }
-    this.supersede(key, known.startedAt)
-    if (known.check === null) return null
+    return known !== undefined && known.began > began ? known : undefined
+  }
+
+  /** The row to show for `made`, the answer of a check: itself, or what is known from later on; none when that is "no such row". */
+  private place(made: Stored): Stored[] {
+    const key = keyOfCheck(made.check)
+    const { check, began, at } = this.newer(key, made.began) ?? made
+    this.supersede(key, began)
+    if (check === null) return []
     this.aside.delete(key)
-    return { ...known, check: known.check }
+    // The failure of the row's last action stays until its check passes (FirstRunActions.report).
+    const failed = check.status !== 'ok' && made.check.hint.startsWith(LAST_ATTEMPT_FAILED)
+    return [{ check: failed ? { ...check, status: 'fail', hint: made.check.hint } : check, began, at }]
 ```
 
-- Что делает: сравнивает время начала двух проверок одной строки и оставляет ответ начатой позже. При равном времени перепроверка побеждает полную проверку. Если перепроверка не нашла строки, строка не возвращается.
-- Почему здесь: ticket называет этот файл; через `place` идут и строки `setChecks`, и строки `checkNetwork`.
+- Что делает: каждая проверка получает номер, когда начинается (`begin()`). Ответ с меньшим номером уступает тому, что известно с большим; строка, которой больше нет, не возвращается.
+- Почему здесь: ticket называет этот файл; через `place` идут и строки `setChecks`, и строки `checkNetwork`. Номер вместо часов, потому что часы дают равное время и их можно перевести назад.
 - Без него: ответ, прочитанный до установки, ложится поверх проверенного после неё.
 - Требование: [Что делаем](../issues/388-строка-health-check-не-возвращается-к-старому-ответу.md#что-делаем)
-- Риски и пробелы test-ов: время начала полной проверки называет вызывающий. Отчёт после действия First run приходит без него, и такая проверка заменяет строки, как раньше.
+- Риски и пробелы test-ов: номер берёт вызывающий; возьмёт его в конце проверки — старый ответ снова победит. Обе точки в `src/main/ipc/first-run.ts` закрыты test-ами.
 
 ## 3. Перепроверка до первой проверки
 
-Code: `src/main/first-run/health-reports.ts:240-245` · key lines: 242, 243, 244
+Code: `src/main/first-run/health-reports.ts:246-252` · key lines: 248, 249, 250
 
 ```ts
   async recheckNow(id: CheckId, project: CheckProject | undefined, recheck: Recheck | undefined = this.rechecks.get(id)): Promise<void> {
     const key = keyOf(id, project)
     if (recheck === undefined || (this.checked !== null && this.storedAt(key) === undefined)) return
+    const began = this.begin()
     while (this.inFlight.has(key)) await this.inFlight.get(key)
-    await this.recheck(id, project, recheck, false)
+    await this.recheck(id, project, recheck, began, false)
   }
 ```
 
-- Что делает: до первой проверки перепроверка выполняется, но с `makesRow` = `false` строки не создаёт: ответ ждёт в `aside`. После первой проверки строка, которой нет в отчёте, не проверяется.
+- Что делает: до первой проверки перепроверка выполняется, но строки не создаёт: ответ ждёт в `aside`. Номер берётся при вызове, до ожидания идущей перепроверки.
 - Почему здесь: здесь она отбрасывалась. Обещание ticket-а 172 сохранено: созданная здесь строка встала бы рядом со строкой первой проверки.
 - Без него: после Update первая проверка показывает старую версию, хотя Harness уже новый.
 - Требование: [Что делаем](../issues/388-строка-health-check-не-возвращается-к-старому-ответу.md#что-делаем)
-- Риски и пробелы test-ов: живой Update приложения не проверялся; test-ы подставляют ответ установщика и часы.
+- Риски и пробелы test-ов: живой Update приложения не проверялся; test-ы подставляют ответ установщика.
 
-## 4. Перепроверка, которая кончилась позже полной проверки
+## 4. Отчёт после действия First run
 
-Code: `src/main/first-run/health-reports.ts:279-297` · key lines: 283, 287, 293
+Code: `src/main/first-run/actions.ts:186-189` · key lines: 187
 
 ```ts
-    const answer = { startedAt, at: this.now(), rechecked: true }
-    const ofChecks = this.checked?.find((stored) => keyOfCheck(stored.check) === key)
-    const extra = this.extra.get(key)
-    // A check that began after this one ended first: its answer is the newer.
-    if (this.beganAfter(ofChecks ?? extra, startedAt)) return
-    if (fresh === null) {
-      this.extra.delete(key)
-      if (ofChecks !== undefined) this.checked = (this.checked ?? []).filter((stored) => stored !== ofChecks)
-      this.aside.set(key, { check: null, ...answer })
-    } else if (ofChecks !== undefined) Object.assign(ofChecks, { check: fresh, ...answer })
-    else if (extra !== undefined || makesRow) {
-      this.extra.set(key, { check: fresh, ...answer, from: extra?.from ?? 'recheck' })
-      this.aside.delete(key)
-    } else {
-      this.aside.set(key, { check: fresh, ...answer })
-      return
-    }
-    this.supersede(key, startedAt)
-    this.changed()
+      const again = result.outcome === 'confirmed' ? this.last : null
+      if (again === null) checking()
+      const report = again ?? (await this.report())
+      return { ...result, report }
 ```
 
-- Что делает: начатая раньше полной проверки, перепроверка ничего не меняет; начатая позже — заменяет строку. Для строки, которой ещё нет, ответ откладывается.
-- Почему здесь: это обратный порядок тех же двух проверок; без него правило из шага 2 работало бы только в одну сторону.
-- Без него: медленная перепроверка по focus окна вернула бы состояние, которое полная проверка уже увидела исправленным.
+- Что делает: `checking()` отмечает начало проверок после действия. Подтверждённый «Sign in…» ничего не проверяет, и тогда отметки нет, а отчёт не меняется.
+- Почему здесь: номер, взятый перед действием, оставил бы в строке перепроверку, сделанную во время установки, а не проверки после неё.
+- Без него: Harness, установленный из version popover во время этих проверок, получает старый ответ обратно.
 - Требование: [Что делаем](../issues/388-строка-health-check-не-возвращается-к-старому-ответу.md#что-делаем)
-- Риски и пробелы test-ов: перепроверка, которая кончилась ошибкой, строку не меняет, как и раньше.
+- Риски и пробелы test-ов: установку подменяет stub; настоящий `HarnessInstaller` здесь не запускался.
 
-## 5. Что сознательно не меняли
+## 5. Строки сети
 
-`src/main/ipc/first-run.ts` не назван в ticket-е, поэтому отчёт после действия First run по-прежнему приходит без времени начала. Строка «Harness
-dependencies» своей перепроверки не имеет и ждёт следующей полной проверки.
+Code: `src/main/first-run/health-reports.ts:216-223` · key lines: 217, 218, 222
+
+```ts
+    for (const { source, checks } of answers) {
+      const older = began < source.began
+      if (!older && checks !== null) source.began = began
+      const placed = older ? [...this.extra.values()].filter((stored) => stored.from === source) : (checks ?? []).filter((check) => !checkedKeys.has(keyOfCheck(check))).flatMap((check) => this.place({ check, began, at }))
+      for (const stored of placed) rows.set(keyOfCheck(stored.check), { ...stored, from: source })
+    }
+    for (const [key, stored] of this.extra) if (!rows.has(key) && (stored.from === undefined || stored.began > began)) rows.set(key, stored)
+    this.extra = rows
+```
+
+- Что делает: запуск старше последнего удачного оставляет строки своего источника как есть. Запуск, кончившийся ошибкой, последним не считается.
+- Почему здесь: у `checkNetwork` тот же случай, о котором спрашивает ticket: перепроверка кончается, пока запуск ещё ждёт сеть.
+- Без него: «Use <login>» исправил доступ, а запуск со старта worfy, кончившись позже, вернул бы отказ.
+- Требование: [Что делаем](../issues/388-строка-health-check-не-возвращается-к-старому-ответу.md#что-делаем)
+- Риски и пробелы test-ов: сеть подставлена; в приложении источник один, несколько проверены только test-ом.
+
+## 6. Что сознательно не меняли
+
+5 минут для focus окна, минута между перепроверками после сбоя и `checkedAt` считаются по часам, как раньше: они о времени, а не о порядке. Строка
+«Harness dependencies» своей перепроверки не имеет и ждёт следующей полной проверки.
 
 - Требование: [Где в коде](../issues/388-строка-health-check-не-возвращается-к-старому-ответу.md#где-в-коде)
 
-## 6. Как проверено
+## 7. Как проверено
 
 `node scripts/vitest-electron.mjs test/contract/health-reports.test.ts test/contract/health-harness-row.test.ts --repeats 9` — exit 0. Без исправления
-красными были test-ы обоих порядков из ticket-а. `pnpm typecheck` и `pnpm lint` — exit 0. 25 mutant-ов красные. gate fast не запускался: полный run
+красными были test-ы обоих порядков из ticket-а. `pnpm typecheck` и `pnpm lint` — exit 0. 35 mutant-ов красные. gate fast не запускался: полный run
 делает CI.
 
 ## Проверить себя
 
-### 1. Почему сравнивается время начала проверок, а не время конца?
-Ответ: полная проверка читает машину в начале, а кончается позже всех; её конец не говорит, насколько стар ответ.
+### 1. Почему сравнивается начало проверок, а не конец, и номер, а не время?
+Ответ: полная проверка читает машину в начале, а кончается позже всех; её конец не говорит, насколько стар ответ. Часы дают равное время и могут пойти назад, номер только растёт.
 Строки: `src/main/first-run/health-reports.ts:307`
 
 ### 2. Установка кончилась до первой проверки. Почему новая строка не появляется сразу?
 Ответ: строки создаёт первая проверка; ответ перепроверки ждёт её, иначе строк Harness стало бы две.
-Строки: `src/main/first-run/health-reports.ts:242`
+Строки: `src/main/first-run/health-reports.ts:248`
 
 ### 3. Перепроверка началась раньше полной проверки, а кончилась позже. Что покажет строка?
 Ответ: ответ полной проверки: она прочла машину позже.
-Строки: `src/main/first-run/health-reports.ts:283`
+Строки: `src/main/first-run/health-reports.ts:285`

@@ -295,7 +295,7 @@ describe('Health: Harness on Claude Code — live rows, the stop and the cache',
     health.registerNetworkRows(() => Promise.resolve([]))
     const harness = check()
     showInHealth(harness, health)
-    health.setChecks({ checks: [], checkedAt: new Date(0).toISOString() })
+    health.setChecks({ checks: [], checkedAt: new Date(0).toISOString() }, health.begin())
     await health.checkNetwork()
     await vi.waitFor(() => expect(held()).toBe(2))
     expect(health.current()?.checks.map((each) => [each.id, each.status, each.detail])).toEqual([
