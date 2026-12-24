@@ -189,14 +189,25 @@ shows the icon "Move old Harness…", and the version chip has a red dot. The fo
 
 A row that cannot be removed offers Keep alone and says why. The old hook `hooks/session-end.sh`, which kept the log of
 a retrospective reminder the plugin no longer has, counts as a Harness file: its row and the row of its record in
-`settings.json` offer Remove. What the form does not list stays in `~/.claude`. Move is
-inactive, and the form says why, until the plugin is installed, enabled and of this build's version.
+`settings.json` offer Remove. A hook has its row also when it runs its file through an interpreter: `bash`, `sh`, `zsh`,
+`node` or `python3`, with a path and options before the file. When the same command also runs something that is not the
+old Harness's, the row starts at Keep and says that Remove takes the whole command; Move is refused until you set the
+file to Keep, set the hook to Remove, or change the command in `settings.json`. A tail that does nothing of its own,
+such as `|| true`, `; exit 0`, `&` or a redirect, does not count, and a check such as `[ -x <file> ] &&` does not
+either. A hook of the qmd scripts with a command of yours in it has such a row too, and does not go with the qmd row.
+When worfy cannot tell what a hook command runs (behind `env`, `timeout`, `bun`, `uv` or `cd`, or inside `bash -c`) and
+the command names a file the move can take, its row offers Keep alone, and Move is refused while that file is set to
+Remove. Your own script that only gets such a path as an argument has no row, stays, and does not stop the move. What
+the form does not list stays in `~/.claude`. Move is inactive, and the form says why, until the plugin is installed,
+enabled and of this build's version.
 
 After a consent dialog, everything the move takes or changes is copied to a folder `backup-<date>` in the Harness home,
-and only then do the steps run. A step that fails undoes the move and is named in the form. After a move the form shows
-the backup and the one command that undoes it, `node <backup>/restore.mjs`. That command needs neither worfy nor the
-plugin, and it disables the plugin first. It keeps what changed after the move in the folder `after` of the backup, and
-a second run changes nothing. Sessions already running keep the old hooks until they restart.
+and only then do the steps run. A Harness file that is a link, a relative one too, is copied and put back as that link;
+what it leads to is not touched. `~/.claude` may be a link itself: the files change in the folder it leads to. A step
+that fails undoes the move and is named in the form. After a move the form shows the backup and the one command that
+undoes it, `node <backup>/restore.mjs`. That command needs neither worfy nor the plugin, and it disables the plugin
+first. It keeps what changed after the move in the folder `after` of the backup, and a second run changes nothing.
+Sessions already running keep the old hooks until they restart.
 
 #### In Codex
 
@@ -332,6 +343,7 @@ that Machine itself.
 | `src/main/harness/migrate/plan.ts` | The rows of the move form, read from disk. Writes nothing |
 | `src/main/harness/migrate/apply.ts` | The move, step by step: backup, settings, `.claude.json`, CLAUDE.md, state, files, `bin/epic-status`, commit |
 | `src/main/harness/migrate/restore.ts` | The manifest and `restore.mjs` |
+| `src/main/harness/migrate/hook-command.ts` | Which file a hook command runs |
 | `src/main/harness/migrate/profiles.ts` | Profiles of schema 1 become schema 2 |
 | `src/main/ipc/harness-migration.ts`, `src/shared/ipc/harness-migration.ts`, `src/renderer/harness/MigrationForm.tsx` | The offer and the dialog of the move, its channels and the form |
 

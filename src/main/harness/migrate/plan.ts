@@ -11,14 +11,16 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import type { HarnessState } from '../../../shared/ipc/harness'
 import { isWindowsAbsolutePath } from '../../../shared/paths'
 import type { ClaudeMdSection, MigrationChoice, MigrationGroup, MigrationPlan, MigrationProfile, MigrationRow } from '../../../shared/ipc/harness-migration'
+import { realpathOrSelf } from '../../projects/real-path'
 import { BRIDGE_ENTRY, bridgeCommand, bridgeFile, bridgeOf, samePath, splitCommand } from '../status-line'
+import { commandTarget, hookRun, inside, namesFile, pathTarget } from './hook-command'
 import { jsonText, profileToSchema2, readLegacyProfiles, rewriteHarnessPaths, type LegacyProfile } from './profiles'
 
-export { splitCommand }
+export { commandTarget, inside, splitCommand }
 
 /**
  * Q19: the agents and skills of the old Harness. The plugin carries more (agents/critic.md since
@@ -147,7 +149,8 @@ export interface HookRef {
 /** What a row does when it is removed; apply.ts carries it out. */
 export type Operation =
   | { kind: 'file'; rel: string }
-  | { kind: 'hook'; hook: HookRef; target: string }
+  /** `targets`: the files of the Claude home the hook runs, or may run. A row offering only "Keep" has this operation too. */
+  | { kind: 'hook'; hook: HookRef; targets: string[] }
   | { kind: 'status-line'; command: string }
   | { kind: 'qmd'; bins: string[]; hooks: HookRef[]; mcp: boolean }
   | { kind: 'claude-md'; start: number; end: number }
@@ -156,7 +159,7 @@ export type Operation =
 
 export interface BuiltPlan {
   view: MigrationPlan
-  /** Row id → its operation; rows offering only "Keep" have none. */
+  /** Row id → its operation; rows offering only "Keep" have none, but for the hooks. */
   operations: Map<string, Operation>
   /** Whether anything of the old Harness is there for a move to take. */
   legacyFound: boolean
@@ -194,20 +197,6 @@ const isDir = (path: string): boolean => {
 
 const listDir = (path: string): string[] => (isDir(path) ? readdirSync(path).filter((name) => name !== '.DS_Store').sort() : [])
 
-/** The file a command runs, with `$HOME`, `${HOME}` and `~` expanded; null when it is not an absolute path then. */
-export function commandTarget(command: string, userHome: string): string | null {
-  return pathTarget(splitCommand(command).head, userHome)
-}
-
-/** A path as a command names it, with `$HOME`, `${HOME}` and `~` expanded; null when it is not an absolute path then. */
-function pathTarget(path: string, userHome: string): string | null {
-  let head = path
-  if (head === '~' || head.startsWith('~/')) head = join(userHome, head.slice(1))
-  else if (head.startsWith('$HOME/')) head = join(userHome, head.slice('$HOME/'.length))
-  else if (head.startsWith('${HOME}/')) head = join(userHome, head.slice('${HOME}/'.length))
-  return isAbsolute(head) ? resolve(head) : null
-}
-
 /**
  * The bridge of another build that a status line command runs, with the text after it; null when
  * the form offers no status line row. On macOS as before worfy-windows ticket 13: only the sh entry
@@ -227,12 +216,6 @@ export function otherBuildBridge(command: string, { platform, bridgeScript, user
   const windowsTarget = isWindowsAbsolutePath(found.bridge) ? found.bridge : target
   const ours = windowsTarget !== null && bridgeScript !== null && samePath(platform, windowsTarget, bridgeScript)
   return ours ? null : found
-}
-
-/** `path` relative to `root` when inside it (not equal), else null. */
-export function inside(root: string, path: string): string | null {
-  const rel = relative(resolve(root), resolve(path))
-  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? null : rel
 }
 
 /** A path for the form: under the user's home folder it starts with `~`. */
@@ -398,34 +381,53 @@ export function buildPlan(options: PlanOptions): BuiltPlan {
     claudeMd = { path: shown(claudeMdPath), text: claudeMdText, sections }
   }
 
-  // settings.json: hook records that run a file of the first group, and the status line.
+  // settings.json: hook records that run a file of the first group, and the status line. A command may
+  // name the Claude home by its own path or, when ~/.claude is a link, by the folder it leads to.
+  const claudeHomes = [...new Set([claudeHome, realpathOrSelf(claudeHome)])]
+  const relOf = (target: string | null): string | null => (target === null ? null : (claudeHomes.map((home) => inside(home, target)).find((rel) => rel !== null) ?? null))
   const settings = readJson(join(claudeHome, 'settings.json'))
   const qmdBins = QMD_BINS.map((name) => join('bin', name)).filter((rel) => existsSync(join(claudeHome, rel)))
+  const removable = [...[...fileRows].filter(([, file]) => file.choices.includes('remove')).map(([rel]) => rel), ...qmdBins]
   const qmdHooks: HookRef[] = []
   for (const hook of hookRecords(settings?.json)) {
-    const target = commandTarget(hook.command, userHome)
-    const rel = target === null ? null : inside(claudeHome, target)
-    if (rel === null) continue
-    const [dir, name] = rel.split(sep)
-    if (dir === 'bin' && (QMD_BINS as readonly string[]).includes(name ?? '')) {
+    const { steps, substitutes } = hookRun(hook.command, userHome)
+    const entries = steps
+      .filter((step) => !step.idle)
+      .map((step) => {
+        const [dir = '', name = ''] = relOf(step.target)?.split(sep) ?? []
+        return join(dir, name)
+      })
+    const isQmd = (rel: string): boolean => QMD_BINS.some((name) => rel === join('bin', name))
+    const harness = entries.filter((rel) => removable.includes(rel) || isQmd(rel))
+    // What the command does besides running Harness files leaves settings.json with them.
+    const own = substitutes || harness.length < entries.length || steps.some((step) => step.loads)
+    if (!own && harness.length > 0 && harness.every(isQmd)) {
       qmdHooks.push(hook)
       continue
     }
-    const entry = name === undefined ? rel : join(dir ?? '', name)
-    const file = fileRows.get(entry)
-    if (file === undefined) continue
-    const removable = file.choices.includes('remove')
-    add(
-      row({
-        id: hookId(hook),
-        group: 'hooks',
-        label: hook.command,
-        detail: `${hook.event}: ${JSON.stringify((settings?.json.hooks as Record<string, { hooks: unknown[] }[]>)[hook.event]?.[hook.group]?.hooks[hook.index])}`,
-        removable,
-        note: removable ? null : `runs ${file.label}, which is not in the plugin`,
-      }),
-      { kind: 'hook', hook, target: entry },
-    )
+    // What else the command may run: only a file the move can take matters.
+    const named = substitutes || steps.some((step) => !step.sure) ? removable.filter((rel) => namesFile(hook.command, rel, claudeHomes, userHome)) : []
+    const stays = entries.map((rel) => fileRows.get(rel)).find((file) => file !== undefined)
+    if (harness.length === 0 && stays === undefined && named.length === 0) continue
+    const list = (rels: string[]): string => [...new Set(rels)].map((rel) => shown(join(claudeHome, rel))).join(', ')
+    const value = row({
+      id: hookId(hook),
+      group: 'hooks',
+      label: hook.command,
+      detail: `${hook.event}: ${JSON.stringify((settings?.json.hooks as Record<string, { hooks: unknown[] }[]>)[hook.event]?.[hook.group]?.hooks[hook.index])}`,
+      removable: harness.length > 0,
+      defaultChoice: own ? 'keep' : 'remove',
+      note:
+        harness.length > 0
+          ? own
+            ? `does more than run ${list(harness)}: Remove takes the whole command with it. To keep the rest, change the command in settings.json first`
+            : null
+          : named.length > 0
+            ? `names ${list(named)}, and worfy cannot tell what the whole command does: keep what it names, or change this hook in settings.json first`
+            : `runs ${stays?.label ?? ''}, which is not in the plugin`,
+    })
+    add(value)
+    operations.set(value.id, { kind: 'hook', hook, targets: [...new Set([...harness, ...named])] })
   }
 
   const statusLine = settings?.json.statusLine
@@ -467,8 +469,7 @@ export function buildPlan(options: PlanOptions): BuiltPlan {
       const parsed: unknown = JSON.parse(claudeJsonText)
       const qmd = isObject(parsed) && isObject(parsed.mcpServers) ? parsed.mcpServers.qmd : undefined
       if (isObject(qmd) && typeof qmd.command === 'string') {
-        const target = commandTarget(qmd.command, userHome)
-        const rel = target === null ? null : inside(claudeHome, target)
+        const rel = relOf(commandTarget(qmd.command, userHome))
         qmdRecord = rel !== null && rel.startsWith(join('bin', 'qmd-'))
       }
     } catch {
