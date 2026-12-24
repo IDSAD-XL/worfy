@@ -103,11 +103,32 @@ export type ScheduleRunNote = ScheduleNote
 
 /** How long one git command of the run may take: a fetch over a slow network too. */
 const GIT_TIMEOUT_MS = 120_000
+/** How long the server may take to say which branches it has. */
+const ASK_TIMEOUT_MS = 30_000
+/** How long all the talk of one start with its server may take, and what each command of it gets at least. */
+const START_TIMEOUT_MS = 180_000
+const START_LEAST_MS = 10_000
+/** How much of git's words an error keeps. */
+const GIT_WORDS_MAX = 1_000
 
 // --- The worktree ----------------------------------------------------------------------------------------------------
 
-/** Runs git in `cwd`; answers its output, rejects with its first line of error. */
-export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
+/** Runs git in `cwd` for `limitMs` at most (GIT_TIMEOUT_MS without one); answers its output, rejects with what it says of the error. */
+export type GitRun = (cwd: string, args: readonly string[], limitMs?: number) => Promise<string>
+
+/**
+ * git's words as an error carries them to the history, a notification and the log: its lines in one, none that is only the
+ * frame of ssh's warnings, cut to a length. The user part of an address goes first: a token may stand there, with or
+ * without a password, and git names the whole address when it has nobody to ask for the rest.
+ */
+const gitWords = (text: string): string =>
+  text
+    .replace(/:\/\/[^/\s]*@/gu, '://')
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => !/^@*$/u.test(line))
+    .join(' ')
+    .slice(0, GIT_WORDS_MAX)
 
 /**
  * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
@@ -116,11 +137,11 @@ export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
  */
 export function gitRun(env: NodeJS.ProcessEnv): GitRun {
   const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0' }
-  return (cwd, args) =>
+  return (cwd, args, limitMs = GIT_TIMEOUT_MS) =>
     new Promise((resolve, reject) => {
-      execFile('git', [...args], { cwd, env: environment, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile('git', [...args], { cwd, env: environment, timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (error === null) resolve(stdout)
-        else reject(new Error((stderr.trim().split('\n')[0] ?? '') || error.message))
+        else reject(new Error(gitWords(stderr) || gitWords(error.message)))
       })
     })
 }
@@ -234,7 +255,7 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  * shared `.git/config` too — a `core.sshCommand`, a filter — and main's next fetch or checkout runs what it names.
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
-  const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+  const git: GitRun = (cwd, args, limitMs) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args], limitMs)
   const placeInRepository = (root: string): Promise<string | null> =>
     git(root, ['rev-parse', '--show-prefix']).then(
       (prefix) => prefix.trim(),
@@ -304,15 +325,19 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
   /**
    * The commit a run starts from: the default branch as origin has it now, or, while its server cannot be reached, as this
    * clone has it (`offline`). A fetch that fails asks the server, once: a branch it no longer has gives way to its default
-   * branch now, one it has is fetched again. No answer from a server that is there, or a second failure, rejects with the
-   * name of the branch. The person's origin/HEAD stays as it is.
+   * branch now, one it has is fetched again. No answer from a server that is there, asked twice, or a second failure of the
+   * fetch rejects with the name of the branch. The person's origin/HEAD stays as it is. The talk with the server ends within
+   * START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
    */
   const startOf = async (root: string): Promise<{ base: string; offline: boolean }> => {
     const branch = await defaultBranch(root)
     // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
     const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
     const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
-    const fetch = (ref: string): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', ref])
+    const until = performance.now() + START_TIMEOUT_MS
+    const atMost = (most: number): number => Math.min(most, Math.max(START_LEAST_MS, Math.round(until - performance.now())))
+    // By its full name: a tag of the same name would win over the short one.
+    const fetch = (ref: string, ...options: string[]): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', ...options, 'origin', ref], atMost(GIT_TIMEOUT_MS))
     const commitOf = async (rev: string): Promise<string> => (await git(root, ['rev-parse', '--verify', `${rev}^{commit}`])).trim()
     const remote = `refs/remotes/origin/${branch}`
     const local = `refs/heads/${branch}`
@@ -321,22 +346,27 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       throw new Error(`no branch ${branch} to start from`)
     }
     try {
-      await fetch(branch)
+      await fetch(local)
     } catch (error) {
       log(`[schedules] git fetch of ${branch} failed; its server is asked what it has`, error)
-      const answer = await git(root, [...ssh, 'ls-remote', '--symref', 'origin', 'HEAD', local]).catch(async (refusal: unknown) => {
+      const ask = (): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', 'origin', 'HEAD', local], atMost(ASK_TIMEOUT_MS))
+      const answer = await ask().catch(async () => {
         // Without an origin there is no server to reach.
         const url = (await git(root, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
-        if (url !== '' && (await reaches(root, url))) throw new Error(`${branch} could not be fetched, and origin did not say what its default branch is: ${messageOf(refusal)}`)
-        return null
+        if (url === '' || !(await reaches(root, url))) return null
+        // The network may have come back since the question.
+        return ask().catch((refusal: unknown) => {
+          throw new Error(`${branch} could not be fetched, and origin did not say what its default branch is: ${messageOf(refusal)}`)
+        })
       })
       if (answer === null) return { base: await firstOf([local, remote]), offline: true }
       const now = branchNow(answer, branch)
       if (now === null) throw new Error(`origin has no branch ${branch}, and names no other default branch`, { cause: error })
-      await fetch(now.ref).catch((again: unknown) => {
+      // Into no origin/<branch>: an old origin/main there leaves no room for origin/main/v2.
+      await fetch(now.ref, '--refmap=').catch((again: unknown) => {
         throw new Error(`${now.ref.slice('refs/heads/'.length)} could not be fetched from origin: ${messageOf(again)}`)
       })
-      // The commit the server named: a clone of a single branch keeps no origin/<branch> of another one.
+      // The commit the server named: that fetch moves no branch of the clone.
       return { base: await commitOf(now.sha), offline: false }
     }
     return { base: await firstOf([remote, local]), offline: false }

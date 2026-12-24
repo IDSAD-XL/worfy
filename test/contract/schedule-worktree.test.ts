@@ -17,6 +17,7 @@ import { createServer as createHttpServer } from 'node:http'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gitRun, gitWorktrees, runBranch, runWorktreePath, type KeptWorktrees, type MadeWorktree, type RunWorktrees } from '../../src/main/schedules/run'
 import { removeTestTree } from '../remove'
@@ -59,6 +60,29 @@ afterEach(() => {
 
 const make = (): Promise<MadeWorktree> => worktrees.make(project, 'nightly-audit', PLANNED, ZONE)
 
+describe('git of a scheduled run', () => {
+  /** What an error says of `words`, which a command of git wrote to its stderr. */
+  const said = async (words: string): Promise<string> => {
+    writeFileSync(join(project, 'words'), words)
+    const error: unknown = await gitRun(gitEnv())(project, ['-c', 'alias.say=!cat words >&2; exit 1', 'say']).catch((reason: unknown) => reason)
+    return (error as Error).message
+  }
+
+  it('keeps every line of the reason, without the frame of a warning of ssh, up to a length', async () => {
+    expect(await said('warning: one\n@@@@@@@@\n@  CHANGED  @\r\n@@@@@@@@\n\nfatal: two\n')).toBe('warning: one @  CHANGED  @ fatal: two')
+    expect(await said(`${'x'.repeat(5_000)}\nfatal: two\n`)).toHaveLength(1_000)
+  })
+
+  it('cuts the user part of an address before the length: no half of it is left', async () => {
+    expect(await said(`${'x'.repeat(980)} https://SECRET-${'y'.repeat(100)}@example.invalid/demo.git\n`)).not.toContain('SECRET')
+  })
+
+  it('ends at the limit it is given', async () => {
+    // hash-object waits for its input, which nobody gives.
+    await expect(gitRun(gitEnv())(project, ['hash-object', '--stdin'], 300)).rejects.toThrow()
+  })
+})
+
 describe('the worktree of a scheduled run', () => {
   it('names the branch and the folder by the date in the rule\'s zone', () => {
     expect(runBranch('nightly-audit', PLANNED, ZONE)).toBe('schedule/nightly-audit/2026-12-04-0740')
@@ -82,6 +106,13 @@ describe('the worktree of a scheduled run', () => {
     // The Project's own checkout stays where it was.
     expect(git(project, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
     expect(existsSync(join(project, 'b.txt'))).toBe(false)
+  })
+
+  it('starts from the branch, not from a tag of the same name, and origin/<default> moves with it', async () => {
+    git(origin, 'tag', 'main', 'HEAD~1')
+    const newest = git(origin, 'rev-parse', 'refs/heads/main')
+    expect(await make()).toMatchObject({ base: newest, offline: false })
+    expect(git(project, 'rev-parse', 'refs/remotes/origin/main')).toBe(newest)
   })
 
   it('runs no hook of the repository: not at fetch, worktree add, status, worktree remove or update-ref', async () => {
@@ -150,19 +181,21 @@ describe('the worktree of a scheduled run', () => {
       return git(origin, 'rev-parse', 'trunk')
     }
     /** The worktrees of runs, with the arguments of every git command; `before` may throw in the place of one. */
-    const watched = (before: (args: readonly string[]) => void = () => undefined): { made: () => Promise<MadeWorktree>; calls: string[][] } => {
+    const watched = (before: (args: readonly string[], limitMs?: number) => void = () => undefined): { made: () => Promise<MadeWorktree>; calls: string[][]; logged: unknown[] } => {
       const calls: string[][] = []
-      const real = gitRun({ ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file:http:ssh' })
+      const logged: unknown[] = []
+      // No program of this Machine that asks for a password.
+      const real = gitRun({ ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file:http:ssh', GIT_ASKPASS: '', SSH_ASKPASS: '' })
       const each = gitWorktrees({
-        git: async (cwd, args) => {
+        git: async (cwd, args, limitMs) => {
           calls.push([...args])
-          before(args)
-          return real(cwd, args)
+          before(args, limitMs)
+          return real(cwd, args, limitMs)
         },
         noHooks: join(scratch, 'no-hooks'),
-        log: () => undefined,
+        log: (...words) => void logged.push(words),
       })
-      return { made: () => each.make(project, 'nightly-audit', PLANNED, ZONE), calls }
+      return { made: () => each.make(project, 'nightly-audit', PLANNED, ZONE), calls, logged }
     }
     const servers: Server[] = []
     /** Starts `server` on a free port of this Machine alone; answers the port. */
@@ -186,6 +219,7 @@ describe('the worktree of a scheduled run', () => {
 
     afterEach(async () => {
       vi.unstubAllEnvs()
+      vi.restoreAllMocks()
       await Promise.all(servers.splice(0).map(close))
     })
 
@@ -217,6 +251,53 @@ describe('the worktree of a scheduled run', () => {
       git(origin, 'symbolic-ref', 'HEAD', 'refs/heads/--upload-pack=false')
       git(origin, 'update-ref', '-d', 'refs/heads/main')
       expect(await watched().made()).toMatchObject({ base: git(origin, 'rev-parse', 'HEAD'), offline: false })
+    })
+
+    it('finds a new branch whose name lies under the old one', async () => {
+      git(origin, 'branch', '-m', 'main', 'moved')
+      git(origin, 'branch', '-m', 'moved', 'main/v2')
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'third')
+      expect(await watched().made()).toMatchObject({ base: git(origin, 'rev-parse', 'HEAD'), offline: false })
+      // The clone keeps its origin/main, which leaves no room for origin/main/v2.
+      expect(git(project, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main')).toBe('refs/remotes/origin/main')
+    })
+
+    it('asks again a server that is there and did not answer the first time', async () => {
+      const newest = rename()
+      let failures = 1
+      const { made, calls } = watched((args) => {
+        if (args.includes('ls-remote') && failures-- > 0) throw new Error('cut off')
+      })
+      expect(await made()).toMatchObject({ base: newest, offline: false })
+      expect(calls.filter((args) => args.includes('ls-remote'))).toHaveLength(2)
+    })
+
+    it('talks with the server for little over three minutes, however long each command takes', async () => {
+      let clock = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => clock)
+      const limits: number[] = []
+      const { made } = watched((args, limitMs) => {
+        if (!args.includes('fetch') && !args.includes('ls-remote')) return
+        limits.push(limitMs ?? Infinity)
+        clock += limitMs ?? 0
+        // The second question is the first command that gets through.
+        if (limits.length < 3) throw new Error('timed out')
+      })
+      await made()
+      expect(limits).toEqual([120_000, 30_000, 30_000, 10_000])
+    })
+
+    it('says nothing of a token in the address of origin: not in the error, not in the log', async () => {
+      const port = await listen(createHttpServer((_request, response) => void response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="demo"' }).end()))
+      for (const user of ['SECRET', 'demo:SECRET', 'SECRET:']) {
+        git(project, 'remote', 'set-url', 'origin', `http://${user}@127.0.0.1:${port}/demo.git`)
+        const { made, logged } = watched()
+        const error: unknown = await made().catch((reason: unknown) => reason)
+        expect(error).toBeInstanceOf(Error)
+        expect((error as Error).message).toMatch(/\bmain\b/u)
+        expect(logged).not.toEqual([])
+        expect(inspect([error, logged], { depth: null, showHidden: true })).not.toContain('SECRET')
+      }
     })
 
     it('asks the server nothing more when the fetch worked', async () => {

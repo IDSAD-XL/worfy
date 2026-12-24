@@ -7,7 +7,9 @@
 // - A remote on the disk is there while something is at its path: an unplugged disk or a share that is not mounted is
 //   what a lost network is for a server.
 // shortcut: a proxy is not followed (http.proxy, https_proxy, ProxyCommand, ProxyJump), so a refusal behind one reads as no
-// network; connect through the proxy when a Project that needs one has a run that says "offline" while its server refuses.
+// network; nor is an ssh config that the person's own ssh command names (`ssh -F` in core.sshCommand), so an alias found
+// only there reads as no such host. Redo through the proxy, or with that command, when a Project that has one says
+// "offline" while its server refuses.
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { connect } from 'node:net'

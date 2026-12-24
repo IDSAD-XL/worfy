@@ -237,7 +237,9 @@ Then it fetches the default branch and makes a worktree on a new branch:
   branch now, and a branch it still has is fetched again; your `origin/HEAD` and the settings of the repository stay as they
   are. When the server cannot be reached, and in a repository without an `origin`, the base is the local default branch and
   the line says "offline". When the server is there but refuses, or the second fetch fails, the run is an Error that names
-  the branch. A server behind a proxy that refuses counts as one that cannot be reached. A run does not read the base
+  the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
+  behind a proxy, and one of a server whose ssh alias stands only in a config file that your own `core.sshCommand` names
+  (`ssh -F`). A run does not read the base
   branch of the Profile (`worktree.base`).
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
