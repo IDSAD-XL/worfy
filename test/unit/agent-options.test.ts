@@ -15,6 +15,7 @@ import {
   TOOL_USE_HOOK_TIMEOUT_S,
   toolUseHooks,
   userExtensions,
+  SCHEDULED_RUN_INSTRUCTIONS,
   waveInstructions,
   withBrowserServer,
   type BrowserAttachment,
@@ -869,7 +870,22 @@ describe('the private skills folder of a Session', () => {
     expect(sessionOptions(input({}))).not.toHaveProperty('additionalDirectories')
   })
 
-  it('is never given to an unattended Session: nobody is there to say "yes"', () => {
+  // worfy-polish ticket 369 (the Amendment of ADR-0102): a scheduled run gets it, with the guard its writes to GitHub wait in.
+  it('goes to an unattended Session only with the push guard of a scheduled run', () => {
+    const pushGuard = () => ({ allow: true }) as const
+    expect(sessionOptions(input({ canvas, privateSkills: PRIVATE, unattended: true, pushGuard })).additionalDirectories).toEqual([canvas.cardsDir, PRIVATE])
+    expect(sessionOptions(input({ canvas, privateSkills: null, unattended: true, pushGuard })).additionalDirectories).toEqual([canvas.cardsDir])
+  })
+
+  it('a scheduled run is told that its last message holds the full text of what it only drafted; no other Session is', () => {
+    const pushGuard = () => ({ allow: true }) as const
+    const told = (more: object): string => JSON.stringify(sessionOptions(input({ canvas, ...more })).systemPrompt)
+    expect(sessionOptions(input({ canvas, unattended: true, pushGuard })).systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: `${canvas.instructions}\n${SCHEDULED_RUN_INSTRUCTIONS}` })
+    expect(SCHEDULED_RUN_INSTRUCTIONS).toMatch(/last message must hold the full text.*pull request.*file.*line.*whole text/)
+    for (const other of [{ unattended: true }, { unattended: false, pushGuard }, {}]) expect(told(other)).not.toContain('worfy Schedule')
+  })
+
+  it('is never given to another unattended Session, Autopilot: nobody is there to say "yes"', () => {
     expect(sessionOptions(input({ canvas, privateSkills: PRIVATE, unattended: true })).additionalDirectories).toEqual([canvas.cardsDir])
     expect(sessionOptions(input({ privateSkills: PRIVATE, unattended: true }))).not.toHaveProperty('additionalDirectories')
   })

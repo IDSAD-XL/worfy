@@ -61,7 +61,8 @@
 // That folder goes as a second extra directory (`additionalDirectories`, the `--add-dir` flag), after the
 // Cards folder, and Claude Code loads the `.claude/skills/` of an extra directory as it loads a project's
 // (checked on Claude Code 2.1.289). The skills list above does not touch it: `skillOverrides` names only
-// the skills of <claude home>/skills. An unattended Session and the draft Session never get the folder.
+// the skills of <claude home>/skills. The draft Session never gets the folder, and of the unattended Sessions only a
+// scheduled run does (worfy-polish ticket 369), with the guard that puts its writes to GitHub to the owner (`pushGuard`).
 //
 // The Harness (ADR-0040, ADR-0049, worfy-harness ticket 12): unless the old Harness is on the
 // machine, a Session gets the Harness copy of this build inline (`plugins`, sessionHarnessPlugin).
@@ -302,7 +303,7 @@ export interface SessionOptionsInput {
   /**
    * The private folder of the Project's own skills (worfy-human-review ticket 05, ADR-0102):
    * `<Profile folder>/state/human-review/`, whose `.claude/skills/` Claude Code loads from an extra
-   * directory. Added after the Cards folder; never to an unattended Session. Absent or null: none.
+   * directory. Added after the Cards folder; to an unattended Session only with `pushGuard`. Absent or null: none.
    */
   privateSkills?: string | null | undefined
   /** The Browser server of the Session's Project; absent outside a Project. */
@@ -438,8 +439,8 @@ export interface SessionOptionsInput {
    */
   memoryGuard?: MemoryGuard | undefined
   /**
-   * The guard of a scheduled run's Session (worfy-schedules ticket 06, push-guard.ts): the PreToolUse hook puts `git push`
-   * and `gh pr create` to the owner, after the memory guard. Absent: none.
+   * The guard of a scheduled run's Session (worfy-schedules ticket 06, push-guard.ts): the PreToolUse hook puts a push and
+   * any other write to GitHub to the owner, after the memory guard. Absent: none.
    */
   pushGuard?: ToolUseGuard | undefined
 }
@@ -464,6 +465,13 @@ export const ASSISTANT_SESSION_KIND = 'assistant'
 export function waveInstructions(epic: string): string {
   return `This Session runs the Waves of Epic ${epic} for worfy Autopilot. After a context compaction, run \`wave-brief ${epic}\` before anything else (skill epic-wave, "How to resume a wave"): it names the Wave's Tickets and where each stands.`
 }
+
+/**
+ * The text appended to the system prompt of a scheduled run's Session (worfy-polish ticket 369). The run's worktree and its
+ * folder of temporary files are removed when it ends, and a Session without its folder cannot be continued: what it only
+ * drafted is there for the user in its last message alone.
+ */
+export const SCHEDULED_RUN_INSTRUCTIONS = `This Session is a run of a worfy Schedule: nobody answers in it. What it writes to GitHub waits for the user's Allow. If you draft something for GitHub and do not post it (a review, a comment, an issue), your last message must hold the full text of all of it: for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text. This holds when a skill tells you to name a file with the draft instead: the worktree and the temporary files are removed when the run ends, and this Session cannot be continued then.`
 
 /** The tool call a guard decides on, besides its tool, input and folder: its id, and the signal Claude Code aborts when it gives up on the call. */
 export interface ToolUseCall {
@@ -994,7 +1002,7 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   const guard = eachGuard([
     ...(input.memoryGuard === undefined ? [] : [memoryGuard(input.memoryGuard, input.cwd, input.runtime.platform)]),
     ...(input.kind === 'product' ? [productGuard(input.productFolder ?? null, input.cwd, input.runtime.platform, input.productWrites)] : []),
-    // A scheduled run's push waits for the owner (worfy-schedules ticket 06): last, after every refusal of its own.
+    // A scheduled run's push or other write to GitHub waits for the owner (worfy-schedules ticket 06): last, after every refusal of its own.
     ...(input.pushGuard === undefined ? [] : [input.pushGuard]),
   ])
   // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11); the Habits'
@@ -1029,8 +1037,9 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   const appended: string[] = []
   const directories: string[] = []
   if (input.canvas) directories.push(input.canvas.cardsDir)
-  // The Project's private skills (ADR-0102): nobody at an unattended Session can say "yes" to what they draft.
-  if (input.privateSkills != null && input.unattended !== true) directories.push(input.privateSkills)
+  // The Project's private skills (ADR-0102): nobody at an unattended Session can say "yes" to what they draft. A scheduled
+  // run gets them with the guard its posts to GitHub wait in (worfy-polish ticket 369), never without it.
+  if (input.privateSkills != null && (input.unattended !== true || input.pushGuard !== undefined)) directories.push(input.privateSkills)
   if (directories.length > 0) options.additionalDirectories = directories
   if (input.canvas) {
     if (allowed(CANVAS_SERVER_NAME)) {
@@ -1053,6 +1062,7 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   }
   if (input.instructions !== undefined && input.instructions !== '') appended.push(input.instructions)
   if (input.epic !== undefined && input.epic !== '') appended.push(waveInstructions(input.epic))
+  if (input.unattended === true && input.pushGuard !== undefined) appended.push(SCHEDULED_RUN_INSTRUCTIONS)
   if (appended.length > 0) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: appended.join('\n') }
   if (input.harnessPlugin != null) {
     options.plugins = [{ type: 'local', path: input.harnessPlugin, skipMcpDiscovery: true }]

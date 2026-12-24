@@ -84,7 +84,11 @@ silence is not a "yes". When GitHub refuses the whole review, say for a comment 
 approval of the person's own pull request, the skill moves such comments into the review's text or makes the approval
 a comment, and asks for a "yes" to the changed draft again. These Sessions never get it:
 
-- an Autopilot Session and any other Session that runs without a person: nobody there can say "yes";
+- an Autopilot Session and any other Session that runs without a person: nobody there can say "yes". The one exception
+  is a run of a [Schedule](schedules.md#the-projects-own-skills) on Claude Code, because the person named the skill in
+  the prompt they accepted. The skill stops at the draft there, and worfy holds it to that: a comment, a review
+  or any other write to GitHub from the run waits for the person's Allow. The drafts are in the last message of the
+  run's Session, which cannot be continued once its worktree is gone: the person posts them by hand;
 - the draft Session of "Add project";
 - a Codex Session: the private folder is attached only by the Claude Code driver;
 - a Session started outside a Project, or one whose Canvas did not connect.
@@ -182,7 +186,8 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
 - **A Session gets the folder as an extra directory.** On each start a Claude Code Session with a person reads the
   Profile folder through `bin/profile` and adds the private folder after the Cards folder, as `additionalDirectories`.
   The Profile's `skills.allowed` does not remove it. A failure leaves the Session without the folder and logs one
-  line, rather than leaving the person without a Session.
+  line, rather than leaving the person without a Session. A run of a Schedule reads the same folder by the Project's own
+  folder before its Session starts, and its line of the History names a failure.
 
 ### Implementation
 
@@ -197,6 +202,7 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
 | The generator's Session (`buildTeamReviewer`) and its command | `src/main/actions/launch.ts`, `src/shared/projects/action-templates.ts` |
 | `humanReview.offer` and `humanReview.remindedAt` | `src/main/projects/settings.ts` |
 | The private folder in a Session (`privateSkillsFolder`, `additionalDirectories`) | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/options.ts` |
+| The private folder in a run of a Schedule (`projectSkills`) and the guard of what it writes to GitHub | `src/main/schedules/skills.ts`, `src/main/vendors/claude/push-guard.ts` |
 | The Profile folder (`readProfileFolder`) | `src/main/workflow/profile.ts` |
 | Reading the history, the estimate, the probe, the upgrade of an installed step 1, the writes into the private folder (`put`, `install`) | `harness/bin/review-history` |
 | Checking a draft and a skill | `harness/bin/review-draft-lint`, `harness/lib/workflow-traces.cjs` |
@@ -211,6 +217,8 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
 - `test/unit/review-offer-toast.test.ts`, `test/unit/project-settings-shell.test.tsx`: the toasts and the section.
 - `test/unit/agent-options.test.ts`, `test/contract/workflow-profile.test.ts`: which Sessions get the private folder,
   after the Cards folder, with `skills.allowed` too.
+- `test/contract/schedule-claude-push.test.ts`, `test/unit/schedule-skills.test.ts`: a run of a Schedule gets the folder,
+  an unattended Session without its guard does not, and its comment and review wait for Allow.
 - `harness/bin/tests/review-history.test.sh`, `test/contract/harness-review-draft-lint.test.ts`,
   `test/contract/harness-human-review-setup.test.ts`: the scripts and the generator's texts.
 - `harness/hooks/tests/guard-private-folder.test.sh`: the guard passes every command the generator's texts write out in a

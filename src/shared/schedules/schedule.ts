@@ -175,6 +175,8 @@ export const scheduledRunSchema = z.object({
   base: z.string().min(1).max(100).optional(),
   /** `git fetch` failed: the worktree started from the local default branch (the spec's table of failures). */
   offline: z.literal(true).optional(),
+  /** Why the run went without the Project's private skills: their folder could not be read (worfy-polish ticket 369). */
+  skillsMissing: reasonText.optional(),
   /** The PR of the branch, when the PR inbox sees one. */
   pr: z.url({ protocol: /^https$/ }).nullable(),
   /**

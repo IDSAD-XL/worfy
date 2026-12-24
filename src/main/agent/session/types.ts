@@ -241,9 +241,11 @@ export interface QueryRequest {
   profileChange?: ProfileChangeAsker | undefined
   /**
    * The guard of a scheduled run's Session (worfy-schedules ticket 06, src/main/vendors/claude/push-guard.ts): its
-   * PreToolUse hook puts `git push` and `gh pr create` to the owner. Absent: any other Session.
+   * PreToolUse hook puts a push and any other write to GitHub to the owner. Absent: any other Session.
    */
   pushGuard?: ToolUseGuard | undefined
+  /** The folder of the Project's private skills of a scheduled run (worfy-polish ticket 369); read only with `pushGuard`. */
+  privateSkills?: string | undefined
 }
 
 /** What a PreToolUse hook of Claude Code tells of one tool call. */

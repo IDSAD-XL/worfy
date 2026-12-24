@@ -64,6 +64,11 @@ export interface SessionLaunch {
    */
   mcpOff?: readonly McpServerRow[]
   /**
+   * The folder of the Project's private skills a scheduled run gets (worfy-polish ticket 369, the Amendment of ADR-0102):
+   * the run reads it and hands it over here. Absent: none. An attended Session reads the folder itself at its start.
+   */
+  privateSkills?: string
+  /**
    * The Vendor account the Session runs under (worfy-accounts ticket 06, ADR-0125), as its record keeps it: every
    * process of the Session — after a crash, a Restart, a switch between attended and unattended — starts under it,
    * never under the Project's account of the moment. Absent: the caller records none (a Session of before the ticket).

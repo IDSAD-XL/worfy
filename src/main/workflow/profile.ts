@@ -631,10 +631,11 @@ export async function readSkillsAllowlist(options: ReadProfileOptions): Promise<
 /** The field of `bin/profile` that names the Profile folder, the one `bin/profile --dir` prints. */
 export const PROFILE_DIR_FIELD = '_resolved.dir'
 
-/** The Profile folder of a Project, or null with the reason there is none. */
+/** The Profile folder of a Project, or null with the reason there is none; `failed`: there may be one, the read of it failed. */
 export interface ProfileFolder {
   dir: string | null
   reason: string | null
+  failed?: true
 }
 
 /**
@@ -645,14 +646,14 @@ export interface ProfileFolder {
  */
 export async function readProfileFolder(options: ReadProfileOptions): Promise<ProfileFolder> {
   const log = options.log ?? ((message: string) => console.warn(message))
-  const none = (reason: string): ProfileFolder => {
+  const none = (reason: string, failed: boolean): ProfileFolder => {
     log(`[profile] Profile folder of ${options.root}: none, the Session starts without the Project's private skills, because ${reason}`)
-    return { dir: null, reason }
+    return { dir: null, reason, ...(failed ? { failed: true as const } : {}) }
   }
   const field = await readField(options, PROFILE_DIR_FIELD)
-  if (!field.ok) return none(field.reason)
+  if (!field.ok) return none(field.reason, field.miss === 'failed')
   const dir = field.stdout
-  if (dir.includes('\n') || !isAbsolutePath(dir)) return none(`${PROFILE_DIR_FIELD} is not an absolute path: ${JSON.stringify(dir.slice(0, 200))}`)
+  if (dir.includes('\n') || !isAbsolutePath(dir)) return none(`${PROFILE_DIR_FIELD} is not an absolute path: ${JSON.stringify(dir.slice(0, 200))}`, true)
   return { dir, reason: null }
 }
 

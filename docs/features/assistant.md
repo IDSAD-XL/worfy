@@ -484,7 +484,8 @@ Project, without `CLAUDE.md` and without the settings of a Project or of the use
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
-rule in words and the dates main counts, on the rule's wall clock with its time zone), `action_run` for the closed list and Start Autopilot, and notes in its memory.
+rule in words and the dates main counts, on the rule's wall clock with its time zone, and the names of the Project's own
+skills a run gets), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
 or Schedules — is refused and names the Linked machine the Project is on, if there is one. When the PR inbox holds no
 such PR, the read of its threads says why: the inbox is off, was not read yet since it was turned on, its last read

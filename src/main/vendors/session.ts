@@ -205,6 +205,8 @@ export interface SessionStart {
    * a driver whose mcp part `restarts` starts its agent without them. Absent or empty: none.
    */
   mcpOff?: readonly string[] | undefined
+  /** The folder of the Project's private skills of a scheduled run (SessionLaunch.privateSkills); only the Claude driver takes it. */
+  privateSkills?: string | undefined
   /**
    * The Vendor account the Session runs under, from its record (SessionLaunch.account, worfy-accounts ticket 06): the
    * same for every process of the Session. The driver puts the account's folder into its agent's environment from

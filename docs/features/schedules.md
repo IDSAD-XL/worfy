@@ -65,7 +65,10 @@ New schedule and Edit open the same editor. It works with the Assistant turned o
 - **Vendor**: Claude Code or Codex.
 - **Model**: the exact model id, typed. Accept consents to this id.
 - **Prompt**: the exact text each run's Session gets as its first message, in a monospace field, up to 20 000
-  characters. Nothing trims or changes it.
+  characters. Nothing trims or changes it. It calls a skill of the Project by its name, `/human-review`. When the Vendor is
+  Codex and the Prompt calls one of the Project's [own skills](#the-projects-own-skills), a line under the field says so
+  before Accept: "A run on Codex does not have /human-review: choose Claude Code to use the project's own skills."
+  Accept still goes.
 - **When**: a preset (Once, Hourly, Daily, Weekdays, Weekly, Monthly, Custom) with its date, time, days, day of month and
   **Time zone**, the Machine's zone by default. Custom shows an **RRULE** field, filled with the rule the other fields made.
 - **Next runs:** the next three dates, counted by main. A rule main refuses shows why under the field, for example
@@ -96,7 +99,9 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 #### In the Assistant's chat
 
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
-change any field on the card and press Accept; Edit… opens the editor with the card's fields. A change of a Schedule,
+change any field on the card and press Accept; Edit… opens the editor with the card's fields. main gives the Assistant the
+names of the Project's own skills, so it writes `/human-review` into the prompt, not a path to a file; the card on Codex
+has the same line as the editor. A change of a Schedule,
 and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
 An inactive Accept of a card says why above the buttons, as in the editor, and a card whose Accept gives consent has the
 line "Runs in:" for a Project over several repositories. A Schedule the user could not accept, in a Project where a run
@@ -143,7 +148,8 @@ The History of a card holds the last 50 runs of the Schedule, newest first. A li
 ("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
 found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
 it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
-**Remove worktree** when the run left its worktree. The PR comes onto the line once the Project's
+**Remove worktree** when the run left its worktree. "Without the project's skills: <reason>" says that the Project's
+[own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
 [PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
 
 A run over several repositories has a line of each under its branch: the repository, its own PR, its own "offline", and,
@@ -230,10 +236,24 @@ roots are the run's worktree, its folder of temporary files and the Session's sc
 its `.scratch` are not. A Session without a person does not change its permission mode. It does not start Autopilot:
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
-**A push waits for the owner.** On Claude Code, `git push` and `gh pr create` of a run wait for the owner's Allow or Deny
-in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
-notification; no answer within 60 minutes refuses them. On Codex the Harness guard refuses them at once
-([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
+**What a run writes to GitHub waits for the owner.** On Claude Code, `git push`, `gh pr create` and every other write to
+GitHub of a run wait for the owner's Allow or Deny in park, through Bash, PowerShell and Monitor alike, in every
+Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses them:
+
+- a comment, a review, a merge, an edit or a close of a pull request, an issue, a release: any command of `gh` that worfy
+  does not know to only read, an alias or an extension too;
+- `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query;
+- `curl`, `wget` and the web commands of PowerShell when they write to github.com.
+
+It finds them inside other commands too: in `$(…)`, `bash -lc`, a here-document given to a shell, `find -exec`, `cmd /c`,
+an assignment or a block of PowerShell.
+
+Reading goes without a question: `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checkout`, `gh api` with GET, `git fetch`.
+The command is read as text: a script of the repository that runs `gh` or `git push` inside is not seen, nor is a write
+through an MCP server. On Codex the Harness guard refuses `git push` and `gh pr create` at once and nothing else of this
+list ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner
+allows the push.
+
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
 "Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
 before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason.
@@ -315,6 +335,22 @@ run takes again at its start: a repository that is gone by then makes the run an
   repository where it has commits. After a refusal it names only what is left.
 - **A restart of worfy** continues the run only when all its worktrees are in place.
 - A PR goes with the repository it was opened in, and [the History](#history) has a line of each repository.
+
+#### The Project's own skills
+
+A run on Claude Code gets the private skills of its Project, the
+[team reviewer](human-review.md) `/human-review` among them, as a Session with a person does; Autopilot and every other
+Session without a person do not ([ADR-0102](../adr/0102-private-project-skills-in-profile-folder.md), its Amendment). So a
+Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before your Allow.
+
+**The drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. worfy tells the
+Session that this message must hold the whole draft: the pull request, the verdict, and each comment with its file and
+line. You post them by hand. After a Done run its worktree and its temporary files are gone, so the Session cannot be
+continued: do not ask it to post, and a path to a draft file in it leads nowhere.
+
+worfy reads the Profile folder at the start of each run, and again when it continues one after
+a restart. A read that fails does not stop the run: it goes without the skills, and its line of the
+[History](#history) says "Without the project's skills: <reason>". A run on Codex does not get them.
 
 #### Timing
 
@@ -432,7 +468,9 @@ nothing.
 
 **The run's own approval policy** ([ADR-0098](../adr/0098-approval-policy.md), its Amendment for scheduled runs): the
 roots are the run's own folders, the rest of worfy's data folder is a hard deny, and `git push` and `gh pr create` have
-no allow rule. The Session starts through the seam of the Vendors ([ADR-0094](../adr/0094-vendor-seam.md)), so Claude
+no allow rule. On Claude Code a hook on each shell call finds what writes to GitHub and asks the policy first: a hard deny
+is refused at once, anything else waits for the owner. The Session gets the Project's private skills only together with
+that hook. The Session starts through the seam of the Vendors ([ADR-0094](../adr/0094-vendor-seam.md)), so Claude
 Code and Codex take one path, and carries the mark `WORFY_SCHEDULED_RUN`.
 
 **Who tells the user.** While a run drives its Session, the Session's own notes and items are silent; the run raises
@@ -449,7 +487,9 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
-| The run's approval policy and its push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
+| The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts` |
+| What the Session of a run is told of its last message | `SCHEDULED_RUN_INSTRUCTIONS` in `src/main/vendors/claude/options.ts` |
+| The Project's private skills of a run, and their names for the Assistant and the editor | `src/main/schedules/skills.ts`, `codexSkillsLine` in `src/shared/schedules/acceptance.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
 | The Session on the Canvas | `src/main/agent/node-sessions.ts` |
 | A restart in the middle of a run | `src/main/agent/continuity.ts` |
@@ -459,6 +499,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
 `test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
+`test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/contract/schedule-accept-place.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,

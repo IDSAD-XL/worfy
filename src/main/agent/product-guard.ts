@@ -36,6 +36,7 @@
 //
 // The guard fails closed: input it cannot read, a folder it cannot resolve, or an error of its own is
 // a refusal, never an allowance.
+import { GH_READ_GROUPS, GH_READ_VERBS, ghApiCall, httpVerdict, READ_METHODS } from '../../shared/agent/continue-plan'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
 import { fileToolField, guardedShell, type Shell } from './tool-targets'
@@ -123,8 +124,8 @@ const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir',
 const GH_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-R', '--repo', '--hostname'])
 /** Words before the command itself: shell keywords and commands that run the next word. */
 const LEADING_WORDS: ReadonlySet<string> = new Set([
-  'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'xargs', 'npx', 'corepack',
-  'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}',
+  'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'gtimeout', 'xargs', 'npx', 'corepack',
+  'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'return', 'start-process', 'saps',
 ])
 /** The options of LEADING_WORDS that take the next word as their value, short ones also at the end of a cluster (`xargs -0I {}`). */
 const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
@@ -133,10 +134,11 @@ const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
   nice: /^(-n|--adjustment)$/,
   timeout: /^(-[fpv]*[ks]|--kill-after|--signal)$/,
+  gtimeout: /^(-[fpv]*[ks]|--kill-after|--signal)$/,
   xargs: /^(-[0oprtx]*[IJLnPsdEaRS]|--(max-args|max-procs|max-chars|delimiter|arg-file))$/,
   npx: /^(-y?p|--package)$/,
 }
-/** Shells whose `-c` (PowerShell: `-Command`, cmd: `/c`) runs the next word as a command. */
+/** Shells that run a script given as an argument (`-c`, `-lc`; PowerShell: `-Command`, cmd: `/c`) or on their input. */
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd'])
 /** Programs that run a script file named by their first word that is not an option. */
 const INTERPRETERS: ReadonlySet<string> = new Set(['node', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell'])
@@ -400,48 +402,81 @@ const isTicketCli = (word: string): boolean => /(^|[\\/])bin[\\/]ticket(\.(mjs|c
 /** Thrown past MAX_NESTING: the command is refused. */
 class TooDeep extends Error {}
 
+/** How a guard names a program with its arguments: the short name of what it refuses or asks about, null for anything else. */
+type Naming = (program: string, args: readonly string[], shell: Shell) => string | null
+
 /** The first known write command in `command`, as a short name; null when there is none. */
 export function refusedCommand(command: string, shell: Shell = 'bash'): string | null {
-  return firstNamed(command, shell, () => true)
+  return firstNamed(command, shell, productWrite)
 }
-
-/** The commands of a scheduled run that wait for the owner (worfy-schedules ticket 06; ADR-0118, how Q1 of the spec holds). */
-const PUSH_COMMANDS: ReadonlySet<string> = new Set(['git push', 'gh pr create'])
 
 /**
- * The first `git push` or `gh pr create` anywhere in `command`, read as refusedCommand reads it (`git commit && git
- * push` names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script
- * that runs git itself goes through.
+ * The first command anywhere in `command` that a scheduled run may not run without the owner (worfy-schedules ticket 06,
+ * worfy-polish ticket 369; ADR-0118, how Q1 of the spec holds), read as refusedCommand reads it (`git commit && git push`
+ * names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script that runs
+ * git or gh itself goes through.
  */
-export function pushCommand(command: string, shell: Shell = 'bash'): string | null {
-  return firstNamed(command, shell, (name) => PUSH_COMMANDS.has(name))
+export function scheduledRunCommand(command: string, shell: Shell = 'bash'): string | null {
+  return firstNamed(command, shell, githubWrite)
 }
 
-function firstNamed(command: string, shell: Shell, wanted: (name: string) => boolean): string | null {
+/** The commands of gh beside GH_READ_GROUPS and GH_READ_VERBS that read, or act on this machine alone. */
+const GH_READS: ReadonlySet<string> = new Set([
+  'alias ls', 'attestation verify', 'auth token', 'cache ls', 'config get', 'extension search', 'issue ls', 'label ls', 'pr co', 'pr ls', 'project field-list', 'project item-list', 'release ls',
+  'repo clone', 'repo ls', 'repo set-default', 'ruleset check', 'run ls', 'variable get', 'workflow ls',
+])
+
+/**
+ * What writes to GitHub, by its short name: a push of git; a command of gh that is not known to read, one this list does
+ * not name too; an HTTP client that writes to github.com, or whose options cannot be read.
+ */
+function githubWrite(program: string, args: readonly string[], shell: Shell): string | null {
+  if (program === 'git') {
+    const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
+    if (sub?.name === 'push' || sub?.name === 'send-pack') return `git ${sub.name}`
+    // `git subtree push`, `git lfs push`.
+    return (sub?.name === 'subtree' || sub?.name === 'lfs') && args.slice(sub.at + 1).includes('push') ? `git ${sub.name} push` : null
+  }
+  if (program === 'gh') {
+    const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
+    // `gh`, `gh --version`.
+    if (group === undefined || GH_READ_GROUPS.has(group.name)) return null
+    if (group.name === 'api') return ghApiWrites(args.slice(group.at + 1)) ? 'gh api' : null
+    const known = sub !== undefined && (GH_READ_VERBS.has(sub.name) || GH_READS.has(`${group.name} ${sub.name}`))
+    // `gh pr --help` and `gh pr comment --help` print help. After an option, `--help` may be the option's value.
+    if (known || /^(-h|--help)$/.test(args[(sub ?? group).at + 1] ?? '')) return null
+    return sub === undefined ? `gh ${group.name}` : `gh ${group.name} ${sub.name}`
+  }
+  if (!args.some((arg) => /\bgithub\.com\b/i.test(arg))) return null
+  const http = httpVerdict(program, args, shell === 'powershell')
+  return http === null || http.kind === 'local' ? null : `${program} to github.com`
+}
+
+function firstNamed(command: string, shell: Shell, nameOf: Naming): string | null {
   try {
-    return refusedIn(command, shell, 0, wanted)
+    return refusedIn(command, shell, 0, nameOf)
   } catch (error) {
     if (error instanceof TooDeep) return 'a command nested too deep to read'
     throw error
   }
 }
 
-function refusedIn(command: string, shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
+function refusedIn(command: string, shell: Shell, depth: number, nameOf: Naming): string | null {
   if (depth > MAX_NESTING) throw new TooDeep()
   const nested: string[] = []
-  for (const words of simpleCommands(command, shell, nested)) {
-    const refused = refusedSimple(words, shell, depth, wanted)
+  for (const simple of readCommands(command, 0, shell, nested).commands) {
+    const refused = refusedSimple(simple.words, shell, depth, nameOf, simple.input)
     if (refused !== null) return refused
   }
   for (const inner of nested) {
-    const refused = refusedIn(inner, shell, depth + 1, wanted)
+    const refused = refusedIn(inner, shell, depth + 1, nameOf)
     if (refused !== null) return refused
   }
   return null
 }
 
-/** The refusal of one simple command (its words, quotes removed) that `wanted` takes, or null. */
-function refusedSimple(words: readonly string[], shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
+/** The refusal of one simple command (its words, quotes removed, and the texts given on its input) that `nameOf` names, or null. */
+function refusedSimple(words: readonly string[], shell: Shell, depth: number, nameOf: Naming, input: readonly string[] = []): string | null {
   let at = 0
   /** The last leading word passed: the options that come next are its own. */
   let leading = ''
@@ -450,7 +485,7 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
     if (leading === 'env') {
       // `env -S "git push"`: the value is the command itself, which env splits into words.
       const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word)
-      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, wanted)
+      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, nameOf)
     }
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
@@ -459,80 +494,178 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')
   const args = words.slice(at + 1)
-  const named = (name: string): string | null => (wanted(name) ? name : null)
-  // `…/bin/ticket`, `bin\\ticket.mjs` and the bare name on PATH all name the program `ticket`.
-  if (program === 'ticket') return named('bin/ticket')
-  if (program === 'pnpm' || program === 'npm') return named(program)
-  if (program === 'git') {
-    const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
-    if (sub !== undefined && GIT_WRITES.has(sub.name) && GIT_READS[sub.name]?.(args.slice(sub.at + 1)) !== true) return named(`git ${sub.name}`)
+  const name = nameOf(program, args, shell)
+  if (name !== null) return name
+  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, nameOf)
+  if (program === 'find' || program === 'gfind') {
+    // `find . -exec gh pr comment {} \\;`: the words after the option are a command, up to a `;` or to the end.
+    for (const [index, arg] of args.entries()) {
+      if (!/^-(exec|ok)(dir)?$/.test(arg)) continue
+      const rest = args.slice(index + 1)
+      const end = rest.indexOf(';')
+      const refused = refusedSimple(end < 0 ? rest : rest.slice(0, end), shell, depth, nameOf)
+      if (refused !== null) return refused
+    }
   }
-  if (program === 'gh') {
-    const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
-    const pr = group?.name === 'pr' && sub !== undefined ? (GH_PR_ALIASES[sub.name] ?? sub.name) : ''
-    if (GH_PR_WRITES.has(pr)) return named(`gh pr ${pr}`)
-    if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return named('gh api')
-  }
-  if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
-  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, wanted)
   if (SHELLS.has(program)) {
-    const flag = args.findIndex((arg) => /^(-c|-command|\/c)$/i.test(arg))
-    const script = flag < 0 ? undefined : args[flag + 1]
-    if (script !== undefined) return refusedIn(script, program === 'pwsh' || program === 'powershell' ? 'powershell' : 'bash', depth + 1, wanted)
+    const { scripts, language } = scriptsOf(program, args, input)
+    for (const script of scripts) {
+      const refused = refusedIn(script, language, depth + 1, nameOf)
+      if (refused !== null) return refused
+    }
   }
   return null
 }
 
+/** The scripts a shell `program` runs with `args` and the texts of its `input`, and how they are read; a script file is not read. */
+function scriptsOf(program: string, args: readonly string[], input: readonly string[]): { scripts: readonly string[]; language: Shell } {
+  if (program === 'cmd') {
+    const flag = args.findIndex((arg) => /^\/(?:\/|[a-z]\/)*[ck]$/i.test(arg))
+    const scripts = flag < 0 ? input : [args.slice(flag + 1).join(' ')]
+    // cmd quotes with `"` alone, escapes with `^`, and its `\` parts a path, as in PowerShell.
+    return { scripts: scripts.map((script) => script.replace(/['`^]/g, '')), language: 'powershell' }
+  }
+  if (program === 'pwsh' || program === 'powershell') {
+    // `-Command` or a beginning of it takes all the words after it.
+    const flag = args.findIndex((arg) => arg.length > 1 && '-command'.startsWith(arg.toLowerCase()))
+    const script = flag < 0 ? wordsWithoutFlag(args) : args.slice(flag + 1).join(' ')
+    return { scripts: script === '' || script === '-' ? input : [script], language: 'powershell' }
+  }
+  let command = false
+  let stdin = false
+  let i = 0
+  for (; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    if (!/^[-+]./.test(arg)) break
+    if (arg.startsWith('--')) {
+      if (/^--(rcfile|init-file)$/.test(arg)) i++
+      continue
+    }
+    if (/^-.*c/.test(arg)) command = true
+    if (/^-.*s/.test(arg)) stdin = true
+    // `-o pipefail`, `-euo pipefail`, `-O extglob`: the next word is the value.
+    if (/[oO]$/.test(arg)) i++
+  }
+  const operand = args[i]
+  if (command) return { scripts: operand === undefined ? [] : [operand], language: 'bash' }
+  // A `-c` after the first word is the script's own option; it was read as one of the shell all along.
+  const late = args.indexOf('-c')
+  if (late >= 0) return { scripts: args.slice(late + 1, late + 2), language: 'bash' }
+  return { scripts: stdin || operand === undefined || operand === '-' || operand === '/dev/stdin' ? input : [], language: 'bash' }
+}
+
+/** `powershell gh pr comment 5`: the words after the options are the command; '' when there are none, or a file is named. */
+function wordsWithoutFlag(args: readonly string[]): string {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    if (/^-f(i|il|ile)?$/i.test(arg)) return ''
+    // `-ExecutionPolicy Bypass` and the like: the next word is the value.
+    if (/^-(ex|ep|e$|en|ec|wi|wo|w$|v|o|inp|if$|se|cu|conf)/i.test(arg)) i++
+    else if (!arg.startsWith('-') || arg === '-') return args.slice(i).join(' ')
+  }
+  return ''
+}
+
+/** What a Product Session is refused (see above), by its short name. */
+function productWrite(program: string, args: readonly string[]): string | null {
+  // `…/bin/ticket`, `bin\\ticket.mjs` and the bare name on PATH all name the program `ticket`.
+  if (program === 'ticket') return 'bin/ticket'
+  if (program === 'pnpm' || program === 'npm') return program
+  if (program === 'git') {
+    const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
+    if (sub !== undefined && GIT_WRITES.has(sub.name) && GIT_READS[sub.name]?.(args.slice(sub.at + 1)) !== true) return `git ${sub.name}`
+  }
+  if (program === 'gh') {
+    const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
+    const pr = group?.name === 'pr' && sub !== undefined ? (GH_PR_ALIASES[sub.name] ?? sub.name) : ''
+    if (GH_PR_WRITES.has(pr)) return `gh pr ${pr}`
+    if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return 'gh api'
+  }
+  return INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '') ? 'bin/ticket' : null
+}
+
+/** One simple command: its words, the quotes removed, and the texts on its input (here-documents, here-strings), those of the pipe it reads too. */
+interface SimpleCommand {
+  words: readonly string[]
+  input: readonly string[]
+}
+
 /**
- * The simple commands of `text` as the shell splits them, each the list of its words with the quotes
+ * The simple commands of `text` from `from` on, as the shell splits them, each the list of its words with the quotes
  * removed: `;`, `&`, `|`, `(`, `)` and line ends outside quotes end a command; quotes and escapes join a
  * word (Bash: `\` escapes the next character and a backslash-newline is no break; PowerShell: the
  * backtick does, and `\` is a path separator). A `$(…)` (balanced) or backtick substitution is part of
- * the word it stands in, and its text goes into `nested`, to be read as commands of its own. Bash's
- * `$'…'` is read with its escapes. The body of a here-document is no command: it is skipped up to its
- * terminator line (only the substitutions of a body with an unquoted delimiter are read, as Bash runs
- * them). The file of a redirection (`2>/dev/null`, `< list`) and the word of a here-string are left
- * out. A quote left open runs to the end of the text.
+ * the word it stands in, and its text goes into `nested`, to be read as commands of its own; the text of a
+ * `$(cat <<'EOF' …)` is in the word too. Bash's `$'…'` is read with its escapes. The body of a here-document is no
+ * command: it is skipped up to its terminator line (only the substitutions of a body with an unquoted delimiter are
+ * read, as Bash runs them) and kept as the input of its command. The file of a redirection (`2>/dev/null`, `< list`)
+ * and the word of a here-string are left out. A quote left open runs to the end of the text.
+ *
+ * In PowerShell a block's `{` and `}` end a command too, the target of an assignment (`$r = gh …`, the key of a hash
+ * table) is dropped, and a here-string (`@'…'@`) and a comment (`<# … #>`) are read whole.
+ *
+ * With `inside` — how deep the substitution is that starts at `from` — it reads to the `)` that closes it, which is
+ * `end`; the end of the text when there is none. So quotes, comments and here-documents in it hide no `)`.
  */
-function simpleCommands(text: string, shell: Shell, nested: string[]): string[][] {
+function readCommands(text: string, from: number, shell: Shell, nested: string[], inside = 0): { commands: SimpleCommand[]; end: number } {
+  if (inside > MAX_NESTING) throw new TooDeep()
   const escape = shell === 'bash' ? '\\' : '`'
-  const out: string[][] = []
+  const commands: SimpleCommand[] = []
   let words: string[] = []
+  let input: string[] = []
   let word = ''
   let inWord = false
   /** The next word belongs to a redirection: the file of a `>` or `<`, the word of a `<<<`. */
-  let redirected = false
+  let redirected: 'file' | 'input' | null = null
+  /** Open `(`, and open `case … in`, whose patterns end with a `)` of their own. */
+  let parens = 0
+  let cases = 0
+  /** Open `{` of PowerShell. */
+  let braces = 0
   const endWord = (): void => {
-    if (inWord && !redirected) words.push(word)
-    if (inWord) redirected = false
+    if (!inWord) return
+    if (redirected === null) {
+      if (shell === 'bash' && /^(case|esac)$/.test(word) && words.every((each) => LEADING_WORDS.has(each))) cases = Math.max(0, cases + (word === 'case' ? 1 : -1))
+      words.push(word)
+    } else if (redirected === 'input') input.push(word)
+    redirected = null
     word = ''
     inWord = false
   }
-  const endCommand = (): void => {
+  /** `piped`: the next command reads what this one gives, a here-document it only passes on too (`cat <<EOF | bash`). */
+  const endCommand = (piped = false): void => {
     endWord()
-    redirected = false
-    if (words.length > 0) out.push(words)
+    redirected = null
+    if (words.length > 0) commands.push({ words, input })
     words = []
+    if (!piped) input = []
   }
   /** The here-documents of the current line, whose bodies start after its line end. */
   const heredocs: HereDocument[] = []
   /** Reads `$(…)` whose `$` is at `i`; returns the index of its `)`. */
   const substitution = (i: number): number => {
-    const end = closingParen(text, i + 2)
-    nested.push(text.slice(i + 2, end))
     inWord = true
+    const sum = shell === 'bash' && text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside) : null
+    if (sum !== null) {
+      nested.push(arithmeticText(text.slice(i + 3, sum - 1)))
+      return sum
+    }
+    const { end } = readCommands(text, i + 2, shell, [], inside + 1)
+    const inner = text.slice(i + 2, end)
+    nested.push(inner)
+    if (inside === 0 && shell === 'bash') word += catText(inner)
     return end
   }
   /** Reads a backtick substitution (Bash) whose first backtick is at `i`; returns the index of the second. */
   const backtick = (i: number): number => {
-    const found = text.indexOf('`', i + 1)
-    const end = found < 0 ? text.length : found
-    nested.push(text.slice(i + 1, end))
+    const { inner, end } = backticked(text, i)
+    nested.push(inner)
     inWord = true
     return end
   }
-  for (let i = 0; i < text.length; i++) {
+  for (let i = from; i < text.length; i++) {
     const c = text[i] ?? ''
+    let sum: number | null
     if (c === escape) {
       // An escaped line end joins the lines; any other character is taken as it is.
       const next = text[i + 1]
@@ -542,6 +675,19 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
         word += next
         inWord = true
       }
+    } else if (c === '@' && !inWord && shell === 'powershell' && /^['"][ \t]*\r?\n/.test(text.slice(i + 1, i + 80))) {
+      const quote = text[i + 1] ?? ''
+      const body = text.indexOf('\n', i) + 1
+      const found = text.indexOf(`\n${quote}@`, body - 1)
+      const end = found < 0 ? text.length : found
+      const value = text.slice(body, end)
+      if (quote === '"') substitutionsIn(value, nested, shell, inside)
+      word += value
+      inWord = true
+      i = end + 2
+    } else if (c === '<' && text[i + 1] === '#' && shell === 'powershell') {
+      const found = text.indexOf('#>', i + 2)
+      i = found < 0 ? text.length : found + 1
     } else if (c === "'") {
       const found = text.indexOf("'", i + 1)
       const end = found < 0 ? text.length : found
@@ -576,23 +722,53 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
     } else if (c === '<' && text[i + 1] === '<' && text[i + 2] === '<') {
       // A here-string (`<<< word`), not a here-document: its word is the input.
       endWord()
-      redirected = true
+      redirected = 'input'
       i += 2
     } else if (c === '<' && text[i + 1] === '<' && shell === 'bash') {
       endWord()
-      const here = hereDocument(text, i + 2)
+      const here = hereDocument(text, i + 2, input)
       heredocs.push(here.doc)
       i = here.end
     } else if (c === '\n' && heredocs.length > 0) {
       endCommand()
-      i = skipBodies(text, i + 1, heredocs.splice(0), nested) - 1
-    } else if (';&|()\n\r'.includes(c)) {
+      i = skipBodies(text, i + 1, heredocs.splice(0), nested, inside) - 1
+    } else if (c === '(' && text[i + 1] === '(' && !inWord && shell === 'bash' && (sum = arithmeticEnd(text, i + 2, inside)) !== null) {
       endCommand()
+      nested.push(arithmeticText(text.slice(i + 2, sum - 1)))
+      i = sum
+    } else if (c === ')' && inside > 0 && parens === 0 && cases === 0) {
+      endCommand()
+      return { commands, end: i }
+    } else if (c === '|') {
+      endCommand(text[i + 1] !== '|' && text[i - 1] !== '|')
+    } else if (';&()\n\r'.includes(c)) {
+      if (c === '(') parens++
+      else if (c === ')') parens = Math.max(0, parens - 1)
+      endCommand()
+    } else if (shell === 'powershell' && c === '{' && text[i - 1] === '$') {
+      // `${name}`: a variable, no block.
+      const found = text.indexOf('}', i)
+      const end = found < 0 ? text.length : found
+      word += text.slice(i, end + 1)
+      i = end
+    } else if (shell === 'powershell' && (c === '{' || c === '}')) {
+      braces = Math.max(0, braces + (c === '{' ? 1 : -1))
+      endCommand()
+    } else if (shell === 'powershell' && c === '=' && isTarget(inWord ? [...words, word] : words, braces > 0)) {
+      // A string or a variable after it is a value, not the name of a program: `$cli = "$bin/ticket"`.
+      words = /^\s*(["'@]|\$[^(])/.test(text.slice(i + 1, i + 40)) ? ['='] : []
+      word = ''
+      inWord = false
     } else if (c === '>' || c === '<') {
       // Neither the descriptor of a redirection (`2>`, `0<`) nor its file is a word of the command.
-      if (/^\d+$/.test(word)) inWord = false
+      if (/^\d+$/.test(word)) {
+        word = ''
+        inWord = false
+      }
       endWord()
-      redirected = true
+      redirected = 'file'
+      // `2>&1`: the descriptor it goes to, no end of the command.
+      if (text[i + 1] === '&') i++
     } else if (' \t'.includes(c)) {
       endWord()
     } else {
@@ -601,7 +777,57 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
     }
   }
   endCommand()
-  return out
+  return { commands, end: text.length }
+}
+
+/** Whether the words before a `=` of PowerShell are the target of an assignment: `$r`, `[string] $r`, `$a, $b`, `$r +` of `+=`, or, `inBraces`, the key of a hash table. */
+const isTarget = (words: readonly string[], inBraces: boolean): boolean => (inBraces && words.length <= 1) || (words.length > 0 && words.every((word) => /^([$[,]|[-+*/%=]$|\?\?$)/.test(word)))
+
+/**
+ * The index of the last `)` of a Bash arithmetic `((…))` whose text starts at `from`; null when it is none (`$((ls); ls)`).
+ * Its `<<` is a shift, no here-document.
+ */
+function arithmeticEnd(text: string, from: number, inside: number): number | null {
+  let depth = 0
+  for (let i = from; i < text.length; i++) {
+    const c = text[i]
+    if (c === '\\') i++
+    else if (c === "'" || c === '"') {
+      const end = text.indexOf(c, i + 1)
+      if (end < 0) return null
+      i = end
+    } else if (c === '$' && text[i + 1] === '(') i = arithmeticOrCommandEnd(text, i, inside)
+    else if (c === '(') depth++
+    else if (c === ')' && depth-- === 0) return text[i + 1] === ')' ? i + 1 : null
+  }
+  return null
+}
+
+/** The index of the `)` that closes the `$(` at `i` inside an arithmetic. */
+function arithmeticOrCommandEnd(text: string, i: number, inside: number): number {
+  if (inside >= MAX_NESTING) throw new TooDeep()
+  const sum = text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside + 1) : null
+  return sum ?? readCommands(text, i + 2, 'bash', [], inside + 1).end
+}
+
+/** The text of an arithmetic to be read for its substitutions: a shift in it starts no here-document. */
+const arithmeticText = (text: string): string => text.replaceAll('<<', ' ')
+
+/** What `$(cat <<'EOF' … EOF)` gives, when `inner` is that and nothing in the body runs; else nothing. */
+function catText(inner: string): string {
+  if (!/^\s*cat\s*<</.test(inner)) return ''
+  const nested: string[] = []
+  const { commands } = readCommands(inner, 0, 'bash', nested)
+  const [only] = commands
+  const body = commands.length === 1 && only?.words.length === 1 && only.input.length === 1 && nested.length === 0 ? only.input[0] : undefined
+  return body?.replace(/\n+$/, '') ?? ''
+}
+
+/** The text of the backtick substitution whose first backtick is at `i`, its escapes undone, and the index of the second. */
+function backticked(text: string, i: number): { inner: string; end: number } {
+  let end = i + 1
+  while (end < text.length && text[end] !== '`') end += text[end] === '\\' ? 2 : 1
+  return { inner: text.slice(i + 1, end).replace(/\\([`\\$])/g, '$1'), end }
 }
 
 /** A here-document of Bash (`<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`). */
@@ -611,10 +837,12 @@ interface HereDocument {
   tabs: boolean
   /** A quoted delimiter: the body is taken as it is; else `$(…)` and backticks in it run. */
   quoted: boolean
+  /** The input of its command, which its body goes into. */
+  input: string[]
 }
 
-/** Reads the delimiter of a here-document whose `<<` ends just before `from`; `end` is its last character. */
-function hereDocument(text: string, from: number): { doc: HereDocument; end: number } {
+/** Reads the delimiter of a here-document of a command with `input`, whose `<<` ends just before `from`; `end` is its last character. */
+function hereDocument(text: string, from: number, input: string[]): { doc: HereDocument; end: number } {
   let i = from
   const tabs = text[i] === '-'
   if (tabs) i++
@@ -634,47 +862,53 @@ function hereDocument(text: string, from: number): { doc: HereDocument; end: num
       quoted = true
     } else delimiter += c
   }
-  return { doc: { delimiter, tabs, quoted }, end: i - 1 }
+  return { doc: { delimiter, tabs, quoted, input }, end: i - 1 }
 }
 
 /**
  * Skips the bodies of `docs`, one after another, from `from` (the start of the line after their
- * command); returns the index of the line end after the last terminator, or the text's end. The text of
- * each `$(…)` and backtick substitution of a body with an unquoted delimiter goes into `nested`: Bash
- * runs those.
+ * command); returns the index of the line end after the last terminator, or the text's end. Inside a
+ * substitution its `)` may follow the terminator (`EOF)`), as Bash takes it: then that index. A body
+ * goes into the input of its command, and the text of each `$(…)` and backtick substitution of a body
+ * with an unquoted delimiter into `nested`: Bash runs those.
  */
-function skipBodies(text: string, from: number, docs: readonly HereDocument[], nested: string[]): number {
+function skipBodies(text: string, from: number, docs: readonly HereDocument[], nested: string[], inside: number): number {
   let at = from
   for (const doc of docs) {
+    const start = at
     for (;;) {
-      if (at >= text.length) return text.length
       const found = text.indexOf('\n', at)
       const lineEnd = found < 0 ? text.length : found
       const line = text.slice(at, lineEnd).replace(/\r$/, '')
-      const next = lineEnd + 1
-      if ((doc.tabs ? line.replace(/^\t+/, '') : line) === doc.delimiter) {
-        at = next
+      const tabs = doc.tabs ? (/^\t*/.exec(line)?.[0].length ?? 0) : 0
+      const rest = line.startsWith(doc.delimiter, tabs) ? line.slice(tabs + doc.delimiter.length) : null
+      const closed = inside > 0 && rest !== null && /^[ \t]*\)/.test(rest)
+      if (at >= text.length || rest === '' || closed) {
+        const body = text.slice(start, at)
+        if (!doc.quoted) substitutionsIn(body, nested, 'bash', inside)
+        doc.input.push(body)
+        if (at >= text.length) return text.length
+        if (closed) return text.indexOf(')', at + tabs + doc.delimiter.length)
+        at = lineEnd + 1
         break
       }
-      if (!doc.quoted) substitutionsIn(line, nested)
-      at = next
+      at = lineEnd + 1
     }
   }
   return Math.min(at - 1, text.length)
 }
 
-/** Puts the text of each `$(…)` and backtick substitution of `line` into `nested`. */
-function substitutionsIn(line: string, nested: string[]): void {
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === '\\') i++
-    else if (line[i] === '$' && line[i + 1] === '(') {
-      const end = closingParen(line, i + 2)
-      nested.push(line.slice(i + 2, end))
+/** Puts the text of each `$(…)` and (Bash) backtick substitution of `text` into `nested`. */
+function substitutionsIn(text: string, nested: string[], shell: Shell, inside: number): void {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === (shell === 'bash' ? '\\' : '`')) i++
+    else if (text[i] === '$' && text[i + 1] === '(') {
+      const { end } = readCommands(text, i + 2, shell, [], inside + 1)
+      nested.push(text.slice(i + 2, end))
       i = end
-    } else if (line[i] === '`') {
-      const found = line.indexOf('`', i + 1)
-      const end = found < 0 ? line.length : found
-      nested.push(line.slice(i + 1, end))
+    } else if (text[i] === '`') {
+      const { inner, end } = backticked(text, i)
+      nested.push(inner)
       i = end
     }
   }
@@ -702,22 +936,6 @@ function ansiCQuoted(text: string, from: number): { value: string; end: number }
   return { value, end: i }
 }
 
-/** The index of the `)` that closes a `$(` whose text starts at `from`, quotes skipped; the text's end when there is none. */
-function closingParen(text: string, from: number): number {
-  let depth = 1
-  for (let i = from; i < text.length; i++) {
-    const c = text[i]
-    if (c === '\\') i++
-    else if (c === "'" || c === '"') {
-      const end = text.indexOf(c, i + 1)
-      if (end < 0) return text.length
-      i = end
-    } else if (c === '(') depth++
-    else if (c === ')' && --depth === 0) return i
-  }
-  return text.length
-}
-
 /**
  * Whether `args` of `git branch` or `git tag` only list: every option is one that lists or shows, and a name stands
  * only next to one that lists (`git branch --list x`), where it is a pattern; `git branch -v x` creates x. `lists` and
@@ -737,19 +955,42 @@ function listsRefs(args: readonly string[], lists: RegExp, shows: RegExp): boole
 }
 
 /**
- * Whether `gh api` with `args` writes: a method other than GET, or none with a field or a body, which gh sends as POST.
- * A GraphQL call is always a POST: it only reads when its query stands in the command and is no mutation.
+ * Whether `gh api` with `args` writes: a method other than GET and HEAD, or none with a field or a body, which gh sends as
+ * POST; options it cannot read count as a write. A GraphQL call is always a POST: it only reads when each query of it
+ * stands in the command and holds no mutation.
  */
 function ghApiWrites(args: readonly string[]): boolean {
-  if (args.includes('graphql')) return !args.some((arg) => /^(-i?[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
-  let method: string | null = null
-  let body = false
-  for (const [i, arg] of args.entries()) {
-    if (/^(-i?X|--method)$/.test(arg)) method = args[i + 1] ?? ''
-    else if (/^(-i?X|--method=)/.test(arg)) method = arg.replace(/^(-i?X=?|--method=)/, '')
-    else if (/^(-i?[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
+  const call = ghApiCall(args)
+  if (call === null) return true
+  const { method, endpoint, fields, input } = call
+  if (endpoint === 'graphql' && !input && (method === null || method.toUpperCase() === 'POST')) {
+    const queries = fields.filter((field) => field.startsWith('query='))
+    return queries.length === 0 || !queries.every((query) => queryReads(query.slice('query='.length)))
   }
-  return method === null ? body : method.toUpperCase() !== 'GET'
+  return method === null ? input || fields.length > 0 : !READ_METHODS.has(method.toUpperCase())
+}
+
+/**
+ * Whether the GraphQL document `text` only reads: it starts with a query and nowhere says `mutation`; or each of its
+ * definitions, its comments and strings left out, is a query or a fragment, one of them a query.
+ */
+function queryReads(text: string): boolean {
+  if (/^\s*(query\b|\{)/.test(text) && !/\bmutation\b/.test(text)) return true
+  let depth = 0
+  let head = ''
+  let queries = 0
+  for (const [token] of text.matchAll(/"""[^]*?"""|"(?:\\.|[^"\\\n])*"|#[^\n\r]*|[^]/g)) {
+    if (token.length > 1 || token === '#') continue
+    if (depth === 0 && token !== '}') head += token
+    if ('{(['.includes(token)) depth++
+    else if ('})]'.includes(token) && --depth < 0) return false
+    if (token !== '}' || depth > 0) continue
+    const [kind] = /^(query\b|fragment\b|\{)/.exec(head.replace(/^[\s,\uFEFF]+/, '')) ?? []
+    if (kind === undefined) return false
+    if (kind !== 'fragment') queries++
+    head = ''
+  }
+  return depth === 0 && head.trim() === '' && queries > 0
 }
 
 /** The first `count` words of `args` that are not options, in lower case, each with its index; the value of an option in `valued` is skipped. */
