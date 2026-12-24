@@ -15,9 +15,9 @@
 // screen asks to expand it; even then no patch is read past PATCH_MAX_BYTES. All git goes through the reading
 // runner of src/main/changes/git.ts.
 import { createHash } from 'node:crypto'
-import { lstat, readlink } from 'node:fs/promises'
+import { lstat, open, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { foldOf, isRepoPath, isWorkflowPath, patchOfPath, parseCommits, parseDiffList, parseGenerated, parseNumstat, parsePatch, splitZ, COMMIT_FORMAT, FOLD_BYTES, type ListedFile } from '../../shared/changes/parse'
+import { foldOf, isRepoPath, isWorkflowPath, patchOfPath, parseCommits, parseDiffList, parseGenerated, parseNumstat, parsePatch, parseRawList, splitZ, COMMIT_FORMAT, FOLD_BYTES, type ListedFile } from '../../shared/changes/parse'
 import type { ChangedFile, ChangesCommit, ChangesScope, DiffHunk, FileDiff, ScopeKind } from '../../shared/changes/types'
 import { gitProbe, mergeBase, pickBase, safeRef, type BaseFacts, type BaseSource } from './base'
 import type { ChangesGit, GitRead } from './git'
@@ -31,8 +31,8 @@ export const WHOLE_FILE_CONTEXT = 100_000_000
 export const COMMITS_MAX = 500
 /** How many `diff --no-index` runs for the new files go at once. */
 const UNTRACKED_AT_ONCE = 8
-/** How many paths one `git diff` of touched binary files takes: a command line of Windows holds 32 767 characters. */
-const TOUCHED_PATHS = 50
+/** How many files one `git diff` asked for by their paths takes: a command line of Windows holds 32 767 characters. */
+const ASKED_PATHS = 50
 
 /** What the scopes of one repository read with. */
 export interface ChangesContext {
@@ -232,18 +232,20 @@ async function untrackedBlobs(context: ChangesContext, read: ReadonlyMap<string,
   return blobs
 }
 
+/** `items` in groups of ASKED_PATHS. */
+const chunksOf = <T>(items: readonly T[]): T[][] => Array.from({ length: Math.ceil(items.length / ASKED_PATHS) }, (_, index) => items.slice(index * ASKED_PATHS, (index + 1) * ASKED_PATHS))
+
 /**
  * `files` of a `git diff <revs>` against the work tree without the binary ones that were only written again: with
  * `diff.autoRefreshIndex=false` numstat leaves out a text whose stat alone changed, but names a binary file (`-`, `-`)
  * all the same. A patch does not: git compares the two sides for it and prints nothing when they are equal. The paths
- * are asked for TOUCHED_PATHS at a time; a file whose answer cannot be told stays in the list. So does one whose name is
+ * are asked for ASKED_PATHS at a time; a file whose answer cannot be told stays in the list. So does one whose name is
  * not in NFC: on macOS git turns an argument into NFC (`core.precomposeunicode`) and would find no such file.
  */
 async function withoutTouched(context: ChangesContext, revs: string[], files: ListedFile[]): Promise<ListedFile[]> {
   const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null && file.path === file.path.normalize('NFC')).map((file) => file.path)
   const same = new Set<string>()
-  const chunks = Array.from({ length: Math.ceil(asked.length / TOUCHED_PATHS) }, (_, index) => asked.slice(index * TOUCHED_PATHS, (index + 1) * TOUCHED_PATHS))
-  await runPool(chunks, UNTRACKED_AT_ONCE, async (paths) => {
+  await runPool(chunksOf(asked), UNTRACKED_AT_ONCE, async (paths) => {
     const read = await context.git(context.subject.cwd, ['diff', '--patch', '--no-renames', ...revs, '--', ...paths])
     if (read.code !== 0) return
     const differ = parsePatch(read.stdout).map((patch) => patch.newPath)
@@ -251,6 +253,54 @@ async function withoutTouched(context: ChangesContext, revs: string[], files: Li
     for (const path of paths) if (!differ.includes(path)) same.add(path)
   })
   return files.filter((file) => !same.has(file.path))
+}
+
+/** The file is there and cannot be opened to read: no permission, or another program holds it (Windows). */
+async function unreadable(context: ChangesContext, path: string): Promise<boolean> {
+  const file = join(context.subject.cwd, path)
+  try {
+    // Only a file is opened: git reads a link by its target, and opening a pipe would wait for its writer.
+    if ((await lstat(file)).isFile()) await (await open(file, 'r')).close()
+    return false
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    return code !== 'ENOENT' && code !== 'ENOTDIR'
+  }
+}
+
+/**
+ * The files of `git diff <revs>` against the work tree, in one run of git. `--numstat` ends the whole run at the first
+ * file it cannot open (exit code 128); only then the names are read alone (`--raw`, which opens no file), and the files
+ * that can be opened are counted ASKED_PATHS at a time. One that cannot stays in the list with its counts unknown. The
+ * failure is told by trying to open the files, not by git's words, which come in the person's language: when every file
+ * opens, or git fails again, it is an error as any other.
+ */
+async function workTreeDiff(context: ChangesContext, revs: string[], renames: '-M' | '--no-renames', options: ReadOptions = {}): Promise<ListedFile[]> {
+  const diff = (what: string[], files: ListedFile[] = []): Promise<GitRead> =>
+    context.git(context.subject.cwd, ['diff', ...what, '-z', renames, '--no-abbrev', ...revs, '--', ...files.flatMap((file) => (file.oldPath === null ? [file.path] : [file.oldPath, file.path]))])
+  const counts = ['--raw', '--numstat', ...whitespace(options)]
+  const read = await diff(counts)
+  if (read.code === 0) return withoutTouched(context, revs, parseDiffList(read.stdout))
+  // Stopped at a limit, or never started: a second run would be no better.
+  const names = read.code === null ? null : await diff(['--raw'])
+  if (names?.code !== 0) throw failed('git diff', read)
+  const all = parseRawList(names.stdout)
+  const closed = new Set<string>()
+  await runPool(all, UNTRACKED_AT_ONCE, async (file) => {
+    if (file.status !== 'D' && (await unreadable(context, file.path))) closed.add(file.path)
+  })
+  if (closed.size === 0) throw failed('git diff', read)
+  // A path given to git stands for all under it too: a file whose name is now the folder of a closed one is not asked for.
+  const blocked = new Set(all.filter((file) => [file.path, file.oldPath].some((path) => path !== null && [...closed].some((each) => each === path || each.startsWith(`${path}/`)))))
+  const counted = new Map<string, ListedFile>()
+  await runPool(chunksOf(all.filter((file) => !blocked.has(file))), UNTRACKED_AT_ONCE, async (files) => {
+    const part = await diff(counts, files)
+    if (part.code !== 0) throw failed('git diff', part)
+    for (const file of parseDiffList(part.stdout)) counted.set(file.path, file)
+  })
+  // Of a file git was asked for and did not name only the stat changed, unless its name is not in NFC (see withoutTouched).
+  const listed = all.flatMap((file) => (blocked.has(file) ? file : (counted.get(file.path) ?? (file.path === file.path.normalize('NFC') ? [] : file))))
+  return withoutTouched(context, revs, listed)
 }
 
 /** The paths of `paths` git marks `linguist-generated`: in the work tree's attributes, or those of `source`. */
@@ -286,9 +336,7 @@ function runPool<T>(items: readonly T[], limit: number, task: (item: T) => Promi
  */
 async function uncommittedPaths(context: ChangesContext): Promise<Set<string>> {
   const head = SHA.test(context.subject.headSha) ? context.subject.headSha : 'HEAD'
-  const read = await context.git(context.subject.cwd, ['diff', '--raw', '--numstat', '-z', '--no-renames', '--no-abbrev', head, '--'])
-  if (read.code !== 0) throw failed(`git diff ${head}`, read)
-  return new Set((await withoutTouched(context, [head], parseDiffList(read.stdout))).map((file) => file.path))
+  return new Set((await workTreeDiff(context, [head], '--no-renames')).map((file) => file.path))
 }
 
 function changedFile(context: ChangesContext, listed: ListedFile, generated: Set<string>, untracked: boolean, uncommitted: boolean): ChangedFile {
@@ -321,10 +369,13 @@ export async function listChanges(context: ChangesContext, scope: ChangesScope, 
   })
   try {
     const range = await rangeOf(context, scope)
-    const read = await context.git(subject.cwd, rangeArgs(range, [...LIST_FLAGS, ...whitespace(options)]))
-    if (read.code !== 0) throw failed(`git ${range.kind}`, read)
-    const listed = parseDiffList(read.stdout)
-    const tracked = range.kind === 'diff' && range.workTree ? await withoutTouched(context, range.revs, listed) : listed
+    let tracked: ListedFile[]
+    if (range.kind === 'diff' && range.workTree) tracked = await workTreeDiff(context, range.revs, '-M', options)
+    else {
+      const read = await context.git(subject.cwd, rangeArgs(range, [...LIST_FLAGS, ...whitespace(options)]))
+      if (read.code !== 0) throw failed(`git ${range.kind}`, read)
+      tracked = parseDiffList(read.stdout)
+    }
     const fresh: ListedFile[] = []
     if (range.kind === 'diff' && range.untracked) {
       const paths = await untrackedPaths(context)
