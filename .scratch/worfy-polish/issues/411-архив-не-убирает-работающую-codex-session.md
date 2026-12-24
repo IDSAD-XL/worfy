@@ -29,7 +29,10 @@ Source: scan архива (2026-12-24), красный test
 ## Готово, когда
 
 - [x] Test-ы на терминал, worfy, ручной архив и молчащий Codex, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/layout-archive.test.ts test/contract/codex-thread-times.test.ts test/contract/codex-sessions-on-canvas.test.ts test/contract/archive-ticks.test.ts` exit 0 · mac - · 6e9c1d4e94f54b5dfc9b1204b9be79c4bf4e950d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/main-archive-wiring.test.ts` exit 0 · mac - · 6e9c1d4e94f54b5dfc9b1204b9be79c4bf4e950d
 - [x] Прежние test-ы архива зелёные, mutant-ы красные. Страница docs/features говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs layout-archive archive-ticks archive-rule main-archive-wiring codex claude-home limits` exit 0 · mac - · 6e9c1d4e94f54b5dfc9b1204b9be79c4bf4e950d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
