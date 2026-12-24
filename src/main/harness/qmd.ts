@@ -27,7 +27,7 @@
 //   (src/main/workflow/profile.ts, runHarnessScript): the three collections of a Project in the
 //   global index and their names in its Profile.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { agentEnv, getVar } from '../agent/env'
 import { installCommand, toolStart, windowsProgram } from '../first-run/tools'
@@ -254,16 +254,17 @@ function failure(command: string, run: RunResult, limitMs: number): { status: 'f
   return { status: 'failed', code: run.code, stderr, error }
 }
 
-/** The first `name` on the PATH of `env`; on Windows the `.exe` or `.cmd` of that name. */
+/** The first `name` on the PATH of `env` that may be run, as qmdIn of harness/lib/qmd-common.cjs takes it; on Windows the `.exe` or `.cmd` of that name. */
 function onPath(name: string, env: Env): string | null {
   if (process.platform === 'win32') return windowsProgram(name, env)?.file ?? null
   for (const dir of (env.PATH ?? '').split(delimiter)) {
     if (!dir) continue
     const candidate = join(dir, name)
     try {
+      accessSync(candidate, constants.X_OK)
       if (statSync(candidate).isFile()) return candidate
     } catch {
-      // not in this folder
+      // not in this folder, or without the right to run
     }
   }
   return null

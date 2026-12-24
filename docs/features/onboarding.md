@@ -100,7 +100,9 @@ attempt failed: …", until the next attempt or until the check itself passes.
   well and qmd is neither on the PATH nor in the global folder of npm, the action fails and names that folder.
 - "Download…" and "Skip…" answer the question of the models. "Set up…" runs the collections script for each Project that lacks
   them. The install has 10 minutes and the download 2 hours: at the limit worfy ends the command with everything it started,
-  and the row says which limit passed. Quitting worfy ends them too.
+  and the row says which limit passed. Quitting worfy asks them to end: a program that ignores SIGTERM may outlive it, and so may
+  one on Windows when `taskkill` does not start in time. After the limit or a quit the models already downloaded stay, and the
+  next "Download…" takes a model cut off in the middle from its start, up to 1.2 GiB.
 - "Sign in…" asks, then puts a Terminal Node on the Canvas of the active Project with `gh auth login` typed in, and the dialog
   closes. The user answers gh's questions there and checks again. Without a Project the row has no button and shows the command
   to copy. In a window that shows a Linked machine it opens nothing, see [On a Linked machine](#on-a-linked-machine).

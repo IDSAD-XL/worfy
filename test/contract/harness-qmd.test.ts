@@ -6,7 +6,7 @@
 // Harness home and the Claude home are temporary too: nothing reaches the owner's folders. The second
 // part runs the qmd scripts of the Harness themselves, as `node <script>`, on a Node stand-in of qmd.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join, sep } from 'node:path'
@@ -252,6 +252,18 @@ describe('qmd in the global folder of npm, off the PATH', () => {
     expect(callLines()).toEqual([])
   })
 
+  // Windows has no right to run a file.
+  it.skipIf(WINDOWS)('a file qmd on the PATH without the right to run is passed over, as the Harness scripts do', async () => {
+    nodeStub('v24.19.0')
+    npmStub()
+    writeFileSync(join(bin, 'qmd'), '')
+    chmodSync(join(bin, 'qmd'), 0o644)
+    expect(await qmdState(options())).toMatchObject({ qmd: null, version: 'missing' })
+    const { commands } = npmPrefixFolder()
+    qmdStub(QMD_VERSION, 0, commands)
+    expect(await qmdState(options())).toMatchObject({ qmd: { path: file(commands), version: QMD_VERSION }, version: 'ok' })
+  })
+
   // On Windows the scripts name the JavaScript file behind npm's qmd.cmd, which the stand-in does not have.
   it.skipIf(WINDOWS)('the Harness scripts find the same file', async () => {
     nodeStub('v24.19.0')
@@ -287,7 +299,7 @@ describe('a command that hangs', () => {
 
   /**
    * A qmd, or an npm that answers only `npm prefix`, that starts a program with its streams inherited; both write their pid and run until the stop file
-   * or 60 s. `exits`: the launcher ends at once with code 0. `detached`: the program leads a process group of its own.
+   * or 60 s. The program keeps writing to both streams, and leaves the file `fd-<fd>.closed` once nobody reads one. `exits`: the launcher ends at once with code 0. `detached`: the program leads a process group of its own.
    */
   function hanging(name: 'qmd' | 'npm', { exits = false, detached = false } = {}): void {
     const program = join(root, 'program.cjs')
@@ -300,7 +312,18 @@ describe('a command that hangs', () => {
         "fs.writeFileSync(pidFile + '.tmp', String(process.pid)); fs.renameSync(pidFile + '.tmp', pidFile)",
       ].join('\n')
     const waits = `setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(0) }, 50)\nsetTimeout(() => process.exit(0), 60000)\n`
-    writeFileSync(program, `${lives('program')}\n${waits}`)
+    const writes = [
+      'for (const fd of [1, 2]) {',
+      '  const writing = setInterval(() => {',
+      "    try { fs.writeSync(fd, '.') } catch (error) {",
+      "      if (error.code !== 'EPIPE') return",
+      '      clearInterval(writing)',
+      `      fs.writeFileSync(${JSON.stringify(join(root, 'fd-'))} + fd + '.closed', '')`,
+      '    }',
+      '  }, 50)',
+      '}',
+    ].join('\n')
+    writeFileSync(program, `${lives('program')}\n${writes}\n${waits}`)
     writeFileSync(
       launcher,
       `if (process.argv[2] === 'prefix') process.exit(1)\n${lives('launcher')}\nconst child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(program)}], { stdio: 'inherit', windowsHide: true, detached: ${String(detached)} })\n${exits ? 'child.unref()\n' : waits}`,
@@ -356,6 +379,10 @@ describe('a command that hangs', () => {
     expect(await answered(run)).toMatchObject(TIMED_OUT)
     await until(() => !alive(launcher), 3000)
     expect([alive(launcher), alive(program)]).toEqual([false, true])
+    // worfy lets go of both streams: it does not go on reading a program it has answered for.
+    const closed = (): boolean[] => [1, 2].map((fd) => existsSync(join(root, `fd-${fd}.closed`)))
+    await until(() => closed().every(Boolean), 3000)
+    expect(closed()).toEqual([true, true])
   })
 
   it.skipIf(WINDOWS)('at the limit of a pull the program of a launcher that has ended already is ended too', { timeout: ms(20_000) }, async () => {
