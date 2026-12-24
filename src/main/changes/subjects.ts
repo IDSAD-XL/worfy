@@ -1,7 +1,7 @@
 // The subject of the Changes screen in part 1 — a Ticket (worfy-changes-view ticket 02; ADR-0110): in each
 // repository of the Project, the Ticket's worktree, and without one, the Ticket's branch.
 //
-// - The worktree: an entry of `git worktree list` whose branch names the Ticket (listWorktrees of
+// - The worktree: an entry of `git worktree list` whose branch names the Ticket (ticketWorktrees of
 //   src/main/workflow/reader.ts, the checkout itself too: with `parallel: single` the Ticket's branch is checked out
 //   there). A branch names it as branchNamesTicket says: `<epic>/<NN>` or the one of its `Branch:` line, which wins
 //   when both are checked out. Its changes are the work tree's, with what is not committed yet. A worktree whose folder
@@ -18,10 +18,10 @@
 // A Project over several repositories gives one subject per repository: the repository is the top level of every
 // answer of the screen. A repository where the Ticket has neither is left out, and so is a folder outside git; one git
 // could not read (another owner, a timeout, a folder that is gone) comes with `error`, the words of git.
-import { readFile, realpath, stat } from 'node:fs/promises'
-import { dirname, join, posix, win32 } from 'node:path'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, join, posix, resolve, win32 } from 'node:path'
 import { PROJECT_FOLDER_NOT_FOUND } from '../workflow/profile'
-import { listWorktrees, ticketBranches, type GitRunner, type WorktreeEntry } from '../workflow/reader'
+import { ticketBranches, ticketWorktrees, type GitRunner, type TicketWorktree } from '../workflow/reader'
 import { branchNamesTicket } from '../../shared/workflow/ticket-ref'
 import type { ChangesGit } from './git'
 
@@ -97,13 +97,34 @@ async function rebasedBranch(gitDir: string): Promise<string | null> {
   return null
 }
 
-/** The work tree git finds from `folder`: its top folder, its git directory and its branch, or the one a rebase there holds; else null. */
-async function workTreeOf(folder: string, run: GitRunner): Promise<{ top: string; gitDir: string; branch: string } | null> {
+/**
+ * The worktrees of the repository where a rebase holds a branch, the checkout itself too. git runs once, for the common git
+ * directory: the rest is read from the files there, so a repository with a hundred detached worktrees costs no more runs.
+ */
+async function rebasedWorktrees(checkout: string, run: GitRunner): Promise<{ path: string; branch: string }[]> {
+  const line = (text: string): string => text.replace(/\r?\n$/u, '')
+  const common = resolve(checkout, line(await run(checkout, ['rev-parse', '--git-common-dir'])))
+  // As git names the main worktree in its list: the folder of `.git`, or a git directory that lies elsewhere.
+  const main = basename(common) === '.git' ? dirname(common) : common
+  const linked = (await readdir(join(common, 'worktrees')).catch(() => [])).map((name) => join(common, 'worktrees', name))
+  const found = await Promise.all(
+    [common, ...linked].map(async (gitDir) => {
+      const branch = await rebasedBranch(gitDir)
+      if (branch === null) return []
+      if (gitDir === common) return [{ path: main, branch }]
+      // `<worktree>/.git`; from the git directory itself with worktree.useRelativePaths.
+      const link = line(await readFile(join(gitDir, 'gitdir'), 'utf8').catch(() => ''))
+      return link === '' ? [] : [{ path: dirname(resolve(gitDir, link)), branch }]
+    }),
+  )
+  return found.flat()
+}
+
+/** The work tree git finds from `folder`: its top folder, its git directory and its HEAD (`refs/heads/<branch>`, or `HEAD` when detached); else null. */
+async function workTreeOf(folder: string, run: GitRunner): Promise<{ top: string; gitDir: string; ref: string } | null> {
   const said = await run(folder, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--symbolic-full-name', 'HEAD']).catch(() => '')
   const [top, gitDir, ref] = said.split(/\r?\n/u)
-  if (!top || !gitDir || !ref) return null
-  const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : await rebasedBranch(gitDir)
-  return branch === null ? null : { top, gitDir, branch }
+  return top && gitDir && ref ? { top, gitDir, ref } : null
 }
 
 /** A git runner in the form the workflow reader takes: stdout, or a rejection with git's exit code as `code`. */
@@ -164,31 +185,30 @@ export async function ticketSubjects(
   const run = readerRun(git)
   const named = ticket.repos && ticket.repos.length > 0 ? checkouts.filter(({ name }) => ticket.repos!.includes(name)) : checkouts
 
-  /** The folder and the branch of a listed worktree; null when its folder is gone, or its HEAD is detached without a rebase. */
-  const placed = async (entry: WorktreeEntry, checkout: string): Promise<{ path: string; branch: string; head: string } | null> => {
-    const { head } = entry
-    if (await there(nativePath(entry.path, platform))) {
-      const branch = entry.branch ?? (await workTreeOf(entry.path, run))?.branch
-      return branch === undefined ? null : { path: entry.path, branch, head }
-    }
+  const ours = (branch: string): boolean => branchNamesTicket(branch, ticket)
+
+  /** The folder of a worktree whose HEAD is `ref`; null when it is gone. */
+  const folderOf = async (path: string, ref: string, checkout: string): Promise<string | null> => {
+    if (await there(nativePath(path, platform))) return path
     // Of a submodule or a checkout made with --separate-git-dir git lists the git directory, not the checkout.
     const own = await workTreeOf(checkout, run)
-    if (own !== null && (entry.branch === null ? await samePlace(own.gitDir, entry.path, platform) : own.branch === entry.branch)) return { path: own.top, branch: own.branch, head }
+    if (own?.ref === ref && (ref !== 'HEAD' || (await samePlace(own.gitDir, path, platform)))) return own.top
     // Only from a git directory: from a folder left without `.git` git walks up into a repository around it.
-    const listed = await workTreeOf(entry.path, run)
-    return listed !== null && (entry.branch ?? listed.branch) === listed.branch && (await samePlace(listed.gitDir, entry.path, platform)) ? { path: listed.top, branch: listed.branch, head } : null
+    const listed = await workTreeOf(path, run)
+    return listed?.ref === ref && (await samePlace(listed.gitDir, path, platform)) ? listed.top : null
   }
 
-  /** The Ticket's worktree among the listed ones; the branch of the `Branch:` line wins. */
-  const worktreeOf = async (listed: WorktreeEntry[], checkout: string) => {
-    const ours = async (entries: WorktreeEntry[]) => (await Promise.all(entries.map((entry) => placed(entry, checkout)))).flatMap((entry) => (entry !== null && branchNamesTicket(entry.branch, ticket) ? [entry] : []))
+  /** The Ticket's worktree; the branch of the `Branch:` line wins. Rejects when git refuses the folder of a rebase. */
+  const worktreeOf = async (listed: TicketWorktree[], checkout: string): Promise<TicketWorktree | undefined> => {
     const isNamed = ({ branch }: { branch: string }): boolean => branch === ticket.branch
-    const attached = await ours(listed.filter(({ branch }) => branch !== null && branchNamesTicket(branch, ticket)))
+    const kept = await Promise.all(listed.map(async (entry) => ({ ...entry, path: await folderOf(entry.path, `refs/heads/${entry.branch}`, checkout) })))
+    const attached = kept.filter((entry): entry is TicketWorktree => entry.path !== null)
     const sure = ticket.branch ? attached.find(isNamed) : attached[0]
     if (sure) return sure
-    // Each detached worktree costs a run of git: they are asked only when no attached one is the answer already.
-    const rebased = await ours(listed.filter(({ branch }) => branch === null))
-    return rebased.find(isNamed) ?? attached[0] ?? rebased[0]
+    const held = (await rebasedWorktrees(checkout, run)).filter(({ branch }) => ours(branch))
+    const rebased = held.find(isNamed) ?? (attached[0] ? undefined : held[0])
+    const path = rebased ? await folderOf(rebased.path, 'HEAD', checkout) : null
+    return path === null ? attached[0] : { path, branch: rebased!.branch, head: (await run(path, ['rev-parse', 'HEAD'])).trim() }
   }
 
   const found = await Promise.all(
@@ -200,10 +220,11 @@ export async function ticketSubjects(
       }
 
       const list = watched(run)
-      const listed = await listWorktrees(path, list.run, true).catch(() => [])
+      const listed = await ticketWorktrees(path, list.run, true, ours).catch(() => [])
       const refused = list.failure()
       if (refused !== null) return refused.code === 128 && !(await insideRepository(path)) ? null : unread(refused.message)
-      const worktree = await worktreeOf(listed, path)
+      const worktree = await worktreeOf(listed, path).catch((error: Error) => error)
+      if (worktree instanceof Error) return unread(worktree.message)
       if (worktree) return { repo: name, checkout: path, cwd: nativePath(worktree.path, platform), kind: 'worktree', branch: worktree.branch, head: 'HEAD', headSha: worktree.head }
 
       const like = { epic: ticket.epic, num: ticket.num, branch: ticket.branch ?? null, repo: null, pr: null, repos: [name] }

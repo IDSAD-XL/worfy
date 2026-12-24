@@ -914,11 +914,16 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'worktree', branch: 'ep/07', error: null }])
     })
 
-    it('of the checkout itself, and of one whose git directory lies elsewhere', async () => {
+    it('of the checkout itself, of one whose git directory lies elsewhere, of a submodule, of a worktree of a bare repository', async () => {
       const apart = join(root, 'apart')
       gitIn(root, 'init', '-q', '--separate-git-dir', join(root, 'apart.git'), apart)
       commit(apart, 'start', { 'a.txt': 'one\n' })
-      for (const checkout of [repo, apart]) {
+      const above = join(root, 'super')
+      gitIn(root, 'init', '-q', above)
+      gitIn(above, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', repo, 'sub')
+      gitIn(root, 'clone', '-q', '--bare', repo, join(root, 'bare.git'))
+      gitIn(join(root, 'bare.git'), 'worktree', 'add', '-q', tree, 'main')
+      for (const checkout of [repo, apart, join(above, 'sub'), tree]) {
         gitIn(checkout, 'checkout', '-q', '-b', 'ep/07')
         commit(checkout, 'edit', { 'a.txt': 'TICKET\n' })
         gitIn(checkout, 'checkout', '-q', 'main')
@@ -942,16 +947,56 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       expect(await read({ epic: 'ep', num: 7 })).toEqual(asBranch)
     })
 
-    it('asks no detached worktree when the Ticket’s own is checked out', async () => {
-      gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
+    it('found by the relative path of its git directory, past a state no one can read', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      const gitDir = gitIn(tree, 'rev-parse', '--absolute-git-dir')
+      // What git 2.48 writes with worktree.useRelativePaths.
+      writeFileSync(join(gitDir, 'gitdir'), `${relative(gitDir, join(tree, '.git'))}\n`)
       gitIn(repo, 'worktree', 'add', '-q', '--detach', join(root, 'review'))
-      const folders: string[] = []
-      const seen: ChangesGit = (cwd, args, options) => {
-        folders.push(cwd)
+      mkdirSync(join(repo, '.git', 'worktrees', 'review', 'rebase-merge', 'head-name'), { recursive: true })
+      writeFileSync(join(repo, '.git', 'worktrees', 'stray'), '')
+      expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, git)).toMatchObject([{ kind: 'worktree', cwd: tree, branch: 'ep/07', headSha: gitIn(tree, 'rev-parse', 'HEAD') }])
+    })
+
+    it('git refuses its folder: the words of git, not the commits from before the rebase', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      const refusing: ChangesGit = async (cwd, args, options) => (cwd === tree ? { code: 128, stdout: '', bytes: 0, truncated: false, stderr: 'fatal: detected dubious ownership' } : git(cwd, args, options))
+      expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, refusing)).toMatchObject([{ branch: 'ep/07', headSha: '', error: 'git rev-parse failed: fatal: detected dubious ownership' }])
+    })
+
+    it('is nobody’s for another Ticket, and its deleted folder is not taken for the detached checkout', async () => {
+      diverged('ep/07')
+      stopped(tree)
+      expect(await read({ epic: 'ep', num: 8 })).toEqual([])
+      removeTestTree(tree)
+      gitIn(repo, 'checkout', '-q', '--detach')
+      expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', branch: 'ep/07', error: null }])
+    })
+
+    it('runs git as many times with twelve detached worktrees as with one', async () => {
+      gitIn(repo, 'branch', 'ep/07')
+      let runs = 0
+      const counting: ChangesGit = (cwd, args, options) => {
+        runs += 1
         return git(cwd, args, options)
       }
-      expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, seen)).toMatchObject([{ kind: 'worktree', cwd: tree }])
-      expect(folders).toEqual([repo])
+      const runsOf = async (kind: 'branch' | 'worktree'): Promise<number> => {
+        runs = 0
+        expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, counting)).toMatchObject([{ kind }])
+        return runs
+      }
+      const detached = (from: number, to: number): void => {
+        for (let at = from; at <= to; at++) gitIn(repo, 'worktree', 'add', '-q', '--detach', join(root, `review-${at}`))
+      }
+      detached(1, 1)
+      const one = await runsOf('branch')
+      detached(2, 12)
+      expect(await runsOf('branch')).toBe(one)
+      // The Ticket's own worktree is in the list: nothing else is asked.
+      gitIn(repo, 'worktree', 'add', '-q', tree, 'ep/07')
+      expect(await runsOf('worktree')).toBe(1)
     })
   })
 
@@ -1009,6 +1054,18 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       // The branch of the `Branch:` line is the name shown.
       const [byLine] = (await call(changesScopes, { projectId: 'p', subject: { ...t07, branch: BRANCH } })).repos
       expect(byLine).toMatchObject({ repo: 'api', branch: BRANCH })
+    })
+
+    it('git stops answering after the list of the worktrees, or refuses a folder below the top of a repository', async () => {
+      const slow = (option: string) => two(async (cwd, args) => (args[1] === option ? answer(null, 'git rev-parse did not finish in 60000 ms') : git(cwd, args)))
+      for (const option of ['--git-common-dir', '--show-toplevel']) {
+        const { call } = slow(option)
+        expect((await call(changesScopes, { projectId: 'p', subject: t07 })).repos[0]).toMatchObject({ repo: 'api', error: 'git rev-parse failed: git rev-parse did not finish in 60000 ms' })
+        for (const folder of ['web', 'api']) removeTestTree(join(root, folder))
+      }
+      const below = join(repo, 'below')
+      mkdirSync(below)
+      expect(await ticketSubjects([{ name: 'below', path: below }], t07, async () => answer(128, DUBIOUS))).toMatchObject([{ repo: 'below', error: expect.stringContaining('dubious ownership') }])
     })
 
     it('a checkout whose folder is gone, and one whose `.git` leads nowhere', async () => {
