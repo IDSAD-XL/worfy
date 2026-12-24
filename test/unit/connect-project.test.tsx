@@ -7,12 +7,13 @@
 // off whatever the Session proposed (test/contract/projects-connect.test.ts), a Full draft carries
 // the Session's value — the value the person picks is written as picked, and the mode cannot change
 // under a draft.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectFolder, GithubAccountsStep, ProfileDraft } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
+import { isTicked } from './own-fields'
 
 const ipc = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -43,17 +44,16 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('the mode cards', () => {
-  it('both cards set the same border longhands; the chosen one only changes its colour', () => {
+  it('are two card radios of the group «Mode», Silent chosen; a click on the text of the other chooses it', () => {
     open()
-    const silent = screen.getByTestId('connect-mode-silent')
-    const full = screen.getByTestId('connect-mode-full')
-    expect(silent.style.borderColor).toBe('var(--accent)')
-    expect(full.style.borderColor).toBe('var(--border)')
-    expect(full.style.borderStyle).toBe('solid')
-    expect(full.style.border).not.toContain('currentcolor')
-    fireEvent.click(full.querySelector('input') as HTMLInputElement)
-    expect(full.style.borderColor).toBe('var(--accent)')
-    expect(silent.style.borderColor).toBe('var(--border)')
+    const modes = within(screen.getByRole('radiogroup', { name: 'Mode' })).getAllByRole('radio')
+    expect(modes.map((mode) => [mode.closest('[data-testid]')?.getAttribute('data-testid'), mode.classList.contains('w-choice--card')])).toEqual([
+      ['connect-mode-silent', true],
+      ['connect-mode-full', true],
+    ])
+    expect(modes.map(isTicked)).toEqual([true, false])
+    fireEvent.click(screen.getByText('Full mode'))
+    expect(modes.map(isTicked)).toEqual([false, true])
   })
 })
 
@@ -148,7 +148,7 @@ async function toForm(issues: { path: string; kind: string; message: string }[],
         : Promise.resolve({ ok: true, value: { issues } }),
   )
   open()
-  if (mode === 'full') fireEvent.click(screen.getByTestId('connect-mode-full').querySelector('input') as HTMLInputElement)
+  if (mode === 'full') fireEvent.click(within(screen.getByTestId('connect-mode-full')).getByRole('radio'))
   fireEvent.click(screen.getByRole('button', { name: 'Write draft' }))
   await vi.waitFor(() => screen.getByLabelText('Name'))
 }
@@ -330,7 +330,7 @@ describe('attribution in the form', () => {
     // The mode step again: the controls the form of a draft does not have.
     expect(screen.getByRole('radiogroup', { name: 'Mode' })).toBeTruthy()
     expect(screen.getAllByRole('radio', { name: /Silent mode|Full mode/ })).toHaveLength(2)
-    fireEvent.click(screen.getByTestId('connect-mode-full').querySelector('input') as HTMLInputElement)
+    fireEvent.click(within(screen.getByTestId('connect-mode-full')).getByRole('radio'))
     fireEvent.click(screen.getByRole('button', { name: 'Write draft' }))
     await vi.waitFor(() => screen.getByLabelText('Name'))
     expect(draftCalls()).toMatchObject([{ mode: 'silent' }, { mode: 'full' }])
@@ -357,14 +357,14 @@ describe('the GitHub account step', () => {
     await checked()
     const rows = screen.getAllByTestId('connect-github-account')
     expect(rows.map((row) => row.dataset.login)).toEqual(['alice', 'bob'])
-    expect((rows[0]?.querySelector('input') as HTMLInputElement).checked).toBe(true)
+    expect(isTicked(within(rows[0]!).getByRole('radio'))).toBe(true)
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: 'alice' }, workflow: { finish: 'pr-green-ci', folder: null } })
     expect(screen.getByTestId('connect-github-reason').textContent).toBe('bob has no write access to acme/shop: Tickets will close with the local finish.')
 
-    fireEvent.click(rows[1]?.querySelector('input') as HTMLInputElement)
+    fireEvent.click(within(rows[1]!).getByRole('radio'))
     await checked()
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'local-green' } })
-    fireEvent.click(screen.getByTestId('connect-github-none').querySelector('input') as HTMLInputElement)
+    fireEvent.click(within(screen.getByTestId('connect-github-none')).getByRole('radio'))
     await checked()
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
     // Connect writes the draft with the last choice.

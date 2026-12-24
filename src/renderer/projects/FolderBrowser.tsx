@@ -20,6 +20,7 @@ import '../canvas/actions/actions.css'
 import { failureReason } from '../../shared/ipc/channels'
 import type { BrowseAnswer } from '../../shared/ipc/projects'
 import { invokeOn, readableReason } from '../ipc'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { ListRow } from '../theme/primitives'
 
@@ -63,7 +64,7 @@ const styles = {
   error: { margin: 'var(--space-2)', color: 'var(--blocked-text)', fontSize: 'var(--text-12)', overflowWrap: 'anywhere' },
   chip: { background: 'var(--surface-raised)', color: 'var(--text-secondary)' },
   footer: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderTop: '1px solid var(--border)' },
-  hidden: { flex: 1, display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
+  hidden: { marginRight: 'auto' },
 } satisfies Record<string, CSSProperties>
 
 const folderIcon = (
@@ -196,10 +197,9 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
       </div>
       <div style={styles.body}>{content}</div>
       <div style={styles.footer}>
-        <label style={styles.hidden}>
-          <input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} />
+        <Checkbox checked={showHidden} onCheckedChange={setShowHidden} style={styles.hidden}>
           Show hidden folders
-        </label>
+        </Checkbox>
         <button type="button" className="w-action" onClick={onCancel}>
           Cancel
         </button>
