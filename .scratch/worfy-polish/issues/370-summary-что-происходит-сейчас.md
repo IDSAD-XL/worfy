@@ -33,13 +33,19 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 
 ## Готово, когда
 
-- [ ] Test: ответ человека при открытой вкладке: «Updating…» сразу, один запрос, в его сводке вопрос назван отвеченным, новый текст на экране.
-- [ ] Test: пять изменений подряд дают один запрос; изменение во время запроса — ещё один; закрытая вкладка и неизменное состояние — ни одного.
-- [ ] Test: сбой и Limits: прежний текст с временем и причиной, повторов по кругу нет.
-- [ ] Test: Masking в сводке; размер сводки ограничен; расход записан.
-- [ ] Test: утро без пунктов не будит модель; настройки с Duty «Morning summary» читаются.
-- [ ] Снимки на обеих темах: готовый текст, «Updating…», не обновлено. Только свои компоненты. Нет данных владельца.
-- [ ] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
+- [x] Test: ответ человека при открытой вкладке: «Updating…» сразу, один запрос, в его сводке вопрос назван отвеченным, новый текст на экране.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+- [x] Test: пять изменений подряд дают один запрос; изменение во время запроса — ещё один; закрытая вкладка и неизменное состояние — ни одного.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+- [x] Test: сбой и Limits: прежний текст с временем и причиной, повторов по кругу нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary.test.ts test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+- [x] Test: Masking в сводке; размер сводки ограничен; расход записан.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts test/unit/assistant-summary-request.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+- [x] Test: утро без пунктов не будит модель; настройки с Duty «Morning summary» читаются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-wake-planner.test.ts test/unit/assistant-wake-loop.test.ts test/unit/assistant-duties.test.ts` exit 0 · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
+- [x] Снимки на обеих темах: готовый текст, «Updating…», не обновлено. Только свои компоненты. Нет данных владельца.
+- [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 27 mutants red · mac - · 5e2d6fd3afd52a2de6e842b8012175a67d83212e
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: после ответа в Session текст Summary меняется и больше не просит этого решения.
   - needs: mac stable
@@ -47,3 +53,31 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 ## Где в коде
 
 - `src/main/vendors/claude/narrator.ts`, `src/main/agent/narrator.ts`, `src/main/assistant/window/view.ts`, `src/main/assistant/wake/planner.ts`, `src/shared/assistant/window.ts`, `src/renderer/assistant/AssistantPanel.tsx`
+
+## Итог
+
+Во вкладке Summary вместо утреннего текста стоит карточка «What goes on now». Текст пишет Haiku одним запросом, пока вкладка на экране и что-то
+изменилось; код в `src/main/assistant/summary/`, запрос в `src/main/vendors/claude/assistant-summary.ts`, карточка в
+`src/renderer/assistant/SummaryText.tsx`. Утреннее пробуждение осталось только для пунктов, накопленных до начала рабочих часов. Duty «Morning summary» убрана;
+файл настроек с ней читается, её строки отбрасываются.
+
+Решено без владельца, записано в Amendment к ADR-0114:
+
+- Десять запросов Summary считаются за одно пробуждение дневного предела (`SUMMARY_REQUESTS_PER_WAKE`). Пробуждения они не задерживают. Кнопка «Update now»
+  проходит и предел, и порог 80 %; останавливает её только отказ Limits.
+- Запрос идёт через 3 секунды после последнего изменения, не позже 15 секунд после первого и не чаще раза в 20 секунд; ответа ждёт минуту.
+- Когда Limits отпустили, worfy сам не повторяет: только кнопка или следующее изменение, как сказано в «Что делаем».
+- Настройки Masking «не отправлять» нет. Из сводки уходит целиком Project, чьи настройки Masking не читаются. Режим Detect only для сводки прячет
+  значения тоже. Секрет и на экране остаётся «[hidden]».
+- «Updating…» и «Not updated since …» стоят над текстом: под длинным текстом пометка уходила за край панели. Под текстом — время, на которое он верен.
+- Не о чем рассказать — запроса нет, старый текст убран.
+
+О Session-ах worfy знает то, что услышал с запуска: transcript-ы не читаются. После restart-а показан прежний текст, а ход до restart-а попадёт в
+новый, только когда Session продолжится. Более старая версия worfy файл `assistant/usage.json` с новым видом `summary` отложит и начнёт счёт заново.
+
+Для 371 (чат Assistant-а — одна Session): в `src/main/assistant/session/runner.ts` изменена одна строка, причина утреннего пробуждения. Summary Session-ом
+не пользуется и модель Assistant-а не будит; у неё общий с ним только ledger. Утреннее пробуждение обзора не пишет, его текст, как и текст пачки,
+приходит в чат через `AssistantWindow.noteWakeRun`; `'morning'` остаётся среди причин сообщения. Оценка `summary` относится к id текста.
+
+Снимки в двух темах сделаны в Chromium с настоящими компонентами и выдуманными данными, без Electron. Настоящих запросов к модели не было: качество текста
+Haiku и цену запроса покажет ручная проверка. `harness/hooks/rules/assistant.md` ещё говорит «the morning summary»: папка у ticket-а 373.
