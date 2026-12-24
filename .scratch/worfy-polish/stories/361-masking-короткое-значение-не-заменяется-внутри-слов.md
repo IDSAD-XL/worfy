@@ -11,27 +11,29 @@ Kind: pr · Epic: worfy-polish · Ticket: 361 · PR: - · Language: ru
 
 ## 2. Где искать значение
 
-Code: `src/main/agent/session/masking.ts:425-431` · key lines: 426, 428, 430
+Code: `src/main/agent/session/masking.ts:433-441` · key lines: 434, 435, 437, 438
 
 ```ts
 function reach(type: ValueType | undefined, spelling: string): 'nowhere' | 'whole word' | 'anywhere' {
   if (type !== undefined && type !== MANUAL_TYPE && VALUE_TYPES[type] === 'secrets') {
-    const readsAsWord = spelling.length < MIN_LETTERS && LETTERS.test(spelling) && !CAPITAL_INSIDE.test(spelling)
-    if (spelling.length < MIN_SECRET || readsAsWord) return 'nowhere'
+    const bare = spelling.replace(CLOSING_MARKS, '')
+    const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
+    if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
+    return bare.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
   }
   return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
 }
 ```
 
-- Что делает: по типу и виду значения решает: не искать, искать целым словом или в любом месте.
+- Что делает: по типу и виду значения решает: не искать, искать целым словом или в любом месте. Пароль судится без закрывающих знаков, которые detector забрал с ним.
 - Почему здесь: файл назван в ticket-е; правила длины и «читается как слово» заданы там же.
-- Без него: пароль `b` заменялся бы в каждом слове.
+- Без него: пароль `b` заменялся бы в каждом слове, а `password` из inline code — в каждом «password» перед обратным апострофом.
 - Требование: [Что делаем](../issues/361-masking-короткое-значение-не-заменяется-внутри-слов.md#что-делаем)
 - Риски и пробелы test-ов: пароль `password` в обычном предложении на Linked machine виден. Это названо в `docs/features/masking.md`.
 
 ## 3. Чтение таблицы
 
-Code: `src/main/agent/session/masking.ts:534-546` · key lines: 541, 542
+Code: `src/main/agent/session/masking.ts:544-556` · key lines: 551, 552
 
 ```ts
     for (const [placeholder, value] of Object.entries(this.table.snapshot().values)) {
@@ -57,7 +59,7 @@ Code: `src/main/agent/session/masking.ts:534-546` · key lines: 541, 542
 
 ## 4. Замена целого слова
 
-Code: `src/main/agent/session/masking.ts:572-591` · key lines: 574, 581
+Code: `src/main/agent/session/masking.ts:582-601` · key lines: 584, 591
 
 ```ts
   private replaced(text: string, value: KnownValue): string {
@@ -90,10 +92,12 @@ Code: `src/main/agent/session/masking.ts:572-591` · key lines: 574, 581
 
 ## 5. Конец inline code — не пароль
 
-Code: `src/shared/masking/detectors.ts:73-78` · key lines: 73, 77
+Code: `src/shared/masking/detectors.ts:73-80` · key lines: 73, 79
 
 ```ts
-const CLOSING_BACKTICK = /^`+[.,:)]*$/
+export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]\u2019\u201d\u00bb\u2013\u2014-]`
+/** The end of inline code, with the marks after it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
+const CLOSING_BACKTICK = new RegExp(`^\`+${MARK_AFTER_CODE}*$`)
 
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
@@ -105,11 +109,11 @@ function isLiteral(value: string): boolean {
 - Почему здесь: владелец увидел одиночный апостроф как ‹PASSWORD_26›; его записал detector.
 - Без него: `` `mysql -p` `` снова записывал бы апостроф в таблицу паролем.
 - Требование: [Что делаем](../issues/361-masking-короткое-значение-не-заменяется-внутри-слов.md#что-делаем)
-- Риски и пробелы test-ов: пароль ровно из обратных апострофов и точек не найдётся.
+- Риски и пробелы test-ов: пароль ровно из обратных апострофов и знаков после них не найдётся.
 
 ## 6. Тип значения `--token`
 
-Code: `src/shared/masking/detectors.ts:410-411` · key lines: 410
+Code: `src/shared/masking/detectors.ts:412-413` · key lines: 412
 
 ```ts
   optionValues('TOKEN', 'token'),
@@ -131,18 +135,18 @@ Code: `src/shared/masking/detectors.ts:410-411` · key lines: 410
 ## 8. Как проверено
 
 - Test-ы истории, живых событий, заголовков, поиска и detector-ов с `--repeats 9` — exit 0. Все файлы test-ов Masking — exit 0.
-- 28 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 68 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
 ### 1. Чем скрыт пароль `b` в самой команде, если таблица его не ищет?
 Ответ: detector-ами: они идут после таблицы и находят его на месте пароля. При выключенном Masking его не скроет ничто.
-Строки: `src/main/agent/session/masking.ts:425-431`
+Строки: `src/main/agent/session/masking.ts:433-441`
 
 ### 2. Почему проверка «не искать» стоит до записи в `exact`?
 Ответ: то же слово может быть в таблице и под другим типом, который искать нужно; запись заняла бы его место.
-Строки: `src/main/agent/session/masking.ts:534-546`
+Строки: `src/main/agent/session/masking.ts:544-556`
 
 ### 3. Зачем менять тип у `--token`, если скрывается то же самое?
 Ответ: `SECRET` не отличить от куска, скрытого вручную, а он ищется всегда.
-Строки: `src/shared/masking/detectors.ts:410-411`
+Строки: `src/shared/masking/detectors.ts:412-413`
