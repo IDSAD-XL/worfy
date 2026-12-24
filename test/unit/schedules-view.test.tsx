@@ -645,6 +645,12 @@ describe('the history', () => {
     expect(onRemoveWorktree.mock.calls).toEqual([[list[0], runs[0]]])
   })
 
+  it("a run that went without the project's skills says why (worfy-polish 369)", async () => {
+    await opened([run(1, { skillsMissing: 'profile failed with exit code 1' }), run(2)])
+    expect(rowText(0, 'skills-missing')).toBe("Without the project's skills: profile failed with exit code 1")
+    expect(rowText(1, 'skills-missing')).toBeUndefined()
+  })
+
   it('a run that started without the network says so: offline, from the local branch (worfy-polish 218)', async () => {
     await opened([run(1, { offline: true, worktree: '/projects/shop/.claude/worktrees/a', branch: 'schedule/daily-audit/2026-11-27-0740' }), run(2)])
     expect(rowText(0, 'offline')).toBe('offline')

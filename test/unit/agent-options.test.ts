@@ -869,7 +869,14 @@ describe('the private skills folder of a Session', () => {
     expect(sessionOptions(input({}))).not.toHaveProperty('additionalDirectories')
   })
 
-  it('is never given to an unattended Session: nobody is there to say "yes"', () => {
+  // worfy-polish ticket 369 (the Amendment of ADR-0102): a scheduled run gets it, with the guard its writes to GitHub wait in.
+  it('goes to an unattended Session only with the push guard of a scheduled run', () => {
+    const pushGuard = () => ({ allow: true }) as const
+    expect(sessionOptions(input({ canvas, privateSkills: PRIVATE, unattended: true, pushGuard })).additionalDirectories).toEqual([canvas.cardsDir, PRIVATE])
+    expect(sessionOptions(input({ canvas, privateSkills: null, unattended: true, pushGuard })).additionalDirectories).toEqual([canvas.cardsDir])
+  })
+
+  it('is never given to another unattended Session, Autopilot: nobody is there to say "yes"', () => {
     expect(sessionOptions(input({ canvas, privateSkills: PRIVATE, unattended: true })).additionalDirectories).toEqual([canvas.cardsDir])
     expect(sessionOptions(input({ privateSkills: PRIVATE, unattended: true }))).not.toHaveProperty('additionalDirectories')
   })

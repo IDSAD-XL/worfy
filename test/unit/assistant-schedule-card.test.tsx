@@ -253,6 +253,28 @@ describe('the card of a new Schedule', () => {
   })
 })
 
+describe("a prompt that calls a private skill of the Project (worfy-polish 369)", () => {
+  const skilled: Record<string, Answer> = { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: [], skills: ['human-review'] } }) }
+  const LINE = "A run on Codex does not have /human-review: choose Claude Code to use the project's own skills."
+  const line = (shown: HTMLElement): string | undefined => within(shown).queryByTestId('schedule-codex-skills')?.textContent ?? undefined
+  const cards: [string, ScheduleProposal][] = [
+    ['a new Schedule', { kind: 'new', fields: { ...FIELDS, prompt: 'Run /human-review.', vendor: 'codex', model: 'gpt-5.5-codex' } }],
+    ['a change of the Vendor and the prompt', { kind: 'change', scheduleId: ID, action: 'edit', fields: { prompt: 'Run /human-review.', vendor: 'codex', model: 'gpt-5.5-codex' } }],
+  ]
+
+  it.each(cards)('%s to Codex: the card says before Accept that the skill is not there, and Accept still goes', async (_what, of) => {
+    const shown = await card(of, skilled)
+    await active(shown)
+    expect(line(shown)).toBe(LINE)
+  })
+
+  it.each(cards)('%s on Claude Code: nothing to say', async (_what, of) => {
+    const shown = await card({ ...of, fields: { ...of.fields, vendor: 'claude', model: 'claude-opus-5-6' } } as ScheduleProposal, skilled)
+    await active(shown)
+    expect(line(shown)).toBeUndefined()
+  })
+})
+
 describe('a Project over several repositories (worfy-polish 343)', () => {
   const BROKEN = 'A run cannot work in this project: apps/web is not a git repository with a commit.'
   const several: Record<string, Answer> = { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: ['api', 'apps/web'] } }) }
@@ -266,6 +288,8 @@ describe('a Project over several repositories (worfy-polish 343)', () => {
     const shown = await card(of, several)
     await active(shown)
     expect(within(shown).getByTestId('schedule-runs-in').textContent).toBe('Runs in: api, apps/web')
+    // Nothing of the refusal it had before worfy-polish 341 to 343.
+    expect(shown.textContent).not.toContain('Schedules need a git repository')
     fireEvent.click(button(shown, 'Accept'))
     await waitFor(() => expect(sent(channel)).toMatchObject([{ fields: { projectId: NOTES } }]))
   })

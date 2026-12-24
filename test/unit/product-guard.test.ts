@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FileSystem } from '../../src/main/agent/auto-approve/roots'
-import { oneMacSpelling, productToolDecision, refusedCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
+import { oneMacSpelling, productToolDecision, refusedCommand, scheduledRunCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
 import { removeTestTree } from '../remove'
 
 const allowed = { allow: true }
@@ -718,5 +718,114 @@ describe('a Product Session write on macOS, where /System/Volumes/Data/… is a 
 
   it('keeps the second spelling as it is on Linux, where it is just another folder', () => {
     expect(plainRefusal(write(`/System/Volumes/Data${data}/settings.json`, 'linux'))).toBe(false)
+  })
+})
+
+// The guard of a scheduled run on Claude Code reads commands with the same walker (worfy-schedules ticket 06, worfy-polish
+// ticket 369): what writes to GitHub waits for the owner, what reads does not.
+describe('scheduledRunCommand: what a scheduled run may not write to GitHub by itself', () => {
+  it.each<[string, string]>([
+    // The review skill of the Project posts with the first of these.
+    ['gh api --method POST "repos/acme/shop/pulls/7/reviews" --input /tmp/review-7.json --jq .html_url', 'gh api'],
+    ['gh pr comment 7 --body "Looks good"', 'gh pr comment'],
+    ['gh pr review 7 --approve', 'gh pr review'],
+    ['gh pr merge 7 --squash', 'gh pr merge'],
+    ['gh pr close 7', 'gh pr close'],
+    ['gh pr edit 7 --add-label bug', 'gh pr edit'],
+    ['gh pr ready 7', 'gh pr ready'],
+    ['gh pr create --fill', 'gh pr create'],
+    ['gh pr new --fill', 'gh pr new'],
+    ['gh issue create -t x -b y', 'gh issue create'],
+    ['gh issue comment 3 -b y', 'gh issue comment'],
+    ['gh release create v1', 'gh release create'],
+    ['gh label clone acme/other', 'gh label clone'],
+    ['gh workflow run ci.yml', 'gh workflow run'],
+    ['gh gist create a.txt', 'gh gist create'],
+    // An alias or a command of an extension: nobody knows what it does.
+    ['gh ship 7', 'gh ship 7'],
+    // Options before the command and between its words.
+    ['gh -R acme/shop pr comment 7 -b y', 'gh pr comment'],
+    ['gh pr -R acme/shop comment 7 -b y', 'gh pr comment'],
+    ['/opt/homebrew/bin/gh pr comment 7 -b y', 'gh pr comment'],
+    ['GH_TOKEN=x gh pr comment 7 -b y', 'gh pr comment'],
+    // `--help` as the text of a comment is no help.
+    ['gh pr comment 7 --body --help', 'gh pr comment'],
+    // gh api: a body posts, whatever the method option says and wherever it stands.
+    ['gh api repos/acme/shop/issues/7/comments -f body=hi', 'gh api'],
+    ['gh api repos/acme/shop/issues/7/comments -F body=@note.md', 'gh api'],
+    ['gh api repos/acme/shop/issues/7/comments --raw-field=body=hi', 'gh api'],
+    ['gh api -XPATCH repos/acme/shop/pulls/7', 'gh api'],
+    ['gh api -X DELETE repos/acme/shop/issues/comments/9', 'gh api'],
+    ['gh api --method=PUT repos/acme/shop/pulls/7/merge', 'gh api'],
+    ['gh api repos/acme/shop/issues/7/comments -f body=hi -H -XGET', 'gh api'],
+    ['gh api graphql -f query="mutation { addComment(input: {}) { clientMutationId } }"', 'gh api'],
+    ['gh api graphql -F query=@post.graphql', 'gh api'],
+    ['gh api graphql --input post.json', 'gh api'],
+    ['gh api graphql -f query="query { viewer { login } }" -f query="mutation { x }"', 'gh api'],
+    ['git push', 'git push'],
+    ['git -C ../api push origin HEAD', 'git push'],
+    ['git send-pack origin HEAD', 'git send-pack'],
+    ['git subtree push --prefix=docs origin docs', 'git subtree push'],
+    ['git lfs push origin HEAD', 'git lfs push'],
+    // Inside another command.
+    ['npm test && gh pr comment 7 -b ok', 'gh pr comment'],
+    ['bash -c "gh pr review 7 --approve"', 'gh pr review'],
+    ['echo "$(gh pr comment 7 -b ok)"', 'gh pr comment'],
+    ['timeout 60 gh pr comment 7 -b ok', 'gh pr comment'],
+    // An HTTP client to GitHub.
+    ['curl -X POST https://api.github.com/repos/acme/shop/issues/7/comments -d @body.json', 'curl to github.com'],
+    ['curl https://api.github.com/graphql --json @q.json', 'curl to github.com'],
+    ['curl --config post.cfg https://api.github.com/x', 'curl to github.com'],
+    ['wget --post-file=b.json https://api.github.com/repos/acme/shop/issues', 'wget to github.com'],
+  ])('%s waits: %s', (command, name) => {
+    expect(scheduledRunCommand(command)).toBe(name)
+  })
+
+  it.each([
+    'gh pr view 7 --comments',
+    'gh pr list --search "review-requested:@me" --json number,title',
+    'gh pr diff 7',
+    'gh pr checks 7',
+    'gh pr checkout 7',
+    'gh -R acme/shop pr view 7',
+    'gh issue list && gh issue view 3',
+    'gh run view 12 --log-failed',
+    'gh repo clone acme/shop',
+    'gh repo view',
+    'gh auth status',
+    'gh auth token',
+    'gh search prs --review-requested=@me',
+    'gh pr comment --help',
+    'gh pr --help',
+    'gh --version',
+    'gh api repos/acme/shop/pulls/7',
+    'gh api repos/acme/shop/pulls/7/comments --paginate --jq .[].body',
+    'gh api -X GET search/issues -f q="repo:acme/shop is:pr"',
+    'gh api graphql -f query="query { viewer { login } }"',
+    'gh api graphql -f query="{ viewer { login } }" -F n=3',
+    'curl -fsSL https://api.github.com/repos/acme/shop/releases/latest',
+    'curl -X POST http://localhost:3000/hook -d x',
+    'git fetch origin && git worktree add ../w origin/main && git commit -m "gh pr comment"',
+    'grep -rn "gh pr comment" docs',
+    'git lfs pull',
+  ])('%s goes without a question', (command) => {
+    expect(scheduledRunCommand(command)).toBeNull()
+  })
+
+  it('PowerShell commands are read as PowerShell', () => {
+    expect(scheduledRunCommand('Get-Date; gh pr comment 7 -b y', 'powershell')).toBe('gh pr comment')
+    expect(scheduledRunCommand('Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/acme/shop/issues/7/comments -Body $b', 'powershell')).toBe('invoke-restmethod to github.com')
+    expect(scheduledRunCommand('Invoke-RestMethod https://api.github.com/repos/acme/shop/pulls', 'powershell')).toBeNull()
+  })
+
+  it('a command nested too deep to read waits', () => {
+    expect(scheduledRunCommand('$('.repeat(40) + 'ls' + ')'.repeat(40))).toBe('a command nested too deep to read')
+  })
+
+  it('a Product Session keeps its own list: an issue is no write of it, the Ticket CLI is', () => {
+    expect(refusedCommand('gh issue create -t x -b y')).toBeNull()
+    expect(refusedCommand('gh pr review 7 --approve')).toBe('gh pr review')
+    expect(refusedCommand('bin/ticket done demo 01')).toBe('bin/ticket')
+    expect(scheduledRunCommand('bin/ticket done demo 01')).toBeNull()
   })
 })

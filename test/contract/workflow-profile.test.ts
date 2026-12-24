@@ -618,6 +618,18 @@ describe('readProfileFolder', () => {
     expect(logged).toHaveLength(1)
     expect(logged[0]).toMatch(/^\[profile\] Profile folder of \/repo: none, the Session starts without the Project's private skills, because /)
   })
+
+  // A scheduled run says on its line when the skills could not be read, not that a Project has none (worfy-polish ticket 369).
+  it.each<[string, ProfileRun | Error, true | undefined]>([
+    ['no registered project', { code: 3, stdout: '', stderr: '' }, undefined],
+    ['no script', enoent(), undefined],
+    ['an older Harness, which cannot say', { code: 4, stdout: '', stderr: '' }, true],
+    ['a broken registry', { code: 1, stdout: '', stderr: 'registry is broken' }, true],
+    ['a timeout', { code: null, stdout: '', stderr: '' }, true],
+    ['no path in the answer', { code: 0, stdout: 'null\n', stderr: '' }, true],
+  ])('%s: whether the read failed', async (_case, answer, failed) => {
+    expect((await readProfileFolder({ root: '/repo', claudeHome: '/h', env: {}, run: stubRun(answer), log })).failed).toBe(failed)
+  })
 })
 
 describe("a Session and the Project's private skills", () => {
@@ -702,6 +714,19 @@ describe("a Session and the Project's private skills", () => {
     mocks.query.mockClear()
     await sdkQueryFactory(() => Promise.resolve(null), () => Promise.resolve(['qmd']), { ...quiet, privateSkills })(request('/elsewhere'))
     expect(sdkOptions()).not.toHaveProperty('additionalDirectories')
+    expect(privateSkills).not.toHaveBeenCalled()
+  })
+
+  // worfy-polish ticket 369: the run read the folder by the Project's root before its start, so nothing is read here.
+  it('reaches a scheduled run as the run brought it, and not an Autopilot Session that carries one', async () => {
+    const { sdkQueryFactory } = await import('../../src/main/vendors/claude/query')
+    const privateSkills = vi.fn(() => Promise.resolve('/never'))
+    const factory = sdkQueryFactory(() => Promise.resolve(attached), () => Promise.resolve(['qmd']), { ...quiet, privateSkills })
+    await factory(request('/repo/.claude/worktrees/run', { unattended: true, privateSkills: '/p/state/human-review', pushGuard: () => ({ allow: true }) }))
+    expect(sdkOptions().additionalDirectories).toEqual(['/data/p/cards', '/p/state/human-review'])
+    mocks.query.mockClear()
+    await factory(request('/repo', { unattended: true, privateSkills: '/p/state/human-review' }))
+    expect(sdkOptions().additionalDirectories).toEqual(['/data/p/cards'])
     expect(privateSkills).not.toHaveBeenCalled()
   })
 
