@@ -566,7 +566,36 @@
   line-height: 17px;
   user-select: text;
 }
-/* The text of what goes on now (SummaryText.tsx, worfy-polish 370): paragraphs, then the moment they hold for. */
+/* What goes on now (SummaryText.tsx, worfy-polish 370): the mark of an old text, its paragraphs, the moment they hold for. */
+.w-asst-now__state,
+.w-asst-now__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+.w-asst-now:is([data-state='updating'], [data-state='old']) .w-asst-now__state {
+  padding: 0 8px 8px 10px;
+}
+.w-asst-now__state span {
+  flex: 1;
+  min-width: 0;
+  line-height: 15px;
+}
+.w-asst-now__state svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.w-asst-now__state .w-asst-button {
+  flex: none;
+}
+.w-asst-now[data-state='updating'] .w-asst-now__state {
+  color: var(--assistant-text);
+}
+.w-asst-now[data-state='old'] .w-asst-now__state {
+  color: var(--text-secondary);
+}
 .w-asst-now__text {
   display: flex;
   flex-direction: column;
@@ -582,33 +611,20 @@
 }
 /* An older text while a new one is on its way, or could not be written: readable, but plainly not the last word. */
 .w-asst-now:is([data-state='updating'], [data-state='old']) .w-asst-now__text {
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 .w-asst-now__empty {
   margin: 0;
-  padding: 0 10px;
+  padding: 0 10px 4px;
   color: var(--text-secondary);
 }
 .w-asst-now__foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
   margin-top: 8px;
   padding: 0 4px 0 10px;
 }
-.w-asst-now__state {
+.w-asst-now__moment {
   flex: 1;
   min-width: 0;
-  font-size: var(--text-11);
-  color: var(--text-muted);
-}
-.w-asst-now__state svg {
-  margin-right: 4px;
-  vertical-align: -2px;
-}
-.w-asst-now[data-state='updating'] .w-asst-now__state {
-  color: var(--assistant-text);
 }
 .w-asst-project,
 .w-asst-step {

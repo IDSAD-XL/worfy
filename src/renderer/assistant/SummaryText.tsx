@@ -50,18 +50,9 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
         <Spark size={12} />
         What goes on now
       </h4>
-      {shown === null ? (
-        <p className="w-asst-now__empty">{writing ? 'worfy writes what goes on now.' : old ? 'There is no text yet.' : 'Nothing goes on, and nothing waits for you.'}</p>
-      ) : (
-        <div className="w-asst-now__text">
-          {shown.text.split(/\n{2,}/u).map((paragraph, index) => (
-            // The text is replaced whole: a paragraph has no name of its own.
-            <p key={index}>{paragraph}</p>
-          ))}
-        </div>
-      )}
-      <div className="w-asst-now__foot">
-        <span role="status" className="w-asst-now__state">
+      {/* Above the text: a long one would hide the mark below the edge of the section. */}
+      <div className="w-asst-now__state">
+        <span role="status">
           {writing ? (
             <>
               <Icon name="clock" size={12} />
@@ -73,17 +64,30 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
               {shown === null ? null : `Not updated since ${momentText(shown.at)}. `}
               {reasonText(problem)}
             </>
-          ) : shown === null ? null : (
-            `As of ${momentText(shown.at)}`
-          )}
+          ) : null}
         </span>
         {old && problem.kind !== 'off' ? (
           <button type="button" className="w-asst-button" data-action="update-summary" onClick={() => void updateSummary()}>
             Update now
           </button>
         ) : null}
-        {shown === null ? null : <RateButtons target={{ kind: 'summary', id: shown.id }} rating={text.rating} />}
       </div>
+      {shown === null ? (
+        <p className="w-asst-now__empty">{writing ? 'worfy writes what goes on now.' : old ? 'There is no text yet.' : 'Nothing goes on, and nothing waits for you.'}</p>
+      ) : (
+        <>
+          <div className="w-asst-now__text">
+            {shown.text.split(/\n{2,}/u).map((paragraph, index) => (
+              // The text is replaced whole: a paragraph has no name of its own.
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
+          <div className="w-asst-now__foot">
+            <span className="w-asst-now__moment">As of {momentText(shown.at)}</span>
+            <RateButtons target={{ kind: 'summary', id: shown.id }} rating={text.rating} />
+          </div>
+        </>
+      )}
     </div>
   )
 }

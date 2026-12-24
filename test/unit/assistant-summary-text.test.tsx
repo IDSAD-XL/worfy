@@ -43,8 +43,8 @@ const view = (of: Text, over: Partial<AssistantView> = {}): AssistantView => ({
   ...over,
 })
 const card = (): HTMLElement => screen.getByTestId('assistant-now')
-/** The time as this machine writes it. */
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+/** The moment under the text. */
+const moment = (): string | null | undefined => card().querySelector('.w-asst-now__moment')?.textContent
 const told = (): unknown[] => ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.summary').map(([, input]) => (input as { op: string }).op)
 
 /** The panel over the view main sends, as the rail has it. */
@@ -70,17 +70,21 @@ describe('the text of Summary on the screen', () => {
     send(text())
     render(<Panel />)
     expect(card().dataset['state']).toBe('ready')
-    expect(within(card()).getByRole('status').textContent).toBe(`As of ${clock(AT)}`)
+    expect(within(card()).getByRole('status').textContent).toBe('')
+    expect(moment()).toBe('As of 03:10')
     send(text({ writing: true }))
     expect(card().dataset['state']).toBe('updating')
     expect(card().getAttribute('aria-busy')).toBe('true')
-    expect(within(card()).getByRole('status').textContent).toBe('Updating…')
+    const mark = within(card()).getByRole('status')
+    expect(mark.textContent).toBe('Updating…')
+    // Above the text: under a long one it would be below the edge of the section.
+    expect(mark.compareDocumentPosition(card().querySelector('.w-asst-now__text')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(card().textContent).toContain(OLD)
     send(text({ shown: { id: 'text-2', at: NOW, text: 'The VAT question is answered.\n\nshop-api goes on with the cart.' } }))
     expect(card().dataset['state']).toBe('ready')
     expect(card().textContent).not.toContain(OLD)
     expect([...card().querySelectorAll('.w-asst-now__text p')].map((each) => each.textContent)).toEqual(['The VAT question is answered.', 'shop-api goes on with the cart.'])
-    expect(within(card()).getByRole('status').textContent).toBe(`As of ${clock(NOW)}`)
+    expect(moment()).toBe('As of 03:40')
     stop()
   })
 
@@ -88,13 +92,13 @@ describe('the text of Summary on the screen', () => {
   it.each<[SummaryProblem, string]>([
     [{ kind: 'failed', until: null }, 'The request failed.'],
     [{ kind: 'timed-out', until: null }, 'No answer came in time.'],
-    [{ kind: 'limits', until: LATER }, `The Limits hold it until ${clock(LATER)}.`],
+    [{ kind: 'limits', until: LATER }, 'The Limits hold it until 05:00.'],
     [{ kind: 'limits', until: null }, 'The Limits hold it.'],
     [{ kind: 'daily-limit', until: null }, 'The daily limit of the Assistant is used.'],
   ])('a text that could not be written anew ($kind) stays, with its time, the reason and «Update now»', async (problem, reason) => {
     render(<AssistantPanel view={view(text({ problem }))} />)
     expect(card().textContent).toContain(OLD)
-    expect(within(card()).getByRole('status').textContent).toBe(`Not updated since ${clock(AT)}. ${reason}`)
+    expect(within(card()).getByRole('status').textContent).toBe(`Not updated since 03:10. ${reason}`)
     fireEvent.click(within(card()).getByRole('button', { name: 'Update now' }))
     await waitFor(() => expect(told()).toEqual(['open', 'again']))
   })
@@ -108,7 +112,7 @@ describe('the text of Summary on the screen', () => {
   it('a text of another day names the day', () => {
     const at = AT - 24 * 3_600_000
     render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at, text: OLD } }))} />)
-    expect(within(card()).getByRole('status').textContent).toBe(`As of ${new Date(at).toLocaleDateString([], { weekday: 'short' })} ${clock(at)}`)
+    expect(moment()).toBe(`As of ${new Date(at).toLocaleDateString([], { weekday: 'short' })} 03:10`)
   })
 
   it('nothing to tell, and a first text on its way, each have a line of their own and no rating', () => {

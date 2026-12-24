@@ -173,12 +173,12 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 - It is written only while the Summary tab is on the screen and something changed since the last text: an answer of the
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
   writes while it still works is no change. With another tab, a hidden window or nothing changed there is no request.
-- A change marks the whole text "Updating…" at once; the old text stays, muted, until the new one takes its place.
+- A change marks the whole text "Updating…" at once, above it; the old text stays, muted, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
   latest, and not sooner than 20 seconds after the request before it. One request goes at a time; a change during it
   gives one more after it.
-- When a request fails, has no answer in a minute, or the Limits or the daily limit hold it, the old text stays with
-  "Not updated since 03:10", the reason and **Update now**. worfy does not try again by itself: only that button or the
+- When a request fails, has no answer in a minute, or the Limits or the daily limit hold it, the old text stays, and above
+  it stand "Not updated since 03:10", the reason and **Update now**. worfy does not try again by itself: only that button or the
   next change does.
 - When nothing goes on and nothing waits, there is no request: "Nothing goes on, and nothing waits for you."
 - The text is only words: no link, Markdown or command in it works.
