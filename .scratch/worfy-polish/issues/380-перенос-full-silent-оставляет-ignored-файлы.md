@@ -1,7 +1,8 @@
 # 380 — Перенос между Full mode и Silent mode не бросает файлы, которые git игнорирует
 
 Type: task
-Status: claimed 2026-12-24T06:26Z
+Status: done 2026-12-24T08:16Z
+PR: #3379
 Branch: worfy-polish/380
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24 (области, до которых не дошли прошлые проверки), подтверждено test-ом
@@ -39,6 +40,7 @@ Source: чтение кода 2026-12-24 (области, до которых н
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 20 mutant-ов, все красные · mac - · 7381d7d95a7799bffffa884874353ec319668dcd
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; ещё 20 mutant-ов, все красные · mac - · 9f5a313089909b9b9b8c4f33648948185eff1f37
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3378 · - - · 96b43947aa7cc59a4ce6dd79190d600478ffa16e
 
 ## Где в коде
 

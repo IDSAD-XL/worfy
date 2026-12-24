@@ -1,7 +1,8 @@
 # 381 — Импорт старого Harness: ссылки, `~/.claude` как symlink и hook через интерпретатор
 
 Type: task
-Status: claimed 2026-12-24T06:25Z
+Status: done 2026-12-24T08:16Z
+PR: #3379
 Branch: worfy-polish/381
 Blocked by: None — can start immediately
 Source: чтение кода 2026-12-24 (области, до которых не дошли прошлые проверки), подтверждено test-ами
@@ -45,6 +46,7 @@ Source: чтение кода 2026-12-24 (области, до которых н
   - evidence: test-run pass · 55 mutant-ов, все красные; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 94d3030432b68b6cae60063ccad74840264d0454
   - evidence: test-run pass · 11 mutant-ов раунда 2, все красные; `node scripts/check-feature-docs.mjs` exit 0 · mac - · d8be1bca006530e20c0255e5da61ebde7f58e974
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3376 · - - · 96b43947aa7cc59a4ce6dd79190d600478ffa16e
 
 ## Где в коде
 
