@@ -1069,7 +1069,7 @@ describe('comments on the messages of a Session', () => {
     ['the one of another conversation', true],
   ])('the Session got another id, %s, before main answered the message: the round waits in it, and comes back from its queue', async (_name, newConversation) => {
     const temporary = '3f0c2a54-7f0e-4a53-9d5b-1f7c0f5f2a10'
-    let answer = (_value: unknown): void => undefined
+    let answer: (value: unknown) => void = () => undefined
     const { store, draftsOf } = await mountNode('node-a', { sessionId: temporary })
     answers['agent.send'] = () => undefined
     const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
