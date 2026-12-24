@@ -74,6 +74,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A test that ran out of time under fake timers never came to its own `finally`.
+  vi.useRealTimers()
   vi.restoreAllMocks()
   for (const each of listeners) each.close()
   await stub.close()
@@ -261,8 +263,10 @@ describe('a sign-in in the default browser', () => {
     const id = add()
     oauth = make({ ...stalled, timeoutMs: 400 })
     const ended = expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow('Acme: The sign-in did not finish in 10 minutes.')
-    if (!name.includes('browser')) void page().then(approve).then(comeBack)
+    // The browser is waited for: one that outlived this test would finish the sign-in of the next.
+    const browser = name.includes('browser') ? null : page().then(approve).then(comeBack).catch(() => undefined)
     await ended
+    await browser
     expect(listeners[0]!.listening()).toBe(false)
     expect(oauth.signingIn(id)).toBeNull()
   })
@@ -278,6 +282,11 @@ describe('a sign-in in the default browser', () => {
       expect(oauth.signingIn(id)).toBe('window')
       await vi.advanceTimersByTimeAsync(1)
       await ended
+      expect(vi.getTimerCount()).toBe(0)
+      // One that ends before leaves no timer either.
+      const cancelled = expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow('cancelled')
+      await oauth.cancel(id)
+      await cancelled
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       vi.useRealTimers()
@@ -434,6 +443,25 @@ describe('what ends a sign-in that goes on', () => {
     await done
     expect(store.get(id)?.signIn).not.toBeNull()
     expect(secrets()[`${id}:access`]).toMatch(/^at-/u)
+  })
+
+  it('its time limit covers the wait for a Sign out that never ends', async () => {
+    const id = add()
+    oauth = make({ clearPartition: () => new Promise(() => undefined) })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      void oauth.signOut(id)
+      const ended = expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow('Acme: The sign-in did not finish in 10 minutes.')
+      await vi.advanceTimersByTimeAsync(SIGN_IN_TIMEOUT_MS - 1)
+      expect(oauth.signingIn(id)).toBe('browser')
+      await vi.advanceTimersByTimeAsync(1)
+      await ended
+      expect(oauth.signingIn(id)).toBeNull()
+      expect(opened).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Sign out ends a sign-in that still waits for the one before it to close', async () => {

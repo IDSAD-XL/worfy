@@ -791,7 +791,61 @@ describe('the rows of Integrations', () => {
     rerender(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[connected]} autopilot={false} />)
     expect(within(rowOf(popover, 'jira-client-a')).queryByRole('alert')).toBeNull()
     expect(within(rowOf(popover, 'jira-client-a')).queryByRole('button', { name: 'Use a worfy window' })).toBeNull()
-    expect(main.dismissed).toEqual(['mcp:s:jira-client-a'])
+    expect(main.dismissed).toEqual(['mcp:s:jira-client-a:sign-in'])
+  })
+
+  // worfy-polish ticket 364, review round 2.
+  it('a Turn off of a connected Integration that main refuses keeps its reason and its toast, though the rows come anew with it', async () => {
+    const reason = '2 background tasks of this Session are still running, and a Restart would end them. Try again once they finish.'
+    const connected = { ...jira, status: 'connected' as const, error: null, tools: 6, actions: ['turn-off' as const] }
+    main.answers['agent.mcpAction'] = () => ({ ok: true, value: { servers: [{ ...connected }], error: reason } })
+    acceptAgentEvent({ sessionId: 's-off', event: { type: 'mcp', servers: [connected] } })
+    render(<SessionMcpChip sessionId="s-off" projectId="alpha-0000000a" orchestrator={false} />)
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Turn off for this Session' })))
+    expect(within(rowOf(popover, 'jira-client-a')).getByRole('alert').textContent).toBe(`Turn off for this Session failed: ${reason}`)
+    // Any later change of the rows leaves it there too.
+    await act(async () => acceptAgentEvent({ sessionId: 's-off', event: { type: 'mcp', servers: [{ ...connected, tools: 7 }] } }))
+    expect(within(rowOf(popover, 'jira-client-a')).getByRole('alert').textContent).toBe(`Turn off for this Session failed: ${reason}`)
+    const [shown] = main.toasts as unknown as { key: string }[]
+    expect(main.toasts).toHaveLength(1)
+    expect(main.dismissed).not.toContain(shown!.key)
+  })
+
+  it('the open popover moves left when a reason that comes later makes it wider, and leaves the focus where it is', async () => {
+    let resized: () => void = () => undefined
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe = observe
+      disconnect = disconnect
+    })
+    try {
+      let width = 360
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const left = Number.parseFloat(this.style.left || '100')
+        return { left, top: 600, bottom: 618, right: left + width, width, height: 18, x: left, y: 600, toJSON: () => ({}) } as DOMRect
+      })
+      vi.stubGlobal('innerWidth', 560)
+      render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira]} autopilot={false} />)
+      const popover = open()
+      expect(popover.style.left).toBe('100px')
+      expect(observe).toHaveBeenCalledWith(popover)
+      const signIn = within(popover).getByRole('button', { name: 'Sign in' })
+      signIn.focus()
+      width = 500
+      act(() => resized())
+      expect(popover.style.left).toBe(`${560 - 500 - 8}px`)
+      expect(document.activeElement).toBe(signIn)
+      fireEvent.keyDown(popover, { key: 'Escape' })
+      expect(disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 
   it('a chip gone while the sign-in goes on over the link asks no more and tells no failure', async () => {

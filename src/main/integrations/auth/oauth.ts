@@ -42,7 +42,7 @@ import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../../../shared/integrations/types'
-import { SIGN_IN_REPLACED, type SignInVia, type SignInWay } from '../../../shared/ipc/integrations'
+import { NO_SIGN_IN, SIGN_IN_REPLACED, type SignInVia, type SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore, type IntegrationSecrets } from '../store'
 import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
@@ -909,7 +909,9 @@ export class IntegrationOAuth {
           if (this.running.get(id) === attempt) this.running.delete(id)
         }),
     }
-    attempt.outcome.catch(() => undefined)
+    // From here on, the wait for a Sign out or for the sign-in before included: nothing of it holds the sign-in for good.
+    const timer = setTimeout(() => attempt.end(OUT_OF_TIME), this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
+    attempt.outcome.catch(() => undefined).finally(() => clearTimeout(timer))
     this.running.set(id, attempt)
     this.ended.set(id, attempt.outcome)
     return attempt.outcome
@@ -922,7 +924,7 @@ export class IntegrationOAuth {
   async follow(id: string): Promise<IntegrationSignIn> {
     const integration = this.integration(id)
     const outcome = this.ended.get(id)
-    if (outcome === undefined) throw new Error(`${integration.label}: no sign-in is open.`)
+    if (outcome === undefined) throw new Error(`${integration.label}: ${NO_SIGN_IN}`)
     return outcome
   }
 
@@ -944,12 +946,11 @@ export class IntegrationOAuth {
   }
 
   /**
-   * The sign-in itself, for signIn(): `signal` ends it, and `onKept` is told the moment its tokens are kept. Its time limit
-   * covers all of it: the service's discovery, the browser that opens, the person, and the exchange of the code.
+   * The sign-in itself, for signIn(): `signal` ends it, and `onKept` is told the moment its tokens are kept. The time limit
+   * signIn() sets covers all of it: the service's discovery, the browser that opens, the person, the exchange of the code.
    */
   private async run(integration: Integration & { transport: { kind: 'http'; url: string } }, attempt: Attempt, signal: AbortSignal, onKept: () => void): Promise<IntegrationSignIn> {
     const id = integration.id
-    const timer = setTimeout(() => attempt.end(OUT_OF_TIME), this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
     /** What no message may carry, though a service may quote the request in its answer: the state, the verifier, the code. */
     const secrets: string[] = []
     const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(formEncoded)])
@@ -1048,7 +1049,6 @@ export class IntegrationOAuth {
       const message = error instanceof Error ? error.message : String(error)
       throw this.failed(integration, addressRefused && !signal.aborted ? ADDRESS_REFUSED : scrub(message))
     } finally {
-      clearTimeout(timer)
       attempt.openAgain = null
       wait?.close(signIn !== null ? 'signed-in' : signal.aborted ? 'ended' : 'failed')
     }

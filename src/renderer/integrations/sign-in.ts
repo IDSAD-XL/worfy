@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IntegrationSignIn } from '../../shared/integrations/types'
 import { failureReason, handlerFailure, type IpcResult } from '../../shared/ipc/channels'
-import { SIGN_IN_REPLACED, type SignInVia } from '../../shared/ipc/integrations'
+import { NO_SIGN_IN, SIGN_IN_REPLACED, type SignInVia } from '../../shared/ipc/integrations'
 import { LINK_LOST_ANSWER, LINK_NO_ANSWER, LINK_UNREACHABLE } from '../../shared/ipc/linked'
 import { readableReason, type invoke } from '../ipc'
 
@@ -57,6 +57,8 @@ interface Entry {
 export interface SignIns {
   /** The way of each sign-in that goes on, by the Integration's id. */
   running: Readonly<Record<string, SignInVia>>
+  /** Those of them that wait in main until a Sign out is over: no page is open yet. */
+  waiting: Readonly<Record<string, boolean>>
   /** Why the last one of each failed, by the Integration's id, until the next. */
   problems: Readonly<Record<string, SignInProblem>>
   /** Whether this screen knows a sign-in of `id` to go on. */
@@ -71,19 +73,37 @@ export interface SignIns {
   useWindow(id: string): void
   openAgain(id: string): Promise<void>
   cancel(id: string): Promise<void>
-  /** The sign-in of `id` ends by what this screen does next (Sign out): its end needs no reason. */
-  expectEnd(id: string): void
-  /** Forgets the reasons that say only that the link lost the answer: the Machine is back, and the screen reads anew. */
-  forgetLost(): void
+  /**
+   * Sign out of `id`, which `ask` asks main for: main ends a sign-in that goes on first, and that end needs no reason. One
+   * asked for before the answer comes waits for it (`waiting`).
+   */
+  signOut<T>(id: string, ask: () => Promise<T>): Promise<T>
+  /**
+   * The Machine is back: forgets the reasons that say only that the link lost the answer, for the screen reads the
+   * statuses anew, and asks how each sign-in whose end the link lost has ended there: a refusal has its reason after all.
+   */
+  linkBack(): void
   /** Forgets why the sign-in of `id` failed: the Integration is signed in by now. */
   forget(id: string): void
 }
 
-/** The sign-ins of one screen, its channels called through `call` (a stable function: the Machine it goes to is fixed). */
-export function useSignIns(call: Call): SignIns {
+/** The Sign outs that go on, asked for on any screen of this window, by the Integration's id; each settles, never fails. */
+const signOuts = new Map<string, Promise<void>>()
+
+/** This Machine, always there. */
+const always = (): boolean => true
+
+/**
+ * The sign-ins of one screen, its channels called through `call` (a stable function: the Machine it goes to is fixed).
+ * `reachable`, stable too, tells whether that Machine is there now.
+ */
+export function useSignIns(call: Call, reachable: () => boolean = always): SignIns {
   const entries = useRef(new Map<string, Entry>())
+  /** The sign-ins whose end the link lost, by the Integration's id, until the next one there. */
+  const lostEnds = useRef(new Map<string, { projectId: string; via: SignInVia }>())
   const alive = useRef(true)
   const [running, setRunning] = useState<Readonly<Record<string, SignInVia>>>({})
+  const [waiting, setWaiting] = useState<Readonly<Record<string, boolean>>>({})
   const [problems, setProblems] = useState<Readonly<Record<string, SignInProblem>>>({})
   useEffect(() => {
     alive.current = true
@@ -99,6 +119,9 @@ export function useSignIns(call: Call): SignIns {
   const begin = useCallback(
     (projectId: string, id: string, via: SignInVia, channel: 'integrations.signIn' | 'integrations.signInFollow'): Promise<SignInOutcome> => {
       const input = { projectId, id }
+      // Asked for while the Machine is away, it never came there: the end to ask about is still that of the one before.
+      const sent = reachable()
+      if (sent) lostEnds.current.delete(id)
       const ask = async (entry: Entry): Promise<SignInOutcome> => {
         let asked: string = channel
         let result: IpcResult<{ signIn: IntegrationSignIn }> = channel === 'integrations.signIn' ? await call(channel, { ...input, via }) : await call(channel, input)
@@ -127,6 +150,7 @@ export function useSignIns(call: Call): SignIns {
         // Nobody asks after it any more, so a lost answer says nothing about the sign-in: it may go on there.
         const reason = result.ok || entry.ending || (lost && !alive.current) ? null : signInReason(asked, result.error)
         setProblem(id, reason === null ? null : { via: entry.via, reason, lost })
+        if (lost && sent && !entry.ending) lostEnds.current.set(id, { projectId, via: entry.via })
         if (result.ok) return { state: 'signed-in', signIn: result.value.signIn }
         if (reason === null) return { state: 'cancelled' }
         return { state: 'failed', reason }
@@ -134,15 +158,20 @@ export function useSignIns(call: Call): SignIns {
       const entry: Entry = { via, own: channel === 'integrations.signIn', projectId, ending: false, outcome: Promise.resolve({ state: 'cancelled' }) }
       entries.current.set(id, entry)
       setRunning((was) => ({ ...was, [id]: via }))
+      const signOut = signOuts.get(id)
+      setWaiting((was) => ({ ...was, [id]: signOut !== undefined }))
+      void signOut?.then(() => {
+        if (entries.current.get(id) === entry) setWaiting((was) => ({ ...was, [id]: false }))
+      })
       setProblem(id, null)
       entry.outcome = ask(entry)
       return entry.outcome
     },
-    [call, setProblem],
+    [call, reachable, setProblem],
   )
 
   // The same functions as long as the screen stands: its effects depend on them.
-  const actions = useMemo<Omit<SignIns, 'running' | 'problems'>>(() => {
+  const actions = useMemo<Omit<SignIns, 'running' | 'waiting' | 'problems'>>(() => {
     /** A button of the sign-in that goes on whose call failed says why beside it; the sign-in goes on. */
     const press = async (id: string, channel: 'integrations.signInOpenAgain' | 'integrations.signInCancel'): Promise<boolean> => {
       const entry = entries.current.get(id)
@@ -150,6 +179,15 @@ export function useSignIns(call: Call): SignIns {
       const result = await call(channel, { projectId: entry.projectId, id })
       if (entries.current.get(id) === entry) setProblem(id, result.ok ? null : { via: entry.via, reason: integrationReason(channel, result.error), lost: LINK_LOST_ANSWER.test(result.error) })
       return result.ok
+    }
+    /** Shows why the sign-in of `id` that the link lost failed there, if it did and none came after it. */
+    const askLost = async (id: string, end: { projectId: string; via: SignInVia }): Promise<void> => {
+      const result = await call('integrations.signInFollow', { projectId: end.projectId, id })
+      if (lostEnds.current.get(id) !== end || (!result.ok && LINK_LOST_ANSWER.test(result.error))) return
+      lostEnds.current.delete(id)
+      // Signed in, or nothing is known there of one (worfy started anew, a build before ticket 376): the status says it all.
+      if (result.ok || !result.error.startsWith(handlerFailure('integrations.signInFollow', '')) || result.error.endsWith(NO_SIGN_IN)) return
+      setProblem(id, { via: end.via, reason: signInReason('integrations.signInFollow', result.error), lost: false })
     }
     return {
       goesOn: (id) => entries.current.has(id),
@@ -168,13 +206,27 @@ export function useSignIns(call: Call): SignIns {
         // Refused or lost: the sign-in goes on, and an end of it later has its reason.
         if (!(await press(id, 'integrations.signInCancel'))) entry.ending = false
       },
-      expectEnd: (id) => {
+      signOut: async (id, ask) => {
         const entry = entries.current.get(id)
         if (entry !== undefined) entry.ending = true
+        const work = ask()
+        const over = work.then(
+          () => undefined,
+          () => undefined,
+        )
+        signOuts.set(id, over)
+        try {
+          return await work
+        } finally {
+          if (signOuts.get(id) === over) signOuts.delete(id)
+        }
       },
-      forgetLost: () => setProblems((was) => Object.fromEntries(Object.entries(was).filter(([, problem]) => !problem.lost))),
+      linkBack: () => {
+        setProblems((was) => Object.fromEntries(Object.entries(was).filter(([, problem]) => !problem.lost)))
+        for (const [id, end] of lostEnds.current) void askLost(id, end)
+      },
       forget: (id) => setProblems((was) => (was[id] === undefined ? was : Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))),
     }
   }, [begin, call, setProblem])
-  return { running, problems, ...actions }
+  return { running, waiting, problems, ...actions }
 }

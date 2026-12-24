@@ -154,6 +154,16 @@ function popoverPlace(rect: DOMRect): CSSProperties {
   }
 }
 
+/** The toast of a failed `action` on server `name`: a sign-in has its own, for it goes once the Integration is connected. */
+const toastKey = (sessionId: string | null, name: string, action: McpServerAction): string => `mcp:${sessionId}:${name}${action === 'sign-in' ? ':sign-in' : ''}`
+
+/** Moves the open popover left as far as the window's right edge makes it. */
+function keepInside(element: HTMLElement): void {
+  const box = element.getBoundingClientRect()
+  const furthest = window.innerWidth - box.width - WINDOW_MARGIN
+  if (box.left > furthest) element.style.left = `${Math.max(WINDOW_MARGIN, furthest)}px`
+}
+
 /** The chip's tooltip: the count in words, what is wrong (failed, needs auth, not started), and the servers not allowed. */
 function chipTitle(rows: readonly McpServerRow[]): string {
   const { connected, total } = mcpCount(rows)
@@ -355,8 +365,8 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   const [place, setPlace] = useState<CSSProperties | null>(null)
   /** The action running on each server, by name. */
   const [running, setRunning] = useState<Readonly<Record<string, McpServerAction>>>({})
-  /** Why the last action on each server failed, by name; kept in the row after its toast is gone. */
-  const [failures, setFailures] = useState<Readonly<Record<string, string>>>({})
+  /** The last action on each server that failed and why, by name; kept in the row after its toast is gone. */
+  const [failures, setFailures] = useState<Readonly<Record<string, { action: McpServerAction; text: string }>>>({})
   /** Why the last Allow all failed; kept under the group's heading after its toast is gone. */
   const [allowAllFailure, setAllowAllFailure] = useState<string | null>(null)
   /** Why the last Restart Session of the group «not started» failed; kept under its heading as Allow all's is. */
@@ -369,19 +379,21 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   const chip = useRef<HTMLButtonElement>(null)
   const popover = useRef<HTMLDivElement>(null)
 
-  // Signed in by now, on whatever screen: why an earlier sign-in here failed is over, and its toast with it.
+  // Signed in by now, on whatever screen: why an earlier sign-in here failed is over, and its toast with it. Why another
+  // action failed stays: main refuses a Turn off of a connected server with the rows as they were.
   const [seen, setSeen] = useState(rows)
   if (rows !== seen) {
     setSeen(rows)
     const over = new Set((rows ?? []).filter((row) => row.integrationId !== undefined && row.status === 'connected').map((row) => row.name))
-    if (Object.keys(failures).some((name) => over.has(name))) setFailures(Object.fromEntries(Object.entries(failures).filter(([name]) => !over.has(name))))
+    const left = Object.entries(failures).filter(([name, { action }]) => action !== 'sign-in' || !over.has(name))
+    if (left.length < Object.keys(failures).length) setFailures(Object.fromEntries(left))
   }
   const { forget } = signIns
   useEffect(() => {
     for (const row of rows ?? []) {
       if (row.integrationId === undefined || row.status !== 'connected') continue
       forget(row.integrationId)
-      dismissToast(`mcp:${sessionId}:${row.name}`)
+      dismissToast(toastKey(sessionId, row.name, 'sign-in'))
     }
   }, [rows, sessionId, forget])
 
@@ -390,15 +402,17 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
     if (focus) chip.current?.focus()
   }, [])
 
-  // Once the popover shows: it moves left as far as the window's right edge makes it, and takes the focus.
-  // Its bottom stands over the chip and its height stops at the window's top (popoverPlace).
+  // Once the popover shows: it moves left as far as the window's right edge makes it, and takes the focus. It moves
+  // again when a line that comes later, as the reason of a refusal, makes it wider. Its bottom stands over the chip and its height stops at the window's top (popoverPlace).
   useLayoutEffect(() => {
     const element = popover.current
     if (place === null || element === null) return
-    const box = element.getBoundingClientRect()
-    const furthest = window.innerWidth - box.width - WINDOW_MARGIN
-    if (box.left > furthest) element.style.left = `${Math.max(WINDOW_MARGIN, furthest)}px`
+    keepInside(element)
     element.focus()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => keepInside(element))
+    observer.observe(element)
+    return () => observer.disconnect()
   }, [place])
 
   // A press outside, a resize and the window losing focus close the popover.
@@ -428,10 +442,10 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
       setFailures((now) => {
         const next = { ...now }
         if (reason === null) delete next[row.name]
-        else next[row.name] = `${ACTION_LABELS[action]} failed: ${reason}`
+        else next[row.name] = { action, text: `${ACTION_LABELS[action]} failed: ${reason}` }
         return next
       })
-      if (reason !== null) showToast({ kind: 'error', key: `mcp:${sessionId}:${row.name}`, testId: 'mcp-action-error', text: `${ACTION_LABELS[action]} ${row.name}: ${reason}` })
+      if (reason !== null) showToast({ kind: 'error', key: toastKey(sessionId, row.name, action), testId: 'mcp-action-error', text: `${ACTION_LABELS[action]} ${row.name}: ${reason}` })
     }
     // An Integration's Sign in is worfy's own (integrations.signIn, worfy-integrations ticket 09), in the default browser
     // or a worfy window (worfy-polish ticket 364), never the Vendor's: then the rows are read again, the proxy having
@@ -527,7 +541,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
         row={row}
         autopilot={autopilot}
         running={running[row.name] ?? null}
-        failure={failures[row.name] ?? null}
+        failure={failures[row.name]?.text ?? null}
         readOnly={readOnly}
         onAction={act}
         // A failed one has its reason in the row's own line; here is the other way to sign in.

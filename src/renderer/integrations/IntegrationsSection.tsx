@@ -201,13 +201,16 @@ export function IntegrationReach({ integration, accounts, usedIn, disabled, onOn
   )
 }
 
-/** Reads the section again when Linked machine `machine` is back: online after it was away, or over a new connection. */
-function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () => void }) {
+/**
+ * Tells the section whether Linked machine `machine` is there, at each change, and whether it is back: online after it was
+ * away, or over a new connection.
+ */
+function LinkWatch({ machine, onLink }: { machine: string; onLink: (online: boolean, back: boolean) => void }) {
   const now = useLinked()?.machines.find((each) => each.id === machine)
   const known = useRef<{ online: boolean; epoch: number } | null>(null)
-  const latest = useRef(onReturn)
+  const latest = useRef(onLink)
   useEffect(() => {
-    latest.current = onReturn
+    latest.current = onLink
   })
   const online = now?.online
   const epoch = now?.epoch
@@ -215,7 +218,7 @@ function RereadOnReturn({ machine, onReturn }: { machine: string; onReturn: () =
     if (online === undefined || epoch === undefined) return
     const was = known.current
     known.current = { online, epoch }
-    if (was !== null && online && (!was.online || was.epoch !== epoch)) latest.current()
+    latest.current(online, was !== null && online && (!was.online || was.epoch !== epoch))
   }, [online, epoch])
   return null
 }
@@ -227,7 +230,10 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const machineName = useMachineName(target)
   /** The Machine a sign-in's page opens on, when it is not this one. */
   const elsewhere = remote ? (machineName ?? "the Project's Machine") : null
-  const signIns = useSignIns(call)
+  /** The Machine is there, as the link has it now. */
+  const there = useRef(true)
+  const reachable = useCallback(() => there.current, [])
+  const signIns = useSignIns(call, reachable)
   const locked = readOnly !== null
   const [items, setItems] = useState<IntegrationListItem[]>()
   const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
@@ -292,9 +298,11 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     reload()
   }
 
-  /** The Machine is back: what the link cut short is read anew. */
-  const reread = (): void => {
-    signIns.forgetLost()
+  /** The link to the Machine changed; once it is back, what the link cut short is read anew. */
+  const linkChanged = (online: boolean, back: boolean): void => {
+    there.current = online
+    if (!back) return
+    signIns.linkBack()
     setTools({})
     reload()
   }
@@ -414,9 +422,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   /** OAuth sign-in of Integration `id` (ticket 09), in the default browser unless a worfy window was chosen (worfy-polish ticket 364). */
   const signIn = async (id: string, via: SignInVia = 'browser'): Promise<void> => settle(id, await signIns.signIn(project.id, id, via))
   const signOut = async (id: string): Promise<void> => {
-    // Main ends a sign-in that goes on first: the person asked for that.
-    signIns.expectEnd(id)
-    const result = await invoke('integrations.signOut', { id })
+    const result = await signIns.signOut(id, () => invoke('integrations.signOut', { id }))
     if (!result.ok) return setProblem(result.error)
     setStatuses((was) => ({ ...was, [id]: result.value.status }))
     noteKept(id, false)
@@ -454,7 +460,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
 
   return (
     <section className="w-int" aria-label="Integrations" data-testid="integrations-section">
-      {target === null ? null : <RereadOnReturn machine={target} onReturn={reread} />}
+      {target === null ? null : <LinkWatch machine={target} onLink={linkChanged} />}
       <p className="w-int__lead">
         Integrations are accounts worfy signs in to for you — one per service and account, kept on this Machine. Sessions of <span className="w-mono">{project.name}</span> get the ones turned on here
         as MCP servers; Claude Code and Codex never see the sign-in.

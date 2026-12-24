@@ -1,5 +1,5 @@
 // The lines of a sign-in with OAuth under the head of its row (worfy-polish ticket 364): where to finish the one that
-// goes on, with Open again, Use a worfy window and Cancel, or why it failed. The same in a Project's Integrations, in
+// goes on, with Open again, Use a worfy window and Cancel, or why it failed; with Cancel alone while it waits for a Sign out. The same in a Project's Integrations, in
 // Settings → Integrations, in Add integration and in the popover of the chip «MCP n/m»; the sign-in itself is sign-in.ts.
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { SignInVia } from '../../shared/ipc/integrations'
@@ -32,6 +32,8 @@ export interface SignInLinesProps {
  */
 export function SignInLines({ id, signIns, machine, disabled = false, onUseWindow, reason = true }: SignInLinesProps): ReactNode {
   const via = signIns.running[id]
+  // Main opens the page once the Sign out is over.
+  const waiting = via !== undefined && signIns.waiting[id] === true
   const problem = signIns.problems[id]
   const why = problem === undefined || !reason ? null : problem.reason
   const failed = via === undefined && problem !== undefined && (why !== null || problem.via === 'browser')
@@ -58,9 +60,9 @@ export function SignInLines({ id, signIns, machine, disabled = false, onUseWindo
       onBlur={() => (inside.current = false)}
     >
       <span role="status" className="w-signing__text">
-        {via === undefined ? null : signingInText(via, machine)}
+        {via === undefined ? null : waiting ? 'Signing out first…' : signingInText(via, machine)}
       </span>
-      {via === 'browser' ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
+      {via === 'browser' && !waiting ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
       {why === null ? null : (
         <span role="alert" className="w-signing__problem" data-testid="integration-sign-in-problem">
           {why}
@@ -68,12 +70,12 @@ export function SignInLines({ id, signIns, machine, disabled = false, onUseWindo
       )}
       {via === undefined && !(failed && problem?.via === 'browser') ? null : (
         <span className="w-signing__acts">
-          {via === 'browser' ? (
+          {via === 'browser' && !waiting ? (
             <Button disabled={disabled} onClick={() => void signIns.openAgain(id)} data-testid="integration-open-again">
               Open again
             </Button>
           ) : null}
-          {via === 'window' ? null : (
+          {via === 'window' || waiting ? null : (
             <Button disabled={disabled} onClick={via === undefined ? onUseWindow : () => signIns.useWindow(id)} data-testid="integration-use-window">
               Use a worfy window
             </Button>

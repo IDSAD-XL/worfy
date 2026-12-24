@@ -190,7 +190,8 @@ front. A sign-in that failed says why in its row, with Use a worfy window beside
 Add integration, in Settings → Integrations and in the chip «MCP n/m». The section and Settings opened while a sign-in
 goes on show it too; the chip shows only the ones started in it. One sign-in per Integration goes on at a time, on
 whatever screen: when another screen chooses the other way, the one that started it follows the new one. The whole
-sign-in has 10 minutes; one not over by then fails. A sign-in started while Sign out goes on begins once that is over.
+sign-in has 10 minutes; one not over by then fails. A sign-in started while Sign out goes on begins once that is over;
+until then its row says "Signing out first…" with Cancel alone, in the window where Sign out was chosen.
 
 #### From Claude Code
 
@@ -275,7 +276,8 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   same sign-in and never starts a second one; a sign-in refused or cancelled there says why here. A list of the tools
   that takes the service longer than the link waits comes too, up to the check's own limit of about two minutes.
 - When the other Machine does not answer, the row says so by its name: that is not an answer of the service. When the
-  Machine is back, the section reads the statuses again, and a sign-in that still goes on there shows again.
+  Machine is back, the section reads the statuses again: a sign-in that still goes on there shows again, and one that
+  was refused there meanwhile has its reason in the row.
 - Add integration, a token, Sign out and Remove stay on the Project's machine: «On the Project's machine only: a token
   never crosses the link.»
 
@@ -442,7 +444,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-token-auth.test.ts` | The token checked with `initialize`: right, refused, a 403 with the service's text, two Integrations on one address, the `gh` account's token; a row from Claude plugins on a server without OAuth: the token field, a server that does not answer, Add keeping the way told. |
 | `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, refreshed tokens and a new sign-in the disk refuses to keep, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
 | `test/contract/integrations-browser-sign-in.test.ts` | Sign in in the default browser: a foreign `state`, a second answer and one after Cancel change nothing; Cancel, the other way, Sign out and the time limit close the listener; a refusal and an address the service does not take; the address registered with its port and used again; no code, state or token on the page or in the log. |
-| `test/contract/integrations-over-link.test.tsx` | Two Machines over a real link that gives up before the person or the service is done: one sign-in followed to its end from the section and the chip, refused or cancelled there, a long list of the tools, a lost answer named by the Machine, the statuses read again when the link is back. |
+| `test/contract/integrations-over-link.test.tsx` | Two Machines over a real link that gives up before the person or the service is done: one sign-in followed to its end from the section and the chip, refused or cancelled there, a long list of the tools, a lost answer named by the Machine, the statuses and the reason of a refusal read again when the link is back. |
 | `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition; the browser's listener, its one answer and its page. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |

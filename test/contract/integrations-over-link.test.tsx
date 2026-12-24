@@ -241,6 +241,39 @@ it('a sign-in finished while the link was away: the row says the connection was 
   expect(within(row()).queryByRole('alert')).toBeNull()
 }, 20_000)
 
+it('refused while the link was away: once it is back the row says why', async () => {
+  await openSection()
+  await signInPastTheLink()
+  await machines.dropLink()
+  await until(() => expect(within(row()).getByRole('alert').textContent).toContain('The connection to beta was lost.'))
+  // Asked for again while the Machine is away: it never comes there, and the end of the one before is still to be told.
+  fireEvent.click(screen.getByTestId('integration-sign-in'))
+  await until(() => expect(count('integrations.signIn')).toBe(2))
+  await until(() => expect(within(row()).getByRole('alert').textContent).toContain('The connection to beta was lost.'))
+  await machines.refuse()
+  await machines.restoreLink()
+  await until(() => expect(within(row()).getByRole('alert').textContent).toBe('Jira: the service did not sign you in: the sign-in was cancelled or refused on its page'))
+  await until(() => expect(row().dataset.status).toBe('needs-sign-in'))
+  expect(machines.pages).toHaveLength(1)
+}, 20_000)
+
+it('a sign-in asked for while the Machine is away is not told an older refusal as its own', async () => {
+  await openSection()
+  await signInPastTheLink()
+  await machines.refuse()
+  await until(() => expect(within(row()).getByRole('alert').textContent).toContain('refused on its page'))
+  await machines.dropLink()
+  fireEvent.click(screen.getByTestId('integration-sign-in'))
+  await until(() => expect(within(row()).getByRole('alert').textContent).toContain('The connection to beta was lost.'))
+  asked = []
+  await machines.restoreLink()
+  await until(() => expect(within(row()).queryByRole('alert')).toBeNull())
+  await until(() => expect(count('integrations.status')).toBeGreaterThanOrEqual(1))
+  await until(() => expect(row().dataset.status).toBe('needs-sign-in'))
+  expect(within(row()).queryByRole('alert')).toBeNull()
+  expect(count('integrations.signInFollow')).toBe(0)
+}, 20_000)
+
 it('a sign-in that still goes on when the link is back is followed again', async () => {
   await openSection()
   await signInPastTheLink()

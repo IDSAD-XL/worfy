@@ -73,8 +73,7 @@ export default function IntegrationsSection() {
   }, [generation, goesOn, follow, load])
 
   const signOut = async (id: string): Promise<void> => {
-    signIns.expectEnd(id)
-    const result = await invoke('integrations.signOut', { id })
+    const result = await signIns.signOut(id, () => invoke('integrations.signOut', { id }))
     if (!result.ok) return setProblem(result.error)
     load()
   }
