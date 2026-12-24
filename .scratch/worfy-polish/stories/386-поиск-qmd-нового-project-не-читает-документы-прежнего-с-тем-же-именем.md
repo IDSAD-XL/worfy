@@ -11,83 +11,81 @@ Kind: pr · Epic: worfy-polish · Ticket: 386 · PR: - · Language: ru
 
 ## 2. Один репозиторий или два
 
-Code: `harness/lib/qmd-copy.cjs:90-94` · key lines: 93, 94
+Code: `harness/lib/qmd-copy.cjs:117-121` · key lines: 120, 121
 
 ```js
 function sameRepository(one, other) {
     if (one === other) return true
     const [a, b] = [identity(one), identity(other)]
-    if ((a.service === "file") !== (b.service === "file")) return false
-    return a.host === b.host && a.path === b.path && (a.service !== b.service || a.port === b.port)
+    if (a.path !== b.path || (a.service === "file") !== (b.service === "file")) return false
+    return sameServer(a, b) || ((a.service === "ssh" || b.service === "ssh") && sameServer(behindSsh(a), behindSsh(b)))
 ```
 
-- Что делает: сравнивает два URL по хосту и пути. Порт различает серверы только внутри одного протокола; папка на диске и адрес в сети — всегда разные.
+- Что делает: сравнивает два URL по хосту и пути. Папка на диске и адрес в сети — всегда разные. Путь равен, а хосты разные — настоящий хост называет `ssh -G`, без сети.
 - Почему здесь: ticket требует, чтобы https и ssh, `.git` и имя пользователя в URL не делали репозиторий другим.
 - Без него: копия клонировалась бы заново при каждой смене записи, а с `qmd.mirror.path` был бы ложный отказ.
 - Требование: [Что делаем](../issues/386-поиск-qmd-нового-project-не-читает-документы-прежнего-с-тем-же-именем.md#что-делаем)
-- Риски и пробелы test-ов: имя хоста из `~/.ssh/config` не раскрывается: такая запись считается другим репозиторием.
+- Риски и пробелы test-ов: разные пользователи одного ssh-сервера считаются одним репозиторием (отдельный ticket). В test-ах ssh подставной, настоящий `~/.ssh/config` не читается.
 
 ## 3. Когда копию не трогают
 
-Code: `harness/lib/qmd-copy.cjs:219-234` · key lines: 223, 228, 234
+Code: `harness/lib/qmd-copy.cjs:283-288` · key lines: 283, 285, 288
 
 ```js
-    const found = foreignCopy(copy, matches)
-    if (!found) return null
-    const text = (s) => withoutUser(s).split(/\s*\r?\n\s*/).join(" ")
-    const what = `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
-    if (named) return { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
-    const profiles = []
-    for (const each of registered) {
-        if (profiles.some((one) => one.name === each.profile)) continue
-        try {
-            profiles.push({ name: each.profile, profile: JSON.parse(q.runScript(profileBin, ["-C", each.match, "--json"]).stdout) })
-        } catch {
-            // A broken profile names no copy and no collection.
-        }
-    }
-    const readers = otherReaders(name, copy, profiles)
-    if (readers.length > 0) return { error: text(`${what}; ${readers.join(" and ")} read${readers.length > 1 ? "" : "s"} the folder too, so it is left as it is; name another folder for ${name} in qmd.mirror.path of its profile`) }
+    if (found.unknown) return connected ? null : { error: text(`${found.unknown} has no origin to clone the copy from`) }
+    const what = found.theirs === null ? `${copy} is missing` : `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
+    if (named) return found.theirs === null ? null : { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
+    try {
+        const readers = otherReaders(name, copy, collections)
+        if (readers.length > 0) return { error: text(`${what}; ${readers.join(" and ")} read${readers.length > 1 ? "" : "s"} the folder too, so it is left as it is; name another folder for ${name} in qmd.mirror.path of its profile`) }
 ```
 
-- Что делает: копия другого репозитория остаётся как есть, если её папку назвал человек или её читает кто-то ещё; текст называет папку и оба origin.
+- Что делает: копия остаётся как есть, если origin репозитория Project-а неизвестен, её папку назвал человек или её читает кто-то ещё. Не удалось узнать, кто читает, — тоже отказ.
 - Почему здесь: ticket запрещает заменять папку из `qmd.mirror.path`; проверка общего места для обоих script-ов — одна функция.
-- Без него: два Project-а с одной копией по очереди подменяли бы её друг у друга, а папка человека удалялась бы.
+- Без него: два Project-а с одной копией по очереди подменяли бы её друг у друга, а новый Project мог бы начать с чужих документов.
 - Требование: [Что делаем](../issues/386-поиск-qmd-нового-project-не-читает-документы-прежнего-с-тем-же-именем.md#что-делаем)
-- Риски и пробелы test-ов: Project, чей Profile не читается, здесь не виден; его коллекции в `index.yml` видны.
+- Риски и пробелы test-ов: `index.yml` разбирается по строкам, в том виде, в каком его пишет qmd; другой вид — отказ, а не догадка.
 
-## 4. Замена только после удачного clone
+## 4. Прежняя копия отодвигается, а не удаляется
 
-Code: `harness/lib/qmd-copy.cjs:180-190` · key lines: 180, 182, 184
+Code: `harness/lib/qmd-copy.cjs:242-255` · key lines: 242, 247, 250, 252
 
 ```js
         const clone = git([...auth, "clone", "-q", "--depth", "1", "--branch", branch, "--", url, fresh])
         if (clone.status !== 0) throw new Error(`cloning ${url} (${branch}) failed: ${(clone.stderr || "").trim() || (clone.error ? clone.error.message : `exit ${clone.status}`)}`)
-        fs.renameSync(copy, old)
+        if (fs.existsSync(copy)) {
+            const name = `${beforeOf(copy)}${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`
+            for (let n = 1; before === null; n++) if (!fs.existsSync(n === 1 ? name : `${name}-${n}`)) before = n === 1 ? name : `${name}-${n}`
+            fs.renameSync(copy, before)
+        }
         try {
             fs.renameSync(fresh, copy)
         } catch (error) {
-            fs.renameSync(old, copy)
+            if (before !== null) fs.renameSync(before, copy)
             throw error
         }
-    } catch (error) {
-        if (!fs.existsSync(copy)) throw new Error(`${error.message}; the previous copy is in ${old}`, { cause: error })
+        return before
 ```
 
-- Что делает: клонирует в папку рядом, затем двумя rename ставит clone на место копии; второй rename не удался — прежняя копия возвращается.
-- Почему здесь: ticket просит ставить новую копию только после удачного clone.
-- Без него: сеть пропала — и у Project-а не осталось бы никакой копии.
+- Что делает: клонирует в папку рядом, переименовывает прежнюю копию в `<copy>.before-<UTC>` и ставит clone на её место; второй rename не удался — прежняя возвращается.
+- Почему здесь: ticket просит ставить новую копию только после удачного clone; прежнюю не удалять решил Orchestrator в раунде 1.
+- Без него: сеть пропала — и у Project-а не осталось бы никакой копии; с удалением пропали бы и файлы, которые человек оставил в папке.
 - Требование: [Что делаем](../issues/386-поиск-qmd-нового-project-не-читает-документы-прежнего-с-тем-же-именем.md#что-делаем)
-- Риски и пробелы test-ов: сбой самих rename не подставлялся. Процесс, убитый между двумя rename, оставит прежнюю копию в папке `.swap-…`.
+- Риски и пробелы test-ов: сбой второго rename и kill между двумя rename подставлены; после kill следующий запуск клонирует заново. Папки `.before-…` никто не убирает сам.
 
 ## 5. Замок того же обновления
 
-Code: `harness/bin/qmd-sync-main:128-138` · key lines: 129, 130, 138
+Code: `harness/bin/qmd-sync-main:118-133` · key lines: 119, 120, 133
 
 ```js
 const withLock = (work) => {
     if (q.lockHeldForUs()) return work()
-    if (!q.takeLock()) throw new Error(`an index update holds ${q.lockDir()}, run this again after it`)
+    if (!q.takeLock())
+        throw new Error(
+            q.abandoned(q.lockDir())
+                ? `${q.lockDir()} was left by a process that is gone: run qmd-collections ${NAME}, which takes it over`
+                : `an index update holds ${q.lockDir()}, run this again after it`,
+        )
     try {
         q.writeLockPid(process.pid)
         return work()
@@ -95,7 +93,7 @@ const withLock = (work) => {
         q.dropLock()
     }
 }
-const own = ownCopy({ ...facts, name: NAME, copy: COPY, named: facts.named || Boolean(process.env.QMD_SYNC_COPY), auth: personal, profileBin: PROFILE_BIN, withLock })
+const own = ownCopy({ ...facts, name: NAME, copy: COPY, named: facts.named || Boolean(process.env.QMD_SYNC_COPY), connected: true, auth: personal, withLock })
 ```
 
 - Что делает: внутри `qmd update` замок уже держит тот, кто его запустил, и `qmd-sync-main` узнаёт это по pid; запущенный сам по себе — берёт замок или отказывается.
@@ -122,14 +120,14 @@ if (!indexChanged && !replaced) {
 
 ## 7. Удаление называет копию
 
-Code: `harness/bin/project-connect:467-468` · key lines: 468
+Code: `harness/bin/project-connect:466-467` · key lines: 467
 
 ```js
         const { copy } = copyOf({ ...stored, name })
-        if (fs.existsSync(path.join(copy, ".git")) && otherReaders(name, copy, [{ name, profile: { qmd: { collections } } }, ...others]).length === 0) removed.leftover.push(copy)
+        if (fs.existsSync(path.join(copy, ".git")) && otherReaders(name, copy, collections).length === 0) removed.leftover.push(copy)
 ```
 
-- Что делает: кладёт путь копии в `leftover`, если её больше никто не читает.
+- Что делает: кладёт путь копии в `leftover`, если её больше никто не читает; узнать этого нельзя — не называет.
 - Почему здесь: ticket просит назвать копию рядом с остальным оставленным; `leftover` worfy уже показывает в уведомлении.
 - Без него: человек не узнал бы о копии с документами удалённого Project-а.
 - Требование: [Что делаем](../issues/386-поиск-qmd-нового-project-не-читает-документы-прежнего-с-тем-же-именем.md#что-делаем)
@@ -137,21 +135,21 @@ Code: `harness/bin/project-connect:467-468` · key lines: 468
 
 ## 8. Как проверено
 
-- `test/contract/harness-qmd-copy.test.ts` (35 test-ов) и `test/contract/projects-remove.test.ts` с `--repeats 9`: exit 0.
+- `test/contract/harness-qmd-copy.test.ts` (65 test-ов) и `test/contract/projects-remove.test.ts` с `--repeats 9`: exit 0.
 - `harness/bin/tests/`: `qmd-collections`, `qmd`, `project-connect`, `harness-home`: exit 0. `pnpm lint`, `pnpm typecheck`: exit 0.
-- 31 mutant: 30 красных, один показал лишнюю строку, и она убрана.
-- gate fast не запускался: полный run делает CI. Windows, настоящий qmd и настоящий GitHub не проверялись.
+- Раунд 1: 35 mutant-ов, все красные; для одного (путь на двух строках в `index.yml`) пришлось добавить test.
+- gate fast не запускался: полный run делает CI. Windows, настоящий qmd, настоящий GitHub и настоящий `~/.ssh/config` не проверялись.
 
 ## Проверить себя
 
 ### 1. Почему копия из `qmd.mirror.path` с чужим origin не заменяется, а копия по умолчанию заменяется?
-Ответ: папку в `qmd.mirror.path` выбрал человек, в ней могут быть его файлы. Копию по умолчанию сделал Harness, и её можно клонировать снова.
-Строки: `harness/lib/qmd-copy.cjs:219-234`
+Ответ: папку в `qmd.mirror.path` выбрал человек, в ней могут быть его файлы. Копию по умолчанию сделал Harness, и её можно клонировать снова, а прежняя остаётся рядом под другим именем.
+Строки: `harness/lib/qmd-copy.cjs:283-288`
 
 ### 2. Clone не удался. Что лежит на месте копии?
 Ответ: прежняя копия: её переносят только после удачного clone, а причина уходит в ошибку.
-Строки: `harness/lib/qmd-copy.cjs:180-190`
+Строки: `harness/lib/qmd-copy.cjs:242-255`
 
 ### 3. Откуда `qmd-sync-main` знает, что замок занят ради него, а не против него?
 Ответ: тот, кто запустил `qmd update`, передал свой pid в переменной, и он совпадает с pid в замке.
-Строки: `harness/bin/qmd-sync-main:128-138`
+Строки: `harness/bin/qmd-sync-main:118-133`
