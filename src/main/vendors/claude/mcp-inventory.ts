@@ -65,11 +65,11 @@ export type ProjectRootOf = (cwd: string) => Promise<string | null>
 
 const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
-/** `promise`, or a rejection once the clock passes `limit`. */
-function beforeLimit<T>(promise: Promise<T>, limit: number): Promise<T> {
+/** `promise`, or a rejection (code ETIMEDOUT) once the clock passes `limit`. */
+export function beforeLimit<T>(promise: Promise<T>, limit: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('Claude Code did not answer in time')), Math.max(0, limit - Date.now()))
+    timer = setTimeout(() => reject(Object.assign(new Error('Claude Code did not answer in time'), { code: 'ETIMEDOUT' })), Math.max(0, limit - Date.now()))
   })
   return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }

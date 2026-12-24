@@ -647,7 +647,7 @@ describe('the channels', () => {
     return removeAnswer()
   }
 
-  const place = (projectId: string): Promise<SchedulePlace> => Promise.resolve(projectId === PROJECTS[0]!.id ? { ok: true, repositories: ['api', 'apps/web'] } : { ok: false, error: 'no git' })
+  const place = (projectId: string): Promise<SchedulePlace> => Promise.resolve(projectId === PROJECTS[0]!.id ? { ok: true, repositories: ['api', 'apps/web'], skills: ['human-review'] } : { ok: false, error: 'no git' })
 
   const handlers = (): HandlerModule =>
     schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, place, now: () => clock })
@@ -733,7 +733,7 @@ describe('the channels', () => {
   })
 
   it('where a run of a Project would work, or why none can; a Project of another Machine is refused, and a Linked machine may not ask (worfy-polish 343)', async () => {
-    expect(await call('schedules.place', { projectId: PROJECTS[0]!.id })).toEqual({ ok: true, repositories: ['api', 'apps/web'] })
+    expect(await call('schedules.place', { projectId: PROJECTS[0]!.id })).toEqual({ ok: true, repositories: ['api', 'apps/web'], skills: ['human-review'] })
     expect(await call('schedules.place', { projectId: PROJECTS[1]!.id })).toEqual({ ok: false, error: 'no git' })
     await expect(call('schedules.place', { projectId: 'gone-0000000c' })).rejects.toThrow('Project not found')
     expect((await linked('all', 'schedules.place', { projectId: PROJECTS[0]!.id })).ok).toBe(false)

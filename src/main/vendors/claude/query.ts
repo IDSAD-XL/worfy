@@ -16,6 +16,7 @@
 // person is at — Orchestrator, "New session", "Ship ticket", a Product Session — gets the team reviewer's
 // private folder of the Profile folder as an extra directory after the Cards folder, when its SKILL.md is
 // there. The Profile folder is read at each start, like the lists; an unattended Session never asks.
+// A scheduled run read it itself and brings it along (worfy-polish ticket 369), with the guard of its writes to GitHub.
 //
 // The autocompact window (worfy-polish ticket 24) is read from the app settings of this Machine
 // each time a Session starts Claude Code — the Orchestrator's for a Project's Orchestrator, the
@@ -483,8 +484,9 @@ export function sdkQueryFactory(
     const browsing = attached ? browserOrNull(browser, request) : Promise.resolve(null)
     // The Mind map goes with the canvas too, and only to a Product Session.
     const mapping = attached && product ? mindMapOrNull(mindMap, request.cwd, folder) : Promise.resolve(null)
-    // The Project's private skills go with the canvas too, and only to a Session a person is at (ADR-0102).
-    const privately = attached && request.unattended !== true ? privateSkillsOrNull(privateSkills, request.cwd, environment.env) : Promise.resolve(null)
+    // The Project's private skills go with the canvas too: a Session a person is at reads them, a scheduled run brings its own
+    // (ADR-0102 and its Amendment). sessionOptions drops the folder from any other unattended Session.
+    const privately = attached && request.unattended !== true ? privateSkillsOrNull(privateSkills, request.cwd, environment.env) : Promise.resolve(attached ? (request.privateSkills ?? null) : null)
     // The Integrations go with the canvas too (worfy-integrations ticket 06).
     const integrating = attached ? integrationsOrNone(integrations, request) : Promise.resolve([])
     const [listed, browserSession, skillsAllowlist, mindMapSession, privateSkillsDir, sessionIntegrated] = attached

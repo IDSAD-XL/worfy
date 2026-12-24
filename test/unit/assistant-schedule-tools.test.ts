@@ -31,7 +31,10 @@ const NOTES = 'notes-0000000c'
 /** Projects over several repositories: a run finds each one of the first, and not each one of the second. */
 const SUITE = 'suite-0000000d'
 const TORN = 'torn-0000000e'
+/** A Project whose Profile folder holds private skills. */
+const SKILLED = 'skilled-0000000f'
 const PLACES: Record<string, SchedulePlace> = {
+  [SKILLED]: { ok: true, repositories: [], skills: ['human-review', 'notes'] },
   [SHOP]: { ok: true, repositories: [] },
   [NOTES]: { ok: false, error: 'Schedules need a git repository: each run works in its own worktree.' },
   [SUITE]: { ok: true, repositories: ['api', 'apps/web'] },
@@ -96,7 +99,7 @@ async function world(over: Partial<Schedule> = {}) {
   const proposals = new ProposalBook({ now: () => NOW, id: () => `prop-${++ids}` })
   const deps = {
     now: () => NOW,
-    projects: () => [{ id: SHOP, name: 'shop' }, { id: NOTES, name: 'notes' }, { id: SUITE, name: 'suite' }, { id: TORN, name: 'torn' }],
+    projects: () => [{ id: SHOP, name: 'shop' }, { id: NOTES, name: 'notes' }, { id: SUITE, name: 'suite' }, { id: TORN, name: 'torn' }, { id: SKILLED, name: 'skilled' }],
     machines: () => Promise.resolve([]),
     items: () => [],
     proposals,
@@ -269,6 +272,36 @@ describe('a Project over several repositories (worfy-polish 343)', () => {
     expect(refusal(await call('schedule_propose', { title: 'Torn', why: 'You asked.', schedule: { ...NEW, projectId: TORN } }))).toBe(reason)
     expect(refusal(await call('schedule_change_propose', move(TORN)))).toBe(reason)
     expect(proposals.list()).toEqual([])
+  })
+})
+
+describe("the Project's private skills (worfy-polish 369)", () => {
+  const WARNING = "A run on Codex does not have /human-review: choose Claude Code to use the project's own skills."
+
+  it('schedules_list of a Project names them as a prompt calls them; one without any, and the list of all, say nothing', async () => {
+    const { call } = await world()
+    expect(json(await call('schedules_list', { projectId: SKILLED }))).toEqual({ skills: ['/human-review', '/notes'], schedules: [] })
+    expect(json(await call('schedules_list', { projectId: SHOP }))).not.toHaveProperty('skills')
+    expect(json(await call('schedules_list', { projectId: NOTES }))).not.toHaveProperty('skills')
+    expect(json(await call('schedules_list', {}))).not.toHaveProperty('skills')
+  })
+
+  it('a proposal answers them too, and that Codex does not have the one its prompt calls; the card is kept', async () => {
+    const { call, proposals } = await world()
+    const propose = async (over: object) => json(await call('schedule_propose', { title: 'Review', why: 'You asked.', schedule: { ...NEW, projectId: SKILLED, prompt: 'Run /human-review for each open PR.', ...over } }))
+    const claude = await propose({})
+    expect(claude.skills).toEqual(['/human-review', '/notes'])
+    expect(claude).not.toHaveProperty('warning')
+    expect((await propose({ vendor: 'codex', model: 'gpt-5.5-codex' })).warning).toBe(WARNING)
+    expect(await propose({ vendor: 'codex', model: 'gpt-5.5-codex', prompt: 'Audit.' })).not.toHaveProperty('warning')
+    expect(proposals.list()).toHaveLength(3)
+  })
+
+  it('a change that moves a Schedule to Codex says it as well', async () => {
+    const { call } = await world({ projectId: SKILLED, prompt: '/human-review' })
+    const change = async (fields: object) => json(await call('schedule_change_propose', { title: 'Codex', why: 'You asked.', id: ID, action: 'edit', fields }))
+    expect((await change({ vendor: 'codex', model: 'gpt-5.5-codex' })).warning).toBe(WARNING)
+    expect(await change({ model: 'claude-sonnet-5' })).not.toHaveProperty('warning')
   })
 })
 

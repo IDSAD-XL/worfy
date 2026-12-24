@@ -4,7 +4,7 @@
 // (worfy-connector-catalogue ticket 03) the rows Add integration shows for a search.
 import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../shared/integrations/plugin-catalogue'
-import type { Integration, IntegrationAccounts, IntegrationAuth, IntegrationSecretPart, IntegrationStatus } from '../../shared/integrations/types'
+import { integrationAccounts, type Integration, type IntegrationAccounts, type IntegrationAuth, type IntegrationSecretPart, type IntegrationStatus } from '../../shared/integrations/types'
 import type { ClaudeAiAccount } from '../../shared/ipc/integrations'
 import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
@@ -142,6 +142,13 @@ export function nextAccounts(current: IntegrationAccounts, ofVendor: readonly st
 
 /** The hint at «Accounts» (spec, «Risks»): shown once a Vendor has two accounts or more on the Machine. */
 export const accountsHintNeeded = (accounts: readonly { vendor: VendorId }[]): boolean => VENDOR_IDS.some((vendor) => accounts.filter((account) => account.vendor === vendor).length >= 2)
+
+/**
+ * The Vendors whose accounts «Accounts» shows (worfy-polish ticket 363): one with two accounts or more on the Machine, and
+ * one the Integration is already limited in, whatever accounts are left. With a single account and All there is no choice.
+ */
+export const accountsShown = (integration: Pick<Integration, 'accounts'>, accounts: readonly { vendor: VendorId }[]): VendorId[] =>
+  VENDOR_IDS.filter((vendor) => integrationAccounts(integration, vendor) !== 'all' || accounts.filter((account) => account.vendor === vendor).length >= 2)
 
 /** Other names of a service in a server's name. */
 const ALIASES: Readonly<Record<string, readonly string[]>> = { atlassian: ['jira', 'confluence'] }

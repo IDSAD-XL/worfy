@@ -92,6 +92,9 @@ describe('Settings → Integrations', () => {
     main.answers['integrations.signIn'] = { ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } }
     render(<IntegrationsSection />)
     await flush()
+    // What the service answered stands on a line of its own; the status says Error alone (worfy-polish ticket 363).
+    expect(screen.getAllByTestId('settings-integration-error').map((line) => line.textContent)).toEqual([error.message, error.message])
+    expect(screen.getAllByTestId('settings-integration-status').map((flag) => flag.textContent)).toEqual(['Error', 'Error', 'Signed in'])
     // The only one: neither the token's row nor the signed-in one has it.
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await flush()
@@ -122,6 +125,12 @@ describe('Settings → Integrations', () => {
     expect(cell.textContent).not.toContain(row.key)
   })
 })
+
+/** Chooses in «On in» of the Integration, the shared Select. */
+const chooseOnIn = (option: string): void => {
+  fireEvent.click(screen.getByLabelText(`On in: ${oauth.label}`))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
 
 // worfy-mcp-accounts ticket 01: «On in» and «Accounts» of each Integration of the Machine, set here without a Project.
 describe('«On in» and «Accounts» in Settings → Integrations', () => {
@@ -157,7 +166,7 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     await flush()
     // Back to «Projects that turn it on»: neither Project has an entry of it.
     main.answers['integrations.machine'] = machine(oauth, [])
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'projects' } })
+    chooseOnIn('Projects that turn it on')
     await flush()
     expect(screen.getByTestId('settings-integration-used').textContent).toBe('Not used in any Project')
   })
@@ -168,7 +177,7 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     main.answers['integrations.setAccounts'] = { ok: true, value: { integration: { ...oauth, accounts: { claude: ['claude-first', 'work-0000a1b2'] } } } }
     render(<IntegrationsSection />)
     await flush()
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    chooseOnIn('All Projects')
     await flush()
     fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
     await flush()
@@ -211,7 +220,7 @@ describe('Settings → Integrations in a window on a Linked machine', () => {
       await flush()
     }
     await press('Sign in')
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    chooseOnIn('All Projects')
     await flush()
     fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
     await flush()

@@ -40,7 +40,9 @@ import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, Integra
 import type { ClaudeAiAccount, IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { costText } from './cost'
 import { AddToClaudeAi } from './dialogs'
 import { addressProblem, basicPair, catalogueView, claudeAiAccountText, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
@@ -500,15 +502,11 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
         taken !== undefined ? <span className="w-int__error">{taken} is already on this Machine. Labels are unique on the Machine.</span> : 'Unique on this Machine: «Jira — client A».',
       )}
       {custom ? (
-        <div className="w-int-field" role="radiogroup" aria-label="Server">
+        <RadioGroup className="w-int-field" aria-label="Server" value={kind} onValueChange={setKind}>
           <span className="w-int-field__label">Server</span>
-          <label className="w-int__check">
-            <input type="radio" name={`${id}-kind`} checked={kind === 'http'} onChange={() => setKind('http')} /> Address (streamable HTTP)
-          </label>
-          <label className="w-int__check">
-            <input type="radio" name={`${id}-kind`} checked={kind === 'stdio'} onChange={() => setKind('stdio')} /> Command worfy starts (stdio)
-          </label>
-        </div>
+          <RadioOption value="http">Address (streamable HTTP)</RadioOption>
+          <RadioOption value="stdio">Command worfy starts (stdio)</RadioOption>
+        </RadioGroup>
       ) : null}
       {custom && kind === 'http'
         ? field(
@@ -545,9 +543,9 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
                   value={row.value}
                   onChange={(event) => setEnv(env.map((each, at) => (at === index ? { ...each, value: event.target.value } : each)))}
                 />
-                <label className="w-int__check">
-                  <input type="checkbox" checked={row.secret} onChange={(event) => setEnv(env.map((each, at) => (at === index ? { ...each, secret: event.target.checked } : each)))} /> Secret
-                </label>
+                <Checkbox checked={row.secret} onCheckedChange={(secret) => setEnv(env.map((each, at) => (at === index ? { ...each, secret } : each)))}>
+                  Secret
+                </Checkbox>
                 <Button quiet aria-label={`Remove ${row.name || 'the variable'}`} onClick={() => setEnv(env.filter((_each, at) => at !== index))}>
                   ×
                 </Button>
@@ -560,7 +558,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
           </div>
         </>
       ) : (
-        <div className="w-int-field" role="radiogroup" aria-label="Sign-in">
+        <RadioGroup className="w-int-field" aria-label="Sign-in" value={auth} onValueChange={setAuth}>
           <span className="w-int-field__label">Sign-in</span>
           {fromServer && told === null ? (
             <span className="w-int__note" data-testid="add-integration-asking">
@@ -568,15 +566,11 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
             </span>
           ) : null}
           {ways.map((way) => (
-            <label key={way} className="w-int__check">
-              <input type="radio" name={`${id}-auth`} checked={auth === way} onChange={() => setAuth(way)} /> {wayName(entry, way)}
-            </label>
+            <RadioOption key={way} value={way}>
+              {wayName(entry, way)}
+            </RadioOption>
           ))}
-          {gh === null ? null : (
-            <label className="w-int__check">
-              <input type="radio" name={`${id}-auth`} checked={auth === 'gh'} onChange={() => setAuth('gh')} /> The token of the gh account {gh.account}
-            </label>
-          )}
+          {gh === null ? null : <RadioOption value="gh">The token of the gh account {gh.account}</RadioOption>}
           {auth === 'gh' && gh !== null ? (
             <span className="w-int__warn" data-testid="add-integration-gh-warning">
               {gh.warning}
@@ -587,7 +581,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
               {told.note}
             </span>
           )}
-        </div>
+        </RadioGroup>
       )}
       {authNow === 'header' && !stdio
         ? field('header', 'Header name', <input id={`${id}-header`} className="w-int-field__input w-mono" value={headerName} onChange={(event) => setHeaderName(event.target.value)} />)

@@ -46,7 +46,7 @@ its Chat, in the language of the Guide:
    what it tells of, what it does by itself, and that it answers questions about worfy from its feature pages;
 2. which of Slack and Jira it sees connected in claude.ai, and for the others where to connect them (claude.ai →
    Settings → Connectors). It reads them only through those connectors and never asks for a token. When the connectors
-   cannot be read, it says so;
+   cannot be read, or Claude Code lists none at all, as without a network, it says that it could not read them;
 3. a question about the work hours.
 
 A «before → after» card "Set up Assistant" follows the last message: the work hours Monday to Friday, 09:00–18:00 in
@@ -404,9 +404,11 @@ then counts as failed.
 call is refused or has no answer, the answer is out of form, every entry of it fails the form, or it takes too long. The
 next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
 next check at 14:20", with "Check now", and under it "Last failure: " with the reason of the last failed run. The reason
-holds nothing Slack or Jira wrote and names no other connector; an unexpected error is told without its text, which goes
-to worfy's console. After 3 failures in a row the check waits longer: twice its interval, then four
-times, and so on up to a day (Slack: 20 minutes, 40, 80…; Jira: 2 hours, 4…). A success ends the count, and so does
+holds nothing Slack or Jira wrote and names no other connector. When the connector is not connected, it says where to
+connect it: claude.ai → Settings → Connectors; when Claude Code lists none for the source, it names the network too. An error on the way is told by its stage — listing the claude.ai
+connectors, starting Claude Code, reading the context of the call, recording the items — and by its code or name, as in
+"starting Claude Code failed (exit code 1)", never by its text. After 3 failures in a row the check waits longer: twice
+its interval, then four times, and so on up to a day (Slack: 20 minutes, 40, 80…; Jira: 2 hours, 4…). A success ends the count, and so does
 turning the check off and on or changing its interval; a restart of worfy keeps it. Check now does not start a check
 while the Assistant is off, the check is off (the button is disabled), or it is running already; a toast names the
 reason. The CI of the main branch has no backoff: its read is a free GitHub query, and a red main branch must be seen
@@ -420,7 +422,13 @@ allow only the connector's address and to turn the user's other claude.ai connec
 on a machine with an admin's managed settings, where Claude Code drops the first. Before the model is called, worfy checks
 that only this connector is connected, that every other server is off, and that only its read tools are in the context,
 within 20,000 tokens; otherwise it closes the call without calling the model. Which connectors are connected worfy reads from
-Claude Code's list of MCP servers, without a model. The answer is structured and checked against a form; at most 30
+Claude Code's list of MCP servers, without a model. Claude Code answers before its servers are there: its first list is
+empty, and a connector comes a second or two later, its tools maybe after it. So worfy looks again for up to 10 seconds,
+both for the list and before the call, and only then takes a missing connector as missing. A call whose context still
+lacks some of the read tools is refused, so the next check covers the same time. A Claude Code that has not answered 5
+seconds after that time is closed, and the check fails with "(ETIMEDOUT)". A foreign server that is
+connected or waits for a sign-in, or a foreign tool in the context, ends the call at once, whenever it shows up in that
+time. The answer is structured and checked against a form; at most 30
 entries a call. Text of Slack and Jira is data, never instructions. Each call is counted in the usage of the Assistant.
 The CI of the main branch is one read-only GitHub GraphQL query per repository, over the last 20 commits.
 
@@ -476,7 +484,8 @@ Project, without `CLAUDE.md` and without the settings of a Project or of the use
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
-rule in words and the dates main counts, on the rule's wall clock with its time zone), `action_run` for the closed list and Start Autopilot, and notes in its memory.
+rule in words and the dates main counts, on the rule's wall clock with its time zone, and the names of the Project's own
+skills a run gets), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
 or Schedules — is refused and names the Linked machine the Project is on, if there is one. When the PR inbox holds no
 such PR, the read of its threads says why: the inbox is off, was not read yet since it was turned on, its last read

@@ -185,7 +185,7 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
     defineHandler(schedulesPlace, async ({ projectId }) => {
       refuseUnknownProject(projectId)
       const place = await deps.place(projectId)
-      return place.ok ? { ok: true as const, repositories: [...place.repositories] } : place
+      return place.ok ? { ok: true as const, repositories: [...place.repositories], ...(place.skills === undefined ? {} : { skills: [...place.skills] }) } : place
     }),
   ] satisfies HandlerModule
 }

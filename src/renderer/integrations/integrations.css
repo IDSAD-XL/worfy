@@ -5,6 +5,7 @@
   flex-direction: column;
   gap: var(--space-3);
   font-size: var(--text-13);
+  container: w-int / inline-size;
 }
 .w-int__lead {
   margin: 0;
@@ -68,19 +69,38 @@
   display: flex;
   flex-direction: column;
 }
+/* The rows of the Project's Integrations share the columns of their list (worfy-polish ticket 363), so the tools, the
+   filter, the ticks and «…» of every row stand one under another. */
+.w-int__rows--worfy {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto auto auto auto;
+  column-gap: var(--space-3);
+}
 .w-int__row,
-.w-int__crow {
+.w-int__crow,
+.w-int__mrow {
   display: grid;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
   border-top: 1px solid var(--border);
 }
 .w-int__row {
-  grid-template-columns: 10px minmax(0, 1fr) auto auto auto auto auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 .w-int__crow {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+.w-int__mrow {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+/* Under the head of the row, from the edge of its label to the end of the row. */
+.w-int__row > .w-int__reach {
+  grid-column: 2 / -1;
+}
+.w-int__mrow > .w-int__reach {
+  grid-column: 1 / -1;
 }
 .w-int__rows > li:first-child {
   border-top: none;
@@ -88,7 +108,10 @@
 .w-int__row--off .w-int__main {
   opacity: 0.6;
 }
+/* Beside the first line of the row, the label. */
 .w-int__dot {
+  align-self: start;
+  margin-top: 5px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -105,6 +128,7 @@
   background: var(--working-text);
 }
 .w-int__dot--off {
+  box-sizing: border-box;
   background: transparent;
   border: 1px dashed var(--text-muted);
 }
@@ -136,7 +160,8 @@
   border-radius: var(--radius-chip);
   padding: 0 6px;
   line-height: 16px;
-  background: var(--done-bg);
+  /* Not --done-bg: that is the ground of the group in light. */
+  background: var(--border);
   color: var(--done-text);
 }
 .w-int__flag--signed-in {
@@ -159,35 +184,73 @@
 .w-int__cost {
   color: var(--text-secondary);
   font-size: var(--text-12);
+  text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.w-int__filter,
-.w-int__more {
-  font: inherit;
+/* The controls of a row are as tall as the Select. The filter looks as one (`.w-select`), as wide as its column. */
+.w-int__row > .w-button {
+  --button-height: var(--button-height-m);
   font-size: var(--text-12);
-  color: var(--text);
-  background: var(--bg);
+}
+.w-int__row > .w-choice {
+  white-space: nowrap;
+}
+.w-int__filter {
+  width: 100%;
+}
+.w-int__more {
+  box-sizing: border-box;
+  height: 24px;
+  /* The dots stand on the baseline of the font: lifted to the middle of the button. */
+  padding: 0 var(--space-2) 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-button);
-  padding: 2px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.w-int__filter:disabled,
-.w-int__more:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.w-int__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  background: var(--surface);
+  color: var(--text);
   font-size: var(--text-12);
+}
+/* «Used in», «On in» and «Accounts»: the names in one column, the values in the next. */
+.w-int__reach {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+.w-int__reach > * {
+  padding: 3px 0;
+}
+.w-int__reach > .w-select {
+  justify-self: start;
+  width: 184px;
+  padding: 0 6px 0 8px;
+}
+.w-int__reach-name {
+  color: var(--text-muted);
   white-space: nowrap;
 }
-.w-int__check--off {
-  color: var(--text-muted);
+.w-int__reach > .w-int__accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+}
+.w-int__accounts > .w-int__note {
+  text-wrap: balance;
+}
+.w-int__vendor {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  column-gap: var(--space-3);
+}
+.w-int__vendor > .w-int__reach-name {
+  padding: 3px 0;
+}
+.w-int__ticks {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
 }
 .w-int__menu-right {
   margin-left: auto;
@@ -289,6 +352,9 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+.w-int-dialog__title + .w-int-dialog__body {
+  margin-top: var(--space-3);
+}
 .w-int-dialog__foot {
   display: flex;
   align-items: center;
@@ -300,6 +366,13 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+/* A group of radios: their own height keeps them apart. */
+.w-int-field[role='radiogroup'] {
+  gap: 0;
+}
+.w-int-field > .w-button {
+  align-self: flex-start;
 }
 .w-int-field__label {
   font-weight: 600;
@@ -322,7 +395,7 @@
 .w-int-env {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr) auto auto;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-items: center;
 }
 .w-int-catalogue,
@@ -334,6 +407,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+/* The tools: the height of a tick keeps them apart. */
+.w-int-choose {
+  gap: 0;
+}
+.w-int-choose .w-int__note {
+  margin-left: var(--space-1);
 }
 .w-int-catalogue__item {
   width: 100%;
@@ -393,21 +473,40 @@
   justify-content: space-between;
   padding: var(--space-1) 0;
 }
-.w-int-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-12);
+/* A narrow window: the filter, the ticks and the tools go under the label, on one line; «…» stays at the end of the
+   label's line. */
+@container w-int (max-width: 620px) {
+  .w-int__rows--worfy {
+    grid-template-columns: 8px auto auto auto minmax(0, 1fr) auto;
+  }
+  .w-int__row > .w-int__main {
+    grid-column: 2 / -2;
+  }
+  .w-int__row > .w-int__more {
+    grid-column: -2 / -1;
+    grid-row: 1;
+  }
+  .w-int__row > :is(.w-int__filter, .w-button) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .w-int__row > .w-choice {
+    grid-column: 4;
+    grid-row: 2;
+  }
+  .w-int__row > .w-choice:has(~ .w-choice) {
+    grid-column: 3;
+  }
+  .w-int__row > .w-int__cost {
+    grid-column: 5 / -1;
+    grid-row: 2;
+    white-space: normal;
+  }
 }
-.w-int-table th {
-  text-align: left;
-  color: var(--text-muted);
-  font-weight: 500;
-  padding: 4px 6px;
-}
-.w-int-table td {
-  border-top: 1px solid var(--border);
-  padding: 6px;
-  vertical-align: top;
+@container w-int (max-width: 420px) {
+  .w-int__mrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* The tabs of Project settings: General and Integrations. */
 .w-int-tabs {

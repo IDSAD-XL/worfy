@@ -5,8 +5,10 @@
 //   (worfy-polish ticket 316; over the real Sessions: test/contract/schedule-run-handover.test.ts);
 // - a request in park raises the Attention item «needs you» and a notification at once, and one without an answer ends
 //   the run as Needs you;
-// - the hook on `git push` and `gh pr create` asks the policy's judgePush first and then the owner, in Off, Shadow and
-//   On alike: the owner's answer, the wait limit and a hard deny;
+// - the hook on `git push`, `gh pr create` and every other write to GitHub asks the policy's judgePush first and then the
+//   owner, in Off, Shadow and On alike: the owner's answer, the wait limit and a hard deny;
+// - a run on Claude Code gets the Project's private skills, and one that could not be read is named on its line
+//   (worfy-polish ticket 369);
 // - notifications: none on Done, Missed and Skipped for the Limits or a run under way; one on Interrupted and on
 //   Skipped for «Project not found», «model not available» and «consent lost»;
 // - the Session starts unattended in the run's worktree with exactly the accepted text and WORFY_SCHEDULED_RUN.
@@ -18,9 +20,10 @@ import { PARK_LIMIT_MS, type ParkEnd, type ParkRequest } from '../../src/main/ag
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
+import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
 import { canvasRunSessions, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
-import { PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
+import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { TASKS_GRACE_MS } from '../../src/shared/autopilot/cycle'
@@ -533,11 +536,80 @@ describe('scheduleLaunch and the push hook: the owner is asked in Off, Shadow an
     expect(asked).toHaveLength(1)
   })
 
+  const POSTS = ['gh pr comment 7 --body "Looks good"', 'gh pr review 7 --request-changes --body-file r.md', 'gh api --method POST "repos/acme/shop/pulls/7/reviews" --input /tmp/review-7.json']
+
+  it.each(POSTS)('a comment or a review waits for the owner as a push does: %s', async (command) => {
+    const allowed = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' })
+    expect(await allowed.guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: true, asked: true })
+    expect(allowed.judged).toEqual([{ tool: 'Bash', input: { command } }])
+    expect(allowed.asked).toEqual([expect.objectContaining({ input: { command }, note: expect.stringMatching(/^A scheduled run wants to write to GitHub \(gh .+\): only the owner decides\.$/) as unknown })])
+
+    expect(await guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' }).guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: POST_DENIED_MESSAGE })
+    expect(await guardWith({ outcome: 'expired' }).guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: POST_UNANSWERED_MESSAGE })
+    const refused = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' }, 'refuse')
+    expect(await refused.guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: expect.stringMatching(/^This write to GitHub is refused/) as unknown })
+    expect(refused.asked).toEqual([])
+  })
+
+  it('reading a pull request asks no one', async () => {
+    const { guard, judged, asked } = guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' })
+    for (const command of ['gh pr view 7 --comments', 'gh pr diff 7', 'gh api repos/acme/shop/pulls/7/comments --paginate']) {
+      expect(await guard('Bash', { command }, WORKTREE, call), command).toEqual({ allow: true })
+    }
+    expect([judged, asked]).toEqual([[], []])
+  })
+
   it('a Session a person leads now is never asked about: judgePush is not called', async () => {
     const { guard, judged, asked } = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' }, 'ask', false)
     expect(await guard('Bash', push.input, WORKTREE, call)).toEqual({ allow: true })
     expect(judged).toEqual([])
     expect(asked).toEqual([])
+  })
+})
+
+describe("ScheduledRuns: the Project's private skills (worfy-polish 369)", () => {
+  const FOLDER = '/harness home/projects/demo/state/human-review'
+  const found = (): Promise<ProjectSkills> => Promise.resolve({ folder: FOLDER, names: ['human-review'], failed: null })
+  const broken = (): Promise<ProjectSkills> => Promise.resolve({ folder: null, names: [], failed: 'profile failed with exit code 1' })
+
+  it("a run on Claude Code gets the folder of the Project's root, and its line says nothing of it", async () => {
+    const skills = vi.fn(found)
+    const h = harness({ skills })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(skills.mock.calls).toEqual([[ROOT]])
+    expect(h.starts[0]?.launch.privateSkills).toBe(FOLDER)
+    expect(line).not.toHaveProperty('skillsMissing')
+  })
+
+  it('a read that failed holds no run: it starts without the folder, and its line keeps the reason to the end', async () => {
+    const h = harness({ skills: broken })
+    const { line, ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(h.starts).toHaveLength(1)
+    expect(h.starts[0]?.launch).not.toHaveProperty('privateSkills')
+    expect(line).toMatchObject({ skillsMissing: 'profile failed with exit code 1', sessionId: 'session-1' })
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, skillsMissing: 'profile failed with exit code 1' })
+    expect(scheduledRunSchema.parse(h.lines.at(-1)).skillsMissing).toBe('profile failed with exit code 1')
+  })
+
+  it('a run on Codex, which loads no such folder, asks for none', async () => {
+    const skills = vi.fn(broken)
+    const h = harness({ skills, schedule: { vendor: 'codex', model: 'gpt-5.5-codex' } })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(skills).not.toHaveBeenCalled()
+    expect(h.starts[0]?.launch).not.toHaveProperty('privateSkills')
+    expect(line).not.toHaveProperty('skillsMissing')
+  })
+
+  it('a run worfy continues after a restart gets the folder read again, or the reason on its line', async () => {
+    const cutOff: ScheduledRun = { id: 'c0ffee00-0000-4000-8000-000000000002', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null }
+    for (const [skills, folder, missing] of [[found, FOLDER, undefined], [broken, undefined, 'profile failed with exit code 1']] as const) {
+      const h = harness({ skills })
+      const launches: SessionLaunch[] = []
+      const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff, (launch) => (launches.push(launch), Promise.resolve(h.session)))
+      expect(launches.map((each) => each.privateSkills)).toEqual([folder])
+      expect(line.skillsMissing).toBe(missing)
+    }
   })
 })
 

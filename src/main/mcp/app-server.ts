@@ -63,7 +63,7 @@ import type { AssistantProposal } from '../../shared/assistant/proposals'
 import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeFields } from '../../shared/assistant/schedule-proposal'
 import { dutyChangeProblems } from '../../shared/assistant/settings-change'
 import { NEXT_RUNS } from '../../shared/ipc/schedules'
-import { scheduleRefusal, type AcceptProject, type ScheduleClick } from '../../shared/schedules/acceptance'
+import { codexSkillsLine, scheduleRefusal, type AcceptProject, type ScheduleClick } from '../../shared/schedules/acceptance'
 import { describeRule, nextOccurrences, parseRule, type RecurrenceRule } from '../../shared/schedules/recurrence'
 import { pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleFields, type ScheduleState } from '../../shared/schedules/schedule'
 import type { ActionJournal } from '../assistant/actions/journal'
@@ -493,11 +493,21 @@ function handlers(deps: WorfyAppDeps): Handlers {
   }
   /** The next dates of a rule after `after`, counted by main: the Assistant never counts them (the spec, its section on the recurrence rule). */
   const nextDates = (rule: RecurrenceRule, after: number): string[] => nextOccurrences(rule, after, NEXT_RUNS).map((ms) => wallDate(ms, rule.timeZone))
-  /** Refuses a card whose Accept could not go: the check of the card and the editor, so the Assistant tells the user the same reason. */
-  const refuseUnacceptable = async (fields: ScheduleFields, click: ScheduleClick): Promise<void> => {
+  /** The Project's private skills a run on Claude Code gets, as a prompt calls them (worfy-polish ticket 369); nothing when it has none. */
+  const skillsAnswer = (project: AcceptProject | undefined): { skills?: string[] } => {
+    const names = project?.place?.ok === true ? (project.place.skills ?? []) : []
+    return names.length === 0 ? {} : { skills: names.map((name) => `/${name}`) }
+  }
+  /**
+   * Refuses a card whose Accept could not go: the check of the card and the editor, so the Assistant tells the user the
+   * same reason. Answers what else the Assistant should know of the Project: its skills, and that Codex does not have them.
+   */
+  const refuseUnacceptable = async (fields: ScheduleFields, click: ScheduleClick): Promise<{ skills?: string[]; warning?: string }> => {
     const project = click.accepts ? await schedulesHere().projectOf(fields.projectId) : undefined
     const reason = scheduleRefusal({ ...fields, next: { ok: true, dates: nextOccurrences(fields.rule, deps.now(), 1) } }, project, click)
     if (reason !== null) throw new ToolError(`The user could not accept this schedule: ${reason} Nothing was proposed; tell the user why.`)
+    const warning = codexSkillsLine(fields, project?.place ?? null)
+    return { ...skillsAnswer(project), ...(warning === null ? {} : { warning }) }
   }
 
   /**
@@ -802,6 +812,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const store = schedulesHere()
       if (projectId !== undefined) await readableProject(projectId)
       return {
+        ...(projectId === undefined ? {} : skillsAnswer(await store.projectOf(projectId))),
         schedules: store
           .list()
           .filter((schedule) => projectId === undefined || schedule.projectId === projectId)
@@ -833,10 +844,10 @@ function handlers(deps: WorfyAppDeps): Handlers {
       ownProject(schedule.projectId, 'A Schedule is proposed only in a Project of this Machine')
       const rule = checkedRule(schedule.rule)
       const fields = scheduleFieldsSchema.parse({ ...schedule, prompt: redactSecrets(schedule.prompt), rule, limits: schedule.limits ?? 'global', modelAlias: null })
-      await refuseUnacceptable(fields, { accepts: true, ruleChanged: true })
+      const known = await refuseUnacceptable(fields, { accepts: true, ruleChanged: true })
       const draft = clean({ title, why })
       const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'new', fields } })
-      return { proposal: proposalView(proposal), when: describeRule(rule), next: nextDates(rule, deps.now()), accept: 'Nothing is scheduled until the user presses Accept on its card.' }
+      return { proposal: proposalView(proposal), when: describeRule(rule), next: nextDates(rule, deps.now()), ...known, accept: 'Nothing is scheduled until the user presses Accept on its card.' }
     },
 
     // A card «before → after»: the Schedule stays as it is until the person's click on the card.
@@ -845,6 +856,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const schedule = store.list().find((each) => each.id === id)
       if (schedule === undefined) throw new ToolError(`No schedule ${id}: schedules_list lists them. Nothing was proposed.`)
       let change: ScheduleChangeFields | undefined
+      let known: Awaited<ReturnType<typeof refuseUnacceptable>> = {}
       if (action === 'edit') {
         const named: ScheduleChangeFields = {
           ...fields,
@@ -854,7 +866,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
         if (named.projectId !== undefined) ownProject(named.projectId, 'A Schedule moves only to a Project of this Machine')
         change = changedFields(schedule, named)
         if (Object.keys(change).length === 0) throw new ToolError('This edit changes nothing: name the fields that change, with their new values. Nothing was proposed.')
-        await refuseUnacceptable(fieldsAfter(schedule, change), { accepts: consentChanges(schedule, change).length > 0, ruleChanged: change.rule !== undefined })
+        known = await refuseUnacceptable(fieldsAfter(schedule, change), { accepts: consentChanges(schedule, change).length > 0, ruleChanged: change.rule !== undefined })
       } else {
         if (fields !== undefined) throw new ToolError(`${action} takes no fields. Nothing was proposed.`)
         if (action === 'pause' && schedule.paused !== null) throw new ToolError(`The schedule ${schedule.name} is already paused. Nothing was proposed.`)
@@ -870,6 +882,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
         rows: rows.map((row) => (row.label === 'Prompt' ? { ...row, before: outsideText(row.before, 'schedule'), after: outsideText(row.after, 'schedule') } : row)),
         needsAccept: change === undefined ? null : needsAcceptLine(consentChanges(schedule, change)),
         ...(change?.rule === undefined ? {} : { when: describeRule(change.rule), next: nextDates(change.rule, deps.now()) }),
+        ...known,
       }
     },
   }

@@ -158,7 +158,8 @@ export class AssistantIntro {
     let connected: SourceCheckKind[] | null = null
     try {
       const connectors = await this.deps.connectors()
-      connected = SOURCE_CHECK_KINDS.filter((kind) => connectors.some((each) => SOURCE_CONNECTOR[kind](each.name) && each.status === 'connected'))
+      // An empty list may mean no network: it is told as not read, never as «not connected» (worfy-polish ticket 366).
+      if (connectors.length > 0) connected = SOURCE_CHECK_KINDS.filter((kind) => connectors.some((each) => SOURCE_CONNECTOR[kind](each.name) && each.status === 'connected'))
     } catch (error) {
       this.deps.log?.('[assistant] the introduction could not read the claude.ai connectors', error)
     }

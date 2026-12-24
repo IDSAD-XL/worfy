@@ -190,8 +190,8 @@ const GIT_PROGRAM_CONFIG = /^(?:alias\.[^=]*=\s*!|pager\.|protocol\.|[^=]*\.(?:f
 /** Long options of git's read commands that run a program; git reads a long option by any prefix. */
 const GIT_PROGRAM_OPTIONS: readonly string[] = ['upload-pack', 'receive-pack', 'exec', 'open-files-in-pager']
 /** gh commands that only read or act on this machine; every other `gh <group> <verb>` counts as external. */
-const GH_READ_GROUPS: ReadonlySet<string> = new Set(['search', 'status', 'browse', 'help', 'version', 'completion'])
-const GH_READ_VERBS: ReadonlySet<string> = new Set(['view', 'list', 'status', 'checks', 'diff', 'checkout', 'watch', 'download'])
+export const GH_READ_GROUPS: ReadonlySet<string> = new Set(['search', 'status', 'browse', 'help', 'version', 'completion'])
+export const GH_READ_VERBS: ReadonlySet<string> = new Set(['view', 'list', 'status', 'checks', 'diff', 'checkout', 'watch', 'download'])
 /**
  * `gh api`'s options as this module reads them. Short options combine as pflag reads them (`-iX POST`,
  * `-iXPUT`, `-X=POST`, `-if a=b`); an option in none of the lists makes the command unclassified.
@@ -200,10 +200,10 @@ const GH_API_SHORT_FLAGS: ReadonlySet<string> = new Set(['i', 'h'])
 const GH_API_SHORT_VALUE: ReadonlySet<string> = new Set([...'XfFHpqt'])
 const GH_API_LONG_FLAGS: ReadonlySet<string> = new Set(['--include', '--paginate', '--slurp', '--silent', '--verbose', '--help'])
 const GH_API_LONG_VALUE: ReadonlySet<string> = new Set(['--method', '--field', '--raw-field', '--input', '--header', '--jq', '--template', '--hostname', '--preview', '--cache'])
-/** `gh api` options that send a body: without -X, gh then sends a POST. */
-const GH_API_BODY: ReadonlySet<string> = new Set(['-f', '-F', '--field', '--raw-field', '--input'])
+/** `gh api` options that name a field: without -X, gh then sends a POST, as with `--input`. */
+const GH_API_FIELDS: ReadonlySet<string> = new Set(['-f', '-F', '--field', '--raw-field'])
 /** HTTP methods that only read. */
-const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD'])
+export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD'])
 /**
  * curl's options as this module reads them. A short option takes a value when its letter is in
  * CURL_SHORT_VALUE (`-X POST`, `-XPOST`, `-sX POST`, `-sdx`); an option in neither list, or `-K` (a
@@ -553,16 +553,27 @@ function ghLocal(args: readonly string[]): boolean {
   return args[at] === 'api' ? ghApiVerdict(args.slice(at + 1)).kind === 'local' : ghExternal(args) === null
 }
 
-/** `gh api`: external with a method that writes, or with a body and no method (gh then sends POST). */
-function ghApiVerdict(args: readonly string[]): Verdict {
+/** A `gh api` call as gh reads its options: the fields as written, `name=value`. */
+export interface GhApiCall {
+  method: string | null
+  endpoint: string | null
+  fields: readonly string[]
+  /** `--input`: the body comes from a file. */
+  input: boolean
+}
+
+/** Reads the options of `gh api`; null with one it does not know, or one without its value. */
+export function ghApiCall(args: readonly string[]): GhApiCall | null {
   let method = null as string | null
-  let body = false
+  let input = false
   let endpoint: string | null = null
+  const fields: string[] = []
   // What an option with its value means; false when the command cannot be read.
   const take = (name: string, value: string | undefined): boolean => {
     if (value === undefined) return false
     if (name === '-X' || name === '--method') method = value
-    else if (GH_API_BODY.has(name)) body = true
+    else if (name === '--input') input = true
+    else if (GH_API_FIELDS.has(name)) fields.push(value)
     return true
   }
   for (let i = 0; i < args.length; i++) {
@@ -570,18 +581,26 @@ function ghApiVerdict(args: readonly string[]): Verdict {
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=')
       const name = eq === -1 ? arg : arg.slice(0, eq)
-      if (!GH_API_LONG_FLAGS.has(name) && (!GH_API_LONG_VALUE.has(name) || !take(name, eq === -1 ? args[++i] : arg.slice(eq + 1)))) return UNCLEAR
+      if (!GH_API_LONG_FLAGS.has(name) && (!GH_API_LONG_VALUE.has(name) || !take(name, eq === -1 ? args[++i] : arg.slice(eq + 1)))) return null
     } else if (arg.startsWith('-')) {
       for (let j = 1; j < arg.length; j++) {
         const letter = arg[j] as string
         if (GH_API_SHORT_FLAGS.has(letter)) continue
         // The rest of the word is the value (`-XPUT`, `-X=PUT`), else the next word.
-        if (!GH_API_SHORT_VALUE.has(letter) || !take(`-${letter}`, j + 1 < arg.length ? arg.slice(j + 1).replace(/^=/, '') : args[++i])) return UNCLEAR
+        if (!GH_API_SHORT_VALUE.has(letter) || !take(`-${letter}`, j + 1 < arg.length ? arg.slice(j + 1).replace(/^=/, '') : args[++i])) return null
         break
       }
     } else endpoint ??= arg
   }
-  const writes = method === null ? body : !READ_METHODS.has(method.toUpperCase())
+  return { method, endpoint, fields, input }
+}
+
+/** `gh api`: external with a method that writes, or with a body and no method (gh then sends POST). */
+function ghApiVerdict(args: readonly string[]): Verdict {
+  const call = ghApiCall(args)
+  if (call === null) return UNCLEAR
+  const { method, endpoint } = call
+  const writes = method === null ? call.input || call.fields.length > 0 : !READ_METHODS.has(method.toUpperCase())
   if (!writes) return LOCAL
   return { kind: 'external', summary: withTargets(`gh api ${method === null ? 'POST' : (safe(method.toUpperCase()) ?? '…')}`, endpoint === null ? [] : [endpoint], 1, false) }
 }
@@ -667,7 +686,7 @@ function psHttpVerdict(program: string, args: readonly string[]): Verdict {
  * other program. In PowerShell (`ps`) `curl` and `wget` may be aliases of Invoke-WebRequest (Windows
  * PowerShell 5.1) or the programs themselves: both readings count, and the less safe one wins.
  */
-function httpVerdict(program: string, args: readonly string[], ps: boolean): Verdict | null {
+export function httpVerdict(program: string, args: readonly string[], ps: boolean): Verdict | null {
   if (PS_HTTP.has(program)) return psHttpVerdict(program, args)
   const native = program === 'curl' ? curlVerdict(args) : program === 'wget' ? wgetVerdict(args) : null
   if (native === null || !ps) return native

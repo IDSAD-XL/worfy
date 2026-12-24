@@ -15,19 +15,24 @@
 // the scheduler keeps `since` at the last success and the next run covers the same time again; after several such
 // runs in a row the scheduler waits longer between them. The reason it throws (CheckFailure) is kept with the mark of
 // the check and shown in Settings (worfy-polish ticket 189): it holds nothing a source wrote and names no connector but
-// the source's own. An answer with no entries at all is a success: nothing new. An answer at its cap (SOURCE_ITEMS_MAX) covers the time only up to its newest
+// the source's own. An error thrown on the way — listing the connectors, starting Claude Code, reading its context,
+// recording the items — is told by its stage and its kind (worfy-polish ticket 366); its text goes to the console. An answer with no entries at all is a success: nothing new. An answer at its cap (SOURCE_ITEMS_MAX) covers the time only up to its newest
 // item, and the run says so (CheckRunResult), so the next run asks from there. A usage ledger that cannot be written
 // costs a log line, not the items of a paid answer.
 import type { AttentionEvent } from '../../../shared/assistant/attention'
 import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
 import { SOURCE_ITEMS_MAX, sourceAnswerJsonSchema, sourceItemsOf, type SourceItem } from '../../../shared/assistant/source-items'
-import { readToolsOf, statusText, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
+import { ConnectorStepError, readToolsOf, statusText, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
 import type { AssistantUsageLedger } from '../budget/ledger'
 import type { AttentionCore } from '../core/attention-core'
+import { errorKind } from '../schedule/error-kind'
 import { CheckFailure, type CheckRun, type CheckRunResult } from '../schedule/scheduler'
 
 /** How far back the first check of a kind reads, when no run has succeeded yet: a day. Decided without the owner. */
 export const FIRST_CHECK_LOOKBACK_MS = 24 * 60 * 60_000
+
+/** What the person can do about a connector that is not connected. */
+const CONNECT_IT = 'connect it in claude.ai → Settings → Connectors'
 
 /** What a source's check asks its call (tickets 12 and 13 write one per source). */
 export interface ConnectorRecipe {
@@ -46,8 +51,8 @@ export interface ConnectorRecipe {
 }
 
 export interface SourceCheckDeps {
-  /** The user's claude.ai connectors, without a model call. */
-  listConnectors(): Promise<Connector[]>
+  /** The user's claude.ai connectors, without a model call, once the one `wanted` names is there or the time to wait is over. */
+  listConnectors(wanted: (name: string) => boolean): Promise<Connector[]>
   /** One call over a connector with the message `text`. */
   ask(spec: ConnectorCallSpec, text: string): Promise<ConnectorCallEnd>
   core: Pick<AttentionCore, 'ingest'>
@@ -89,21 +94,26 @@ export function sourceEventOf(item: SourceItem, kind: SourceCheckKind, projects:
 
 /** The run of the check of `recipe`'s source, for the scheduler of checks. */
 export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): CheckRun {
-  const fail = (why: string): never => {
+  const fail = (why: string, detail = ''): never => {
     deps.log(`[assistant] the ${recipe.kind} check: ${why}`)
-    throw new CheckFailure(`the ${recipe.kind} check: ${why}`, why)
+    throw new CheckFailure(`the ${recipe.kind} check: ${why}${detail}`, why)
   }
+  /** Fails the run on `error`, thrown at `stage`: the error's text goes into the message alone, which only the console gets. */
+  const failAt = (stage: string, error: unknown): never => fail(`${stage} failed (${errorKind(error)})`, `: ${error instanceof Error ? error.message : String(error)}`)
   return async ({ since, now }) => {
-    const listed = await deps.listConnectors()
+    const listed = await deps.listConnectors((name) => recipe.isConnector(name)).catch((error: unknown) => failAt('listing the claude.ai connectors', error))
     const connectors = listed.filter((each) => recipe.isConnector(each.name))
     const connector = connectors.find((each) => each.status === 'connected') ?? connectors[0]
-    if (connector === undefined) return fail('the user has no claude.ai connector for it')
-    if (connector.status !== 'connected') return fail(`its connector is ${statusText(connector.status)}: it waits in claude.ai`)
+    // No connector, or no network yet, as after the Mac woke: Claude Code lists the same.
+    if (connector === undefined) return fail(`Claude Code listed no claude.ai connector for it: check the network, or ${CONNECT_IT}`)
+    if (connector.status !== 'connected') return fail(`its connector is ${statusText(connector.status)}: ${CONNECT_IT}`)
     const readTools = readToolsOf(connector, recipe.readTools)
     if (readTools.length === 0) return fail('its connector has no read tool the recipe names')
     const projects = deps.projects()
     const others = listed.filter((each) => each !== connector).map((each) => each.name)
-    const end = await deps.ask({ connector, others, readTools, outputSchema: sourceAnswerJsonSchema() }, messageOf(recipe, since ?? now - FIRST_CHECK_LOOKBACK_MS, now, projects))
+    const end = await deps
+      .ask({ connector, others, readTools, outputSchema: sourceAnswerJsonSchema() }, messageOf(recipe, since ?? now - FIRST_CHECK_LOOKBACK_MS, now, projects))
+      .catch((error: unknown) => (error instanceof ConnectorStepError ? failAt(error.step, error.cause) : failAt('the call', error)))
     if (end.kind === 'refused') return fail(`the call was refused before the model: ${end.reason}`)
     try {
       deps.ledger.noteCall({ kind: 'source-check', source: recipe.kind, wakeId: null, model: end.model, usage: end.usage, costUsd: end.costUsd })
@@ -117,7 +127,11 @@ export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): 
     for (const refused of check.refused) deps.log(`[assistant] the ${recipe.kind} check: ${refused}`)
     // Entries came and none passed: taking it as a success would move `since` past messages that never became items.
     if (check.items.length === 0 && check.refused.length > 0) return fail(`every entry of the answer (${check.refused.length}) fails the form`)
-    for (const item of check.items) if (recipe.keeps?.(item) ?? true) deps.core.ingest(sourceEventOf(item, recipe.kind, projects))
+    try {
+      for (const item of check.items) if (recipe.keeps?.(item) ?? true) deps.core.ingest(sourceEventOf(item, recipe.kind, projects))
+    } catch (error) {
+      return failAt('recording the items', error)
+    }
     if (!check.full) return undefined
     // At its cap the answer covers the time only up to its newest item: the next check asks from there.
     const newest = check.items.at(-1)

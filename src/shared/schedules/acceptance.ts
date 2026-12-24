@@ -3,13 +3,22 @@
 // (src/renderer/assistant/ScheduleProposalCard.tsx) and the Assistant's tools that propose one
 // (src/main/mcp/app-server.ts). What a Project needs for a Schedule is projectRefusal alone, over main's look at its folder
 // (schedulePlace, src/main/schedules/repositories.ts; worfy-polish ticket 343): the look a run takes at its start.
+// codexSkillsLine is no refusal: it tells of a Schedule on Codex whose prompt names a skill Codex does not get
+// (worfy-polish ticket 369).
 import type { ScheduleFields } from './schedule'
 
 /**
  * Where a run of a Project would work: `repositories` — by their places in the Project folder, `apps/web`, when the folder
- * is no repository itself; empty: the folder is the one repository. Or why no run can work there.
+ * is no repository itself; empty: the folder is the one repository. Or why no run can work there. `skills`: the names of
+ * the Project's private skills a run on Claude Code gets (src/main/schedules/skills.ts); absent: none.
  */
-export type SchedulePlace = { ok: true; repositories: readonly string[] } | { ok: false; error: string }
+export type SchedulePlace = { ok: true; repositories: readonly string[]; skills?: readonly string[] | undefined } | { ok: false; error: string }
+
+/** The name of a skill as a prompt calls it, `/human-review`. */
+export const SKILL_NAME = /^[A-Za-z0-9][\w-]{0,63}$/
+
+/** How many names of a Project's private skills are told of; a run gets the whole folder. */
+export const SKILLS_MAX = 50
 
 /** What the check reads of a Project; undefined where one is expected: it is not in the Machine's list. */
 export interface AcceptProject {
@@ -52,6 +61,18 @@ export function projectRefusal(project: AcceptProject | undefined): string | nul
 /** «Runs in: api, apps/web»; null for a Project of one repository, whose run needs no word of it. */
 export function runsInLine(place: SchedulePlace | null): string | null {
   return place?.ok === true && place.repositories.length > 0 ? `Runs in: ${place.repositories.join(', ')}` : null
+}
+
+/**
+ * What a Schedule on Codex is told before its Accept: its prompt calls a private skill of the Project (`/human-review`),
+ * which only a run on Claude Code gets. Null when there is nothing to tell.
+ */
+export function codexSkillsLine({ vendor, prompt }: Pick<ScheduleFields, 'vendor' | 'prompt'>, place: SchedulePlace | null): string | null {
+  if (vendor !== 'codex' || place?.ok !== true) return null
+  // A name in a path (`skills/human-review/SKILL.md`) is no call.
+  const called = new Set(prompt.match(/(?<![\w./-])\/[A-Za-z0-9][\w-]*(?![\w/-])/g))
+  const missing = (place.skills ?? []).map((name) => `/${name}`).filter((name) => called.has(name))
+  return missing.length === 0 ? null : `A run on Codex does not have ${missing.join(' and ')}: choose Claude Code to use the project's own skills.`
 }
 
 /** «Fill in Name, Model and Prompt.»; null when none is empty. */

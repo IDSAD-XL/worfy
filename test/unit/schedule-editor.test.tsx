@@ -349,6 +349,25 @@ describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
   })
 })
 
+describe("a prompt that calls a private skill of the Project (worfy-polish 369)", () => {
+  const line = (): string | undefined => within(dialog()).queryByTestId('schedule-codex-skills')?.textContent ?? undefined
+
+  it('on Codex the editor says beside the Prompt that the skill is not there, and Accept still goes; nothing on Claude Code or for a path', async () => {
+    await editor(undefined, { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: [], skills: ['human-review'] } }) })
+    change('Name', 'daily-review')
+    change('Model', 'gpt-5.5-codex')
+    change('Prompt', 'Run /human-review for each open PR.')
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    expect(line()).toBeUndefined()
+    change('Vendor', 'codex')
+    change('Model', 'gpt-5.5-codex')
+    expect(line()).toBe("A run on Codex does not have /human-review: choose Claude Code to use the project's own skills.")
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+    change('Prompt', 'Read skills/human-review/SKILL.md and /human-reviews.')
+    expect(line()).toBeUndefined()
+  })
+})
+
 describe('a Project over several repositories (worfy-polish 343)', () => {
   const SEVERAL = { ok: true, repositories: ['api', 'apps/web'] }
   const BROKEN = { ok: false, error: 'A run cannot work in this project: apps/web is not the top of a git repository.' }

@@ -334,7 +334,7 @@ describe('the form of a service', () => {
     pick('Jira and Confluence')
     // Both ways of the service (worfy-integrations ticket 09): its sign-in page, and the API token, which is picked.
     expect(within(form()).getByRole('radio', { name: 'Sign in with Atlassian' })).toHaveProperty('disabled', false)
-    expect(within(form()).getByRole('radio', { name: 'API token (e-mail and token)' })).toHaveProperty('checked', true)
+    expect(within(form()).getByRole('radio', { name: 'API token (e-mail and token)' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByTestId('add-integration-token-note').textContent).toContain('organization admin turned on API token sign-in')
     expect(within(form()).getByRole('button', { name: 'Where to get a token' })).toBeTruthy()
     fireEvent.change(within(form()).getByLabelText('Label'), { target: { value: 'Jira — client A' } })
@@ -495,7 +495,7 @@ describe('a row that does not say how it signs in', () => {
     open({ service: row.key })
     await flush()
     expect(within(form()).queryByLabelText('API token')).toBeNull()
-    expect((within(form()).getByRole('radio', { name: 'No sign-in' }) as HTMLInputElement).checked).toBe(true)
+    expect(within(form()).getByRole('radio', { name: 'No sign-in' }).getAttribute('aria-checked')).toBe('true')
     expect(within(form()).queryByRole('radio', { name: `Sign in with ${row.defaultLabel}` })).toBeNull()
     expect(screen.getByTestId('add-integration-save').textContent).toBe('Add')
     await save()
