@@ -2092,21 +2092,33 @@
   white-space: pre-line;
 }
 
-/* A message that was not sent and waits beside the field (worfy-polish ticket 377, ApartMessage.tsx). */
+/* The messages that were not sent and wait beside the field (worfy-polish ticket 377, ApartMessage.tsx). */
+.w-aparts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+/* On a Node: more of them than there is room for scroll, and the field stays. */
+.w-aparts[data-compact] {
+  flex: 0 1 auto;
+  gap: var(--space-1);
+  min-height: 0;
+  margin: 0 var(--space-3) var(--space-2);
+  overflow: auto;
+}
 .w-apart {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
   background: var(--surface);
   font-size: var(--text-12);
 }
-.w-apart[data-compact] {
-  flex: none;
-  margin: 0 var(--space-3) var(--space-2);
+.w-aparts[data-compact] .w-apart {
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
   font-size: var(--text-11);
 }
@@ -2129,7 +2141,7 @@
   --button-height: var(--button-height-m);
   font-size: var(--text-12);
 }
-.w-apart[data-compact] .w-apart__back {
+.w-aparts[data-compact] .w-apart__back {
   --button-height: var(--button-height-s);
   font-size: var(--text-11);
 }

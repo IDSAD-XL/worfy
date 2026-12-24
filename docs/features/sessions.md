@@ -213,7 +213,8 @@ the transcript before sending again", also after another view or a restart, unti
 A command goes alone. When a text that starts with "/" was typed meanwhile, or the refused message starts with it, the
 message does not join the field: it waits under it, or on the Session Node, in a box with its text and the names of its
 files, "Not sent" or "May have been sent…", and the button "Put back". The button puts it before what is in the field; it
-is off, with the reason in its tooltip, while the field holds a text and one of the two is a command. A waiting message
+is off, with the reason in its tooltip, while the field holds a text and one of the two is a command. Two messages that
+wait stand in two boxes, each with its own button. A waiting message
 is kept as a draft is: it is there after another view and a restart, and goes with its Node. Its files count against the 20 of the next message.
 
 "/" at the start of the field or after a space or a line break opens the menu of

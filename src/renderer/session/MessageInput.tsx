@@ -21,7 +21,7 @@ import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
 import { opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { ApartMessage } from './ApartMessage'
+import { ApartMessages } from './ApartMessage'
 import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
@@ -715,7 +715,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         {problems.join('\n')}
       </div>
     ) : null
-  const apart = <ApartMessage draft={key} onPutBack={masking.putBack} />
+  const apart = <ApartMessages draft={key} onPutBack={masking.putBack} />
   const attachments = chips.length > 0 ? <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} /> : null
   const fieldElement = (
     <textarea

@@ -339,7 +339,7 @@ describe('a file dropped on the Node of a Session worfy runs', () => {
     expect(await drop(node, [text()])).toBe(true)
     expect(onParentDrop).not.toHaveBeenCalled()
     expect(node.hasAttribute('data-dragging')).toBe(false)
-    // Taken by the end of the test: its draft must not reach the storage of the next one.
+    // The attachment is there before the test ends: a late one is stored as the draft of a later test's Node.
     await vi.waitFor(() => expect(chips()).toHaveLength(1))
   })
 

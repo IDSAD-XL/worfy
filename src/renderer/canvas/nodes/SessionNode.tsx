@@ -28,7 +28,7 @@ import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
-import { ApartMessage } from '../../session/ApartMessage'
+import { ApartMessages } from '../../session/ApartMessage'
 import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
@@ -857,7 +857,7 @@ function LiveSessionNode({
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
-      <ApartMessage draft={draftId} between={BETWEEN} compact />
+      <ApartMessages draft={draftId} between={BETWEEN} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
         <input
           style={styles.input}

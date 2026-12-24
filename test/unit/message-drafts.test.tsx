@@ -457,6 +457,76 @@ describe('the Session view field keeps its draft', () => {
       expect(localStorage.length).toBe(0)
     })
 
+    /** Sends each message from a field made again, then holds the answers: `answer(index, reason)` gives one; what is sent later goes. */
+    const several = async (...messages: string[]) => {
+      const fails: ((reason: string) => void)[] = []
+      const onSend = () => (fails.length < messages.length ? new Promise<string | null>((done) => fails.push(done)) : Promise.resolve(null))
+      for (const message of messages) {
+        const one = await mount(onSend)
+        await one.type(message)
+        await one.clickSend()
+        one.view.unmount()
+      }
+      const last = await mount(onSend)
+      return { ...last, answer: (index: number, reason = REFUSED) => act(async () => fails[index]?.(reason)) }
+    }
+    const waiting = () => screen.queryAllByTestId('apart-message-text').map((each) => each.textContent)
+    const putBackAt = (index: number) => act(async () => void fireEvent.click(screen.getAllByTestId('apart-message-back')[index] as HTMLElement))
+
+    it('a command and a text that both wait never join: each has its own button', async () => {
+      const { type, clickSend, field, answer, send, drafts, view } = await several('/clear', 'look at it')
+      await type('look at it')
+      await answer(0)
+      await type('/compact')
+      await answer(1)
+      expect(field().value).toBe('/compact')
+      expect(waiting()).toEqual(['/clear', 'look at it'])
+      await type('')
+      await putBackAt(1)
+      expect(field().value).toBe('look at it')
+      expect(waiting()).toEqual(['/clear'])
+      expect(button().getAttribute('aria-disabled')).toBe('true')
+      await clickSend()
+      await putBackAt(0)
+      expect(field().value).toBe('/clear')
+      expect(waiting()).toEqual([])
+      await clickSend()
+      expect(send.mock.calls.map(([message]) => message.text)).toEqual(['look at it', '/clear'])
+      view.unmount()
+      drafts.flushDrafts()
+      expect(stored()).toEqual({})
+    })
+
+    it('read back in any order of the storage, they stand as they came, and one more never takes the place of another', async () => {
+      const KEY = `${STORED}chat:p1/n1`
+      localStorage.setItem(`${KEY}#apart-10`, 'the tenth')
+      localStorage.setItem(`${KEY}#apart-9`, 'the ninth')
+      await refuse('one more', '/compact')
+      expect(waiting()).toEqual(['the ninth', 'the tenth', 'one more'])
+    })
+
+    it('a message that waits and a second one that may have been sent: each keeps its text, and the second alone is marked', async () => {
+      const { type, answer } = await several('look at the logs', 'and the tests')
+      await type('/compact')
+      await answer(0)
+      await answer(1, 'agent.send: Mini is unreachable')
+      expect(waiting()).toEqual(['look at the logs', 'and the tests'])
+      expect(screen.getAllByTestId('apart-message-why').map((each) => each.textContent)).toEqual(['Not sent', MAY])
+    })
+
+    it.each([
+      ['before one sent later that is back', 0, 1],
+      ['after one sent earlier that is back', 1, 0],
+    ])('«Put back» puts it %s: in the order they were sent', async (_name, waits, back) => {
+      const { type, field, answer } = await several('the first', 'the second')
+      await type('/compact')
+      await answer(waits)
+      await type('typed')
+      await answer(back)
+      await putBack()
+      expect(field().value).toBe('the first\n\nthe second\n\ntyped')
+    })
+
     it('one that may have been sent says so beside the field, and still once it is back in it', async () => {
       const { type, field } = await refuse('look at the logs', '/compact', 'agent.send: Mini is unreachable')
       expect(screen.getByTestId('apart-message-why').textContent).toBe(MAY)

@@ -4,7 +4,7 @@ import { CATEGORIES, enabledCategories, LEVELS, VALUE_TYPES, type MaskingCategor
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke, showSubscribeError, subscribe } from '../../ipc'
-import { draftKey, keepDraftMasking, readDraftMasking, useDraftMasking, type Back, type DraftMasking, type DraftSession, type KeptPlace } from '../drafts'
+import { draftKey, keepDraftMasking, useDraftMasking, type Back, type DraftMasking, type DraftSession, type KeptPlace } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
@@ -342,7 +342,7 @@ export function useInputMasking(sessionId: string | null, conversation: string |
           if (!back.text && !back.files) return
           const [hereThen, byProject] = [hereNow.current, projectNow.current]
           const joined = (now: DraftMasking | null) => choicesBack(now, stored, override ?? undefined, back, hereThen, byProject)
-          if (back.apart) keepDraftMasking(back.key, joined(readDraftMasking(back.key)))
+          if (back.apart) keepDraftMasking(back.key, joined(null))
           else setStored(joined)
         },
       }

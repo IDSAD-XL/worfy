@@ -136,8 +136,9 @@ then:
   back. So does a file still being attached to the draft, also when the view it was dropped in is gone. A refused text
   comes back before the typed one, and its «Send as is» does not come with it: the placeholders stay closed. A level the
   person chose for either of the two stays chosen even when the Project hides as much at that moment, so weaker settings
-  saved later, with the field open or closed, do not weaken the message. Off and Detect only hide nothing: beside them the
-  message goes by the Project's settings.
+  saved later, with the field open or closed, do not weaken the message. Stricter settings saved later do not raise it
+  either: the message goes by the level chosen, with the text joined to it, and the shield shows that level.
+  Off and Detect only hide nothing: beside them the message goes by the Project's settings.
 - A command was typed there, or the message is one: it waits beside the field with its level and its «Send as is», the
   field keeps its own, and «Put back» joins them by these rules.
 - Nothing comes back, as with a message of comments alone: no level comes back.
