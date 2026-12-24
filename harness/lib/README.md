@@ -20,6 +20,10 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   there in any permission mode (a refusal in a Session no person is at and on Codex, `ask` in a manual Claude Code
   Session), and `test/contract/guard-policy-parity.test.ts` of the worfy repository holds the list
   to the policy's.
+- `scheduled-run-command.mjs` — what a scheduled run may not write to GitHub without a person: a push, a pull request, a
+  comment, a review, a merge, a writing `gh api` or `curl`, found in a shell command read as text. `hooks/guard.mjs` asks
+  it on Codex. It is built from the function the worfy app asks on Claude Code, so nobody edits it here: a test of the
+  worfy repository is red when it is not what the app's source gives.
 - `workflow-move.cjs` — the move of a project's workflow files between Full mode and Silent mode: the paths that
   move, the checks before it (clean trees, open PRs of the tickets' branches, Full mode for several repositories), the
   copy and the commit on each side, the rollback, and the marker of a move under way that the next move reads to

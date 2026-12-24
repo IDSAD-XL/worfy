@@ -84,14 +84,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount({ busy = false, onInterrupt = () => undefined, answer = () => Promise.resolve(null) }: { busy?: boolean; onInterrupt?: () => void; answer?: () => Promise<string | null> } = {}) {
+async function mount({ busy = false, onInterrupt = () => undefined, answer = () => Promise.resolve(null), node = ++mounts }: { busy?: boolean; onInterrupt?: () => void; answer?: () => Promise<string | null>; node?: number } = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
-  render(
+  const view = render(
     <MessageInput
       sessionId="s"
       // A draft key of its own: a draft a test before this one still has to write (drafts.ts writes after a delay, in a
       // module vi.resetModules left behind) never reaches this field.
-      draft={`chat:p-00000001/node-${++mounts}`}
+      draft={`chat:p-00000001/node-${node}`}
       busy={busy}
       history={[]}
       recipient="Session"
@@ -114,7 +114,7 @@ async function mount({ busy = false, onInterrupt = () => undefined, answer = () 
       fireEvent.keyDown(field, { key: 'Enter' })
     })
   }
-  return { field, paste, send }
+  return { view, field, paste, send }
 }
 
 /** The sheet, once main answered what the paste holds. */
@@ -266,6 +266,58 @@ describe('the sheet is modal (review round 1)', () => {
     await act(async () => refuse())
     await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
     await vi.waitFor(() => expect(field.value).toBe(`the first\n\nsee ${text.replace(KEY, '‹API_KEY_1›')}, thanks`))
+  })
+
+  // worfy-polish ticket 377: the message was sent from a field that is gone, so the one with the sheet has not sent it.
+  it.each([
+    ['in place of the selection', 'see old, thanks', (pasted: string) => `the first\n\nsee ${pasted}, thanks`],
+    ['into an empty field: parted from the message', '', (pasted: string) => `the first\n\n${pasted}`],
+  ])('and in the field made again: %s', async (_name, typed, whole) => {
+    let refuse: () => void = () => undefined
+    const node = ++mounts
+    const one = await mount({ node, answer: () => new Promise((done) => (refuse = () => done('Session is not running'))) })
+    const type = (field: HTMLTextAreaElement, value: string) => act(async () => void fireEvent.change(field, { target: { value } }))
+    await type(one.field, 'the first')
+    await one.send()
+    await act(async () => one.view.unmount())
+    const { field, paste } = await mount({ node })
+    if (typed !== '') await type(field, typed)
+    await act(async () => {
+      if (typed !== '') field.setSelectionRange(4, 7)
+      fireEvent.select(field)
+    })
+    const text = pasteOf(300)
+    await paste(text)
+    const sheet = await openSheet()
+    await act(async () => refuse())
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await vi.waitFor(() => expect(field.value).toBe(whole(text.replace(KEY, '‹API_KEY_1›'))))
+  })
+
+  it('a message that comes back into the middle of the selection is not taken out by the paste', async () => {
+    const drafts = await import('../../src/renderer/session/drafts')
+    const refusals: (() => void)[] = []
+    const answer = () => new Promise<string | null>((done) => refusals.push(() => done('Session is not running')))
+    const node = ++mounts
+    for (const message of ['the first', 'the second']) {
+      const { view, field, send } = await mount({ node, answer })
+      await act(async () => void fireEvent.change(field, { target: { value: message } }))
+      await send()
+      await act(async () => view.unmount())
+    }
+    const { field, paste } = await mount({ node })
+    await act(async () => void fireEvent.change(field, { target: { value: 'typed' } }))
+    await act(async () => refusals[0]?.())
+    await act(async () => {
+      field.setSelectionRange(0, field.value.length)
+      fireEvent.select(field)
+    })
+    const text = pasteOf(300)
+    await paste(text)
+    const sheet = await openSheet()
+    await act(async () => refusals[1]?.())
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await vi.waitFor(() => expect(drafts.readDraft(`chat:p-00000001/node-${node}`)).toBe(`${text.replace(KEY, '‹API_KEY_1›')}\n\nthe second\n\ntyped`))
   })
 
   it('Esc with the focus in the field closes the sheet and leaves a busy agent running', async () => {

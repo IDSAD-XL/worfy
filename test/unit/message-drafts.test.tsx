@@ -355,6 +355,189 @@ describe('the Session view field keeps its draft', () => {
     expect(drafts.readDraft(key)).toBe('the first\n\nthe next')
   })
 
+  // worfy-polish ticket 377. The first field goes while its message is on its way; the one made again sends the second.
+  describe('two messages refused one after the other', () => {
+    const two = async () => {
+      const refusals: (() => void)[] = []
+      const onSend = () => new Promise<string | null>((done) => refusals.push(() => done('The Session is not running')))
+      const one = await mount(onSend)
+      await one.type('the first')
+      await one.clickSend()
+      one.view.unmount()
+      const again = await mount(onSend)
+      await again.type('the second')
+      await again.clickSend()
+      return { ...again, refuse: (index: number) => act(async () => refusals[index]?.()) }
+    }
+
+    it.each([[[0, 1]], [[1, 0]]])('come back in the order they were sent, before what was typed since (answers in the order %j)', async (order) => {
+      const { type, field, refuse } = await two()
+      await type('typed')
+      for (const index of order) await refuse(index)
+      expect(field().value).toBe('the first\n\nthe second\n\ntyped')
+    })
+
+    it('and into an empty field', async () => {
+      const { field, refuse } = await two()
+      await refuse(0)
+      await refuse(1)
+      expect(field().value).toBe('the first\n\nthe second')
+    })
+
+    it.each([
+      ['edited', 'the FIRST\n\ntyped'],
+      ['gone on with', 'the first and more'],
+    ])('the first one %s by then: the second comes before it, and splits nothing', async (_name, now) => {
+      const { type, field, refuse } = await two()
+      await refuse(0)
+      await type(now)
+      await refuse(1)
+      expect(field().value).toBe(`the second\n\n${now}`)
+    })
+  })
+
+  // worfy-polish ticket 377: a command goes alone.
+  describe('a refused message and a command', () => {
+    const REFUSED = 'The Session is not running'
+    const MAY = 'May have been sent: check the transcript before sending again'
+    const apart = () => screen.queryByTestId('apart-message')
+    const button = () => screen.getByTestId('apart-message-back')
+    const putBack = () => act(async () => void fireEvent.click(button()))
+    /** `message` is refused, with `reason`, once `typed` is in the field; what is sent later goes. */
+    const refuse = async (message: string, typed: string, reason = REFUSED) => {
+      let fail: ((reason: string) => void) | null = null
+      const field = await mount(() => (fail === null ? new Promise<string | null>((done) => (fail = done)) : Promise.resolve(null)))
+      await field.type(message)
+      await field.clickSend()
+      await field.type(typed)
+      await act(async () => fail?.(reason))
+      return field
+    }
+
+    it('typed meanwhile: the command goes alone, the message waits beside the reason and comes back by one button', async () => {
+      const { type, clickSend, field, send } = await refuse('look at the logs', ' /compact')
+      expect(field().value).toBe(' /compact')
+      expect(screen.getByTestId('input-error').textContent).toBe(REFUSED)
+      expect(screen.getByTestId('apart-message-why').textContent).toBe('Not sent')
+      expect(screen.getByTestId('apart-message-text').textContent).toBe('look at the logs')
+      // Not into the command: the button says why it is off.
+      expect(button().getAttribute('aria-disabled')).toBe('true')
+      expect(button().title).toBe('A command goes alone: send what is in the field first, or clear it')
+      await putBack()
+      expect(field().value).toBe(' /compact')
+      await clickSend()
+      expect(send.mock.calls.map(([message]) => message.text)).toEqual(['look at the logs', ' /compact'])
+      await type('and the tests')
+      expect(button().getAttribute('aria-disabled')).toBeNull()
+      await putBack()
+      expect(field().value).toBe('look at the logs\n\nand the tests')
+      expect(apart()).toBeNull()
+      // At once: a crash now loses nothing.
+      expect(stored()).toEqual({ 'chat:p1/n1': 'look at the logs\n\nand the tests' })
+    })
+
+    it('a command refused with a text typed meanwhile waits too: neither becomes a part of the other', async () => {
+      const { field, clickSend } = await refuse('/compact', 'look at the logs')
+      expect(field().value).toBe('look at the logs')
+      await clickSend()
+      await putBack()
+      expect(field().value).toBe('/compact')
+    })
+
+    it('the message waits over a reload, and goes with its Node', async () => {
+      const { view, drafts } = await refuse('look at the logs', '/compact')
+      drafts.flushDrafts()
+      view.unmount()
+      vi.resetModules()
+      const again = await mount()
+      expect(again.field().value).toBe('/compact')
+      expect(screen.getByTestId('apart-message-text').textContent).toBe('look at the logs')
+      act(() => again.drafts.dropGoneDrafts('p1', layout(node('n1')), layout()))
+      expect(apart()).toBeNull()
+      expect(localStorage.length).toBe(0)
+    })
+
+    /** Sends each message from a field made again, then holds the answers: `answer(index, reason)` gives one; what is sent later goes. */
+    const several = async (...messages: string[]) => {
+      const fails: ((reason: string) => void)[] = []
+      const onSend = () => (fails.length < messages.length ? new Promise<string | null>((done) => fails.push(done)) : Promise.resolve(null))
+      for (const message of messages) {
+        const one = await mount(onSend)
+        await one.type(message)
+        await one.clickSend()
+        one.view.unmount()
+      }
+      const last = await mount(onSend)
+      return { ...last, answer: (index: number, reason = REFUSED) => act(async () => fails[index]?.(reason)) }
+    }
+    const waiting = () => screen.queryAllByTestId('apart-message-text').map((each) => each.textContent)
+    const putBackAt = (index: number) => act(async () => void fireEvent.click(screen.getAllByTestId('apart-message-back')[index] as HTMLElement))
+
+    it('a command and a text that both wait never join: each has its own button', async () => {
+      const { type, clickSend, field, answer, send, drafts, view } = await several('/clear', 'look at it')
+      await type('look at it')
+      await answer(0)
+      await type('/compact')
+      await answer(1)
+      expect(field().value).toBe('/compact')
+      expect(waiting()).toEqual(['/clear', 'look at it'])
+      await type('')
+      await putBackAt(1)
+      expect(field().value).toBe('look at it')
+      expect(waiting()).toEqual(['/clear'])
+      expect(button().getAttribute('aria-disabled')).toBe('true')
+      await clickSend()
+      await putBackAt(0)
+      expect(field().value).toBe('/clear')
+      expect(waiting()).toEqual([])
+      await clickSend()
+      expect(send.mock.calls.map(([message]) => message.text)).toEqual(['look at it', '/clear'])
+      view.unmount()
+      drafts.flushDrafts()
+      expect(stored()).toEqual({})
+    })
+
+    it('read back in any order of the storage, they stand as they came, and one more never takes the place of another', async () => {
+      const KEY = `${STORED}chat:p1/n1`
+      localStorage.setItem(`${KEY}#apart-10`, 'the tenth')
+      localStorage.setItem(`${KEY}#apart-9`, 'the ninth')
+      await refuse('one more', '/compact')
+      expect(waiting()).toEqual(['the ninth', 'the tenth', 'one more'])
+    })
+
+    it('a message that waits and a second one that may have been sent: each keeps its text, and the second alone is marked', async () => {
+      const { type, answer } = await several('look at the logs', 'and the tests')
+      await type('/compact')
+      await answer(0)
+      await answer(1, 'agent.send: Mini is unreachable')
+      expect(waiting()).toEqual(['look at the logs', 'and the tests'])
+      expect(screen.getAllByTestId('apart-message-why').map((each) => each.textContent)).toEqual(['Not sent', MAY])
+    })
+
+    it.each([
+      ['before one sent later that is back', 0, 1],
+      ['after one sent earlier that is back', 1, 0],
+    ])('«Put back» puts it %s: in the order they were sent', async (_name, waits, back) => {
+      const { type, field, answer } = await several('the first', 'the second')
+      await type('/compact')
+      await answer(waits)
+      await type('typed')
+      await answer(back)
+      await putBack()
+      expect(field().value).toBe('the first\n\nthe second\n\ntyped')
+    })
+
+    it('one that may have been sent says so beside the field, and still once it is back in it', async () => {
+      const { type, field } = await refuse('look at the logs', '/compact', 'agent.send: Mini is unreachable')
+      expect(screen.getByTestId('apart-message-why').textContent).toBe(MAY)
+      expect(screen.queryByTestId('input-error')).toBeNull()
+      await type('')
+      await putBack()
+      expect(field().value).toBe('look at the logs')
+      expect(screen.getByTestId('input-error').textContent).toBe(MAY)
+    })
+  })
+
   // A message to a Session of a Linked machine whose answer the link lost (worfy-polish ticket 319).
   describe('when the link lost the answer to a send', () => {
     const MAY = 'May have been sent: check the transcript before sending again'

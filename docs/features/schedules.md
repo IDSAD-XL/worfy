@@ -236,23 +236,29 @@ roots are the run's worktree, its folder of temporary files and the Session's sc
 its `.scratch` are not. A Session without a person does not change its permission mode. It does not start Autopilot:
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
-**What a run writes to GitHub waits for the owner.** On Claude Code, `git push`, `gh pr create` and every other write to
-GitHub of a run wait for the owner's Allow or Deny in park, through Bash, PowerShell and Monitor alike, in every
-Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses them:
+**What a run writes to GitHub waits for the owner.** `git push`, `gh pr create` and every other write to GitHub of a run
+never go out by themselves, on Claude Code and on Codex by one rule. On Claude Code they wait for the owner's Allow or Deny
+in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
+notification; no answer within 60 minutes refuses them. Codex has no way to wait, so the Harness guard refuses them at
+once: the run leaves its commits on its branch and shows in its last message the text it would have posted
+([Skills, agents and hooks](skills-agents-and-hooks.md)). Without the Harness nothing holds a run on Codex. What counts as a
+write:
 
 - a comment, a review, a merge, an edit or a close of a pull request, an issue, a release: any command of `gh` that worfy
   does not know to only read, an alias or an extension too;
-- `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query;
+- `gh api` with a writing method or a body, and a GraphQL call that is not plainly a query, a query the shell appends the
+  text of a variable to among them (`'query { … }'$MORE`); a variable as a value inside the query is fine;
 - `curl`, `wget` and the web commands of PowerShell when they write to github.com.
 
 It finds them inside other commands too: in `$(…)`, `bash -lc`, a here-document given to a shell, `find -exec`, `cmd /c`,
-an assignment or a block of PowerShell.
+an assignment or a block of PowerShell. A command it cannot read, one nested more than eight levels deep for example, waits
+like a write.
 
 Reading goes without a question: `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checkout`, `gh api` with GET, `git fetch`.
 The command is read as text: a script of the repository that runs `gh` or `git push` inside is not seen, nor is a write
-through an MCP server. On Codex the Harness guard refuses `git push` and `gh pr create` at once and nothing else of this
-list ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner
-allows the push.
+through an MCP server. Codex on Windows does not say which shell runs a command, so there it is read as PowerShell and as
+Bash, and waits when either reading finds a write. A PR comes only when the prompt asks for one and the owner allows the
+push.
 
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
 "Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
@@ -469,7 +475,9 @@ nothing.
 **The run's own approval policy** ([ADR-0098](../adr/0098-approval-policy.md), its Amendment for scheduled runs): the
 roots are the run's own folders, the rest of worfy's data folder is a hard deny, and `git push` and `gh pr create` have
 no allow rule. On Claude Code a hook on each shell call finds what writes to GitHub and asks the policy first: a hard deny
-is refused at once, anything else waits for the owner. The Session gets the Project's private skills only together with
+is refused at once, anything else waits for the owner. On Codex the guard hook of the Harness asks the same function: the
+Harness runs with plain Node, so `scripts/build-scheduled-rule.mjs` builds the function into one module of it, and a test is
+red when the module is not what the app's source gives. The Session gets the Project's private skills only together with
 that hook. The Session starts through the seam of the Vendors ([ADR-0094](../adr/0094-vendor-seam.md)), so Claude
 Code and Codex take one path, and carries the mark `WORFY_SCHEDULED_RUN`.
 
@@ -487,7 +495,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
-| The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts` |
+| The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts`; on Codex `harness/hooks/guard.mjs` with `harness/lib/scheduled-run-command.mjs` |
 | What the Session of a run is told of its last message | `SCHEDULED_RUN_INSTRUCTIONS` in `src/main/vendors/claude/options.ts` |
 | The Project's private skills of a run, and their names for the Assistant and the editor | `src/main/schedules/skills.ts`, `codexSkillsLine` in `src/shared/schedules/acceptance.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
@@ -499,7 +507,8 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
 `test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
-`test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/contract/schedule-accept-place.test.ts`,
+`test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/unit/scheduled-rule-build.test.ts`,
+`test/contract/scheduled-run-writes.test.ts`, `test/contract/schedule-accept-place.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
