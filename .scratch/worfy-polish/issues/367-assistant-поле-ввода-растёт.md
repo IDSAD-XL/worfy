@@ -20,11 +20,26 @@ Source: сообщение владельца со снимком экрана, 
 
 ## Готово, когда
 
-- [ ] Test: черновик переживает закрытие панели и перезапуск, уходит с отправкой.
-- [ ] Снимки на тёмной и светлой теме: одна строка, четыре строки, больше предела; рядом поле Session для сравнения отступов.
-- [ ] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
+- [x] Test: черновик переживает закрытие панели и перезапуск, уходит с отправкой.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-panel.test.tsx test/unit/growing-field.test.tsx` exit 0 · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
+- [x] Снимки на тёмной и светлой теме: одна строка, четыре строки, больше предела; рядом поле Session для сравнения отступов.
+- [x] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 9 mutants red · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/assistant/AssistantPanel.tsx`, `src/renderer/assistant/assistant.css`, `src/renderer/session/drafts.ts`, `src/renderer/session/MessageInput.tsx`
+
+## Итог
+
+Поле Assistant-а растёт тем же приёмом, что поле Session: приём вынесен из `MessageInput.tsx` в `src/renderer/session/growing-field.ts`, предел
+у обоих 200 px. Одна строка — 26 px, вровень с кнопкой Send; дальше Send остаётся у нижнего края. Поле меряется ещё раз при смене ширины: так
+черновик, прочитанный в закрытой секции, получает свою высоту, когда её откроют.
+
+Черновик лежит в `drafts.ts` под ключом `assistant`, один на Machine. Изменение поведения: Send очищает поле сразу, а не после ответа main; если
+main сообщение не взял, текст возвращается, если в поле ещё ничего не набрали.
+
+Снимки просмотрены: 1, 4 и 30 строк на тёмной и светлой теме, рядом поле Session. Высота поля Assistant-а 26, 80 и 200 px, поля Session 44, 96 и
+200 px. Сняты в Chromium со страницы с настоящими компонентами и поддельным main, без Electron и без данных владельца. В PR их нет: картинке в
+`.scratch` нужна отметка человека, пути названы в отчёте исполнителя.
