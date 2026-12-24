@@ -25,7 +25,7 @@ export const RUNNER_REFERENCE_START = {
  */
 export const RUNNER_PROBE = {
   /**
-   * Windows: the median over the 8 windows-e2e runners of one run (450, 530, 536, 561, 672, 676, 697 and
+   * Windows: the median over the 8 windows-e2e runners of one run (450, 530, 554, 561, 672, 676, 697 and
    * 735 ms, each the median of 7 starts). No macOS number: two runners were measured, and there the probe
    * swung by a factor of two from start to start, so macOS keeps the plain limits until its logs give one.
    */
