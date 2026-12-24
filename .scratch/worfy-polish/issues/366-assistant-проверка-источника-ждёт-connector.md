@@ -32,10 +32,14 @@ Source: сообщение владельца со снимком экрана, 
 
 ## Готово, когда
 
-- [ ] Test: первый ответ пуст, connector появляется позже: сообщение уходит один раз; не появился за срок: отказ до модели с причиной.
-- [ ] Test: tools connector-а приходят позже статуса; чужой сервер, появившийся позже, по-прежнему отказ до модели.
-- [ ] Test: ошибка на каждом шаге даёт в Settings причину с названием шага, без текста ошибки и без имён других connector-ов.
-- [ ] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
+- [x] Test: первый ответ пуст, connector появляется позже: сообщение уходит один раз; не появился за срок: отказ до модели с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+- [x] Test: tools connector-а приходят позже статуса; чужой сервер, появившийся позже, по-прежнему отказ до модели.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-check.test.ts test/unit/connector-check-options.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+- [x] Test: ошибка на каждом шаге даёт в Settings причину с названием шага, без текста ошибки и без имён других connector-ов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-error-kind.test.ts test/unit/assistant-source-check.test.ts test/unit/assistant-check-scheduler.test.ts --repeats 9` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
+- [x] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: «Check now» у Slack и у Jira заканчивается успехом или понятной причиной.
   - needs: mac stable
