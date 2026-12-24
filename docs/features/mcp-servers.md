@@ -186,8 +186,8 @@ signs in to and keeps on this Machine; the whole Feature is on [Integrations](in
 - An enabled Integration of the Project is a server of worfy's: its row shows the label as the name, the server name in
   the tooltip, and the source `worfy integration`. Claude Code and Codex never see its token.
 - When the service refused the sign-in the row needs a sign-in and says «Sign-in needed: <label>…». Sign in of an
-  Integration that signs in through the service's page opens worfy's sign-in window — never Claude Code's or Codex's
-  sign-in; one that signs in with a token gets its new token in Project settings → Integrations.
+  Integration that signs in through the service's page is worfy's own, in the user's default browser or a worfy window
+  ([a sign-in that goes on](integrations.md#a-sign-in-that-goes-on)) — never Claude Code's or Codex's sign-in; one that signs in with a token gets its new token in Project settings → Integrations.
 - An Integration the Project turned on after the Session started stands in the group «Enabled in this Project after this
   Session started.», whose Restart Session restarts the Session with the same conversation and gives it the
   Integration. Only a Session a person is at has that group.

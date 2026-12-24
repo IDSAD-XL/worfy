@@ -274,7 +274,7 @@ describe('sign-in with OAuth', () => {
     await oauth.signIn(id)
     expect(destroyedWindows).toEqual([partitionOf(id)])
     pageRefuses = true
-    await expect(oauth.signIn(id)).rejects.toThrow(/the service did not sign you in: access_denied/u)
+    await expect(oauth.signIn(id)).rejects.toThrow(/the service did not sign you in: the sign-in was cancelled or refused on its page/u)
     expect(windows).toEqual([partitionOf(id), partitionOf(id)])
     expect(destroyedWindows).toEqual(windows)
     // Nothing of the refused sign-in is left: the next one opens.
@@ -432,6 +432,61 @@ describe('an expired access token, through the proxy', () => {
   })
 })
 
+// worfy-polish ticket 364, review round 1: a refresh the service answers slowly, and a new sign-in or a Sign out that is
+// over before that answer. What came last stands, whatever the old refresh brings.
+describe('a refresh overtaken by', () => {
+  /** An Integration signed in whose refresh waits at the service; `release` lets its answer through. */
+  async function refreshing(refused: boolean): Promise<{ id: string; call: Promise<unknown>; release: () => void }> {
+    let release = (): void => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let reached = (): void => undefined
+    const asked = new Promise<void>((resolve) => (reached = resolve))
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      clearPartition: async () => undefined,
+      scopes: () => ['read', 'write'],
+      fetch: async (input, init) => {
+        const refresh = String(input).endsWith('/token') && String(init?.body).includes('grant_type=refresh_token')
+        if (!refresh) return fetch(input, init)
+        const answer = refused ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : await fetch(input, init)
+        reached()
+        await held
+        return answer
+      },
+    })
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme-client-a')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    stub.expireAccessTokens()
+    const call = whoami(client).catch((error: unknown) => error)
+    await asked
+    return { id, call, release }
+  }
+
+  it.each([
+    ['tokens', false],
+    ['a refusal', true],
+  ])('a new sign-in: its tokens and its client stay when the refresh brings %s', async (_name, refused) => {
+    const { id, call, release } = await refreshing(refused)
+    await oauth.signIn(id)
+    const fresh = secrets()
+    release()
+    await call
+    expect(secrets()).toEqual(fresh)
+    expect(textOf(await whoami(clients[0]!))).toMatch(/^dataset client-/u)
+  })
+
+  it('Sign out: the tokens of the refresh do not sign it in again', async () => {
+    const { id, call, release } = await refreshing(false)
+    await oauth.signOut(id)
+    release()
+    await call
+    expect(Object.keys(secrets()).filter((key) => key.startsWith(`${id}:`))).toEqual([])
+  })
+})
+
 // worfy-polish ticket 330: the token endpoint that fails says nothing about the sign-in. The access token has expired,
 // the refresh meets a failure — a 5xx, a cut connection, a page without a token — and the agent hears that the sign-in
 // could not be refreshed, never «Ask the user to sign in»; the next call refreshes and goes through.
@@ -547,6 +602,27 @@ describe('a refresh the service failed to answer', () => {
 
 // worfy-polish ticket 355: the service has ended the old refresh token by the time the new tokens are written, so a write
 // the system refuses must lose neither. What the file has not is answered from memory until a write goes through.
+describe('the tools asked for by a screen again (worfy-polish ticket 376)', () => {
+  it('while the list goes on, answers with that one; after it, or with another sign-in, asks the service anew', async () => {
+    await stub.close()
+    let lists = 0
+    stub = await startOAuthStub({ mcpDelay: ({ method }) => (method === 'tools/list' ? (++lists, 60) : 0) })
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const [first, second] = await Promise.all([proxy.serviceToolsOf(id), proxy.serviceToolsOf(id)])
+    expect(second).toBe(first)
+    expect(lists).toBe(1)
+    await proxy.serviceToolsOf(id)
+    expect(lists).toBe(2)
+    // Signed in again meanwhile: a list asked with the sign-in before it is not the new one's.
+    const before = proxy.serviceToolsOf(id)
+    store.setSignIn(id, { account: null, site: null, at: '2027-01-01T00:00:00.000Z' })
+    const after = proxy.serviceToolsOf(id)
+    await Promise.all([before, after])
+    expect(lists).toBe(4)
+  })
+})
+
 describe('a refreshed sign-in the disk refuses to keep', () => {
   /** A signed-in Integration with an open Session, and what its secrets were before the refresh. */
   async function signedIn(): Promise<{ id: string; client: Client; before: Record<string, string> }> {
@@ -943,7 +1019,7 @@ describe('a sign-in that ended without a redirect', () => {
   it('a refusal the service redirected back with keeps the client: the service knows it', async () => {
     const id = addOAuth('Acme')
     pageRefuses = true
-    await expect(oauth.signIn(id)).rejects.toThrow(/access_denied/u)
+    await expect(oauth.signIn(id)).rejects.toThrow(/cancelled or refused on its page/u)
     expect(store.hasSecret(id, 'client')).toBe(true)
   })
 })

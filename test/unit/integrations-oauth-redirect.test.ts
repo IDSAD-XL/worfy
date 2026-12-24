@@ -1,10 +1,13 @@
 // The redirect of an OAuth sign-in (worfy-integrations ticket 05): the window catches
 // http://127.0.0.1/worfy-oauth/<id> with its own request hook, the system browser's sign-in comes back to a loopback
 // listener on a random port (RFC 8252). Each takes only the redirect of its own Integration and its own `state`; the
-// window lets no worfy redirect reach 127.0.0.1; the listener closes after its answer and after 10 minutes.
-import { EventEmitter } from 'node:events'
+// window lets no worfy redirect reach 127.0.0.1; the listener closes after its answer, and the page
+// it shows says how the sign-in ended without its code, its state or a text of the service (worfy-polish ticket 364).
+import { createHash } from 'node:crypto'
+import { EventEmitter, once } from 'node:events'
+import { connect } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isSignInRedirect, listenLoopback, redirectOutcome, SIGN_IN_TIMEOUT_MS, windowOpener, type WindowElectron } from '../../src/main/integrations/auth/oauth'
+import { isSignInRedirect, listenLoopback, redirectOutcome, windowOpener, type WindowElectron } from '../../src/main/integrations/auth/oauth'
 
 const ID = 'a1b2c3d4e5f60718'
 const OTHER = 'ffeeddccbbaa0099'
@@ -21,7 +24,8 @@ describe('redirectOutcome', () => {
   })
 
   it('brings the service’s refusal', () => {
-    expect(redirectOutcome(`http://127.0.0.1/worfy-oauth/${ID}?error=access_denied&state=${STATE}`, ID, STATE)).toEqual({ error: 'access_denied' })
+    expect(redirectOutcome(`http://127.0.0.1/worfy-oauth/${ID}?error=access_denied&state=${STATE}`, ID, STATE)).toEqual({ error: 'the sign-in was cancelled or refused on its page' })
+    expect(redirectOutcome(`http://127.0.0.1/worfy-oauth/${ID}?error=server_error&state=${STATE}`, ID, STATE)).toEqual({ error: 'server_error' })
     expect(redirectOutcome(`http://127.0.0.1/worfy-oauth/${ID}?error=x&error_description=Not+allowed&state=${STATE}`, ID, STATE)).toEqual({ error: 'Not allowed' })
   })
 
@@ -111,8 +115,8 @@ function fakeElectron() {
   return { electron, state, window, request, close, hooked: () => hook !== null }
 }
 
-const open = (fake: ReturnType<typeof fakeElectron>, timeoutMs = SIGN_IN_TIMEOUT_MS) =>
-  windowOpener(fake.electron)({ authorizationUrl: new URL('https://auth.example.test/authorize?x=1'), id: ID, state: STATE, partition: `persist:integration-${ID}`, title: 'Sign in', timeoutMs })
+const open = (fake: ReturnType<typeof fakeElectron>) =>
+  windowOpener(fake.electron)({ authorizationUrl: new URL('https://auth.example.test/authorize?x=1'), id: ID, state: STATE, partition: `persist:integration-${ID}`, title: 'Sign in' })
 
 describe('the sign-in window', () => {
   it('opens the page on the Integration’s partition and ends with the code of its own redirect only', async () => {
@@ -159,34 +163,19 @@ describe('the sign-in window', () => {
     expect(fake.state.destroyCalls).toBe(1)
   })
 
-  it('cancelled before any redirect ends the wait with an error and leaves neither the window, nor the hook, nor the timer', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  it('cancelled before any redirect ends the wait with an error and leaves neither the window nor the hook', async () => {
     const fake = fakeElectron()
     const wait = open(fake)
-    expect(vi.getTimerCount()).toBe(1)
     wait.close()
     await expect(wait.outcome).rejects.toThrow(/^The sign-in was ended\.$/u)
     expect(fake.state.destroyed).toBe(true)
     expect(fake.hooked()).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('ends after 10 minutes', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const fake = fakeElectron()
-    const wait = open(fake)
-    vi.advanceTimersByTime(SIGN_IN_TIMEOUT_MS - 1)
-    expect(fake.hooked()).toBe(true)
-    vi.advanceTimersByTime(1)
-    await expect(wait.outcome).rejects.toThrow(/did not finish in 10 minutes/u)
-    expect(fake.hooked()).toBe(false)
-    expect(SIGN_IN_TIMEOUT_MS).toBe(10 * 60 * 1000)
   })
 })
 
 describe('the loopback listener', () => {
   it('listens on 127.0.0.1 on a random port, answers 404 to anything but its redirect, and closes after its answer', async () => {
-    const wait = await listenLoopback({ id: ID, state: STATE, timeoutMs: SIGN_IN_TIMEOUT_MS })
+    const wait = await listenLoopback({ id: ID, state: STATE })
     const port = Number(new URL(wait.redirectUrl).port)
     expect(wait.redirectUrl).toBe(`http://127.0.0.1:${port}/worfy-oauth/${ID}`)
     expect(port).toBeGreaterThan(0)
@@ -194,23 +183,86 @@ describe('the loopback listener', () => {
       expect((await fetch(`http://127.0.0.1:${port}${path}`)).status).toBe(404)
       expect(wait.listening()).toBe(true)
     }
-    const answer = await fetch(`${wait.redirectUrl}?code=the-code&state=${STATE}`)
-    expect(answer.status).toBe(200)
-    expect(await answer.text()).toMatch(/Signed in/u)
+    const page = fetch(`${wait.redirectUrl}?code=the-code&state=${STATE}`)
     await expect(wait.outcome).resolves.toEqual({ code: 'the-code' })
     expect(wait.listening()).toBe(false)
+    // The page waits for how the sign-in ended: the code alone is not a sign-in.
+    wait.close('signed-in')
+    const answer = await page
+    expect(answer.status).toBe(200)
+    expect(await answer.text()).toMatch(/Signed in/u)
     await expect(fetch(`${wait.redirectUrl}?code=again&state=${STATE}`)).rejects.toThrow()
   })
 
-  it('closes after 10 minutes without a redirect', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const wait = await listenLoopback({ id: ID, state: STATE, timeoutMs: SIGN_IN_TIMEOUT_MS })
-    vi.advanceTimersByTime(SIGN_IN_TIMEOUT_MS - 1)
-    expect(wait.listening()).toBe(true)
-    vi.advanceTimersByTime(1)
-    await expect(wait.outcome).rejects.toThrow(/did not finish in 10 minutes/u)
+  it.each([
+    ['signed-in', 200, 'You can close this tab and go back to worfy'],
+    ['failed', 400, 'The service did not complete the sign-in'],
+    ['ended', 400, 'This sign-in was ended in worfy'],
+  ] as const)('its page of a sign-in that ended «%s» carries neither the code nor the state, and nothing may load on it', async (end, status, text) => {
+    const wait = await listenLoopback({ id: ID, state: STATE })
+    const page = fetch(`${wait.redirectUrl}?code=the-code&state=${STATE}`)
+    await wait.outcome
+    wait.close(end)
+    const answer = await page
+    expect(answer.status).toBe(status)
+    expect(answer.headers.get('cache-control')).toBe('no-store')
+    expect(answer.headers.get('content-security-policy')).toMatch(/^default-src 'none'/u)
+    expect(answer.headers.get('referrer-policy')).toBe('no-referrer')
+    const html = await answer.text()
+    expect(html).toContain(text)
+    expect(html).not.toContain('the-code')
+    expect(html).not.toContain(STATE)
+    // The code and the state leave the address bar; the policy lets exactly this script run.
+    const script = /<script>(.*?)<\/script>/u.exec(html)![1]!
+    expect(script).toContain('history.replaceState')
+    // Exactly this policy: no other script, inline or from an address, and nothing else that loads.
+    expect(answer.headers.get('content-security-policy')).toBe(`default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`)
+    expect(html.match(/<script/gu)).toHaveLength(1)
+  })
+
+  it.each([
+    ['access_denied', 'cancelled or refused on the page of the service'],
+    ['server_error', 'The service refused the sign-in'],
+  ])('a refusal (%s) gets its page at once, in worfy`s words and without the service`s', async (error, text) => {
+    const wait = await listenLoopback({ id: ID, state: STATE })
+    const answer = await fetch(`${wait.redirectUrl}?error=${error}&error_description=${encodeURIComponent('<b>person@example.test</b>')}&state=${STATE}`)
+    expect(answer.status).toBe(400)
+    const html = await answer.text()
+    expect(html).toContain(text)
+    expect(html).not.toContain('person@example.test')
+    await expect(wait.outcome).resolves.toEqual({ error: '<b>person@example.test</b>' })
     expect(wait.listening()).toBe(false)
-    vi.useRealTimers()
-    await expect(fetch(`${wait.redirectUrl}?code=late&state=${STATE}`)).rejects.toThrow()
+  })
+
+  it('a POST and a second answer change nothing', async () => {
+    const wait = await listenLoopback({ id: ID, state: STATE })
+    const { port } = new URL(wait.redirectUrl)
+    expect((await fetch(`${wait.redirectUrl}?code=posted&state=${STATE}`, { method: 'POST' })).status).toBe(404)
+    expect(wait.listening()).toBe(true)
+    // A connection opened before the first answer still reaches the listener after it.
+    const second = connect(Number(port), '127.0.0.1')
+    await once(second, 'connect')
+    const page = fetch(`${wait.redirectUrl}?code=the-code&state=${STATE}`)
+    await wait.outcome
+    const answered = once(second, 'data')
+    second.write(`GET /worfy-oauth/${ID}?code=second&state=${STATE} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`)
+    expect(String((await answered)[0])).toMatch(/^HTTP\/1\.1 404/u)
+    second.destroy()
+    await expect(wait.outcome).resolves.toEqual({ code: 'the-code' })
+    wait.close('signed-in')
+    expect((await page).status).toBe(200)
+  })
+
+  it('listens on the port asked for, and on another one when that is taken', async () => {
+    const first = await listenLoopback({ id: ID, state: STATE })
+    const port = Number(new URL(first.redirectUrl).port)
+    const other = await listenLoopback({ id: ID, state: STATE, port })
+    expect(new URL(other.redirectUrl).port).not.toBe(String(port))
+    other.close()
+    first.close()
+    await expect(fetch(first.redirectUrl)).rejects.toThrow()
+    const again = await listenLoopback({ id: ID, state: STATE, port })
+    expect(again.redirectUrl).toBe(first.redirectUrl)
+    again.close()
   })
 })

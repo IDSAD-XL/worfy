@@ -15,7 +15,7 @@ import { flush } from './kit-window'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 const main = vi.hoisted(() => ({
-  answers: {} as Record<string, Answer | ((input: unknown) => Answer)>,
+  answers: {} as Record<string, Answer | ((input: unknown) => Answer | Promise<Answer>)>,
   calls: [] as { channel: string; input: unknown }[],
 }))
 vi.mock('../../src/renderer/ipc', () => ({
@@ -422,10 +422,10 @@ describe('the form of a service', () => {
   })
 })
 
-// worfy-integrations ticket 09: «Sign in with Atlassian» adds the Integration and opens the service's sign-in window
-// (integrations.signIn); then the check and the tools, as after a token. No token field for it.
+// worfy-integrations ticket 09: «Sign in with Atlassian» adds the Integration and opens the service's page in the
+// default browser (integrations.signIn, worfy-polish ticket 364); then the check and the tools, as after a token. No token field for it.
 describe('Sign in with the service', () => {
-  it('Atlassian: «Sign in with Atlassian» adds, signs in in worfy`s window, then checks and counts the tools', async () => {
+  it('Atlassian: «Sign in with Atlassian» adds, signs in in the browser, then checks and counts the tools', async () => {
     main.answers['integrations.signIn'] = { ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } }
     open()
     pick('Jira and Confluence')
@@ -436,7 +436,7 @@ describe('Sign in with the service', () => {
     await save()
     await flush()
     expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: 'atlassian', label: 'Jira — client A', auth: 'oauth' }])
-    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
+    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID, via: 'browser' }])
     expect(asked('integrations.setSecret')).toEqual([])
     expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
     expect(screen.getByTestId('add-integration-result-status').textContent).toBe('Signed in · 1 tool · ~26 tokens')
@@ -451,6 +451,31 @@ describe('Sign in with the service', () => {
     await flush()
     expect(asked('integrations.tools')).toEqual([])
     expect(screen.getByTestId('add-integration-result').textContent).toContain('The sign-in was ended.')
+  })
+
+  it('while the browser is open the form says where to finish it; after a failure the last step offers a worfy window (worfy-polish ticket 364)', async () => {
+    const ends: ((answer: Answer) => void)[] = []
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+    open()
+    pick('Jira and Confluence')
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Sign in with Atlassian' }))
+    await save()
+    expect(within(form()).getByRole('status').textContent).toBe('Finish signing in in your browser')
+    expect((screen.getByTestId('add-integration-save') as HTMLButtonElement).disabled).toBe(true)
+    expect(within(form()).getByRole('button', { name: 'Close' })).toBeTruthy()
+    ends[0]!({ ok: false, error: 'integrations.signIn failed: Jira: the service did not sign you in: access_denied' })
+    await flush()
+    const result = screen.getByTestId('add-integration-result')
+    expect(screen.getByTestId('add-integration-result-status').textContent).toBe('Jira: the service did not sign you in: access_denied')
+    fireEvent.click(within(result).getByRole('button', { name: 'Use a worfy window' }))
+    await flush()
+    expect(asked('integrations.signIn').at(-1)).toEqual({ projectId: PROJECT.id, id: NEW_ID, via: 'window' })
+    expect(within(result).getByRole('status').textContent).toBe('Finish signing in in the worfy window')
+    ends[1]!({ ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } })
+    await flush()
+    expect(screen.getByTestId('add-integration-result-status').textContent).toBe('Signed in · 1 tool · ~26 tokens')
+    expect(within(result).queryByRole('button', { name: 'Use a worfy window' })).toBeNull()
+    expect(asked('integrations.add')).toHaveLength(1)
   })
 })
 
@@ -471,7 +496,7 @@ describe('a row that does not say how it signs in', () => {
     await save()
     await flush()
     expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: row.key, label: row.defaultLabel, auth: 'oauth' }])
-    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
+    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID, via: 'browser' }])
   })
 
   it('without OAuth: the token field, the plugin page above it, and the reason the server gave', async () => {

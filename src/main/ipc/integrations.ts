@@ -8,7 +8,8 @@
 // service's `initialize` let that token in (ticket 04, src/main/integrations/auth/tokens.ts), and `error` with the
 // service's text when the last check said so; any other is `signed-in` with its secrets kept. `integrations.setSecret`
 // runs that check and answers the status, never the secret. `integrations.signIn` runs the OAuth sign-in (ticket 05,
-// src/main/integrations/auth/oauth.ts) and answers what it shows. The proxy (ticket 06) adds `checking`. Removing an
+// src/main/integrations/auth/oauth.ts) and answers what it shows; the lists name the way of one that goes on
+// (`signingIn`), and `signInFollow`, `signInOpenAgain` and `signInCancel` are of that one (worfy-polish ticket 364). The proxy (ticket 06) adds `checking`. Removing an
 // Integration closes the proxy's connection to its service, and the app's quit closes every one (ticket 06), so no
 // stdio server worfy started outlives them.
 //
@@ -74,11 +75,15 @@ import {
   integrationsSetSecret,
   integrationsSetTools,
   integrationsSignIn,
+  integrationsSignInCancel,
+  integrationsSignInFollow,
+  integrationsSignInOpenAgain,
   integrationsSignInWay,
   integrationsSignOut,
   integrationsStatus,
   integrationsTools,
   type IntegrationToolInfo,
+  type SignInVia,
   type SignInWay,
 } from '../../shared/ipc/integrations'
 import { app } from 'electron'
@@ -130,7 +135,7 @@ export interface IntegrationsHandlersOptions {
   /** Closes the proxy's connection of an Integration, or every one with no id; closeIntegrationConnections when absent. */
   closeConnections?: (id?: string) => Promise<void>
   /** The OAuth sign-in and sign-out; the app's integrationOAuth() when absent. */
-  oauth?: () => Pick<IntegrationOAuth, 'signIn' | 'signOut'>
+  oauth?: () => Pick<IntegrationOAuth, 'signIn' | 'signOut' | 'signingIn' | 'follow' | 'openAgain' | 'cancel'>
   /** Where the handlers learn that the app quits; none when absent (the module's default export: will-quit). */
   onQuit?: (listener: () => void) => void
   /** The proxy the tools are asked through; the app's integrationProxy() when absent. */
@@ -343,6 +348,11 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   const proxyOf = options.proxy ?? integrationProxy
   const ghOf = (): Promise<IntegrationGh> => (options.gh === undefined ? appGh() : Promise.resolve(options.gh()))
   const oauthOf = options.oauth ?? integrationOAuth
+  /** The mark of an Integration whose sign-in goes on (signingInField of the channels). */
+  const signingInOf = (id: string): { signingIn?: SignInVia } => {
+    const via = oauthOf().signingIn(id)
+    return via === null ? {} : { signingIn: via }
+  }
   const accountsOf = options.accounts ?? ((): readonly VendorAccount[] => vendorAccountStore().list())
   const signInWay = options.signInWay ?? ((serverUrl: string) => signInWayOf(serverUrl))
 
@@ -481,7 +491,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
         .filter((integration) => projectEntryOf(integration, used) !== null)
         .map((integration) => {
           const status = statusOf(machine, integration, errors)
-          return { id: integration.id, status, ...keptOf(machine, integration.id, status) }
+          return { id: integration.id, status, ...keptOf(machine, integration.id, status), ...signingInOf(integration.id) }
         })
       return { statuses }
     }),
@@ -612,6 +622,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
           integration,
           status,
           ...keptOf(machine, integration.id, status),
+          ...signingInOf(integration.id),
           // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
           projects: entries.flatMap(({ project, used }) => {
             const entry = projectEntryOf(integration, used)
@@ -669,6 +680,21 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       // A refusal the proxy remembered is the old sign-in's: the chip's row and the Health check row follow now.
       proxyOf().clearStatus(id)
       return { signIn }
+    }),
+    defineHandler(integrationsSignInFollow, async ({ projectId, id }) => {
+      dataDirOf(projectId)
+      integrationOf(id)
+      return { signIn: await oauthOf().follow(id) }
+    }),
+    defineHandler(integrationsSignInOpenAgain, async ({ projectId, id }) => {
+      dataDirOf(projectId)
+      integrationOf(id)
+      return { opened: await oauthOf().openAgain(id) }
+    }),
+    defineHandler(integrationsSignInCancel, async ({ projectId, id }) => {
+      dataDirOf(projectId)
+      integrationOf(id)
+      return { cancelled: await oauthOf().cancel(id) }
     }),
     defineHandler(integrationsRemove, async ({ projectId, id, confirmed }) => {
       if (projectId !== undefined) dataDirOf(projectId)

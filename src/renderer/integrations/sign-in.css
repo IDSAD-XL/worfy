@@ -1,0 +1,50 @@
+/* The lines of a sign-in that goes on or has failed (SignInLines.tsx, worfy-polish ticket 364), under the head of a row, in
+   Add integration and in the popover of the chip «MCP n/m». */
+.w-signing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+/* Nothing to say: in the page for the screen reader, out of the row's grid and its gaps. */
+.w-signing--idle {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.w-signing__text:empty {
+  position: absolute;
+}
+.w-signing__text {
+  font-weight: 600;
+}
+.w-signing__note {
+  color: var(--text-muted);
+}
+.w-signing__problem {
+  color: var(--blocked-text);
+  overflow-wrap: anywhere;
+}
+.w-signing__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+.w-signing__acts > .w-button {
+  --button-height: var(--button-height-m);
+  font-size: var(--text-12);
+}
+/* In a row of the Project's Integrations: from the edge of its label to the end of the row. In a row of Settings: whole. */
+.w-int__row > .w-signing {
+  grid-column: 2 / -1;
+}
+.w-int__mrow > .w-signing {
+  grid-column: 1 / -1;
+}
+/* In a row of the MCP popover, whose lines stand 2 px apart. */
+.w-mcp__row > .w-signing {
+  padding: var(--space-1) 0;
+}
