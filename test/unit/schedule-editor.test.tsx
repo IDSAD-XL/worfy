@@ -224,6 +224,8 @@ describe('New schedule', () => {
     fireEvent.click(button('Accept'))
     await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toContain('20 active schedules is the limit on this machine. Pause one first.'))
     expect(onClose).not.toHaveBeenCalled()
+    // Not under way any more: it can go again.
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
   })
 
   it('its own thresholds of the Limits in place of the global one', async () => {
@@ -621,8 +623,9 @@ describe('closing with unsaved edits (worfy-polish 397)', () => {
 
   it.each([
     ['Project', () => change('Project', DOCS), () => change('Project', SHOP)],
+    ['When', () => change('When', 'hourly'), () => change('When', 'daily')],
     // Custom fills its RRULE from the other fields; Daily does not use it.
-    ['When', () => change('When', 'custom'), () => change('When', 'daily')],
+    ['When, to Custom', () => change('When', 'custom'), () => change('When', 'daily')],
     ['RRULE of Custom', () => [change('When', 'custom'), change('RRULE', 'FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0')], () => change('When', 'daily')],
     ['Limits', () => limits(), () => limits()],
   ])('a change of %s alone asks; taken back, the editor closes at once', async (_what, edit, takeBack) => {
