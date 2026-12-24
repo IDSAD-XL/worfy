@@ -97,7 +97,7 @@ let fake: Fake
 
 /**
  * This Machine's preload. A window on M sends M's `project` channels through `linked.invoke`; they
- * answer from `onM`, the Project list as LIST, anything else with a refusal.
+ * answer from `onM` (an Error there is M's refusal), the Project list as LIST, anything else with a refusal.
  */
 function preload(readOnly: boolean, onM: Record<string, unknown> = {}): Fake {
   const calls: string[] = []
@@ -113,7 +113,8 @@ function preload(readOnly: boolean, onM: Record<string, unknown> = {}): Fake {
         const call = input as { channel: string }
         sent.push(call.channel)
         calls.push(call.channel)
-        const answer = call.channel === 'projects.list' ? { ok: true, value: LIST } : call.channel in onM ? { ok: true, value: onM[call.channel] } : { ok: false, error: `${call.channel}: not in this test` }
+        const refusal = onM[call.channel]
+        const answer = call.channel === 'projects.list' ? { ok: true, value: LIST } : refusal instanceof Error ? { ok: false, error: refusal.message } : call.channel in onM ? { ok: true, value: onM[call.channel] } : { ok: false, error: `${call.channel}: not in this test` }
         return Promise.resolve({ ok: true, value: answer })
       }
       return Promise.resolve({ ok: false, error: `${channel}: not in this test` })
@@ -455,7 +456,7 @@ describe('the Canvas', () => {
   it('read-only: the trash shows its entries and Restore is inactive; Full access: Restore asks M', async () => {
     const entry = { label: 'entry-1', trashedAt: Date.now(), nodeId: 'note-1', kind: 'note', title: 'hi', hasFiles: false }
     const draw = async (readOnly: boolean) => {
-      await windowOn(M, readOnly, { 'trash.list': { entries: [entry] } })
+      await windowOn(M, readOnly, { 'trash.list': { entries: [entry] }, 'trash.restore': new Error('trash.restore failed: Node note-1 is on the Canvas again; delete it') })
       const { default: TrashPopover } = await import('../../src/renderer/canvas/overlays/TrashPopover')
       render(
         <ReactFlowProvider>
@@ -475,6 +476,8 @@ describe('the Canvas', () => {
     expect(active.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(active)
     await waitFor(() => expect(fake.sent).toContain('trash.restore'))
+    // A refusal names the Node as the popover shows it, not by its id.
+    expect((await screen.findByRole('alert')).textContent).toBe('Note “hi” is on the Canvas again; delete it')
   })
 
   it('read-only: a note can be read, not edited', async () => {

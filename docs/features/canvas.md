@@ -116,25 +116,30 @@ no Node on the plane overlaps that spot, otherwise under every Node on the plane
 the right of the strip, at the height of its Ticket or of its Epic's header. A Node already on the Canvas is not moved
 there when a Binding shows up later.
 
-**Text of a Note.** It is saved 200 ms after the last key, and when the focus leaves the Note. When main does not take it,
-because a Linked machine cannot be reached or for any other reason, the text stays in the Note, whose header says "Not
-saved", with the reason in a tooltip. worfy sends it again at once and then every 5 seconds until it is saved, while the
-Canvas of its Project is open. The text is kept on this Machine meanwhile, so it is there again after the window loads
-again or worfy restarts. If someone else, a person or an agent, changed the Note while this text was typed or waited,
-nothing is written, also when both windows are connected: the Note shows the text typed here under the line "Changed
-elsewhere", and "Keep both" puts the other text above it, with an empty line between, and saves the two. A Note emptied
-meanwhile has nothing to lose, so the text is written. When the Note was deleted, a toast offers "Copy text". A Linked
-machine with an older worfy does not compare as it writes: there a change this window has not heard of yet is replaced.
+**Text of a Note.** It is saved 200 ms after the last key, and when the focus leaves the Note. When main does not take
+it, because a Linked machine cannot be reached or for any other reason, the text stays in the Note, whose header says
+"Not saved", with the reason in a tooltip. worfy sends it again at once and then every 5 seconds until it is saved,
+while the Canvas of its Project is open. The text is kept on this Machine meanwhile, so it is there again after the
+window loads again or worfy restarts. If someone else, a person or an agent, changed the Note while this text was typed
+or waited, nothing is written, also when both windows are connected: the Note shows the text typed here under the line
+"Changed elsewhere", and "Keep both" puts the other text above it, with an empty line between, and saves the two. A Note
+emptied meanwhile has nothing to lose, so the text is written. When the Note was deleted, a toast offers "Copy text". A
+text typed in a Linked machine's window and saved right before the window closed is not asked about when the Canvas
+opens again, also when an agent or a person on that Machine changed the Note since: the Note shows their text. After a
+write from the window of another Linked machine worfy cannot tell, and asks. A Linked machine with an older worfy does
+not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
 step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
 Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and
-change the rest. A step main refuses, or one none of whose Nodes is left, is dropped with the toast "Undo did not
-finish: …" or "Redo did not finish: …" and the reason, and the next ⌘Z takes the step before it. The reason names a Node
-by the title it shows, or by its kind when it has none; only for a deletion it is main's own text. Note text has its own
-undo inside the Note; a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
+change the rest; the Browsers of a Session that does not come back stay away too. A step main refuses, or one none of
+whose Nodes is left, is dropped with the toast "Undo did not finish: …" or "Redo did not finish: …" and the reason, and
+the next ⌘Z takes the step before it. The reason names a Node by the title it shows, or by its kind when it has none;
+for a deletion it gives both ("Note “Buy milk” is on the Canvas again; delete it, then restore this one from the
+Trash"). Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
+back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
@@ -247,15 +252,19 @@ checks the operation against the schema and its rules, settles the Node with `se
 after 250 ms of quiet, at most 1000 ms after the first change. It broadcasts `layout.changed`, and `acceptLayoutState`
 keeps the highest revision. A refused operation puts the Nodes back at main's places.
 
-**Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps the
-text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
+**Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps
+the text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
 (`layout.get`) and writes only over one of those texts or an empty one, the rule of `textVersion` for agents
 ([Cards](cards.md)). Every write of a Note's text names them in `textOver`, and `LayoutStore.apply` refuses it over any
 other text, so nothing fits between the comparison and the write; `layout.changed` goes out without them. While two
-writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten when main answers that it is
-written, when `layout.get` shows it, or when `layout.changed` brings the text sent last; the window's own copy, which may
-be older than a write whose answer was lost, proves nothing. While a Linked machine is known to be away, and from its return until the window loads again, typing
-goes this way from the start, because a call may wait for the link and run after someone else's change.
+writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten
+when main answers that it is written, when `layout.get` shows it, or when `layout.changed` brings the text sent last;
+the window's own copy, which may be older than a write whose answer was lost, proves nothing. A write from a Linked
+machine's window also puts an id of its own into the Note's data (`textWrite`), which a later change by an agent or by
+that Machine's window leaves there. The window keeps the id with the text, and a Note that has it had that text, so the
+text is forgotten whatever the Note says now. While a Linked machine is known to be away, and from its return until the
+window loads again, typing goes this way from the start, because a call may wait for the link and run after someone
+else's change.
 
 **Limits.** Coordinates go up to ±10,000,000. A Node id takes up to 200 characters, a kind up to 100. `moveMany`,
 `archive` and `restore` name up to 5000 Nodes.

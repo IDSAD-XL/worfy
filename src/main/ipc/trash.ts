@@ -27,7 +27,7 @@ const store = new TrashStore({
     const view = sharedNodeSessions()
       .list(projectId)
       .find((each) => each.nodeId === node.id)
-    return view !== undefined && view.state !== 'closed' ? `A Session runs on Node ${node.id}; close the Session before deleting its Node` : null
+    return view !== undefined && view.state !== 'closed' ? `Node ${node.id} has a running Session; close it before deleting the Node` : null
   },
 })
 

@@ -36,13 +36,15 @@
 // leaves those the user took over or with unsaved changes as the user's own, without `openedBy`.
 // ⌘Z of such a step brings all of it back (owner decision 2026-10-22, ADR-0078 Amendments): the
 // Session's own inverse first, then each Browser main removed, at its former place, and `openedBy`
-// for each it left with the user, with the user's takeover when they had one (browsersBack). ⇧⌘Z
+// for each it left with the user, with the user's takeover when they had one (browsersBack); not for
+// a Session that does not come back, gone from the Layout or archived again since (broughtBack). ⇧⌘Z
 // sends the operation again with `keep`, so the same Browsers stay with the user. The step reads
 // main's own Layout and takeovers before the operation (MainNow), not the window's copy. Deleting a Session Node to the trash is the same `remove` in main, and
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
 import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
+import { failureReason } from '../../shared/ipc/channels'
 import { stillInBatch } from '../../shared/layout/derived'
-import type { ArchiveRule, Layout, LayoutNode, LayoutOpInput } from '../../shared/layout/types'
+import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
 import { kindLabel, nodeTitle } from '../find/search-index'
 import { invoke, windowMachine } from '../ipc'
@@ -475,6 +477,12 @@ export function browsersBack(before: Layout, after: Layout, sent: LayoutOpInput,
   return back
 }
 
+/** What of `back` an undo that made `layout` brings back: the Browsers of the Sessions that are there again. */
+function broughtBack({ removed, kept }: BrowsersBack, layout: Layout): BrowsersBack {
+  const here = (session: unknown): boolean => layout.nodes.some((node) => node.data.sessionId === session && !isArchived(node))
+  return { removed: removed.filter((node) => here(node.data.openedBy)), kept: kept.filter(({ session }) => here(session)) }
+}
+
 /** Where the Browsers of a step are brought back: main's Layout, and the takeover of Browsers. */
 interface BringBackTo {
   send: Send
@@ -524,7 +532,7 @@ function withBrowsers(channel: LayoutChannel, sent: LayoutOpInput, first: Browse
     async undo() {
       const answer = await both.undo()
       if (refusalOf(answer) !== undefined) return answer
-      await bringBack(back, { send: channel.send, hold: channel.hold })
+      await bringBack(broughtBack(back, channel.layout()), { send: channel.send, hold: channel.hold })
       return answer
     },
     async redo() {
@@ -908,6 +916,22 @@ export interface TrashClient {
   send?(projectId: string, op: LayoutOpInput): Promise<SendAnswer>
   /** The user has Browser `nodeId` taken over from Session `sessionId` again (holdTakeover). */
   hold?(projectId: string, nodeId: string, sessionId: string): Promise<void>
+  /** The title a Node shows that its data does not hold (LayoutChannel.titleOf). */
+  titleOf?: LayoutChannel['titleOf']
+}
+
+/**
+ * The trash's `reason` to refuse, without the channel's name and with the Node's kind and title in place of its id, of its Card's and of its entry's
+ * label: a person never reads an id. As main writes them (src/main/layout/trash.ts, src/main/ipc/trash.ts, trashRefusal);
+ * an older worfy on a Linked machine says "a Node with id <id>".
+ */
+export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
+  const kind = node?.kind ?? entry?.kind
+  const shown = title ?? entry?.title ?? (node && nodeTitle(node))
+  const name = `${shown == null ? 'this ' : ''}${kind === undefined ? 'Node' : kindLabel(kind)}${shown == null ? '' : ` “${shown}”`}`
+  const ids: unknown[] = [node?.id, node?.data.cardId, entry?.nodeId, entry?.label]
+  const said = failureReason('trash.put', failureReason('trash.restore', reason))
+  return said.replace(/(?:\ba )?\b(?:(?:Node|Card)(?: with id)?|entry) (\S+?)(?=[:;]? |$)/gi, (words, id: string) => (ids.includes(id) ? name : words))
 }
 
 /** Deleting and restoring as the Canvas's gestures and their undo do it: with this screen's id. */
@@ -942,11 +966,16 @@ export async function trashRecorded(projectId: string, nodeId: string, trash: Tr
     const revision = watch.ownRevision(footprint, since)
     return revision === undefined ? undefined : { revision }
   }
+  let node: LayoutNode | undefined
+  let entry: TrashEntry | undefined
+  const why = (reason: string): string => trashReason(reason, { node, entry, title: node && trash.titleOf?.(node) })
   /** Deletes the Node to a new entry; what brings back the Browsers its Session took with it (browsersBack). */
   const put = async (keep?: readonly string[]): Promise<{ ok: true; label: string; back: BrowsersBack } | { ok: false; error: string }> => {
     const before = await trash.mainNow?.(projectId)
+    node = (before && nodeOf(before.layout, nodeId)) ?? node
     const result = await trash.put(projectId, nodeId, keep)
-    if (!result.ok) return result
+    if (!result.ok) return { ok: false, error: why(result.error) }
+    entry = result.value
     const after = before === undefined ? undefined : await trash.mainNow?.(projectId)
     const back = before === undefined || after === undefined ? { removed: [], kept: [] } : browsersBack(before.layout, after.layout, { op: 'remove', id: nodeId }, before.takenOver)
     return { ok: true, label: result.value.label, back }
@@ -962,7 +991,7 @@ export async function trashRecorded(projectId: string, nodeId: string, trash: Tr
       undo: async () => {
         const since = watch.latest()
         const result = await trash.restore(projectId, label)
-        if (!result.ok) return result.error
+        if (!result.ok) return why(result.error)
         const answer = answerSince(since)
         const send = trash.send?.bind(trash)
         const hold = trash.hold?.bind(trash)

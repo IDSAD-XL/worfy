@@ -205,6 +205,7 @@ const summaryOf = (label: string, entry: StoredEntry): TrashEntry => ({
 /** The time a label was made at (its first part). */
 const labelTime = (label: string): number => Number(label.slice(0, label.indexOf('-')))
 
+/** A refusal names a Node, a Card or an entry by its id, for the log; the window puts the name the person sees in its place (trashReason, src/renderer/canvas/history.ts). */
 export class TrashStore {
   private readonly now: () => number
   private readonly fs: TrashFs
@@ -236,7 +237,7 @@ export class TrashStore {
   put(projectId: string, nodeId: string, screen: string | null = null, keep?: readonly string[]): TrashEntry {
     const { layout } = this.deps.layout.get(projectId)
     const node = layout.nodes.find((each) => each.id === nodeId)
-    if (!node) throw new Error(`The Layout has no Node with id ${nodeId}`)
+    if (!node) throw new Error(`Node ${nodeId} is no longer on the Canvas: there is nothing to delete`)
     const refusal = trashRefusal(node) ?? this.deps.busy?.(projectId, node) ?? null
     if (refusal !== null) throw new Error(refusal)
 
@@ -298,10 +299,10 @@ export class TrashStore {
   restore(projectId: string, label: string, screen: string | null = null): TrashEntry {
     const dir = this.entryDir(projectId, label)
     const entry = readJsonFile(join(dir, ENTRY_FILE), storedEntrySchema)
-    if (!entry) throw new Error(`The trash has no entry ${label}`)
+    if (!entry) throw new Error(`The Trash no longer has entry ${label}: it was restored, or deleted after 3 days`)
     const { node, card, image } = entry
     if (this.deps.layout.get(projectId).layout.nodes.some((each) => each.id === node.id)) {
-      throw new Error(`The Layout has a Node with id ${node.id} again; remove it before restoring`)
+      throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
 
     const back: { from: string; to: string }[] = []
