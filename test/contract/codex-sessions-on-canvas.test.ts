@@ -223,6 +223,19 @@ describe('asking Codex for a Project at most once per CODEX_SESSIONS_POLL_MS', (
     expect(codex.sessions(PROJECT).available).toBe(true)
   })
 
+  it('each list Codex gave is told with its Project, as the history has it; one that failed is not', async () => {
+    let now = 0
+    let answer: HistorySession[] | Error = [THREAD]
+    const told: unknown[] = []
+    const { history } = counted(() => answer)
+    const codex = new CodexSessionsOnCanvas({ history, roots: async (root) => [root], now: () => now, log: () => undefined, onList: (root, sessions) => told.push([root, sessions.map(({ sessionId, lastAt }) => [sessionId, lastAt])]) })
+    await codex.settled(PROJECT)
+    answer = new Error('no answer')
+    now += CODEX_SESSIONS_POLL_MS
+    await codex.settled(PROJECT)
+    expect(told).toEqual([[PROJECT, [[id(1), '2026-11-03T10:00:00.000Z']]]])
+  })
+
   it('a thread whose id cannot name a Session is left out of the history', async () => {
     const { history } = counted(() => [THREAD, { ...THREAD, id: 'thr/../x' }])
     const codex = new CodexSessionsOnCanvas({ history, roots: async (root) => [root] })

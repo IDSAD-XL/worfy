@@ -125,6 +125,8 @@ export interface CodexSessionsOptions {
   pollMs?: number
   now?: () => number
   log?: (message: string, cause: unknown) => void
+  /** Told each list Codex gave for the Project at `root`; nobody by default. */
+  onList?: (root: string, sessions: readonly HomeSession[]) => void
 }
 
 interface Known {
@@ -243,7 +245,9 @@ export class CodexSessionsOnCanvas {
       const reason = error instanceof Error ? error.message : String(error)
       if (known.failure !== reason) this.log(`[codex] could not list the Codex Sessions of ${root}`, error)
       known.failure = reason
+      return
     }
+    this.options.onList?.(root, known.sessions.flatMap((session) => codexHomeSession(session) ?? []))
   }
 }
 
@@ -258,6 +262,22 @@ export const NO_CODEX_SESSIONS: CodexSessions = {
   cached: () => [],
 }
 
+/** Who gets the Codex Sessions of a Project each time Codex listed them. */
+export type CodexSessionsListener = (projectRoot: string, sessions: readonly HomeSession[]) => void
+
+/** The app's listeners of those lists, as liveSessionListeners for Claude Code: the automatic archive (src/main/index.ts). */
+export const codexSessionsListeners = new Set<CodexSessionsListener>()
+
+function tellListeners(projectRoot: string, sessions: readonly HomeSession[]): void {
+  for (const listener of codexSessionsListeners) {
+    try {
+      listener(projectRoot, sessions)
+    } catch (error) {
+      console.warn('[codex] a listener of the Codex Sessions failed', error)
+    }
+  }
+}
+
 let app: CodexSessionsOnCanvas | undefined
 
 /**
@@ -266,6 +286,6 @@ let app: CodexSessionsOnCanvas | undefined
  * and worktrees; the first caller's is kept.
  */
 export function appCodexSessions(roots: (root: string) => Promise<readonly string[]>): CodexSessionsOnCanvas {
-  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => codexThere() })
+  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => codexThere(), onList: tellListeners })
   return app
 }
