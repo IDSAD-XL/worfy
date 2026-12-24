@@ -17,6 +17,7 @@ import type { CanvasFlowNode } from '../canvas/nodes'
 import { invoke } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { useBrowserProfiles } from './profiles'
 
@@ -74,7 +75,7 @@ const styles = {
     fontSize: 'var(--text-12)',
     resize: 'vertical',
   },
-  check: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' },
+  check: { marginBottom: 'var(--space-3)' },
   error: { color: 'var(--blocked-text)', fontSize: 'var(--text-12)' },
   actions: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)' },
   confirm: { margin: 'var(--space-3) 0 0', padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-button)', border: '1px solid var(--blocked-ring)' },
@@ -204,10 +205,9 @@ function ProfileEditor({ projectId, profile, usedBy, readOnly, onDeleted }: { pr
           <span style={styles.muted}>Where the site sends a visitor who is not signed in. A Session that lands there, or gets 401, is told the sign-in expired; it never signs in.</span>
         )}
       </div>
-      <label style={styles.check}>
-        <input type="checkbox" checked={autopilot} disabled={readOnly !== null} data-testid="browser-profile-autopilot" onChange={(event) => setAutopilot(event.target.checked)} />
+      <Checkbox checked={autopilot} disabled={readOnly !== null} style={styles.check} data-testid="browser-profile-autopilot" onCheckedChange={setAutopilot}>
         Available to Autopilot
-      </label>
+      </Checkbox>
       {failure ? (
         <p role="alert" style={{ ...styles.error, margin: '0 0 var(--space-3)' }}>
           {failure}
