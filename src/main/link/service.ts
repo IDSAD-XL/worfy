@@ -124,6 +124,8 @@ export interface LinkServiceEvents {
   /** `reason`: how the last connection ended, in words for the journal (connection.ts). */
   disconnected: [{ id: string; name: string; reason: string }]
   'certificate-changed': [{ id: string; name: string }]
+  /** The network of this machine changed (wireAppLink watches it): addresses() answers anew. */
+  addresses: []
   /**
    * An IPC event pushed by a Linked machine (worfy-link ticket 08), with the connection it came
    * over: with two connections open to one Machine, its broadcasts arrive on both, and the
@@ -560,7 +562,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   /**
    * Connects to Linked machine `machineId` (once per call; connections.ts retries). A 401 from a
    * Machine whose certificate checked out means it has forgotten this one: this side forgets it
-   * too. Another certificate at the remembered address marks it "certificate changed".
+   * too. Another certificate at the remembered address marks it "certificate changed", unless a
+   * connection to it is open by then: whichever side made it, the remembered certificate proved it.
    *
    * When the remembered address does not answer, or another worfy answers there, the Machine's
    * names are tried next (worfy-link ticket 36): its `.local` name, then, while "Link through
@@ -598,11 +601,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         await this.connectAt(record, { host: name, port: record.port }, 'name')
         return
       } catch (error) {
-        if (error instanceof LinkConnectError && error.kind === 'unauthorized') throw error
+        // As above: the remembered certificate answered at this name.
+        if (error instanceof LinkConnectError && (error.kind === 'unauthorized' || error.kind === 'protocol')) throw error
         tried.push(`${name}: ${messageOf(error)}`)
       }
     }
-    if (first.kind === 'certificate-changed' && this.store.get(machineId) !== undefined) {
+    if (first.kind === 'certificate-changed' && this.store.get(machineId) !== undefined && !this.isConnected(machineId)) {
       this.certificateChanged.add(record.id)
       this.health.certificateChanged(record)
       this.emit('certificate-changed', { id: record.id, name: record.name })
@@ -975,7 +979,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     }
     this.secrets.delete(record.outgoingTokenKey)
     this.certificateChanged.delete(machineId)
-    this.health.forgotten(machineId)
+    this.health.settled(machineId)
     this.warn(`[link] Machine ${record.id} (${record.name}) is no longer linked (${by === 'this-machine' ? 'revoked on this Machine' : 'revoked by that Machine'})`)
     this.emit('unlinked', { id: record.id, name: record.name, by })
     this.updateReasons()
@@ -1249,6 +1253,10 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     return {
       // handleUpgrade calls back synchronously after this check, so the record is still current.
       accept: (ws) => {
+        // The certificate checked above is the remembered one, and TLS made the client sign with its
+        // key: this is that Machine, whatever another worfy answered at its old address.
+        this.certificateChanged.delete(record.id)
+        this.health.settled(record.id)
         this.store.touch(record.id, { address: upgrade.remoteAddress })
         this.attach(ws, record, 'in', upgrade.remoteAddress)
       },
@@ -1570,10 +1578,17 @@ export function wireAppLink(service: LinkService, options: WireAppLinkOptions): 
   service.on('disconnected', ({ id, name, reason }) => console.log(`[link] Machine ${id} (${name}) is disconnected: ${reason}`))
   sleep.on('resumed', () => again('this Machine woke up'))
   // The line names what changed (worfy-link ticket 42): `+Wi-Fi 10.0.0.7, -Wi-Fi 192.168.0.193`.
-  const stopWatch = watchNetwork(({ added, removed }) => again(`the network of this Machine changed (${[...added.map((entry) => `+${entry}`), ...removed.map((entry) => `-${entry}`)].join(', ')})`), {
-    ...(options.networkInterfaces === undefined ? {} : { interfaces: options.networkInterfaces }),
-    ...(options.networkPollMs === undefined ? {} : { intervalMs: options.networkPollMs }),
-  })
+  const stopWatch = watchNetwork(
+    ({ added, removed }) => {
+      again(`the network of this Machine changed (${[...added.map((entry) => `+${entry}`), ...removed.map((entry) => `-${entry}`)].join(', ')})`)
+      // An open "Link a machine" shows the addresses (src/main/ipc/link.ts).
+      service.emit('addresses')
+    },
+    {
+      ...(options.networkInterfaces === undefined ? {} : { interfaces: options.networkInterfaces }),
+      ...(options.networkPollMs === undefined ? {} : { intervalMs: options.networkPollMs }),
+    },
+  )
   discovery =
     options.discovery ??
     (options.bonjour

@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { firewallHint, rowHint } from '../../src/main/ipc/link'
+import { openLinkSocket } from '../../src/main/link/client'
 import { LinkConnections, networkSignature, watchNetwork, type NetworkChange } from '../../src/main/link/connections'
 import {
   bonjourBackend,
@@ -28,6 +29,7 @@ import {
   type MdnsService,
 } from '../../src/main/link/discovery'
 import { LinkConnection } from '../../src/main/link/connection'
+import { LinkHealth } from '../../src/main/link/health'
 import { LinkLogFile, teeLinkConsole } from '../../src/main/link/log-file'
 import { PAIRING_FAILED } from '../../src/main/link/pairing'
 import { LinkService, stopLink, wireAppLink, type AppLink, type LinkServiceOptions } from '../../src/main/link/service'
@@ -36,6 +38,7 @@ import { accessOf } from '../../src/shared/ipc/channels'
 import type { Check } from '../../src/shared/ipc/first-run'
 import '../../src/shared/ipc/link'
 import { LinkBench, type BenchMachine } from './link-bench'
+import { linkPairingHelpers } from './link-pairing-helpers'
 
 let bench: LinkBench
 const keepers: LinkConnections[] = []
@@ -154,7 +157,7 @@ describe('the limit on a dial', () => {
     const started = Date.now()
     await until(() => keeper.lastError(id) !== null, 3_000)
     expect(Date.now() - started).toBeLessThan(2_500)
-    expect(keeper.lastError(id)).toContain('no answer within 0.3 s')
+    expect(keeper.lastError(id)?.message).toContain('no answer within 0.3 s')
     expect(silent.sockets.length).toBeGreaterThan(0)
     await until(() => silent.sockets.every((socket) => socket.destroyed))
 
@@ -428,7 +431,7 @@ describe('link.reconnect and the count of failures', () => {
     keeper.reconnect(service.id)
     await vi.advanceTimersByTimeAsync(0)
     expect(service.dials).toEqual([{ at: 20_000 }, { at: 20_000, via: bonjour }])
-    expect(keeper.lastError(service.id)).toContain('where Bonjour sees it')
+    expect(keeper.lastError(service.id)?.message).toContain('where Bonjour sees it')
     // The count of failures started again: the next retry is 1 s away, not 30 s.
     await vi.advanceTimersByTimeAsync(1_000)
     expect(service.dials.map((dial) => dial.at)).toEqual([20_000, 20_000, 21_000, 21_000])
@@ -612,6 +615,66 @@ describe('the names of a Linked machine', () => {
 })
 
 describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', () => {
+  /** a remembers b at an address where another worfy answers now, and reports to Health check. */
+  async function anotherWorfyAtItsAddress(change: Record<string, unknown> = {}): Promise<{ a: BenchMachine; b: BenchMachine; impostor: BenchMachine; reports: HealthReports }> {
+    const reports = new HealthReports()
+    const a = await bench.machine('a')
+    const b = await bench.machine('b')
+    const impostor = await bench.machine('impostor')
+    await bench.link(a, b)
+    await bench.codeOf(impostor)
+    await a.service.stop()
+    editRecord(a, b, { port: bench.portOf(impostor), ...change })
+    await restartWith(a, { health: reports })
+    return { a, b, impostor, reports }
+  }
+
+  it('the Machine that connects by itself takes back "certificate changed" and the row: its certificate was checked (worfy-polish ticket 383)', async () => {
+    const { a, b, impostor, reports } = await anotherWorfyAtItsAddress()
+    await expect(a.service.connect(b.service.machine.id)).rejects.toThrow(/certificate changed/)
+    expect(recordOf(a, b)).toMatchObject({ connected: false, certificateChanged: true })
+    expect(rows(reports)).toHaveLength(1)
+
+    // The right token under another certificate proves nothing: refused, and the mark stays.
+    const { certificateOf, secretsOf, outgoingToken, rejection } = linkPairingHelpers(() => bench)
+    const stolen = await rejection(
+      openLinkSocket({ host: '127.0.0.1', port: bench.portOf(a), path: '/link/connect', key: secretsOf(impostor)['machine-key'] ?? '', certificate: certificateOf(impostor), token: outgoingToken(b, a) }),
+    )
+    expect(stolen).toMatchObject({ kind: 'unauthorized' })
+    expect(recordOf(a, b)).toMatchObject({ connected: false, certificateChanged: true })
+    expect(rows(reports)).toHaveLength(1)
+
+    await b.service.connect(a.service.machine.id)
+    await until(() => online(a, b))
+    expect(recordOf(a, b)).toMatchObject({ connected: true, certificateChanged: false })
+    expect(rows(reports)).toEqual([])
+  })
+
+  it('a dial that ends at another worfy after the Machine connected by itself marks nothing', async () => {
+    const name = 'b-elsewhere.test'
+    const { a, b, reports } = await anotherWorfyAtItsAddress({ localName: name })
+    // The dial has met the other certificate and looks its name up when b comes in.
+    vi.spyOn(dns, 'lookup').mockImplementation(((_host: string, _options: unknown, done: (...args: unknown[]) => void) => {
+      void b.service
+        .connect(a.service.machine.id)
+        .then(() => until(() => online(a, b)))
+        .finally(() => done(Object.assign(new Error('not found'), { code: 'ENOTFOUND' })))
+    }) as never)
+    await expect(a.service.connect(b.service.machine.id)).rejects.toThrow(/certificate changed.*also tried b-elsewhere\.test/)
+    expect(recordOf(a, b)).toMatchObject({ connected: true, certificateChanged: false })
+    expect(rows(reports)).toEqual([])
+  })
+
+  it('a Machine that connected by itself takes back its own part only: the secrets file stays named', () => {
+    const reports = new HealthReports()
+    const health = new LinkHealth(reports)
+    health.secretsSetAside('secrets.json.unreadable-1')
+    health.certificateChanged({ id: 'b', name: 'beta' })
+    expect(rows(reports)[0]?.detail).toContain('beta answered')
+    health.settled('b')
+    expect(rows(reports)[0]?.detail).toBe('the link secrets file could not be read and was set aside as secrets.json.unreadable-1: the tokens of the Linked machines are gone')
+  })
+
   const rows = (reports: HealthReports): Check[] => (reports.current()?.checks ?? []).filter((check) => check.id === 'linked-machine')
 
   it('another certificate at the remembered address fails the row with the step and «Link a machine…»; linking again takes it back; no token reaches it', async () => {

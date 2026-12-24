@@ -112,7 +112,7 @@ function follow(): void {
   if (link === undefined || followed === link) return
   followed = link
   const { service, connections, discovery } = link
-  for (const event of ['status', 'pairing-code', 'pairing-paused', 'unlinked', 'connected', 'disconnected', 'certificate-changed', 'settings'] as const) {
+  for (const event of ['status', 'pairing-code', 'pairing-paused', 'unlinked', 'connected', 'disconnected', 'certificate-changed', 'settings', 'addresses'] as const) {
     service.on(event, changed)
   }
   service.on('pairing-failed', ({ message }) => {
@@ -195,6 +195,12 @@ export function rowHint(
   })
 }
 
+/**
+ * The hint of a Linked machine that answered and refused this worfy's link protocol (worfy-polish ticket
+ * 383). The words are this Machine's own: the refusal is text from the other side and stays in the journal.
+ */
+export const OTHER_PROTOCOL_HINT = 'This machine answers, but it runs another version of worfy, so the two cannot connect. Update worfy on both computers.'
+
 function buildState(): LinkState {
   const link = appLink()
   if (link === undefined) {
@@ -235,7 +241,7 @@ function buildState(): LinkState {
       ...(pausedUntil === null ? {} : { pausedUntil }),
     },
     linked: service.linkedMachines().map((machine) => {
-      const hint = rowHint(discovery, machine, status.port)
+      const hint = connections.lastError(machine.id)?.otherProtocol === true ? OTHER_PROTOCOL_HINT : rowHint(discovery, machine, status.port)
       return {
         id: machine.id,
         name: machine.name,
