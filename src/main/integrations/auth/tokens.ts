@@ -275,8 +275,10 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
 /** The part of the Integration store a token sign-in reads and writes; IntegrationStore is one. */
 export interface TokenStore extends SecretSource {
   setSecret(id: string, part: IntegrationSecretPart, value: string): void
-  /** Replaces the whole set in one write; a refused write keeps the new set in memory instead of throwing. */
+  /** Replaces the whole set in one write; a refused write throws and changes nothing. */
   replaceSecrets(id: string, secrets: IntegrationSecrets): void
+  /** The same, but a refused write keeps the new set in memory instead of throwing. */
+  replaceOrHoldSecrets(id: string, secrets: IntegrationSecrets): void
   setSignIn(id: string, signIn: IntegrationSignIn | null): Integration
   deleteSecrets(id: string): void
 }

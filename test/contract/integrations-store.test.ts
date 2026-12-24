@@ -9,7 +9,7 @@ import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
-import { IntegrationStore, LabelTakenError } from '../../src/main/integrations/store'
+import { IntegrationStore, LabelTakenError, SECRETS_RETRY_MS } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { readProjectIntegrations, readProjectSettings, settingsPath, writeProjectIntegrations, writeProjectSettings, writeProjectVendorAccounts } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
@@ -173,11 +173,13 @@ describe('the whole set of secrets of one Integration', () => {
   let store: IntegrationStore
   let id: string
   let other: string
+  let clock: number
 
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     dir = join(root, 'integrations')
-    store = new IntegrationStore(dir)
+    clock = 0
+    store = new IntegrationStore(dir, undefined, () => clock)
     id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
     other = store.add({ service: 'notion', label: 'Notion', auth: 'oauth' }).id
     store.setSecret(other, 'access', 'other-access')
@@ -203,12 +205,34 @@ describe('the whole set of secrets of one Integration', () => {
     expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
   })
 
-  it('a refused write leaves the whole set before in the file, answers the new one, and the next read writes it', () => {
+  it('a refused write throws and changes nothing, a set held in memory neither', () => {
+    disk.refuse = 1
+    expect(() => store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })).toThrow(/EPERM/u)
+    expect(store.secret(id, 'access')).toBe('old-access')
+    expect(inFile()).toEqual({ ...others(), ...old })
     disk.refuse = 2
-    store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'held-access' })
+    expect(() => store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })).toThrow(/EPERM/u)
+    expect(store.secret(id, 'access')).toBe('held-access')
+  })
+
+  it('a refused write of a held set leaves the whole set before in the file, answers the new one, and a read a second after the last try writes it', () => {
+    disk.refuse = 2
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access' })
     expect(inFile()).toEqual({ ...others(), ...old })
+    // Within the second a read tries nothing.
+    clock = SECRETS_RETRY_MS - 1
     expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.refuse).toBe(1)
+    clock = SECRETS_RETRY_MS
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.refuse).toBe(0)
     expect(inFile()).toEqual({ ...others(), ...old })
+    // The second counts from the last try.
+    clock = 2 * SECRETS_RETRY_MS - 1
+    expect(store.secret(id, 'refresh')).toBeUndefined()
+    expect(disk.writes).toBe(0)
+    clock = 2 * SECRETS_RETRY_MS
     expect(store.secret(id, 'refresh')).toBeUndefined()
     expect(disk.writes).toBe(1)
     expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
@@ -219,30 +243,33 @@ describe('the whole set of secrets of one Integration', () => {
 
   it('a secret set, or a set replaced, after a refused write is not put back by the retry', () => {
     disk.refuse = 1
-    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
     store.setSecret(id, 'client', 'later-client')
+    clock += SECRETS_RETRY_MS
     expect(store.secret(id, 'client')).toBe('later-client')
     expect(inFile()).toEqual({ ...others(), client: 'later-client', access: 'new-access', refresh: 'new-refresh' })
 
     disk.refuse = 1
-    store.replaceSecrets(id, { access: 'third-access' })
+    store.replaceOrHoldSecrets(id, { access: 'third-access' })
     store.replaceSecrets(id, { access: 'fourth-access' })
+    clock += SECRETS_RETRY_MS
     expect(store.secret(id, 'access')).toBe('fourth-access')
     expect(inFile()).toEqual({ ...others(), access: 'fourth-access' })
   })
 
   it.each(['deleteSecrets', 'remove'] as const)('%s, in one write, takes the set in memory with it: no later read brings it back', (way) => {
     disk.refuse = 1
-    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
     store[way](id)
     expect(disk.writes).toBe(1)
+    clock += SECRETS_RETRY_MS
     for (const part of ['client', 'access', 'refresh'] as const) expect(store.secret(id, part)).toBeUndefined()
     expect(inFile()).toEqual(others())
   })
 
   it('a refused removal throws, keeps the Integration and its whole set in the file, and forgets the memory', () => {
     disk.refuse = 2
-    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
     expect(() => store.remove(id)).toThrow(/EPERM/u)
     expect(store.get(id)?.label).toBe('Linear')
     expect(store.secret(id, 'access')).toBe('old-access')

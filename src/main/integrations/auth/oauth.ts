@@ -41,7 +41,7 @@ import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../../../shared/integrations/types'
 import type { SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
-import { integrationStore } from '../store'
+import { integrationStore, type IntegrationSecrets } from '../store'
 import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
 export type { SignInWay }
@@ -274,9 +274,9 @@ function keptOf(store: TokenStore, id: string): Kept {
   return { client, access: value('access'), refresh: value('refresh') }
 }
 
-/** Keeps only `parts` of Integration `id`'s secrets. */
-function keepOnly(store: TokenStore, id: string, parts: readonly IntegrationSecretPart[]): void {
-  store.replaceSecrets(id, Object.fromEntries(parts.map((part) => [part, store.secret(id, part)])))
+/** Only `parts` of Integration `id`'s secrets. */
+function only(store: TokenStore, id: string, parts: readonly IntegrationSecretPart[]): IntegrationSecrets {
+  return Object.fromEntries(parts.map((part) => [part, store.secret(id, part)]))
 }
 
 /**
@@ -303,15 +303,17 @@ function clientMetadataOf(id: string, scope: string | undefined): OAuthClientMet
  * The provider of Integration `id`. `signIn` — the provider of a sign-in a person runs: it starts from no tokens, so
  * the package authorizes anew instead of refreshing, keeps the code verifier in memory and hands the authorization URL
  * to `redirect`. Without it — the proxy's: it never registers a client and never redirects, so a sign-in it would need
- * ends as UnauthorizedError.
+ * ends as UnauthorizedError. `save` keeps the client and the tokens given, together.
  */
 function providerOf(
   store: TokenStore,
   id: string,
-  onSaved: () => void,
+  save: (secrets: IntegrationSecrets) => void,
   signIn?: { redirectUrl: string; state: string; scope: string | undefined; redirect: (url: URL) => void },
 ): OAuthClientProvider {
   let verifier: string | undefined
+  /** The client a sign-in registered while an earlier one is kept: the earlier tokens are the kept client's, so it is saved only with the new ones. */
+  let registered: OAuthClientInformationMixed | undefined
   const unauthorized = async (message: string): Promise<never> => {
     const { UnauthorizedError } = await authSdk()
     throw new UnauthorizedError(message)
@@ -321,14 +323,17 @@ function providerOf(
     clientMetadata: clientMetadataOf(id, signIn?.scope),
     ...(signIn === undefined ? {} : { state: () => signIn.state }),
     clientInformation: async () => {
+      if (registered !== undefined) return registered
       const { client } = keptOf(store, id)
       if (client === undefined && signIn === undefined) return unauthorized('sign-in needed: no client is registered')
       return client
     },
     saveClientInformation: async (information) => {
       // The proxy only stamps the kept client with its issuer; a new registration is a sign-in's.
-      if (signIn === undefined && keptOf(store, id).client?.client_id !== information.client_id) return unauthorized('sign-in needed: the client must register again')
-      store.setSecret(id, 'client', JSON.stringify(information))
+      const kept = keptOf(store, id)
+      if (signIn === undefined && kept.client?.client_id !== information.client_id) return unauthorized('sign-in needed: the client must register again')
+      if (signIn !== undefined && (kept.access !== undefined || kept.refresh !== undefined)) registered = information
+      else store.setSecret(id, 'client', JSON.stringify(information))
     },
     tokens: (): OAuthTokens | undefined => {
       if (signIn !== undefined) return undefined
@@ -343,10 +348,9 @@ function providerOf(
     },
     saveTokens: (tokens) => {
       // Both are replaced: after a refresh that gave no new refresh token the package hands the old one back itself
-      // (refreshAuthorization, RFC 6749 6). In one write, and from memory while the disk refuses it: the service has
-      // ended the refresh token before this one (worfy-polish ticket 355).
-      store.replaceSecrets(id, { client: store.secret(id, 'client'), access: tokens.access_token, refresh: tokens.refresh_token })
-      onSaved()
+      // (refreshAuthorization, RFC 6749 6).
+      const client = registered === undefined ? store.secret(id, 'client') : JSON.stringify(registered)
+      save({ client, access: tokens.access_token, refresh: tokens.refresh_token })
     },
     redirectToAuthorization: (url) => {
       signIn?.redirect(url)
@@ -360,9 +364,12 @@ function providerOf(
     },
     invalidateCredentials: (scope) => {
       if (scope === 'verifier') verifier = undefined
-      else if (scope === 'tokens') keepOnly(store, id, ['client'])
+      else if (scope === 'tokens') store.replaceOrHoldSecrets(id, only(store, id, ['client']))
+      else if (scope === 'discovery') return
+      // The service refused the client this sign-in registered: nothing of it was kept.
+      else if (registered !== undefined) registered = undefined
       // The service refused the client: worfy's own registers anew at the next sign-in, one a person typed in stays.
-      else if (scope !== 'discovery') keepOnly(store, id, registeredByWorfy(keptOf(store, id).client, id) ? [] : ['client'])
+      else store.replaceOrHoldSecrets(id, only(store, id, registeredByWorfy(keptOf(store, id).client, id) ? [] : ['client']))
     },
   }
 }
@@ -697,7 +704,33 @@ export class IntegrationOAuth {
   transport(integration: Integration): OAuthTransport | undefined {
     if (integration.auth !== 'oauth' || integration.transport.kind !== 'http') return undefined
     if (keptOf(this.store, integration.id).access === undefined) throw new MissingSecretError('access')
-    return { authProvider: providerOf(this.store, integration.id, () => this.saved(integration.id)), fetch: this.fetchOf(integration.id) }
+    const save = (secrets: IntegrationSecrets): void => {
+      // The service has ended the refresh token before this one: tokens the disk refuses are used from memory.
+      this.store.replaceOrHoldSecrets(integration.id, secrets)
+      this.saved(integration.id)
+    }
+    return { authProvider: providerOf(this.store, integration.id, save), fetch: this.fetchOf(integration.id) }
+  }
+
+  /**
+   * Keeps a new sign-in of Integration `id`, whole or not at all: a write the disk refuses throws, and the sign-in before
+   * it stays as it was (worfy-polish ticket 355). The list first: should taking it back be refused too, only the time of
+   * the sign-in is wrong, while tokens written first would be of the new account.
+   */
+  private keepSignIn(id: string, signIn: IntegrationSignIn, secrets: IntegrationSecrets): void {
+    const before = this.store.get(id)?.signIn ?? null
+    this.store.setSignIn(id, signIn)
+    try {
+      this.store.replaceSecrets(id, secrets)
+    } catch (error) {
+      try {
+        this.store.setSignIn(id, before)
+      } catch {
+        // The refusal of the secrets is the error to show.
+      }
+      throw error
+    }
+    this.saved(id)
   }
 
   /**
@@ -719,7 +752,13 @@ export class IntegrationOAuth {
       const loopback = request.via === 'browser' ? await (this.options.listen ?? listenLoopback)({ id, state, timeoutMs }) : null
       wait = loopback
       let authorizationUrl: URL | null = null
-      const provider = providerOf(this.store, id, () => this.saved(id), {
+      let signIn: IntegrationSignIn | null = null
+      const save = (secrets: IntegrationSecrets): void => {
+        const made: IntegrationSignIn = { account: null, site: null, at: (this.options.now ?? (() => new Date()))().toISOString() }
+        this.keepSignIn(id, made, secrets)
+        signIn = made
+      }
+      const provider = providerOf(this.store, id, save, {
         redirectUrl: loopback?.redirectUrl ?? redirectUrlOf(id),
         state,
         scope,
@@ -743,15 +782,20 @@ export class IntegrationOAuth {
       const outcome = await current.outcome.catch((error: unknown) => {
         // No redirect came back: closed by the person, or out of time — perhaps because the service no longer knows the
         // client and shows its own error page, at every sign-in with it (worfy-polish ticket 330). With no tokens that
-        // work, the client worfy registered goes, and the next sign-in registers another.
-        if (!this.tokensWork(id) && registeredByWorfy(keptOf(this.store, id).client, id)) keepOnly(this.store, id, ['access', 'refresh'])
+        // work, the client worfy registered goes, and the next sign-in registers another. A disk that refuses it leaves
+        // the client for the next such end; the person is told how this sign-in ended.
+        try {
+          if (!this.tokensWork(id) && registeredByWorfy(keptOf(this.store, id).client, id)) this.store.replaceSecrets(id, only(this.store, id, ['access', 'refresh']))
+        } catch (refused) {
+          console.warn(`[integrations] ${id}: the registered client could not be removed: ${refused instanceof Error ? refused.message : 'the write failed'}`)
+        }
         throw error
       })
       if ('error' in outcome) throw new Error(`${integration.label}: the service did not sign you in: ${scrubServiceText(outcome.error, [])}`)
       await auth(provider, { serverUrl, fetchFn, authorizationCode: outcome.code, ...(scope === undefined ? {} : { scope }) })
-      const signIn: IntegrationSignIn = { account: null, site: null, at: (this.options.now ?? (() => new Date()))().toISOString() }
-      this.store.setSignIn(id, signIn)
-      return signIn
+      const kept = signIn as IntegrationSignIn | null
+      if (kept === null) throw new Error(`${integration.label}: the service gave no tokens`)
+      return kept
     } catch (error) {
       // The package's errors may quote an answer of the service; the tokens are never in them, the verifier stays here.
       const message = error instanceof Error ? error.message : String(error)

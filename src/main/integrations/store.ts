@@ -9,8 +9,8 @@
 //   its own (src/main/link/secrets.ts): 0600 in a 0700 folder, under `<id>:access`, `<id>:refresh`,
 //   `<id>:client` and `<id>:env:<NAME>` (owner's answer Q3; not Electron's safeStorage, for the reason secrets.ts
 //   gives). The folder is the one of the list, so the list sits in the 0700 folder too. The set of one Integration is
-//   replaced in one write (replaceSecrets); a set the disk refused is answered from memory until a write goes through
-//   (worfy-polish ticket 355).
+//   replaced in one write (replaceSecrets); the set of a refresh the disk refused is answered from memory until a write
+//   goes through (replaceOrHoldSecrets; worfy-polish ticket 355).
 // A label is unique on the Machine, compared without case and without the spaces around it.
 // «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01) are kept in the list too; which Integrations a
 // Session gets by them is src/main/integrations/session-set.ts.
@@ -40,6 +40,8 @@ import { mainServiceEntry } from './service-entry'
 
 export const INTEGRATIONS_FILE = 'integrations.json'
 export const INTEGRATION_SECRETS_FILE = 'secrets.json'
+/** How long a read of a held secret waits after a refused write before it tries again: every try blocks main. */
+export const SECRETS_RETRY_MS = 1000
 
 const integrationsFileSchema = z.object({
   version: z.literal(1),
@@ -95,13 +97,14 @@ export type IntegrationSecrets = Readonly<Partial<Record<IntegrationSecretPart, 
 
 export class IntegrationStore {
   private readonly secrets: SecretStore
-  /** By Integration id: the change of the secret store that replaceSecrets could not write, in memory only. */
-  private readonly unwritten = new Map<string, Readonly<Record<string, string | undefined>>>()
+  /** By Integration id: the change of the secret store that replaceOrHoldSecrets could not write, and the last try. */
+  private readonly unwritten = new Map<string, { change: Readonly<Record<string, string | undefined>>; triedAt: number }>()
 
-  /** Does no I/O: the files are read on first use. */
+  /** Does no I/O: the files are read on first use. `now` — milliseconds of a clock that only goes forward. */
   constructor(
     private readonly dir: string,
     secrets?: SecretStore,
+    private readonly now: () => number = () => performance.now(),
   ) {
     this.secrets = secrets ?? new FileSecretStore(join(dir, INTEGRATION_SECRETS_FILE))
   }
@@ -292,7 +295,7 @@ export class IntegrationStore {
     const integration = this.existing(id)
     if (!this.parts(integration).includes(part)) throw new Error(`Integration ${id} has no secret ${part}`)
     // With what an earlier write left unwritten, so a later retry does not put an older value back.
-    this.secrets.update({ ...this.unwritten.get(id), [secretKey(id, part)]: value })
+    this.secrets.update({ ...this.unwritten.get(id)?.change, [secretKey(id, part)]: value })
     this.unwritten.delete(id)
   }
 
@@ -303,17 +306,25 @@ export class IntegrationStore {
 
   /**
    * Makes `secrets` the whole set of Integration `id` in one write: the file has the new set or the one before, never a
-   * part of either. A refused write (the file held by an antivirus, a full disk) does not throw: a service that rotates
-   * the refresh token has ended the old one by then, so the new set is answered from memory and written on the next read
-   * of a secret of `id` that finds the disk willing (worfy-polish ticket 355). It lives as long as this run of worfy.
+   * part of either. A refused write throws and changes nothing, in memory neither.
    */
   replaceSecrets(id: string, secrets: IntegrationSecrets): void {
+    this.secrets.update(this.wholeSet(this.existing(id), secrets))
+    this.unwritten.delete(id)
+  }
+
+  /**
+   * replaceSecrets for a refresh and what the service refused: a refused write (the file held by an antivirus, a full
+   * disk) does not throw. A service that rotates the refresh token has ended the old one by then, so the new set is
+   * answered from memory and written on a later read of a secret of `id` (worfy-polish ticket 355). It lives as long as
+   * this run of worfy.
+   */
+  replaceOrHoldSecrets(id: string, secrets: IntegrationSecrets): void {
     const change = this.wholeSet(this.existing(id), secrets)
     try {
-      this.secrets.update(change)
-      this.unwritten.delete(id)
+      this.replaceSecrets(id, secrets)
     } catch (error) {
-      this.unwritten.set(id, change)
+      this.unwritten.set(id, { change, triedAt: this.now() })
       // The error of the secret store names the file and the code, never a value.
       console.warn(`[integrations] ${id}: its sign-in is kept in memory until it can be written: ${error instanceof Error ? error.message : 'the write failed'}`)
     }
@@ -326,14 +337,16 @@ export class IntegrationStore {
 
   /** The secret itself, for the proxy and the sign-in in main (tickets 04–06); never for a channel. */
   secret(id: string, part: IntegrationSecretPart): string | undefined {
-    const change = this.unwritten.get(id)
-    if (change !== undefined) {
+    const held = this.unwritten.get(id)
+    if (held !== undefined) {
+      if (this.now() - held.triedAt < SECRETS_RETRY_MS) return held.change[secretKey(id, part)]
       try {
-        this.secrets.update(change)
+        this.secrets.update(held.change)
         this.unwritten.delete(id)
       } catch {
-        // Still refused: replaceSecrets has said so in the log.
-        return change[secretKey(id, part)]
+        // Still refused: replaceOrHoldSecrets has said so in the log.
+        held.triedAt = this.now()
+        return held.change[secretKey(id, part)]
       }
     }
     return this.secrets.get(secretKey(id, part))

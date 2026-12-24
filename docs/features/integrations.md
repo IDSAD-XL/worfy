@@ -200,9 +200,11 @@ buttons still work on this Machine, and the sign-in window opens here.
   A service may refuse in words of its own, which reads the same every time: the text says to sign in again if it goes
   on, with Re-sign in on the row or Sign in in Settings.
 - Refreshed tokens the disk refuses to take — the secrets file held by an antivirus, a full disk — are used from memory:
-  tools go on working, and worfy tries the write again each time it reads them. Until a write goes through the file keeps
-  the sign-in before the refresh whole, so quitting worfy before that may end in `Sign-in needed`. Sign out, Remove and a
-  new sign-in take the tokens in memory away too.
+  tools go on working, and worfy tries the write again when it next reads them, at most once a second. Until a write goes
+  through the file keeps the sign-in before the refresh whole, so quitting worfy before that may end in `Sign-in needed`.
+  Sign out, Remove and a new sign-in take the tokens in memory away too.
+- A new sign-in is kept whole or not at all: when the disk refuses it, Sign in or Re-sign in ends with that error, and the
+  sign-in before it, if there was one, goes on working.
 - In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in opens worfy's
   sign-in window, never Claude Code's or Codex's. An Integration the Project turned on after the Session started stands
   in the group «Enabled in this Project after this Session started.» with Restart Session, which restarts the Session
@@ -382,7 +384,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-store.test.ts` | The list without a secret, the secrets 0600 in a 0700 folder, the unique label, Remove with its secrets, the secrets of an Integration replaced in one write or kept in memory, the Project's field, nothing written outside worfy's data folder; the server names: given once, kept over Rename and Remove of others, a list from before names, a damaged list and its file deleted. |
 | `test/unit/integrations-auth-headers.test.ts` | The headers of Bearer, Basic and a header of its own, no token in an error. |
 | `test/contract/integrations-token-auth.test.ts` | The token checked with `initialize`: right, refused, a 403 with the service's text, two Integrations on one address, the `gh` account's token; a row from Claude plugins on a server without OAuth: the token field, a server that does not answer, Add keeping the way told. |
-| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, refreshed tokens the disk refuses to keep, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
+| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, refreshed tokens and a new sign-in the disk refuses to keep, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
 | `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
