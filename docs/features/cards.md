@@ -28,7 +28,8 @@ answer `Not found`.
 
 **Reloading.** When a file of the Card is written or removed, the Node reloads the page within a second. A burst of writes
 reloads it once, after 100 ms of quiet. A reload loads a new document, so anything the page keeps only in memory is lost.
-Data saved through the Card API stays.
+Data saved through the Card API stays. A Card that is open in several places is also reloaded when another copy has saved
+newer data: see "One Card open in several places" in the Card API section.
 
 **Mouse.** On the Canvas, a Card's page takes the mouse only while its Node is the active one. Until then the wheel over a
 Card moves the Canvas, and the first click activates the Card and does not reach the page. While a Node is dragged or
@@ -58,7 +59,8 @@ drawn outside the Canvas, so its page takes the mouse at once.
 running can answer, and it has 2 seconds.
 
 **Deleting.** The user can delete a Card Node. Its folder and its data move to the Project's trash, are kept for 3 days and
-can be restored. They stay in place if another Node still shows the same Card. Agents cannot delete a Node.
+can be restored. They stay in place if another Node still shows the same Card. A page of the Card that is still open for a
+moment after that saves nothing more: `worfy.data.set` is refused. Agents cannot delete a Node.
 
 **Its picture.** A Card is a Result of its Project: a tile of Results in the Project panel and of the Library
 ([Results and Library](results.md)). The tile shows a picture of the Card, taken while the tile is on screen from a
@@ -181,6 +183,24 @@ is the browser's `Maximum call stack size exceeded`. Data an older worfy saved d
 the next `worfy.data.set` is held to the limit. Electron passes the window no more than about 1000 levels: for deeper data
 `worfy.data.get` is refused, and the file stays as it is.
 
+**One Card open in several places.** The same Card can be open on the Canvas, in a tile of focus mode, as the Pinned Card
+and in another window, on a Linked machine too. Each copy is a page of its own, and `worfy.data.set` replaces the whole value.
+So a copy is stale once another copy has changed the data, or is saving it, after this one last read or saved it. A save that
+leaves the data as it was makes no copy stale. A stale copy is reloaded when the person comes to it:
+
+- It becomes visible: its view is shown, focus mode over it closes, or its window is no longer hidden.
+- The pointer gets to it. While the keyboard focus is still inside, this counts only when its window did not have the focus
+  or when the newer data comes from another window.
+- The keyboard focus gets to it while the pointer is not on it.
+- Its window gets the focus while the pointer or the keyboard focus is on the copy.
+
+What the page kept only in memory, such as typed and unsaved text, is lost in that reload. So when a Card also saves by a
+timer in another window, text typed here can be lost as the pointer leaves the copy and comes back. A write of another copy
+while the pointer stays on this one does not reload it, and a copy whose page has not read or saved data is never reloaded.
+Coming to a copy while another one is saving reloads it even if that save then fails or changes nothing. Two visible copies
+that both save by a timer do not reload each other, but each save still replaces what the other one saved. A page is told
+nothing of all this: `window.worfy` has no call or event for it.
+
 A Card cannot change the workflow: the API has no such call. The snapshot lists the Epics and the Tickets. For each Ticket
 it gives the state, blockers, Wave, Gate outcome, PR and CI. Its `error` field says why the workflow could not be read.
 The first read of the workflow has 15 seconds. After that `worfy.workflow.get` rejects its Promise, and
@@ -231,6 +251,15 @@ and messages go to the main process over IPC. The window builds the workflow sna
 starts reading only after a Card first asks. A subscribed Card hears only of a real change. worfy does not own the workflow,
 so a Card only reads it ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)).
 
+**Who has the newest data.** The window's side of the messages counts the changes of each Card's data and keeps, for each
+frame, the count its page last read or wrote at. A write that is not answered yet makes the window's other copies stale
+already. After a write that changed the data the main process sends `cardApi.dataChanged` to every window with the Card and
+the id of the window that wrote, without the value. A window skips the notice of its own writes, which it has counted
+already. The reload is a new iframe, as after a file change, and messages of the old page are dropped, so a save it makes
+while closing does not get through. Some ways a copy comes into sight send no event, so the window looks at its stale copies
+every 200 ms, and only while it has any. A Machine with an older worfy sends no notice: there, a write in another window
+makes no copy stale.
+
 **The last editor comes from tool calls.** For a Session attached to a Project, the main process watches the `Write`, `Edit`,
 `MultiEdit` and `NotebookEdit` calls against the Cards folder of that Project. A call that names a file inside a Card's folder
 makes that Session the Card's last editor, whatever the agent says about itself. A Session in no Project, or one whose canvas
@@ -260,6 +289,7 @@ such as `/c/Users/…` is read as drive C:.
 | `src/shared/cards/last-editor.ts` | Which Card a tool call wrote into |
 | `src/shared/ipc/card-api.ts` | IPC channels of the Card API |
 | `src/renderer/canvas/card-bridge.ts` | The window's side of the messages, with no DOM globals |
+| `src/renderer/canvas/card-copies.ts` | When a stale copy of a Card is reloaded |
 | `src/renderer/canvas/overlays/CardBridge.tsx` | Mounts the bridge, finds the frames and feeds the workflow |
 
 The script is inserted by `src/main/cards/protocol.ts`, and the last editor is recorded by `src/main/mcp/canvas-server.ts`.
@@ -271,7 +301,8 @@ The script is inserted by `src/main/cards/protocol.ts`, and the last editor is r
 **Main tests:**
 
 - `test/contract/card-bridge.test.ts`: messages, who may talk to the bridge, saved data, the snapshot, `window.worfy`.
-- `test/contract/card-api.test.ts`: the three steps of a message, the dialog, an unattended recipient.
+- `test/unit/card-copies.test.tsx`: one Card open in several places, which copy is reloaded and when.
+- `test/contract/card-api.test.ts`: the three steps of a message, the dialog, an unattended recipient, the notice of a write.
 - `test/contract/card-last-editor.test.ts`: paths and the last editor, Windows paths included.
 - `test/e2e/card-api.spec.ts`: saved data across a restart and the message dialog.
 

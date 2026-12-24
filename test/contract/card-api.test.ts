@@ -23,10 +23,10 @@ import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm } from '../../src/s
 import { accessOf } from '../../src/shared/ipc/channels'
 import { cardsFile } from '../../src/shared/ipc/cards'
 
-const electron = vi.hoisted(() => ({ showMessageBox: vi.fn(), fromWebContents: vi.fn() }))
+const electron = vi.hoisted(() => ({ showMessageBox: vi.fn(), fromWebContents: vi.fn(), windows: [] as unknown[] }))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => '/nowhere', on: vi.fn() },
-  BrowserWindow: { fromWebContents: electron.fromWebContents },
+  BrowserWindow: { fromWebContents: electron.fromWebContents, getAllWindows: () => electron.windows },
   dialog: { showMessageBox: electron.showMessageBox },
 }))
 
@@ -355,6 +355,52 @@ describe('the access marks of worfy-link ticket 08', () => {
     expect(accessOf('cardApi.askFinish')).toBe('project')
     expect(accessOf('cards.file')).toBe('project')
     expect(accessOf('cardApi.ask')).toBeUndefined()
+  })
+})
+
+describe('a Card\'s data written (worfy-polish ticket 393)', () => {
+  const PROJECT = 'demo-0000000d'
+  const sent: { to: number; channel: string; payload: unknown }[] = []
+
+  beforeEach(() => {
+    sent.length = 0
+    mkdirSync(join(cwd, 'data', PROJECT, 'cards', 'card-1'), { recursive: true })
+    writeFileSync(join(cwd, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'demo', path: cwd }], activeId: PROJECT }))
+    vi.stubEnv('WORFY_DATA_DIR', join(cwd, 'data'))
+    vi.resetModules()
+    electron.windows = [1, 2].map((id) => ({ isDestroyed: () => false, webContents: { id, send: (channel: string, payload: unknown) => sent.push({ to: id, channel, payload }) } }))
+  })
+
+  afterEach(() => {
+    electron.windows = []
+    vi.unstubAllEnvs()
+  })
+
+  async function dataSet(input: Record<string, unknown>) {
+    const app = await import('../../src/main/ipc/card-api')
+    const handler = app.default.find((each) => each.channel.name === 'cardApi.dataSet')!
+    return handler.handle(handler.channel.input.parse(input) as never, { event: {} as never })
+  }
+
+  it('every window hears which Card it was and which window wrote, without the value', async () => {
+    expect(await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 1 }, screen: 'window-a' })).toEqual({ bytes: 7, changed: true })
+    const payload = { projectId: PROJECT, cardId: 'card-1', screen: 'window-a' }
+    expect(sent).toEqual([1, 2].map((to) => ({ to, channel: 'worfy:cardApi.dataChanged', payload })))
+
+    // A window of an older worfy on a Linked machine names no screen.
+    sent.length = 0
+    await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 2 } })
+    expect(sent.map(({ payload: told }) => told)).toEqual([{ ...payload, screen: null }, { ...payload, screen: null }])
+
+    // The same value again: nobody's copy is older for it.
+    sent.length = 0
+    expect(await dataSet({ projectId: PROJECT, cardId: 'card-1', value: { n: 2 }, screen: 'window-a' })).toEqual({ bytes: 7, changed: false })
+    expect(sent).toEqual([])
+  })
+
+  it('a refused write tells no window', async () => {
+    await expect(dataSet({ projectId: PROJECT, cardId: 'gone', value: 1, screen: 'window-a' })).rejects.toThrow(/was deleted/)
+    expect(sent).toEqual([])
   })
 })
 
