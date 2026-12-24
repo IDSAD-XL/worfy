@@ -322,6 +322,12 @@ reads the draft, the bar says "Agent stopped", the comments the agent wrote stay
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
 agent to add comments**. A Session you continued before, still at work when the draft is read, goes on writing.
 
+**Reviews of a Schedule.** A [scheduled run](schedules.md#reviews-of-pull-requests) on Claude Code may put its reviews here
+too: the PR gets the chip Review draft, and Review mode shows the draft as after an Agent review. **Stop** and
+**Take over** end the writing of that draft alone and leave the run to its other pull requests; so does a comment of yours
+while it writes. A draft of yours is never touched by a run. A PR that a run reviewed and that is not in the inbox (nobody
+asked you for its review) is found by the search, whose rows show the chip too.
+
 **On a Linked machine** Start review is inactive with "Review on the machine of the Project". **View changes** opens
 Review mode read only: the diff and the threads, "Read only" in the head, no Viewed, no draft, no bar, no **+**.
 

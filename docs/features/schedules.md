@@ -152,6 +152,11 @@ it), "offline" when `git fetch` failed and the run started from the local defaul
 [own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
 [PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
 
+A run that put [reviews into Review mode](#reviews-of-pull-requests) says "Reviewed 4 pull requests" ("Reviewing" while it
+runs, "No review finished" when none is) over a link for each, `owner/name#41`. The link opens the PR in the
+[Pull requests view](pr-inbox.md) of the Project, where Review mode shows the draft. "not finished" stands beside a draft
+the run did not finish, "handled by you" beside one you stopped, changed or discarded while the run wrote it.
+
 A run over several repositories has a line of each under its branch: the repository, its own PR, its own "offline", and,
 once the run ended, "worktree kept", "branch kept" (the worktree is gone, a branch with commits is there) or "nothing
 left". "files kept in its folder" beside Remove worktree says that no worktree is left there, only files the run put
@@ -341,16 +346,46 @@ run takes again at its start: a repository that is gone by then makes the run an
 A run on Claude Code gets the private skills of its Project, the
 [team reviewer](human-review.md) `/human-review` among them, as a Session with a person does; Autopilot and every other
 Session without a person do not ([ADR-0102](../adr/0102-private-project-skills-in-profile-folder.md), its Amendment). So a
-Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before your Allow.
+Schedule may prepare drafts of reviews every day, and nothing of them goes to GitHub before you send it.
 
-**The drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. worfy tells the
-Session that this message must hold the whole draft: the pull request, the verdict, and each comment with its file and
-line. You post them by hand. After a Done run its worktree and its temporary files are gone, so the Session cannot be
-continued: do not ask it to post, and a path to a draft file in it leads nowhere.
+**Other drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. That is a
+comment or an issue, and a review the run did not put into [Review mode](#reviews-of-pull-requests), as on Codex. worfy
+tells a Session on Claude Code that this message must hold the whole draft: the pull request, the verdict, and each
+comment with its file and line. You post them by hand. After a Done run its worktree and its temporary files are gone, so
+the Session cannot be continued: do not ask it to post, and a path to a draft file in it leads nowhere.
 
 worfy reads the Profile folder at the start of each run, and again when it continues one after
 a restart. A read that fails does not stop the run: it goes without the skills, and its line of the
 [History](#history) says "Without the project's skills: <reason>". A run on Codex does not get them.
+
+#### Reviews of pull requests
+
+A run on Claude Code whose prompt asks for reviews puts them into [Review mode](pr-inbox.md), as an
+Agent review does: worfy opens a review draft of the pull request on its head, and the run writes its comments, its
+summary and the verdict it suggests there. In the morning the pull request has the chip **Review draft**; you read, change
+and submit the review. The run writes nothing of it to GitHub: only your **Submit review** does. The last message of the
+run lists what it reviewed and what it did not, with the reasons.
+
+The run names a pull request, and worfy decides. It reads the pull request on GitHub as the Project's account and refuses:
+
+- one of a repository that is not the Project's, a closed or merged one, and your own;
+- one with a review draft of yours: any you started, also an empty one, one you submitted, and one of a run you changed;
+- one an Agent review writes now, or is starting;
+- one an earlier run reviewed at the same commit, also when that run did not finish it. After new commits worfy opens a new
+  draft in the place of the old one, unless you commented in it, changed or stopped it, or marked a file Viewed;
+- the eleventh. One run starts at most 10 reviews: it has 2 hours, and a review takes some ten minutes.
+
+A refused pull request does not end the run: it goes on with the next.
+
+**You may step in while the run writes.** **Stop**, **Take over**, a comment of yours and **Discard** end the writing of that
+draft alone; the comments written so far stay, except after Discard, and the run goes on with its other pull requests.
+
+**No draft stays "being written".** The end of the run, whatever its outcome, ends its drafts: after Done they are finished,
+after any other end "Agent stopped" with the comments written so far. A run worfy continues after a restart goes on with
+its drafts. When it is not continued, they are stopped at the start of worfy.
+
+One notification tells of all of them: "Done in shop. 3 review drafts wait for you in Review mode". A run that ends
+otherwise adds the number to the notification it sends anyway.
 
 #### Timing
 
@@ -407,6 +442,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The previous run still goes | No run | Skipped: previous run still in progress | — | — |
 | The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
 | A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
+| A run ends Done with drafts in Review mode | Its drafts are finished | Done; the pull requests it reviewed | — | Yes, one for the run |
 | A turn ends with live background tasks, or one ended in it | The run waits for them and the turn after them, within its 2 hours | The outcome at its end | — | — |
 | A person interrupts the turn, or writes in the Session | The Session is theirs, the worktree stays | Needs you | Yes | Yes |
 | A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
@@ -488,6 +524,8 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
 | The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts` |
+| The review drafts of a run: what it may name, the limit of 10, their end | `src/main/schedules/reviews.ts`; the drafts themselves — `startForRun` of `src/main/github/pr-review-draft.ts`, `src/main/github/pr-review-agent.ts` |
+| The tool `review_draft_start` and what the Session is told of it; the script it writes with | `src/main/mcp/review-server.ts`, `src/main/mcp/agent-instructions-review.md`; `harness/bin/pr-review-draft` |
 | What the Session of a run is told of its last message | `SCHEDULED_RUN_INSTRUCTIONS` in `src/main/vendors/claude/options.ts` |
 | The Project's private skills of a run, and their names for the Assistant and the editor | `src/main/schedules/skills.ts`, `codexSkillsLine` in `src/shared/schedules/acceptance.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
@@ -503,5 +541,6 @@ Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outc
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
-`test/contract/schedule-tray-wiring.test.ts`,
+`test/contract/schedule-tray-wiring.test.ts`, `test/contract/schedule-review-drafts.test.ts`,
+`test/contract/schedule-review-tool.test.ts`,
 `test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.

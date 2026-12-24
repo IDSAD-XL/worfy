@@ -123,3 +123,24 @@ never comments, merges or edits a label; the skill /worfy:gate-queue does that i
 - **2026-12-07 — пункт 4: четвёртой записи больше нет** (решение владельца 2026-12-07, `worfy-polish` 231 и 232): кнопка
   Allow verification change и запись commit status `owner` убраны. Подробно —
   [Amendment 2026-12-07 ADR-0115](0115-harness-guarantees-in-hook-and-land.md#amendments).
+- **2026-12-24 — run по расписанию кладёт черновики review в Review mode** (решение владельца 2026-12-24; Epic
+  `worfy-polish`, Ticket 372). Main по-прежнему отправляет review только по щелчку Submit (Amendment 2026-11-21, ADR-0112):
+  run пишет только локальный черновик `<Profile folder>/state/pr-review/`, записей на GitHub не прибавилось.
+  - **Кто начинает черновик.** Раньше — только щелчок человека (Start review). Теперь и Session scheduled run-а на Claude
+    Code: tool `review_draft_start` на MCP server-е `worfy-review`, которого нет ни у какой другой Session
+    (`src/main/mcp/review-server.ts`). Codex его не получает.
+  - **Имя PR проверяет main.** Из вызова берётся только имя: его мог подсказать текст чужого PR. Репозиторий — из
+    репозиториев Project-а; что PR открыт и чужой, main читает одним запросом `query` аккаунтом Project-а. Не прочиталось —
+    отказ. Не больше 10 PR за run: в 2 часа run-а их помещается около десяти, и столько же самое большее может занять
+    run, который чужой текст уговорил разбирать всё подряд (`src/main/schedules/reviews.ts`).
+  - **Чужое не трогается.** Черновик run-а несёт отметку `agent.run`. Другой run заменяет только его, только после новых
+    commit-ов и только пока человек ничего в нём не менял (`agent.touched`, отметки Viewed). Черновик человека, даже
+    пустой, отправленный review и идущий Agent review — отказ. Проверка и запись — одно изменение под lock-ом файла, щелчок
+    между ними не попадает (`startForRun`, `src/main/github/pr-review-draft.ts`).
+  - **Правка человека сильнее run-а.** Комментарий, Stop, Take over и Discard кончают запись этого черновика, остальные PR
+    run разбирает дальше. `bin/pr-review-draft` в run-е пишет только в черновик своего run-а и только пока он не кончен.
+  - **Конец.** Любой конец run-а кончает его черновики: Done — `done`, остальное — `stopped`; после перезапуска worfy
+    продолженный run пишет их дальше, у непродолженного они `stopped`.
+  - **Уведомление.** Done с черновиками уведомляет, один раз на run: дополняет пункт 9 ADR-0118, где Done молчит. Done без
+    черновиков молчит по-прежнему.
+  - Пункт «Где черновик» Amendment-а 2026-12-24 ADR-0102 теперь — о черновиках, которые run не положил в Review mode.
