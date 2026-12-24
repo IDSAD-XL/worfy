@@ -9,25 +9,27 @@ Terminal-а. Ответ на старый вопрос стирал новую �
 
 - Требование: [Что происходит](../issues/358-terminal-ai-фокус-altscreen-отмена-слова-панели.md#что-происходит)
 
-## 2. Фокус после ответа панели
+## 2. Когда человек «никуда не ушёл»
 
-Code: `src/renderer/canvas/nodes/TerminalAiRequest.tsx:82-84` · key lines: 84
+Code: `src/renderer/canvas/nodes/terminal-focus.ts:6-9` · key lines: 8
 
 ```ts
-      // The user may have gone on to another field meanwhile: the focus stays there.
-      const active = document.activeElement
-      onClose(active === null || active === document.body || panel.current?.contains(active) === true)
+export function focusIsNowhere(inside: Element | null): boolean {
+  const active = document.activeElement
+  return active === null || active === document.body || (inside !== null && active !== inside && active.contains(inside))
+}
 ```
 
-- Что делает: смотрит, где фокус в момент ответа. В Terminal он идёт, только если стоит ни на чём или внутри этой же панели.
-- Почему здесь: ticket называет `TerminalAiRequest.tsx`; фокус в панели видит сама панель.
-- Без него: остаток текста из чужого поля попал бы в строку shell, и Enter запустил бы команду.
+- Что делает: считает, что человек не в поле, если фокус ни на чём или на элементе вокруг этого Node. Щелчок по заголовку Terminal-а или по
+  «Asking Claude…» ставит фокус на обёртку React Flow. Панель и Fix после ответа ведут фокус в Terminal по этому правилу.
+- Почему здесь: правило одно для панели и Fix, поэтому вынесено из названных в ticket-е файлов в общий.
+- Без него: после щелчка по заголовку фокус остался бы на обёртке, и Backspace отправил бы Terminal в корзину.
 - Требование: [Что делаем](../issues/358-terminal-ai-фокус-altscreen-отмена-слова-панели.md#что-делаем)
 - Риски и пробелы test-ов: проверено в jsdom, настоящие окна не запускались.
 
 ## 3. Щелчок по Fix забирает фокус из чужого поля
 
-Code: `src/renderer/canvas/nodes/TerminalNode.tsx:567-569` · key lines: 568
+Code: `src/renderer/canvas/nodes/TerminalNode.tsx:574-576` · key lines: 575
 
 ```tsx
             onMouseDown={(event) => {
@@ -100,7 +102,7 @@ export function claimRequestDraft(key: string, pid: number): boolean {
 
 ## 7. Запрос, прерванный уходом Node
 
-Code: `src/renderer/canvas/nodes/TerminalAiRequest.tsx:60-63` · key lines: 62, 63
+Code: `src/renderer/canvas/nodes/TerminalAiRequest.tsx:64-67` · key lines: 66, 67
 
 ```ts
       if (!pending.current) return
@@ -122,14 +124,14 @@ Code: `src/renderer/canvas/nodes/TerminalAiRequest.tsx:60-63` · key lines: 62, 
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs` на test-ах Terminal-а и Terminal AI, exit 0; изменённые файлы с `--repeats 9`, exit 0.
-- 19 mutant-ов, все красные. `pnpm lint` и `pnpm typecheck`, exit 0.
+- 19 mutant-ов первого круга и 9 второго, все красные. `pnpm lint` и `pnpm typecheck`, exit 0.
 - gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
-### 1. Почему фокус проверяется по самой панели, а не по её классу?
-Ответ: на Canvas может быть открыта панель другого Terminal-а. По классу она сошла бы за свою, и ответ забрал бы фокус из неё.
-Строки: `src/renderer/canvas/nodes/TerminalAiRequest.tsx:82-84`
+### 1. Человек щёлкнул по заголовку этого же Terminal-а, пока шёл запрос. Куда пойдёт фокус после ответа?
+Ответ: в Terminal. Фокус стоит на обёртке, внутри которой лежит панель, а это не поле. Обёртка другого Node панель не содержит, и с неё фокус не уйдёт.
+Строки: `src/renderer/canvas/nodes/terminal-focus.ts:6-9`
 
 ### 2. Команду набрали на другом экране. Что станет с запросом панели?
 Ответ: он отменится. Начало команды main узнаёт от shell, а не от экрана, и обрывает запрос этого Terminal-а.
