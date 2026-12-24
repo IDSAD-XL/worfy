@@ -54,9 +54,9 @@ describe('projectSkills', () => {
 
 describe('what goes out of the read', () => {
   it.each([
-    ['/Users/someone', 'the script /Users/someone/.claude/bin/profile failed: /users/someone', 'the script ~/.claude/bin/profile failed: ~'],
-    ['/Users/some', '/Users/someone/x and /Users/some.one', '/Users/someone/x and /Users/some.one'],
-    ['C:\\Users\\Some One', 'not a path: "C:\\\\Users\\\\Some One\\\\x", C:/Users/Some One/y', 'not a path: "~\\\\x", ~/y'],
+    ['/h/one', 'the script /h/one/.claude/bin/profile failed: /H/one', 'the script ~/.claude/bin/profile failed: ~'],
+    ['/h/one', '/h/one2/x and /h/one.two', '/h/one2/x and /h/one.two'],
+    ['D:\\h\\Some One', 'not a path: "D:\\\\h\\\\Some One\\\\x", D:/h/Some One/y', 'not a path: "~\\\\x", ~/y'],
     ['/', 'no /x', 'no /x'],
   ])('the home folder %s is ~ in the reason', async (home, reason, told) => {
     expect((await projectSkills(() => Promise.resolve({ dir: null, reason, failed: true }), home)).failed).toBe(told)

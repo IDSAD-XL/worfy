@@ -893,7 +893,9 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ["$b = @'\nI don't\n'@\ngh pr comment 5 -b $b", 'gh pr comment'],
     ["$b = @'\r\nI don't \"\r\n'@\r\ngh pr comment 5 -b $b", 'gh pr comment'],
     ['@"\nit\'s $(gh pr comment 5 -b y)\n"@', 'gh pr comment'],
-    ["<# don't\n#>\ngit push", 'git push'],
+    ["<# a\n   don't\n#>\ngit push", 'git push'],
+    ['cmd /c "echo don\'t & gh pr comment 5 -b y"', 'gh pr comment'],
+    ['$x = "$(Get-Item "C:\\tmp\\") don\'t"\ngit push', 'git push'],
     ["$x = $(\"don't\"; 'a`')\ngit push", 'git push'],
   ])('found in PowerShell: %j', (command, name) => {
     expect(scheduledRunCommand(command, 'powershell')).toBe(name)
@@ -918,6 +920,7 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     "gh api graphql -f query='fragment F on User { login } subscription { x }'",
     "gh api graphql -f query='# query\nmutation { x }'",
     "gh api graphql -f query='query { viewer { login } } } mutation { x }'",
+    "gh api graphql -f query='fragment F on User ) { a } query { b }'",
     "gh api graphql -f query='fragment F on User { a(b: \"#\") } mutation { x } query { y }'",
   ])('a GraphQL document that writes, or cannot be read, waits: %j', (command) => {
     expect(scheduledRunCommand(command)).toBe('gh api')
