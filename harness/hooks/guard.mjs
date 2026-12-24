@@ -12,7 +12,8 @@
 // statuses the merge condition reads (review, check/*, deploy) are refused. Section 7 refuses EnterWorktree to a
 // subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
 // implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks); section 9 refuses the main
-// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Every section reads
+// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Section 10, the
+// first a shell command meets, refuses a scheduled run on Codex whatever writes to GitHub. Every other section reads
 // a command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
 // The matcher of hooks.json is Bash, Monitor, apply_patch (Codex), the file tools of Claude Code (Edit, Write,
@@ -32,8 +33,8 @@
 // uncommitted-work, pipe-exit-code, workflow-traces, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
-// merge-api, merge-by-people, push-main, push-force, push-all, status-marks, scheduled-push; section 7: enter-worktree; section 8:
-// ci-poll-implementer; section 9: foreground-wait.
+// merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
+// ci-poll-implementer; section 9: foreground-wait; section 10: scheduled-push, scheduled-write.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -159,6 +160,37 @@ const bash = tool === "Bash" || tool === "Monitor"
 if (!bash && !FILE_TOOLS.has(tool)) ok()
 const cmd = bash ? String(payload?.tool_input?.command ?? "") : ""
 if (bash && !cmd.trim()) ok()
+
+// --- 10. What a scheduled run on Codex writes to GitHub ------------------------------------------------------------
+// A scheduled run (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes nor
+// writes to GitHub any other way — a pull request, a comment, a review, a merge, a writing `gh api` or curl: that waits
+// for a person, as the owner decided for scheduled runs. On Claude Code worfy's own PreToolUse hook holds such a command
+// until the owner answers; Codex runs in Full access with no such hook, so the guard refuses there, in any folder. What
+// only reads goes on. Autopilot (WORFY_UNATTENDED alone) and a person's Codex Session keep their writes.
+// One rule for both: lib/scheduled-run-command.mjs is built from the function worfy's hook asks. It is read before the
+// other sections, so that none of them spends the hook's time first on a long command. A rule that cannot be loaded, and
+// a command it cannot read, are refused. Lexical, as the rest: a script that runs gh or git itself passes.
+if (bash && codex && process.env.WORFY_SCHEDULED_RUN === "1") {
+    let found
+    try {
+        if (typeof payload.tool_input.command !== "string") throw new Error("it is no text")
+        found = (await import("../lib/scheduled-run-command.mjs")).scheduledCodexCommand(cmd, process.platform)
+    } catch (e) {
+        found = `a command that could not be read (${e?.message || e})`
+    }
+    if (found?.startsWith("a command "))
+        deny(`This is ${found}, and it may write to GitHub, which in a scheduled run waits for a person. Run it in smaller, simpler parts.`, "scheduled-write")
+    if (found !== null && /^(git |gh pr (create|new)$)/.test(found))
+        deny(
+            `\`${found}\`: A scheduled run does not push: it waits for a person. Leave the commits on the run's branch and say in your last message what is ready.`,
+            "scheduled-push"
+        )
+    if (found !== null)
+        deny(
+            `\`${found}\`: A scheduled run does not write to GitHub: it waits for a person. Do not post it another way: show in your last message the whole text you would have posted, and where.`,
+            "scheduled-write"
+        )
+}
 
 // --- normalization ------------------------------------------------------------
 
@@ -2694,31 +2726,6 @@ function judgePush(push, c) {
     )
 }
 
-// A scheduled run on Codex (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes
-// nor opens a PR: its work waits on the run's branch for a person, as the owner decided for scheduled runs. On
-// Claude Code worfy's own PreToolUse hook holds such a push until the owner answers; Codex runs in Full access with no
-// such hook, so the guard refuses there, in any folder. Autopilot (WORFY_UNATTENDED alone) keeps its push on both.
-// A push is what gitPush reads; a PR, `gh pr create` and gh's alias `gh pr new`. Lexical, as the rest: a REST write
-// of a pull request or a script that runs git itself passes.
-const scheduledCodex = codex && process.env.WORFY_SCHEDULED_RUN === "1"
-function ghCreatesPr(c) {
-    const pos = []
-    const args = c.w.slice(1)
-    for (let k = 0; k < args.length && pos.length < 2; k++) {
-        const a = args[k]
-        if (a === "-R" || a === "--repo") k++
-        else if (!a.startsWith("-")) pos.push(a)
-    }
-    return pos[0] === "pr" && (pos[1] === "create" || pos[1] === "new")
-}
-function refuseScheduled(c, what) {
-    deny(
-        `\`${c.w.join(" ")}\``.replace(/\s+/g, " ") +
-            ` ${what}. A scheduled run does not push: it waits for a person. Leave the commits on the run's branch and say in your last message what is ready.`,
-        "scheduled-push"
-    )
-}
-
 function mergeSection() {
     if (!bash) return
     if (process.env.CLAUDE_GUARD_MERGE_THROW === "1") throw new Error("CLAUDE_GUARD_MERGE_THROW is set (a test of the failure path)")
@@ -2730,13 +2737,11 @@ function mergeSection() {
     for (const c of calls) {
         if (c.prog === "git") {
             const push = gitPush(c)
-            if (push && scheduledCodex) refuseScheduled(c, "pushes")
             if (push) {
                 moved ??= "a git push"
                 judgePush(push, c)
             }
         } else if (c.prog === "gh") {
-            if (scheduledCodex && ghCreatesPr(c)) refuseScheduled(c, "opens a pull request")
             ghMerge(c, moved, asks)
         }
     }

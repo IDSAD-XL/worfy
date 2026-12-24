@@ -124,11 +124,14 @@ const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir',
 const GH_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-R', '--repo', '--hostname'])
 /** Words before the command itself: shell keywords and commands that run the next word. */
 const LEADING_WORDS: ReadonlySet<string> = new Set([
-  'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'gtimeout', 'xargs', 'npx', 'corepack',
-  'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'return', 'start-process', 'saps',
+  'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'gtimeout', 'xargs', 'npx', 'corepack', 'stdbuf', 'caffeinate',
+  'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'return', 'coproc', 'function', 'noglob', 'nocorrect', 'repeat', 'start-process', 'saps',
 ])
 /** The options of LEADING_WORDS that take the next word as their value, short ones also at the end of a cluster (`xargs -0I {}`). */
 const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
+  sudo: /^-[AbEHKklnPSVv]*[CDghpRrTtUu]$/,
+  stdbuf: /^-[ioe]$/,
+  caffeinate: /^-[dimsu]*[tw]$/,
   env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
   exec: /^-[cl]*a$/,
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
@@ -139,7 +142,7 @@ const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
   npx: /^(-y?p|--package)$/,
 }
 /** Shells that run a script given as an argument (`-c`, `-lc`; PowerShell: `-Command`, cmd: `/c`) or on their input. */
-const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd'])
+const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'pwsh', 'powershell', 'cmd'])
 /** Programs that run a script file named by their first word that is not an option. */
 const INTERPRETERS: ReadonlySet<string> = new Set(['node', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell'])
 /** How deep `bash -c`, `eval`, `$(…)` and backticks are followed; deeper is refused. */
@@ -399,11 +402,29 @@ function programOf(word: string): string {
 /** Whether a word is the Ticket CLI of the Harness, in any form (`…/bin/ticket`, `bin\ticket.mjs`). */
 const isTicketCli = (word: string): boolean => /(^|[\\/])bin[\\/]ticket(\.(mjs|cjs|js|cmd|ps1|sh))?$/i.test(word)
 
-/** Thrown past MAX_NESTING: the command is refused. */
+/** Thrown past MAX_NESTING, and past Walk.left: the command is refused. */
 class TooDeep extends Error {}
+
+/**
+ * Stands in a word where the shell puts in text the guard does not know: right after the `$` of a variable, and in
+ * place of a substitution. No word of a command holds the character itself.
+ */
+const UNKNOWN = '\0'
+/** What follows the `$` of a variable (`$name`, `${name}`, `$1`, `$@`). */
+const VARIABLE = /[A-Za-z0-9_{@*#?!$-]/
 
 /** How a guard names a program with its arguments: the short name of what it refuses or asks about, null for anything else. */
 type Naming = (program: string, args: readonly string[], shell: Shell) => string | null
+
+/** One reading of a command, down through the shells and substitutions in it. */
+interface Walk {
+  nameOf: Naming
+  /**
+   * The characters it may still read. A text is read again at each level, so a command needs no more than its length
+   * for each of the levels; one that does (a here-document piped through a thousand shells) is refused, not read on.
+   */
+  left: number
+}
 
 /** The first known write command in `command`, as a short name; null when there is none. */
 export function refusedCommand(command: string, shell: Shell = 'bash'): string | null {
@@ -413,11 +434,27 @@ export function refusedCommand(command: string, shell: Shell = 'bash'): string |
 /**
  * The first command anywhere in `command` that a scheduled run may not run without the owner (worfy-schedules ticket 06,
  * worfy-polish ticket 369; ADR-0118, how Q1 of the spec holds), read as refusedCommand reads it (`git commit && git push`
- * names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script that runs
- * git or gh itself goes through.
+ * names the push); null when there is none. A command the guard cannot read counts as one. Never throws. Lexical: a script
+ * that runs git or gh itself goes through.
+ *
+ * The guard hook of the Harness judges a run on Codex by the same function: harness/lib/scheduled-run-command.mjs is
+ * built from this file by scripts/build-scheduled-rule.mjs, and test/unit/scheduled-rule-build.test.ts is red until it
+ * is built again.
  */
 export function scheduledRunCommand(command: string, shell: Shell = 'bash'): string | null {
-  return firstNamed(command, shell, githubWrite)
+  try {
+    return firstNamed(command, shell, githubWrite)
+  } catch {
+    return 'a command that could not be read'
+  }
+}
+
+/**
+ * scheduledRunCommand for a shell command of Codex, whose hook does not say which shell runs it: on Windows that is
+ * PowerShell unless the agent asked for another, so there the command is read both ways.
+ */
+export function scheduledCodexCommand(command: string, platform: string): string | null {
+  return (platform === 'win32' ? scheduledRunCommand(command, 'powershell') : null) ?? scheduledRunCommand(command)
 }
 
 /** The commands of gh beside GH_READ_GROUPS and GH_READ_VERBS that read, or act on this machine alone. */
@@ -454,29 +491,31 @@ function githubWrite(program: string, args: readonly string[], shell: Shell): st
 
 function firstNamed(command: string, shell: Shell, nameOf: Naming): string | null {
   try {
-    return refusedIn(command, shell, 0, nameOf)
+    return refusedIn(command, shell, 0, { nameOf, left: (MAX_NESTING + 2) * command.length })?.replaceAll(UNKNOWN, '') ?? null
   } catch (error) {
     if (error instanceof TooDeep) return 'a command nested too deep to read'
     throw error
   }
 }
 
-function refusedIn(command: string, shell: Shell, depth: number, nameOf: Naming): string | null {
-  if (depth > MAX_NESTING) throw new TooDeep()
+function refusedIn(command: string, shell: Shell, depth: number, walk: Walk): string | null {
+  walk.left -= command.length
+  if (depth > MAX_NESTING || walk.left < 0) throw new TooDeep()
   const nested: string[] = []
   for (const simple of readCommands(command, 0, shell, nested).commands) {
-    const refused = refusedSimple(simple.words, shell, depth, nameOf, simple.input)
+    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input)
     if (refused !== null) return refused
   }
   for (const inner of nested) {
-    const refused = refusedIn(inner, shell, depth + 1, nameOf)
+    const refused = refusedIn(inner, shell, depth + 1, walk)
     if (refused !== null) return refused
   }
   return null
 }
 
-/** The refusal of one simple command (its words, quotes removed, and the texts given on its input) that `nameOf` names, or null. */
-function refusedSimple(words: readonly string[], shell: Shell, depth: number, nameOf: Naming, input: readonly string[] = []): string | null {
+/** The refusal of one simple command (its words, quotes removed, and the texts given on its input) that `walk` names, or null. */
+function refusedSimple(words: readonly string[], shell: Shell, depth: number, walk: Walk, input: readonly string[] = []): string | null {
+  if (depth > MAX_NESTING) throw new TooDeep()
   let at = 0
   /** The last leading word passed: the options that come next are its own. */
   let leading = ''
@@ -485,32 +524,34 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, na
     if (leading === 'env') {
       // `env -S "git push"`: the value is the command itself, which env splits into words.
       const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word)
-      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, nameOf)
+      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, walk)
     }
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++
+    // `function name {`, `function name()`, `coproc NAME {`: the word is the name.
+    else if (leading === 'function' || (leading === 'coproc' && words[at + 1] === '{')) leading = ''
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
     else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
   }
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')
   const args = words.slice(at + 1)
-  const name = nameOf(program, args, shell)
+  const name = walk.nameOf(program, args, shell)
   if (name !== null) return name
-  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, nameOf)
+  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, walk)
   if (program === 'find' || program === 'gfind') {
-    // `find . -exec gh pr comment {} \\;`: the words after the option are a command, up to a `;` or to the end.
-    for (const [index, arg] of args.entries()) {
-      if (!/^-(exec|ok)(dir)?$/.test(arg)) continue
-      const rest = args.slice(index + 1)
-      const end = rest.indexOf(';')
-      const refused = refusedSimple(end < 0 ? rest : rest.slice(0, end), shell, depth, nameOf)
+    // `find . -exec gh pr comment {} \\;`: the words after the option are a command, up to a `;`, a `{} +` or the end.
+    for (let i = 0; i < args.length; i++) {
+      if (!/^-(exec|ok)(dir)?$/.test(args[i] ?? '')) continue
+      const start = i + 1
+      while (i + 1 < args.length && args[i + 1] !== ';' && !(args[i] === '{}' && args[i + 1] === '+')) i++
+      const refused = refusedSimple(args.slice(start, i + 1), shell, depth + 1, walk)
       if (refused !== null) return refused
     }
   }
   if (SHELLS.has(program)) {
     const { scripts, language } = scriptsOf(program, args, input)
     for (const script of scripts) {
-      const refused = refusedIn(script, language, depth + 1, nameOf)
+      const refused = refusedIn(script, language, depth + 1, walk)
       if (refused !== null) return refused
     }
   }
@@ -521,11 +562,21 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, na
 function scriptsOf(program: string, args: readonly string[], input: readonly string[]): { scripts: readonly string[]; language: Shell } {
   if (program === 'cmd') {
     const flag = args.findIndex((arg) => /^\/(?:\/|[a-z]\/)*[ck]$/i.test(arg))
-    const scripts = flag < 0 ? input : [args.slice(flag + 1).join(' ')]
-    // cmd quotes with `"` alone, escapes with `^`, and its `\` parts a path, as in PowerShell.
-    return { scripts: scripts.map((script) => script.replace(/['`^]/g, '')), language: 'powershell' }
+    // cmd quotes with `"` alone, escapes with `^`, knows no `$`, and its `\` parts a path, as in PowerShell.
+    const plain = (text: string): string => text.replace(/['`^]/g, '').replace(/\$/g, '`$')
+    if (flag < 0) return { scripts: input.map(plain), language: 'powershell' }
+    // A word with a space or an operator in it stood in quotes: `cmd /c git commit -m "a & b"`.
+    const [first = '', ...rest] = args.slice(flag + 1)
+    const quoted = (word: string): string => (/[\s&|<>()]/.test(word) ? `"${plain(word).replace(/"/g, '`"')}"` : plain(word))
+    const after = rest.map((word) => ` ${/^(&&?|\|\|?)$/.test(word) ? word : quoted(word)}`).join('')
+    // cmd drops the quotes of the first word (`cmd /c "a & b"`) unless it names a program with a space in its path.
+    const scripts = [plain(first) + after]
+    if (rest.length > 0 && quoted(first) !== plain(first)) scripts.push(quoted(first) + after)
+    return { scripts, language: 'powershell' }
   }
   if (program === 'pwsh' || program === 'powershell') {
+    const encoded = args.findIndex((arg) => /^-(ec|e|en[a-z]*)$/i.test(arg) && '-encodedcommand'.startsWith(arg.toLowerCase().replace(/^-ec$/, '-e')))
+    if (encoded >= 0) return { scripts: [Buffer.from(args[encoded + 1] ?? '', 'base64').toString('utf16le')], language: 'powershell' }
     // `-Command` or a beginning of it takes all the words after it.
     const flag = args.findIndex((arg) => arg.length > 1 && '-command'.startsWith(arg.toLowerCase()))
     const script = flag < 0 ? wordsWithoutFlag(args) : args.slice(flag + 1).join(' ')
@@ -596,7 +647,7 @@ interface SimpleCommand {
  * word (Bash: `\` escapes the next character and a backslash-newline is no break; PowerShell: the
  * backtick does, and `\` is a path separator). A `$(…)` (balanced) or backtick substitution is part of
  * the word it stands in, and its text goes into `nested`, to be read as commands of its own; the text of a
- * `$(cat <<'EOF' …)` is in the word too. Bash's `$'…'` is read with its escapes. The body of a here-document is no
+ * `$(cat <<'EOF' …)` is in the word too, and UNKNOWN stands for any other. Bash's `$'…'` is read with its escapes. The body of a here-document is no
  * command: it is skipped up to its terminator line (only the substitutions of a body with an unquoted delimiter are
  * read, as Bash runs them) and kept as the input of its command. The file of a redirection (`2>/dev/null`, `< list`)
  * and the word of a here-string are left out. A quote left open runs to the end of the text.
@@ -607,11 +658,14 @@ interface SimpleCommand {
  * With `inside` — how deep the substitution is that starts at `from` — it reads to the `)` that closes it, which is
  * `end`; the end of the text when there is none. So quotes, comments and here-documents in it hide no `)`.
  */
-function readCommands(text: string, from: number, shell: Shell, nested: string[], inside = 0): { commands: SimpleCommand[]; end: number } {
+function readCommands(text: string, from: number, shell: Shell, nested: string[], inside = 0, closes: Closes = new Map()): { commands: SimpleCommand[]; end: number } {
   if (inside > MAX_NESTING) throw new TooDeep()
   const escape = shell === 'bash' ? '\\' : '`'
   const commands: SimpleCommand[] = []
   let words: string[] = []
+  /** Whether every word of `words` is a leading word, and whether every one is a TARGET. */
+  let leading = true
+  let target = true
   let input: string[] = []
   let word = ''
   let inWord = false
@@ -622,11 +676,21 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
   let cases = 0
   /** Open `{` of PowerShell. */
   let braces = 0
+  const addWord = (each: string): void => {
+    leading &&= LEADING_WORDS.has(each)
+    target &&= TARGET.test(each)
+    words.push(each)
+  }
+  const startWords = (): void => {
+    words = []
+    leading = true
+    target = true
+  }
   const endWord = (): void => {
     if (!inWord) return
     if (redirected === null) {
-      if (shell === 'bash' && /^(case|esac)$/.test(word) && words.every((each) => LEADING_WORDS.has(each))) cases = Math.max(0, cases + (word === 'case' ? 1 : -1))
-      words.push(word)
+      if (shell === 'bash' && leading && /^(case|esac)$/.test(word)) cases = Math.max(0, cases + (word === 'case' ? 1 : -1))
+      addWord(word)
     } else if (redirected === 'input') input.push(word)
     redirected = null
     word = ''
@@ -637,7 +701,7 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
     endWord()
     redirected = null
     if (words.length > 0) commands.push({ words, input })
-    words = []
+    startWords()
     if (!piped) input = []
   }
   /** The here-documents of the current line, whose bodies start after its line end. */
@@ -645,21 +709,23 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
   /** Reads `$(…)` whose `$` is at `i`; returns the index of its `)`. */
   const substitution = (i: number): number => {
     inWord = true
-    const sum = shell === 'bash' && text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside) : null
+    const sum = shell === 'bash' && text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside, closes) : null
     if (sum !== null) {
       nested.push(arithmeticText(text.slice(i + 3, sum - 1)))
+      word += UNKNOWN
       return sum
     }
-    const { end } = readCommands(text, i + 2, shell, [], inside + 1)
+    const { end } = readCommands(text, i + 2, shell, [], inside + 1, closes)
     const inner = text.slice(i + 2, end)
     nested.push(inner)
-    if (inside === 0 && shell === 'bash') word += catText(inner)
+    word += (inside === 0 && shell === 'bash' ? catText(inner) : null) ?? UNKNOWN
     return end
   }
   /** Reads a backtick substitution (Bash) whose first backtick is at `i`; returns the index of the second. */
   const backtick = (i: number): number => {
     const { inner, end } = backticked(text, i)
     nested.push(inner)
+    word += UNKNOWN
     inWord = true
     return end
   }
@@ -705,7 +771,7 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
           if (next !== '\n') word += next
         } else if (d === '$' && text[i + 1] === '(') i = substitution(i)
         else if (d === '`' && shell === 'bash') i = backtick(i)
-        else word += d
+        else word += d === '$' && VARIABLE.test(text[i + 1] ?? '') ? d + UNKNOWN : d
       }
     } else if (c === '$' && text[i + 1] === '(') {
       // Part of the current word (`git -C $(…) commit`), read as commands of its own.
@@ -732,7 +798,7 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
     } else if (c === '\n' && heredocs.length > 0) {
       endCommand()
       i = skipBodies(text, i + 1, heredocs.splice(0), nested, inside) - 1
-    } else if (c === '(' && text[i + 1] === '(' && !inWord && shell === 'bash' && (sum = arithmeticEnd(text, i + 2, inside)) !== null) {
+    } else if (c === '(' && text[i + 1] === '(' && !inWord && shell === 'bash' && (sum = arithmeticEnd(text, i + 2, inside, closes)) !== null) {
       endCommand()
       nested.push(arithmeticText(text.slice(i + 2, sum - 1)))
       i = sum
@@ -754,9 +820,10 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
     } else if (shell === 'powershell' && (c === '{' || c === '}')) {
       braces = Math.max(0, braces + (c === '{' ? 1 : -1))
       endCommand()
-    } else if (shell === 'powershell' && c === '=' && isTarget(inWord ? [...words, word] : words, braces > 0)) {
+    } else if (shell === 'powershell' && c === '=' && isTarget(words.length, target, inWord ? word : null, braces > 0)) {
       // A string or a variable after it is a value, not the name of a program: `$cli = "$bin/ticket"`.
-      words = /^\s*(["'@]|\$[^(])/.test(text.slice(i + 1, i + 40)) ? ['='] : []
+      startWords()
+      if (/^\s*(["'@]|\$[^(])/.test(text.slice(i + 1, i + 40))) addWord('=')
       word = ''
       inWord = false
     } else if (c === '>' || c === '<') {
@@ -772,7 +839,7 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
     } else if (' \t'.includes(c)) {
       endWord()
     } else {
-      word += c
+      word += c === '$' && VARIABLE.test(text[i + 1] ?? '') ? c + UNKNOWN : c
       inWord = true
     }
   }
@@ -780,47 +847,74 @@ function readCommands(text: string, from: number, shell: Shell, nested: string[]
   return { commands, end: text.length }
 }
 
-/** Whether the words before a `=` of PowerShell are the target of an assignment: `$r`, `[string] $r`, `$a, $b`, `$r +` of `+=`, or, `inBraces`, the key of a hash table. */
-const isTarget = (words: readonly string[], inBraces: boolean): boolean => (inBraces && words.length <= 1) || (words.length > 0 && words.every((word) => /^([$[,]|[-+*/%=]$|\?\?$)/.test(word)))
+/** A word of the target of a PowerShell assignment: `$r`, `[string]`, the `,` of `$a, $b`, the `+` of `+=`. */
+const TARGET = /^([$[,]|[-+*/%=]$|\?\?$)/
+
+/** Whether the `count` words before a `=` of PowerShell, each a TARGET (`all`), and the `word` it touches are the target of an assignment, or, `inBraces`, the key of a hash table. */
+function isTarget(count: number, all: boolean, word: string | null, inBraces: boolean): boolean {
+  const total = count + (word === null ? 0 : 1)
+  return (inBraces && total <= 1) || (total > 0 && all && (word === null || TARGET.test(word)))
+}
+
+/** The `(` of one text that closeParens has passed, each by its index with the index of its `)`; null for one that nothing closes. */
+type Closes = Map<number, number | null>
 
 /**
  * The index of the last `)` of a Bash arithmetic `((…))` whose text starts at `from`; null when it is none (`$((ls); ls)`).
- * Its `<<` is a shift, no here-document.
+ * Its `<<` is a shift, no here-document. What is found is kept in `closes`, so a text full of `((` that stay open is
+ * read here once, not once for each of them.
  */
-function arithmeticEnd(text: string, from: number, inside: number): number | null {
-  let depth = 0
-  for (let i = from; i < text.length; i++) {
+function arithmeticEnd(text: string, from: number, inside: number, closes: Closes): number | null {
+  if (!closes.has(from - 1)) closeParens(text, from - 1, inside, closes)
+  const close = closes.get(from - 1) ?? null
+  return close !== null && text[close + 1] === ')' ? close + 1 : null
+}
+
+/** Notes in `closes` where the `(` at `start` closes, and each `(` inside it. */
+function closeParens(text: string, start: number, inside: number, closes: Closes): void {
+  const open = [start]
+  closes.set(start, null)
+  for (let i = start + 1; i < text.length; i++) {
     const c = text[i]
     if (c === '\\') i++
     else if (c === "'" || c === '"') {
       const end = text.indexOf(c, i + 1)
-      if (end < 0) return null
+      if (end < 0) return
       i = end
-    } else if (c === '$' && text[i + 1] === '(') i = arithmeticOrCommandEnd(text, i, inside)
-    else if (c === '(') depth++
-    else if (c === ')' && depth-- === 0) return text[i + 1] === ')' ? i + 1 : null
+    } else if (c === '$' && text[i + 1] === '(') i = arithmeticOrCommandEnd(text, i, inside, closes)
+    else if (c === '(') {
+      const known = closes.get(i)
+      if (known === null) return
+      if (known !== undefined) i = known
+      else {
+        open.push(i)
+        closes.set(i, null)
+      }
+    } else if (c === ')') {
+      closes.set(open.pop() ?? start, i)
+      if (open.length === 0) return
+    }
   }
-  return null
 }
 
 /** The index of the `)` that closes the `$(` at `i` inside an arithmetic. */
-function arithmeticOrCommandEnd(text: string, i: number, inside: number): number {
+function arithmeticOrCommandEnd(text: string, i: number, inside: number, closes: Closes): number {
   if (inside >= MAX_NESTING) throw new TooDeep()
-  const sum = text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside + 1) : null
-  return sum ?? readCommands(text, i + 2, 'bash', [], inside + 1).end
+  const sum = text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside + 1, closes) : null
+  return sum ?? readCommands(text, i + 2, 'bash', [], inside + 1, closes).end
 }
 
 /** The text of an arithmetic to be read for its substitutions: a shift in it starts no here-document. */
 const arithmeticText = (text: string): string => text.replaceAll('<<', ' ')
 
-/** What `$(cat <<'EOF' … EOF)` gives, when `inner` is that and nothing in the body runs; else nothing. */
-function catText(inner: string): string {
-  if (!/^\s*cat\s*<</.test(inner)) return ''
+/** What `$(cat <<'EOF' … EOF)` gives, when `inner` is that and nothing in the body runs; else null. */
+function catText(inner: string): string | null {
+  if (!/^\s*cat\s*<</.test(inner)) return null
   const nested: string[] = []
   const { commands } = readCommands(inner, 0, 'bash', nested)
   const [only] = commands
   const body = commands.length === 1 && only?.words.length === 1 && only.input.length === 1 && nested.length === 0 ? only.input[0] : undefined
-  return body?.replace(/\n+$/, '') ?? ''
+  return body?.trimEnd() ?? null
 }
 
 /** The text of the backtick substitution whose first backtick is at `i`, its escapes undone, and the index of the second. */
@@ -837,7 +931,7 @@ interface HereDocument {
   tabs: boolean
   /** A quoted delimiter: the body is taken as it is; else `$(…)` and backticks in it run. */
   quoted: boolean
-  /** The input of its command, which its body goes into. */
+  /** The input of its command, which its body goes into, with UNKNOWN at the variables Bash puts in. */
   input: string[]
 }
 
@@ -886,7 +980,7 @@ function skipBodies(text: string, from: number, docs: readonly HereDocument[], n
       if (at >= text.length || rest === '' || closed) {
         const body = text.slice(start, at)
         if (!doc.quoted) substitutionsIn(body, nested, 'bash', inside)
-        doc.input.push(body)
+        doc.input.push(doc.quoted ? body : body.replace(/\\[^]|\$(?=[A-Za-z0-9_{])/g, (each) => (each === '$' ? each + UNKNOWN : each)))
         if (at >= text.length) return text.length
         if (closed) return text.indexOf(')', at + tabs + doc.delimiter.length)
         at = lineEnd + 1
@@ -900,10 +994,11 @@ function skipBodies(text: string, from: number, docs: readonly HereDocument[], n
 
 /** Puts the text of each `$(…)` and (Bash) backtick substitution of `text` into `nested`. */
 function substitutionsIn(text: string, nested: string[], shell: Shell, inside: number): void {
+  const closes: Closes = new Map()
   for (let i = 0; i < text.length; i++) {
     if (text[i] === (shell === 'bash' ? '\\' : '`')) i++
     else if (text[i] === '$' && text[i + 1] === '(') {
-      const { end } = readCommands(text, i + 2, shell, [], inside + 1)
+      const { end } = readCommands(text, i + 2, shell, [], inside + 1, closes)
       nested.push(text.slice(i + 2, end))
       i = end
     } else if (text[i] === '`') {
@@ -914,7 +1009,10 @@ function substitutionsIn(text: string, nested: string[], shell: Shell, inside: n
   }
 }
 
-/** Reads Bash's `$'…'` whose text starts at `from`: its value, a character named by its code decoded (other escapes, `\n` or `\'`, stay as written; an escaped quote does not end it), and the index of its closing quote. */
+/** The one-letter escapes of Bash's `$'…'`. */
+const ANSI_C: Readonly<Record<string, string>> = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' }
+
+/** Reads Bash's `$'…'` whose text starts at `from`: its value, the escapes decoded (one it does not know stays as written), and the index of its closing quote. */
 function ansiCQuoted(text: string, from: number): { value: string; end: number } {
   let value = ''
   let i = from
@@ -931,7 +1029,7 @@ function ansiCQuoted(text: string, from: number): { value: string; end: number }
       const point = /^[0-7]/.test(code) ? parseInt(code, 8) : parseInt(code.slice(1), 16)
       value += point <= 0x10ffff ? String.fromCodePoint(point) : ''
       i += code.length - 1
-    } else value += `\\${next}`
+    } else value += ANSI_C[next] ?? `\\${next}`
   }
   return { value, end: i }
 }
@@ -972,25 +1070,49 @@ function ghApiWrites(args: readonly string[]): boolean {
 
 /**
  * Whether the GraphQL document `text` only reads: it starts with a query and nowhere says `mutation`; or each of its
- * definitions, its comments and strings left out, is a query or a fragment, one of them a query.
+ * definitions, its comments and strings left out, is a query or a fragment, one of them a query. Text of the shell the
+ * guard does not know (UNKNOWN) may be a value inside the brackets of a definition (`number: $PR`) or in a string;
+ * anywhere else it may be a mutation, and then the document does not only read. Nor does one with a string left open.
  */
 function queryReads(text: string): boolean {
-  if (/^\s*(query\b|\{)/.test(text) && !/\bmutation\b/.test(text)) return true
+  if (/^\s*(query\b|\{)/.test(text) && !/\bmutation\b/.test(text) && !text.includes(UNKNOWN)) return true
   let depth = 0
   let head = ''
   let queries = 0
-  for (const [token] of text.matchAll(/"""[^]*?"""|"(?:\\.|[^"\\\n])*"|#[^\n\r]*|[^]/g)) {
-    if (token.length > 1 || token === '#') continue
-    if (depth === 0 && token !== '}') head += token
-    if ('{(['.includes(token)) depth++
-    else if ('})]'.includes(token) && --depth < 0) return false
-    if (token !== '}' || depth > 0) continue
-    const [kind] = /^(query\b|fragment\b|\{)/.exec(head.replace(/^[\s,\uFEFF]+/, '')) ?? []
-    if (kind === undefined) return false
-    if (kind !== 'fragment') queries++
-    head = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? ''
+    if (c === '"') {
+      const end = graphqlStringEnd(text, i)
+      if (end === null) return false
+      i = end
+    } else if (c === '#') {
+      for (; i + 1 < text.length && !'\n\r'.includes(text[i + 1] ?? ''); i++) if (text[i + 1] === UNKNOWN) return false
+    } else {
+      if (depth === 0 && c !== '}') head += c
+      if ('{(['.includes(c)) depth++
+      else if ('})]'.includes(c) && --depth < 0) return false
+      if (c !== '}' || depth > 0) continue
+      const [kind] = /^(query\b|fragment\b|\{)/.exec(head.replace(/^[\s,\uFEFF]+/, '')) ?? []
+      if (kind === undefined || head.includes(UNKNOWN)) return false
+      if (kind !== 'fragment') queries++
+      head = ''
+    }
   }
   return depth === 0 && head.trim() === '' && queries > 0
+}
+
+/** The index of the last `"` of the GraphQL string that starts at `from`; null when it stays open. A block string (`"""…"""`) has one escape, `\"""`. */
+function graphqlStringEnd(text: string, from: number): number | null {
+  if (text.startsWith('"""', from)) {
+    let end = text.indexOf('"""', from + 3)
+    while (end >= 0 && text[end - 1] === '\\') end = text.indexOf('"""', end + 3)
+    return end < 0 ? null : end + 2
+  }
+  for (let i = from + 1; i < text.length && !'\n\r'.includes(text[i] ?? ''); i++) {
+    if (text[i] === '"') return i
+    if (text[i] === '\\') i++
+  }
+  return null
 }
 
 /** The first `count` words of `args` that are not options, in lower case, each with its index; the value of an option in `valued` is skipped. */

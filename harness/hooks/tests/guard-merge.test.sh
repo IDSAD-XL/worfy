@@ -9,8 +9,8 @@
 # written by `gh api …/statuses` is refused too; so is a request body the guard cannot read.
 # With workflow.merge null (people merge) every merge of an agent is refused; with workflow.ci batch a Subagent's; in a
 # folder no profile covers, and on a machine with no gate registry at all, the section is silent; a registry that cannot
-# be read refuses as a profile that cannot be read. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push
-# and `gh pr create`, in any folder; Claude Code and Autopilot (WORFY_UNATTENDED alone) push as before. Commands after the shell's keywords (if/then, do, { }, !, a function
+# be read refuses as a profile that cannot be read. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push,
+# `gh pr create` and other write to GitHub, in any folder; Claude Code and Autopilot (WORFY_UNATTENDED alone) push as before. Commands after the shell's keywords (if/then, do, { }, !, a function
 # body) are judged as themselves.
 # land and gh are stand-ins (CLAUDE_LAND_BIN, CLAUDE_GUARD_GH): the test checks what the guard asks them and what it does
 # with each answer. CLAUDE_GUARD_HOOK_MS and CLAUDE_GUARD_MERGE_THROW (tests only) reach the no-time and failure paths.
@@ -350,7 +350,7 @@ rule "gh pr merge 1 --admin on Codex -> deny" merge-flag "$(bash_ 'gh pr merge 1
 E=(LAND_CODE=0 WORFY_UNATTENDED=1)
 rule "gh pr merge 1 --admin in a Session with no person at it -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin')"
 
-# --- a scheduled run on Codex (WORFY_SCHEDULED_RUN=1): no git push, no gh pr create ---------------------------------
+# --- a scheduled run on Codex (WORFY_SCHEDULED_RUN=1): no git push, no gh pr create, no other write to GitHub ---------
 # On Claude Code worfy's own push hook waits for a person; Codex runs in Full access with no such hook, so the guard
 # refuses. Autopilot (WORFY_UNATTENDED=1 alone) keeps its push on both vendors.
 SCHED="A scheduled run does not push: it waits for a person"
@@ -366,6 +366,42 @@ rule "scheduled run on Codex: gh --repo acme/shop pr new (the flag before pr) ->
 rule "scheduled run on Codex: gh pr new (gh's alias) -> deny" scheduled-push "$(bash_ 'gh pr new --fill' "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on Codex: git commit && git push inside bash -c -> deny" scheduled-push "$(bash_ "bash -c 'git commit -qm x && git push origin HEAD'" "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on a Codex Subagent: git push -> deny" scheduled-push "$(bash_ 'git push origin HEAD' "$W" "$CODEX,\"agent_type\":\"worfy-implementer\"")" "$SCHED"
+WRITES="A scheduled run does not write to GitHub: it waits for a person"
+while IFS='|' read -r what c; do
+    rule "scheduled run on Codex: $what -> deny" scheduled-write "$(bash_ "$c" "$T/elsewhere" "$CODEX")" "$WRITES"
+done <<'EOF'
+gh pr comment|gh pr comment 7 --body ok
+gh pr review|gh pr review 7 --approve
+gh pr merge|gh pr merge 7 --squash
+gh issue create|gh issue create -t x -b y
+an alias of gh nobody knows|gh ship 7
+gh api with a body|gh api repos/acme/shop/issues/7/comments -f body=hi
+gh api with a writing method|gh api -X POST repos/acme/shop/pulls/7/reviews --input review.json
+a GraphQL mutation|gh api graphql -f query='mutation { x }'
+gh pr comment behind another command|ls && gh pr comment 7 -b ok
+gh pr comment in a substitution|echo "$(gh pr comment 7 -b ok)"
+EOF
+while IFS='|' read -r what c; do
+    expect "scheduled run on Codex: $what -> allow" allow "$(bash_ "$c" "$T/elsewhere" "$CODEX")"
+done <<'EOF'
+gh pr diff|gh pr diff 7
+gh api with GET|gh api repos/acme/shop/pulls/7/comments --paginate
+a GraphQL query|gh api graphql -f query='query { viewer { login } }'
+the words of a write in a text|grep -rn "gh pr comment" docs
+EOF
+rule "scheduled run on Codex: a command nested too deep to read -> deny" scheduled-write \
+    "$(bash_ 'echo $($($($($($($($($($($(ls' "$W" "$CODEX")" "This is a command nested too deep to read"
+rule "scheduled run on Codex: a command that is a list, not a text -> deny" scheduled-write \
+    "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":[\"ls\"]},\"cwd\":$(q "$W"),$CODEX}" "This is a command that could not be read"
+# A plugin whose lib/ lacks the rule: nothing is known about any command, so none goes on.
+NORULE="$T/norule"; mkdir -p "$NORULE"
+cp -R "$HOOKS" "$NORULE/hooks"; cp -R "$HOOKS/../lib" "$NORULE/lib"; cp -R "$HOOKS/../bin" "$NORULE/bin"
+rm -f "$NORULE/lib/scheduled-run-command.mjs"
+GUARD="$NORULE/hooks/guard.mjs"
+rule "scheduled run on Codex: the rule is not there: ls -> deny" scheduled-write "$(bash_ 'ls' "$W" "$CODEX")" "This is a command that could not be read"
+expect "scheduled run on Claude Code: the rule is not there: ls -> allow" allow "$(bash_ 'ls' "$W")"
+GUARD="$HOOKS/guard.mjs"
+expect "scheduled run on Claude Code: gh pr comment -> allow (worfy's hook waits there)" allow "$(bash_ 'gh pr comment 7 -b ok' "$W")"
 expect "scheduled run on Codex: git status && gh pr list && gh pr view 1 -> allow" allow "$(bash_ 'git status --short && gh pr list && gh pr view 1' "$W" "$CODEX")"
 expect "scheduled run on Codex: git commit -m push -> allow (not a push)" allow "$(bash_ 'git commit -qm push' "$W" "$CODEX")"
 expect "scheduled run on Claude Code: git push -u origin HEAD -> allow (worfy's hook waits there)" allow "$(bash_ 'git push -u origin HEAD' "$W")"
@@ -377,11 +413,13 @@ expect "WORFY_SCHEDULED_RUN=true on Codex (the marker is exactly 1): git push -u
 E=(LAND_CODE=0 WORFY_UNATTENDED=1)
 expect "Autopilot on Codex (WORFY_UNATTENDED alone): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 expect "Autopilot on Codex: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W" "$CODEX")"
+expect "Autopilot on Codex: gh pr comment -> allow" allow "$(bash_ 'gh pr comment 7 -b ok' "$W" "$CODEX")"
 expect "Autopilot on Claude Code: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W")"
 expect "Autopilot on Claude Code: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W")"
 rule "Autopilot on Codex: git push origin HEAD:main -> deny as before" push-main "$(bash_ 'git push origin HEAD:main' "$W" "$CODEX")"
 E=(LAND_CODE=0)
 expect "a manual Codex Session: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+expect "a manual Codex Session: gh pr comment -> allow" allow "$(bash_ 'gh pr comment 7 -b ok' "$W" "$CODEX")"
 E=(LAND_CODE=0)
 while IFS='|' read -r what c; do
     rule "$what -> deny" merge-flag "$(bash_ "$c")"
