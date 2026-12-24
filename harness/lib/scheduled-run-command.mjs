@@ -444,7 +444,6 @@ const LEADING_WORDS = /* @__PURE__ */ new Set([
 const LEADING_VALUE_OPTIONS = {
   sudo: /^-[AbEHKklnPSVv]*[CDghpRrTtUu]$/,
   stdbuf: /^-[ioe]$/,
-  caffeinate: /^-[dimsu]*[tw]$/,
   env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
   exec: /^-[cl]*a$/,
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
@@ -818,13 +817,9 @@ function closeParens(text, start, inside, closes) {
       i = end;
     } else if (c === "$" && text[i + 1] === "(") i = arithmeticOrCommandEnd(text, i, inside, closes);
     else if (c === "(") {
-      const known = closes.get(i);
-      if (known === null) return;
-      if (known !== void 0) i = known;
-      else {
-        open.push(i);
-        closes.set(i, null);
-      }
+      if (closes.get(i) === null) return;
+      open.push(i);
+      closes.set(i, null);
     } else if (c === ")") {
       closes.set(open.pop() ?? start, i);
       if (open.length === 0) return;

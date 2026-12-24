@@ -131,7 +131,6 @@ const LEADING_WORDS: ReadonlySet<string> = new Set([
 const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
   sudo: /^-[AbEHKklnPSVv]*[CDghpRrTtUu]$/,
   stdbuf: /^-[ioe]$/,
-  caffeinate: /^-[dimsu]*[tw]$/,
   env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
   exec: /^-[cl]*a$/,
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
@@ -883,13 +882,10 @@ function closeParens(text: string, start: number, inside: number, closes: Closes
       i = end
     } else if (c === '$' && text[i + 1] === '(') i = arithmeticOrCommandEnd(text, i, inside, closes)
     else if (c === '(') {
-      const known = closes.get(i)
-      if (known === null) return
-      if (known !== undefined) i = known
-      else {
-        open.push(i)
-        closes.set(i, null)
-      }
+      // Read before and never closed: neither is what is open here.
+      if (closes.get(i) === null) return
+      open.push(i)
+      closes.set(i, null)
     } else if (c === ')') {
       closes.set(open.pop() ?? start, i)
       if (open.length === 0) return

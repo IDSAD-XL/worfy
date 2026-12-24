@@ -791,6 +791,7 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ['$cli = "$harness/bin/ticket"; $x = $env:ROOT/npm; $n = \'npm\'', 'powershell'],
     ['Get-ChildItem | Where-Object { $_.Name -eq "git" }', 'powershell'],
     ['cmd /c git log', 'powershell'],
+    ['echo $a = git push', 'powershell'],
     ['git show "HEAD@{1}"; git log --format=%h', 'powershell'],
     ['function ticket() { ls; }', 'bash'],
     ['cmd /c git log --grep "x & git commit"', 'powershell'],
@@ -804,6 +805,9 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ['in an arithmetic', '$(('.repeat(40) + '1'],
     ['one more than it reads', '$('.repeat(9) + 'ls'],
     ['find in find', 'find . -exec '.repeat(40) + 'ls'],
+    // Not a stack that runs over.
+    ['very deep', '$('.repeat(50_000)],
+    ['very deep in an arithmetic', '$(('.repeat(50_000)],
   ])('a command nested too deep to read waits: %s', (_, command) => {
     expect(scheduledRunCommand(command)).toBe('a command nested too deep to read')
     expect(refusedCommand(command)).toBe('a command nested too deep to read')
@@ -829,6 +833,7 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     ['arithmetics that stay open, then a push', '(('.repeat(60_000) + '\ngit push', 'bash', 'git push'],
     ['arithmetics with a substitution', '(( $(a) '.repeat(20_000), 'bash', null],
     ['arithmetics with an apostrophe', "(( # ' \n".repeat(40_000), 'bash', null],
+    ['an arithmetic that stays open, met from two sides', "(( # ' \n(( \\' (( ", 'bash', null],
     ['case after case', 'if '.repeat(40_000) + 'case '.repeat(40_000), 'bash', null],
     ['quotes in a GraphQL string', `gh api graphql -f query='fragment "${'\\"'.repeat(80_000)}'`, 'bash', 'gh api'],
     ['find in find', 'find . -exec '.repeat(10_000), 'bash', 'a command nested too deep to read'],

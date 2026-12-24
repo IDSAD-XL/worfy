@@ -27,6 +27,8 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['gh gist create a.txt', 'gh gist create'],
   // An alias or a command of an extension: nobody knows what it does.
   ['gh ship 7', 'gh ship 7'],
+  // A command nobody knows before the shell puts it in.
+  ['gh pr "$ACTION" 7', 'gh pr $action'],
   // Options before the command and between its words.
   ['gh -R acme/shop pr comment 7 -b y', 'gh pr comment'],
   ['gh pr -R acme/shop comment 7 -b y', 'gh pr comment'],
@@ -85,9 +87,10 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['X=$(( (1 << 4) +\n 2 ))\ngit push', 'git push'],
   ['(( X = 1 << 4 ))\ngit push', 'git push'],
   ['X=$((git push); echo ok)', 'git push'],
-  ['(( X = 1 << 4 +\n $(git push; echo 1) ))', 'git push'],
+  ['(( X = 1 << "4" +\n $(git push; echo 1) ))', 'git push'],
   // An arithmetic that stays open, here because of the apostrophe of a comment, says nothing of the ones after it.
   ["((echo hi # don't\n) ; ls)\necho $((1 << 2))\ngit push", 'git push'],
+  ['((echo # (\n); ((1 << 2)) )\ngit push', 'git push'],
   // What a body itself runs, over several lines too.
   ['cat <<EOF\n$(\ngh pr comment 5 -b y\n)\nEOF', 'gh pr comment'],
   ["cat <<'EOF'\n$(git push)\nEOF\ngh pr comment 5 -b y", 'gh pr comment'],
@@ -186,13 +189,18 @@ export const SCHEDULED_READS: readonly string[] = [
   "gh api graphql -f query='{ a(s: \"\"\" \\\"\"\" } mutation { \"\"\") }'",
   // The text of a commit handed to cmd in quotes.
   'cmd //c git commit -m "first; gh pr merge 1 & git push"',
+  "cmd //c echo '$(git push)'",
   'echo "$((1 << 2))" && ls',
+  // The word case opens no pattern here, so the substitution ends at its bracket.
+  'echo "$(echo case x) git push"',
 ]
 
 /** What goes without a question in Bash alone: PowerShell has its own `curl`, and neither `$(cat <<EOF …)` nor `$'…'`. */
 export const SCHEDULED_BASH_READS: readonly string[] = [
   'curl -fsSL https://api.github.com/repos/acme/shop/releases/latest',
   "gh api graphql -f query=\"$(cat <<'EOF'\n# who am I\nquery { viewer { login } }\nEOF\n)\"",
-  'gh api graphql -f query="$(cat <<EOF\nquery Q(\\$n: Int!) { repository(owner: "$OWNER") { id } }\nEOF\n)" -F n=3',
+  'gh api graphql -f query="$(cat <<EOF\n# \\$n is a pull request\nquery Q(\\$n: Int!) { repository(owner: "$OWNER") { id } }\nEOF\n)" -F n=3',
+  // Two subshells, no arithmetic: the here-document is one, and its body is a text.
+  '((cat <<A\ngit push\nA\n); ls)',
   "gh api graphql -f query=$'query {\\n  viewer { login } # no mutation\\n}'",
 ]
