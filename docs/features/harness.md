@@ -679,6 +679,12 @@ copy, and a Project that is being connected gets an error instead of a copy that
 `qmd-collections` exits 1, and `qmd-sync-main` leaves the reason in
 `~/.cache/qmd/sync-failed-<project>`: until it is settled, collections that already read the copy still answer from it. On Windows a copy cannot be
 replaced from inside `qmd update`, and that reason names the command to run: `qmd-collections <project>`.
+The token of the Profile's `github.account` goes to `https://github.com` only. For an origin on another server (GitLab, GitHub
+Enterprise) git uses the credentials the person has for it. An update in the background and the check of the Stop hook ask nobody for a
+password: without credentials they fail, and the index stays as it is.
+qmd starts the pull in the folder of the collection, and a folder that is not there ends the update of every Project. So where the
+main branch has no Tickets folder, `qmd-collections`, `qmd-sync-main` and each update the Harness starts make an empty one in the
+copy, for all connected Projects. git does not see it, and Tickets that come to the main branch later are indexed by the next update.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 

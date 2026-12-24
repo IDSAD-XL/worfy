@@ -181,12 +181,15 @@ function indexCollections() {
     }
     return found
 }
+const thrown = (error) => {
+    throw error
+}
 /**
  * The profiles of this machine, in the folders bin/profile looks in: { name, copy, collections }. Read as files, not
- * through bin/profile, which answers only when the repository is there. Throws with the name of one that cannot be
- * read: it may name the copy.
+ * through bin/profile, which answers only when the repository is there. One that cannot be read may name the copy:
+ * `unreadable` gets the error with its name, and by default it is thrown.
  */
-function readProfiles() {
+function readProfiles(unreadable = thrown) {
     const dirs = process.env.CLAUDE_PROFILES_DIR ? [process.env.CLAUDE_PROFILES_DIR] : [path.join(q.harnessHome(), "projects"), path.join(os.homedir(), ".claude", "profiles")]
     const found = new Map()
     for (const dir of dirs.filter((each) => fs.existsSync(each))) {
@@ -199,7 +202,7 @@ function readProfiles() {
                 const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
                 found.set(name, { name, copy: copyOf({ ...profile, name }).copy, collections })
             } catch (error) {
-                throw new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error })
+                unreadable(new Error(`the profile of the project ${name} cannot be read, and it may name the folder: ${error.message}`, { cause: error }))
             }
         }
     }
@@ -280,7 +283,7 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
     const found = trouble(copy, matches)
     if (!found) return null
     // Whose the copy is cannot be told: the project goes on with the one it has, and does not start with a stranger's.
-    if (found.unknown) return connected ? null : { error: text(`${found.unknown} has no origin to clone the copy from`) }
+    if (found.unknown) return connected ? null : { error: text(`${copy} may be a copy of another repository, and ${found.unknown} has no origin to clone its own copy from`) }
     const what = found.theirs === null ? `${copy} is missing` : `${copy} is a copy of ${found.theirs}, and the repository of ${name} is ${found.ours}`
     if (named) return found.theirs === null ? null : { error: text(`${what}: qmd.mirror.path names this folder, so it is left as it is; name another folder there, or take the key out of the profile`) }
     try {
@@ -300,4 +303,39 @@ function ownCopy({ name, copy, branch, named, collections, connected, auth, repo
     }
 }
 
-module.exports = { copyOf, otherReaders, ownCopy, realOf, sameRepository, withoutUser }
+// --- the folders qmd runs its lines in ----------------------------------------------------------
+/**
+ * Makes the folder of each collection that a qmd-sync-main line keeps up to date, when the repository in the copy
+ * does not have it (no Tickets yet, or none any more). qmd runs an `update:` line in the folder of its collection, and
+ * one that is not there ends the whole `qmd update`: no collection below it is updated. git does not see an empty
+ * folder, and the pull that brings the first file puts it there. For every project of the machine, since a folder
+ * missing in one stops the others; one whose profile cannot be read is passed over. Only inside a copy that is there,
+ * links followed. Never throws: without a folder qmd stops as it would have.
+ *
+ * shortcut: a file or a broken link where the folder belongs still stops qmd, redo when a repository has one there.
+ */
+function keepFolders() {
+    let copies
+    let collections
+    try {
+        copies = readProfiles(() => {})
+        collections = indexCollections()
+    } catch {
+        return
+    }
+    for (const { name, copy } of copies.filter((each) => fs.existsSync(path.join(each.copy, ".git")))) {
+        for (const c of collections) {
+            const folder = path.resolve(c.path.replace(/^~(?=[\\/]|$)/, q.home()))
+            let there = folder // the part of the path that is there
+            while (!fs.existsSync(there) && there !== path.dirname(there)) there = path.dirname(there)
+            if (q.syncProfile(c.update) !== name || !within(there, copy)) continue
+            try {
+                fs.mkdirSync(folder, { recursive: true })
+            } catch {
+                // See the shortcut above.
+            }
+        }
+    }
+}
+
+module.exports = { copyOf, keepFolders, otherReaders, ownCopy, realOf, sameRepository, withoutUser }

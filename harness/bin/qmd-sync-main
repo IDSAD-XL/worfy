@@ -22,10 +22,11 @@
 // turned that into rc=0. The index silently stayed on an old main (39 updates out of 212 before 2026-09-29).
 //
 // Here the token is taken explicitly from the profile's account, as in ~/.claude/cloud-routines/git-personal.sh,
-// without switching the active gh account. A failure is written loudly and leaves a marker
+// without switching the active gh account, and only for https://github.com (gitAuth of lib/qmd-common.cjs). A failure is written loudly and leaves a marker
 // ~/.cache/qmd/sync-failed-<profile> (time and reason); a successful pass removes the marker.
 // The sync exit code is 0 in both cases: otherwise qmd would not update the other collections
 // (memory, lessons), and the failure signal is the marker and a log line, which `qmd-refresh` shows without --quiet.
+// However the pull ends, the folders of the collections stay there for the `update:` lines after this one (keepFolders).
 // A usage error (no profile name) — 2; the profile is not found — marker and 0, like a failed pull.
 "use strict"
 
@@ -35,7 +36,7 @@ const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, ownCopy, realOf, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, keepFolders, ownCopy, realOf, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const USAGE = "usage: qmd-sync-main [--describe] <profile>"
 // profile is the script next to this one, in the folder of this file's real path.
@@ -98,6 +99,8 @@ if (DESCRIBE) {
     process.stdout.write(`${facts.copy}\t${facts.branch}\t${facts.account}\n`)
     process.exit(0)
 }
+// After the checkout, which takes away a folder whose last file left the branch, and after every failure below.
+process.on("exit", () => keepFolders())
 if (facts.error) {
     mark(`${q.timestamp()} [${NAME}] ${facts.error}`)
     process.stderr.write(`qmd-sync-main: SYNC FAILED — profile ${NAME} not resolved: ${facts.error}\n`)
@@ -110,8 +113,7 @@ const git = (argv) => {
     const run = spawnSync(GIT, argv, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
     return { ok: run.status === 0, stdout: (run.stdout || "").trim(), output: `${run.stdout || ""}${run.stderr || ""}${run.error ? run.error.message : ""}`.trim() }
 }
-// The token of the profile's account, the active gh account untouched.
-const personal = ACCOUNT ? ["-c", "credential.helper=", "-c", `credential.helper=!f() { echo username=x-access-token; echo password=$(gh auth token --user ${ACCOUNT}); }; f`] : []
+const personal = q.gitAuth(ACCOUNT)
 
 // Another repository in the copy: never fetched, its documents are not the project's. Before the check of the root: a
 // copy lost by a killed run is cloned again here.
