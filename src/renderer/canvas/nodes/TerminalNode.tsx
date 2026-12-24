@@ -12,6 +12,7 @@ import { NodeResizeClamp } from '../NodeResizeClamp'
 import { useLayoutOps } from '../useLayout'
 import { useInFocusTile } from '../../focus/focus-tile'
 import { keepAltBufferFitted } from './terminal-alt-buffer'
+import { focusIsNowhere } from './terminal-focus'
 import { watchTypedLine, type TypedLineWatch } from './terminal-line'
 import { writeReplay } from './terminal-replay'
 import { claimRequestDraft, dropRequestDraft, openRequestDraft, requestDraftKey } from './terminal-request-draft'
@@ -134,7 +135,8 @@ function opensRequestPanel(event: KeyboardEvent, available: boolean): boolean {
 
 /**
  * The state of the Command request panel of a Terminal, kept up to date from main. When the panel
- * stops being available (the zsh left, Command request turned off), `close` closes it.
+ * is not available (the zsh left, Command request turned off, also while the Node was off the
+ * screen), `close` closes it.
  */
 function useRequestState(projectId: string | undefined, nodeId: string, close: () => void): TerminalAiRequestState {
   const [answered, setAnswered] = useState<{ key: string; state: TerminalAiRequestState } | null>(null)
@@ -149,7 +151,9 @@ function useRequestState(projectId: string | undefined, nodeId: string, close: (
       if (!payload.available) close()
     })
     void invoke('terminalAi.request.state', { projectId, nodeId }).then((result) => {
-      if (active && result.ok) setAnswered({ key: keyed, state: result.value })
+      if (!active || !result.ok) return
+      setAnswered({ key: keyed, state: result.value })
+      if (!result.value.available) close()
     })
     return () => {
       active = false
@@ -178,11 +182,11 @@ function belowFirstRow(screen: HTMLElement): number | undefined {
 
 /**
  * The "Fix" button of a Terminal: whether main says it is there and the Fix in flight. `fixed` runs
- * when the answer is in the line and the focus is still where it was at the press, or nowhere. The reason of a refusal is an `error` toast of the window
+ * when the answer is in the line, and is told where the focus was at the press. The reason of a refusal is an `error` toast of the window
  * (toast/toasts.ts, worfy-ui ticket 16) that names the Terminal by its shell, one per Terminal: the
  * next press takes it down.
  */
-function useFix(projectId: string | undefined, nodeId: string, shell: string, fixed: () => void) {
+function useFix(projectId: string | undefined, nodeId: string, shell: string, fixed: (pressedAt: Element | null) => void) {
   const [answered, setAnswered] = useState<{ key: string; state: TerminalAiFixState } | null>(null)
   const [running, setRunning] = useState(false)
   const key = `${projectId ?? ''} ${nodeId}`
@@ -219,9 +223,7 @@ function useFix(projectId: string | undefined, nodeId: string, shell: string, fi
     if (result.ok && result.value.ok) {
       // main takes the button away too; until its event comes this screen does not offer it again.
       setAnswered({ key, state: { available: false } })
-      // The button loses the focus as it goes disabled: then it is on nothing.
-      const active = document.activeElement
-      if (active === null || active === document.body || active === pressedAt) fixedRef.current()
+      fixedRef.current(pressedAt)
     } else {
       const reason = result.ok ? (result.value.ok ? null : result.value.message) : failureReason('terminalAi.fix.run', result.error)
       if (reason !== null) showToast({ kind: 'error', key: toastKey, projectId, text: `Fix in Terminal${shell === '' ? '' : ` ${shell}`}: ${reason}`, testId: 'terminal-fix-refused' })
@@ -252,8 +254,8 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
   // Bumped by Restart (a new run of the effect opens a new shell) and by a shell started on another
   // screen or in another view (a new run attaches to it).
   const [run, setRun] = useState({ count: 0, restart: false })
-  // `asked`: opened with ⌘I; `restored`: it was open when this view of the Node left the screen.
-  const [requestOpen, setRequestOpen] = useState<'asked' | 'restored' | null>(null)
+  // How many times ⌘I was pressed for the open panel; 0: it was open when this view of the Node left the screen.
+  const [requestOpen, setRequestOpen] = useState<number | null>(null)
   const [requestTop, setRequestTop] = useState<number | undefined>(undefined)
   const draftKey = requestDraftKey(viewName, projectId ?? '', id)
   const dropRequest = useCallback(() => {
@@ -268,9 +270,14 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
   }, [request.available])
   const xterm = useRef<Terminal | null>(null)
   const typedLine = useRef<TypedLineWatch | null>(null)
-  // The corrected command is in the line: the focus goes to the terminal, where Enter runs it.
+  // The corrected command is in the line: the focus goes to the terminal, where Enter runs it, when the
+  // user is still where the press left them. The button loses the focus as it goes disabled: then it is
+  // on nothing. The field of this Terminal's own panel keeps it: the user may be typing there.
   const shell = status.state === 'running' || status.state === 'exited' ? status.shell : ''
-  const fix = useFix(projectId, id, shell, () => xterm.current?.focus())
+  const fix = useFix(projectId, id, shell, (pressedAt) => {
+    const active = document.activeElement
+    if (focusIsNowhere(host.current) || (active === pressedAt && active?.closest('.w-terminal-request') === null)) xterm.current?.focus()
+  })
 
   useEffect(() => {
     const element = host.current
@@ -299,8 +306,8 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
       if (event.type === 'keydown') {
         setRequestTop(belowFirstRow(element))
         openRequestDraft(draftKey, shellPid)
-        // Over a panel that came back with the Node this takes the focus into its field.
-        setRequestOpen('asked')
+        // Over a panel already open this takes the focus into its field.
+        setRequestOpen((asked) => (asked ?? 0) + 1)
       }
       return false
     })
@@ -484,7 +491,7 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
         // The panel that was open when this view left the screen; over a new shell it is gone.
         if (claimRequestDraft(draftKey, pid)) {
           setRequestTop(belowFirstRow(element))
-          setRequestOpen((open) => open ?? 'restored')
+          setRequestOpen((asked) => asked ?? 0)
         } else setRequestOpen(null)
         // The size may have changed while the shell was starting.
         if (isLastView(key, view) && (terminal.cols !== size.cols || terminal.rows !== size.rows)) void invoke('terminal.resize', { ...ref, cols: terminal.cols, rows: terminal.rows })
@@ -601,7 +608,7 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
           busy={request.busy}
           top={requestTop}
           draftKey={draftKey}
-          takesFocus={requestOpen === 'asked'}
+          asked={requestOpen}
           line={() => typedLine.current?.line() ?? ''}
           onClose={closeRequest}
         />

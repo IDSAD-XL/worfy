@@ -4,6 +4,7 @@ import { label } from '../../shortcuts/match'
 import { failureReason } from '../../../shared/ipc/channels'
 import { MAX_REQUEST_CHARS, REQUEST_CANCELLED } from '../../../shared/ipc/terminal-ai-request'
 import { SHORTCUTS } from '../../../shared/shortcuts'
+import { focusIsNowhere } from './terminal-focus'
 import { keepRequestDraft, readRequestDraft } from './terminal-request-draft'
 
 // Command request of Terminal AI from the keyboard: ⌘I in a Terminal Node opens this small panel
@@ -29,15 +30,18 @@ interface TerminalAiRequestProps {
   top?: number | undefined
   /** The key of its draft (terminal-request-draft.ts). */
   draftKey: string
-  /** The user opened it with the key; false for one that came back with its Node, which leaves the focus where it is. */
-  takesFocus: boolean
+  /**
+   * How many times the user pressed its key: each press takes the focus into the field. 0 for a panel
+   * that came back with its Node, which leaves the focus where it is.
+   */
+  asked: number
   /** The line typed in the shell now. */
   line: () => string
   /** The panel is done: the answer is in the line, or the user closed it. `toTerminal`: the focus goes back to the terminal. */
   onClose: (toTerminal: boolean) => void
 }
 
-export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftKey, takesFocus, line, onClose }: TerminalAiRequestProps) {
+export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftKey, asked, line, onClose }: TerminalAiRequestProps) {
   const [text, setText] = useState(() => readRequestDraft(draftKey)?.text ?? '')
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<string | null>(() => readRequestDraft(draftKey)?.message ?? null)
@@ -51,8 +55,8 @@ export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftK
   }
 
   useEffect(() => {
-    if (takesFocus) field.current?.focus()
-  }, [takesFocus])
+    if (asked > 0) field.current?.focus()
+  }, [asked])
   // A panel that goes while its request waits (the Node off the screen or closed, the zsh gone) puts
   // nothing into the line; the one that comes back in its place says so.
   useEffect(
@@ -80,8 +84,7 @@ export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftK
     setSending(false)
     if (result.ok && result.value.ok) {
       // The user may have gone on to another field meanwhile: the focus stays there.
-      const active = document.activeElement
-      onClose(active === null || active === document.body || panel.current?.contains(active) === true)
+      onClose(focusIsNowhere(panel.current) || panel.current?.contains(document.activeElement) === true)
     } else if (panel.current !== null) {
       say(result.ok ? (result.value.ok ? null : result.value.message) : failureReason('terminalAi.request', result.error))
     }

@@ -245,7 +245,7 @@ shell, after an empty line or Ctrl+C, after a command that starts with a space, 
 - On a macOS screen, press ⌘I in a Terminal. A panel opens under the first row of the screen. Enter asks. When the command
   is in the line, the panel closes and the focus goes back to the terminal, unless the user went on to another field
   meanwhile: then it stays there. Esc closes the panel and always gives the focus back. On a refusal, in a busy Terminal or
-  with an empty field, the panel stays open with its words and takes no focus.
+  with an empty field, the panel stays open with its words and takes no focus. ⌘I with the panel open goes to its field.
   The panel also sends the line typed in the shell, read off the screen. When the panel is not available (no zsh connected
   to Terminal AI, or Command request off), ⌘I stays with xterm.js and the shell receives nothing. Ctrl+I always reaches the
   shell: in a terminal it is Tab.
@@ -254,9 +254,9 @@ A command that starts in the Terminal, typed on any screen, cancels the request 
 for is gone. The panel says "Cancelled" and keeps the words.
 
 The words stay when the Node scrolls out of sight. When it comes back, the panel is open with them and leaves the focus
-where it is; ⌘I in the terminal goes to its field. A request that was waiting is cancelled as the Node goes, and the panel
-says "Cancelled". Esc, an answer in the line, a new shell (Restart, on any screen) and the Node leaving the Layout drop the
-words. Only the memory of the window holds them, so a reload drops them too. The tile of focus mode and the Canvas Node have
+where it is. A request that was waiting is cancelled as the Node goes, and the panel
+says "Cancelled". Esc, an answer in the line, a new shell (Restart, on any screen), Command request turned off and the Node
+leaving the Layout drop the words. Only the memory of the window holds them, so a reload drops them too. The tile of focus mode and the Canvas Node have
 a panel each: words left in the tile are there when focus mode shows the Terminal again, not on the Canvas.
 
 A refusal is a short note in the line or in the panel. Fix shows the same texts in its toast:
@@ -277,7 +277,8 @@ is connected to Terminal AI and Fix is on in Settings. It stays until a new comm
 space never brings it. Pressing it asks for a corrected
 command and puts it into the line. The focus returns to the terminal, so Enter runs it, and the button goes away on every
 screen. When the user went on to another field while Fix was asking, the focus stays there. Pressing the button takes the
-focus out of a field outside this Node, so nothing typed on there ends up in the line. While the request runs the button reads "Fixing…". A refusal shows in an error toast that names the Terminal,
+focus out of a field outside this Node, so nothing typed on there ends up in the line. The field of this Terminal's own panel
+keeps the focus. While the request runs the button reads "Fixing…". A refusal shows in an error toast that names the Terminal,
 until the next press or until the toast is closed.
 
 **Settings.** The section "Terminal AI" belongs to the Machine, so it applies to all Projects there.

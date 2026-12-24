@@ -853,6 +853,20 @@ describe('the channels of the ⌘I panel', () => {
     expect(p.requests().filter((entry) => !entry.cancelled)).toEqual([])
   })
 
+  it('an empty Enter shows a new prompt and starts no command: the request goes on, and its answer lands in the line', async (context) => {
+    needsZsh(context)
+    const p = await panel()
+    p.answers(answering(1500))
+    const pending = p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })
+    await sleep(300)
+    const prompts = p.t.count('prompt')
+    p.t.type('\r')
+    await vi.waitFor(() => expect(p.t.count('prompt')).toBe(prompts + 1), WAIT)
+    expect(p.t.count('command-started')).toBe(0)
+    expect(await pending).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect((await p.probe()).line).toBe(ANSWER), WAIT)
+  })
+
   it('a request whose command still runs is "Cancelled", not "The shell is gone"', async (context) => {
     needsZsh(context)
     const p = await panel()

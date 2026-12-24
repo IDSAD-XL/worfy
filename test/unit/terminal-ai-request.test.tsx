@@ -10,6 +10,7 @@
 // place of the panel and the real keys are checked against the built app
 // (test/e2e/terminal-ai-request.spec.ts).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { ReactFlow, type NodeTypes } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TerminalAiRequestState } from '../../src/shared/ipc/terminal-ai-request'
@@ -152,6 +153,7 @@ beforeEach(() => {
     'ResizeObserver',
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   )
@@ -176,11 +178,26 @@ const answer = (call: Call | undefined, result: IpcResult<unknown>) =>
   })
 
 const nodeProps = { id: NODE, data: { node: { id: NODE, kind: 'terminal', locked: false } }, selected: false } as unknown as Parameters<typeof TerminalNode>[0]
+const NODE_TYPES = { terminal: TerminalNode as unknown as NodeTypes[string] }
+
+/** The Node in a real React Flow, whose wrapper takes the focus of a click on the title or a note. */
+function onCanvas() {
+  const { data, id } = nodeProps
+  return <ReactFlow nodes={[{ id, type: 'terminal', data, position: { x: 0, y: 0 }, width: 560, height: 340 }]} nodeTypes={NODE_TYPES} />
+}
+/** What a click on `text` does to the focus: it goes to the wrapper of the Node. */
+function clickOn(element: Element): HTMLElement {
+  const wrapper = element.closest<HTMLElement>('.react-flow__node')
+  if (wrapper === null) throw new Error('no wrapper of React Flow around the Node')
+  act(() => wrapper.focus())
+  expect(document.activeElement).toBe(wrapper)
+  return wrapper
+}
 
 /** A Terminal Node whose panel state main answered with `state`. */
-async function terminalNode(state: TerminalAiRequestState) {
+async function terminalNode(state: TerminalAiRequestState, node = <TerminalNode {...nodeProps} />) {
   const main = preload()
-  render(<TerminalNode {...nodeProps} />)
+  render(node)
   await answer(callsOf(main, 'terminalAi.request.state')[0], { ok: true, value: state })
   const xterm = xterms.at(-1)
   if (xterm?.keyHandler === null || xterm === undefined) throw new Error('the Node set no key handler on xterm.js')
@@ -211,6 +228,19 @@ describe('⌘I in a Terminal Node', () => {
     expect(panel()).not.toBeNull()
     const field = screen.getByRole('textbox', { name: 'Describe the command' })
     expect(document.activeElement).toBe(field)
+  })
+
+  it('⌘I over the open panel takes the focus into its field, and the words stay', async () => {
+    const { press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: 'list big files' } })
+    typeElsewhere()
+    for (let time = 0; time < 2; time++) {
+      act(() => (document.activeElement as HTMLElement).blur())
+      press(META_I)
+      expect(document.activeElement).toBe(wordsField())
+    }
+    expect(wordsField().value).toBe('list big files')
   })
 
   it('Ctrl+I is not ⌘I: it goes to xterm.js (Tab of the shell), no panel', async () => {
@@ -369,6 +399,30 @@ describe('where the focus goes when the answer comes', () => {
     expect(xterm.focused).toBe(before + 1)
   })
 
+  it('on the wrapper of this Node, after a click on its title or on "Asking Claude…": to the terminal', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false }, onCanvas())
+    ask(press, 'list big files')
+    clickOn(screen.getByText('Asking Claude…'))
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(panel()).toBeNull()
+    expect(xterm.focused).toBe(before + 1)
+  })
+
+  it('on the wrapper of another Node: it stays there', async () => {
+    const { main, press, xterm } = await terminalNode({ available: true, busy: false }, onCanvas())
+    ask(press, 'list big files')
+    const other = document.createElement('div')
+    other.className = 'react-flow__node'
+    other.tabIndex = 0
+    document.body.append(other)
+    act(() => other.focus())
+    const before = xterm.focused
+    await answer(callsOf(main, 'terminalAi.request')[0], OK)
+    expect(xterm.focused).toBe(before)
+    other.remove()
+  })
+
   it('in the panel of another Terminal: it stays there', async () => {
     const { main, press, xterm } = await terminalNode({ available: true, busy: false })
     ask(press, 'list big files')
@@ -405,13 +459,13 @@ describe('a command that starts while the request waits', () => {
 describe('the Node leaves the visible part of the Canvas and comes back (onlyRenderVisibleElements)', () => {
   const WORDS = 'list files over 100 MB changed this week'
   /** The Node mounted again over the same main, and what main answers about the panel. */
-  async function back(main: FakeMain, view: 'canvas' | 'tile' = 'canvas') {
+  async function back(main: FakeMain, view: 'canvas' | 'tile' = 'canvas', available = true) {
     render(
       <FocusTileContext.Provider value={view === 'tile'}>
         <TerminalNode {...nodeProps} />
       </FocusTileContext.Provider>,
     )
-    await answer(callsOf(main, 'terminalAi.request.state').at(-1), { ok: true, value: { available: true, busy: false } })
+    await answer(callsOf(main, 'terminalAi.request.state').at(-1), { ok: true, value: { available, busy: false } })
   }
 
   it('the panel is open with the words; the request that waited is cancelled, and the panel says so', async () => {
@@ -499,6 +553,18 @@ describe('the Node leaves the visible part of the Canvas and comes back (onlyRen
     fireEvent.change(wordsField(), { target: { value: WORDS } })
     act(() => main.exited())
     await act(async () => main.restarted(44))
+    expect(panel()).toBeNull()
+    cleanup()
+    await expectNoWords(main)
+  })
+
+  it('Command request turned off while the Node was off the screen: turned on again, the panel does not open by itself', async () => {
+    const { main, press } = await terminalNode({ available: true, busy: false })
+    press(META_I)
+    fireEvent.change(wordsField(), { target: { value: WORDS } })
+    cleanup()
+    await back(main, 'canvas', false)
+    act(() => main.changed({ available: true, busy: false }))
     expect(panel()).toBeNull()
     cleanup()
     await expectNoWords(main)
