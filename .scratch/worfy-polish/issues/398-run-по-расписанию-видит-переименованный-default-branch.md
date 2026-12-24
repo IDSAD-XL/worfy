@@ -21,8 +21,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 ## Готово, когда
 
-- [ ] Test-ы на настоящем git: переименование, нет сети, отказ в доступе; красные без исправления.
-- [ ] Прежние test-ы Schedules зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
+- [x] Test-ы на настоящем git: переименование, нет сети, отказ в доступе; красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-worktree.test.ts test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0; 12 new tests red on the old run.ts · mac - · 8c47d5b3bfdb83c5f1f21576edd330b29e63e531
+- [x] Прежние test-ы Schedules зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs schedule vendor-homes-readers no-rmsync effect-cleanup-rule no-github-git` exit 0; 21 of 22 mutants red, one equivalent · mac - · 8c47d5b3bfdb83c5f1f21576edd330b29e63e531
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
