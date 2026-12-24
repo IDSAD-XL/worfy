@@ -168,7 +168,10 @@ and closing the toast only close it. The reminder reads the private folder and n
 GitHub, no model. A read-only screen of a Linked machine does not ask.
 
 Esc and Cancel close the dialog and stop a running draft, but not while Connect writes. A click outside closes it only on
-the Mode step.
+the Mode step. Once the mode, the Workflow folder or a field of the draft is changed, a click outside does not close it,
+and Esc and Cancel ask "Close without saving your edits?" first, on every step: "Discard edits" closes the dialog, "Keep
+editing", Esc or a further edit goes back to it. A draft nobody changed, with the account the form chose by itself, and
+a change taken back are no edits.
 
 **The GitHub account.** The form lists the accounts gh knows for the hosts of the folder's `origin` remotes, each with its
 write access. Preselected is the active account with write access, else the first account with it, else none. The choice
@@ -471,6 +474,10 @@ holds worfy up. Removing the Project from the list does not end its pause.
   "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
   the Project's [Schedules](schedules.md) does not change with the account.
+- With edits of General not saved a press beside "Project settings…" does not close it, and Esc, Cancel and, on the
+  Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
+  written at once is no edit. While a Save runs nothing closes the dialog. When the settings are saved and only the own
+  word list is refused, only the words are still an edit.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to

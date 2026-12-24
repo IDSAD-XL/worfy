@@ -170,3 +170,194 @@ describe('Masking in Project settings', () => {
     expect(within(masking()).getByText(/edited on the Machine of the Project/)).toBeTruthy()
   })
 })
+
+describe('closing Project settings with edits not saved (worfy-polish 400)', () => {
+  const OWN = 'Globex\nInitech\ndb.internal.lan'
+  const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
+  const button = (name: string): HTMLElement => screen.getByRole('button', { name })
+  const template = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>('Ship ticket')
+  const escape = (): void => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  const pressBeside = (): void => void fireEvent.mouseDown(screen.getByTestId('project-settings').parentElement!)
+  const type = (field: HTMLElement, value: string): void => void fireEvent.change(field, { target: { value } })
+  /** Waits for main to answer one channel later, when the test says so. */
+  function hold(channel: string): (value: Answer) => Promise<void> {
+    let settle: (value: Answer) => void = () => undefined
+    main.answers[channel] = new Promise<Answer>((resolve) => (settle = resolve)) as unknown as Answer
+    return (value) => act(async () => settle(value))
+  }
+
+  it.each([
+    ['own words', words, OWN],
+    ['a template of an action', template, '/ship-ticket {epic} {NN} carefully'],
+  ])('Esc over %s asks; "Keep editing", and Esc at the question, go back to them as they were typed', async (_what, field, typed) => {
+    const { onClose } = await open()
+    act(() => field().focus())
+    type(field(), typed)
+    for (const back of [() => fireEvent.click(button('Keep editing')), escape]) {
+      escape()
+      expect(question()).not.toBeNull()
+      expect(document.activeElement).toBe(button('Keep editing'))
+      // Nothing to press by mistake while the question stands.
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+      back()
+      expect(question()).toBeNull()
+      expect(field().value).toBe(typed)
+      expect(document.activeElement).toBe(field())
+    }
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Cancel asks too, a press beside the window does not close it, and only "Discard edits" does, with nothing saved', async () => {
+    const { onClose } = await open()
+    type(words(), OWN)
+    pressBeside()
+    expect(question()).toBeNull()
+    act(() => button('Cancel').focus())
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Cancel'))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(sent('projects.settings.set')).toBeUndefined()
+    expect(sent('projects.masking.words.set')).toBeUndefined()
+  })
+
+  const choose = (id: string, option: string): void => {
+    fireEvent.click(screen.getByTestId(id))
+    fireEvent.click(screen.getByRole('option', { name: option }))
+  }
+  const flip = (name: string) => (): void => void fireEvent.click(screen.getByRole('switch', { name }))
+  it.each([
+    ['a template', () => type(template(), 'x'), () => type(template(), TEMPLATES.shipTicket)],
+    ['the own words', () => type(words(), OWN), () => type(words(), 'Globex\n')],
+    // No shell saved shows PowerShell: chosen by hand it says the same.
+    ['the shell', () => choose('project-settings-shell', 'Git Bash'), () => choose('project-settings-shell', 'PowerShell (pwsh)')],
+    ['the Default vendor', () => choose('project-settings-vendor', 'Codex'), () => choose('project-settings-vendor', 'None (Claude Code)')],
+    ['the PR inbox', flip('Read pull requests from GitHub'), flip('Read pull requests from GitHub')],
+    ['the Masking level', () => type(level(), '3'), () => type(level(), '1')],
+    ['a Masking category', flip('Contacts'), flip('Contacts')],
+  ])('%s changed asks, and a further edit answers; taken back, the window closes at once', async (_what, edit, takeBack) => {
+    main.answers['terminal.shells'] = {
+      ok: true,
+      value: [
+        { id: 'powershell', label: 'PowerShell (pwsh)', found: true },
+        { id: 'git-bash', label: 'Git Bash', found: true },
+      ],
+    }
+    const { onClose } = await open()
+    edit()
+    escape()
+    expect(question()).not.toBeNull()
+    takeBack()
+    expect(question()).toBeNull()
+    escape()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a folder taken off the list, and the default templates put back, are edits too', async () => {
+    main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: { ...TEMPLATES, runWave: 'mine' }, productWriteFolders: ['/work/notes', '/work/drafts'] } }
+    main.answers['projects.settings.defaults'] = { ok: true, value: { actionTemplates: TEMPLATES } }
+    const { onClose } = await open()
+    fireEvent.click(button('Remove /work/notes'))
+    escape()
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Remove /work/drafts'))
+    expect(question()).toBeNull()
+    cleanup()
+    const reset = await open()
+    await act(async () => void fireEvent.click(button('Reset to default')))
+    escape()
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    type(screen.getByLabelText('Run wave'), 'mine')
+    escape()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(reset.onClose).toHaveBeenCalledOnce()
+    cleanup()
+    // Defaults that are what was there say the same, in whatever order main names the actions.
+    main.answers['projects.settings.defaults'] = { ok: true, value: { actionTemplates: Object.fromEntries(Object.entries({ ...TEMPLATES, runWave: 'mine' }).reverse()) } }
+    const same = await open()
+    await act(async () => void fireEvent.click(button('Reset to default')))
+    escape()
+    expect(same.onClose).toHaveBeenCalledOnce()
+  })
+
+  it('on the Integrations tab Esc and Close ask about the edits of General; another tab takes the question back', async () => {
+    main.answers['integrations.list'] = { ok: true, value: { items: [] } }
+    const { onClose } = await open()
+    type(words(), OWN)
+    fireEvent.click(screen.getByRole('tab', { name: 'Integrations' }))
+    await act(async () => {})
+    act(() => button('Close').focus())
+    fireEvent.click(button('Close'))
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Close'))
+    escape()
+    expect(question()).not.toBeNull()
+    act(() => screen.getByRole('tab', { name: 'General' }).focus())
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }))
+    expect(question()).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'General' }))
+    expect(words().value).toBe(OWN)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('while a Save runs it neither closes nor asks, and saves once; saved, it closes without a question', async () => {
+    const answer = hold('projects.settings.set')
+    const { onClose } = await open()
+    type(template(), 'x')
+    act(() => template().focus())
+    // Enter in a field is a Save, and it answers the question.
+    escape()
+    fireEvent.keyDown(template(), { key: 'Enter' })
+    expect(question()).toBeNull()
+    fireEvent.keyDown(template(), { key: 'Enter' })
+    act(() => template().focus())
+    escape()
+    pressBeside()
+    fireEvent.click(button('Cancel'))
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await answer({ ok: true, value: { actionTemplates: TEMPLATES } })
+    expect(question()).toBeNull()
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(main.calls.filter((call) => call.channel === 'projects.settings.set')).toHaveLength(1)
+  })
+
+  it('a refused word list after the rest was saved: only the words are still unsaved', async () => {
+    main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: TEMPLATES, productWriteFolders: ['/work/notes'] } }
+    main.answers['projects.masking.words.set'] = { ok: false, error: 'the word list cannot be saved' }
+    const { onClose } = await open()
+    type(template(), 'x')
+    flip('Read pull requests from GitHub')()
+    type(level(), '3')
+    choose('project-settings-vendor', 'Codex')
+    fireEvent.click(button('Remove /work/notes'))
+    type(words(), OWN)
+    await save()
+    escape()
+    expect(question()).not.toBeNull()
+    type(words(), 'Globex')
+    // What is turned back is a change of what was saved a moment ago, and is sent; the removed folder is not sent again.
+    flip('Read pull requests from GitHub')()
+    type(level(), '1')
+    choose('project-settings-vendor', 'None (Claude Code)')
+    main.calls.length = 0
+    await save()
+    expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: { ...TEMPLATES, shipTicket: 'x' }, defaultVendor: null, prInbox: true, masking: { level: 'secrets', mode: 'mask' } } })
+    expect(onClose).toHaveBeenCalledOnce()
+    cleanup()
+    const again = await open()
+    type(template(), 'x')
+    type(words(), OWN)
+    await save()
+    type(words(), 'Globex')
+    escape()
+    expect(question()).toBeNull()
+    expect(again.onClose).toHaveBeenCalledOnce()
+  })
+})

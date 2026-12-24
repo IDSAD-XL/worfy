@@ -1,11 +1,20 @@
 // Prepare (worfy-assistant ticket 14; stories 21 and 22; ADR-0114, boundary 3): the exact text of the Session the Assistant
 // — or worfy, for the fix of a red main branch — would start, shown before anything starts. The user may edit it; the
 // Session starts only on Start, with exactly the text in the window.
+//
+// Over an edited text Esc and Cancel ask first (projects/useDiscardQuestion.ts; worfy-polish ticket 400) and a press beside
+// the window does not close it; the text as it came is closed at once. While the Session starts nothing closes the window:
+// a refused start leaves the text in it.
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
+import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { Icon, Spark } from './icons'
 import { startPrepared, useAssistant, type PrepareRequest } from './useAssistant'
+
+/** The text as a text box gives it back: a line of a text from outside may end with \r\n. */
+const boxText = (text: string): string => text.replace(/\r\n?/g, '\n')
 
 export function PrepareDialog(): ReactElement | null {
   const request = useAssistant((state) => state.prepare)
@@ -28,14 +37,19 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
   useEffect(() => {
     if (editing) box.current?.focus()
   }, [editing])
-  const close = () => useAssistant.setState({ prepare: null })
+  const done = () => useAssistant.setState({ prepare: null })
+  const edited = boxText(text) !== boxText(request.text)
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose: done })
+  const close = () => {
+    if (!starting) closeOrAsk()
+  }
   const start = () => {
     if (text.trim() === '' || starting) return
     setStarting(true)
-    void startPrepared(request, text).then((started) => (started ? close() : setStarting(false)))
+    void startPrepared(request, text).then((started) => (started ? done() : setStarting(false)))
   }
   return (
-    <Dialog open onClose={close} labelledBy={titleId} className="w-asst-prepare" backdropTestId="assistant-prepare-backdrop" data-testid="assistant-prepare">
+    <Dialog open onClose={close} closeOnBackdrop={!edited} labelledBy={titleId} className="w-asst-prepare" backdropTestId="assistant-prepare-backdrop" data-testid="assistant-prepare">
       <div className="w-asst-prepare__head">
         <span className="w-asst-avatar">
           <Spark />
@@ -67,7 +81,17 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
       </div>
       <div className="w-asst-prepare__exact">
         {editing ? (
-          <textarea ref={box} aria-label="The exact text of the Session" value={text} onChange={(event) => setText(event.target.value)} />
+          <textarea
+            ref={box}
+            aria-label="The exact text of the Session"
+            value={text}
+            // What is typed after Start would not reach the Session.
+            readOnly={starting}
+            onChange={(event) => {
+              answerByEdit()
+              setText(event.target.value)
+            }}
+          />
         ) : (
           <pre data-testid="assistant-prepare-text">{text}</pre>
         )}
@@ -77,15 +101,23 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
         </div>
       </div>
       <div className="w-asst-prepare__foot">
-        <span className="w-asst-prepare__hint">
-          Nothing starts until you press Start.
-          <br />
-          The Session gets exactly this text.
-        </span>
-        <Button onClick={close}>Cancel</Button>
-        <Button variant="primary" icon={<Icon name="term" />} disabled={text.trim() === '' || starting} onClick={start}>
-          Start Session
-        </Button>
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={done} Answer={Button} />
+        ) : (
+          <>
+            <span className="w-asst-prepare__hint">
+              Nothing starts until you press Start.
+              <br />
+              The Session gets exactly this text.
+            </span>
+            <Button ref={cancelButton} aria-disabled={starting} onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="primary" icon={<Icon name="term" />} disabled={text.trim() === '' || starting} onClick={start}>
+              Start Session
+            </Button>
+          </>
+        )}
       </div>
     </Dialog>
   )
