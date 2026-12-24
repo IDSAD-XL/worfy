@@ -93,7 +93,7 @@ export function useFocusAfterWindow(open: boolean): void {
 
 ## 6. Сохранённые слова Masking
 
-Code: `src/renderer/shell/ProjectSettings.tsx:289-292` · key lines: 289
+Code: `src/renderer/shell/ProjectSettings.tsx:290-293` · key lines: 290
 
 ```tsx
     if (wordsSaved?.ok === true) setLoadedWords(words)
@@ -110,7 +110,7 @@ Code: `src/renderer/shell/ProjectSettings.tsx:289-292` · key lines: 289
 
 ## 7. Ответ Build team reviewer-а
 
-Code: `src/renderer/shell/ProjectSettings.tsx:299-306` · key lines: 300, 301, 302
+Code: `src/renderer/shell/ProjectSettings.tsx:300-307` · key lines: 301, 302, 303
 
 ```tsx
   const reviewerBuilt = (refused: string | undefined): void => {
@@ -194,4 +194,4 @@ Code: `src/renderer/projects/useDiscardQuestion.ts:41-52` · key lines: 43, 52
 
 ### 3. Почему итог Build хранит окно, а не секция Team reviewer?
 Ответ: вкладка Integrations убирает секцию со страницы, и её состояние пропало бы вместе с ответом.
-Строки: `src/renderer/shell/ProjectSettings.tsx:299-306`
+Строки: `src/renderer/shell/ProjectSettings.tsx:300-307`

@@ -177,7 +177,8 @@ go on once the edits or the draft are discarded.
 
 A step that answers late, for example of a slow Linked machine, changes nothing on screen once "Add project" was closed or
 started anew: it opens no window, and the open one keeps its folder and answers. A Project the late step did add joins the
-list. Another folder always starts the form from its first step.
+list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it.
+Another folder always starts the form from its first step.
 
 Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
 "Remove project…" stay with what was typed in them. While the Projects section is not on screen, with the sidebar hidden

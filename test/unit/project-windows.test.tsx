@@ -107,7 +107,7 @@ const pressAddProject = (): Promise<void> => act(async () => void fireEvent.clic
 describe('an answer that comes after its "Add project" was started anew (worfy-polish 402)', () => {
   const OTHER = { ...SHOP, id: 'slow-00000003', name: 'slow', path: '/repos/slow' }
   const SLOW_FOLDER = { status: 'new', harnessHome: '/slow', folder: { kind: 'git', root: '/repos/slow', repos: [{ name: 'slow', path: '/repos/slow' }], notice: null } }
-  const ADDED = { status: 'added', project: OTHER, notice: 'Added as it is known.', state: { projects: [SHOP, OTHER], activeId: SHOP.id, revision: 2 } }
+  const ADDED = { status: 'added', project: OTHER, notice: 'Added as it is known.', state: { projects: [SHOP, OTHER], activeId: OTHER.id, revision: 2 } }
 
   /** The slow folder's answer is still to come, and the window stands on /repos/new with an answer changed. */
   async function newOneOpen(): Promise<(value: unknown) => Promise<void>> {
@@ -138,11 +138,13 @@ describe('an answer that comes after its "Add project" was started anew (worfy-p
     expect(await toastTexts()).toEqual([])
   })
 
-  it('a Project main added joins the list, and nothing else changes', async () => {
+  it('a Project main added joins the list as the active one, and the window stays as it was', async () => {
     const answer = await newOneOpen()
     await answer(ADDED)
     expectUntouched()
-    expect(screen.getAllByTestId('project-row')).toHaveLength(2)
+    const rows = screen.getAllByTestId('project-row')
+    expect(rows).toHaveLength(2)
+    expect(rows.filter((row) => row.querySelector('[aria-current="true"]') !== null).map((row) => row.textContent)).toEqual([expect.stringContaining(OTHER.name)])
     expect(screen.queryByTestId('projects-notice')).toBeNull()
   })
 

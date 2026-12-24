@@ -180,6 +180,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const [profileSaved, setProfileSaved] = useState<string>()
   // Of the window, not of the section "Team reviewer": Integrations takes the section away while its Session starts.
   const [reviewer, setReviewer] = useState<ReviewerWork>(NO_REVIEWER_WORK)
+  const [reviewerState, setReviewerState] = useState<TeamReviewerState>()
   // The window gives the focus back to "Edit profile…" when it closes (theme/kit/Dialog.tsx).
   const closeProfile = (): void => setEditingProfile(false)
   // A Project of a Linked machine that shares it read-only (worfy-link ticket 25): the settings show, Save is off.
@@ -492,7 +493,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         </section>
       )}
 
-      <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} edited={edited} work={reviewer} onWork={setReviewer} onBuilt={(refused) => reviewerBuiltNow.current(refused)} />
+      <TeamReviewerSection projectId={project.id} machine={machine} readOnly={readOnly !== null} edited={edited} state={reviewerState} onState={setReviewerState} work={reviewer} onWork={setReviewer} onBuilt={(refused) => reviewerBuiltNow.current(refused)} />
 
       <p style={{ ...styles.hint, margin: '0 0 var(--space-1)' }}>Placeholders</p>
       <ul style={styles.placeholders} aria-label="Placeholders">
@@ -828,6 +829,9 @@ interface TeamReviewerSectionProps {
   readOnly: boolean
   /** General has edits not saved: the line of a started Session says how to leave with them. */
   edited: boolean
+  /** What main last said of the reviewer; undefined — not read yet. */
+  state: TeamReviewerState | undefined
+  onState: (state: TeamReviewerState) => void
   work: ReviewerWork
   onWork: (work: ReviewerWork) => void
   /** "Build" or "Update" was answered: undefined — its Session started, else why not. */
@@ -842,9 +846,8 @@ interface TeamReviewerSectionProps {
  * --refresh, which reads the pull requests since and shows the diff of the rules before it replaces
  * anything. "Delete" erases the private folder after a confirmation.
  */
-function TeamReviewerSection({ projectId, machine, readOnly, edited, work, onWork, onBuilt }: TeamReviewerSectionProps) {
+function TeamReviewerSection({ projectId, machine, readOnly, edited, state, onState, work, onWork, onBuilt }: TeamReviewerSectionProps) {
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
-  const [state, setState] = useState<TeamReviewerState>()
   // Why the state could not be read.
   const [unread, setUnread] = useState<string>()
   const [confirming, setConfirming] = useState(false)
@@ -856,13 +859,13 @@ function TeamReviewerSection({ projectId, machine, readOnly, edited, work, onWor
     const id = { id: projectId }
     void (machine === undefined ? invoke('projects.reviewer.get', id) : invokeOn(machine, 'projects.reviewer.get', id)).then((result) => {
       if (!active) return
-      if (result.ok) setState(result.value)
+      if (result.ok) onState(result.value)
       else setUnread(result.error)
     })
     return () => {
       active = false
     }
-  }, [projectId, machine])
+  }, [projectId, machine, onState])
 
   const build = async (): Promise<void> => {
     onWork({ ...work, busy: true })
@@ -881,7 +884,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, edited, work, onWor
     setConfirming(false)
     if (result.ok) {
       setUnread(undefined)
-      setState(result.value)
+      onState(result.value)
     }
   }
 

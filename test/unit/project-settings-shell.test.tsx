@@ -393,6 +393,20 @@ describe('Team reviewer in Project settings', () => {
       expect(said()).toEqual([])
     })
 
+    it('"Delete" answered after the way to Integrations and back: General shows the state after it', async () => {
+      main.answers['projects.reviewer.get'] = { ok: true, value: { status: 'built', builtAt: BUILT_AT, pullRequests: 4 } }
+      let give: (value: unknown) => void = () => undefined
+      main.answers['projects.reviewer.delete'] = new Promise((resolve) => (give = resolve)) as never
+      await open()
+      await press('Delete')
+      await press('Delete')
+      await tab('Integrations')
+      await tab('General')
+      await act(async () => give({ ok: true, value: { status: 'none' } }))
+      expect(stateText()).toBe('Not built')
+      expect(button('Build').disabled).toBe(false)
+    })
+
     it('the window closed before the answer: nothing is said', async () => {
       const { onClose, answer } = await buildThenIntegrations()
       cleanup()
