@@ -354,6 +354,15 @@ describe('a request that gives no text', () => {
     expect(new Set(w.logged)).toEqual(new Set(['[assistant] the state of worfy could not be read for the Summary (SyntaxError)']))
   })
 
+  it('a clock that went back holds no request for as long as it went', async () => {
+    const w = await shown()
+    vi.setSystemTime(NIGHT - 3 * HOUR)
+    w.items.push(pr(1))
+    w.changed()
+    await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+    expect(w.asked).toHaveLength(2)
+  })
+
   it('after stop() nothing goes and no timer is left', async () => {
     const w = await shown()
     w.items.push(pr(1))

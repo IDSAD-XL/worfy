@@ -72,8 +72,7 @@ describe('summaryAskOver', () => {
 it('the options are the narrator’s — Haiku, no tools, no MCP servers, no settings, one turn, no transcript — with the words of the Summary', () => {
   const input = { env: { HOME: '/Users/someone', ANTHROPIC_API_KEY: 'made-up' }, runtime: { packaged: false, resourcesPath: '/nowhere', platform: 'darwin' as const, arch: 'arm64' }, cwd: narratorDir('/data') }
   const { env, ...options } = narratorOptions({ ...input, systemPrompt: 'Tell what goes on.', maxOutputTokens: SUMMARY_MAX_OUTPUT_TOKENS })
-  const { env: _, ...narrator } = narratorOptions(input)
-  expect(options).toEqual({ ...narrator, systemPrompt: 'Tell what goes on.' })
+  expect({ ...options, env: null }).toEqual({ ...narratorOptions(input), env: null, systemPrompt: 'Tell what goes on.' })
   expect(options).toMatchObject({ tools: [], mcpServers: {}, settingSources: [], maxTurns: 1, persistSession: false })
   expect(env).toMatchObject({ CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SUMMARY_MAX_OUTPUT_TOKENS) })
   expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')

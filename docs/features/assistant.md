@@ -578,7 +578,8 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
-`test/unit/assistant-summary-request.test.ts`, `test/unit/assistant-summary-text.test.tsx`,
+`test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
+`test/unit/assistant-summary-text.test.tsx`,
 `test/contract/assistant-summary.test.ts`.
 
 ## Notifications

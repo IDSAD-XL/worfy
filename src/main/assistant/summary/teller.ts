@@ -178,7 +178,8 @@ export class SummaryTeller {
     if (this.plan !== null && !marksChanged(this.plan.marks, marks, now)) return
     const since = this.plan?.since ?? now
     this.unplan()
-    const due = Math.max(Math.min(now + SUMMARY_PAUSE_MS, since + SUMMARY_WAIT_MS), this.lastStart + SUMMARY_EVERY_MS)
+    // A start past `now` (the clock went back) counts as `now`.
+    const due = Math.max(Math.min(now + SUMMARY_PAUSE_MS, since + SUMMARY_WAIT_MS), Math.min(now, this.lastStart) + SUMMARY_EVERY_MS)
     const timer = setTimeout(() => {
       this.plan = null
       this.request(false)

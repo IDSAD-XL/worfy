@@ -66,9 +66,9 @@ const recordOf = (value: unknown): Record<string, unknown> | null => (typeof val
 function withoutRetired(holder: Record<string, unknown>): Record<string, unknown> {
   const duties = recordOf(holder.duties)
   if (duties === null || !Object.hasOwn(duties, RETIRED_DUTY)) return holder
-  const { [RETIRED_DUTY]: _, ...kept } = duties
-  const { duties: __, ...rest } = holder
-  return Object.keys(kept).length > 0 ? { ...rest, duties: kept } : rest
+  const kept = Object.entries(duties).filter(([id]) => id !== RETIRED_DUTY)
+  if (kept.length > 0) return { ...holder, duties: Object.fromEntries(kept) }
+  return Object.fromEntries(Object.entries(holder).filter(([key]) => key !== 'duties'))
 }
 
 /**
