@@ -11,6 +11,7 @@
 // - at most RUN_REVIEWS_MAX a run, each pull request once; one notification a run.
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -26,7 +27,7 @@ import { ScheduledRuns, type RunSession, type ScheduledRunDeps, type ScheduleRun
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { reviewDraftSchema, type PrReviewDraftAnswer, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { reviewDraftSchema, UNCONFIRMED, type PrReviewDraftAnswer, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../src/shared/schedules/schedule'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -35,6 +36,12 @@ import { ms } from '../time-scale'
 
 const CLI = join(process.cwd(), 'harness', 'bin', 'pr-review-draft')
 const REPO = 'example-org/app'
+/** The repositories of the Project: two on github.com, one on a GitHub Enterprise. */
+const PLACES = [
+  { host: 'github.com', repo: REPO },
+  { host: 'github.com', repo: 'example-org/lib' },
+  { host: 'ghe.example.invalid', repo: 'example-org/inside' },
+]
 const PROJECT = 'demo-0000000d'
 const SCHEDULE_ID = '7d3f0a52-6f0a-4c1e-9d5e-0a1b2c3d4e5f'
 const NOW = Date.UTC(2026, 11, 24, 6, 0)
@@ -118,8 +125,20 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
   const launches: SessionLaunch[] = []
   const session = new FakeSession()
   const flags = { departing: false }
+  /** The pull requests whose draft the windows were told changed. */
+  const changed: number[] = []
   const live = new Map<string, AgentSession>()
-  const drafts = new PrReviewDrafts({ profileDir: () => Promise.resolve({ dir: profileDir, reason: null }), warn: () => undefined })
+  /** A reason: the Project has no Profile folder. */
+  const profile: { reason: string | null } = { reason: null }
+  const disk = { full: false }
+  const drafts = new PrReviewDrafts({
+    profileDir: () => Promise.resolve(profile.reason === null ? { dir: profileDir, reason: null } : { dir: null, reason: profile.reason }),
+    writeFile: async (path, text) => {
+      if (disk.full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      await writeFile(path, text)
+    },
+    warn: () => undefined,
+  })
   const agent = new PrReviewAgent({
     drafts,
     profileDir: () => Promise.resolve({ dir: profileDir, reason: null }),
@@ -136,7 +155,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
         throw new Error(`no live Session ${id}`)
       },
     },
-    changed: () => undefined,
+    changed: ({ number }) => void changed.push(number),
     pollMs: 20,
     warn: () => undefined,
   })
@@ -209,7 +228,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       launches.push(start.launch)
       return Promise.resolve(session)
     },
-    reviews: (run, known) => new RunReviews({ agent, repos: () => Promise.resolve([REPO, 'example-org/lib']), github: () => gh }, run, known),
+    reviews: (run, known) => new RunReviews({ agent, repos: () => Promise.resolve(PLACES), github: () => gh }, run, known),
     attention: { raise: () => undefined, resolve: () => undefined },
     notify: (note) => notes.push(note),
     now: () => NOW,
@@ -228,7 +247,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
     const run = spawnSync(scriptNode(), [CLI, ...args], { cwd: repo, encoding: 'utf8', env: { ...clean, ...launch!.approval!.environment() } })
     return { status: run.status, err: run.stderr }
   }
-  return { runs, calls, lines, notes, launches, session, flags, drafts, agent, github, pulls, live, tool, script }
+  return { runs, calls, lines, notes, launches, session, flags, changed, profile, disk, drafts, agent, github, pulls, live, tool, script }
 }
 type Worfy = ReturnType<typeof worfy>
 
@@ -261,9 +280,11 @@ describe('a scheduled run writes its reviews into Review mode', () => {
     const { ended, line } = await start(w)
     const started = await w.tool(`${REPO}#1`)
     expect(started).toEqual({ refused: false, text: expect.stringContaining(`Review the commit ${head}: number the lines of each comment at that commit.`) as string })
+    expect(started.text).toContain(`When git does not have that commit, fetch it first: git fetch <remote of ${REPO}> pull/1/head.`)
+    expect(started.text).toContain('end with done: without a comment too, after a summary of one line')
     expect(started.text).toContain('Agent review: write the review draft only through bin/pr-review-draft')
     expect(saved(1)).toEqual({ schema: 1, repo: REPO, pr: 1, startedOn: head, payload: { body: '', comments: [] }, anchors: [], viewed: {}, state: 'draft', agent: { sessionId: 'session-1', state: 'writing', run: line.id } })
-    expect(w.lines[0]?.reviews).toEqual([{ repo: REPO, pr: 1, state: 'writing' }])
+    expect(w.lines[0]?.reviews).toEqual([{ repo: REPO, pr: 1, head, state: 'writing' }])
 
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '2', 'Why three?'])).toEqual({ status: 0, err: '' })
     expect(w.script([`${REPO}#1`, 'summary', 'One question.'])).toMatchObject({ status: 0 })
@@ -271,7 +292,7 @@ describe('a scheduled run writes its reviews into Review mode', () => {
     // Finished is finished: the agent does not come back to it.
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'One more.'])).toMatchObject({ status: 1, err: expect.stringContaining('the review is done') as string })
     w.session.emit(result())
-    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, reviews: [{ repo: REPO, pr: 1, state: 'done' }] })
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, reviews: [{ repo: REPO, pr: 1, head, state: 'done' }] })
 
     const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
     const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
@@ -292,12 +313,17 @@ describe('a scheduled run writes its reviews into Review mode', () => {
     const w = worfy()
     const { ended } = await start(w)
     for (const pr of [1, 2, 3]) expect(await w.tool(`${REPO}#${pr}`)).toMatchObject({ refused: false })
+    // The first with nothing in it, but ended: a review that found nothing.
     expect(w.script([`${REPO}#1`, 'done'])).toMatchObject({ status: 0 })
+    for (const pr of [2, 3]) expect(w.script([`${REPO}#${pr}`, 'summary', 'Nothing to change.'])).toMatchObject({ status: 0 })
     w.session.emit(result())
     await ended
     // As an Agent review whose turn ended without `done`.
     expect([1, 2, 3].map((pr) => saved(pr).agent?.state)).toEqual(['done', 'done', 'done'])
-    expect(w.notes.map(({ title, body }) => ({ title, body }))).toEqual([{ title: 'Morning review', body: 'Done in demo. 3 review drafts wait for you in Review mode' }])
+    // A click on it opens the first of them, not the Session.
+    expect(w.notes).toEqual([
+      { title: 'Morning review', body: 'Done in demo. 3 review drafts wait for you in Review mode', sessionId: 'session-1', root: repo, review: { projectId: PROJECT, repo: REPO, number: 1 } },
+    ])
 
     const quiet = worfy()
     const second = await start(quiet)
@@ -305,6 +331,52 @@ describe('a scheduled run writes its reviews into Review mode', () => {
     await second.ended
     expect(quiet.notes).toEqual([])
     expect(quiet.lines[0]).not.toHaveProperty('reviews')
+  })
+
+  it('a draft a Done run left with nothing in it and without done was not reviewed: it is gone, not counted, and the next run starts it', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    for (const pr of [1, 2, 3, 4, 5]) expect(await w.tool(`${REPO}#${pr}`)).toMatchObject({ refused: false })
+    expect(w.script([`${REPO}#2`, 'verdict', 'approve'])).toMatchObject({ status: 0 })
+    // Looked through by the person meanwhile, and a Stop of theirs: theirs, however empty.
+    await w.drafts.setViewed(repo, REPO, 3, head, 'src/cart.ts', 'b10b')
+    await w.agent.stop({ projectId: PROJECT, root: repo, repo: REPO, number: 4 })
+    w.session.emit(result())
+    expect((await ended).reviews?.map(({ pr, state }) => [pr, state])).toEqual([[1, 'empty'], [2, 'done'], [3, 'done'], [4, 'person'], [5, 'empty']])
+    expect((await w.drafts.list(repo)).drafts.map(({ pr }) => pr)).toEqual([2, 3, 4])
+    expect(w.notes.map(({ body }) => body)).toEqual(['Done in demo. 2 review drafts wait for you in Review mode'])
+
+    const next = worfy({ lines: w.lines })
+    await start(next)
+    expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    expect(await next.tool(`${REPO}#2`)).toMatchObject({ refused: true })
+  })
+
+  it('a run that left nothing but empty drafts gives no notification', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    await w.tool(`${REPO}#1`)
+    w.session.emit(result())
+    expect((await ended).reviews).toEqual([{ repo: REPO, pr: 1, head, state: 'empty' }])
+    expect(w.notes).toEqual([])
+  })
+
+  it('a review the person submitted while the run went on, and one another run replaced, were reviewed and wait no more', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    for (const pr of [1, 2, 3]) {
+      await w.tool(`${REPO}#${pr}`)
+      expect(w.script([`${REPO}#${pr}`, 'done'])).toMatchObject({ status: 0 })
+    }
+    await w.drafts.changeNow(repo, REPO, 1, (draft) => ({ ...draft!, state: 'submitted' }))
+    // Another Schedule, after a push.
+    w.agent.openRun('run-2')
+    await w.agent.startForRun({ projectId: PROJECT, root: repo, repo: REPO, number: 2 }, { run: 'run-2', head: newer, sessionId: 'session-2' })
+    w.session.emit(result())
+    expect((await ended).reviews?.map(({ state }) => state)).toEqual(['past', 'past', 'done'])
+    expect(w.notes[0]).toMatchObject({ body: 'Done in demo. 1 review draft waits for you in Review mode', review: { number: 3 } })
+    // The end of one run is no end of the draft of the other.
+    expect(saved(2).agent).toEqual({ sessionId: 'session-2', state: 'writing', run: 'run-2' })
   })
 
   it('a run on Codex gets no way to start one', async () => {
@@ -316,12 +388,16 @@ describe('a scheduled run writes its reviews into Review mode', () => {
 })
 
 describe('what a run may not start', () => {
+  /** Review mode cannot take these: the review, when the prompt asks for it, goes into the last message. */
+  const LAST_MESSAGE = /If the user's prompt asks for this review, write the whole of it into your last message/
+  const LEAVE_IT = /Write no review of it, also not in your last message/
   const REFUSED: [string, string, Record<string, Partial<Pull>>, RegExp][] = [
     ["the user's own pull request", `${REPO}#1`, { [`${REPO}#1`]: { author: 'Me' } }, /the user's own pull request/],
     ['a merged one', `${REPO}#1`, { [`${REPO}#1`]: { state: 'MERGED' } }, /is not open/],
     ['a closed one', `${REPO}#1`, { [`${REPO}#1`]: { state: 'CLOSED' } }, /is not open/],
     ['one of a repository the Project does not have', 'other-org/app#1', {}, /not a repository of this Project/],
     ['one GitHub does not show', `${REPO}#404`, {}, /GitHub does not show/],
+    ['one on GitHub Enterprise', 'example-org/inside#1', {}, /example-org\/inside is on ghe\.example\.invalid, and worfy opens review drafts for github\.com only/],
     ['no name of a pull request', 'the first one', {}, /<owner>\/<name>#<N>/],
     ['a name with more than a name', `${REPO}#1 and other-org/app#2`, {}, /<owner>\/<name>#<N>/],
     ['a path in the name', '../../secrets#1', {}, /<owner>\/<name>#<N>/],
@@ -331,19 +407,53 @@ describe('what a run may not start', () => {
     await start(w)
     const answer = await w.tool(pull)
     expect(answer).toEqual({ refused: true, text: expect.stringMatching(reason) as string })
+    if (!reason.source.startsWith('<owner>')) expect(answer.text).toMatch(LAST_MESSAGE)
+    expect(answer.text).not.toMatch(LEAVE_IT)
     expect(await w.drafts.list(repo)).toEqual({ drafts: [], problem: null })
     expect(w.lines[0]?.reviews ?? []).toEqual([])
     // Another repository is refused before GitHub is asked anything about it.
-    if (pull.startsWith('other-org')) expect(w.calls).toEqual([])
+    if (/^(other-org|example-org\/inside)/.test(pull)) expect(w.calls).toEqual([])
   })
 
   it('without the account of the Project known, or GitHub answering, none starts', async () => {
     const w = worfy({ viewer: null })
     await start(w)
-    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: `Not started: ${REPO}#1 could not be read on GitHub` })
+    const unread = await w.tool(`${REPO}#1`)
+    expect(unread).toEqual({ refused: true, text: expect.stringContaining(`Not started: ${REPO}#1 could not be read on GitHub. Review mode cannot take it.`) as string })
+    expect(unread.text).toMatch(LAST_MESSAGE)
     w.github.before = () => Promise.reject(new Error('HTTP 502'))
-    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: `Not started: ${REPO}#1 could not be read on GitHub: HTTP 502` })
+    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: expect.stringContaining(`${REPO}#1 could not be read on GitHub: HTTP 502. Review mode cannot take it.`) as string })
     expect(await w.drafts.list(repo)).toEqual({ drafts: [], problem: null })
+  })
+
+  it('a Project without a Profile folder, and a draft that could not be written: the review goes into the last message, the run may ask again', async () => {
+    const w = worfy()
+    await start(w)
+    w.profile.reason = 'the project is not registered'
+    const without = await w.tool(`${REPO}#1`)
+    expect(without).toMatchObject({ refused: true, text: expect.stringContaining('The Project has no Profile folder') as string })
+    expect(without.text).toMatch(LAST_MESSAGE)
+    w.profile.reason = null
+    w.disk.full = true
+    const unwritten = await w.tool(`${REPO}#1`)
+    expect(unwritten).toMatchObject({ refused: true, text: expect.stringContaining('The review draft could not be written') as string })
+    expect(unwritten.text).toMatch(LAST_MESSAGE)
+    expect(w.lines[0]?.reviews ?? []).toEqual([])
+    // Refused, not put off: the draft does not come later, when the disk has room again.
+    w.disk.full = false
+    await w.drafts.flush()
+    expect(await w.drafts.list(repo)).toEqual({ drafts: [], problem: null })
+    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+  })
+
+  it('a repository renamed on GitHub: asked for by both of its names, it is started once', async () => {
+    const w = worfy({ pulls: { 'example-org/lib#1': { repo: REPO } } })
+    await start(w)
+    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    const before = bytes(1)
+    expect(await w.tool('example-org/lib#1')).toMatchObject({ refused: true, text: expect.stringContaining(`This run started the review of ${REPO}#1 already`) as string })
+    expect(bytes(1)).toBe(before)
+    expect(w.lines[0]?.reviews).toHaveLength(1)
   })
 
   it('an author whose account is gone is somebody else; the name goes by the spelling of GitHub', async () => {
@@ -366,7 +476,10 @@ describe('what a run may not start', () => {
     const before = put({ pr: 1, startedOn: newer, ...more })
     const w = worfy()
     const { ended } = await start(w)
-    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: expect.stringMatching(reason) as string })
+    const answer = await w.tool(`${REPO}#1`)
+    expect(answer).toEqual({ refused: true, text: expect.stringMatching(reason) as string })
+    expect(answer.text).toMatch(LEAVE_IT)
+    expect(answer.text).not.toMatch(LAST_MESSAGE)
     for (const args of [['comment', 'src/cart.ts', '1', 'Mine now.'], ['summary', 'Mine now.'], ['verdict', 'approve'], ['done']]) expect(w.script([`${REPO}#1`, ...args]), args[0]).toMatchObject({ status: 1 })
     w.session.emit(result())
     expect(await ended).not.toHaveProperty('reviews')
@@ -438,9 +551,35 @@ describe('the draft of an earlier run', () => {
     const before = await reviewed()
     const w = worfy()
     await start(w)
-    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: `Not started: An earlier run reviewed ${REPO}#1 at this commit (${head.slice(0, 7)}) already: its draft waits for the user` })
+    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: `Not started: An earlier run reviewed ${REPO}#1 at this commit (${head.slice(0, 7)}) already: its draft waits for the user. Write no review of it, also not in your last message, and go on with the next.` })
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'Again.'])).toMatchObject({ status: 1, err: expect.stringContaining('did not start this review draft') as string })
     expect(bytes(1)).toBe(before)
+  })
+
+  it('the person discarded it: the next runs do not start it again at that commit, but do after a push', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    await w.tool(`${REPO}#1`)
+    expect(w.script([`${REPO}#1`, 'done'])).toMatchObject({ status: 0 })
+    w.session.emit(result())
+    await ended
+    await w.drafts.discard(repo, REPO, 1)
+
+    const next = worfy({ lines: w.lines })
+    await start(next)
+    const answer = await next.tool(`${REPO}#1`)
+    expect(answer).toMatchObject({ refused: true, text: expect.stringContaining(`An earlier run reviewed ${REPO}#1 at this commit (${head.slice(0, 7)}) already, and the user discarded its draft. Write no review of it`) as string })
+    expect(next.lines.at(-1)).not.toHaveProperty('reviews')
+    next.pulls[`${REPO}#1`] = { head: newer }
+    expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+  })
+
+  it('one a crash left with nothing in it is no review: the next run starts it again', LONG, async () => {
+    put({ pr: 1, agent: { sessionId: 'session-0', state: 'stopped', run: 'run-0' } })
+    const w = worfy()
+    const { line } = await start(w)
+    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    expect(saved(1).agent).toEqual({ sessionId: 'session-1', state: 'writing', run: line.id })
   })
 
   it('on a new head it is replaced by a new one', LONG, async () => {
@@ -482,8 +621,8 @@ describe('the draft of an earlier run', () => {
     expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: false })
     const before = bytes(1)
     const other = new RunReviews(
-      { agent: w.agent, repos: () => Promise.resolve([REPO]), github: () => () => Promise.resolve(JSON.stringify({ data: { viewer: { login: 'me' }, repository: { nameWithOwner: REPO, pullRequest: { state: 'OPEN', author: { login: 'a' }, headRefOid: newer } } } })) },
-      { id: '2b1c0d9e-0000-4000-8000-000000000002', projectId: PROJECT, root: repo, sessionId: () => 'session-2', changed: () => undefined },
+      { agent: w.agent, repos: () => Promise.resolve(PLACES), github: () => () => Promise.resolve(JSON.stringify({ data: { viewer: { login: 'me' }, repository: { nameWithOwner: REPO, pullRequest: { state: 'OPEN', author: { login: 'a' }, headRefOid: newer } } } })) },
+      { id: '2b1c0d9e-0000-4000-8000-000000000002', projectId: PROJECT, root: repo, sessionId: () => 'session-2', earlier: () => [], changed: () => undefined },
     )
     await expect(other.start(`${REPO}#1`)).rejects.toThrow(/An Agent review writes/)
     expect(bytes(1)).toBe(before)
@@ -504,7 +643,7 @@ describe('no draft stays «being written»', () => {
     await w.tool(`${REPO}#1`)
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'Why empty?'])).toMatchObject({ status: 0 })
     void end(w)
-    expect(await ended).toMatchObject({ outcome: { kind: outcome }, reviews: [{ repo: REPO, pr: 1, state }] })
+    expect(await ended).toMatchObject({ outcome: { kind: outcome }, reviews: [{ repo: REPO, pr: 1, head, state }] })
     expect(saved(1)).toMatchObject({ agent: { state }, payload: { comments: [{ body: 'Why empty?' }] } })
     expect(w.notes.at(-1)?.body).toMatch(/\. 1 review draft waits for you in Review mode$/)
     // The Session of a Needs you goes on with the person: it starts and writes no review of the run any more, nor asks GitHub.
@@ -534,9 +673,9 @@ describe('no draft stays «being written»', () => {
     await vi.waitFor(() => expect(next.lines[0]?.reviews).toHaveLength(1), { interval: 1 })
     next.session.emit(result({ isError: true, error: 'x' }))
     await second.ended
-    const answer = await racing
-    const { draft } = await next.drafts.draft(repo, REPO, 2)
-    expect(draft?.agent?.state).toBe(answer.refused ? undefined : 'stopped')
+    await racing
+    // Refused, or ended with the run, with nothing in it.
+    expect((await next.drafts.draft(repo, REPO, 2)).draft).toBeNull()
   })
 
   it('the end that comes while a draft waits for its lock: it is not written', async () => {
@@ -557,17 +696,17 @@ describe('no draft stays «being written»', () => {
         agent: {
           openRun: () => undefined,
           sealRun: () => undefined,
-          takeUpRun: () => Promise.resolve(),
+          takeUpRun: () => Promise.resolve([]),
           startForRun: () => new Promise((_resolve, reject) => (refuse = reject)),
           closeRun: (_id, pulls) => {
             over.push(pulls.map(({ number }) => `#${number}`))
             return Promise.resolve(pulls.map(() => 'stopped' as const))
           },
         },
-        repos: () => Promise.resolve([REPO]),
+        repos: () => Promise.resolve(PLACES),
         github: () => () => Promise.resolve(JSON.stringify({ data: { viewer: { login: 'me' }, repository: { nameWithOwner: REPO, pullRequest: { state: 'OPEN', author: null, headRefOid: head } } } })),
       },
-      { id: 'run-1', projectId: PROJECT, root: repo, sessionId: () => 'session-1', changed: () => undefined },
+      { id: 'run-1', projectId: PROJECT, root: repo, sessionId: () => 'session-1', earlier: () => [], changed: () => undefined },
     )
     const asked = reviews.start(`${REPO}#1`).catch(String)
     await vi.waitFor(() => expect(reviews.list()).toHaveLength(1))
@@ -583,6 +722,7 @@ describe('no draft stays «being written»', () => {
     const w = worfy()
     await start(w)
     for (const pr of [1, 2]) expect(await w.tool(`${REPO}#${pr}`)).toMatchObject({ refused: false })
+    expect(w.script([`${REPO}#1`, 'summary', 'So far so good.'])).toMatchObject({ status: 0 })
     expect(w.script([`${REPO}#2`, 'done'])).toMatchObject({ status: 0 })
     w.flags.departing = true
     w.session.emit(at({ type: 'state', state: 'closed', error: null }))
@@ -599,7 +739,10 @@ describe('no draft stays «being written»', () => {
     const { line } = await w.runs.afterRestart(SCHEDULE_ID, lines[0]!, null)
     expect(line).toMatchObject({ outcome: { kind: 'interrupted' }, reviews: [{ pr: 1, state: 'stopped' }, { pr: 2, state: 'done' }] })
     expect([1, 2].map((pr) => saved(pr).agent?.state)).toEqual(['stopped', 'done'])
-    expect(w.notes).toHaveLength(1)
+    // One note, with the number of the drafts; the run failed, so a click opens its Session.
+    expect(w.notes).toEqual([
+      { title: 'Morning review', body: 'Interrupted in demo: worfy restarted during the run and did not continue it. 2 review drafts wait for you in Review mode', sessionId: 'session-1', root: repo },
+    ])
   })
 
   it('a quit, and a start after that continues the run: it writes on, starts another, and its end ends them', LONG, async () => {
@@ -617,9 +760,119 @@ describe('no draft stays «being written»', () => {
     expect((await w.agent.settled(pull, await w.drafts.draft(repo, REPO, 1))).draft?.agent?.state).toBe('writing')
     expect(await w.tool(`${REPO}#1`, launches[0])).toMatchObject({ refused: true, text: expect.stringContaining('go on writing it') as string })
     expect(await w.tool(`${REPO}#3`, launches[0])).toMatchObject({ refused: false })
+    expect(w.script([`${REPO}#3`, 'summary', 'Half of it.'], launches[0])).toMatchObject({ status: 0 })
     w.session.emit(result({ isError: true, error: 'API Error: 500' }))
     expect(await ended).toMatchObject({ reviews: [{ pr: 1, state: 'stopped' }, { pr: 2, state: 'done' }, { pr: 3, state: 'stopped' }] })
     expect([1, 2, 3].map((pr) => saved(pr).agent?.state)).toEqual(['stopped', 'done', 'stopped'])
+  })
+
+  it('a run that goes on writes its draft as the Session it has then, and the window is told of what it writes', LONG, async () => {
+    const { lines } = await cutOff()
+    const w = worfy({ lines })
+    // The Vendor renamed the Session after the draft was started.
+    w.session.id = 'session-9'
+    const launches: SessionLaunch[] = []
+    await w.runs.afterRestart(SCHEDULE_ID, { ...lines[0]!, sessionId: 'session-9' }, (launch) => {
+      launches.push(launch)
+      return Promise.resolve(w.session)
+    })
+    expect(saved(1).agent).toMatchObject({ sessionId: 'session-9', state: 'writing' })
+    expect(w.agent.watching()).toBe(1)
+    w.changed.length = 0
+    expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'Why empty?'], launches[0])).toMatchObject({ status: 0 })
+    await vi.waitFor(() => expect(w.changed).toEqual([1]), { timeout: ms(5_000) })
+  })
+
+  it.each<[string, (w: Worfy) => Promise<unknown> | unknown, RegExp]>([
+    ['stopped it', (w) => w.agent.stop({ projectId: PROJECT, root: repo, repo: REPO, number: 1 }), /was stopped/],
+    ['commented in it', (w) => w.drafts.saveComment(repo, REPO, 1, { head, comment: comment('Mine.'), anchor: 'export const items = []' }), /was stopped/],
+    // A Submit GitHub did not confirm keeps the texts as they went.
+    ['submitted it, and GitHub did not confirm it', () => put({ ...saved(1), error: UNCONFIRMED, submittingAt: new Date(NOW).toISOString(), agent: { ...saved(1).agent!, state: 'stopped' } }), /was stopped/],
+    ['gave it to another run', () => put({ ...saved(1), agent: { sessionId: 'session-2', state: 'stopped', run: 'run-2' } }), /was stopped/],
+  ])('the person %s before the run went on: the run does not write it again', LONG, async (_what, act, words) => {
+    const { lines } = await cutOff()
+    const w = worfy({ lines })
+    await act(w)
+    await w.drafts.flush()
+    const before = bytes(1)
+    const launches: SessionLaunch[] = []
+    const { ended } = await w.runs.afterRestart(SCHEDULE_ID, lines[0]!, (launch) => {
+      launches.push(launch)
+      return Promise.resolve(w.session)
+    })
+    expect(bytes(1)).toBe(before)
+    expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '2', 'Me again.'], launches[0])).toMatchObject({ status: 1, err: expect.stringMatching(words) as string })
+    w.session.emit(result())
+    await ended
+    expect(bytes(1)).toBe(before)
+  })
+
+  describe('a crash between the line of the run and its draft', () => {
+    /** The line as it was written just before the draft. */
+    async function crashed(): Promise<ScheduledRun[]> {
+      const w = worfy()
+      await start(w)
+      return [{ ...w.lines[0]!, reviews: [{ repo: REPO, pr: 1, head, state: 'starting' }] }]
+    }
+
+    it('the run that goes on starts that review again', LONG, async () => {
+      const lines = await crashed()
+      const w = worfy({ lines })
+      const launches: SessionLaunch[] = []
+      await w.runs.afterRestart(SCHEDULE_ID, lines[0]!, (launch) => {
+        launches.push(launch)
+        return Promise.resolve(w.session)
+      })
+      expect(w.lines[0]).not.toHaveProperty('reviews')
+      expect(await w.tool(`${REPO}#1`, launches[0])).toMatchObject({ refused: false })
+      expect(w.lines[0]?.reviews).toEqual([{ repo: REPO, pr: 1, head, state: 'writing' }])
+    })
+
+    it('a run that does not go on names nobody as the one who has it, and the next run starts it', LONG, async () => {
+      const lines = await crashed()
+      const w = worfy({ lines })
+      const { line } = await w.runs.afterRestart(SCHEDULE_ID, lines[0]!, null)
+      expect(line).not.toHaveProperty('reviews')
+      expect(w.notes[0]?.body).not.toContain('Review mode')
+      const next = worfy({ lines: w.lines })
+      await start(next)
+      expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    })
+
+    it('the draft was written, the line was not told: the run goes on writing it', LONG, async () => {
+      const lines = await crashed()
+      put({ pr: 1, agent: { sessionId: 'session-1', state: 'writing', run: lines[0]!.id } })
+      const w = worfy({ lines })
+      await w.runs.afterRestart(SCHEDULE_ID, lines[0]!, () => Promise.resolve(w.session))
+      expect(w.lines[0]?.reviews).toEqual([{ repo: REPO, pr: 1, head, state: 'writing' }])
+    })
+  })
+
+  it('the last command of the agent, while its Session closes, is in the draft; only then is the draft ended', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    await w.tool(`${REPO}#1`)
+    let last: { status: number | null; err: string } | null = null
+    w.session.close = () => {
+      last = w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'Why empty?'])
+      return Promise.resolve()
+    }
+    w.session.emit(result({ isError: true, error: 'API Error: 500' }))
+    await ended
+    expect(last).toEqual({ status: 0, err: '' })
+    expect(saved(1)).toMatchObject({ agent: { state: 'stopped' }, payload: { comments: [{ body: 'Why empty?' }] } })
+  })
+
+  it('while the Session of a Needs you is handed over it starts no review any more', LONG, async () => {
+    const w = worfy()
+    const { ended } = await start(w)
+    let given = (): void => undefined
+    w.session.giveBack = () => new Promise((resolve) => (given = resolve))
+    w.session.emit(result({ interrupted: true }))
+    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: true, text: expect.stringContaining('The run is over') as string })
+    given()
+    expect(await ended).not.toHaveProperty('reviews')
+    expect(await w.drafts.list(repo)).toEqual({ drafts: [], problem: null })
   })
 
   it('a run whose Session cannot be continued ends them too', LONG, async () => {
@@ -650,8 +903,8 @@ describe('the person beside a run that writes', () => {
     expect(w.script([`${REPO}#2`, 'comment', 'src/cart.ts', '1', 'Why empty?'])).toMatchObject({ status: 0 })
     w.session.emit(result())
     expect((await ended).reviews).toEqual([
-      { repo: REPO, pr: 1, state: 'person' },
-      { repo: REPO, pr: 2, state: 'done' },
+      { repo: REPO, pr: 1, head, state: 'person' },
+      { repo: REPO, pr: 2, head, state: 'done' },
     ])
     expect(w.notes.at(-1)?.body).toContain('. 1 review draft waits')
   })
@@ -665,7 +918,7 @@ describe('the person beside a run that writes', () => {
     const before = bytes(1)
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '1', 'Mine too.'])).toMatchObject({ status: 1 })
     w.session.emit(result())
-    expect((await ended).reviews).toEqual([{ repo: REPO, pr: 1, state: 'person' }])
+    expect((await ended).reviews).toEqual([{ repo: REPO, pr: 1, head, state: 'person' }])
     expect(bytes(1)).toBe(before)
     expect(saved(1).payload.comments).toEqual([comment('Mine.')])
   })

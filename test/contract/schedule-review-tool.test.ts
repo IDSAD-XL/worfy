@@ -22,13 +22,18 @@ import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), agentEnv: vi.fn() }))
+const mocks = vi.hoisted(() => ({ query: vi.fn(), sdkServer: vi.fn(), agentEnv: vi.fn() }))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-// The real SDK, except query(): it records the options a Session would start Claude Code with.
-vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => ({ ...(await importOriginal<object>()), query: mocks.query }))
+// The real SDK, except query(): it records the options a Session would start Claude Code with. The maker of a server is the
+// SDK's own, until a test has it fail.
+vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
+  const sdk = await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>()
+  mocks.sdkServer.mockImplementation(sdk.createSdkMcpServer)
+  return { ...sdk, query: mocks.query, createSdkMcpServer: mocks.sdkServer }
+})
 vi.mock('../../src/main/agent/env', () => ({ agentEnv: mocks.agentEnv }))
 
 const PROJECT = 'demo-000006b0'
@@ -43,6 +48,7 @@ beforeEach(() => {
   mkdirSync(repo)
   mkdirSync(join(scratch, 'data', PROJECT), { recursive: true })
   mocks.query.mockReset().mockImplementation(() => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true, value: undefined }) }) }))
+  mocks.sdkServer.mockClear()
   mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: join(scratch, 'home'), PATH: '/usr/bin' }, from: 'login-shell' })
 })
 afterEach(async () => {
@@ -86,6 +92,29 @@ describe('the server worfy-review', () => {
     // The number the text names is the number worfy counts by.
     const { RUN_REVIEWS_MAX } = await import('../../src/main/schedules/reviews')
     expect(given.systemPrompt.append).toContain(`One run starts at most ${RUN_REVIEWS_MAX} reviews.`)
+  })
+
+  it('tells the agent how a draft ends, and what to do with a review worfy starts no draft for', async () => {
+    const said = ((await options({ unattended: true, pushGuard, startReview })).systemPrompt.append ?? '').replace(/\s+/gu, ' ')
+    expect(said).toContain('End every draft with `done`, also a review that found nothing: write a `summary` of one line first.')
+    expect(said).toContain('Somebody has it already: the user, an Agent review, or an earlier run at the same commit. Write nothing of it, also not in your last message')
+    expect(said).toContain("Review mode cannot take it: for example the user's own pull request, one on GitHub Enterprise, or GitHub that could not be read. If the user's prompt asks for this review, write the whole of it into your last message")
+    // What a run without Review mode is told of such a review.
+    expect(said).toContain('for each review the pull request, the verdict and the summary, and for each comment its file, its line and its whole text')
+  })
+
+  it('a server that cannot be made leaves the run without it, and the run starts', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    mocks.sdkServer.mockImplementationOnce(() => {
+      throw new Error('no server')
+    })
+    const given = await options({ unattended: true, pushGuard, startReview })
+    expect(mocks.sdkServer).toHaveBeenCalledTimes(1)
+    expect(given.mcpServers ?? {}).not.toHaveProperty(REVIEW_SERVER_NAME)
+    expect(given.systemPrompt.append).toContain('run of a worfy Schedule')
+    expect(given.systemPrompt.append).not.toContain('worfy Review mode')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no review drafts for'), expect.any(Error))
+    warn.mockRestore()
   })
 
   it.each<[string, Partial<QueryRequest>]>([

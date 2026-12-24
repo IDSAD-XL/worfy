@@ -588,8 +588,8 @@ function noticeText(notice: RunNotice, project: string): string {
   }
 }
 
-/** The review drafts a run leaves in Review mode: those it finished, and those it did not. */
-const draftsLeft = (reviews: readonly RunReview[] | undefined): number => (reviews ?? []).filter(({ state }) => state === 'done' || state === 'stopped').length
+/** The review drafts a run leaves in Review mode: those it finished, then those it did not. */
+const draftsLeft = (reviews: readonly RunReview[] | undefined): RunReview[] => (['done', 'stopped'] as const).flatMap((wanted) => (reviews ?? []).filter(({ state }) => state === wanted))
 
 /** The words of them after the notice of the run; nothing without any. */
 const draftsText = (drafts: number): string => (drafts === 0 ? '' : `. ${drafts} review ${drafts === 1 ? 'draft waits' : 'drafts wait'} for you in Review mode`)
@@ -882,7 +882,8 @@ export class ScheduledRuns {
       run.line = withReviews(run.line, reviews)
       this.put(schedule, run.line)
     }
-    return this.deps.reviews({ id: line.id, projectId: schedule.projectId, root: project.root, sessionId, changed }, line.reviews ?? [])
+    const earlier = (): RunReview[] => this.deps.store.history(schedule.id).flatMap(({ id, reviews }) => (id === line.id ? [] : (reviews ?? [])))
+    return this.deps.reviews({ id: line.id, projectId: schedule.projectId, root: project.root, sessionId, earlier, changed }, line.reviews ?? [])
   }
 
   /** Ends the review drafts of the run of `line`; the line with how each of them ended. */
@@ -1011,8 +1012,8 @@ export class ScheduledRuns {
       }
       this.runs.set(schedule.id, run)
       markRunSession(id)
-      // One started before the run was watched: a fast agent, while the Session was still being opened.
-      if (reviews !== null && reviews.list().length > (line.reviews?.length ?? 0)) {
+      // What changed before the run was watched: a fast agent, while the Session was still being opened, or takeUp.
+      if (reviews !== null && (reviews.list().length > 0 || line.reviews !== undefined)) {
         run.line = withReviews(line, reviews.list())
         this.put(schedule, run.line)
       }
@@ -1176,10 +1177,12 @@ export class ScheduledRuns {
 
   /**
    * The Attention item and the notification of a notice, by the table (noticeOf). `run`: the run whose item it is, the one
-   * that closes it. `drafts`: the review drafts it leaves, named in the one note of the run.
+   * that closes it. `drafts`: the review drafts it leaves, counted in the one note of the run; a click on the note of a Done
+   * leads to the first of them.
    */
-  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string, run?: string, drafts = 0): void {
-    const { item, notify } = noticeOf(notice, drafts)
+  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string, run?: string, drafts: readonly RunReview[] = []): void {
+    const { item, notify } = noticeOf(notice, drafts.length)
+    const [first] = notice.kind === 'done' ? drafts : []
     const text = noticeText(notice, project?.name ?? 'its Project')
     try {
       if (item !== null) {
@@ -1194,7 +1197,14 @@ export class ScheduledRuns {
           ...(run === undefined ? {} : { run }),
         })
       }
-      if (notify) this.deps.notify({ title: schedule.name, body: `${text}${draftsText(drafts)}`, sessionId, ...(sessionId === null || project === null ? {} : { root: project.root }) })
+      if (notify)
+        this.deps.notify({
+          title: schedule.name,
+          body: `${text}${draftsText(drafts.length)}`,
+          sessionId,
+          ...(sessionId === null || project === null ? {} : { root: project.root }),
+          ...(first === undefined ? {} : { review: { projectId: schedule.projectId, repo: first.repo, number: first.pr } }),
+        })
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: could not tell of ${notice.kind}`, error)
     }

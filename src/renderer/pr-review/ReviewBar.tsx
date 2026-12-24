@@ -91,7 +91,10 @@ export function ReviewBar({ draft, count, canChange, moved, finishWhy, onStop, o
         <span className="w-pr-review-bar__spin" aria-hidden="true" />
         <span className="w-pr-review-bar__what">
           <b>Agent is writing the review…</b>
-          <span className="w-changes__muted">{plural(count.agent, 'comment')} so far · you can read and write your own comments; the agent does not touch them.</span>
+          <span className="w-changes__muted">
+            {plural(count.agent, 'comment')} so far ·{' '}
+            {draft.agent?.run === undefined ? 'you can read and write your own comments; the agent does not touch them.' : 'a scheduled run writes it. A comment of yours stops the agent here, and the review is yours then.'}
+          </span>
         </span>
         <span className="w-changes__spacer" />
         <button type="button" className="w-pr-inbox-button" data-testid="pr-review-take-over" title="Stop the agent and keep what it wrote as your draft" onClick={onStop}>

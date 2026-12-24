@@ -177,6 +177,47 @@ describe('prSearch.run: the search strings', () => {
   })
 })
 
+describe('prSearch.run: the name of one PR (worfy-polish 372)', () => {
+  it('`owner/name#N` is that PR, read as a result is, without a search; the pane reads it no second time', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    const result = await run(bench, ` ${WEB}#5 `)
+    expect(result).toMatchObject({ queries: [`${WEB}#5`], issueCount: 1, cursor: null, pausedUntil: null, notices: [] })
+    expect(result.rows.map((row) => [row.repo, row.number, row.title, row.inInbox])).toEqual([[WEB, 5, 'Change 5', false]])
+    expect(bench.searchCalls()).toEqual([])
+    expect(await bench.search.pull(bench.project, { repo: WEB, number: 5, updatedAt: result.rows[0]!.updatedAt })).toMatchObject({ row: { number: 5 } })
+    expect(bench.detailsCalls()).toHaveLength(1)
+    expectNoWrite(bench.gh)
+  })
+
+  it('a PR of the inbox is the inbox row, without a call; one GitHub does not show says so', async () => {
+    const bench = setUp([minePull(API, 1)])
+    await bench.inbox.tick()
+    const before = bench.gh.calls().length
+    expect((await run(bench, `${API}#1`)).rows).toMatchObject([{ number: 1, inInbox: true }])
+    expect(bench.gh.calls()).toHaveLength(before)
+    const none = await run(bench, `${WEB}#404`)
+    expect(none).toMatchObject({ rows: [], issueCount: 0 })
+    expect(none.notices.map((each) => each.kind)).toEqual(['not-visible'])
+  })
+
+  it('while the rate limit of the account is paused it says until when, as a search does', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    const until = START + 10 * 60_000
+    bench.inbox.pauseAccount(ME, until, 'GitHub rate limit')
+    const paused = await run(bench, `${WEB}#5`)
+    expect(paused).toMatchObject({ rows: [], pausedUntil: new Date(until).toISOString() })
+    expect(paused.notices.map((each) => each.kind)).toEqual(['rate-limit'])
+    expect(bench.detailsCalls()).toEqual([])
+  })
+
+  it('words beside the name make it a search again', async () => {
+    const bench = setUp()
+    bench.answers([])
+    await run(bench, `${WEB}#5 retry`)
+    expect(bench.searchCalls()).toHaveLength(1)
+  })
+})
+
 describe('prSearch.run: the rows', () => {
   it('a PR of the inbox takes the inbox row and is not read again; the rest is read once with the details query; nothing is marked seen', async () => {
     const bench = setUp([minePull(API, 1), stubPull(WEB, 5)])

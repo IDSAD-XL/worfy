@@ -46,6 +46,7 @@ import {
   submitPending,
   TEXTS_LOCKED,
   untouchedRunDraft,
+  unwrittenRunDraft,
   type AgentReviewState,
   type PrReviewDraftAnswer,
   type PrReviewDraftRow,
@@ -72,6 +73,8 @@ const FILE = /^[A-Za-z0-9-]+-[A-Za-z0-9._-]+-\d+\.json$/u
 
 /** A refusal the view shows as it is. */
 export class ReviewDraftRefusal extends Error {}
+/** A scheduled run may not start a draft because somebody has the review already, or the run is over (worfy-polish ticket 372). */
+export class RunDraftRefusal extends ReviewDraftRefusal {}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 /** Why a write failed, for the person and the log: without the call and its path, a temporary file or the lock, whose name says nothing and changes with each try. */
@@ -182,6 +185,8 @@ export interface RunDraftStart {
   sessionId: string
   /** Whether the run `id` writes drafts now: the mark `writing` of any other run was left by one that ended. */
   writing: (id: string) => boolean
+  /** An earlier run reviewed this very commit: without its draft, the person discarded it. */
+  reviewedBefore?: boolean
 }
 
 /**
@@ -190,14 +195,16 @@ export interface RunDraftStart {
  */
 export function runDraft(draft: ReviewDraft | null, repo: string, pr: number, start: RunDraftStart): ReviewDraft {
   const slug = `${repo}#${pr}`
+  if (draft === null && start.reviewedBefore === true) throw new RunDraftRefusal(`An earlier run reviewed ${slug} at this commit (${start.head.slice(0, 7)}) already, and the user discarded its draft`)
   if (draft !== null) {
-    if (draft.state !== 'draft') throw new ReviewDraftRefusal(`The review of ${slug} in worfy is ${draft.state}: it stays as it is`)
+    if (draft.state !== 'draft') throw new RunDraftRefusal(`The review of ${slug} in worfy is ${draft.state}: it stays as it is`)
     const { agent } = draft
-    if (agent?.state === 'writing' && (agent.run === undefined || start.writing(agent.run))) throw new ReviewDraftRefusal(`An Agent review writes the review draft of ${slug}: it is not touched`)
-    if (!untouchedRunDraft(draft)) throw new ReviewDraftRefusal(`${slug} has a review draft of the user in worfy: it stays as it is`)
-    if (sameCommit(draftCommitOf(draft), start.head)) {
+    if (agent?.state === 'writing' && (agent.run === undefined || start.writing(agent.run))) throw new RunDraftRefusal(`An Agent review writes the review draft of ${slug}: it is not touched`)
+    if (!untouchedRunDraft(draft)) throw new RunDraftRefusal(`${slug} has a review draft of the user in worfy: it stays as it is`)
+    // A run that crashed left it with nothing in it: that commit was not reviewed.
+    if (sameCommit(draftCommitOf(draft), start.head) && !unwrittenRunDraft(draft)) {
       const at = draftCommitOf(draft).slice(0, 7)
-      throw new ReviewDraftRefusal(
+      throw new RunDraftRefusal(
         agent?.state === 'done' ? `An earlier run reviewed ${slug} at this commit (${at}) already: its draft waits for the user` : `An earlier run began the review of ${slug} at this commit (${at}) and did not finish it: its draft waits for the user`,
       )
     }
@@ -703,6 +710,24 @@ export class PrReviewDrafts {
         this.drop(file)
         await rm(file, { force: true })
         return { repo, pr, draft: null, problem: null }
+      })
+    })
+  }
+
+  /**
+   * Removes the draft of `repo`#`pr` when `gone` says so of it, as the file and the changes waiting for it have it, in one
+   * step under the lock; answers whether it did.
+   */
+  async removeIf(root: string, repo: string, pr: number, gone: (draft: ReviewDraft) => boolean): Promise<boolean> {
+    const file = await this.file(root, repo, pr)
+    return this.exclusive(file, async () => {
+      if ((await this.read(file)) === null) return false
+      return withLock(file, async () => {
+        const draft = applied(await this.read(file), this.pending.get(file)?.changes ?? [], file, repo, pr, () => undefined)
+        if (draft === null || !gone(draft)) return false
+        this.drop(file)
+        await rm(file, { force: true })
+        return true
       })
     })
   }

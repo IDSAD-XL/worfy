@@ -125,6 +125,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
       },
       changeNow: (...args) => drafts.changeNow(...args),
       startForRun: (...args) => drafts.startForRun(...args),
+      removeIf: (...args) => drafts.removeIf(...args),
     },
     profileDir: async () => ({ dir: profileDir, reason: null }),
     sessions: {

@@ -656,11 +656,13 @@ describe('the history', () => {
   })
 
   describe('the reviews of a run (worfy-polish 372)', () => {
+    const HEAD = 'a'.repeat(40)
     const REVIEWS: NonNullable<ScheduledRun['reviews']> = [
-      { repo: 'example/shop', pr: 41, state: 'done' },
-      { repo: 'example/api', pr: 7, state: 'stopped' },
-      { repo: 'example/shop', pr: 44, state: 'person' },
-      { repo: 'example/shop', pr: 45, state: 'done' },
+      { repo: 'example/shop', pr: 41, head: HEAD, state: 'done' },
+      { repo: 'example/api', pr: 7, head: HEAD, state: 'stopped' },
+      { repo: 'example/shop', pr: 44, head: HEAD, state: 'person' },
+      { repo: 'example/shop', pr: 45, head: HEAD, state: 'past' },
+      { repo: 'example/shop', pr: 46, head: HEAD, state: 'empty' },
     ]
     const reviews = (row: number): HTMLElement => within(rows()[row]!).getByTestId('run-reviews')
     const items = (row: number): (string | null)[] => within(reviews(row)).getAllByRole('listitem').map((each) => each.textContent)
@@ -670,14 +672,14 @@ describe('the history', () => {
         run(1, { reviews: REVIEWS }),
         run(2, { reviews: REVIEWS.slice(0, 1) }),
         run(3, { reviews: REVIEWS.slice(1, 2) }),
-        run(4, { outcome: null, endedAt: null, reviews: [{ repo: 'example/shop', pr: 41, state: 'writing' }] }),
+        run(4, { outcome: null, endedAt: null, reviews: [{ repo: 'example/shop', pr: 41, head: HEAD, state: 'writing' }] }),
         run(5),
       ])
       expect(within(rows()[0]!).getByRole('list', { name: 'Reviewed 2 pull requests' })).toBeTruthy()
       expect(within(rows()[1]!).getByRole('list', { name: 'Reviewed 1 pull request' })).toBeTruthy()
       expect(within(rows()[2]!).getByRole('list', { name: 'No review finished' })).toBeTruthy()
       expect(within(rows()[3]!).getByRole('list', { name: 'Reviewing' })).toBeTruthy()
-      expect(items(0)).toEqual(['example/shop#41', 'example/api#7not finished', 'example/shop#44handled by you', 'example/shop#45'])
+      expect(items(0)).toEqual(['example/shop#41', 'example/api#7not finished', 'example/shop#44handled by you', 'example/shop#45', 'example/shop#46not reviewed'])
       expect(rowText(4, 'reviews')).toBeUndefined()
     })
 
@@ -687,8 +689,31 @@ describe('the history', () => {
       const { usePrInboxFocus } = await import('../../src/renderer/pr-inbox/usePrInbox')
       fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'example/api#7' }))
       await waitFor(() => expect(useNavigation.getState().view).toBe('pull-requests'))
-      expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: SHOP, pr: { repo: 'example/api', number: 7 } })
+      expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: SHOP, pr: { repo: 'example/api', number: 7, search: true } })
       expect(sent('shell.openExternal')).toEqual([])
+      expect(sent('projects.select')).toEqual([])
+    })
+
+    it('of another Project than the active one: that Project is selected first; a refusal says why and opens nothing', async () => {
+      let refuse = true
+      list = [schedule(1, { projectId: DOCS })]
+      history[uuid(1)] = [run(1, { reviews: REVIEWS })]
+      await view({}, { 'projects.select': (input) => (refuse ? { ok: false, error: 'projects.select failed: the folder is gone' } : { ok: true, value: { ...projects((input as { id: string }).id), revision: 2 } }) })
+      press('schedule 1', 'History')
+      await waitFor(() => expect(rows()).toHaveLength(1))
+      const { useNavigation } = await import('../../src/renderer/session/navigation')
+      const { usePrInboxFocus } = await import('../../src/renderer/pr-inbox/usePrInbox')
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      const before = useNavigation.getState().view
+      fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'example/api#7' }))
+      await waitFor(() => expect(JSON.stringify(toasts.getState())).toContain('the folder is gone'))
+      expect(useNavigation.getState().view).toBe(before)
+      expect(usePrInboxFocus.getState().focus).toBeNull()
+      refuse = false
+      fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'example/api#7' }))
+      await waitFor(() => expect(useNavigation.getState().view).toBe('pull-requests'))
+      expect(sent('projects.select')).toEqual([{ id: DOCS }, { id: DOCS }])
+      expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: DOCS, pr: { repo: 'example/api', number: 7, search: true } })
     })
 
     it('a Project that is not in the list has no way there: the names alone', async () => {

@@ -358,6 +358,12 @@ describe('Review mode', () => {
     main.draft = draftOf({ agent: { sessionId: 's-2', state: 'writing' } })
     act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
     await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('writing'))
+    expect(screen.getByTestId('pr-review-bar').textContent).toContain('you can read and write your own comments; the agent does not touch them.')
+    // A scheduled run writes it (worfy-polish 372): the first comment of the person ends that.
+    main.draft = draftOf({ agent: { sessionId: 's-2', state: 'writing', run: 'run-1' } })
+    act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+    await waitFor(() => expect(screen.getByTestId('pr-review-bar').textContent).toContain('0 comments so far · a scheduled run writes it. A comment of yours stops the agent here, and the review is yours then.'))
+    expect(screen.getByTestId('pr-review-bar').textContent).not.toContain('does not touch them')
     fireEvent.click(within(screen.getByTestId('pr-review-bar')).getByTestId('pr-review-take-over'))
     await waitFor(() => expect(calls('prReview.stopAgent')).toHaveLength(2))
   })

@@ -138,6 +138,13 @@ export const untouchedRunDraft = (draft: ReviewDraft): boolean =>
   draft.anchors.every((anchor) => anchor.by === 'agent') &&
   Object.keys(draft.viewed).length === 0
 
+/**
+ * Whether a scheduled run left the draft with nothing in it and without `done`, and no person touched it (worfy-polish
+ * ticket 372): that is no review. A review that found nothing ends with `done`.
+ */
+export const unwrittenRunDraft = (draft: ReviewDraft): boolean =>
+  untouchedRunDraft(draft) && draft.agent?.state !== 'done' && draft.payload.comments.length === 0 && draft.payload.body === '' && draft.suggestedEvent === undefined
+
 /** Why main refuses to change the texts of a draft whose Submit may be on GitHub (submitPending). */
 export const TEXTS_LOCKED = `${UNCONFIRMED} yet: its texts stay as they went until worfy finds it on GitHub, a Submit of them posts it, or you Discard the review`
 

@@ -101,19 +101,23 @@ export function repositoryWords({ worktree, branch }: RunRepositoryLine): string
 /** How many pull requests a run reviewed in Review mode (worfy-polish ticket 372); while it goes on, only that it does. */
 export function reviewsWords(reviews: readonly RunReview[], running: boolean): string {
   if (running) return 'Reviewing'
-  const done = reviews.filter(({ state }) => state === 'done').length
+  const done = reviews.filter(({ state }) => state === 'done' || state === 'past').length
   return done === 0 ? 'No review finished' : `Reviewed ${done} ${done === 1 ? 'pull request' : 'pull requests'}`
 }
 
-/** What a review draft of a run came to, unless it is finished; null then, and while it is written. */
+/** What a review draft of a run came to, unless the run finished it; null then, and while it is written. */
 export function reviewWords({ state }: RunReview): string | null {
   switch (state) {
     case 'stopped':
       return 'not finished'
     case 'person':
       return 'handled by you'
+    case 'empty':
+      return 'not reviewed'
+    case 'starting':
     case 'writing':
     case 'done':
+    case 'past':
       return null
   }
 }

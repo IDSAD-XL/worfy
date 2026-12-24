@@ -14,7 +14,7 @@ import { agentEnv } from '../agent/env'
 import { toEveryWindow } from '../broadcast'
 import { healthReports } from '../first-run/health-reports'
 import { appGithubHealth } from '../github/github-health'
-import { PrInbox, remoteRepos, type PrInboxProject } from '../github/inbox'
+import { PrInbox, remoteHosts, remoteRepos, type PrInboxProject } from '../github/inbox'
 import { PrInboxDigest } from '../github/inbox-digest'
 import { PrReplySender } from '../github/pr-reply-send'
 import type { PrInboxSource } from '../notify'
@@ -70,8 +70,8 @@ async function repoFolders(root: string): Promise<string[]> {
   return layout.repos.length > 0 ? layout.repos.map((repo) => repo.path) : [root]
 }
 
-/** The Project's repositories on GitHub, `owner/name`, as the PR inbox reads them. */
-export const projectGithubRepos = async (root: string): Promise<string[]> => remoteRepos(await repoFolders(root))
+/** The servers of the Project's repositories and their names there, one not on github.com included. */
+export const projectRemotes = async (root: string): Promise<{ host: string; repo: string }[]> => remoteHosts(await repoFolders(root))
 
 let shared: PrInbox | undefined
 let sharedSender: PrReplySender | undefined
@@ -119,7 +119,7 @@ export function sharedPrInbox(): PrInbox {
     projects: machineProjects,
     enabled: (project) => prInboxSetting(project.dataDir),
     account: projectAccount,
-    repos: projectGithubRepos,
+    repos: async (root) => remoteRepos(await repoFolders(root)),
     onChange: (projectId) => {
       toEveryWindow((client) => emit(client, prInboxChanged, { projectId }))
       for (const listener of changeListeners) listener(projectId)
@@ -151,7 +151,7 @@ export function sharedPrReplySender(): PrReplySender {
     health: appGithubHealth('Send of replies'),
     // The reason for no folder goes to the view with the drafts, not to the log on each look.
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
-    repos: projectGithubRepos,
+    repos: async (root) => remoteRepos(await repoFolders(root)),
     lint: async (draft, root, rules) => {
       const harness = locateHarness(harnessHomes(claudeHome()))
       const env = scriptEnv(harness, await harnessScriptEnv())

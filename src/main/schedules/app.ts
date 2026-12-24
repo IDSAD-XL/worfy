@@ -24,7 +24,7 @@ import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
 import { appNow } from '../clock'
-import { appPrInboxSource, projectGithubRepos } from '../ipc/pr-inbox'
+import { appPrInboxSource, projectRemotes } from '../ipc/pr-inbox'
 import { projectGithub, sharedPrReviewAgent } from '../ipc/pr-review'
 import { remoteRepos } from '../github/inbox'
 import { harnessScriptEnv } from '../harness/script-env'
@@ -111,7 +111,7 @@ export function appScheduledRuns(): ScheduledRuns {
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     skills: appSkills,
     startSession: canvasRunSessions(sharedNodeSessions()),
-    reviews: (run, known) => new RunReviews({ agent: sharedPrReviewAgent(), repos: projectGithubRepos, github: projectGithub }, run, known),
+    reviews: (run, known) => new RunReviews({ agent: sharedPrReviewAgent(), repos: projectRemotes, github: projectGithub }, run, known),
     attention: {
       raise: (item) => {
         const core = appAttentionCore()

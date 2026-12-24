@@ -98,9 +98,12 @@ function PrLink({ url }: { url: string }) {
   )
 }
 
-/** Shows the pull request in the Pull requests view of its Project, where its row leads to the draft in Review mode. */
+/**
+ * Shows the pull request in the Pull requests view of its Project, where its row leads to the draft in Review mode: in the
+ * inbox, or in the search for it when the inbox lacks it (a schedule may review more than what the person is asked for).
+ */
 async function openReview(projectId: string, { repo, pr }: RunReview): Promise<void> {
-  const refused = await openPrInboxOf(projectId, activeProject(projectsNow())?.id, { repo, number: pr })
+  const refused = await openPrInboxOf(projectId, activeProject(projectsNow())?.id, { repo, number: pr, search: true })
   if (refused !== undefined) showToast({ kind: 'error', text: reasonOf('projects.open', refused) })
 }
 

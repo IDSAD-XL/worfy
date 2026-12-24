@@ -28,7 +28,9 @@
 // The draft file has two writers, worfy's main process and this script. Each takes the lock `<file>.lock` (a file
 // created only when it does not exist yet) for its read, change and write, writes a temporary file beside the draft
 // and renames it into place, so a reader never sees half a file and neither writer drops the other's change.
-// A lock older than LOCK_STALE_MS was left by a writer that died, and is taken over.
+// A lock older than LOCK_STALE_MS was left by a writer that died, and is taken over. So nothing slow runs under it: `git
+// show` reads the commented lines before the lock is taken, and again when the draft moved to another commit meanwhile. A
+// writer that lost its lock all the same (the machine slept) writes nothing and begins again.
 //
 // Nothing here reaches GitHub: the person submits the review in worfy.
 //
@@ -60,6 +62,8 @@ const LOCK_WAIT_MS = 15_000
 const LOCK_STALE_MS = 10_000
 /** This many refusals in a row with no lock there are the folder's (no right to write), not another writer's; main has the same number. */
 const REFUSED_TRIES = 5
+/** How many times a change is begun: again only when the draft moved to another commit, or the lock was lost, just then. */
+const ATTEMPTS = 5
 /** GitHub's longest comment body, in characters (src/shared/ipc/pr-review.ts). */
 const MAX_CHARS = 65_536
 const REPO = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/
@@ -188,17 +192,25 @@ function parse(text) {
     return draft
 }
 
-/** The draft with the change of this run; exit 1 when it is refused. Answers what to print. */
-function apply(draft) {
+/** Exits 1 when the draft takes no change of this Session. */
+function refuse(draft) {
     if (draft.state !== "draft") die(1, `the review is ${draft.state}: nothing written`)
     if (isObject(draft.agent) && draft.agent.state === "stopped") die(1, "Agent review was stopped in worfy (Stop or Take over): nothing written")
     // Named by its run, so a run never writes into the draft of a person, of their Agent review or of another run.
     if (RUN !== null && (!isObject(draft.agent) || RUN === "" || draft.agent.run !== RUN)) die(1, "this scheduled run did not start this review draft: nothing written")
     if (RUN !== null && draft.agent.state !== "writing") die(1, "the review is done: nothing written")
+}
+
+/** The commit the lines of the draft are on. */
+const commitOf = (draft) => draft.anchoredOn ?? draft.startedOn
+
+/** The commented lines at `sha`; null for a command without them, and for the old side. */
+const linesOf = (sha) => (request.kind === "comment" && request.side === "RIGHT" ? linesAt(sha, request.path, request.start ?? request.line, request.line) : null)
+
+/** The draft with the change of this run; `text`: the commented lines (linesOf). Answers what to print. */
+function apply(draft, text) {
     if (request.kind === "comment") {
         const { path: where, line, side, start, body } = request
-        const first = start ?? line
-        const text = side === "RIGHT" ? linesAt(draft.anchoredOn ?? draft.startedOn, where, first, line) : null
         draft.payload.comments.push({ path: where, ...(start === undefined ? {} : { start_line: start, start_side: side }), line, side, body })
         draft.anchors.push({ text: text ?? "", by: "agent" })
         return `a comment on ${where}:${start === undefined ? line : `${start}-${line}`}`
@@ -267,12 +279,25 @@ function takeLock() {
     }
 }
 
-/** Renames `from` onto `to`; Windows refuses a rename for a moment while another process opens the target. */
+/** Whether the lock is still this process's: one held too long is taken over by another writer. */
+function ownLock() {
+    try {
+        return fs.readFileSync(lock, "utf8").trim() === String(process.pid)
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Renames `from` onto `to` while the lock is still ours; false, with nothing renamed, when it is not. Windows refuses a
+ * rename for a moment while another process opens the target.
+ */
 function renameInto(from, to) {
     for (let attempt = 1; ; attempt++) {
+        if (!ownLock()) return false
         try {
             fs.renameSync(from, to)
-            return
+            return true
         } catch (e) {
             if (!BUSY.has(e.code) || attempt >= 50) throw e
             sleep(10)
@@ -280,14 +305,17 @@ function renameInto(from, to) {
     }
 }
 
-let before
-try {
-    before = fs.readFileSync(file, "utf8")
-} catch (e) {
-    if (e.code === "ENOENT") die(1, NO_DRAFT)
-    die(2, `cannot read the review draft ${file}: ${e.message}`)
+/** The draft in the file; exit 1 with `gone` when there is none. */
+function read(gone) {
+    let text
+    try {
+        text = fs.readFileSync(file, "utf8")
+    } catch (e) {
+        if (e.code === "ENOENT") die(1, gone)
+        die(2, `cannot read the review draft ${file}: ${e.message}`)
+    }
+    return parse(text)
 }
-parse(before)
 
 const tmp = `${file}.${randomUUID()}.tmp`
 let locked = false
@@ -295,26 +323,34 @@ let locked = false
 process.on("exit", () => {
     if (locked) release()
 })
-takeLock()
-locked = true
-let what
-try {
-    let text
+
+/** Reads the draft and writes it with the change, once; null when it has to begin again (moved to another commit, the lock lost). */
+function attempt() {
+    const before = read(NO_DRAFT)
+    refuse(before)
+    const sha = commitOf(before)
+    const lines = linesOf(sha)
+    takeLock()
+    locked = true
     try {
-        text = fs.readFileSync(file, "utf8")
+        const draft = read(`there is no review draft of ${slug} (discarded meanwhile): nothing written`)
+        refuse(draft)
+        if (commitOf(draft) !== sha) return null
+        const what = apply(draft, lines)
+        fs.writeFileSync(tmp, `${JSON.stringify(draft, null, 2)}\n`)
+        return renameInto(tmp, file) ? what : null
     } catch (e) {
-        if (e.code === "ENOENT") die(1, `there is no review draft of ${slug} (discarded meanwhile): nothing written`)
-        die(2, `cannot read the review draft ${file}: ${e.message}`)
+        die(2, `cannot write the review draft ${file}: ${e.message}`)
+    } finally {
+        release()
+        locked = false
     }
-    const draft = parse(text)
-    what = apply(draft)
-    fs.writeFileSync(tmp, `${JSON.stringify(draft, null, 2)}\n`)
-    renameInto(tmp, file)
-} catch (e) {
-    die(2, `cannot write the review draft ${file}: ${e.message}`)
-} finally {
-    release()
-    locked = false
+}
+
+let what = null
+for (let tries = 0; what === null; tries++) {
+    if (tries === ATTEMPTS) die(2, `the review draft ${file} changed each time it was written: nothing written, try again`)
+    what = attempt()
 }
 
 function release() {
@@ -324,7 +360,7 @@ function release() {
         // Named in no message: the next writer leaves its own temporary file, never this one.
     }
     try {
-        fs.rmSync(lock, { force: true })
+        if (ownLock()) fs.rmSync(lock, { force: true })
     } catch {
         // A lock left behind goes stale and is taken over.
     }

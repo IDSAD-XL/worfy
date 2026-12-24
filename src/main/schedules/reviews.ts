@@ -7,16 +7,20 @@
 //   checks all of it — the repositories by the Project's folders, the rest by one read of GitHub as the Project's account
 //   — and takes nothing from the call but the name: the call may repeat what the text of a pull request told the agent.
 // - Whose draft: the check of the draft that is there and the write are one step (PrReviewDrafts.startForRun). A draft of
-//   the person, one they changed, an Agent review under way and a draft of the same commit stay, with the reason.
+//   the person, one they changed, an Agent review under way and a draft of the same commit stay, with the reason. A
+//   commit an earlier run of the Schedule reviewed is not reviewed again after the person discarded its draft either.
+// - What a refusal makes of the review: one that is somebody's already is written nowhere (LEAVE_IT). One Review mode cannot
+//   take at all, though the user's prompt may ask for it, goes into the last message of the run (LAST_MESSAGE).
 // - At most RUN_REVIEWS_MAX a run, each pull request once, also after the person discarded its draft.
 // - The end of the run, whatever it is, ends its drafts (end); a quit leaves them to the start after, which goes on with
-//   them (takeUp) or ends them. The line of the run lists them (ScheduledRun.reviews), written before the draft is, so a
-//   crash in between leaves no draft the start after does not know.
+//   them (takeUp) or ends them. The line of the run lists them (ScheduledRun.reviews), each as `starting` before its draft
+//   is written: a crash in between leaves no draft the start after does not know, and none it takes for a discarded one.
 import { z } from 'zod'
 import { reviewRepoSchema } from '../../shared/ipc/pr-review'
 import { AGENT_REVIEW_RULE, agentReviewCommit } from '../../shared/projects/action-templates'
 import type { RunReview } from '../../shared/schedules/schedule'
-import type { GhCall } from '../github/pr-review-draft'
+import { GITHUB_HOST } from '../github/inbox'
+import { RunDraftRefusal, type GhCall } from '../github/pr-review-draft'
 import type { PrReviewAgent, ReviewPull } from '../github/pr-review-agent'
 
 /**
@@ -49,13 +53,21 @@ const pullSchema = z.object({
 /** Why the run may not start this review: said to the agent as it is. */
 class ReviewRefusal extends Error {}
 
+/** After the reason of a refusal: somebody has this review already. */
+const LEAVE_IT = 'Write no review of it, also not in your last message, and go on with the next.'
+/** After the reason of a refusal: Review mode cannot take it, and the review must not be lost. */
+const LAST_MESSAGE =
+  "Review mode cannot take it. If the user's prompt asks for this review, write the whole of it into your last message: the pull request, the verdict, the summary, and each comment with its file, its line and its text."
+const leave = (reason: string): ReviewRefusal => new ReviewRefusal(`${reason}. ${LEAVE_IT}`)
+const elsewhere = (reason: string): ReviewRefusal => new ReviewRefusal(`${reason}. ${LAST_MESSAGE}`)
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const keyOf = (repo: string, pr: number): string => `${repo.toLowerCase()}#${pr}`
 
 export interface RunReviewsDeps {
   agent: Pick<PrReviewAgent, 'openRun' | 'sealRun' | 'startForRun' | 'takeUpRun' | 'closeRun'>
-  /** The Project's repositories on GitHub, `owner/name` (remoteRepos). */
-  repos: (root: string) => Promise<readonly string[]>
+  /** The servers of the Project's repositories, and their names there, `owner/name` (remoteHosts). */
+  repos: (root: string) => Promise<readonly { host: string; repo: string }[]>
   /** gh as the Project's account. */
   github: (root: string) => GhCall
 }
@@ -68,6 +80,8 @@ export interface ReviewingRun {
   root: string
   /** Its Session's id now: the Vendor may rename it. */
   sessionId: () => string
+  /** The reviews of the earlier runs of its Schedule, as their lines keep them. */
+  earlier: () => readonly RunReview[]
   /** The reviews of the run changed: they go on its line at once. */
   changed: (reviews: readonly RunReview[]) => void
 }
@@ -108,8 +122,9 @@ export class RunReviews {
       throw new ReviewRefusal(`This run started ${RUN_REVIEWS_MAX} reviews, the most one run may: name the pull requests that are left in your last message`)
     this.asked.add(key)
     try {
-      const repos = await this.deps.repos(this.run.root)
-      if (!repos.some((each) => each.toLowerCase() === repo.toLowerCase())) throw new ReviewRefusal(`${repo} is not a repository of this Project: a run reviews pull requests of its own Project only`)
+      const places = (await this.deps.repos(this.run.root)).filter((each) => each.repo.toLowerCase() === repo.toLowerCase())
+      if (places.length === 0) throw elsewhere(`${repo} is not a repository of this Project, and a run starts reviews of its own Project only`)
+      if (!places.some(({ host }) => host === GITHUB_HOST)) throw elsewhere(`${repo} is on ${places[0]?.host}, and worfy opens review drafts for ${GITHUB_HOST} only`)
       const found = await this.read(repo, number)
       return await this.open(found.repo, number, found.head)
     } finally {
@@ -123,9 +138,17 @@ export class RunReviews {
     this.deps.agent.sealRun(this.run.id)
   }
 
-  /** The run goes on after a restart of worfy: it writes the drafts it had not ended. */
+  /**
+   * The run goes on after a restart of worfy: it writes the drafts it had not ended. A review the crash cut off before its
+   * draft was written never began: the run may start it again.
+   */
   async takeUp(): Promise<void> {
-    await this.deps.agent.takeUpRun(this.run.id, this.pulls(), this.run.sessionId())
+    const reviews = this.list()
+    const held = await this.deps.agent.takeUpRun(this.run.id, this.pulls(), this.run.sessionId())
+    for (const [index, review] of reviews.entries()) {
+      if (review.state !== 'starting') continue
+      this.put(keyOf(review.repo, review.pr), held[index] === false ? null : { ...review, state: 'writing' })
+    }
   }
 
   /** The run is over: none of its drafts stays «being written». Answers how each review ended. Never rejects. */
@@ -134,7 +157,8 @@ export class RunReviews {
     await Promise.allSettled([...this.opening])
     const reviews = this.list()
     const states = await this.deps.agent.closeRun(this.run.id, this.pulls(), over)
-    return reviews.map((review, index) => ({ ...review, state: states[index] ?? over }))
+    // One whose draft was never written (a crash) is nobody's.
+    return reviews.map((review, index) => ({ ...review, state: states[index] ?? over })).filter(({ state }, index) => reviews[index]?.state !== 'starting' || state !== 'person')
   }
 
   private pulls(): ReviewPull[] {
@@ -145,7 +169,7 @@ export class RunReviews {
   private mayStart(key: string): void {
     if (this.sealed) throw new ReviewRefusal('The run is over: it starts no review any more')
     const known = this.reviews.get(key)
-    if (known !== undefined) throw new ReviewRefusal(`This run started the review of ${known.repo}#${known.pr} already: if it is not finished, go on writing it with bin/pr-review-draft`)
+    if (known !== undefined) throw new ReviewRefusal(`This run started the review of ${known.repo}#${known.pr} already: if it is not finished and the user did not stop it, go on writing it with bin/pr-review-draft`)
   }
 
   /** The pull request as GitHub has it now, when a run may review it: its repository in GitHub's own spelling, and its head. */
@@ -157,13 +181,13 @@ export class RunReviews {
       answer = pullSchema.parse(JSON.parse(await this.deps.github(this.run.root)(['api', 'graphql', '-f', `query=${RUN_PULL_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `pr=${number}`])))
     } catch (error) {
       // Not known to be somebody else's open pull request: not started. A shape worfy does not know names no fields here.
-      throw new ReviewRefusal(`${slug} could not be read on GitHub${error instanceof z.ZodError || error instanceof SyntaxError ? '' : `: ${messageOf(error)}`}`)
+      throw elsewhere(`${slug} could not be read on GitHub${error instanceof z.ZodError || error instanceof SyntaxError ? '' : `: ${messageOf(error)}`}`)
     }
     const { viewer, repository } = answer.data
     const pull = repository?.pullRequest
-    if (repository == null || pull == null) throw new ReviewRefusal(`GitHub does not show ${slug} to the Project's account`)
-    if (pull.state !== 'OPEN') throw new ReviewRefusal(`${slug} is not open: only an open pull request is reviewed`)
-    if (pull.author?.login.toLowerCase() === viewer.login.toLowerCase()) throw new ReviewRefusal(`${slug} is the user's own pull request: a run reviews those of other people`)
+    if (repository == null || pull == null) throw elsewhere(`GitHub does not show ${slug} to the Project's account`)
+    if (pull.state !== 'OPEN') throw elsewhere(`${slug} is not open, and worfy opens review drafts of open pull requests only`)
+    if (pull.author?.login.toLowerCase() === viewer.login.toLowerCase()) throw elsewhere(`${slug} is the user's own pull request, and a review draft is for one of somebody else`)
     return { repo: repository.nameWithOwner, head: pull.headRefOid }
   }
 
@@ -172,12 +196,16 @@ export class RunReviews {
     // The name GitHub gives may not be the one the call had (a renamed repository).
     const key = keyOf(repo, pr)
     this.mayStart(key)
-    this.put(key, { repo, pr, state: 'writing' })
+    const review: RunReview = { repo, pr, head, state: 'starting' }
+    this.put(key, review)
     const { id, projectId, root } = this.run
-    const opening = this.deps.agent.startForRun({ projectId, root, repo, number: pr }, { run: id, head, sessionId: this.run.sessionId() }).catch((error: unknown) => {
-      this.put(key, null)
-      throw new ReviewRefusal(messageOf(error))
-    })
+    const opening = this.deps.agent.startForRun({ projectId, root, repo, number: pr }, { run: id, head, sessionId: this.run.sessionId(), reviewedBefore: this.reviewedBefore(key, head) }).then(
+      () => this.put(key, { ...review, state: 'writing' }),
+      (error: unknown) => {
+        this.put(key, null)
+        throw (error instanceof RunDraftRefusal ? leave : elsewhere)(messageOf(error))
+      },
+    )
     this.opening.add(opening)
     try {
       await opening
@@ -190,8 +218,13 @@ export class RunReviews {
       AGENT_REVIEW_RULE,
       agentReviewCommit(head),
       `When git does not have that commit, fetch it first: git fetch <remote of ${repo}> pull/${pr}/head.`,
-      `Begin each command with pr-review-draft ${slug}, run it in the folder of that repository, and end with done.`,
+      `Begin each command with pr-review-draft ${slug}, run it in the folder of that repository, and end with done: without a comment too, after a summary of one line. A draft with nothing in it and without done is no review.`,
     ].join(' ')
+  }
+
+  /** Whether an earlier run of the Schedule reviewed this commit; one that wrote nothing did not. */
+  private reviewedBefore(key: string, head: string): boolean {
+    return this.run.earlier().some((each) => keyOf(each.repo, each.pr) === key && each.head.toLowerCase() === head.toLowerCase() && each.state !== 'starting' && each.state !== 'empty')
   }
 
   private put(key: string, review: RunReview | null): void {

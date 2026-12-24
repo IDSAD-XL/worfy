@@ -139,14 +139,19 @@ const runRepositorySchema = z.object({
 export type RunRepositoryLine = z.output<typeof runRepositorySchema>
 
 /**
- * A review draft a run started in Review mode (worfy-polish ticket 372): written now, finished, not finished, or the
- * person's before the run finished it (discarded, changed, stopped, or given to an Agent review).
+ * A review draft a run started in Review mode (worfy-polish ticket 372). `starting` — on the line before the draft is
+ * written, so a crash in between is told from a Discard; `writing`; `done`; `stopped` — not finished; `past` — reviewed,
+ * and its draft waits for nobody: the person submitted it, or a later run replaced it; `person` — the person's before the
+ * run finished it (discarded, changed, stopped, or given to an Agent review); `empty` — the run ended with nothing in it
+ * and without `done`: not reviewed, and the draft is gone.
  */
 const runReviewSchema = z.object({
   /** The repository on GitHub, `owner/name`. */
   repo: z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/),
   pr: z.int().positive(),
-  state: z.enum(['writing', 'done', 'stopped', 'person']),
+  /** The commit it reviews. */
+  head: z.string().regex(/^[0-9a-f]{40,64}$/iu),
+  state: z.enum(['starting', 'writing', 'done', 'stopped', 'past', 'person', 'empty']),
 })
 export type RunReview = z.output<typeof runReviewSchema>
 
