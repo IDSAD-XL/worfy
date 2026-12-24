@@ -90,7 +90,7 @@ const TRIES = 3
 export async function runTidyUp(
   projectId: string,
   trees: (layout: Layout) => ReadonlyMap<string, Rect>,
-  apply: (op: LayoutOpInput) => Promise<void>,
+  apply: (op: LayoutOpInput) => Promise<unknown>,
   elk: ElkEngine | null = elkEngine(),
 ): Promise<LayoutOpInput | undefined> {
   if (running.has(projectId) || elk === null) return undefined

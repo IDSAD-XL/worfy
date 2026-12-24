@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CanvasNodeProps } from './index'
-import { useReadOnly } from '../../projects/useProjects'
+import { windowMachine } from '../../ipc'
+import { writeAction } from '../../projects/read-only'
+import { followedNow, useReadOnly } from '../../projects/useProjects'
+import { withReturned } from '../../session/drafts'
+import { Button } from '../../theme/Button'
+import { Chip } from '../../theme/Chip'
+import { hintProps } from '../../theme/kit/hint'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
+import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
 
 // A plain text note. It is the debug Node type: a double click on an empty spot of the Canvas
 // creates one, and tests use it to exercise the Layout.
@@ -30,6 +37,13 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // Bumped when the last send in flight is answered, so text from main that was held back while
   // sends were on their way is taken then.
   const [settled, setSettled] = useState(0)
+  // The text main did not take (note-unsaved.ts): it stays in the textarea in place of main's.
+  const projectId = ops.projectId ?? ''
+  const key = noteKey(projectId, id)
+  const kept = useUnsavedNote(key)
+  // What was typed last, and the texts main may have that it was typed over: main's own and those sent since.
+  const last = useRef('')
+  const known = useRef<readonly string[]>([text])
 
   const send = useCallback(() => {
     clearTimeout(timer.current)
@@ -37,32 +51,69 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     const value = unsent.current
     unsent.current = undefined
     if (value === undefined) return
+    const before = unsavedNote(key)
+    // Someone else may have changed the note unseen while its Machine was away: the resend reads it first.
+    if (before !== undefined || !followedNow()) {
+      keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)] })
+      return
+    }
+    known.current = [...known.current, value]
     inFlight.current += 1
-    void ops.apply({ op: 'patchData', id, data: { text: value } }).finally(() => {
-      inFlight.current -= 1
-      if (inFlight.current === 0) setSettled((count) => count + 1)
-    })
-  }, [ops, id])
+    void ops
+      .apply({ op: 'patchData', id, data: { text: value } })
+      .catch((error: unknown) => String(error))
+      .then((refusal) => {
+        inFlight.current -= 1
+        if (typeof refusal === 'string') keepUnsaved(key, { text: last.current, known: [...known.current], reason: refusal })
+        else noteSaved(key, value)
+        if (inFlight.current === 0) setSettled((count) => count + 1)
+      })
+  }, [ops, id, key])
 
   // A change that arrives from main replaces the text, unless the user has typed something that
   // is not sent yet or a send is still unanswered; then it waits until the last send is answered.
   // The textarea is not remounted, so an echo of what was typed keeps the focus and the caret.
+  // A text main did not take stays until it is saved.
   useEffect(() => {
+    if (kept?.text === text) {
+      // main has it after all: the answer alone was lost.
+      known.current = [text]
+      noteSaved(key, text)
+      return
+    }
     const element = textarea.current
-    if (element && unsent.current === undefined && inFlight.current === 0 && element.value !== text) element.value = text
-  }, [text, settled])
+    if (!element || unsent.current !== undefined || inFlight.current !== 0) return
+    if (kept === undefined) known.current = [text]
+    const shown = kept?.text ?? text
+    if (element.value !== shown) element.value = shown
+  }, [text, settled, kept, key])
 
   // Typing is sent after a short pause, on blur, and when the window goes away: quitting the app
   // with the focus still in the note fires no blur, and main saves only what it has received.
   useEffect(() => {
-    window.addEventListener('beforeunload', send)
-    window.addEventListener('pagehide', send)
+    const leave = () => {
+      send()
+      // The link may be broken without worfy knowing yet, and nobody would be left to hear the refusal.
+      if (inFlight.current > 0 && windowMachine() !== null) keepUnsaved(key, { text: last.current, known: [...known.current] })
+    }
+    window.addEventListener('beforeunload', leave)
+    window.addEventListener('pagehide', leave)
     return () => {
-      window.removeEventListener('beforeunload', send)
-      window.removeEventListener('pagehide', send)
+      window.removeEventListener('beforeunload', leave)
+      window.removeEventListener('pagehide', leave)
       send()
     }
-  }, [send])
+  }, [send, key])
+
+  const unsaved = kept !== undefined && kept.text !== text ? kept : undefined
+  const elsewhere = unsaved !== undefined && changedElsewhere(unsaved, text)
+  const keepBoth = () => {
+    // All that was typed is there: the press took the focus from the text, which sends it.
+    const mine = unsavedNote(key)
+    if (mine === undefined) return
+    keepUnsaved(key, { text: withReturned(text, mine.text), known: [text] })
+    void resendUnsaved(projectId)
+  }
 
   return (
     <div className="w-node-surface w-note" data-testid="note-node" data-node-id={id}>
@@ -73,8 +124,19 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
         onResizeEnd={(_event, { x, y, width, height }) => ops.apply({ op: 'resize', id, x, y, w: width, h: height })}
       />
       <div className="w-note__header" {...NODE_HEADER}>
-        Note
+        <span>Note</span>
+        {unsaved !== undefined ? (
+          <Chip variant="blocked" label="Not saved" className="w-note__unsaved" role="status" data-testid="note-unsaved" {...hintProps(elsewhere ? 'The note was changed elsewhere meanwhile' : whyUnsaved(unsaved))} />
+        ) : null}
       </div>
+      {elsewhere ? (
+        <div className="w-note__elsewhere" data-testid="note-elsewhere">
+          <span>Changed elsewhere</span>
+          <Button variant="link" className="nodrag" {...writeAction(readOnly, keepBoth, 'Put the other text above yours and save both')}>
+            Keep both
+          </Button>
+        </div>
+      ) : null}
       <textarea
         ref={textarea}
         className="w-note__text nodrag nowheel"
@@ -82,9 +144,9 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
         placeholder={readOnly === null ? 'Write a note…' : ''}
         readOnly={readOnly !== null}
         title={readOnly ?? undefined}
-        defaultValue={text}
+        defaultValue={kept?.text ?? text}
         onChange={(event) => {
-          unsent.current = event.target.value
+          unsent.current = last.current = event.target.value
           clearTimeout(timer.current)
           timer.current = setTimeout(send, NOTE_SEND_DELAY_MS)
         }}

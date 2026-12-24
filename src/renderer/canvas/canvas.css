@@ -96,6 +96,33 @@
   color: var(--text-muted);
   cursor: grab;
 }
+.w-note__unsaved {
+  flex: none;
+  margin-left: auto;
+}
+/* The words give way in a narrow note: the mark and the button stay whole. */
+.w-note__header > :first-child,
+.w-note__elsewhere > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A text of someone else waits beside the one shown. */
+.w-note__elsewhere {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-12);
+  color: var(--text-secondary);
+}
+.w-note__elsewhere .w-button {
+  margin-left: auto;
+  font-size: inherit;
+}
 .w-note__text {
   flex: 1;
   min-height: 0;

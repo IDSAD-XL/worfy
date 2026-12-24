@@ -1,0 +1,171 @@
+import { useEffect } from 'react'
+import { z } from 'zod'
+import { create } from 'zustand'
+import type { Layout } from '../../../shared/layout/types'
+import { invoke, readableReason, windowMachine } from '../../ipc'
+import { showToast } from '../../toast/toasts'
+import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
+
+// The text of a note that main did not take (worfy-polish ticket 394): the link to a Linked machine broke, or main
+// refused the write for any other reason. The note shows it with "Not saved" (NoteNode.tsx) until it is written.
+//
+// - Kept in this window's localStorage beside the message drafts (session/drafts.ts), so it is there again after the
+//   window loads again, which it does by itself when a Linked machine comes back. Never sent anywhere but to the note.
+// - The Canvas sends it again (useResendUnsaved): at once when it is there, then every RESEND_MS while it stays.
+// - Each time main's own Layout is read first, by the rule of `textVersion` (src/main/mcp/canvas-server.ts): the text
+//   replaces only a text it was typed over (`known`) or an empty one. When someone else changed the note meanwhile,
+//   nothing is written, and the note offers to keep both.
+// - A note deleted meanwhile has nowhere to show the text: a toast offers it to copy.
+// - Only the notes of the Project on screen are sent; those of another one wait until its Canvas opens.
+// - shortcut: two windows that both hold an unsaved text of one note have one entry in the storage, the later one, redo
+//   when an entry per window is needed.
+
+/** How often an unsaved text is sent again. */
+export const RESEND_MS = 5000
+
+const PREFIX = 'worfy.noteUnsaved:'
+
+const storedSchema = z.object({
+  text: z.string(),
+  /** The texts main may have that this one was typed over: what the note showed, and what was sent since without a known end. */
+  known: z.array(z.string()),
+})
+
+export interface UnsavedNote extends z.output<typeof storedSchema> {
+  /** Why main did not take it; absent until it said so, and after the window loads again. */
+  reason?: string
+}
+
+/** The keys start with the window's Machine: windows on other Machines share the storage. */
+const projectPrefix = (projectId: string): string => `${windowMachine() ?? ''}/${projectId}/`
+
+export const noteKey = (projectId: string, nodeId: string): string => projectPrefix(projectId) + nodeId
+
+function stored(): Record<string, UnsavedNote> {
+  const notes: Record<string, UnsavedNote> = {}
+  try {
+    const storage = globalThis.localStorage
+    for (let index = 0; index < storage.length; index += 1) {
+      const name = storage.key(index)
+      if (name?.startsWith(PREFIX) !== true) continue
+      try {
+        notes[name.slice(PREFIX.length)] = storedSchema.parse(JSON.parse(storage.getItem(name) ?? ''))
+      } catch (error) {
+        console.error('[note] an unsaved text in the storage does not read', error)
+      }
+    }
+  } catch {
+    // An unreadable storage holds no text.
+  }
+  return notes
+}
+
+const useStore = create<{ notes: Readonly<Record<string, UnsavedNote>> }>(() => ({ notes: stored() }))
+
+export const unsavedNote = (key: string): UnsavedNote | undefined => useStore.getState().notes[key]
+
+export const useUnsavedNote = (key: string): UnsavedNote | undefined => useStore((store) => store.notes[key])
+
+export function keepUnsaved(key: string, note: UnsavedNote): void {
+  useStore.setState(({ notes }) => ({ notes: { ...notes, [key]: note } }))
+  try {
+    globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ text: note.text, known: note.known }))
+  } catch (error) {
+    console.error('[note] could not keep an unsaved text', error)
+    showToast({ kind: 'error', key: 'note-store-error', text: 'The unsaved text of a note could not be stored: it stays in this window until it closes' })
+  }
+}
+
+function drop(key: string): void {
+  useStore.setState(({ notes }) => ({ notes: Object.fromEntries(Object.entries(notes).filter(([each]) => each !== key)) }))
+  try {
+    globalThis.localStorage.removeItem(PREFIX + key)
+  } catch (error) {
+    console.error('[note] could not forget a saved text', error)
+  }
+}
+
+/** main has `text` in the note: it is no longer unsaved, unless more was typed since. */
+export function noteSaved(key: string, text: string): void {
+  if (unsavedNote(key)?.text === text) drop(key)
+}
+
+/** Whether the note now has a text of someone else, which the unsaved one would replace unseen. */
+export const changedElsewhere = (note: UnsavedNote, now: string): boolean => now !== '' && now !== note.text && !note.known.includes(now)
+
+/** A note's text in a Layout; undefined when the note is not there. */
+function textIn(layout: Layout | undefined, nodeId: string): string | undefined {
+  const node = layout?.nodes.find((each) => each.id === nodeId)
+  if (node === undefined) return undefined
+  return typeof node.data.text === 'string' ? node.data.text : ''
+}
+
+function offerCopy(key: string, text: string): void {
+  const copy = () => void navigator.clipboard.writeText(text).catch(() => offerCopy(key, text))
+  showToast({ kind: 'action', key: `note-deleted:${key}`, text: 'A note was deleted before its last text was saved', actions: [{ label: 'Copy text', run: copy }] })
+}
+
+async function resend(projectId: string, nodeId: string, layout: Layout): Promise<void> {
+  const key = noteKey(projectId, nodeId)
+  const note = unsavedNote(key)
+  if (note === undefined) return
+  const now = textIn(layout, nodeId)
+  if (now === undefined) {
+    drop(key)
+    if (note.text !== '') offerCopy(key, note.text)
+    return
+  }
+  if (now === note.text) return drop(key)
+  if (changedElsewhere(note, now)) return
+  keepUnsaved(key, { ...note, known: [now, note.text] })
+  const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text } })
+  if (refusal === undefined) return noteSaved(key, note.text)
+  const left = unsavedNote(key)
+  if (left !== undefined) keepUnsaved(key, { ...left, reason: refusal })
+}
+
+/** Sends the unsaved texts of a Project's notes to main again, those that replace nobody else's text. */
+export async function resendUnsaved(projectId: string): Promise<void> {
+  const prefix = projectPrefix(projectId)
+  const here = currentLayout(projectId)
+  const waiting = Object.entries(useStore.getState().notes).flatMap(([key, note]) => {
+    if (!key.startsWith(prefix)) return []
+    const nodeId = key.slice(prefix.length)
+    return changedElsewhere(note, textIn(here, nodeId) ?? '') ? [] : [nodeId]
+  })
+  if (waiting.length === 0) return
+  // The window's copy may be from before the drop.
+  const result = await invoke('layout.get', { projectId })
+  if (!result.ok) {
+    for (const nodeId of waiting) {
+      const note = unsavedNote(prefix + nodeId)
+      if (note !== undefined && note.reason !== result.error) keepUnsaved(prefix + nodeId, { ...note, reason: result.error })
+    }
+    return
+  }
+  acceptLayoutState(result.value)
+  // All at once: a wait for one answer would make the Layout read here old for the next.
+  await Promise.all(waiting.map((nodeId) => resend(projectId, nodeId, result.value.layout)))
+}
+
+/** The Canvas of a Project sends the unsaved texts of its notes again while there are any. */
+export function useResendUnsaved(projectId: string): void {
+  const any = useStore(({ notes }) => Object.keys(notes).some((key) => key.startsWith(projectPrefix(projectId))))
+  useEffect(() => {
+    if (!any) return
+    let running = false
+    const run = () => {
+      if (running) return
+      running = true
+      void resendUnsaved(projectId).finally(() => {
+        running = false
+      })
+    }
+    run()
+    const timer = setInterval(run, RESEND_MS)
+    return () => clearInterval(timer)
+  }, [any, projectId])
+}
+
+/** What the mark of an unsaved note says when asked why. */
+export const whyUnsaved = (note: UnsavedNote): string => (note.reason === undefined ? 'Waiting to be saved' : readableReason(note.reason))
