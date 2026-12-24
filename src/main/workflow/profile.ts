@@ -360,9 +360,22 @@ const KILL_SYSTEM: KillSystem = {
  * own, so the Ctrl+C or SIGHUP of a terminal that started worfy does not reach it: Electron quits on
  * those signals and node emits 'exit', and killRunningHarnessScripts ends them then, the scripts
  * started with no signal of their own (qmd-collections, src/main/harness/qmd.ts) included. A script
- * leaves the list when it has answered (done in runHarnessScript).
+ * leaves the list when it has answered (done in runHarnessScript). The commands of
+ * src/main/harness/qmd.ts (`qmd pull`, `npm install`) are on the list too (endOnExit).
  */
 const runningScripts = new Set<ChildProcess>()
+
+/**
+ * Puts `child`, started detached outside Windows, on the list killRunningHarnessScripts ends on the
+ * exit of worfy. The returned function takes it off, and is called when the child has answered.
+ */
+export function endOnExit(child: ChildProcess): () => void {
+  runningScripts.add(child)
+  if (!process.listeners('exit').includes(killRunningHarnessScripts)) process.on('exit', killRunningHarnessScripts)
+  return () => {
+    runningScripts.delete(child)
+  }
+}
 
 /**
  * SIGTERM to the process group of every Harness script that has not answered — the script and what
@@ -418,8 +431,7 @@ export async function runHarnessScript(script: string, args: readonly string[], 
     /** The runner killed the script: at its time limit or on the signal. */
     let killed = false
     let settled = false
-    runningScripts.add(child)
-    if (!process.listeners('exit').includes(killRunningHarnessScripts)) process.on('exit', killRunningHarnessScripts)
+    const release = endOnExit(child)
     const exited = (): boolean => child.exitCode !== null || child.signalCode !== null
     /** The script itself has ended, and only a process it left holds the pipes: its own exit code. */
     const settleExited = (): void => {
@@ -440,7 +452,7 @@ export async function runHarnessScript(script: string, args: readonly string[], 
     }
     const done = (): void => {
       settled = true
-      runningScripts.delete(child)
+      release()
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', stop)
     }
