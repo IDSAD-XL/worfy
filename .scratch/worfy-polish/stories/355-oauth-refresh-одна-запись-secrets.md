@@ -37,18 +37,17 @@ Code: `src/main/link/secrets.ts:115-129` · key lines: 126, 127, 128
 - Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
 - Риски и пробелы test-ов: через `update` теперь идут и `set`, и `delete`, то есть секреты Link и Masking; их test-ы пройдены.
 
-## 3. Замена набора и копия в памяти
+## 3. Набор после refresh-а и копия в памяти
 
-Code: `src/main/integrations/store.ts:310-320` · key lines: 313, 316
+Code: `src/main/integrations/store.ts:322-331` · key lines: 325, 327
 
 ```ts
-  replaceSecrets(id: string, secrets: IntegrationSecrets): void {
+  replaceOrHoldSecrets(id: string, secrets: IntegrationSecrets): void {
     const change = this.wholeSet(this.existing(id), secrets)
     try {
-      this.secrets.update(change)
-      this.unwritten.delete(id)
+      this.replaceSecrets(id, secrets)
     } catch (error) {
-      this.unwritten.set(id, change)
+      this.unwritten.set(id, { change, triedAt: this.now() })
       // The error of the secret store names the file and the code, never a value.
       console.warn(`[integrations] ${id}: its sign-in is kept in memory until it can be written: ${error instanceof Error ? error.message : 'the write failed'}`)
     }
@@ -56,40 +55,42 @@ Code: `src/main/integrations/store.ts:310-320` · key lines: 313, 316
 ```
 
 - Что делает: пишет новый набор вместо прежнего. Если система отказала, оставляет его в памяти и пишет в log файл и код ошибки.
-- Почему здесь: `store.ts` назван в ticket-е. Почему копия в store, а не в OAuth: через store читают секреты и proxy, и вырезание token-ов.
+- Почему здесь: `store.ts` назван в ticket-е. Через store секреты читают и proxy, и вырезание token-ов, поэтому копию видят оба.
 - Без него: tool отвечает ошибкой или «Sign-in needed», хотя сервис уже выдал новые token-ы.
 - Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
 - Риски и пробелы test-ов: копия живёт до закрытия worfy. Отказ сыгран подменой `renameSync`, настоящий antivirus не проверялся.
 
 ## 4. Повтор записи при чтении
 
-Code: `src/main/integrations/store.ts:328-340` · key lines: 332, 336
+Code: `src/main/integrations/store.ts:339-353` · key lines: 342, 344, 348
 
 ```ts
   secret(id: string, part: IntegrationSecretPart): string | undefined {
-    const change = this.unwritten.get(id)
-    if (change !== undefined) {
+    const held = this.unwritten.get(id)
+    if (held !== undefined) {
+      if (this.now() - held.triedAt < SECRETS_RETRY_MS) return held.change[secretKey(id, part)]
       try {
-        this.secrets.update(change)
+        this.secrets.update(held.change)
         this.unwritten.delete(id)
       } catch {
-        // Still refused: replaceSecrets has said so in the log.
-        return change[secretKey(id, part)]
+        // Still refused: replaceOrHoldSecrets has said so in the log.
+        held.triedAt = this.now()
+        return held.change[secretKey(id, part)]
       }
     }
     return this.secrets.get(secretKey(id, part))
   }
 ```
 
-- Что делает: при чтении секрета сначала дописывает отложенный набор; при новом отказе отвечает из памяти.
+- Что делает: при чтении секрета дописывает отложенный набор, но не чаще раза в секунду; между попытками отвечает из памяти.
 - Почему здесь: ticket просит повторять запись при следующем обращении к token-ам, а все обращения идут через этот метод.
-- Без него: token-ы остались бы только в памяти, и после закрытия worfy пришлось бы входить снова.
+- Без него: token-ы остались бы только в памяти. Без паузы один вызов tool-а пробовал бы запись 6–7 раз, и каждая держит main.
 - Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
-- Риски и пробелы test-ов: пока диск отказывает, каждое чтение секрета этой Integration — ещё одна попытка записи; цена не измерена.
+- Риски и пробелы test-ов: часы в test-е подставные; сколько длится одна попытка на Windows, не измерено.
 
 ## 5. Sign out и Remove
 
-Code: `src/main/integrations/store.ts:352-356` · key lines: 354, 355
+Code: `src/main/integrations/store.ts:365-369` · key lines: 367, 368
 
 ```ts
   deleteSecrets(id: string): void {
@@ -105,43 +106,71 @@ Code: `src/main/integrations/store.ts:352-356` · key lines: 354, 355
 - Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
 - Риски и пробелы test-ов: если отклонена и эта запись, Sign out кончается ошибкой, а в файле остаётся прежний набор.
 
-## 6. Token-ы после refresh-а
+## 6. Новый вход: всё или ничего
 
-Code: `src/main/integrations/auth/oauth.ts:344-350` · key lines: 348
+Code: `src/main/integrations/auth/oauth.ts:720-734` · key lines: 722, 724, 727
 
 ```ts
-    saveTokens: (tokens) => {
-      // Both are replaced: after a refresh that gave no new refresh token the package hands the old one back itself
-      // (refreshAuthorization, RFC 6749 6). In one write, and from memory while the disk refuses it: the service has
-      // ended the refresh token before this one (worfy-polish ticket 355).
-      store.replaceSecrets(id, { client: store.secret(id, 'client'), access: tokens.access_token, refresh: tokens.refresh_token })
-      onSaved()
+  private keepSignIn(id: string, signIn: IntegrationSignIn, secrets: IntegrationSecrets): void {
+    const before = this.store.get(id)?.signIn ?? null
+    this.store.setSignIn(id, signIn)
+    try {
+      this.store.replaceSecrets(id, secrets)
+    } catch (error) {
+      try {
+        this.store.setSignIn(id, before)
+      } catch {
+        // The refusal of the secrets is the error to show.
+      }
+      throw error
+    }
+    this.saved(id)
+  }
+```
+
+- Что делает: пишет время входа, потом token-ы вместе с client-ом. При отказе возвращает прежнее время и бросает ошибку; память не трогает.
+- Почему здесь: решение после первого review; `oauth.ts` назван в ticket-е.
+- Без него: вход показал бы Signed in, а после restart-а из файла вернулся бы прежний вход, возможно другого аккаунта.
+- Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
+- Риски и пробелы test-ов: если система откажет и возврату времени, в списке останется время неудавшегося входа; token-ы будут прежние.
+
+## 7. Client нового входа ждёт его token-ов
+
+Code: `src/main/integrations/auth/oauth.ts:331-337` · key lines: 335
+
+```ts
+    saveClientInformation: async (information) => {
+      // The proxy only stamps the kept client with its issuer; a new registration is a sign-in's.
+      const kept = keptOf(store, id)
+      if (signIn === undefined && kept.client?.client_id !== information.client_id) return unauthorized('sign-in needed: the client must register again')
+      if (signIn !== undefined && (kept.access !== undefined || kept.refresh !== undefined)) registered = information
+      else store.setSecret(id, 'client', JSON.stringify(information))
     },
 ```
 
-- Что делает: отдаёт store весь набор сразу: прежний client, новый access и новый refresh.
-- Почему здесь: `saveTokens` назван в ticket-е как место, где записей было несколько.
-- Без него: новые token-ы шли бы в файл отдельными записями.
+- Что делает: пока есть прежний вход, новый client остаётся у provider-а этого входа и пишется вместе с token-ами.
+- Почему здесь: package сообщает о регистрации этим вызовом, ещё до окна входа.
+- Без него: после неудачи прежние token-ы лежали бы рядом с чужим client-ом, и их refresh сервис отклонил бы.
 - Требование: [Что делаем](../issues/355-oauth-refresh-одна-запись-secrets.md#что-делаем)
-- Риски и пробелы test-ов: тем же путём идёт и новый вход, поэтому при отказе записи он тоже работает из памяти.
+- Риски и пробелы test-ов: вход, не дошедший до token-ов, зарегистрирует client заново в следующий раз.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 `setSecret` при отказе по-прежнему бросает ошибку: token, введённый руками, человек видит и может ввести снова. ADR-0111 не меняется: файл,
 права и ключи те же.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/contract/integrations-store.test.ts test/unit/link-secrets-write.test.ts --repeats 9` — exit 0.
-- Test-ы Integrations, Link и Masking — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0.
-- 14 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
+- Test-ы Integrations — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0.
+- 14 mutant-ов первого круга и 11 второго, все красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
-### 1. Почему отклонённая запись не кончается ошибкой, как у `setSecret`?
-Ответ: сервис уже погасил старый refresh token; если отбросить новый набор, вход потерян.
-Строки: `src/main/integrations/store.ts:310-320`
+### 1. Почему отказ записи после refresh-а не ошибка, а при новом входе ошибка?
+Ответ: refresh уже погасил старый token, терять новый нельзя. При новом входе прежний ещё работает, и человек у экрана может повторить.
+Строки: `src/main/integrations/auth/oauth.ts:720-734`
 
 ### 2. Почему `deleteSecrets` забывает память до записи, а не после?
 Ответ: если запись отклонена, после ошибки в памяти остались бы token-ы, от которых человек отказался.
-Строки: `src/main/integrations/store.ts:352-356`
+Строки: `src/main/integrations/store.ts:365-369`

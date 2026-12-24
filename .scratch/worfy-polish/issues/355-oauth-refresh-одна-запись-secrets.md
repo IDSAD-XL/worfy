@@ -25,14 +25,15 @@ Access token Integration истёк, worfy обновил его. `saveTokens` (
 ## Готово, когда
 
 - [x] Test: отказ любой записи во время refresh-а: вызов отвечает, следующий вызов отвечает, после удачной записи новый экземпляр store видит новые token-ы.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts --repeats 9` exit 0 · mac - · 95039abea92895882eb34e0b88f77282050907de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts --repeats 9` exit 0 · mac - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
 - [x] Test: замена набора — одна запись файла; отказ оставляет в файле прежний набор целиком; секреты других Integrations не меняются.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-store.test.ts test/unit/link-secrets-write.test.ts --repeats 9` exit 0 · mac - · 95039abea92895882eb34e0b88f77282050907de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-store.test.ts test/unit/link-secrets-write.test.ts --repeats 9` exit 0 · mac - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
 - [x] Test: Sign out, Remove и новый вход после отклонённой записи не оставляют старых token-ов в памяти.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts --repeats 9` exit 0 · mac - · 95039abea92895882eb34e0b88f77282050907de
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-store.test.ts --repeats 9` exit 0 · mac - · 95039abea92895882eb34e0b88f77282050907de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts --repeats 9` exit 0 · mac - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-store.test.ts --repeats 9` exit 0 · mac - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
 - [x] Mutant-ы красные.
   - evidence: commit pass · worfy-polish/355: write a refreshed OAuth sign-in in one write · - - · 95039abea92895882eb34e0b88f77282050907de
+  - evidence: commit pass · worfy-polish/355: a new sign-in is kept whole or not at all, and a held write is tried once a second · - - · 56013b62761ecba19f7c86fdbbc6482b7117bc7e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -42,19 +43,24 @@ Access token Integration истёк, worfy обновил его. `saveTokens` (
 ## Итог
 
 **Одна запись.** `SecretStore` получил `update(changes)`: несколько ключей ставятся и удаляются одной записью файла, `set` и `delete` идут
-через него же. На нём стоит `IntegrationStore.replaceSecrets(id, secrets)` — замена всего набора одной Integration. Им пользуются `saveTokens`,
-`invalidateCredentials` и конец входа без redirect-а. Sign out и Remove тоже удаляют все ключи одной записью.
+через него же. На нём стоит `IntegrationStore.replaceSecrets(id, secrets)` — замена всего набора одной Integration; при отказе она бросает
+ошибку и ничего не меняет ни в файле, ни в памяти. Sign out и Remove тоже удаляют все ключи одной записью.
 
-**Отказ записи.** `replaceSecrets` не бросает ошибку: новый набор остаётся в памяти `IntegrationStore`, чтение секрета сначала пробует
-дописать его и, если диск снова отказал, отвечает из памяти. Копия лежит в store, а не в OAuth, поэтому её видят и proxy, и вырезание
-token-ов из ответов сервиса. В log идёт одна строка на отклонённый набор: файл и код ошибки, без значений.
+**Refresh и отзыв.** Refresh и `invalidateCredentials` идут через `replaceOrHoldSecrets`: отклонённый набор остаётся в памяти
+`IntegrationStore`. Чтение секрета пробует дописать его не чаще раза в секунду, а между попытками отвечает из памяти. Копия лежит в store, а
+не в OAuth, поэтому её видят и proxy, и вырезание token-ов из ответов сервиса. В log идёт одна строка на отклонённый набор: файл и код
+ошибки, без значений.
+
+**Новый вход: всё или ничего.** Отказ записи кончает вход ошибкой, которую видит человек. Вход до него остаётся как был: в файле, а если он
+сам ждал записи после refresh-а, то в памяти. Время входа в `integrations.json` пишется до token-ов и при отказе возвращается. Client,
+зарегистрированный поверх прежнего входа, записывается только вместе с новыми token-ами: прежние token-ы выданы прежнему client-у.
 
 **Что стирает память.** `deleteSecrets` и `remove` стирают её до записи: если диск отказал и им, Sign out кончается ошибкой, в памяти token-ов
-уже нет, а в файле остаётся прежний набор. Новый вход ставит свой набор на место старого.
+уже нет, а в файле остаётся прежний набор. Удачный новый вход ставит свой набор на место старого.
 
-**Границы.** Новый вход, запись которого отклонена, тоже работает из памяти, а не кончается ошибкой: путь один. Если worfy закрыть раньше, чем
-запись удалась, в файле останется вход до refresh-а, и сервис попросит войти снова. `setSecret` (token, введённый руками) при отказе по-прежнему
-бросает ошибку.
+**Границы.** Если worfy закрыть раньше, чем запись после refresh-а удалась, в файле останется вход до refresh-а, и сервис попросит войти
+снова. Окно входа закрыли без redirect-а, а диск не дал удалить client: он остаётся до следующего такого конца.
 
 Test-ы: `test/contract/integrations-oauth.test.ts`, `test/contract/integrations-store.test.ts`, `test/unit/link-secrets-write.test.ts`.
-14 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows не проверялась, отказ записи сыгран подменой `renameSync`.
+14 mutant-ов первого круга и 11 второго, все красные. gate fast не запускался: полный run делает CI. Windows не проверялась, отказ записи
+сыгран подменой `renameSync`.
