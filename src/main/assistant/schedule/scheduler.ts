@@ -39,6 +39,7 @@ import { z } from 'zod'
 import { CHECK_INTERVAL_BOUNDS, checkKindSchema, checkSettingsOf, SOURCE_CHECK_KINDS, workHoursOf, type AssistantScheduleSettings, type CheckKind } from '../../../shared/assistant/schedule/settings'
 import { inWorkHours, nextWorkHoursStart, workWindowStartOf } from '../../../shared/assistant/schedule/work-hours'
 import type { CheckNowRefusal } from '../../../shared/assistant/settings-view'
+import { errorKind } from './error-kind'
 
 /** The spread of a check's interval, as a share of it: ±10 %. */
 export const SCHEDULE_JITTER = 0.1
@@ -101,8 +102,8 @@ export const CHECK_REASON_MAX = 300
 
 /**
  * A failure of a check whose reason the person may read in Settings (worfy-polish ticket 189): `reason` holds nothing a
- * source wrote and names no connector of the user but the check's own. The message of any other error may, so the marks
- * keep OTHER_FAILURE for it, and the console its text.
+ * source wrote and names no connector of the user but the check's own. The message may, so it goes to the console alone;
+ * of an error that is no CheckFailure the marks keep its kind (otherFailure).
  */
 export class CheckFailure extends Error {
   constructor(
@@ -114,8 +115,8 @@ export class CheckFailure extends Error {
   }
 }
 
-/** The reason of a failure that is no CheckFailure. */
-export const OTHER_FAILURE = 'the check stopped on an error; worfy’s console has its text'
+/** The reason of a failure that is no CheckFailure: its kind, without its text (errorKind). */
+const otherFailure = (error: unknown): string => `the check stopped on an error (${errorKind(error)})`
 
 export type CheckRun = (context: CheckRunContext) => Promise<void | CheckRunResult>
 
@@ -380,7 +381,7 @@ export class CheckScheduler {
       (answer) => end(true, answer?.coveredUntil),
       (error: unknown) => {
         if (!ended) console.warn(`[assistant] the ${kind} check failed: ${error instanceof Error ? error.message : String(error)}`)
-        end(false, undefined, error instanceof CheckFailure ? error.reason : OTHER_FAILURE)
+        end(false, undefined, error instanceof CheckFailure ? error.reason : otherFailure(error))
       },
     )
   }

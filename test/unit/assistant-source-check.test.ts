@@ -45,7 +45,12 @@ interface Fake {
   prompts: string[]
   closed: number
   specs: Parameters<ConnectorQueryStarter>[0][]
+  /** How many times main read the status. */
+  statusReads: number
 }
+
+/** What the fake answers a read with: the same each time, or by how long ago Claude Code started, in ms. */
+const readingAt = (reading: unknown, startedAt: number): unknown => (typeof reading === 'function' ? (reading as (ms: number) => unknown)(Date.now() - startedAt) : reading)
 
 /**
  * Claude Code that answers with `answer` (a recorded fixture, or the messages themselves) once a message comes, and
@@ -53,9 +58,10 @@ interface Fake {
  * messages yet: a message sent before the check would reach it. `fail` makes it throw after the message.
  */
 function fakeClaude(answer: string | unknown[], over: { status?: unknown; usage?: unknown; fail?: boolean } = {}): Fake {
-  const fake: Fake = { prompts: [], closed: 0, specs: [], start: async () => Promise.reject(new Error('unset')) }
+  const fake: Fake = { prompts: [], closed: 0, specs: [], statusReads: 0, start: async () => Promise.reject(new Error('unset')) }
   fake.start = (spec, prompt) => {
     fake.specs.push(spec)
+    const startedAt = Date.now()
     const messages = typeof answer === 'string' ? jsonl(answer) : answer
     const sent = (async () => {
       for await (const message of prompt as AsyncIterable<SDKUserMessage>) {
@@ -68,8 +74,11 @@ function fakeClaude(answer: string | unknown[], over: { status?: unknown; usage?
       close: () => {
         fake.closed += 1
       },
-      mcpServerStatus: () => Promise.resolve(over.status ?? SLACK_STATUS),
-      getContextUsage: () => Promise.resolve(over.usage ?? CONTEXT),
+      mcpServerStatus: () => {
+        fake.statusReads += 1
+        return Promise.resolve(readingAt(over.status ?? SLACK_STATUS, startedAt))
+      },
+      getContextUsage: () => Promise.resolve(readingAt(over.usage ?? CONTEXT, startedAt)),
       async *[Symbol.asyncIterator]() {
         if (!(await sent)) return
         if (over.fail === true) throw new Error('Claude Code exited with code 1')
@@ -364,7 +373,7 @@ describe('the call is limited before the model is called', () => {
     const { run } = setup(fakeClaude('answer-good.jsonl', { status }))
     await expect(run()).rejects.toMatchObject({ reason: 'the call was refused before the model: claude.ai Slack is unknown' })
     const listed = setup(fakeClaude('answer-good.jsonl'), { listConnectors: () => Promise.resolve(connectorsOf(status)) })
-    await expect(listed.run()).rejects.toMatchObject({ reason: 'its connector is unknown: it waits in claude.ai' })
+    await expect(listed.run()).rejects.toMatchObject({ reason: 'its connector is unknown: connect it in claude.ai → Settings → Connectors' })
   })
 
   it('refuses when the connector itself did not connect', async () => {
@@ -517,5 +526,191 @@ describe('a call that reached the model and was lost', () => {
     await expect(run()).rejects.toThrow(/error_max_turns/u)
     expect(journal.join('\n')).toMatch(/2 errors/u)
     expect(journal.join('\n')).not.toContain('Mallory')
+  })
+})
+
+// worfy-polish ticket 366: the real Claude Code answers the first mcpServerStatus() after about 0.08 s with an empty
+// list; the connector is there after about 1.5 s. The clock is a fake one, with the timing of the app (askConnector's own).
+describe('Claude Code that starts its servers late', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** Runs the check over `fake` with the app's timing, past the time a call waits for its connector. */
+  const outcome = async (fake: Fake) => {
+    const made = setup(fake, { ask: (spec, message) => askConnector(fake.start, spec, message) })
+    const ran = made.run().then(
+      () => null,
+      (error: unknown) => error,
+    )
+    await vi.advanceTimersByTimeAsync(11_000)
+    return { ...made, error: await ran }
+  }
+  const pending = SLACK_STATUS.map((each) => ({ ...each, status: 'pending', tools: undefined }))
+  const NO_TOOLS = { ...CONTEXT, mcpTools: [] }
+  const acme = (status: string) => ({ name: 'claude.ai Acme One', status })
+  const lateStatus = (ms: number): unknown[] => (ms < 1000 ? [] : ms < 1500 ? pending : SLACK_STATUS)
+
+  it('sends the message once when the list is empty first, then has the connector pending, then connected', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: lateStatus, usage: (ms: number) => (ms < 1500 ? NO_TOOLS : CONTEXT) })
+    const { core, error } = await outcome(fake)
+    expect(error).toBeNull()
+    expect(fake.prompts).toHaveLength(1)
+    expect(fake.closed).toBe(1)
+    expect(core.items('p-worfy')).toHaveLength(1)
+  })
+
+  it('refuses before the model when the connector never comes, after waiting for it', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: () => [] })
+    const { ledger, error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: Claude Code did not start claude.ai Slack' })
+    expect(fake.statusReads).toBeGreaterThan(10)
+    expect(fake.prompts).toEqual([])
+    expect(fake.closed).toBe(1)
+    expect(ledger.snapshot().calls).toEqual([])
+  })
+
+  it('refuses before the model when the connector never leaves pending', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: () => pending })
+    const { error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: claude.ai Slack is pending' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  it.each([
+    { title: 'all at once', usage: (ms: number) => (ms < 3000 ? NO_TOOLS : CONTEXT) },
+    { title: 'one, then the rest', usage: (ms: number) => (ms < 2000 ? NO_TOOLS : ms < 3000 ? { ...CONTEXT, mcpTools: CONTEXT.mcpTools.slice(0, 1) } : CONTEXT) },
+  ])('holds the message until the tools of the connector are in the context, which come after its status: $title', async ({ usage }) => {
+    // The tools in the last context main read: the one it let the message go on.
+    let toolsRead = 0
+    const fake = fakeClaude('answer-good.jsonl', {
+      status: lateStatus,
+      usage: (ms: number) => {
+        const answer = usage(ms)
+        toolsRead = answer.mcpTools.length
+        return answer
+      },
+    })
+    const { error } = await outcome(fake)
+    expect(error).toBeNull()
+    expect(fake.prompts).toHaveLength(1)
+    expect(toolsRead).toBe(3)
+  })
+
+  it('refuses before the model when no tool of the connector ever comes', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: lateStatus, usage: NO_TOOLS })
+    const { error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: the context holds no read tool of claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  it('goes on with the read tools that came when one never does', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { usage: { ...CONTEXT, mcpTools: CONTEXT.mcpTools.slice(0, 2) } })
+    const { error } = await outcome(fake)
+    expect(error).toBeNull()
+    expect(fake.prompts).toHaveLength(1)
+  })
+
+  it.each(['connected', 'needs-auth', 'something-new'])('refuses before the model when another server (%s) comes while it waits, without naming it', async (status) => {
+    // The connector's tools are late, so the other server is there before the message could go.
+    const fake = fakeClaude('answer-good.jsonl', {
+      status: (ms: number) => (ms < 2000 ? lateStatus(ms) : [...SLACK_STATUS, acme(status)]),
+      usage: (ms: number) => (ms < 3000 ? NO_TOOLS : CONTEXT),
+    })
+    const { journal, error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: expect.stringMatching(/^the call was refused before the model: Claude Code started another server \(.*\) next to claude\.ai Slack$/u) })
+    expect(fake.prompts).toEqual([])
+    expect(journal.join('\n')).not.toContain('Acme')
+  })
+
+  it('refuses before the model when a tool that is not the connector’s comes into the context while it waits', async () => {
+    const foreign = { name: 'mcp__claude_ai_Acme__x', serverName: 'claude_ai_Acme', tokens: 10 }
+    const fake = fakeClaude('answer-good.jsonl', { usage: (ms: number) => (ms < 2000 ? NO_TOOLS : { ...CONTEXT, mcpTools: [...CONTEXT.mcpTools, foreign] }) })
+    const { error } = await outcome(fake)
+    expect(error).toMatchObject({ reason: 'the call was refused before the model: the context holds a tool, which is not a read tool of claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  it('waits for another server that is pending: goes on once that one is off, refuses when it connects', async () => {
+    const then = (status: string) => fakeClaude('answer-good.jsonl', { status: (ms: number) => [...SLACK_STATUS, acme(ms < 2000 ? 'pending' : status)] })
+    const off = then('disabled')
+    expect((await outcome(off)).error).toBeNull()
+    expect(off.prompts).toHaveLength(1)
+    const on = then('connected')
+    expect((await outcome(on)).error).toMatchObject({ reason: expect.stringContaining('started another server (connected)') })
+    expect(on.prompts).toEqual([])
+  })
+})
+
+// worfy-polish ticket 366: Settings show the stage and the kind of the error; its text goes to the console alone.
+describe('an error on the way', () => {
+  const TEXT = 'https://mcp.acme.example refused claude.ai Acme Metrics for dana@example.com'
+  const errorWith = (fields: object = {}): Error => Object.assign(new Error(TEXT), fields)
+  const thrower = (error: Error) => (): never => {
+    throw error
+  }
+
+  /** One run under the scheduler: the reason as Settings read it, and what the console got. */
+  const told = async (over: Partial<SourceCheckDeps>, fake: Fake = fakeClaude('answer-good.jsonl')) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { deps, journal } = setup(fake, over)
+    const marks = memoryCheckMarks({ slack: { startedAt: NOW - 60_000 } })
+    const checks = new CheckScheduler({
+      now: () => NOW,
+      settings: () => ({ assistantSchedule: { checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } } }),
+      marks,
+      random: () => 0.5,
+      setTimer: () => undefined,
+      clearTimer: () => undefined,
+    })
+    checks.register('slack', sourceCheckRun(RECIPE, deps))
+    checks.start()
+    expect(checks.runNow('slack')).toBe(true)
+    await vi.waitFor(() => expect(checks.running('slack')).toBe(false))
+    checks.stop()
+    const printed = warn.mock.calls.map((call) => String(call[0])).join('\n')
+    warn.mockRestore()
+    expect(`${JSON.stringify(marks.read())}${journal.join('\n')}`).not.toMatch(/acme|dana/iu)
+    return { reason: checks.failureReason('slack'), printed }
+  }
+
+  /** The call over a Claude Code that does not start (`start`), or whose `method` rejects. */
+  const broken = (method: 'start' | 'mcpServerStatus' | 'getContextUsage', error: Error): Partial<SourceCheckDeps> => ({
+    ask: (spec, message) => {
+      const { start } = fakeClaude('answer-good.jsonl')
+      const failing: ConnectorQueryStarter = async (...input) => (method === 'start' ? Promise.reject(error) : Object.assign(await start(...input), { [method]: () => Promise.reject(error) }))
+      return askConnector(failing, spec, message, { settleMs: 0, pollMs: 0 })
+    },
+  })
+
+  it.each([
+    { stage: 'listing the claude.ai connectors', kind: 'ENOENT', over: { listConnectors: () => Promise.reject(errorWith({ code: 'ENOENT' })) } },
+    { stage: 'starting Claude Code', kind: 'executable_not_found', over: broken('start', errorWith({ errorClass: 'executable_not_found' })) },
+    // The process ends right after the start: its first answer never comes.
+    { stage: 'starting Claude Code', kind: 'exit code 1', over: broken('mcpServerStatus', errorWith({ errorClass: 'process_exited_nonzero', exitCode: 1 })) },
+    { stage: 'reading the context of the call', kind: 'internal_error', over: broken('getContextUsage', errorWith({ errorCode: 'internal_error', errorClass: 'control_request_failed' })) },
+    { stage: 'recording the items', kind: 'ENOSPC', over: { core: { ingest: thrower(errorWith({ code: 'ENOSPC' })) } } },
+  ])('names the stage and the kind of the error, never its text: $stage, $kind', async ({ stage, kind, over }) => {
+    const { reason, printed } = await told(over)
+    expect(reason).toBe(`${stage} failed (${kind})`)
+    expect(printed).toContain(TEXT)
+  })
+
+  it('refuses a connector without an address before Claude Code starts', async () => {
+    const fake = fakeClaude('answer-good.jsonl')
+    const listed = connectorsOf(SERVERS).map((each) => ({ ...each, url: null }))
+    expect((await told({ listConnectors: () => Promise.resolve(listed) }, fake)).reason).toBe('the call was refused before the model: Claude Code gave no address for claude.ai Slack')
+    expect(fake.specs).toEqual([])
+  })
+
+  it('says where to connect the source when the user has no connector for it', async () => {
+    expect((await told({ listConnectors: () => Promise.resolve([]) })).reason).toBe('the user has no claude.ai connector for it: connect it in claude.ai → Settings → Connectors')
+  })
+
+  it('keeps a paid answer when Claude Code fails to close', async () => {
+    const fake = fakeClaude('answer-good.jsonl')
+    const start: ConnectorQueryStarter = async (...input) => Object.assign(await fake.start(...input), { close: thrower(errorWith()) })
+    const { core, run } = setup(fake, { ask: (spec, message) => askConnector(start, spec, message, { settleMs: 0, pollMs: 0 }) })
+    await run()
+    expect(core.items('p-worfy')).toHaveLength(1)
   })
 })

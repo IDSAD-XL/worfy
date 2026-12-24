@@ -4,7 +4,7 @@
 // here: the options are read as they would go to the SDK, as the narrator's are (narrator-options.test.ts).
 import { readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CONNECTOR_CHECK_MAX_OUTPUT_TOKENS,
   CONNECTOR_CHECK_MAX_TURNS,
@@ -81,6 +81,61 @@ describe('the connectors of the user', () => {
     expect(answers).toBe(2)
     expect(sent).toBe(0)
     expect(closed).toBe(1)
+  })
+})
+
+// worfy-polish ticket 366: the first answer of the real Claude Code is an empty list, the claude.ai connectors come about
+// 1.5 s later. The clock is a fake one, with the timing of the app (listConnectors' own).
+describe('the list of a Claude Code that starts its servers late', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** What listConnectors gives when Claude Code lists `answerAt(ms since its start)`, and after how long. */
+  const listed = async (answerAt: (ms: number) => unknown) => {
+    const from = Date.now()
+    let closed = 0
+    const start = (): Promise<QueryHandle> =>
+      Promise.resolve({
+        // A close that fails does not cost the list.
+        close: () => {
+          closed += 1
+          throw new Error('closed already')
+        },
+        mcpServerStatus: () => Promise.resolve(answerAt(Date.now() - from)),
+      } as unknown as QueryHandle)
+    const reading = listConnectors(start, connectorCheckDir(DATA_DIR)).then(
+      (connectors) => ({ names: connectors.map((each) => each.name), tools: connectors[0]?.tools.length, ms: Date.now() - from }),
+      () => null,
+    )
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(closed).toBe(1)
+    const answer = await reading
+    if (answer === null) throw new Error('listConnectors rejected')
+    return answer
+  }
+  const all = SERVERS as { scope: string; status: string; tools?: unknown[] }[]
+  const own = all.filter((each) => each.scope !== 'claudeai')
+  const names = ['claude.ai Slack', 'claude.ai Atlassian']
+
+  it.each([
+    { title: 'an empty list', first: [] },
+    { title: 'the user’s own servers alone', first: own },
+  ])('waits past $title for the connectors', async ({ first }) => {
+    const answer = await listed((ms) => (ms < 1500 ? first : all))
+    expect(answer.names).toEqual(names)
+    expect(answer.ms).toBeLessThan(2000)
+  })
+
+  it('waits for the tools of a connected connector, which may come after its status', async () => {
+    const answer = await listed((ms) => (ms < 1500 ? all.map((each) => ({ ...each, tools: [] })) : all))
+    expect(answer).toMatchObject({ names, tools: 6 })
+    expect(answer.ms).toBeLessThan(2000)
+  })
+
+  it('takes no connector as none only once the time to wait is over', async () => {
+    const answer = await listed(() => own)
+    expect(answer.names).toEqual([])
+    expect(answer.ms).toBeGreaterThanOrEqual(10_000)
   })
 })
 

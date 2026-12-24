@@ -25,7 +25,9 @@
 // take — is settled from the SDK's documented options above, and checked again at every call before the model is called
 // (askConnector): the message is held back until mcpServerStatus() shows that connector alone and getContextUsage()
 // shows only its read tools, below CONNECTOR_TOOLS_MAX_TOKENS. Anything else closes Claude Code with no message sent,
-// so nothing reaches the model and nothing is spent. Haiku 5.5 thinks always (worfy-polish 135): no thinking switch is
+// so nothing reaches the model and nothing is spent. Claude Code answers before its servers are there: the first list is
+// empty after about 0.08 s, the connector comes after about 1.5 s (measured on 2026-12-24, worfy-polish ticket 366). So
+// an empty list is not «no connector», here and in listConnectors, until the time to wait is over (ConnectorTiming). Haiku 5.5 thinks always (worfy-polish 135): no thinking switch is
 // sent.
 //
 // The SDK and the app are loaded at the first real call.
@@ -217,7 +219,7 @@ export interface ConnectorQuery extends AsyncIterable<unknown> {
  */
 export type ConnectorQueryStarter = (spec: ConnectorCallSpec, prompt: AsyncIterable<unknown>) => Promise<ConnectorQuery>
 
-/** How long a check waits for its servers to leave `pending`, and how often it asks meanwhile. */
+/** How long a check waits for its connector to come, connect and bring its tools, and how often it asks meanwhile. */
 export interface ConnectorTiming {
   settleMs: number
   pollMs: number
@@ -227,21 +229,39 @@ const CONNECTOR_TIMING: ConnectorTiming = { settleMs: INVENTORY_SETTLE_MS, pollM
 
 const delay = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
-/** mcpServerStatus() of `ask`, asked again while a server is `pending`, up to `timing.settleMs`. */
-async function settledStatus(ask: () => Promise<unknown>, timing: ConnectorTiming): Promise<unknown> {
+/** What `look` finds, looked again every `timing.pollMs` while it is `early`, up to `timing.settleMs`. */
+async function settled<T extends { early: boolean }>(look: () => Promise<T>, timing: ConnectorTiming): Promise<T> {
   const until = Date.now() + timing.settleMs
-  let answer = await ask()
-  const pending = (value: unknown): boolean => Array.isArray(value) && value.some((each) => isRecord(each) && each.status === 'pending')
-  while (pending(answer) && Date.now() < until) {
+  let found = await look()
+  while (found.early && Date.now() < until) {
     await delay(timing.pollMs)
-    answer = await ask()
+    found = await look()
   }
-  return answer
+  return found
+}
+
+/** Closes `query`; one that is closed already, or fails to close, costs nothing it answered. */
+function closeQuietly(query: { close(): void } | null): void {
+  try {
+    query?.close()
+  } catch {
+    // Closed already.
+  }
+}
+
+/**
+ * Whether the list `answer` may still change: no claude.ai connector in it yet, a server `pending`, or a connected
+ * connector whose tools did not come.
+ */
+function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean {
+  if (connectors.length === 0 || connectors.some((each) => each.status === 'connected' && each.tools.length === 0)) return true
+  return Array.isArray(answer) && answer.some((each) => isRecord(each) && each.status === 'pending')
 }
 
 /**
  * The connectors of the user, from a query of Claude Code that never sends a message (the MCP inventory's query, `start`),
- * in the folder `cwd`, read once its servers settle. The query is closed in every case.
+ * in the folder `cwd`, read once its servers settle (listIsEarly). The query is closed in every case. A user with no
+ * connector gets the empty answer only after the whole `timing.settleMs`.
  */
 export async function listConnectors(start: InventoryQueryStarter, cwd: string, timing: ConnectorTiming = CONNECTOR_TIMING): Promise<Connector[]> {
   const stop = new AbortController()
@@ -251,10 +271,15 @@ export async function listConnectors(start: InventoryQueryStarter, cwd: string, 
     const asked = query
     const status = asked.mcpServerStatus
     if (status === undefined) throw new Error('Claude Code gave no list of MCP servers')
-    return connectorsOf(await settledStatus(() => status.call(asked), timing))
+    const list = await settled(async () => {
+      const answer: unknown = await status.call(asked)
+      const connectors = connectorsOf(answer)
+      return { connectors, early: listIsEarly(answer, connectors) }
+    }, timing)
+    return list.connectors
   } finally {
     stop.abort()
-    query?.close()
+    closeQuietly(query)
   }
 }
 
@@ -270,34 +295,83 @@ const SERVER_STATUSES: readonly unknown[] = ['connected', 'failed', 'needs-auth'
 export const statusText = (status: unknown): string => (SERVER_STATUSES.includes(status) ? String(status) : 'unknown')
 
 /**
- * Why the call `spec` may not go on: another server than its connector, a connector not connected, a tool in the
- * context that is not one of its read tools or that writes, the tools over CONNECTOR_TOOLS_MAX_TOKENS; null when it may.
- * With it, the tokens the connector's tools take. A reason reaches the marks of the checks and Settings: it names no
- * server but the connector. Of the other servers only those `disabled` or `failed` are off for sure; any other status,
- * one the SDK does not know too, refuses.
+ * What a look at a started call finds: why it may not go on, or the tokens its connector's tools take. `early`: Claude
+ * Code may still be starting its servers, so another look may find otherwise.
  */
-function limitOf(spec: ConnectorCallSpec, status: unknown, usage: unknown): { reason: string } | { tokens: number } {
+type CallLook = ({ reason: string } | { tokens: number }) & { early: boolean }
+
+/** A look that no other look changes. */
+const refusedFor = (reason: string): CallLook => ({ reason, early: false })
+
+/**
+ * Why the servers of the call `spec` do not let it go on: another server than its connector, its connector not there or
+ * not connected; null when they do. A reason reaches the marks of the checks and Settings: it names no server but the
+ * connector. Of the other servers only those `disabled` or `failed` are off for sure; any other status, one the SDK does
+ * not know too, refuses: at once, but for `pending`, which refuses when the time to wait is over.
+ */
+function serversLook(spec: ConnectorCallSpec, status: unknown): CallLook | null {
+  const { name } = spec.connector
   const servers = Array.isArray(status) ? status.filter(isRecord) : []
-  const own = servers.find((server) => server.name === spec.connector.name)
-  if (own === undefined) return { reason: `Claude Code did not start ${spec.connector.name}` }
-  if (own.status !== 'connected') return { reason: `${spec.connector.name} is ${statusText(own.status)}` }
+  const own = servers.find((server) => server.name === name)
   const others = servers.filter((server) => server !== own && server.status !== 'disabled' && server.status !== 'failed').map((server) => statusText(server.status))
-  if (others.length > 0) return { reason: `Claude Code started ${others.length === 1 ? 'another server' : `${others.length} other servers`} (${[...new Set(others)].join(', ')}) next to ${spec.connector.name}` }
-  if (!isRecord(usage) || !Array.isArray(usage.mcpTools)) return { reason: 'Claude Code did not say what the context holds' }
-  const allowed = new Set(readToolsOf(spec.connector, spec.readTools).map((tool) => mcpToolName(spec.connector.name, tool)))
+  if (others.length > 0) {
+    const reason = `Claude Code started ${others.length === 1 ? 'another server' : `${others.length} other servers`} (${[...new Set(others)].join(', ')}) next to ${name}`
+    return { reason, early: others.every((each) => each === 'pending') }
+  }
+  if (own === undefined) return { reason: `Claude Code did not start ${name}`, early: true }
+  if (own.status !== 'connected') return { reason: `${name} is ${statusText(own.status)}`, early: own.status === 'pending' }
+  return null
+}
+
+/**
+ * Whether the context `usage` lets the call `spec` go on: every tool of a server in it is one of the connector's read
+ * tools, no built-in tool but the structured answer is there, and the tools stay below CONNECTOR_TOOLS_MAX_TOKENS. The
+ * tools may come after the connector's status: the look is early until all of them are there, and once the time to wait
+ * is over the call goes on with those that came, never with none.
+ */
+function contextLook(spec: ConnectorCallSpec, usage: unknown): CallLook {
+  const { name } = spec.connector
+  if (!isRecord(usage) || !Array.isArray(usage.mcpTools)) return refusedFor('Claude Code did not say what the context holds')
+  const allowed = new Set(readToolsOf(spec.connector, spec.readTools).map((tool) => mcpToolName(name, tool)))
+  const held = new Set<string>()
   let tokens = 0
   for (const tool of usage.mcpTools) {
-    if (!isRecord(tool) || typeof tool.name !== 'string') return { reason: 'Claude Code did not say what the context holds' }
+    if (!isRecord(tool) || typeof tool.name !== 'string') return refusedFor('Claude Code did not say what the context holds')
     const full = tool.name.startsWith('mcp__') ? tool.name : `mcp__${String(tool.serverName)}__${tool.name}`
-    if (!allowed.has(full)) return { reason: `the context holds ${full.startsWith(mcpToolName(spec.connector.name, '')) ? full : 'a tool'}, which is not a read tool of ${spec.connector.name}` }
+    if (!allowed.has(full)) return refusedFor(`the context holds ${full.startsWith(mcpToolName(name, '')) ? full : 'a tool'}, which is not a read tool of ${name}`)
+    held.add(full)
     tokens += typeof tool.tokens === 'number' ? tool.tokens : 0
   }
   // An allow list: the structured answer is the one built-in tool, in the context or loadable on demand.
   const builtIns = [usage.systemTools, usage.deferredBuiltinTools].flatMap((tools) => (Array.isArray(tools) ? tools : []))
-  const extra = builtIns.map((tool) => (isRecord(tool) ? String(tool.name) : String(tool))).filter((name) => name !== STRUCTURED_OUTPUT_TOOL)
-  if (extra.length > 0) return { reason: `the context holds ${extra.join(', ')}` }
-  if (tokens > CONNECTOR_TOOLS_MAX_TOKENS) return { reason: `the tools of ${spec.connector.name} take ${tokens} tokens, over ${CONNECTOR_TOOLS_MAX_TOKENS}` }
-  return { tokens }
+  const extra = builtIns.map((tool) => (isRecord(tool) ? String(tool.name) : String(tool))).filter((tool) => tool !== STRUCTURED_OUTPUT_TOOL)
+  if (extra.length > 0) return refusedFor(`the context holds ${extra.join(', ')}`)
+  if (tokens > CONNECTOR_TOOLS_MAX_TOKENS) return refusedFor(`the tools of ${name} take ${tokens} tokens, over ${CONNECTOR_TOOLS_MAX_TOKENS}`)
+  if (held.size === 0) return { reason: `the context holds no read tool of ${name}`, early: true }
+  return { tokens, early: held.size < allowed.size }
+}
+
+/** The steps of a call before its message, as the reason of a failed check names them. */
+export type ConnectorStep = 'starting Claude Code' | 'reading the context of the call'
+
+/** A call that failed before its message, at `step`; `cause` is the error, whose text only the console may show. */
+export class ConnectorStepError extends Error {
+  constructor(
+    readonly step: ConnectorStep,
+    cause: unknown,
+  ) {
+    super(`${step} failed`, { cause })
+    this.name = 'ConnectorStepError'
+  }
+}
+
+/** `run`, its failure told as one of `step`. */
+async function atStep<T>(step: ConnectorStep, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    throw new ConnectorStepError(step, error)
+  }
 }
 
 /** An input that holds its one message until `released` says yes, and ends with no message when it says no. */
@@ -314,21 +388,25 @@ const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInpu
 
 /**
  * One call over `start`: Claude Code starts with the options of `spec`, and the message `text` goes only once its
- * servers and its context show the connector alone with its read tools (limitOf); otherwise the call is refused with
- * no message sent. Then reads up to the result. Once the message went, the call ends as an answer or a `no-answer` —
+ * servers and its context show the connector alone with its read tools (serversLook, contextLook), looked at again
+ * while they may still be starting, up to `timing.settleMs`; otherwise the call is refused with no message sent. Then reads up to the result. Once the message went, the call ends as an answer or a `no-answer` —
  * Claude Code failing or ending without a result too, with zero usage — so the caller notes what was spent. Of the
  * result's errors only their count is told: a retry of the structured answer may quote what the source wrote. Claude
- * Code is closed in every case. Rejects when it fails before the message.
+ * Code is closed in every case. Rejects with a ConnectorStepError when it fails before the message.
  */
 export async function askConnector(start: ConnectorQueryStarter, spec: ConnectorCallSpec, text: string, timing: ConnectorTiming = CONNECTOR_TIMING): Promise<ConnectorCallEnd> {
+  if (spec.connector.url === null || serverUrlPattern(spec.connector.url) === null) return { kind: 'refused', reason: `Claude Code gave no address for ${spec.connector.name}` }
   let release: (go: boolean) => void = () => undefined
   const released = new Promise<boolean>((done) => (release = done))
   let query: ConnectorQuery | null = null
   try {
-    query = await start(spec, heldMessage(text, released))
-    const asked = query
-    const status = await settledStatus(() => asked.mcpServerStatus(), timing)
-    const limit = limitOf(spec, status, await asked.getContextUsage({ detail: 'summary' }))
+    const asked = await atStep('starting Claude Code', () => start(spec, heldMessage(text, released)))
+    query = asked
+    const limit = await settled(async () => {
+      // A process that ends right after its start fails its first answer.
+      const servers = serversLook(spec, await atStep('starting Claude Code', () => asked.mcpServerStatus()))
+      return servers ?? contextLook(spec, await atStep('reading the context of the call', () => asked.getContextUsage({ detail: 'summary' })))
+    }, timing)
     if ('reason' in limit) return { kind: 'refused', reason: limit.reason }
     release(true)
     const lost = (detail: string): ConnectorCallEnd => ({ kind: 'no-answer', detail, usage: NO_USAGE, costUsd: 0, model: CONNECTOR_CHECK_MODEL, toolTokens: limit.tokens })
@@ -349,7 +427,7 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
     return lost('Claude Code ended before the result')
   } finally {
     release(false)
-    query?.close()
+    closeQuietly(query)
   }
 }
 
