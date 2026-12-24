@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
+import type { SendOptions } from '../../src/main/agent/session/run'
 import { MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
@@ -151,7 +152,10 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     maskedAnswer: (other: string | null) => (other === null ? null : masker.paste(other, answers.vendorId)),
     commands: async () => [],
     inputMasking: () => ({ masker, id: answers.vendorId }),
-    send: (text: string, _attachments: unknown, choice: unknown) => void sentToSession.push({ text, choice }),
+    send: (text: string, _attachments: unknown, { onText, ...choice }: SendOptions) => {
+      sentToSession.push({ text, choice })
+      onText?.(text)
+    },
   }
   const registry = {
     start: (cwd: string, _resume: string | undefined, events: EventSink) => {
@@ -452,7 +456,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       { type: 'question_resolved', requestId: 'q1', outcome: 'answered', answers: {} },
       { type: 'refused_dialog', dialog: 'permission_request', subject: 'x', message: 'x' },
       { type: 'auto_approval', mode: 'on', outcome: 'hard-deny', rule: 'outside', tool: 'x', targets: [], command: null, answer: 'allow' },
-      { type: 'renamed', from: 'pending-1' },
+      { type: 'renamed', from: 'pending-1', newConversation: true },
       { type: 'limit_reached', vendor: 'user', windowId: 'window', resetsAt: null, reason: 'window' },
     ]
     for (const event of events) b.sink()(SESSION.id, event)
@@ -901,6 +905,19 @@ describe('the input field of worfy-prompt-privacy ticket 06', () => {
     // A Linked machine's message without choices goes as before.
     expect((await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).ok).toBe(true)
     expect(sentToSession[1]).toEqual({ text: 'hello', choice: {} })
+  })
+
+  // worfy-polish ticket 359: a round of comments finds its message by this text.
+  it('answers the text the agent got to a caller that asks for it: a Linked machine gets it masked, and an older one, which does not ask, nothing', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const message = { sessionId: SESSION.id, text: `deploy with ${KEY}`, answerText: true }
+    expect(await b.window('agent.send', message)).toEqual({ ok: true, value: { text: message.text } })
+    const linked = await b.linked('agent.send', message)
+    expect(linked).toEqual({ ok: true, value: { text: `deploy with ${keyPlaceholder}` } })
+    expect(leaks([linked])).toEqual([])
+    expect(await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).toEqual({ ok: true, value: undefined })
+    expect(sentToSession).toHaveLength(3)
   })
 
   it.each([

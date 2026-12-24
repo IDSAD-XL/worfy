@@ -300,7 +300,7 @@ describe('agent channels on the fake agent', () => {
     expect(h.requests[0]?.sessionId).toBe(first)
     expect(second).toMatch(/^[0-9a-f-]{36}$/)
     expect(second).not.toBe(first)
-    expect(h.received.find((e) => e.event.type === 'renamed')).toEqual({ sessionId: second, event: { type: 'renamed', from: first } })
+    expect(h.received.find((e) => e.event.type === 'renamed')).toEqual({ sessionId: second, event: { type: 'renamed', from: first, newConversation: false } })
     expect(ofType(h.eventsOf([first]), 'init').map((init) => init.sdkSessionId)).toEqual([second])
     expect(await h.ok('agent.list')).toStrictEqual([{ sessionId: second, cwd, state: 'idle' }])
   })
@@ -465,6 +465,32 @@ describe('agent channels on the fake agent', () => {
     await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'error']))
     expect(h.eventsOf([id]).at(-1)).toEqual({ type: 'state', state: 'error', error: 'Claude Code did not answer the account request' })
     expect(ofType(h.eventsOf([id]), 'account')).toEqual([])
+  })
+
+  // worfy-polish ticket 359: what was written on the messages of a conversation goes with its id, and stays when another begins.
+  describe('`renamed` says whether the conversation is another one', () => {
+    it('/clear after a turn: another one', async () => {
+      const h = await harness('clear')
+      const id = await h.start()
+      await h.ok('agent.send', { sessionId: id, text: 'hello' })
+      await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'result')).toHaveLength(1))
+      expect(ofType(h.eventsOf([id]), 'renamed')).toEqual([])
+      await h.ok('agent.send', { sessionId: id, text: '/clear' })
+      await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'result')).toHaveLength(2))
+      expect(ofType(h.eventsOf([id]), 'renamed')).toEqual([{ type: 'renamed', from: id, newConversation: true }])
+    })
+
+    it.each([
+      ['a message after a restart: the resumed one goes on', 'turn', 'sdk-x', false],
+      ['/clear first after a restart: another one', 'clear-first', 'cleared-1', true],
+    ])('%s', async (_name, script, real, newConversation) => {
+      const h = await harness(script)
+      const { sessionId } = await h.ok<{ sessionId: string }>('agent.start', { cwd, resume: 'sdk-x' })
+      await h.ok('agent.send', { sessionId, text: 'hello' })
+      await vi.waitFor(() => expect(ofType(h.eventsOf([sessionId]), 'result')).toHaveLength(1))
+      expect(sessionId).toMatch(/^pending-/)
+      expect(h.received.filter((each) => each.event.type === 'renamed')).toEqual([{ sessionId: real, event: { type: 'renamed', from: sessionId, newConversation } }])
+    })
   })
 
   it('refuses to start a second live Session on the SDK session another one already runs', async () => {

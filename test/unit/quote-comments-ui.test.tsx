@@ -17,7 +17,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { useQuoteComments, type QuoteCommentsLayer, type QuoteCommentsOptions } from '../../src/renderer/session/QuoteComments'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import { agentItems, agentText, parseQuoted, quoteAnchor, type CodeComment, type CommentImage, type QuoteComment } from '../../src/renderer/session/quote-comments'
-import { addDraft, flushQuotes, forgetQuotesInMemory, imageDataOf, readQuotes } from '../../src/renderer/session/quote-store'
+import { addDraft, flushQuotes, forgetQuotesInMemory, imageDataOf, markPending, readQuotes } from '../../src/renderer/session/quote-store'
 import { QuotedPrompt } from '../../src/renderer/session/QuotedPrompt'
 import { SentQuotesContext } from '../../src/renderer/session/sent-quotes'
 import { Transcript } from '../../src/renderer/session/Transcript'
@@ -384,6 +384,54 @@ describe('the popover', () => {
     const popover = await screen.findByTestId('quote-popover')
     fireEvent.paste(within(popover).getByTestId('quote-popover-text'), { clipboardData: { files: [new File(['x'], 'pasted.png', { type: 'image/png' })] } })
     await waitFor(() => expect(within(popover).getAllByTestId('quote-popover-image')).toHaveLength(1))
+  })
+})
+
+describe('a popover whose Session is out of sight (worfy-polish ticket 359)', () => {
+  it('gets the image read meanwhile; the Session on screen does not', async () => {
+    const own = storeKey
+    const { rerender } = render(<Harness />)
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const popover = await screen.findByTestId('quote-popover')
+    fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: 'Like this' } })
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const answer = bridge.invoke as (channel: string, input: unknown) => Promise<unknown>
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    bridge.invoke = ((channel: string, input: unknown) => held.then(() => answer(channel, input))) as typeof bridge.invoke
+    fireEvent.paste(within(popover).getByTestId('quote-popover-text'), { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })], items: [], getData: () => '' } })
+    storeKey = `${own}-other`
+    rerender(<Harness />)
+    expect(screen.queryByTestId('quote-popover')).toBeNull()
+    await act(async () => {
+      release()
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    storeKey = own
+    rerender(<Harness />)
+    fireEvent.click(await screen.findByTestId('quote-popover-save'))
+    expect(readQuotes(own).drafts).toMatchObject([{ text: 'Like this', images: [{ name: 'shot.png' }] }])
+    expect(readQuotes(`${own}-other`).drafts).toEqual([])
+  })
+
+  it('an edit whose comment went meanwhile is not lost: Save says so, and the next one adds the text as a new comment', async () => {
+    render(<Harness />)
+    await commentOn('m1#0', 'the lint step', 'Keep it.')
+    // The same words again: the button opens the comment there is.
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const popover = await screen.findByTestId('quote-popover')
+    fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: 'Keep it, and time it.' } })
+    const [saved] = readQuotes(storeKey).drafts
+    // As Changes does when its Send takes the comments of this Session.
+    act(() => markPending(storeKey, { id: 'r1', message: 'sent', at: Date.now(), comments: [saved!] }))
+    fireEvent.click(within(popover).getByTestId('quote-popover-save'))
+    expect(popover.textContent).toContain('already sent or deleted')
+    expect(readQuotes(storeKey).drafts).toEqual([])
+    fireEvent.click(within(popover).getByTestId('quote-popover-save'))
+    expect(readQuotes(storeKey).drafts.map((each) => each.text)).toEqual(['Keep it, and time it.'])
+    expect(readQuotes(storeKey).drafts[0]!.id).not.toBe(saved!.id)
   })
 })
 

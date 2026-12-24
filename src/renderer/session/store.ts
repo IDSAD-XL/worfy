@@ -67,6 +67,7 @@ import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
+import { isTemporaryId, quotesRenamed } from './quote-store'
 import { sideQuestionsRenamed } from './side-questions'
 import { toolsHiddenRenamed } from './transcript-view'
 
@@ -467,6 +468,16 @@ function update(sessionId: string, change: (log: SessionLog) => SessionLog): voi
   })
 }
 
+/**
+ * Whether the id a Session is renamed from was a temporary one, as far as this window can tell: an older main does not
+ * say. Every turn begins with an `init`, so an id whose whole log has none has had no conversation. A `/clear` sent first
+ * after a restart of worfy or of the window is taken for the end of a temporary id.
+ */
+function sameConversationGuess(from: string): boolean {
+  const log = useSessionLogs.getState().logs[from]
+  return isTemporaryId(from) || (log !== undefined && log.first === 0 && !log.events.some((each) => each.type === 'init'))
+}
+
 /** Takes one event of one Session, as `agent.event` delivers it. */
 export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvelope): void {
   // A live event carries no time of its own: the row shows when it arrived (ticket 14).
@@ -478,6 +489,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
     sideQuestionsRenamed(event.from, sessionId)
     // And the Masking choices of a message not sent yet (worfy-polish ticket 309).
     draftMaskingRenamed(event.from, sessionId)
+    // And its comments and the one being written, while the conversation is the same (worfy-polish ticket 359).
+    quotesRenamed(event.from, sessionId, event.newConversation === undefined ? sameConversationGuess(event.from) : !event.newConversation)
     useSessionLogs.setState(({ logs }) => {
       const from = logs[event.from]
       if (from === undefined) return { logs }

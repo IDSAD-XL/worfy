@@ -8,13 +8,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const main = vi.hoisted(() => ({
   calls: [] as { channel: string; input: unknown }[],
   answers: {} as Record<string, { ok: true; value: unknown } | { ok: false; error: string }>,
+  listeners: new Map<string, (payload: unknown) => void>(),
 }))
 vi.mock('../../src/renderer/ipc', () => ({
   invoke: (channel: string, input?: unknown) => {
     main.calls.push({ channel, input })
     return Promise.resolve(main.answers[channel] ?? { ok: true, value: {} })
   },
-  subscribe: () => () => undefined,
+  subscribe: (channel: string, listener: (payload: unknown) => void) => {
+    main.listeners.set(channel, listener)
+    return () => main.listeners.delete(channel)
+  },
   showSubscribeError: () => undefined,
 }))
 
@@ -30,6 +34,7 @@ beforeEach(() => {
   resetToasts()
   main.calls.length = 0
   main.answers = {}
+  main.listeners.clear()
 })
 
 describe('the team reviewer offer toast', () => {
@@ -82,6 +87,22 @@ describe('the team reviewer offer toast', () => {
     await settle()
     expect(toasts.getState().toasts).toEqual([])
     expect(main.calls).toEqual([])
+  })
+
+  // worfy-polish ticket 360: "Build" in Project settings, or in another window's toast.
+  it('a Session started elsewhere closes the toast of that Project and records nothing; a later offer is answered as any other', async () => {
+    const stop = installReviewOffers()
+    showReviewOffer('shop-1')
+    showReviewOffer('other-2')
+    main.listeners.get('projects.reviewer.building')?.({ projectId: 'shop-1' })
+    await settle()
+    expect(toasts.getState().toasts.map((toast) => toast.key)).toEqual([reviewOfferKey('other-2')])
+    expect(main.calls).toEqual([])
+    showReviewOffer('shop-1')
+    pressToastAction(reviewOfferKey('shop-1'), 1)
+    await settle()
+    expect(main.calls).toEqual([{ channel: 'projects.reviewer.later', input: { id: 'shop-1' } }])
+    stop()
   })
 
   it('a second offer of the same Project while its toast is up adds no second toast', () => {

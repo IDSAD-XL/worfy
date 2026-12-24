@@ -10,8 +10,8 @@ import '../../shared/ipc/sessions'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke } from '../ipc'
 import { readCommentImage } from '../session/comment-image'
-import { anchorLines, composeRound, imageRefusal, inTextOrder, LINE_CHANGED, type CodeComment, type CommentImage } from '../session/quote-comments'
-import { addDraft, editDraft, imageDataOf, keepImageData, markPending, quoteKey, readQuotes, removeDrafts, useQuotes } from '../session/quote-store'
+import { anchorLines, composeRound, imageRefusal, inTextOrder, LINE_CHANGED, NOT_WAITING, type CodeComment, type CommentImage } from '../session/quote-comments'
+import { addDraft, bringCode, codeElsewhere, editDraft, followQuotes, imageDataOf, isTemporaryId, keepImageData, markPending, quoteKey, readQuotes, removeDrafts, useCodeMoves, useQuotes } from '../session/quote-store'
 import { label as shortcutLabel } from '../shortcuts/match'
 import { ContextMenu } from '../theme/kit/ContextMenu'
 import { MenuItem } from '../theme/kit/Menu'
@@ -38,7 +38,8 @@ import { Tray } from './Tray'
 // - «To» is main's list (`changes.targets`, src/main/changes/targets.ts): the Sessions bound to the Ticket and the
 //   Orchestrator; its default is main's (Q2) until the Session shown holds comments or takes a Send: «To» keeps it
 //   then. A Session that never reported its id keeps its comments under NOT_STARTED until it does; they move to its id
-//   then. Another Session picked takes the comments on code of this Ticket with it; the comments on its messages stay
+//   then. So do they when another Session took its place on the Node («New Orchestrator Session»; worfy-polish ticket 359),
+//   in this view or in the Session view, whichever saw it first. Another Session picked takes the comments on code of this Ticket with it; the comments on its messages stay
 //   with each Session.
 // - Send does what that Session's Send does (SessionView.tsx): starts it when it runs no more, composes the round
 //   (composeRound) and sends it with `agent.send`, where a busy agent's queue keeps it; the round waits for its prompt
@@ -62,9 +63,6 @@ export type ChangesTarget = z.infer<typeof changesTargetSchema>
 
 /** The Session id the comments of a Session that has not reported its own yet are kept under. */
 export const NOT_STARTED = 'not-started'
-
-/** The popover of an edit whose comment is no longer among the ones to send. */
-const NOT_WAITING = 'This comment was already sent or deleted; your change is not in it. Save adds this text as a new comment.'
 
 /** The popover whose lines a Refresh read and did not find. */
 const LINES_GONE = `${LINE_CHANGED}: the file no longer has these lines as the comment quotes them. Save keeps the comment as it is quoted.`
@@ -201,6 +199,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   // ── «To» ──────────────────────────────────────────────────────────────────────────────────
   const [answer, setAnswer] = useState<{ targets: ChangesTarget[]; defaultNodeId: string | null; autopilot: boolean } | null>(null)
   const [asked, setAsked] = useState(0)
+  /** The comments went to another Session of their Node, as the Session view saw it: the list here names the one before it. */
+  const moves = useCodeMoves()
   /** «To» was looked at once in this visit to the Ticket. */
   const visited = useRef(false)
   useEffect(() => {
@@ -219,7 +219,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         // The Ticket is opened (again): «To» stays where it was only for what waits there — a text, a comment, a Send.
         const { general: text, popover: open, sending: busy, to } = writingNow()
         const kept = listed.find((each) => each.nodeId === to)
-        const waits = kept !== undefined && [kept.sessionId ?? NOT_STARTED, NOT_STARTED].some((id) => readQuotes(quoteKey(projectId, kept.nodeId, id)).drafts.length > 0)
+        const keptKey = kept === undefined ? null : quoteKey(projectId, kept.nodeId, kept.sessionId ?? NOT_STARTED)
+        const waits = keptKey !== null && (readQuotes(keptKey).drafts.length > 0 || codeElsewhere(keptKey).length > 0)
         if (to !== null && !waits && busy === null && text.trim() === '' && open === null) write({ to: null, sendError: null })
       }
       setAnswer({ targets: listed, defaultNodeId: value?.defaultNodeId ?? null, autopilot: value?.autopilot === true })
@@ -227,7 +228,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     return () => {
       current = false
     }
-  }, [projectId, subject.epic, subject.num, readOnly, generation, asked, write, writingNow])
+  }, [projectId, subject.epic, subject.num, readOnly, generation, asked, moves, write, writingNow])
   const targets = useMemo(() => answer?.targets ?? [], [answer])
   // The Session «To» keeps: the one the user picked, or the one shown once it held comments, was written to or took a
   // Send. Main's default may name another Session on the next read of the list (a Refresh, after a Send, the Ticket
@@ -252,16 +253,12 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   const targetKey = target === null ? null : sendKeyOf(projectId, target.nodeId)
   const locked = useChangesView((state) => sendingTo !== null || (targetKey !== null && isSendingTo(state.writing, targetKey)))
 
-  // The comments a Session kept before it reported its id go to its id once it has.
+  // The comments on code kept before the Session reported its id, or for the Session its Node ran before, go to it.
   useEffect(() => {
-    // Not while a Send takes them from where they are.
-    if (target === null || target.sessionId === null || storeKey === null || locked) return
-    const early = quoteKey(projectId, target.nodeId, NOT_STARTED)
-    const waiting = readQuotes(early).drafts
-    if (waiting.length === 0) return
-    removeDrafts(early, waiting.map((each) => each.id))
-    for (const each of waiting) addDraft(storeKey, each)
-  }, [projectId, target, storeKey, locked])
+    // Not while a Send takes them from where they are, nor to an id a starting process has for a moment.
+    if (target === null || storeKey === null || locked || isTemporaryId(target.sessionId ?? '')) return
+    bringCode(storeKey)
+  }, [target, storeKey, locked])
 
   /** Another Session in «To»: the comments on code of this Ticket go with the choice. */
   const pickTarget = (nodeId: string) => {
@@ -503,7 +500,6 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     if (target === null || targetKey === null || storeKey === null || writingNow().sending !== null || isSendingTo(useChangesView.getState().writing, targetKey)) return
     // «To» is locked while Send runs (Tray.tsx): the round goes to this Session and waits in its store.
     const to = target
-    const key = storeKey
     write({ sending: targetKey, sendError: null })
     try {
       const live = await liveSession(to)
@@ -511,6 +507,10 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         setError(live.error)
         return
       }
+      // The Session that runs may be another one than «To» was read with («New Orchestrator Session»): the comments on code
+      // go to it and wait in its store; the ones on messages of the other Session stay there.
+      const key = isTemporaryId(live.id) ? storeKey : quoteKey(projectId, to.nodeId, live.id)
+      bringCode(key)
       // The comments as the store holds them now: one removed while the Session started does not go.
       const drafts = readQuotes(key).drafts
       // The bytes of images this window did not read (before a restart) come back from main's copies.
@@ -542,14 +542,15 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       }
       const { text, attachments } = composed.message
       if (text.trim() === '' && attachments.length === 0) return
-      const result = await invoke('agent.send', { sessionId: live.id, text, ...(attachments.length > 0 ? { attachments } : {}) })
+      const follow = followQuotes(live.id, key)
+      const result = await invoke('agent.send', { sessionId: live.id, text, ...(attachments.length > 0 ? { attachments } : {}), ...(composed.round.length > 0 ? { answerText: true } : {}) }).finally(follow.stop)
       if (!result.ok) {
         // The comments and the text stay, also when the link lost the answer and the message may have been sent.
         setError(sendProblem(result.error))
         return
       }
       const round = composed.round
-      if (round.length > 0) markPending(key, { id: newId(), message: text, at: Date.now(), comments: [...round] })
+      if (round.length > 0) markPending(follow.key(), { id: newId(), message: result.value?.text ?? text, at: Date.now(), comments: [...round] })
       addSentLines(
         sentKey,
         round.filter(isMine).map((each): SentLine => ({ id: each.id, repository: each.repository, path: each.path, side: each.side, startLine: each.startLine, endLine: each.endLine, text: each.text, images: each.images.length, to: to.title, at: Date.now() })),

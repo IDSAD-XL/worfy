@@ -7,7 +7,8 @@
 //   (projects.reviewer.later), and the offer is never made again; "Build" stays in Project settings.
 // Main decides when to offer (src/main/projects/review-offer.ts) and tells the windows with
 // `projects.reviewer.offer`. An answer from another window (projects.settings.changed with the
-// offer answered) closes the toast here too. A window with read-only access to the Project's Machine
+// offer answered) closes the toast here too, and so does a "Build" from Project settings or another
+// window (projects.reviewer.building; worfy-polish ticket 360), with nothing recorded. A window with read-only access to the Project's Machine
 // shows no offer: both buttons write.
 //
 // The reminder to update the reviewer (worfy-human-review ticket 10, spec Q8 (a)): when a Project
@@ -115,11 +116,16 @@ export function showReviewOffer(projectId: string): void {
   })
 }
 
+/** The generator's Session of the Project was started elsewhere: the offer closes, and records no "Later". */
+export function closeReviewOffer(projectId: string): void {
+  answeredElsewhere.add(projectId)
+  dismissToast(reviewOfferKey(projectId))
+}
+
 /** Settings saved with the offer answered close the offer's toast (another window answered it). */
 export function acceptSettings({ id, settings }: { id: string; settings: Pick<ProjectSettings, 'humanReview'> }): void {
   if (settings.humanReview?.offer !== 'later') return
-  answeredElsewhere.add(id)
-  dismissToast(reviewOfferKey(id))
+  closeReviewOffer(id)
 }
 
 /**
@@ -131,6 +137,7 @@ export function installReviewOffers(followActive?: (listener: (projectId: string
   if (followActive) stops.push(followActive((projectId) => void remindReviewRefresh(projectId)))
   try {
     stops.push(subscribe('projects.reviewer.offer', ({ projectId }) => showReviewOffer(projectId)))
+    stops.push(subscribe('projects.reviewer.building', ({ projectId }) => closeReviewOffer(projectId)))
     stops.push(subscribe('projects.settings.changed', acceptSettings))
   } catch (error) {
     showSubscribeError('projects.reviewer.offer', error)

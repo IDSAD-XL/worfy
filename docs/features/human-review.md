@@ -28,7 +28,8 @@ characters long or holds a `suggestion` block, and it is not a plain approval: "
 comments (`voice: yes`) the Project gets an `action` toast "Build a reviewer in your team's style?" with "Build" and
 "Later". `voice: no`, no `origin` on GitHub, no `gh`, a failure or the time limit show nothing, and the log gets one
 line. "Later", or closing the toast, is saved in the Project's settings, and the offer is not made again. A Project
-whose reviewer is built already gets no offer.
+whose reviewer is built already gets no offer. "Build" pressed in "Project settings…" or in another window closes the
+offer here too, with nothing recorded, once its Session has started; a refused "Build" leaves it.
 
 **"Build".** The toast's "Build", or "Build" in "Project settings…", opens a new [Session](sessions.md) in the Project's
 root, always on Claude Code, whose first message is `/worfy:human-review-setup`. That skill, the generator, goes in

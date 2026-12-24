@@ -329,6 +329,13 @@ export const projectsReviewerRemind = invokeChannel('projects.reviewer.remind', 
  */
 export const projectsReviewerOffer = eventChannel('projects.reviewer.offer', z.object({ projectId: z.string().min(1) }), 'project', 'read')
 
+/**
+ * Sent to every window when "Build" (or "Update") started the generator's Session for a Project, from the offer's toast
+ * or from Project settings: an offer of that Project still on screen closes, with no "Later" recorded (worfy-polish
+ * ticket 360).
+ */
+export const projectsReviewerBuilding = eventChannel('projects.reviewer.building', z.object({ projectId: z.string().min(1) }), 'project', 'read')
+
 // ── connecting a Project (worfy-harness ticket 24) ─────────────────────────────
 //
 // "Add project" is one dialog in steps: the folder (projects.connect.inspect), the mode and the
@@ -622,6 +629,7 @@ declare module './channels' {
     'projects.reviewer.later': typeof projectsReviewerLater
     'projects.reviewer.remind': typeof projectsReviewerRemind
     'projects.reviewer.offer': typeof projectsReviewerOffer
+    'projects.reviewer.building': typeof projectsReviewerBuilding
     'projects.connect.inspect': typeof projectsConnectInspect
     'projects.connect.draft': typeof projectsConnectDraft
     'projects.connect.stop': typeof projectsConnectStop
