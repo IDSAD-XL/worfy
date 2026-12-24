@@ -24,8 +24,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 ## Готово, когда
 
-- [ ] Test-ы на три пункта, красные без исправления; test на выход во время уборки и на сбой уборки после записи исхода.
-- [ ] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` и `updates.md` говорят то же, что код.
+- [x] Test-ы на три пункта, красные без исправления; test на выход во время уборки и на сбой уборки после записи исхода.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/update-idle.test.ts test/contract/schedule-review-drafts.test.ts` exit 0; на прежнем src 17 test-ов красные · mac - · e6dd8a25c1efad7c7dc06cea9653cf62eb073750
+- [x] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` и `updates.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` весь набор exit 0; 21 из 22 mutant-ов красный, последний эквивалентен · mac - · e6dd8a25c1efad7c7dc06cea9653cf62eb073750
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -35,3 +37,30 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - `src/main/ipc/update.ts`
 - `docs/features/schedules.md`
 - `docs/features/updates.md`
+
+Implementer добавил к списку: `src/shared/schedules/schedule.ts` (поле `closing`), `src/main/schedules/scheduler.ts`, `src/main/schedules/store.ts`, `src/main/ipc/schedules.ts` (маскировка для Linked machine),
+`src/main/update/restart.ts`, `src/shared/ipc/update.ts` и `src/renderer/update/store.ts` (слова ожидания). `src/main/ipc/update.ts` менять не пришлось: он спрашивает `idle()`.
+
+## Итог
+
+- **Законченный run остаётся законченным.** В момент конца, до любого ожидания, на строку истории пишется `closing`: время и исход. Пока закрывается Session и идёт уборка, окно показывает
+  Running, а не Done. Последняя запись ставит исход в ту же строку. Если worfy закрылся, упал или поставил Update между этими записями, следующий старт доделывает уборку, ставит тот же исход
+  и один раз присылает его уведомление. Session не продолжается.
+- **Update ждёт run по расписанию** от его даты до конца уборки, в том числе во время `git fetch`. То же для Wave boundary и roll back. Текст ожидания и отказа называет «scheduled run».
+- **Ожидание конечно.** У всех шагов предел был, кроме одного: передача Session человеку ждала ответа agent-а без предела. Теперь не больше 60 секунд. Session, которая ждёт разрешения, держала
+  Update и раньше; run с исходом Needs you закончен и его не держит.
+- **Пустая ошибка** хода или Session получает слова, строка больше не остаётся Running.
+
+Что стоит знать:
+
+- Чистый worktree run-а, который не успел закрыться, убирает следующий старт: раньше он оставался с Interrupted. Время конца в истории — конец работы, а не конец уборки.
+- Сбой уборки оставляет worktree на строке, исход при этом пишется.
+- Crash между `git worktree remove` и записью сразу после него оставляет на строке имя удалённого worktree; Remove worktree с этим справляется.
+- Прежняя версия worfy после roll back не знает `closing` и считает такую строку оборванной, как сейчас.
+
+Проверено: весь набор vitest, 1288 файлов, exit 0; на прежнем коде 17 новых и изменённых test-ов красные. 22 mutant-а: 21 красный, один эквивалентен (проверка `project !== null`
+в `putAway`: без неё сбой ловит `cleanUp`, а typecheck её требует). С `--repeats 9` красные два test-а переключателей в `test/unit/updates-block.test.tsx`; на прежнем коде они красные так же: состояние
+переключателя остаётся между повторами. gate fast не запускался: полный run делает CI.
+
+**Вопрос владельцу.** ADR-0089, пункт 5, перечисляет, что держит «Restart when idle», и run по расписанию там не назван; ADR-0108 не говорит о run-е, который уже закончился. Рекомендация: короткий Amendment
+к обоим. Код и страницы docs уже говорят новое; ADR этот ticket не менял.
