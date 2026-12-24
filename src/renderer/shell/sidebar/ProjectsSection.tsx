@@ -600,6 +600,16 @@ const pickOn = async (machine: string | null, machineName: string, vendorAccount
   await inspect(null, machineName, picked.value.path, vendorAccounts)
 }
 
+/** "Add project". With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker. */
+const addProject = async (link: LinkState | undefined): Promise<void> => {
+  // The messages of its steps are in the section: it comes into the panel, from Getting started too.
+  showSidebarSection('ProjectsSection')
+  setMessage(undefined)
+  closeAddProject()
+  if ((link?.linked.length ?? 0) > 0) return setPicking({ kind: 'machine' })
+  await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
+}
+
 const remove = async (machine: string | null, project: ProjectView): Promise<void> => {
   setMessage(undefined)
   const result = await invokeOn(machine, 'projects.remove', { id: project.id })
@@ -610,11 +620,15 @@ const remove = async (machine: string | null, project: ProjectView): Promise<voi
 /**
  * The windows the section opens: Project settings, "Remove project…" and the steps of "Add project". The shell draws
  * them next to the Sidebar (AppShell.tsx), so hiding the Sidebar leaves them, and the text typed in them, on screen.
+ * "Connect…" of Getting started asks for "Add project" here (projects/add-project.ts): the section is gone with a hidden
+ * Sidebar (worfy-polish ticket 406).
  */
 export function ProjectWindows() {
   const { settingsFor, removing, connecting, picking } = useProjectWindows()
   const open = settingsFor !== undefined || removing !== undefined || connecting !== undefined || picking !== undefined
   useFocusAfterWindow(open)
+  const link = useMachines()
+  useEffect(() => { return onAddProjectRequest(() => void addProject(link)) }, [link])
   // Gone with the shell, or with a window that failed to render: Reload of the error boundary starts with none open.
   useEffect(
     () => () => {
@@ -702,8 +716,7 @@ export function ProjectWindows() {
  * for the Machine (worfy-link ticket 11): a Linked machine's folder is chosen among its folders
  * inside worfy (FolderBrowser.tsx), every step runs on it, the Project is added there without
  * switching its active one, and this window opens it. The context menu of a row opens its
- * settings or removes it from the list (its data folder stays), on the row's Machine. "Connect…" of
- * Getting started asks for "Add project" too (projects/add-project.ts).
+ * settings or removes it from the list (its data folder stays), on the row's Machine.
  */
 export default function ProjectsSection() {
   const state = useProjects()
@@ -713,20 +726,6 @@ export default function ProjectsSection() {
   const [menu, setMenu] = useState<{ machine: string | null; project: ProjectView; x: number; y: number; opener: HTMLElement | null }>()
   // The Demo project of Getting started, always one of this Machine; the panel keeps the state read.
   const demoId = useGettingStartedStore((store) => store.snapshot?.demo?.projectId ?? null)
-
-  // With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker as before.
-  const addProject = async (): Promise<void> => {
-    // The messages of its steps are in this section: it comes into the panel, from Getting started too.
-    showSidebarSection('ProjectsSection')
-    setMessage(undefined)
-    closeAddProject()
-    if (groups !== null && (link?.linked.length ?? 0) > 0) return setPicking({ kind: 'machine' })
-    await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
-  }
-
-  // "Connect…" of Getting started asks for this same flow (projects/add-project.ts; worfy-onboarding ticket 07).
-  // Listens anew after each render, so the request runs this render's addProject.
-  useEffect(() => { return onAddProjectRequest(() => void addProject()) })
 
   const select = async (machine: string | null, project: ProjectView): Promise<void> => {
     setMessage(undefined)
@@ -790,7 +789,7 @@ export default function ProjectsSection() {
       id="ProjectsSection"
       title="Projects"
       trailing={
-        <button type="button" aria-label="Add project" title="Add project" style={styles.iconButton} onClick={() => void addProject()}>
+        <button type="button" aria-label="Add project" title="Add project" style={styles.iconButton} onClick={() => void addProject(link)}>
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>

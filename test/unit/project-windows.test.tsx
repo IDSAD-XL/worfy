@@ -2,7 +2,8 @@
 // the Sidebar away with its sections, and Project settings, "Remove project…" and "Add project" stay on screen with what
 // was typed in them. The shell is the real one (src/renderer/shell/AppShell.tsx), over a fake preload of this Machine.
 // "Link a machine…" of the Machines section stays the same way, and an answer that comes after its "Add project" was
-// closed or started anew changes nothing on screen (worfy-polish ticket 402).
+// closed or started anew changes nothing on screen (worfy-polish ticket 402). "Connect…" of Getting started opens "Add
+// project" with the Sidebar hidden too (worfy-polish ticket 406).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -218,6 +219,72 @@ describe('a folder that does not fit (worfy-polish 402)', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Machines/ }))
     await inspected({ status: 'rejected', reason: 'no repositories there' })
     expect(await toastTexts()).toEqual(['error: no repositories there'])
+  })
+})
+
+describe('"Connect…" of Getting started with the Sidebar hidden (worfy-polish 406)', () => {
+  const DONE = Object.fromEntries(['1', '2', '3', '4', '5', '6'].map((step) => [step, '2026-10-30T09:00:00.000Z']))
+  const gettingStarted = (steps: Record<string, string>): Promise<void> =>
+    act(async () => fire('gettingStarted.changed', { user: 'new', section: 'shown', steps, reworkSeen: false, noticeShown: true, demo: null }))
+  /** Presses `name` in the panel as a person does: the press leaves the focus on the button. */
+  async function press(name: string): Promise<HTMLElement> {
+    const pressed = button(name)
+    pressed.focus()
+    await act(async () => void fireEvent.click(pressed))
+    return pressed
+  }
+
+  /** Mini, a Linked machine, comes into the link state. */
+  const linkMini = (): Promise<void> => {
+    const linked = [{ id: 'mini', name: 'Mini', state: 'online', certificateChanged: false, access: 'all' }]
+    const linking = { open: false, code: null, expiresAt: null, linked: null, failure: null }
+    return act(async () => fire('link.changed', { revision: 2, machine: { id: 'this', name: 'Studio' }, problem: null, listening: true, addresses: [], bonjour: false, linking, linked, discovered: [], projectsAccess: false, keepAwake: true, tailscale: false }))
+  }
+
+  it.each([
+    ['the steps', {}, 'Connect…'],
+    ['the last screen', DONE, 'Connect your own project'],
+  ])('%s: the button opens "Add project", the Sidebar stays hidden, and Esc goes back to the button', async (_where, steps, name) => {
+    await toggleSidebar()
+    await gettingStarted(steps)
+    const pressed = await press(name)
+    expect(screen.getByTestId('connect-folder').textContent).toBe('/repos/new')
+    expect(sidebar()).toBeNull()
+    escape()
+    await settle()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+    expect(document.activeElement).toBe(pressed)
+  })
+
+  it('with a Linked machine it asks for the Machine first, as "+" does', async () => {
+    await toggleSidebar()
+    await linkMini()
+    await gettingStarted({})
+    await press('Connect…')
+    expect(within(screen.getByTestId('add-project-machine')).getAllByTestId('add-project-machine-option').map((option) => option.dataset.machineId)).toEqual([undefined, 'mini'])
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+  })
+
+  it('a folder that does not fit is said in a toast; the next "Connect…" takes it away at its first step', async () => {
+    answers['projects.connect.inspect'] = { status: 'rejected', reason: '/repos/new holds no repositories.' }
+    await toggleSidebar()
+    await gettingStarted({})
+    await press('Connect…')
+    expect(await toastTexts()).toEqual(['error: /repos/new holds no repositories.'])
+    await linkMini()
+    await press('Connect…')
+    expect(screen.getByTestId('add-project-machine')).toBeTruthy()
+    expect(await toastTexts()).toEqual([])
+  })
+
+  it('with another section in the Sidebar it brings Projects in and asks for one folder only', async () => {
+    const invoked = vi.spyOn((globalThis as unknown as { worfy: WorfyBridge }).worfy, 'invoke')
+    await gettingStarted({})
+    fireEvent.click(screen.getByRole('tab', { name: /Machines/ }))
+    await press('Connect…')
+    expect(screen.getByTestId('connect-project')).toBeTruthy()
+    expect(invoked.mock.calls.filter(([channel]) => channel === 'projects.pickFolder')).toHaveLength(1)
+    expect(document.querySelector('[data-section="ProjectsSection"]')!.hasAttribute('hidden')).toBe(false)
   })
 })
 

@@ -297,7 +297,8 @@ project" and "Remove the demo project". "Show steps" brings the list back until 
 **Leaving and coming back.** "Skip" at the bottom hides the panel and leaves no pill, removes nothing and says where it comes back
 from. The Command palette's "Getting started" shows the panel again at any time, expanded and with the focus on its heading, with or
 without a Project.
-"Connect your own project" under the steps is not part of the demo: "Connect…" opens the same "Add project" as "+" of Projects.
+"Connect your own project" under the steps is not part of the demo: "Connect…" opens the same "Add project" as "+" of Projects,
+and so does "Connect your own project" of Done. Both work while the sidebar is hidden, and leave it hidden.
 While Codex is in this build, the footer has the link "Use Codex too" between "worfy Guide" and "Skip", under the steps and under
 Done alike. It is optional and not a step: nothing marks it, and the count `n/6` leaves it out. It opens Settings → Vendors, where
 the sign-in is ([Vendors](vendors.md)). Leaving it alone changes nothing; the sign-in to Claude Code stays a check of step 1. It
