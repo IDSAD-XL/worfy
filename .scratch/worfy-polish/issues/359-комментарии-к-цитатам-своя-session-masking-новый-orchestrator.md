@@ -34,6 +34,7 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/quote-comments-ui.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [x] Test: Session получила настоящий id при открытом popover-е: текст на месте, Save пишет в неё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx --repeats 9` exit 0 · mac - · 5ef1574393d62fff0afb6520f896c32938cd2a84
 - [x] Test: Masking скрыл значение в комментарии: после ответа агента строки «Waiting to send» нет; сообщение убрано из очереди — комментарии снова в tray.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/contract/masking-send.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [x] Test: ответ `agent.send` без нового поля: раунд без скрытых значений узнаётся, как сейчас.
@@ -42,6 +43,7 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx test/unit/session-view.test.tsx test/unit/quote-store.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [x] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/unit/quote-store.test.tsx test/unit/quote-comments-ui.test.tsx test/contract/masking-link.test.ts test/contract/masking-send.test.ts` exit 0, exit 1 on each of 12 mutants · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/unit/quote-store.test.tsx test/contract/agent-session.test.ts test/contract/masking-send.test.ts --repeats 9` exit 0, exit 1 on each of 12 mutants of round 2 · mac - · b1a2ae81c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
