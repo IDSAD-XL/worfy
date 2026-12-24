@@ -120,19 +120,6 @@
 .w-changes__button:hover {
   box-shadow: inset 0 0 0 100vmax var(--hover-veil), var(--shadow-control);
 }
-.w-changes__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-12);
-  color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
-}
-.w-changes__check input {
-  margin: 0;
-  accent-color: var(--primary);
-}
 .w-changes__menu {
   min-width: 240px;
   max-width: 480px;

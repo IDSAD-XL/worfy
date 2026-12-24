@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { ChangesCommit, ChangesScope } from '../../shared/changes/types'
 import type { changesRepoListSchema, changesRepoScopesSchema } from '../../shared/ipc/changes'
 import type { z } from 'zod'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { count, scopeKey, type DiffLayout } from './diff-window'
@@ -76,10 +77,9 @@ function Meta({ list, several }: { list: RepoList; several: boolean }) {
 
 function Check({ label, checked, onChange, testId }: { label: string; checked: boolean; onChange: (checked: boolean) => void; testId: string }) {
   return (
-    <label className="w-changes__check nodrag">
-      <input type="checkbox" checked={checked} data-testid={testId} onChange={(event) => onChange(event.target.checked)} />
+    <Checkbox className="nodrag" checked={checked} data-testid={testId} onCheckedChange={onChange}>
       {label}
-    </label>
+    </Checkbox>
   )
 }
 
