@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { catalogueEntry, type CatalogueEntry } from '../../src/shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
@@ -213,6 +215,89 @@ describe('the search and the groups of Add integration', () => {
 
 // The rows of Add integration without the screen (src/renderer/integrations/model.ts, catalogueView), on rows made up
 // here: a row from Claude plugins at a host of the checked list shows only as the checked row.
+// worfy-polish ticket 362: the search stays in view; what scrolls is one area, between it and Cancel.
+describe('the search of Add integration stays in view', () => {
+  const plugin = CLAUDE_PLUGINS_CATALOGUE.find((entry) => entry.key === 'claude-plugins:context7')!
+  const field = (): HTMLInputElement => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search the catalogue' })
+  const scroll = (): HTMLElement => screen.getByTestId('add-integration-scroll')
+  const search = (text: string): void => {
+    fireEvent.change(field(), { target: { value: text } })
+  }
+  const groups = (): (string | null)[] => [...screen.getByTestId('add-integration').querySelectorAll('.w-int__sect')].map((each) => each.textContent)
+  const jira: IntegrationListItem = { integration: integration('aaaa0001', 'Client Zzyzx', 'atlassian'), project: null }
+  const claudeAi = { ok: true as const, value: { offered: true, account: { label: 'Work', email: null, organization: null } } }
+  let styles: HTMLStyleElement
+
+  beforeEach(() => {
+    styles = document.createElement('style')
+    styles.textContent = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'integrations', 'integrations.css'), 'utf8')
+    document.head.append(styles)
+  })
+  afterEach(() => styles.remove())
+  /** The elements of the window, itself included, that scroll by worfy's styles. */
+  const scrolling = (): Element[] => {
+    const window = screen.getByTestId('add-integration')
+    return [window, ...window.querySelectorAll('*')].filter((each) => ['auto', 'scroll'].includes(getComputedStyle(each).overflowY))
+  }
+
+  it('the search and Cancel stand outside the one area that scrolls, every list inside it; the focus is in the search', async () => {
+    main.answers['integrations.claudeAi'] = claudeAi
+    open({ items: [jira] })
+    await flush()
+    expect(scrolling()).toEqual([scroll()])
+    for (const id of ['add-integration-reuse', 'add-integration-catalogue', 'add-integration-claude-ai', 'add-integration-plugins']) expect(scroll().contains(screen.getByTestId(id))).toBe(true)
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    expect(scroll().contains(field()) || scroll().contains(cancel)).toBe(false)
+    // In this order: the title, the search, the lists, Cancel.
+    expect(screen.getByRole('heading', { name: 'Add integration' }).compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(field().compareDocumentPosition(scroll()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(scroll().compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('the form scrolls as a whole, as before', () => {
+    open()
+    pick('Custom server')
+    expect(scrolling()).toEqual([screen.getByTestId('add-integration')])
+  })
+
+  it('a search only a plugin answers shows it and Custom server, no heading of an empty section, from the top', async () => {
+    main.answers['integrations.claudeAi'] = claudeAi
+    open({ items: [jira] })
+    await flush()
+    expect(groups()).toEqual(['Already on this Machine', 'worfy', 'claude.ai only', 'From Claude plugins'])
+    scroll().scrollTop = 900
+    search(plugin.name)
+    expect(scroll().scrollTop).toBe(0)
+    expect(groups()).toEqual(['From Claude plugins'])
+    expect([...scroll().querySelectorAll<HTMLElement>('button[data-key]')].map((button) => button.dataset.key)).toEqual(['custom', plugin.key])
+    expect(screen.queryByTestId('add-integration-reuse')).toBeNull()
+    expect(screen.queryByTestId('add-integration-claude-ai-account')).toBeNull()
+    expect(screen.queryByTestId('add-integration-nothing')).toBeNull()
+  })
+
+  it('finds an Integration already on this Machine by its label or its service', () => {
+    open({ items: [jira] })
+    const service = catalogueEntry('atlassian')!.name
+    for (const text of ['zzyzx', service]) {
+      search(text)
+      expect(groups()[0]).toBe('Already on this Machine')
+      expect(screen.getByTestId('add-integration-reuse').textContent).toContain('Client Zzyzx')
+      expect(screen.queryByTestId('add-integration-nothing')).toBeNull()
+    }
+  })
+
+  it('«← Catalogue» comes back to the same search, with the focus in it', () => {
+    open()
+    search(plugin.name)
+    fireEvent.click(within(screen.getByTestId('add-integration-plugins')).getByText(plugin.name))
+    fireEvent.click(screen.getByRole('button', { name: '← Catalogue' }))
+    expect(field().value).toBe(plugin.name)
+    expect(groups()).toEqual(['From Claude plugins'])
+    expect(document.activeElement).toBe(field())
+  })
+})
+
 describe('catalogueView', () => {
   const checkedRow = catalogueEntry('linear')
   const custom = catalogueEntry('custom')

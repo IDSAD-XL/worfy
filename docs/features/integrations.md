@@ -38,10 +38,13 @@ of its ways to sign in: when its form opens, worfy asks the server how it signs 
 public server (see «A row from Claude plugins» below). A row at a host worfy's list has shows only as worfy's row. The rows do not change
 between releases of worfy: a new commit of the marketplace comes only with a new version.
 
-A search field above both groups («Search by name or description») finds a row by every word typed, in its name or its
-description, without case, on this computer, never over the network. worfy's group stays on top with no mark, the
-group «From Claude plugins» under it scrolls, and Custom server stays whatever the search. When nothing matches, a line
-says so and points to Custom server, which takes any address.
+A search field under the title («Search by name or description») finds a row by every word typed, in its name or its
+description, without case, on this computer, never over the network; an Integration already on this Machine is found by
+its label or its service. The window opens with the focus in it. The title, the search and Cancel stay in place, and
+everything between them scrolls as one area; a new search starts it from the top, and «← Catalogue» comes back to the
+same search. worfy's group stays above the group «From Claude plugins», with no mark. While a search is typed, a group
+with no match has no heading; Custom server stays whatever the search. When nothing matches, a line says so and points
+to Custom server, which takes any address.
 
 Slack is not in the catalogue. A Slack server lets in only a Slack app registered with its own secret, and the
 workspaces of the owner's clients do not allow such apps; Slack works through the claude.ai connector, one workspace
@@ -132,7 +135,8 @@ Under «worfy integrations» each Integration of the Project has a row:
   A Basic token's e-mail is the account. «Also used in <Projects>» names the other Projects that have it on.
 - **The status**: `Signed in`, `Sign-in needed` (with Sign in), `Error` with what the service answered, `Checking`.
   `Sign-in needed` adds that Sessions get «Sign-in needed» from its tools. A sign-in window closed before the end, or a
-  sign-in that failed, puts back what the row showed before Sign in was pressed.
+  sign-in that failed, puts back what the row showed before Sign in was pressed, unless it cost the sign-in kept
+  before: a code the service refused does, and the row says `Sign-in needed`.
 - **The tools and their price**, «41 tools · ~9k tokens», or with a filter «12 of 41 tools · ~3k tokens». The price is
   counted after the Project's Tools filter, because that is what the Project's Sessions get in every request to the
   model.
@@ -156,7 +160,8 @@ Under «worfy integrations» each Integration of the Project has a row:
 **A token typed while the service was away** (no network, a 429, a 5xx) is kept, though nobody let it in yet. The first
 time the service lists its tools with it in worfy's settings, the Integration is `Signed in`, after a restart of worfy
 too. Restarted before that, the row says `Sign-in needed` with Test active in «…»: a success signs the Integration in
-without typing the token again, a 401 leaves `Sign-in needed`.
+without typing the token again, a 401 leaves `Sign-in needed`. Test from a Linked machine shows the answer there and
+records nothing here.
 
 **Sign out** deletes the Integration's tokens; for one that signs in through the service's page it first asks the
 service to revoke them, where the service has a revocation address, and clears the cookies of its sign-in window. It
@@ -393,7 +398,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; a sign-in closed or failed giving the row back, Test of a kept token; On in, Off here, Accounts and «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up and the status the proxy knows, a token typed while the service was away and a restart, Remove from Settings, the `gh` account's token. |
