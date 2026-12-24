@@ -9,6 +9,7 @@
 //   (worfy-polish ticket 341);
 // - Edit: a change of Prompt, Project, Vendor or Model says «This change needs a new Accept» and Accepts
 //   (`schedules.accept`); any other change Saves only what changed (`schedules.update`); Review and Accept accepts;
+// - Esc and Cancel over unsaved edits ask first, as in Edit profile (worfy-polish ticket 397);
 // - Run now on a card: `schedules.runNow`, inactive while a run of the Schedule goes on or it is not Active.
 // Every Project, Schedule and text is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -223,6 +224,8 @@ describe('New schedule', () => {
     fireEvent.click(button('Accept'))
     await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toContain('20 active schedules is the limit on this machine. Pause one first.'))
     expect(onClose).not.toHaveBeenCalled()
+    // Not under way any more: it can go again.
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
   })
 
   it('its own thresholds of the Limits in place of the global one', async () => {
@@ -542,8 +545,133 @@ describe('Edit', () => {
     const { onClose } = await editor(schedule(1))
     change('Prompt', 'Something else.')
     fireEvent.click(button('Cancel'))
-    expect(onClose).toHaveBeenCalled()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
     expect([...sent('schedules.accept'), ...sent('schedules.update')]).toEqual([])
+  })
+})
+
+describe('closing with unsaved edits (worfy-polish 397)', () => {
+  const PROMPT = 'A long prompt the person typed for ten minutes.'
+  const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
+  const escape = (from: HTMLElement): void => void fireEvent.keyDown(from, { key: 'Escape' })
+  const limits = (): void => void fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))
+  async function typed(): Promise<{ onClose: () => void }> {
+    const opened = await editor()
+    act(() => field('Prompt').focus())
+    change('Prompt', PROMPT)
+    return opened
+  }
+
+  it('Esc asks; "Keep editing", and Esc at the question, go back to the Prompt as it was typed', async () => {
+    const { onClose } = await typed()
+    for (const back of [() => fireEvent.click(button('Keep editing')), () => escape(document.activeElement as HTMLElement)]) {
+      escape(field('Prompt'))
+      expect(question()).not.toBeNull()
+      expect(document.activeElement).toBe(button('Keep editing'))
+      // Nothing to press by mistake while the question stands.
+      expect(within(dialog()).queryByRole('button', { name: 'Accept' })).toBeNull()
+      back()
+      expect(question()).toBeNull()
+      expect(field('Prompt').value).toBe(PROMPT)
+      expect(document.activeElement).toBe(field('Prompt'))
+    }
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('Cancel asks too, and only "Discard edits" closes the editor, with nothing sent', async () => {
+    const { onClose } = await typed()
+    act(() => button('Cancel').focus())
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(button('Keep editing'))
+    expect(document.activeElement).toBe(button('Cancel'))
+    fireEvent.click(button('Cancel'))
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(sent('schedules.create')).toEqual([])
+  })
+
+  it('an edit made while the question stands is an answer: the editor goes on', async () => {
+    const { onClose } = await typed()
+    escape(field('Prompt'))
+    act(() => field('Name').focus())
+    change('Name', 'nightly-audit')
+    expect(question()).toBeNull()
+    expect(field('Name').value).toBe('nightly-audit')
+    expect(document.activeElement).toBe(field('Name'))
+    expect(button('Accept')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['New schedule', undefined],
+    ['Edit schedule', schedule(1)],
+  ])('%s without edits, or with an edit taken back, closes at once', async (_title, edited) => {
+    const first = await editor(edited)
+    escape(field('Prompt'))
+    expect(first.onClose).toHaveBeenCalledOnce()
+    cleanup()
+    const second = await editor(edited)
+    const before = field('Prompt').value
+    change('Prompt', PROMPT)
+    change('Prompt', before)
+    fireEvent.click(button('Cancel'))
+    expect(second.onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Project', () => change('Project', DOCS), () => change('Project', SHOP)],
+    ['When', () => change('When', 'hourly'), () => change('When', 'daily')],
+    // Custom fills its RRULE from the other fields; Daily does not use it.
+    ['When, to Custom', () => change('When', 'custom'), () => change('When', 'daily')],
+    ['RRULE of Custom', () => [change('When', 'custom'), change('RRULE', 'FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0')], () => change('When', 'daily')],
+    ['Limits', () => limits(), () => limits()],
+  ])('a change of %s alone asks; taken back, the editor closes at once', async (_what, edit, takeBack) => {
+    const { onClose } = await editor()
+    edit()
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    takeBack()
+    fireEvent.click(button('Cancel'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a change of the RRULE alone asks', async () => {
+    const { onClose } = await editor(schedule(1, { rule: { freq: 'DAILY', interval: 2, byHour: [9], byMinute: 0, start: '2026-11-02T09:00', timeZone: 'Europe/Berlin' } }))
+    expect(field('When').value).toBe('custom')
+    change('RRULE', 'FREQ=DAILY;INTERVAL=3;BYHOUR=9;BYMINUTE=0')
+    escape(field('RRULE'))
+    expect(question()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('saved, and the list is read again: Esc does not ask about edits that are saved, and the editor closes once', async () => {
+    let answer: (value: IpcResult<unknown>) => void = () => undefined
+    const { onClose } = await editor(schedule(1), { 'schedules.list': () => new Promise((resolve) => (answer = resolve)) })
+    change('Name', 'weekday-audit')
+    await waitFor(() => expect(button('Save').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Save'))
+    await waitFor(() => expect(sent('schedules.list')).not.toEqual([]))
+    escape(field('Name'))
+    expect(question()).toBeNull()
+    // Nor does a second press save twice.
+    fireEvent.click(button('Save'))
+    expect(sent('schedules.update')).toHaveLength(1)
+    await act(async () => answer({ ok: true, value: { schedules: [], timeZone: 'Europe/Berlin' } }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('an Accept under way: neither closes nor asks', async () => {
+    const { onClose } = await editor(schedule(1), { 'schedules.accept': () => new Promise(() => undefined) })
+    change('Prompt', PROMPT)
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Accept'))
+    escape(field('Prompt'))
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
 

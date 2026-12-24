@@ -67,7 +67,10 @@ changed but whose content did not, text or binary, is not a change; a change of 
 
 A new file git cannot open (no permission to read it, or gone a moment ago) stays in the list with its lines not
 counted: the tree and the header show «—», and in place of the patch stands git's reason. The other files are read as
-usual, and the sums leave it out. A new symbolic link shows its target as one added line, as git shows it once it is
+usual, and the sums leave it out. A changed file git tracks and cannot open (no permission, or on Windows another
+program holds it) reads the same way in All changes, Uncommitted and Compare against. One git cannot compare with the
+commit counts as uncommitted, and a renamed one may show as a deleted and an added file. Any other failure of git stays an
+error in place of the list. A new symbolic link shows its target as one added line, as git shows it once it is
 added; worfy does not follow it, so a link to a folder and a link to nothing read the same way.
 
 The patch of a file is read only when it is asked for. It comes folded, as «Large diff · N lines», when the file has
@@ -144,10 +147,10 @@ repositories in a temporary folder, a Ticket in two repositories, a Ticket on th
 branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone or cannot be
 read, a worktree stopped in a merge and in an apply rebase, a detached one without a rebase, a repository git refuses or
 does not answer in, a folder outside git, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are,
-files only written again, a new file git cannot open, new links, and
+files only written again, a new file git cannot open, a tracked one, new links, and
 the check that the files of `.git` are the same after every read). The contract test runs on the Windows runner of
 CI too; the type changes and the new links are skipped there, as making a link on Windows needs a privilege the runner
-does not have, and so is the file without the permission to read it, which Windows does not lock by its mode.
+does not have, and so are the files without the permission to read them, which Windows does not lock by its mode.
 
 ## The Changes view
 
@@ -445,7 +448,9 @@ the merge-base for the old side. Which files have uncommitted edits main reads o
 `git diff --raw --numstat --no-renames -z <head>` against the head the answer names (read only, as every read of this
 page), by content and mode, so a committed file that was only written again is not one of them. A binary file `--numstat`
 names for its time alone is asked for once more by its patch, which is empty when the content is the same; one whose name is not in Unicode NFC
-is not asked for, as git on macOS would look for another name, and stays in the list. main gives each file of the answer of
+is not asked for, as git on macOS would look for another name, and stays in the list. When `--numstat` fails, main reads
+the names alone (`--raw`) and tries to open each file; if some do not open, it counts the others by their paths, 50 to
+a `git diff`. main gives each file of the answer of
 `changes.list` the field `uncommitted`: true for those files and the new ones git does not track, false on a branch
 checked out nowhere and in a Commit scope, true for every file of Uncommitted.
 

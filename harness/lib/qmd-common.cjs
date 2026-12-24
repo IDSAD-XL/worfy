@@ -318,6 +318,17 @@ function writeLockPid(pid) {
     }
 }
 
+// Whoever runs `qmd update` under the lock gives it this variable with the pid it wrote into the lock: the
+// `update:` lines qmd runs (bin/qmd-sync-main) then know that the lock is held for them.
+const LOCK_HOLDER = "QMD_LOCK_HOLDER"
+function lockHeldForUs() {
+    try {
+        return Boolean(process.env[LOCK_HOLDER]) && fs.readFileSync(path.join(lockDir(), "pid"), "utf8").trim() === process.env[LOCK_HOLDER]
+    } catch {
+        return false
+    }
+}
+
 const timestamp = () => {
     const d = new Date()
     const two = (n) => String(n).padStart(2, "0")
@@ -342,7 +353,7 @@ function runUpdate(qmd, label, stamp) {
         if (stamp) fs.writeFileSync(indexedFile(), "")
         const log = fs.openSync(logFile(), "a")
         const say = (line) => fs.writeSync(log, `${line}\n`)
-        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ QMD_EMBED_MODEL: EMBED_MODEL }), windowsHide: true }
+        const options = { cwd: home(), stdio: ["ignore", log, log], env: qmdEnv({ QMD_EMBED_MODEL: EMBED_MODEL, [LOCK_HOLDER]: String(process.pid) }), windowsHide: true }
         say(`== ${timestamp()} refresh${label}`)
         const update = spawnSync(...qmdCommand(qmd, ["update"]), options)
         say(`update rc=${rcOf(update)}`)
@@ -384,6 +395,7 @@ module.exports = {
     DEFAULT_GENERATE_MODEL,
     EMBED_MODEL,
     GREP_FALLBACK,
+    LOCK_HOLDER,
     MODEL_BYTES,
     QMD_PACKAGE,
     QMD_VERSION,
@@ -402,6 +414,7 @@ module.exports = {
     indexYml,
     indexedFile,
     lockDir,
+    lockHeldForUs,
     logFile,
     modelsAgreed,
     nodeTooOld,

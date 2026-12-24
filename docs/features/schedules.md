@@ -81,6 +81,10 @@ the Prompt, the Project, the Vendor or the Model shows "This change needs a new 
 Any other change, the name, the rule or the Limits, is a **Save** and keeps the consent. A refusal of main stays in the
 editor.
 
+A press beside the editor does not close it. With unsaved edits Esc and Cancel ask "Close without saving your edits?" in
+place of the buttons, as [Edit profile](projects.md) does: "Discard edits" closes the editor, "Keep editing", Esc or a
+further edit goes back to it. Without edits Esc and Cancel close it at once.
+
 An inactive Accept or Save looks inactive, and a line right above the buttons says why, one reason at a time:
 
 | Reason | The line |
@@ -99,9 +103,9 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 #### In the Assistant's chat
 
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
-change any field on the card and press Accept; Edit… opens the editor with the card's fields. main gives the Assistant the
-names of the Project's own skills, so it writes `/human-review` into the prompt, not a path to a file; the card on Codex
-has the same line as the editor. A change of a Schedule,
+change any field on the card and press Accept; Edit… opens the editor with what is filled in on the card, a field that is
+not right yet and its error too. main gives the Assistant the names of the Project's own skills, so it writes
+`/human-review` into the prompt, not a path to a file; the card on Codex has the same line as the editor. A change of a Schedule,
 and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
 An inactive Accept of a card says why above the buttons, as in the editor, and a card whose Accept gives consent has the
 line "Runs in:" for a Project over several repositories. A Schedule the user could not accept, in a Project where a run
@@ -205,6 +209,7 @@ over the first 500 dates.
 | Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
+| The question over unsaved edits, the same as in "Edit profile" | `src/renderer/projects/useDiscardQuestion.ts`, `src/renderer/projects/DiscardQuestion.tsx` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
 | Settings → Schedules | `src/renderer/settings/SchedulesSection.tsx` |
 
