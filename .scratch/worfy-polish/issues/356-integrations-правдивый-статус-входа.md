@@ -46,7 +46,8 @@ Source: чтение `src/renderer/integrations/` и `src/main/ipc/integrations.
 
 **Token, введённый, пока сервис не отвечал.** Когда `integrations.tools` удался и token за это время не сменился, main записывает вход так же,
 как проверка token-а (у Basic с e-mail), и забывает прежнюю ошибку. Не удалось записать — ответ сервиса на экране тот же, следующий
-удачный список пробует снова. Записывает только `integrations.tools`: одна работа Session вход не записывает.
+удачный список пробует снова. Записывает только `integrations.tools`: одна работа Session вход не записывает. Вызов с Linked machine
+получает ответ и ничего не записывает (ADR-0066, пункт 3).
 
 **Test до первой проверки.** После перезапуска строка «Sign-in needed», но Test доступен, пока token сохранён (поле `kept`); сам раздел сервис
 об этом token-е не спрашивает. Test доступен и сразу после Cancel в окне token-а, если сервис не ответил. Main после перезапуска не
@@ -59,3 +60,8 @@ Source: чтение `src/renderer/integrations/` и `src/main/ipc/integrations.
 
 Test-ы: `test/contract/integrations-screen.test.ts`, `test/unit/integrations-section.test.tsx`. 14 mutant-ов, все красные. gate fast не
 запускался: полный run делает CI. Windows не проверялась. `src/main/integrations/` не изменён.
+
+**После review (раунд 1).** Неудачный вход может стоить сохранённых token-ов (сервис отказал в коде), поэтому после неудачи раздел читает статус
+заново: main говорит «Sign-in needed» — строка показывает это. `integrations.tools` отвечает и полем `kept`, так что Test остаётся доступен после
+401, пришедшего при открытом разделе. Ответ сервиса о непроверенном token-е main запоминает как его последнюю проверку, и ошибка 503 одинакова в
+Project settings и в Settings. Ещё 6 mutant-ов, все красные.

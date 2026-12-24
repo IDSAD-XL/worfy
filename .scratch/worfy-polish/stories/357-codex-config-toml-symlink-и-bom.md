@@ -11,7 +11,7 @@ BOM оказывался в середине файла, что для TOML ош
 
 ## 2. Куда идёт запись
 
-Code: `src/main/vendors/account-folders.ts:78-89` · key lines: 85, 86, 87
+Code: `src/main/vendors/account-folders.ts:79-90` · key lines: 86, 87, 88
 
 ```ts
 async function writtenFile(file: string): Promise<string | null> {
@@ -36,7 +36,7 @@ async function writtenFile(file: string): Promise<string | null> {
 
 ## 3. Запись с прежними правами
 
-Code: `src/main/vendors/account-folders.ts:97-116` · key lines: 100, 105, 110, 111
+Code: `src/main/vendors/account-folders.ts:98-117` · key lines: 101, 106, 111, 112
 
 ```ts
 export async function useCodexMcpFileStore(folder: string): Promise<void> {
@@ -65,40 +65,40 @@ export async function useCodexMcpFileStore(folder: string): Promise<void> {
 - Почему здесь: ticket требует сохранить права; `chmod` нужен, потому что umask урезает права при создании.
 - Без него: файл с правами 0600 становился 0644.
 - Требование: [Что делаем](../issues/357-codex-config-toml-symlink-и-bom.md#что-делаем)
-- Риски и пробелы test-ов: удаление временного файла после ошибки test-ом не покрыто. Владелец файла и hard link не сохраняются, как и раньше.
+- Риски и пробелы test-ов: владелец файла и hard link не сохраняются, как и раньше.
 
-## 4. BOM остаётся первым
+## 4. BOM остаётся первым, окончания строк — прежними
 
-Code: `src/main/vendors/account-folders.ts:68-75` · key lines: 70
+Code: `src/main/vendors/account-folders.ts:69-76` · key lines: 71, 73, 74, 75
 
 ```ts
 export function withCodexMcpFileStore(text: string): string {
   if (codexMcpStoreIsFile(text)) return text
   if (text.startsWith(BOM)) return `${BOM}${withCodexMcpFileStore(text.slice(BOM.length))}`
-  const lines = text === '' ? [] : text.split('\n')
-  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line))
-  if (at !== -1) return lines.map((line, index) => (index === at ? CODEX_MCP_OAUTH_FILE_STORE : line)).join('\n')
-  return [CODEX_MCP_OAUTH_FILE_STORE, ...lines].join('\n') + (lines.length === 0 ? '\n' : '')
+  const lines = text.split('\n')
+  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line.replace(/\r$/u, '')))
+  if (at !== -1) return lines.map((line, index) => (index === at ? `${CODEX_MCP_OAUTH_FILE_STORE}${line.endsWith('\r') ? '\r' : ''}` : line)).join('\n')
+  return `${CODEX_MCP_OAUTH_FILE_STORE}${/\r?\n/u.exec(text)?.[0] ?? '\n'}${text}`
 }
 ```
 
-- Что делает: снимает BOM, правит текст и ставит BOM обратно.
+- Что делает: снимает BOM, правит текст и ставит BOM обратно. Ключ ищет без `\r`, а новой строке даёт окончание строк файла.
 - Почему здесь: `src/main/vendors/account-folders.ts` назван в «Где в коде».
-- Без него: строка с ключом встаёт перед BOM, а ключ с другим значением в первой строке теряет BOM.
+- Без него: строка с ключом встаёт перед BOM, а в файле с CRLF ключ с другим значением не находится, добавляется второй, и TOML отказывает.
 - Требование: [Что делаем](../issues/357-codex-config-toml-symlink-и-bom.md#что-делаем)
 - Риски и пробелы test-ов: BOM, уже оказавшийся в середине файла, не исправляется.
 
 ## 5. Как проверено
 
 - `first-run-checks` — exit 0; новые test-ы с `--repeats 9` — exit 0.
-- 4 mutant-а, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 8 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
 ### 1. Почему временный файл лежит рядом с файлом из dotfiles, а не рядом со ссылкой?
 Ответ: rename ставит его на место настоящего файла, и ссылка остаётся ссылкой.
-Строки: `src/main/vendors/account-folders.ts:104-111`
+Строки: `src/main/vendors/account-folders.ts:105-112`
 
 ### 2. Зачем `chmod`, если права уже переданы в `writeFile`?
 Ответ: umask урезает права нового файла, и 0666 стал бы 0644.
-Строки: `src/main/vendors/account-folders.ts:108-110`
+Строки: `src/main/vendors/account-folders.ts:109-111`
