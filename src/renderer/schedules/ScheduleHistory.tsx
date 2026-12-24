@@ -1,7 +1,8 @@
 // The history under a Schedule's card (worfy-schedules ticket 07): the lines main keeps, newest first — the planned date,
 // the kind, the outcome with its reason, how long it took, its Session, branch and PR, that it started offline, and that
 // its worktree is kept. Remove worktree asks first (RemoveWorktreeDialog, worfy-polish 218). A run over several
-// repositories (worfy-polish 343) has a line of each under it: its PR, that it started offline, and what it left there.
+// repositories (worfy-polish 343) has a line of each under it: its PR, that it started offline, and what it left there. A
+// run whose Project's private skills could not be read says why (worfy-polish 369).
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
@@ -140,6 +141,11 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
       <p className="w-sch-run__outcome" data-testid="run-outcome">
         {outcomeWords(run.outcome)}
       </p>
+      {run.skillsMissing !== undefined ? (
+        <p className="w-sch-muted" data-testid="run-skills-missing">
+          {`Without the project's skills: ${run.skillsMissing}`}
+        </p>
+      ) : null}
       <div className="w-sch-run__links">
         {session === 'missing' ? (
           <span className="w-sch-muted" data-testid="run-no-session">

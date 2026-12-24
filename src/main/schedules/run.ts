@@ -20,11 +20,12 @@
 //   only with every worktree in place.
 // - The Session: a new Node on the Project's Canvas through the seam of the Vendors (NodeSessions.startScheduled,
 //   ADR-0094), in the worktree, unattended, with the run's approval policy (approval.ts, ticket 13) and the run's own
-//   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message.
+//   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message. On Claude Code it
+//   gets the Project's private skills (worfy-polish 369; skills.ts); a read of them that fails goes on the line only.
 // - The outcome (RunWatch): the end of the turn is Done; a request in park, a failed sign-in, Limits that ran out are
 //   Needs you — the Attention item and the notification go out at once, and a park without an answer ends the run as
 //   Needs you, with its 60 minutes as the reason only when they passed; an error of the turn or of the Session is
-//   Error. The run's push hook (src/main/vendors/claude/push-guard.ts) waits for the owner through the same park.
+//   Error. The run's hook on a push and on any other write to GitHub (src/main/vendors/claude/push-guard.ts) waits for the owner through the same park.
 // - Background tasks (worfy-polish 316; ADR-0029, as Autopilot counts them: the Session's `background_tasks`): while any
 //   lives, the end of a turn is not the end of the run, an error's neither. The turn that the end of a task starts judges
 //   the run again; with no task left and no such turn within TASKS_GRACE_MS the last turn's end is the run's. A task that
@@ -79,6 +80,7 @@ import type { MayStart } from './limits'
 import { removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees } from './repositories'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
+import type { ProjectSkills } from './skills'
 import type { ScheduleStore } from './store'
 
 /** What a run ended with: the outcome of its line. */
@@ -643,6 +645,8 @@ export interface ScheduledRunDeps {
    * over several, whose folder `worktree` then is.
    */
   approval(open: { projectId: string; root: string; worktree: string; run: string; repositories?: { repository: string; worktree: string }[] }): Promise<ScheduleApproval>
+  /** The private skills of the Project at `root` (projectSkills); asked for a run on Claude Code alone. Never rejects. Absent: none. */
+  skills?(root: string): Promise<ProjectSkills>
   startSession(start: RunSessionStart): Promise<RunSession>
   attention: {
     raise(item: ScheduleItem): void
@@ -669,12 +673,14 @@ export interface RunStarted {
 
 /**
  * The launch of a run's Session: unattended, with the run's policy, its push answer (judgePush, which the Claude
- * driver's hook asks) and WORFY_SCHEDULED_RUN in every Auto-approval mode, Off too.
+ * driver's hook asks), WORFY_SCHEDULED_RUN in every Auto-approval mode, Off too, and the folder of the Project's private
+ * skills, null for none.
  */
-export function scheduleLaunch(approval: ScheduleApproval): SessionLaunch {
+export function scheduleLaunch(approval: ScheduleApproval, privateSkills: string | null = null): SessionLaunch {
   const { launch } = approval
   return {
     unattended: true,
+    ...(privateSkills === null ? {} : { privateSkills }),
     approval: {
       mode: () => launch.mode(),
       environment: () => ({ ...launch.environment(), [SCHEDULED_RUN_VARIABLE]: '1' }),
@@ -802,9 +808,10 @@ export class ScheduledRuns {
       this.busy.delete(scheduleId)
       return ended(this.interrupted(schedule, project, line))
     }
+    const skills = await this.skillsOf(schedule, project)
     let session: RunSession
     try {
-      session = await resume(scheduleLaunch(approval))
+      session = await resume(scheduleLaunch(approval, skills.folder))
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
@@ -813,7 +820,7 @@ export class ScheduledRuns {
     }
     const now = this.deps.now()
     const continuedAt = [...(line.continuedAt ?? []).filter((at) => at > now - CONTINUED_WINDOW_MS), now]
-    const current: ScheduledRun = { ...line, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt, ...sessionAccountFields(session.account) }
+    const current: ScheduledRun = { ...line, ...skills.missing, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt, ...sessionAccountFields(session.account) }
     this.put(schedule, current)
     // The request it waited on went with the process that asked.
     this.closeItem(schedule, line.id)
@@ -886,10 +893,12 @@ export class ScheduledRuns {
     } catch (error) {
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The approval policy could not be opened: ${messageOf(error)}`)
     }
+    const skills = await this.skillsOf(schedule, project)
+    current = { ...current, ...skills.missing }
     let session: RunSession
     try {
       // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
-      session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval), text: schedule.prompt })
+      session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval, skills.folder), text: schedule.prompt })
     } catch (error) {
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
@@ -899,6 +908,15 @@ export class ScheduledRuns {
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
+  }
+
+  /** The private skills the run's Session gets, and what its line says when they could not be read; none for Codex, which loads no such folder. */
+  private async skillsOf(schedule: Schedule, project: RunProject): Promise<{ folder: string | null; missing: Pick<ScheduledRun, 'skillsMissing'> }> {
+    if (schedule.vendor !== 'claude' || this.deps.skills === undefined) return { folder: null, missing: {} }
+    const { folder, failed } = await this.deps.skills(project.root)
+    if (failed === null) return { folder, missing: {} }
+    this.log(`[schedules] ${schedule.id}: the run goes without the Project's private skills: ${failed}`)
+    return { folder, missing: { skillsMissing: failed } }
   }
 
   /** The worktrees of a run over several repositories: under the names a run in one repository gets (repositories.ts). */

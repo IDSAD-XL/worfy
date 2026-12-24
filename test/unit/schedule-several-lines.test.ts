@@ -193,7 +193,7 @@ describe('how src/main/schedules/app.ts wires a run over several repositories, r
   })
 
   it('an Accept looks at the Project by the same parts as a run (worfy-polish 343)', () => {
-    expect(code).toContain('place: await schedulePlace(appWorktrees(), appSeveral(), project.root)')
+    expect(code).toContain('schedulePlace(appWorktrees(), appSeveral(), project.root)')
   })
 
   it('the policy gets them with the run, and a PR of the inbox the GitHub repositories of the runs', () => {

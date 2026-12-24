@@ -5,6 +5,7 @@
 // Q3 of the spec; ADR-0066, point 3). Everything else is `local`: a Schedule is made, changed, accepted, resumed,
 // deleted and run only on its own Machine.
 import { z } from 'zod'
+import { SKILL_NAME } from '../schedules/acceptance'
 import { acceptedFromSchema, checkedRuleSchema, pauseReasonSchema, SCHEDULE_STATES, scheduledRunSchema, scheduleFieldsSchema, scheduleIdSchema } from '../schedules/schedule'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -85,12 +86,13 @@ export const schedulesNextRuns = invokeChannel(
 
 /**
  * Where a run of the Project would work, or why none can (worfy-polish ticket 343; SchedulePlace of
- * src/shared/schedules/acceptance.ts): main looks as a run does at its start, for the line «Runs in:» and the Accept.
+ * src/shared/schedules/acceptance.ts): main looks as a run does at its start, for the line «Runs in:» and the Accept. With
+ * the Project's private skills, for the line of a prompt on Codex that calls one (worfy-polish ticket 369).
  */
 export const schedulesPlace = invokeChannel(
   'schedules.place',
   z.object({ projectId: z.string().min(1) }),
-  z.union([z.object({ ok: z.literal(true), repositories: z.array(z.string().min(1)) }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
+  z.union([z.object({ ok: z.literal(true), repositories: z.array(z.string().min(1)), skills: z.array(z.string().regex(SKILL_NAME)).optional() }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
   'local',
 )
 

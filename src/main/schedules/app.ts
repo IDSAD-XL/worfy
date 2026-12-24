@@ -8,7 +8,8 @@
 // change of a Project's PR inbox puts the PR of a run's branch on its line. worfy-polish 342: the repositories of a
 // Project over several are those its Profile names at the start of the run (projectRepositories), and a PR of such a run
 // goes on the repository whose `origin` it was opened in. worfy-polish 343: an Accept asks where a run would work
-// (placeOfProject) of the same parts.
+// (placeOfProject) of the same parts. worfy-polish 369: a run on Claude Code gets the Project's private skills
+// (skills.ts), and an Accept is told their names.
 import { join, resolve } from 'node:path'
 import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
@@ -30,6 +31,7 @@ import { readPaused } from '../projects/pause'
 import { projectStore } from '../projects/store'
 import { autoApprovalMode } from '../settings/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
+import { readProfileFolder } from '../workflow/profile'
 import { openScheduleApproval, scheduleTempsDir } from './approval'
 import { mayStart } from './limits'
 import { readProfileRepositories, schedulePlace, severalWorktrees, type ListedRepositories } from './repositories'
@@ -49,6 +51,7 @@ import {
   type RunResume,
 } from './run'
 import { followPower, ScheduleScheduler, type PowerEvents } from './scheduler'
+import { projectSkills, type ProjectSkills } from './skills'
 import { consentHolds, scheduleStore } from './store'
 
 /** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs. */
@@ -72,10 +75,15 @@ const projectRepositories = (root: string): Promise<ListedRepositories> =>
 /** The worktrees of a run over the repositories its Project's Profile names. */
 const appSeveral = (): ReturnType<typeof severalWorktrees> => severalWorktrees({ git: appWorktrees(), listed: projectRepositories })
 
+/** The private skills of the Project at `root` that a run gets, read at each start of one and each Accept. */
+const appSkills = (root: string): Promise<ProjectSkills> => projectSkills(async () => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
+
 /** What the check of an Accept reads of the Project (src/shared/schedules/acceptance.ts); undefined: this Machine has none of this id. */
 export async function acceptProject(projectId: string): Promise<(AcceptProject & { place: SchedulePlace }) | undefined> {
   const project = appProject(projectId)
-  return project === null ? undefined : { place: await schedulePlace(appWorktrees(), appSeveral(), project.root) }
+  if (project === null) return undefined
+  const [place, { names }] = await Promise.all([schedulePlace(appWorktrees(), appSeveral(), project.root), appSkills(project.root)])
+  return { place: place.ok && names.length > 0 ? { ...place, skills: names } : place }
 }
 
 /** Where a run of the Project would work, or why none can; rejects for one this Machine does not list. */
@@ -98,6 +106,7 @@ export function appScheduledRuns(): ScheduledRuns {
     several: appSeveral(),
     approval: async ({ projectId, ...run }) =>
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
+    skills: appSkills,
     startSession: canvasRunSessions(sharedNodeSessions()),
     attention: {
       raise: (item) => {

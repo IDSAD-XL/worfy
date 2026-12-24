@@ -36,6 +36,7 @@
 //
 // The guard fails closed: input it cannot read, a folder it cannot resolve, or an error of its own is
 // a refusal, never an allowance.
+import { GH_READ_GROUPS, GH_READ_VERBS, ghApiCall, httpVerdict, READ_METHODS } from '../../shared/agent/continue-plan'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
 import { fileToolField, guardedShell, type Shell } from './tool-targets'
@@ -400,48 +401,81 @@ const isTicketCli = (word: string): boolean => /(^|[\\/])bin[\\/]ticket(\.(mjs|c
 /** Thrown past MAX_NESTING: the command is refused. */
 class TooDeep extends Error {}
 
+/** How a guard names a program with its arguments: the short name of what it refuses or asks about, null for anything else. */
+type Naming = (program: string, args: readonly string[], shell: Shell) => string | null
+
 /** The first known write command in `command`, as a short name; null when there is none. */
 export function refusedCommand(command: string, shell: Shell = 'bash'): string | null {
-  return firstNamed(command, shell, () => true)
+  return firstNamed(command, shell, productWrite)
 }
-
-/** The commands of a scheduled run that wait for the owner (worfy-schedules ticket 06; ADR-0118, how Q1 of the spec holds). */
-const PUSH_COMMANDS: ReadonlySet<string> = new Set(['git push', 'gh pr create'])
 
 /**
- * The first `git push` or `gh pr create` anywhere in `command`, read as refusedCommand reads it (`git commit && git
- * push` names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script
- * that runs git itself goes through.
+ * The first command anywhere in `command` that a scheduled run may not run without the owner (worfy-schedules ticket 06,
+ * worfy-polish ticket 369; ADR-0118, how Q1 of the spec holds), read as refusedCommand reads it (`git commit && git push`
+ * names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script that runs
+ * git or gh itself goes through.
  */
-export function pushCommand(command: string, shell: Shell = 'bash'): string | null {
-  return firstNamed(command, shell, (name) => PUSH_COMMANDS.has(name))
+export function scheduledRunCommand(command: string, shell: Shell = 'bash'): string | null {
+  return firstNamed(command, shell, githubWrite)
 }
 
-function firstNamed(command: string, shell: Shell, wanted: (name: string) => boolean): string | null {
+/** The commands of gh beside GH_READ_GROUPS and GH_READ_VERBS that read, or act on this machine alone. */
+const GH_READS: ReadonlySet<string> = new Set([
+  'alias ls', 'attestation verify', 'auth token', 'cache ls', 'config get', 'extension search', 'issue ls', 'label ls', 'pr co', 'pr ls', 'project field-list', 'project item-list', 'release ls',
+  'repo clone', 'repo ls', 'repo set-default', 'ruleset check', 'run ls', 'variable get', 'workflow ls',
+])
+
+/**
+ * What writes to GitHub, by its short name: a push of git; a command of gh that is not known to read, one this list does
+ * not name too; an HTTP client that writes to github.com, or whose options cannot be read.
+ */
+function githubWrite(program: string, args: readonly string[], shell: Shell): string | null {
+  if (program === 'git') {
+    const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
+    if (sub?.name === 'push' || sub?.name === 'send-pack') return `git ${sub.name}`
+    // `git subtree push`, `git lfs push`.
+    return (sub?.name === 'subtree' || sub?.name === 'lfs') && args.slice(sub.at + 1).includes('push') ? `git ${sub.name} push` : null
+  }
+  if (program === 'gh') {
+    const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
+    // `gh`, `gh --version`.
+    if (group === undefined || GH_READ_GROUPS.has(group.name)) return null
+    if (group.name === 'api') return ghApiWrites(args.slice(group.at + 1)) ? 'gh api' : null
+    const known = sub !== undefined && (GH_READ_VERBS.has(sub.name) || GH_READS.has(`${group.name} ${sub.name}`))
+    // `gh pr --help` and `gh pr comment --help` print help. After an option, `--help` may be the option's value.
+    if (known || /^(-h|--help)$/.test(args[(sub ?? group).at + 1] ?? '')) return null
+    return sub === undefined ? `gh ${group.name}` : `gh ${group.name} ${sub.name}`
+  }
+  if (!args.some((arg) => /\bgithub\.com\b/i.test(arg))) return null
+  const http = httpVerdict(program, args, shell === 'powershell')
+  return http === null || http.kind === 'local' ? null : `${program} to github.com`
+}
+
+function firstNamed(command: string, shell: Shell, nameOf: Naming): string | null {
   try {
-    return refusedIn(command, shell, 0, wanted)
+    return refusedIn(command, shell, 0, nameOf)
   } catch (error) {
     if (error instanceof TooDeep) return 'a command nested too deep to read'
     throw error
   }
 }
 
-function refusedIn(command: string, shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
+function refusedIn(command: string, shell: Shell, depth: number, nameOf: Naming): string | null {
   if (depth > MAX_NESTING) throw new TooDeep()
   const nested: string[] = []
   for (const words of simpleCommands(command, shell, nested)) {
-    const refused = refusedSimple(words, shell, depth, wanted)
+    const refused = refusedSimple(words, shell, depth, nameOf)
     if (refused !== null) return refused
   }
   for (const inner of nested) {
-    const refused = refusedIn(inner, shell, depth + 1, wanted)
+    const refused = refusedIn(inner, shell, depth + 1, nameOf)
     if (refused !== null) return refused
   }
   return null
 }
 
-/** The refusal of one simple command (its words, quotes removed) that `wanted` takes, or null. */
-function refusedSimple(words: readonly string[], shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
+/** The refusal of one simple command (its words, quotes removed) that `nameOf` names, or null. */
+function refusedSimple(words: readonly string[], shell: Shell, depth: number, nameOf: Naming): string | null {
   let at = 0
   /** The last leading word passed: the options that come next are its own. */
   let leading = ''
@@ -450,7 +484,7 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
     if (leading === 'env') {
       // `env -S "git push"`: the value is the command itself, which env splits into words.
       const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word)
-      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, wanted)
+      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, nameOf)
     }
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
@@ -459,28 +493,33 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')
   const args = words.slice(at + 1)
-  const named = (name: string): string | null => (wanted(name) ? name : null)
+  const name = nameOf(program, args, shell)
+  if (name !== null) return name
+  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, nameOf)
+  if (SHELLS.has(program)) {
+    const flag = args.findIndex((arg) => /^(-c|-command|\/c)$/i.test(arg))
+    const script = flag < 0 ? undefined : args[flag + 1]
+    if (script !== undefined) return refusedIn(script, program === 'pwsh' || program === 'powershell' ? 'powershell' : 'bash', depth + 1, nameOf)
+  }
+  return null
+}
+
+/** What a Product Session is refused (see above), by its short name. */
+function productWrite(program: string, args: readonly string[]): string | null {
   // `…/bin/ticket`, `bin\\ticket.mjs` and the bare name on PATH all name the program `ticket`.
-  if (program === 'ticket') return named('bin/ticket')
-  if (program === 'pnpm' || program === 'npm') return named(program)
+  if (program === 'ticket') return 'bin/ticket'
+  if (program === 'pnpm' || program === 'npm') return program
   if (program === 'git') {
     const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
-    if (sub !== undefined && GIT_WRITES.has(sub.name) && GIT_READS[sub.name]?.(args.slice(sub.at + 1)) !== true) return named(`git ${sub.name}`)
+    if (sub !== undefined && GIT_WRITES.has(sub.name) && GIT_READS[sub.name]?.(args.slice(sub.at + 1)) !== true) return `git ${sub.name}`
   }
   if (program === 'gh') {
     const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
     const pr = group?.name === 'pr' && sub !== undefined ? (GH_PR_ALIASES[sub.name] ?? sub.name) : ''
-    if (GH_PR_WRITES.has(pr)) return named(`gh pr ${pr}`)
-    if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return named('gh api')
+    if (GH_PR_WRITES.has(pr)) return `gh pr ${pr}`
+    if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return 'gh api'
   }
-  if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
-  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, wanted)
-  if (SHELLS.has(program)) {
-    const flag = args.findIndex((arg) => /^(-c|-command|\/c)$/i.test(arg))
-    const script = flag < 0 ? undefined : args[flag + 1]
-    if (script !== undefined) return refusedIn(script, program === 'pwsh' || program === 'powershell' ? 'powershell' : 'bash', depth + 1, wanted)
-  }
-  return null
+  return INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '') ? 'bin/ticket' : null
 }
 
 /**
@@ -737,19 +776,19 @@ function listsRefs(args: readonly string[], lists: RegExp, shows: RegExp): boole
 }
 
 /**
- * Whether `gh api` with `args` writes: a method other than GET, or none with a field or a body, which gh sends as POST.
- * A GraphQL call is always a POST: it only reads when its query stands in the command and is no mutation.
+ * Whether `gh api` with `args` writes: a method other than GET and HEAD, or none with a field or a body, which gh sends as
+ * POST; options it cannot read count as a write. A GraphQL call is always a POST: it only reads when each query of it
+ * stands in the command and holds no mutation.
  */
 function ghApiWrites(args: readonly string[]): boolean {
-  if (args.includes('graphql')) return !args.some((arg) => /^(-i?[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
-  let method: string | null = null
-  let body = false
-  for (const [i, arg] of args.entries()) {
-    if (/^(-i?X|--method)$/.test(arg)) method = args[i + 1] ?? ''
-    else if (/^(-i?X|--method=)/.test(arg)) method = arg.replace(/^(-i?X=?|--method=)/, '')
-    else if (/^(-i?[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
+  const call = ghApiCall(args)
+  if (call === null) return true
+  const { method, endpoint, fields, input } = call
+  if (endpoint === 'graphql' && !input && (method === null || method.toUpperCase() === 'POST')) {
+    const queries = fields.filter((field) => field.startsWith('query='))
+    return queries.length === 0 || !queries.every((query) => /^query=\s*(query\b|\{)/.test(query) && !/\bmutation\b/.test(query))
   }
-  return method === null ? body : method.toUpperCase() !== 'GET'
+  return method === null ? input || fields.length > 0 : !READ_METHODS.has(method.toUpperCase())
 }
 
 /** The first `count` words of `args` that are not options, in lower case, each with its index; the value of an option in `valued` is skipped. */

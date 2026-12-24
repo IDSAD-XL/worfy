@@ -10,6 +10,8 @@
 // - A Project where a run finds no repository, or not each one its Profile names, cannot Accept; the line under the field
 //   says why, and names the one that is missing. «Runs in:» names the repositories of a Project over several: a run works
 //   in all of them, so there is nothing to choose (worfy-polish ticket 343).
+// - A prompt that calls a private skill of the Project, with Vendor Codex: a line says that a run there does not have it
+//   (CodexSkills; worfy-polish ticket 369). It holds no Accept.
 // - An inactive Accept or Save says why right above the buttons, and names that line in aria-describedby (WhyInactive;
 //   worfy-polish ticket 341); the check is scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A change of Prompt, Project, Vendor or Model needs a new Accept (Q3): the line «This change needs a new Accept» and
@@ -21,7 +23,7 @@
 //   card's fields (editScheduleDraft), and its Accept names the proposal (`from: chat`).
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
+import { codexSkillsLine, NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
 import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
@@ -91,6 +93,16 @@ export function RunsIn({ place, className = '' }: { place: SchedulePlace | null;
   )
 }
 
+/** That a run on Codex does not have the skill of the Project its prompt calls; nothing else has a line. */
+export function CodexSkills({ of, place, className = '' }: { of: Pick<ScheduleFields, 'vendor' | 'prompt'>; place: SchedulePlace | null; className?: string }) {
+  const line = codexSkillsLine(of, place)
+  return line === null ? null : (
+    <p className={`w-sch-editor__accept-line ${className}`.trim()} data-testid="schedule-codex-skills">
+      {line}
+    </p>
+  )
+}
+
 /** The fields of a Schedule, the editor's and those of the card in the Assistant's chat (ticket 09). */
 export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; timeZone: string }) {
   const globalFiveHour = useAppSettings((settings) => scheduleThresholdsOf(settings).fiveHour)
@@ -135,6 +147,7 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
           <textarea id={id} className="w-sch-input w-sch-input--mono w-sch-editor__prompt" value={form.prompt} maxLength={SCHEDULE_PROMPT_MAX} rows={6} spellCheck={false} onChange={(event) => set('prompt', event.target.value)} />
         )}
       </Field>
+      <CodexSkills of={form} place={place} />
       <div className="w-sch-editor__row">
         <Field label="When">
           {(id) => (
