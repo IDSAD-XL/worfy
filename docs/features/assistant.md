@@ -170,9 +170,10 @@ what is done, what still goes on and what to check: the main thing first, then a
 language of the user's reports (else the language of the Guide). A question the user already answered is told as
 answered. Under the text stands the moment it holds for, "As of 03:10", with like and dislike of this text.
 
-- It is written only while the Summary tab is on the screen and something changed since the last text: an answer of the
+- It is written only while the Summary tab can be seen and something changed since the last text: an answer of the
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
-  writes while it still works is no change. With another tab, a hidden window or nothing changed there is no request.
+  writes while it still works is no change. With another tab, another section of the sidebar, a hidden sidebar or window, or nothing changed
+  there is no request.
 - A change marks the whole text "Updating…" at once, above it; the old text stays, muted, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
   latest, and not sooner than 20 seconds after the request before it. One request goes at a time; a change during it
@@ -180,7 +181,9 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 - When a request fails, has no answer in a minute, or the Limits or the daily limit hold it, the old text stays, and above
   it stand "Not updated since 03:10", the reason and **Update now**. worfy does not try again by itself: only that button or the
   next change does.
-- When nothing goes on and nothing waits, there is no request: "Nothing goes on, and nothing waits for you."
+- It tells of every Project of this Machine: the Projects chosen for a Duty limit what waits, not this text. The texts of
+  Sessions on Codex go to Haiku too, as those on Claude Code do.
+- When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you."
 - The text is only words: no link, Markdown or command in it works.
 
 After a restart worfy shows the last text it kept. It knows of the Sessions what it heard since it started, so the text
@@ -536,9 +539,11 @@ hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not
 **The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
 Session and no transcript, by the way the narrator of a Product Session goes. main puts together what the request reads,
 one JSON record per line: the items that wait, the questions already answered with their answers, each Session with its
-state, the last message given to its agent and what the agent said before and after it, the Tickets in work or done in
+state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
+Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. It holds at most 16 000 characters: each text is cut at
-400, what waits goes in first, and a last record says how many did not fit. Text of other people — a Slack or Jira
+400, each kind of record has an equal share before the rest of the room goes to what waits, and a last record says how
+many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
 [Masking](masking.md) acts on every text of it as on a message of its Session, also in a Project that only detects; a
 Project whose Masking settings cannot be read is left out whole, its name too. On this Machine's screen the text shows
@@ -579,7 +584,7 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
-`test/unit/assistant-summary-text.test.tsx`,
+`test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
 `test/contract/assistant-summary.test.ts`.
 
 ## Notifications

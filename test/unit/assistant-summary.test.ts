@@ -135,6 +135,8 @@ describe('the answer of the person while the tab is open (the owner’s case)', 
   it('a new Session, whose message comes before its folder is known, is a change once the folder is', async () => {
     const w = await shown()
     w.event('s9', prompt('Fix the login'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.teller.view().writing).toBe(false)
     w.session('s9')
     await vi.advanceTimersByTimeAsync(0)
     expect(w.teller.view().writing).toBe(true)
