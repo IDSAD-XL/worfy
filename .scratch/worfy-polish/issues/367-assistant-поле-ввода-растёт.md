@@ -25,6 +25,7 @@ Source: сообщение владельца со снимком экрана, 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-panel.test.tsx test/unit/growing-field.test.tsx` exit 0 · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-panel.test.tsx` exit 0 · mac - · f93b484e2563048db5c2a8911d7eec2b44438ef0
 - [x] Снимки на тёмной и светлой теме: одна строка, четыре строки, больше предела; рядом поле Session для сравнения отступов.
+  - evidence: screenshot pass · agent check of the field at 1, 4 and 30 lines next to the Session's field, dark and light, by the implementer; 4 lines light and 30 lines dark by the Orchestrator too; kept outside the repo (owner decision 2026-11-11 Q3) · mac dev · bceeabc25f4692a730a8b49b366452b8b0f1c9a0
 - [x] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 9 mutants red · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 10 mutants red · mac - · f93b484e2563048db5c2a8911d7eec2b44438ef0
