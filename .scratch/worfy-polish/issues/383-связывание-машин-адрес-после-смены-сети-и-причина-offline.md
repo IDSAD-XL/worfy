@@ -28,9 +28,12 @@ Source: чтение кода 2026-12-24 (остаток проверки, из 
 
 ## Готово, когда
 
-- [ ] Test на каждый из трёх пунктов, красный без исправления.
-- [ ] Прежние test-ы link зелёные; смена сертификата по-прежнему показывает отметку, пока связь не восстановлена.
-- [ ] Mutant-ы красные. `docs/features/link.md` говорит то же, что код.
+- [x] Test на каждый из трёх пунктов, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-window-state test/contract/link-reconnect test/contract/link-connections --repeats 9` exit 0; на коде до исправления новые test-ы красные · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
+- [x] Прежние test-ы link зелёные; смена сертификата по-прежнему показывает отметку, пока связь не восстановлена.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link- test/unit/link- test/unit/machines- test/unit/docs` exit 0 · mac - · af58ab46396e0d1de9878fae1a75047f3213f042
+- [x] Mutant-ы красные. `docs/features/link.md` говорит то же, что код.
+  - evidence: commit pass · `worfy-polish/383: new addresses in the open window, "Certificate changed" goes with an incoming connection, a hint for another link protocol`; 15 mutant-ов красные · - - · af58ab46396e0d1de9878fae1a75047f3213f042
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
