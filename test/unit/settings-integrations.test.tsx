@@ -12,11 +12,13 @@ import IntegrationsSection from '../../src/renderer/settings/IntegrationsSection
 import { flush } from './kit-window'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
-const main = { answers: {} as Record<string, Answer>, calls: [] as { channel: string; input: unknown }[] }
+const main = { answers: {} as Record<string, Answer | (() => Promise<Answer>)>, calls: [] as { channel: string; input: unknown }[] }
 const bridge = {
   invoke: (channel: string, input?: unknown) => {
     main.calls.push({ channel, input })
-    return Promise.resolve(main.answers[channel] ?? { ok: false, error: `no answer for ${channel}` })
+    const set = main.answers[channel]
+    if (typeof set === 'function') return set()
+    return Promise.resolve(set ?? { ok: false, error: `no answer for ${channel}` })
   },
   on: () => 1,
   off: () => undefined,
@@ -71,7 +73,44 @@ describe('Settings → Integrations', () => {
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await flush()
-    expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id })
+    expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id, via: 'browser' })
+  })
+
+  // worfy-polish ticket 364: the same lines as in a Project's Integrations, and why a sign-in failed in its own row.
+  it('while the browser is open the row says where to finish it, with the worfy window as the other way', async () => {
+    const projects = [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }]
+    main.answers['integrations.machine'] = { ok: true, value: { items: [{ integration: oauth, status: { state: 'needs-sign-in' }, projects }], dangling: [], setAside: null } }
+    const ends: ((answer: Answer) => void)[] = []
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+    render(<IntegrationsSection />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await flush()
+    expect(screen.getByTestId('settings-integration-status').textContent).toBe('Signing in')
+    expect(screen.getByRole('status').textContent).toBe('Finish signing in in your browser')
+    ends[0]!({ ok: false, error: 'integrations.signIn failed: Jira — client A: the service did not sign you in: access_denied' })
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('Jira — client A: the service did not sign you in: access_denied')
+    fireEvent.click(screen.getByRole('button', { name: 'Use a worfy window' }))
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.signIn').at(-1)?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id, via: 'window' })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('follows a sign-in started elsewhere and reads the list again at its end', async () => {
+    const projects = [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }]
+    const list = (more: object): Answer => ({ ok: true, value: { items: [{ integration: oauth, status: { state: 'needs-sign-in' }, projects, ...more }], dangling: [], setAside: null } })
+    main.answers['integrations.machine'] = list({ signingIn: 'window' })
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    render(<IntegrationsSection />)
+    await flush()
+    expect(screen.getByRole('status').textContent).toBe('Finish signing in in the worfy window')
+    main.answers['integrations.machine'] = list({ status: { state: 'signed-in' } })
+    end({ ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } })
+    await flush()
+    expect(screen.getByTestId('settings-integration-status').textContent).toBe('Signed in')
+    expect(main.calls.filter((call) => call.channel === 'integrations.signIn')).toEqual([])
   })
 
   it('an OAuth Integration at an error has Sign in too, one on a token has none (worfy-polish ticket 330)', async () => {
@@ -98,7 +137,7 @@ describe('Settings → Integrations', () => {
     // The only one: neither the token's row nor the signed-in one has it.
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await flush()
-    expect(main.calls.filter((call) => call.channel === 'integrations.signIn').map((call) => call.input)).toEqual([{ projectId: 'alpha-0000000a', id: oauth.id }])
+    expect(main.calls.filter((call) => call.channel === 'integrations.signIn').map((call) => call.input)).toEqual([{ projectId: 'alpha-0000000a', id: oauth.id, via: 'browser' }])
   })
 
   it.each([true, undefined])('Sign out at «Sign-in needed» is active only while something of the sign-in is kept: %s (worfy-polish ticket 330)', async (kept) => {
@@ -229,7 +268,7 @@ describe('Settings → Integrations in a window on a Linked machine', () => {
     await press('Clean up')
     expect(main.calls.filter(({ channel }) => channel === 'linked.invoke').map(({ input }) => (input as { channel: string }).channel)).toEqual([])
     expect(main.calls.filter(({ channel }) => channel !== 'integrations.machine')).toEqual([
-      { channel: 'integrations.signIn', input: { projectId: 'alpha-0000000a', id: oauth.id } },
+      { channel: 'integrations.signIn', input: { projectId: 'alpha-0000000a', id: oauth.id, via: 'browser' } },
       { channel: 'integrations.setOnIn', input: { id: oauth.id, onIn: 'all' } },
       { channel: 'integrations.setAccounts', input: { id: oauth.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] } },
       { channel: 'integrations.signOut', input: { id: 'ssss0006' } },

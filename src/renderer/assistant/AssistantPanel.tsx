@@ -17,6 +17,7 @@ import { OfferCard } from './Offer'
 import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, RateButtons } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
+import { SummaryText } from './SummaryText'
 import { applyChange, dismissProposal, forgetRule, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
@@ -238,15 +239,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
           </div>
         </div>
       </div>
-      {summary.morning !== null ? (
-        <div className="w-asst-card">
-          <h4>
-            <Spark size={12} />
-            Morning summary · {shortTime(summary.morning.at)}
-          </h4>
-          <AssistantWords text={summary.morning.text} />
-        </div>
-      ) : null}
+      <SummaryText text={summary.text} />
       {summary.projects.length > 0 ? (
         <div className="w-asst-card">
           <h4>
@@ -294,10 +287,6 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
           ))}
         </div>
       ) : null}
-      <div className="w-asst-hidden-line w-asst-hidden-line--end">
-        Was this summary useful?
-        <RateButtons target={{ kind: 'summary', id: summary.id }} rating={summary.rating} />
-      </div>
     </div>
   )
 }

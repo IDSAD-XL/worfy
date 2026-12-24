@@ -147,11 +147,30 @@ export const conversationMessageSchema = z.object({
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
 
 /**
+ * Why the text of Summary is not up to date (worfy-polish ticket 370): the Assistant is off, the Limits or the daily limit
+ * hold the request, it had no answer in time, or it failed. `until`: when what holds it lets go by itself, ms.
+ */
+export const summaryProblemSchema = z.object({ kind: z.enum(['off', 'limits', 'daily-limit', 'timed-out', 'failed']), until: z.number().nullable() })
+export type SummaryProblem = z.output<typeof summaryProblemSchema>
+
+/** What goes on in worfy now, in plain words, written by a small model while the tab Summary is open (src/main/assistant/summary/). */
+export const summaryTextSchema = z.object({
+  /** The last text written: plain text, and the moment it holds for. Null while there is none. */
+  shown: z.object({ id: z.string(), at: z.number(), text: z.string() }).nullable(),
+  /** The state changed and a new text is on its way: «Updating…». */
+  writing: z.boolean(),
+  /** Why the last try gave no text; null when it did. */
+  problem: summaryProblemSchema.nullable(),
+  /** The person's rating of the text shown. */
+  rating: ratingSchema.nullable(),
+})
+export type SummaryText = z.output<typeof summaryTextSchema>
+
+/**
  * The summary: worfy's own count of the last SUMMARY_HOURS over every Project of this Machine, without the model, and the
- * Assistant's last morning message when it wrote one.
+ * text of what goes on now.
  */
 export const summaryViewSchema = z.object({
-  id: z.string(),
   since: z.number(),
   /** Items that came in the period. */
   came: z.number().int().nonnegative(),
@@ -164,8 +183,7 @@ export const summaryViewSchema = z.object({
   projects: z.array(z.object({ projectId: z.string().nullable(), name: z.string(), came: z.number(), waiting: z.number(), urgent: z.number() })),
   /** The items to take first: urgent first, then the oldest. */
   first: z.array(z.string()),
-  morning: z.object({ at: z.number(), text: z.string() }).nullable(),
-  rating: ratingSchema.nullable(),
+  text: summaryTextSchema,
 })
 export type SummaryView = z.output<typeof summaryViewSchema>
 

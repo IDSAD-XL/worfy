@@ -4,8 +4,8 @@
 // - The view: the items the duties show now (ticket 07) over every Project of this Machine, each with its reason (the
 //   «why» of the Assistant's proposal for it, ticket 09), its source, its Project and its duty; urgent first. The snoozed
 //   items, the items the user's dislikes hide (with the rule), the proposals of no item, the journal of actions (ticket 08)
-//   with the item that caused each line, the conversation, worfy's own summary of the night and the line of usage (ticket
-//   05: the share of the Limits is always an estimate).
+//   with the item that caused each line, the conversation, worfy's own count of the last hours with the text of what goes on
+//   now (../summary/, worfy-polish 370) and the line of usage (ticket 05: the share of the Limits is always an estimate).
 // - The clicks: Open, Dismiss and Snooze change the item in the attention core (ticket 03) and are counted by its duty;
 //   like and dislike reach the duty (Duties.rate), and taking one back uncounts it (Duties.unrate); Start of a prepared
 //   Session starts a new Session with exactly the text the user read, and nothing else starts one (boundary 3); a message
@@ -21,8 +21,8 @@
 //   by the card until a new event comes on it or it turns urgent; the item itself stays as it was. Until the first Close
 //   the view says the card has a backlog, and the card sums it up in one line.
 //
-// Nothing here runs a model or sends anything out of worfy. The snoozes, the ratings, the conversation and what the
-// card told of are kept in the section's own file (store.ts).
+// Nothing here runs a model or sends anything out of worfy. The snoozes, the ratings, the conversation, the last
+// text of Summary and what the card told of are kept in the section's own file (store.ts).
 import { createHash, randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
 import type { LimitsShareMethod } from '../../../shared/assistant/budget'
@@ -43,6 +43,7 @@ import {
   type OpenTarget,
   type Rating,
   type SnoozeChoice,
+  type SummaryText,
   type SummaryView,
   type WindowItem,
   type WindowProposal,
@@ -137,6 +138,8 @@ export interface AssistantWindowDeps {
   log?(message: string, error: unknown): void
   /** What each Linked machine last answered of what waits there (worfy-assistant ticket 18, linked.ts); none when absent. */
   linked?(): readonly LinkedMachineWaits[]
+  /** The text of Summary as its writer has it (worfy-polish 370, src/main/assistant/summary/); none when absent. */
+  summaryText?(): Omit<SummaryText, 'rating'>
   /** The one offer to turn the Assistant on (worfy-assistant ticket 16, src/main/assistant/intro/); none when absent. */
   offer?(): OfferView
 }
@@ -309,6 +312,24 @@ export class AssistantWindow {
     return found
   }
 
+  /** What waits for the person, as Waits for you shows it: open, and neither snoozed, hidden by a rule nor of a paused duty. */
+  openItems(): AttentionItem[] {
+    return this.deps.duties.look(this.allItems(), { countShown: false }).shown.map((shown) => shown.item)
+  }
+
+  /** The last text of Summary as the file keeps it. */
+  keptSummary(): WindowState['summary'] {
+    return this.load().summary
+  }
+
+  /** Keeps the text of Summary; undefined: none any more. Throws when the file cannot be written. */
+  keepSummary(text: WindowState['summary']): void {
+    this.save((state) => {
+      if (text === undefined) delete state.summary
+      else state.summary = text
+    })
+  }
+
   /** A reaction to an item reaches its duty — and counts it as shown — only while the Assistant is on, as shown() does. */
   private react(item: AttentionItem, reaction: 'accepted' | 'declined'): void {
     if (this.deps.assistant() !== null) this.deps.duties.react(item, reaction)
@@ -469,7 +490,7 @@ export class AssistantWindow {
       proposals: free,
       journal,
       conversation,
-      summary: this.summary(now, items, shownItems, lines, conversation, names),
+      summary: this.summary(now, items, shownItems, lines, names),
       // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
       usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
       workHours: inWorkHours(now, this.deps.workHours()),
@@ -512,7 +533,6 @@ export class AssistantWindow {
     items: readonly AttentionItem[],
     shown: readonly WindowItem[],
     lines: readonly ActionJournalLine[],
-    conversation: readonly ConversationMessage[],
     names: ReadonlyMap<string, string>,
   ): SummaryView {
     const since = now - SUMMARY_HOURS * HOUR
@@ -532,11 +552,8 @@ export class AssistantWindow {
       each.waiting += 1
       if (item.urgent) each.urgent += 1
     }
-    const morning = [...conversation].reverse().find((message) => message.reason === 'morning' && message.state === 'done')
-    const day = new Date(now)
-    const id = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+    const text = this.deps.summaryText?.() ?? { shown: null, writing: false, problem: null }
     return {
-      id,
       since,
       came: came.length,
       done: lines.filter((line) => line.at >= since && line.outcome === 'done' && line.by !== 'user').length,
@@ -544,8 +561,7 @@ export class AssistantWindow {
       waiting: shown.length,
       projects: [...projects.values()],
       first: shown.slice(0, SUMMARY_FIRST).map((item) => item.id),
-      morning: morning === undefined ? null : { at: morning.at, text: morning.text },
-      rating: this.rating({ kind: 'summary', id }),
+      text: { ...text, rating: text.shown === null ? null : this.rating({ kind: 'summary', id: text.shown.id }) },
     }
   }
 
@@ -641,6 +657,7 @@ export class AssistantWindow {
         if (!this.deps.proposals.list().some((proposal) => proposal.id === target.id)) throw new Error('This proposal is no longer there')
         return null
       case 'summary':
+        if (this.deps.summaryText?.().shown?.id !== target.id) throw new Error('This text is no longer shown')
         return null
     }
   }
@@ -785,8 +802,8 @@ export class AssistantWindow {
   }
 
   /**
-   * A message of the Assistant from one of its wakes (ticket 10): the morning one is the summary's. Or one of its
-   * introduction (ticket 16), whose last message hands over the proposal of the first setup: its card follows it.
+   * A message of the Assistant from one of its wakes (ticket 10), or one of its introduction (ticket 16), whose last
+   * message hands over the proposal of the first setup: its card follows it.
    */
   noteAssistantMessage(reason: 'urgent' | 'batch' | 'morning' | 'intro', text: string, proposalId: string | null = null): void {
     if (text.trim() === '') return

@@ -8,8 +8,9 @@
 //   closed list of actions did not help (escalate(), called by the closed list, ticket 08).
 // - Non-urgent items wait and go in one batch in work hours: BATCH_GATHER_MS after the oldest of them came, and not
 //   sooner than BATCH_SPACING_MS after the previous wake. Outside work hours they wait for the morning.
-// - The morning summary: one wake per working day, at the first moment of work hours worfy sees (09:00, or when the
-//   Mac wakes later). It carries the items that came overnight, so no batch follows it.
+// - The morning: at most one wake per working day, at the first moment of work hours worfy sees (09:00, or when the
+//   Mac wakes later), and only when items came before the day's work hours began (worfy-polish ticket 370). It carries
+//   them, so no batch follows it. The text of Summary is not its work: src/main/assistant/summary/ writes that.
 // - A message of the user wakes the model at once, without the checks below, and is not counted (ticket 05).
 // - Before each automatic wake: the Limits and the daily limit (assistantWakeGate, ticket 05). A held wake stays
 //   due and is looked at again when the gate says it may go (`until`); it is counted only when it goes.
@@ -37,7 +38,7 @@ export interface AssistantWake {
   id: string
   reason: WakeReason
   at: number
-  /** The items handed over with the wake, oldest first. The morning may carry none: it summarises the state. */
+  /** The items handed over with the wake, oldest first; a message of the user may carry none. */
   items: AttentionItem[]
 }
 
@@ -59,7 +60,7 @@ export const wakeStateSchema = z.object({
   escalated: z.array(z.string()),
   /** The last wake of any reason, by the planner's clock. */
   lastWakeAt: z.number().nullable(),
-  /** The local day (of the work hours' zone) of the last morning summary, `2026-11-25`. */
+  /** The local day (of the work hours' zone) of the last morning wake, `2026-11-25`. */
   morningDay: z.string().nullable(),
   /**
    * When each pending item became pending, by the planner's clock: a batch gathers from that moment, not from the
@@ -124,7 +125,7 @@ export class WakePlanner {
     let reason: Exclude<WakeReason, 'user'> | null = null
     if (urgent) reason = 'urgent'
     else if (inWorkHours(now, hours)) {
-      if (this.morningDayOf(now, hours) !== this.state.morningDay) reason = 'morning'
+      if (this.morningDue(pending, now, hours)) reason = 'morning'
       else if (pending.length > 0 && now >= this.batchDueAt(pending, now)) reason = 'batch'
     }
     if (reason === null) {
@@ -168,8 +169,8 @@ export class WakePlanner {
     const now = this.options.now()
     const hours = this.options.workHours()
     if (!inWorkHours(now, hours)) return nextWorkHoursStart(now, hours)
-    if (this.morningDayOf(now, hours) !== this.state.morningDay) return now
     const pending = this.pending(this.options.items())
+    if (this.morningDue(pending, now, hours)) return now
     return pending.length > 0 ? this.batchDueAt(pending, now) : null
   }
 
@@ -192,6 +193,13 @@ export class WakePlanner {
     const oldest = Math.min(now, ...pending.map((item) => this.state.pendingSince[item.id] ?? item.updatedAt))
     const last = this.state.lastWakeAt === null ? Number.NEGATIVE_INFINITY : Math.min(now, this.state.lastWakeAt)
     return Math.max(oldest + BATCH_GATHER_MS, last + BATCH_SPACING_MS)
+  }
+
+  /** Whether an item waits since before the work hours `now` is in, and today's morning wake has not gone. */
+  private morningDue(pending: readonly AttentionItem[], now: number, hours: WorkHours): boolean {
+    if (this.morningDayOf(now, hours) === this.state.morningDay) return false
+    const start = workWindowStartOf(now, hours) ?? now
+    return pending.some((item) => (this.state.pendingSince[item.id] ?? item.updatedAt) < start)
   }
 
   /** The day of the work hours `now` is in: a window across midnight belongs to the day it starts on. */

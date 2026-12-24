@@ -75,6 +75,7 @@ describe('runWakeLoop', () => {
   it('wakes at the start of work hours by the timer, then on a change and at the batch time', async () => {
     const wakes: AssistantWake[] = []
     start((wake) => wakes.push(wake))
+    arrive()
     expect(wakes).toEqual([])
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(wakes.map((wake) => [wake.reason, wake.at])).toEqual([['morning', wed(9)]])
@@ -94,6 +95,8 @@ describe('runWakeLoop', () => {
   })
 
   it('keeps what it handed over in its file, so a restart does not wake for it again', async () => {
+    vi.setSystemTime(wed(8))
+    arrive()
     vi.setSystemTime(wed(10))
     const first: AssistantWake[] = []
     start((wake) => first.push(wake))
@@ -107,6 +110,8 @@ describe('runWakeLoop', () => {
   })
 
   it('a Session that does not start is logged; the loop goes on', async () => {
+    vi.setSystemTime(wed(8))
+    arrive()
     vi.setSystemTime(wed(10))
     const logged: string[] = []
     let calls = 0
@@ -121,6 +126,8 @@ describe('runWakeLoop', () => {
   })
 
   it('a look that fails (the file cannot be written) is logged and tried again after LOOK_AFTER_ERROR_MS, not at once', async () => {
+    vi.setSystemTime(wed(8))
+    arrive()
     vi.setSystemTime(wed(10))
     const logged: string[] = []
     let looks = 0
@@ -149,6 +156,8 @@ describe('runWakeLoop', () => {
   })
 
   it('a message of the user and an escalation reach the Session starter', () => {
+    vi.setSystemTime(wed(8))
+    arrive()
     vi.setSystemTime(wed(10))
     const wakes: AssistantWake[] = []
     const loop = start((wake) => wakes.push(wake))
@@ -193,8 +202,9 @@ describe('runWakeLoop', () => {
     expect(evaluate).toHaveBeenCalledTimes(2)
   })
 
-  it('looks again when the Mac wakes: the morning summary comes then, not with the next timer', async () => {
+  it('looks again when the Mac wakes: the morning wake comes then, not with the next timer', async () => {
     vi.setSystemTime(wed(18, 30))
+    arrive()
     const power = new EventEmitter()
     const wakes: AssistantWake[] = []
     const planner = new WakePlanner({ now: () => Date.now(), items: () => items, workHours: () => OFFICE, limits: () => ({ windows: {} }), ledger: { automaticWakesToday: () => 0, noteWake: () => undefined }, store: fileWakeStore(join(dir, 'wake.json')) })

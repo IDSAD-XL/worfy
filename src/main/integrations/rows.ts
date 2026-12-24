@@ -1,7 +1,7 @@
 // The rows of a running Session's Integrations in the chip «MCP n/m» (worfy-integrations ticket 09), the same for the
 // Claude driver (vendors/claude/mcp.ts) and the Codex one (vendors/codex/mcp.ts). An Integration's row says what the
 // proxy found: a sign-in the service refused is `needs-auth` with «Sign-in needed: <label>…», offering worfy's own Sign
-// in (the sign-in window, integrations.signIn) to a person for an Integration that signs in with OAuth — never the
+// in (integrations.signIn) to a person for an Integration that signs in with OAuth — never the
 // Vendor's sign-in, and never to Autopilot. An Integration the Project turned on while a Session a person is at runs is a
 // row «not started» whose Restart, with the same conversation, gives it to the Session; an unattended Session's set is
 // fixed for the Wave (worfy-mcp-live Q6). The facts come from integrationRowFacts (proxy.ts).

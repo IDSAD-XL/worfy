@@ -76,7 +76,7 @@ export type CheckId = z.infer<typeof checkIdSchema>
  * rows: `use-login` ("Use <login>", writes `github.account`, ticket 05), `open-link` (the SSO link,
  * ticket 06), `codex-sign-in` ("Sign in to Codex…"), `open-browser` ("Open Browser") and
  * `link-machine` ("Link a machine…", ticket 08). `integration-sign-in` ("Sign in", worfy-integrations ticket 09)
- * opens the OAuth sign-in window of the row's Integration through `integrations.signIn`; only a person presses it.
+ * opens the OAuth sign-in of the row's Integration through `integrations.signIn`; only a person presses it.
  * The buttons of "Harness on Claude Code" (worfy-harness-guarantees ticket 09): `harness-claude-run` ("Run again")
  * runs the contract set of its row anew through `firstRun.harnessClaude`, with no dialog: it changes nothing but
  * worfy's own cache; `copy-details` ("Copy details") copies the row's `details`; `open-link` with a `url`

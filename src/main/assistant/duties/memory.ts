@@ -57,7 +57,44 @@ export const countedItemSchema = z.object({
   outcome: z.enum(['accepted', 'declined', 'ignored']).optional(),
 })
 
-export const assistantMemorySchema = z.object({
+/** The Duty of an older build that wrote the morning text of Summary, and its one action (worfy-polish ticket 370). */
+const RETIRED_DUTY = 'morning-summary'
+
+const recordOf = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null)
+
+/** `holder` with its `duties` without the retired one; the key goes when nothing is left in it. */
+function withoutRetired(holder: Record<string, unknown>): Record<string, unknown> {
+  const duties = recordOf(holder.duties)
+  if (duties === null || !Object.hasOwn(duties, RETIRED_DUTY)) return holder
+  const kept = Object.entries(duties).filter(([id]) => id !== RETIRED_DUTY)
+  if (kept.length > 0) return { ...holder, duties: Object.fromEntries(kept) }
+  return Object.fromEntries(Object.entries(holder).filter(([key]) => key !== 'duties'))
+}
+
+/**
+ * The file of an older build without the Duty «Morning summary»: its state, and what a proposal would change or put
+ * back of it. A proposal that changes nothing else goes whole, for its Apply has nothing to do. Its action is not in
+ * DUTY_ACTIONS any more, so without this the whole file would not parse and would be set aside.
+ */
+function withoutRetiredDuty(raw: unknown): unknown {
+  const memory = recordOf(raw)
+  if (memory === null) return raw
+  const cleaned: Record<string, unknown> = { ...memory, ...(recordOf(memory.duties) === null ? {} : { duties: withoutRetired(memory).duties ?? {} }) }
+  if (!Array.isArray(memory.proposals)) return cleaned
+  cleaned.proposals = memory.proposals.flatMap((each: unknown) => {
+    const proposal = recordOf(each)
+    const change = recordOf(proposal?.change)
+    if (proposal === null || change === null) return [each]
+    const next = withoutRetired(change)
+    if (Object.keys(next).length === 0) return []
+    const applied = recordOf(proposal.applied)
+    const before = recordOf(applied?.before)
+    return [{ ...proposal, change: next, ...(before === null ? {} : { applied: { ...applied, before: withoutRetired(before) } }) }]
+  })
+  return cleaned
+}
+
+const memoryShape = z.object({
   /** How many ignored proposals or dislikes in a row pause a duty; DEFAULT_PAUSE_AFTER when absent. */
   pauseAfter: z.number().int().min(1).max(100).optional(),
   duties: z.record(z.string(), dutyStateSchema),
@@ -70,7 +107,8 @@ export const assistantMemorySchema = z.object({
   /** The user's answers to the Assistant (ticket 10); absent: none. */
   answers: z.array(userAnswerSchema).optional(),
 })
-export type AssistantMemory = z.infer<typeof assistantMemorySchema>
+export const assistantMemorySchema = z.preprocess(withoutRetiredDuty, memoryShape)
+export type AssistantMemory = z.infer<typeof memoryShape>
 
 /** The part of the memory file the Assistant's Session and its proposals write; the duties write the rest. */
 export type SessionMemoryPart = Pick<AssistantMemory, 'proposals' | 'commitments' | 'answers'>

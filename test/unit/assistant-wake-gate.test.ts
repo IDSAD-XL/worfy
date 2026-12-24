@@ -9,7 +9,7 @@ import type { LimitWindowState, LimitsState } from '../../src/shared/agent/limit
 import { ASSISTANT_DAILY_WAKE_LIMIT } from '../../src/shared/assistant/budget'
 import { removeTestTree } from '../remove'
 import { AssistantUsageLedger } from '../../src/main/assistant/budget/ledger'
-import { assistantWakeGate } from '../../src/main/assistant/budget/wake-gate'
+import { assistantSummaryGate, assistantWakeGate } from '../../src/main/assistant/budget/wake-gate'
 
 // 12:00 in Kyiv (UTC+2 in November).
 const NOW = Date.UTC(2026, 10, 25, 10, 0)
@@ -83,6 +83,28 @@ describe('assistantWakeGate: the daily limit of automatic wakes', () => {
   it('names the Limits first when both hold the wake', () => {
     const state = limits({ five_hour: window({ utilization: 0.9 }) })
     expect(assistantWakeGate({ limits: state, urgent: false, wakesToday: ASSISTANT_DAILY_WAKE_LIMIT, now: NOW })).toMatchObject({ reason: 'limits' })
+  })
+})
+
+describe('assistantSummaryGate: a request for the text of Summary (worfy-polish 370)', () => {
+  const gate = (over: Partial<Parameters<typeof assistantSummaryGate>[0]>) => assistantSummaryGate({ limits: limits({}), byHand: false, wakesToday: 0, requestsToday: 0, now: NOW, ...over })
+
+  it('counts against the daily limit: ten requests as one wake, on top of the wakes of the day', () => {
+    expect(gate({ limit: 3, wakesToday: 2, requestsToday: 9 })).toEqual({ ok: true })
+    expect(gate({ limit: 3, wakesToday: 2, requestsToday: 10 })).toEqual({ ok: false, reason: 'daily-limit', wakes: 3, limit: 3, until: MIDNIGHT })
+    expect(gate({ limit: 3, wakesToday: 3 })).toMatchObject({ ok: false, reason: 'daily-limit' })
+    expect(gate({ requestsToday: ASSISTANT_DAILY_WAKE_LIMIT * 10 })).toMatchObject({ ok: false, reason: 'daily-limit' })
+  })
+
+  it('waits by itself while the 5-hour window is above 80 %; the button goes until a window is rejected', () => {
+    const busy = limits({ five_hour: window({ utilization: 0.9 }) })
+    expect(gate({ limits: busy })).toMatchObject({ ok: false, reason: 'limits', window: 'five_hour' })
+    expect(gate({ limits: busy, byHand: true })).toEqual({ ok: true })
+    expect(gate({ limits: limits({ five_hour: window({ status: 'rejected' }) }), byHand: true })).toMatchObject({ ok: false, reason: 'limits' })
+  })
+
+  it('the button passes the daily limit, as a message of the person does', () => {
+    expect(gate({ limit: 1, wakesToday: 1, requestsToday: 50, byHand: true })).toEqual({ ok: true })
   })
 })
 

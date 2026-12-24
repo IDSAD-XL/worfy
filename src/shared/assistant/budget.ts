@@ -3,7 +3,8 @@
 // and checks a wake (src/main/assistant/budget/wake-gate.ts), the Assistant's screen shows the summary.
 //
 // - Every call is noted with its tokens and its cost: a turn of an Assistant Session (a `wake` the
-//   Assistant woke for by itself, or the `conversation` the user started) and every `source-check`.
+//   Assistant woke for by itself, or the `conversation` the user started) every `source-check`
+//   and every request for the text of Summary (`summary`, Haiku; worfy-polish ticket 370).
 // - The summary covers the local day (since the local midnight) and the week (the local day and the
 //   six before it, counted by calendar dates, so a day of 23 or 25 hours is one day). It breaks the
 //   tokens down by source, by wake and for the conversation. The calls of a wake count on the day of
@@ -45,7 +46,15 @@ export const callUsageSchema = z.object({
 })
 export type CallUsage = z.infer<typeof callUsageSchema>
 
-export const USAGE_CALL_KINDS = ['wake', 'conversation', 'source-check'] as const
+/**
+ * How many requests for the text of Summary (worfy-polish ticket 370) take as much of the daily limit as one wake. A
+ * wake is a Session of a larger model with tools and several turns, a request one short answer of Haiku. Decided
+ * without the owner (ticket 370, result section).
+ */
+export const SUMMARY_REQUESTS_PER_WAKE = 10
+
+/** `summary`: a request for the text of Summary. */
+export const USAGE_CALL_KINDS = ['wake', 'conversation', 'source-check', 'summary'] as const
 
 export const usageCallSchema = z.object({
   /** When the call ended, in milliseconds since the epoch. */
@@ -114,6 +123,8 @@ export interface UsagePeriod {
   }
   /** What the user started: their messages to the Assistant. */
   conversation: TokenTotals
+  /** The requests for the text of Summary. */
+  summary: TokenTotals
 }
 
 export interface UsageSummary {
@@ -186,11 +197,12 @@ function period(ledger: UsageLedger, from: number): UsagePeriod {
   const wakeTimes = new Map(ledger.wakes.map((wake) => [wake.id, wake.at]))
   const wakes = ledger.wakes.filter((wake) => wake.at >= from)
   const byWake = new Map(wakes.map((wake) => [wake.id, { ...wake, total: noTokens() }]))
-  const out: UsagePeriod = { from, total: noTokens(), sources: {}, wakes: { count: wakes.length, total: noTokens(), byWake: [] }, conversation: noTokens() }
+  const out: UsagePeriod = { from, total: noTokens(), sources: {}, wakes: { count: wakes.length, total: noTokens(), byWake: [] }, conversation: noTokens(), summary: noTokens() }
   for (const call of ledger.calls) {
     if (countedAt(call, wakeTimes) < from) continue
     add(out.total, call)
     if (call.kind === 'conversation') add(out.conversation, call)
+    else if (call.kind === 'summary') add(out.summary, call)
     else if (call.kind === 'source-check') add((out.sources[call.source ?? 'unknown'] ??= noTokens()), call)
     else {
       add(out.wakes.total, call)
@@ -211,6 +223,12 @@ export function usageSummary(ledger: UsageLedger, now: number): UsageSummary {
 export function automaticWakesToday(ledger: UsageLedger, now: number): number {
   const from = localMidnight(now)
   return ledger.wakes.filter((wake) => wake.at >= from).length
+}
+
+/** The requests for the text of Summary since the local midnight of `now`. */
+export function summaryRequestsToday(ledger: UsageLedger, now: number): number {
+  const from = localMidnight(now)
+  return ledger.calls.filter((call) => call.kind === 'summary' && call.at >= from).length
 }
 
 /** The Assistant's estimated share of each Limits window in force whose share, reset and length are known. */

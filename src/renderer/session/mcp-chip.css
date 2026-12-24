@@ -113,14 +113,13 @@
   flex: 1;
   min-width: var(--space-2);
 }
-/* A row's Allow (ticket 10): the secondary Button, at the height and type of the row's other actions (.w-action). */
-.w-mcp__line .w-mcp__allow {
+/* An action of a row (ticket 10): the secondary Button, at the height and type of a line. */
+.w-mcp__line .w-mcp__act {
   --button-height: var(--button-height-s);
   padding: 0 var(--space-2);
   font-size: var(--text-12);
 }
-.w-mcp__line .w-action[aria-busy='true'],
-.w-mcp__line .w-mcp__allow[aria-busy='true'] {
+.w-mcp__line .w-mcp__act[aria-busy='true'] {
   cursor: progress;
 }
 .w-mcp__error,

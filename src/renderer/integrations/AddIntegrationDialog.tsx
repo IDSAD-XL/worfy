@@ -9,7 +9,9 @@
 //
 // Only on the Project's own Machine: every channel here but the tools is `local` (spec, decided without the owner, 3).
 // Sign in through the service's page (OAuth, worfy-integrations ticket 09): its way adds the Integration, then opens the
-// service's sign-in window (integrations.signIn), then asks for the tools as after a token; no token field for it.
+// service's page in the person's default browser (integrations.signIn; worfy-polish ticket 364), then asks for the tools
+// as after a token; no token field for it. Meanwhile the form says where to finish it (SignInLines.tsx), and after a failure
+// the last step offers a worfy window. Closed on the way, the window leaves the sign-in to the Integration's row.
 //
 // A row that does not say how it signs in (a row from Claude plugins, `authFrom: 'server'`; worfy-connector-catalogue
 // ticket 02): the form asks main first (integrations.signInWay), and Add waits for the answer. A server that does OAuth
@@ -46,6 +48,8 @@ import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { costText } from './cost'
 import { AddToClaudeAi } from './dialogs'
 import { addressProblem, basicPair, catalogueView, claudeAiAccountText, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
+import { useSignIns, type SignIns } from './sign-in'
+import { SignInLines } from './SignInLines'
 
 export interface AddIntegrationDialogProps {
   project: { id: string; name: string }
@@ -60,9 +64,10 @@ export interface AddIntegrationDialogProps {
   onDone: () => void
   /**
    * The Integration this window was adding is through its sign-in or its check, and the window is gone by then. `failed` —
-   * why it did not go through, which this window would have shown; null when it did.
+   * why it did not go through, which this window would have shown; null when it did. `signInOf` — the Integration whose
+   * sign-in it was: its row may have followed the same one.
    */
-  onLate?: (failed: string | null) => void
+  onLate?: (failed: string | null, signInOf?: string) => void
   /**
    * The channels of the Project's Machine (IntegrationsSection's `call`): this Machine's bridge for its own Project,
    * also in a window of a Linked machine, where a bare `invoke` of a `project` channel goes to the window's Machine.
@@ -86,12 +91,22 @@ type Step =
   | { kind: 'catalogue' }
   | { kind: 'form'; entry: CatalogueEntry }
   | { kind: 'claude-ai'; entry: ClaudeAiOnlyEntry }
-  | { kind: 'result'; label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }
+  | ({ kind: 'result' } & Added)
+
+/** What the last step shows of the Integration added. */
+interface Added {
+  id: string
+  label: string
+  status: IntegrationStatus | null
+  problem: string | null
+  tools: string | null
+}
 
 export function AddIntegrationDialog({ project, items, machineItems, service, onClose, onDone, onLate, call = invoke }: AddIntegrationDialogProps) {
   const preset = service === undefined ? undefined : serviceEntry(service)
   const [step, setStep] = useState<Step>(preset === undefined ? { kind: 'catalogue' } : { kind: 'form', entry: preset })
   const titleId = useId()
+  const signIns = useSignIns(call)
   const usedIn = (id: string): string[] =>
     machineItems
       .find((each) => each.integration.id === id)
@@ -128,6 +143,13 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
     const result = await call('integrations.setEnabled', { projectId: project.id, id, enabled: true })
     if (!result.ok) return setProblem(result.error)
     onDone()
+  }
+
+  /** «Use a worfy window» after the sign-in in the browser failed: the last step shows how that one ended. */
+  const inWindow = async (added: Added): Promise<void> => {
+    const outcome = await signIns.signIn(project.id, added.id, 'window')
+    if (outcome.state === 'signed-in') setStep({ kind: 'result', ...added, problem: null, status: { state: 'signed-in' }, ...(await checked(call, project.id, added.id)) })
+    else if (outcome.state === 'failed') setStep({ kind: 'result', ...added, problem: outcome.reason })
   }
 
   return (
@@ -247,15 +269,18 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
       ) : step.kind === 'claude-ai' ? (
         claudeAi === null ? null : <AddToClaudeAi entry={step.entry} project={project} account={claudeAi.account} call={call} onClose={onClose} />
       ) : step.kind === 'form' ? (
-        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} onLate={onLate} call={call} />
+        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} onLate={onLate} call={call} signIns={signIns} />
       ) : (
         <div className="w-int-dialog__body" data-testid="add-integration-result">
           <p className="w-int__note">
             <b>{step.label}</b> is on this Machine and enabled in {project.name}.
           </p>
-          <p data-testid="add-integration-result-status" data-status={step.status?.state ?? 'none'}>
-            {step.problem ?? (step.status === null ? null : whyNot(step.status)) ?? `Signed in${step.tools === null ? '' : ` · ${step.tools}`}`}
-          </p>
+          {signIns.running[step.id] !== undefined ? null : (
+            <p data-testid="add-integration-result-status" data-status={step.status?.state ?? 'none'}>
+              {step.problem ?? (step.status === null ? null : whyNot(step.status)) ?? `Signed in${step.tools === null ? '' : ` · ${step.tools}`}`}
+            </p>
+          )}
+          <SignInLines id={step.id} signIns={signIns} machine={null} reason={false} onUseWindow={() => void inWindow(step)} />
           <div className="w-int-dialog__foot">
             <Button variant="primary" onClick={onDone} data-testid="add-integration-done">
               Done
@@ -305,9 +330,10 @@ interface ServiceFormProps {
   project: { id: string; name: string }
   labels: readonly string[]
   onClose: () => void
-  onAdded: (result: { label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }) => void
-  onLate: ((failed: string | null) => void) | undefined
+  onAdded: (result: Added) => void
+  onLate: AddIntegrationDialogProps['onLate']
   call: typeof invoke
+  signIns: SignIns
 }
 
 /** What a failed sign-in of a row that does not say how it signs in adds: the ways left. */
@@ -319,9 +345,16 @@ function whyNot(status: IntegrationStatus): string | null {
   return status.state === 'needs-sign-in' ? 'Sign-in needed: the service did not take the sign-in.' : null
 }
 
-function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }: ServiceFormProps) {
+/** The status and the price of the tools of an Integration whose sign-in held; nothing when the check itself failed. */
+async function checked(call: typeof invoke, projectId: string, id: string): Promise<Partial<Pick<Added, 'status' | 'tools'>>> {
+  const listed = await call('integrations.tools', { projectId, id })
+  if (!listed.ok) return {}
+  return { status: listed.value.status, tools: listed.value.tools === null ? null : costText(listed.value.tools, 'all') }
+}
+
+function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, signIns }: ServiceFormProps) {
   /** Told once this window is gone: `why` with the label, which main has put before some errors itself. */
-  const late = (why: string | null): void => onLate?.(why === null || why.startsWith(label.trim()) ? why : `${label.trim()}: ${why}`)
+  const late = (why: string | null, signInOf?: string): void => onLate?.(why === null || why.startsWith(label.trim()) ? why : `${label.trim()}: ${why}`, signInOf)
   const fromServer = entry.authFrom === 'server'
   const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.
@@ -341,6 +374,8 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
   const [gh, setGh] = useState<{ account: string; warning: string } | null>(null)
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
+  /** The Integration whose sign-in this form runs, once it is added. */
+  const [signing, setSigning] = useState<string | null>(null)
   const id = useId()
   // The window closed under a running sign-in or check (Esc, Cancel, a press outside): submit() goes on without it.
   const gone = useRef(false)
@@ -443,28 +478,28 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
       if (signed.ok) status = signed.value.status
       else failed = signed.error
     } else if (authNow === 'oauth') {
-      // The service's sign-in window; a sign-in that did not finish leaves the Integration added, needing one.
-      const signed = await call('integrations.signIn', { projectId: project.id, id: integrationId })
-      if (signed.ok) status = { state: 'signed-in' }
-      else failed = fromServer ? `${signed.error} ${OTHER_WAYS}` : signed.error
+      // The service's page in the browser; a sign-in that did not finish leaves the Integration added, needing one.
+      setSigning(integrationId)
+      const signed = await signIns.signIn(project.id, integrationId, 'browser')
+      if (signed.state === 'signed-in') status = { state: 'signed-in' }
+      else if (signed.state === 'cancelled') failed = 'The sign-in was cancelled. Sign in from its row when you are ready.'
+      else failed = fromServer ? `${signed.reason} ${OTHER_WAYS}` : signed.reason
     } else if (secrets.length > 0) {
       const kept = await keepSecrets(integrationId, secrets)
       if ('problem' in kept) failed = kept.problem
       else status = kept.status
     } else status = { state: 'signed-in' }
     // The window is gone: the section tells a failure, reads the list again and asks for the tools itself.
-    if (gone.current) return late(failed ?? (status === null ? null : whyNot(status)))
+    if (gone.current) return late(failed ?? (status === null ? null : whyNot(status)), authNow === 'oauth' ? integrationId : undefined)
     let tools: string | null = null
     // The tools are asked only of an Integration whose sign-in held: nothing starts after a failure.
     if (failed === null && status?.state !== 'needs-sign-in') {
-      const listed = await call('integrations.tools', { projectId: project.id, id: integrationId })
-      if (listed.ok) {
-        status = listed.value.status
-        tools = listed.value.tools === null ? null : costText(listed.value.tools, 'all')
-      }
+      const found = await checked(call, project.id, integrationId)
+      status = found.status ?? status
+      tools = found.tools ?? null
     }
     setBusy(false)
-    onAdded({ label: label.trim(), status, problem: failed, tools })
+    onAdded({ id: integrationId, label: label.trim(), status, problem: failed, tools })
   }
 
   const field = (key: string, text: string, input: ReactNode, help?: ReactNode) => (
@@ -628,8 +663,11 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
           {problem}
         </p>
       )}
+      {/* There before the sign-in too: its live region tells what changes in it. */}
+      <SignInLines id={signing ?? ''} signIns={signIns} machine={null} onUseWindow={() => undefined} />
       <div className="w-int-dialog__foot">
-        <Button onClick={onClose}>Cancel</Button>
+        {/* The sign-in has a Cancel of its own; closed, the window leaves it to the Integration's row. */}
+        <Button onClick={onClose}>{signing === null ? 'Cancel' : 'Close'}</Button>
         <Button variant="primary" disabled={busy || (fromServer && told === null)} onClick={() => void submit()} data-testid="add-integration-save">
           {authNow === 'oauth' ? (busy ? 'Signing in…' : wayName(entry, 'oauth')) : busy ? 'Checking…' : 'Add'}
         </Button>

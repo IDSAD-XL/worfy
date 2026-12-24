@@ -20,11 +20,11 @@ export type DutyActionMode = z.infer<typeof dutyActionModeSchema>
 /**
  * The actions a duty may have. `wake-orchestrator` and `continue-session` are the closed list of main (ticket 08);
  * `fix-session` proposes a Session that fixes the red CI of the main branch; `open` opens the item's subject;
- * `summary` writes the morning summary. `pr-follow` («Fix checks», «Resolve conflicts», «Address comments» on a PR)
- * and `autopilot-start` (the Start Autopilot dialog) are main's own functions with their own checks, which the
- * Assistant reaches through `worfy-app` (ticket 09).
+ * `pr-follow` («Fix checks», «Resolve conflicts», «Address comments» on a PR) and `autopilot-start` (the Start
+ * Autopilot dialog) are main's own functions with their own checks, which the Assistant reaches through `worfy-app`
+ * (ticket 09).
  */
-export const DUTY_ACTIONS = ['open', 'wake-orchestrator', 'continue-session', 'fix-session', 'summary', 'pr-follow', 'autopilot-start'] as const
+export const DUTY_ACTIONS = ['open', 'wake-orchestrator', 'continue-session', 'fix-session', 'pr-follow', 'autopilot-start'] as const
 export type DutyAction = (typeof DUTY_ACTIONS)[number]
 
 /**
@@ -41,7 +41,6 @@ export const DUTY_ACTION_ALLOWED_MODES: Readonly<Record<DutyAction, readonly Dut
   'wake-orchestrator': DUTY_ACTION_MODES,
   'continue-session': DUTY_ACTION_MODES,
   'fix-session': DUTY_ACTION_MODES,
-  summary: DUTY_ACTION_MODES,
   'pr-follow': ['ask', 'hand-over'],
   'autopilot-start': DUTY_ACTION_MODES,
 })
@@ -105,8 +104,6 @@ export type MemoryRule = z.infer<typeof memoryRuleSchema>
 export type DutyTrigger =
   /** Items of these sources; of these kinds only, when `kinds` is given. */
   | { kind: 'items'; match: readonly { source: string; kinds?: readonly string[] }[] }
-  /** The morning: the summary of the night (the waking is ticket 06). */
-  | { kind: 'morning' }
   /** A rule of a Project. */
   | { kind: 'rule'; when: ProjectRuleWhen; quietMinutes: number }
 
@@ -159,15 +156,13 @@ export const BUILTIN_DUTIES: readonly DutyDefinition[] = Object.freeze([
     actions: { open: 'hand-over', 'pr-follow': 'ask' },
     thresholdMinutes: 15,
   },
-  { id: 'morning-summary', title: 'Morning summary', trigger: { kind: 'morning' }, actions: { summary: 'self' } },
   ...SOURCE_CHECK_KINDS.map((kind): DutyDefinition => ({ id: sourceDutyId(kind), title: `${kind[0]!.toUpperCase()}${kind.slice(1)}`, trigger: { kind: 'items', match: [{ source: kind }] }, actions: { open: 'hand-over' } })),
 ])
 
 /** The sources a trigger covers. */
 export function triggerSources(trigger: DutyTrigger): string[] {
   if (trigger.kind === 'items') return trigger.match.map((each) => each.source)
-  if (trigger.kind === 'rule') return 'task' in trigger.when ? ['session'] : [trigger.when.item.source ?? 'any']
-  return []
+  return 'task' in trigger.when ? ['session'] : [trigger.when.item.source ?? 'any']
 }
 
 /** A duty with the user's choices, its counters and its pause, as main shows it. */

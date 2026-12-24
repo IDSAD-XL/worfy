@@ -14,7 +14,7 @@ import { openItem } from './open'
 import { closeCard, itemAction, prepareItem, rate, snoozeItem, undoDislike, type GoneItem } from './useAssistant'
 
 /**
- * The text of a message the Assistant wrote — in the Chat and the morning summary of Summary — as Markdown, with the
+ * The text of a message the Assistant wrote in the Chat, as Markdown, with the
  * renderer of the Session view (markdown/Markdown.tsx, `breaks` as the transcript has it; worfy-polish ticket 162).
  * That renderer keeps raw HTML as text and loads no image. An answer may quote outside text from a source
  * (worfy-assistant ticket 09): its http(s):// links still open, in the browser, so `showLinkHost` puts the host a link
