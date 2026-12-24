@@ -367,6 +367,16 @@ describe('a Node that goes', () => {
     expect(Object.keys(stored()).sort()).toEqual(['p1/elsewhere/s1', 'p1/kept/s1', 'p2/gone/s1'])
     expect(quotes.readQuotes(quotes.quoteKey('p1', 'gone', 's1'))).toBe(quotes.EMPTY_QUOTES)
   })
+
+  it('takes the popover open in its Session along, a first comment not saved yet too (worfy-polish ticket 359)', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const open = { opened: 'o1', id: null, anchor: 'm1#0', start: 0, end: 4, quote: 'quot', messageAt: null, text: 'Keep it.', images: [], reading: 0, error: null, was: { text: '', images: 0 } }
+    const [archived, kept] = ['archived', 'kept'].map((id) => quotes.quoteKey('p1', id, 's1')) as [string, string]
+    quotes.putQuotePopover(archived, open)
+    quotes.putQuotePopover(kept, { ...open, opened: 'o2' })
+    quotes.dropGoneQuotes('p1', layout(node('archived'), node('kept')), layout(node('archived', true), node('kept')))
+    expect([quotes.quotePopover(archived), quotes.quotePopover(kept)?.opened]).toEqual([null, 'o2'])
+  })
 })
 
 describe('a storage that fails', () => {
