@@ -32,7 +32,7 @@ export interface ReadOnlyLine {
 export interface ReadOnlyLineInput {
   /** The view shows one Subagent's transcript. */
   subagent: boolean
-  /** Where the Session was started (session-source.ts); null while nothing says. */
+  /** Where the Session was started (session-source.ts); null while nothing says, or not all that decides is loaded. */
   source: SessionRow['source'] | null
   /** It is the current conversation of the Project's Orchestrator. */
   orchestrator: boolean

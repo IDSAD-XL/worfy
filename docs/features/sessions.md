@@ -352,7 +352,8 @@ custom title, then the AI title, then the first prompt.
 **Where a Session was started.** The history and the read-only view of a Session ([Transcripts](transcripts-and-usage.md))
 go by one rule. A Session worfy runs or has a Node of is worfy's. So is a finished one the Agent SDK wrote that no Node
 names, such as an earlier conversation of the Orchestrator. Any other is of Claude desktop or a terminal, as its
-transcript records, else as its read-only Node says. In the read-only view the Orchestrator's current conversation has
+transcript records. Where the transcript names no place, or only the Agent SDK, the read-only Node says it, else the
+live process. In the read-only view the Orchestrator's current conversation has
 Open, which leads to the Orchestrator; another Session of worfy that does not run has Resume. A Session of worfy that a
 process outside worfy runs now, such as `claude --resume` in a terminal, says "Still running in terminal" or "Still
 running in Claude desktop", and Resume comes back when that process ends.

@@ -4,7 +4,7 @@ import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { flattenSubagents, type SubagentStatus } from '../../shared/transcript/subagents'
-import { externalSource, readSessionNodeData, readWorfySessionNodeData, sessionStatus } from '../claude-home/session-nodes'
+import { readSessionNodeData, readWorfySessionNodeData, sessionStatus } from '../claude-home/session-nodes'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { useSubagentTree } from '../claude-home/subagents'
@@ -160,7 +160,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const inWorfy = runView !== undefined || (own !== undefined && ownRuns) || (isOrchestrator && orchestratorRuns)
   /** Where Open leads. */
   const liveNodeId = runView?.nodeId ?? (isOrchestrator ? orchestratorNode?.id : own?.id)
-  const known = useKnownSessions(projectId, nodes, history)
+  const known = useKnownSessions(projectId, nodes, history, live)
   const readOnly = useReadOnly()
   // «Fork from here» (fork.ts) on a plain Session of worfy on Claude Code; a Session started elsewhere, a Subagent: none.
   const ownData = own === undefined ? null : readWorfySessionNodeData(own.data)
@@ -188,22 +188,19 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
     titleTooltip = `Subagent ${subagent?.name ?? type ?? agentId}`
   }
   const cwd = session?.cwd ?? data?.cwd ?? recorded?.cwd
-  // Where it was started, by the rule of History; null while neither a Node, the history nor the registry names it.
-  const startedIn =
-    recorded === undefined && session === undefined && !known.worfy.has(sessionId) && !known.external.has(sessionId)
-      ? null
-      : sessionSource(
-          { sessionId, entrypoint: recorded?.entrypoint ?? session?.entrypoint, live: live === undefined ? recorded?.live === true : session !== undefined, vendor, origin: recorded?.origin },
-          known,
-        )
+  // Where it was started, by the rule of History; null while neither a Node, the history nor the registry names it, and
+  // until the Layout and the live list came: without them the Orchestrator's current conversation, or a Session alive in
+  // a terminal, would look like one to resume, and main would start a second process over its transcript.
+  const named = recorded !== undefined || known.worfy.has(sessionId) || known.external.has(sessionId) || known.live.has(sessionId)
+  const startedIn = nodes === undefined || live === undefined || !named ? null : sessionSource({ sessionId, entrypoint: recorded?.entrypoint, vendor, origin: recorded?.origin }, known)
   const line = readOnlyLine({
     subagent: agentId !== undefined,
     source: startedIn,
     orchestrator: isOrchestrator,
     running: inWorfy,
-    elsewhere: session === undefined ? null : externalSource(session.entrypoint),
+    elsewhere: known.live.get(sessionId) ?? null,
     // main continues a thread of another Vendor on the Node that names it (HistoryPopover.tsx makes one first).
-    resumable: own !== undefined || vendor === undefined || vendor === UNNAMED_VENDOR,
+    resumable: own !== undefined || known.external.has(sessionId) || vendor === undefined || vendor === UNNAMED_VENDOR,
   })
   // Transcript | Sequence (worfy-agent-turn ticket 05); opened on a turn, Sequence at it (ticket 08).
   const modes = useSessionMode(null, turn)

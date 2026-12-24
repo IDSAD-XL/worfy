@@ -119,7 +119,7 @@ export interface HistoryPopoverProps {
 export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   const { live, history, error } = useClaudeHome(project.path)
   const layout = useLayout(project.id).state
-  const known = useKnownSessions(project.id, layout?.layout.nodes, history)
+  const known = useKnownSessions(project.id, layout?.layout.nodes, history, live)
   const rows = useMemo(() => history.slice(0, HISTORY_ROWS), [history])
   const liveKey = (live ?? []).map((session) => `${session.sessionId}:${session.status}`).join(',')
   // main's rule of Resume reads the Claude home: a Codex thread is not asked about.

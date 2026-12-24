@@ -125,8 +125,9 @@ refusal of Resume shows next to the button. While worfy runs that Session, the l
 shows the live view. The Orchestrator's current conversation reads "The Orchestrator's conversation" while it does not
 run, with Open to the Orchestrator. A Session of worfy that a process outside worfy runs reads "Still running in terminal"
 or "Still running in Claude desktop" and has no Resume until that process ends. Where a Session was started goes by the
-rule of the history ([Sessions](sessions.md)). A Codex thread worfy started that has no Node reads "Read-only: started in
-worfy": its Resume is in the history. A Codex thread started outside worfy opens there too: its transcript is read from Codex, whole, its answers
+rule of the history ([Sessions](sessions.md)). Until the Canvas's Nodes and the live Sessions are read, the line is
+"Read-only" with no button. A Codex thread worfy started has Resume while a Node names it, a read-only one too; without a
+Node it reads "Read-only: started in worfy", and its Resume is in the history. A Codex thread started outside worfy opens there too: its transcript is read from Codex, whole, its answers
 are labelled `codex`, and its chip says `unknown`, because Codex does not say whether the thread still runs. While a Subagent's transcript is open, the back arrow or ⌘[ goes to what started it.
 
 #### Windows

@@ -284,6 +284,65 @@ describe('where the Session was started, by the rule of History', () => {
     expect(shown()).toEqual({ line: 'Still running in terminal', source: `worfy · ${ROOT}`, actions: [] })
   })
 
+  it('a Session of worfy without a Node of its own, continued in Claude desktop, is of Claude desktop: by its Node, else by its process', async () => {
+    nodes = [sessionNode(PALETTE, { sessionId: SESSION, origin: 'external', source: 'desktop', cwd: ROOT })]
+    recorded({ entrypoint: 'sdk-ts' })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in Claude desktop', source: 'Claude desktop', actions: [] })
+  })
+
+  it('the same without its Node, while its process runs', async () => {
+    recorded({ entrypoint: 'sdk-ts' })
+    live('claude-desktop')
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only: started in Claude desktop', source: 'Claude desktop', actions: [] })
+  })
+
+  it('offers nothing before the Layout came: the Session may be the current conversation of the Orchestrator', async () => {
+    recorded({ entrypoint: 'sdk-ts' })
+    delete answers['layout.get']
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Read-only', source: ROOT, actions: [] })
+  })
+
+  it('offers nothing before the live list came: the Session may run in a terminal', async () => {
+    nodes = [PRODUCT_NODE]
+    delete answers['claudeHome.sessions']
+    delete answers['claudeHome.watchLive']
+    delete answers['claudeHome.live']
+    await openReadOnly()
+    expect(shown()).toEqual({ line: 'Read-only', source: '', actions: [] })
+  })
+
+  it('a Session whose view on its Session Node is closed does not run', async () => {
+    recorded({ entrypoint: 'sdk-ts' })
+    answers['sessions.views'] = () => ({ views: [liveView('closed')] })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Not running — Resume to continue', source: `worfy · ${ROOT}`, actions: ['Resume'] })
+  })
+
+  it('a view of another Project does not make it run in this one', async () => {
+    recorded({ entrypoint: 'sdk-ts' })
+    answers['sessions.views'] = () => ({ views: [{ ...liveView('busy'), projectId: 'beta-0000000b' }] })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Not running — Resume to continue', source: `worfy · ${ROOT}`, actions: ['Resume'] })
+  })
+
+  it.each([
+    ["worfy's own", { origin: 'worfy', vendor: 'codex', sessionId: SESSION }],
+    ['read-only, after Show in History', { origin: 'external', source: 'terminal', cwd: ROOT, vendor: 'codex', sessionId: SESSION }],
+  ])('a Codex thread worfy started has Resume while a Node names it (%s)', async (_name, data) => {
+    nodes = [sessionNode('node-codex', data)]
+    recorded({ vendor: 'codex', origin: 'worfy' })
+    await openReadOnly(PALETTE)
+    expect(shown()).toEqual({ line: 'Not running — Resume to continue', source: `worfy · ${ROOT}`, actions: ['Resume'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    expect(resumes()).toEqual([{ projectId: PROJECT, sessionId: SESSION }])
+  })
+
   it('the history says a Session is live, the registry no longer does: it is finished, and worfy\'s', async () => {
     recorded({ entrypoint: 'sdk-ts', live: true })
     await openReadOnly(PALETTE)

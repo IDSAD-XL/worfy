@@ -29,19 +29,23 @@ const node = (id: string, kind: string, data: Record<string, unknown>) => ({ id,
 let sessions: HistorySession[]
 let nodes: ReturnType<typeof node>[]
 let views: SessionNodeView[]
+/** Live processes of the registry with another `entrypoint` than their transcript's; the others are those of `sessions` marked live. */
+let liveAs: Record<string, string>
+const live = () => sessions.filter((session) => session.live).map((session) => ({ sessionId: session.sessionId, pid: 1, cwd: ROOT, status: 'idle', entrypoint: liveAs[session.sessionId] ?? session.entrypoint }))
 
 beforeEach(() => {
   vi.resetModules()
   sessions = []
   nodes = []
   views = []
+  liveAs = {}
   const bridge = {
     invoke: (channel: string) => {
       const value: unknown =
         channel === 'claudeHome.sessions'
-          ? { live: [], history: sessions }
+          ? { live: live(), history: sessions }
           : channel === 'claudeHome.live'
-            ? { live: [] }
+            ? { live: live() }
             : channel === 'layout.get'
               ? { projectId: PROJECT.id, layout: { nodes, viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }
               : channel === 'sessions.views'
@@ -121,6 +125,13 @@ describe('History: where a Session was started', () => {
 // a terminal, puts the thread's read-only Node with its Vendor on the Canvas, then resumes it there.
 // One rule for History and for the read-only view of a Session (session-source.ts, worfy-polish ticket 375).
 describe('History: a transcript that records no place', () => {
+  it('one of the Agent SDK goes by its read-only Node, else by its live process', async () => {
+    nodes = [node('session:s1', 'session', { sessionId: 's1', origin: 'external', source: 'desktop', cwd: ROOT })]
+    sessions = [history('s1', 'sdk-ts'), history('s2', 'sdk-ts', true), history('s3', 'sdk-ts')]
+    liveAs = { s2: 'claude-desktop' }
+    await expectSources({ s1: 'desktop', s2: 'desktop', s3: 'worfy' })
+  })
+
   it('goes by its read-only Node, else it is of a terminal', async () => {
     nodes = [node('session:s1', 'session', { sessionId: 's1', origin: 'external', source: 'desktop', cwd: ROOT })]
     sessions = [history('s1', undefined), history('s2', undefined)]
