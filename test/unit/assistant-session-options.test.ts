@@ -85,13 +85,35 @@ describe('the Session of the Assistant: only the tools of worfy-app (boundary 1)
   })
 })
 
-describe('the Session of the Assistant: each wake is a new Session', () => {
+describe('the Session of the Assistant: each automatic wake is a new Session', () => {
   it('starts under the id it is given and resumes nothing', () => {
     const opts = options()
     expect(opts.sessionId).toBe('b6f0c3c4-5f00-4d4e-9b70-000000000001')
     expect(opts.resume).toBeUndefined()
     expect(opts.continue).toBeUndefined()
     expect(opts.persistSession).toBe(false)
+  })
+})
+
+// worfy-polish ticket 371: the messages of the user go on in one Session, with the rights of a wake's and no more.
+describe('the Session of the Chat', () => {
+  it.each(['new', 'resume'] as const)('%s: the tools, the bans, the confirmations, the model and the folder are those of a wake; only the conversation is its own', (chat) => {
+    const OWN = ['sessionId', 'resume', 'persistSession', 'settings', 'systemPrompt', 'env']
+    const rights = (opts: object) => Object.fromEntries(Object.entries(opts).filter(([key]) => !OWN.includes(key)))
+    const [wake, conversation] = [options(), options({ chat })]
+    expect(rights(conversation)).toEqual(rights(wake))
+    expect(Object.keys(rights(wake))).toEqual(expect.arrayContaining(['tools', 'allowedTools', 'disallowedTools', 'permissionMode', 'mcpServers', 'managedSettings', 'settingSources', 'maxTurns', 'model', 'cwd', 'plugins']))
+    expect(conversation.settings).toEqual({ idleCompaction: false })
+    expect(conversation.systemPrompt).toEqual({ ...(wake.systemPrompt as object), snapshot: false })
+    expect(conversation.env).toEqual({ ...wake.env, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' })
+    expect(conversation.persistSession).toBe(true)
+  })
+
+  it('a new one starts under its id, a later message resumes it: never both, nor the last Session of the folder', () => {
+    const id = 'b6f0c3c4-5f00-4d4e-9b70-000000000001'
+    expect([options({ chat: 'new' }).sessionId, options({ chat: 'new' }).resume]).toEqual([id, undefined])
+    expect([options({ chat: 'resume' }).sessionId, options({ chat: 'resume' }).resume]).toEqual([undefined, id])
+    expect(options({ chat: 'resume' }).continue).toBeUndefined()
   })
 })
 

@@ -172,6 +172,8 @@ export interface RecordedRequest {
   last: string
   /** The names of the tools the request offered. */
   tools: string[]
+  /** The model asked for. */
+  model: string
   /** Every message, the first and the last among them: what the model sees of the conversation. */
   messages: string[]
 }
@@ -217,7 +219,7 @@ export async function startScriptedStandIn(chains: ScriptedChain[]): Promise<Scr
         return
       }
       const first = textOf(messages[0]?.content)
-      requests.push({ system: textOf(json.system), first, last: textOf(messages.at(-1)?.content), tools, messages: messages.map((message) => textOf(message.content)) })
+      requests.push({ system: textOf(json.system), first, last: textOf(messages.at(-1)?.content), tools, model: String(json.model), messages: messages.map((message) => textOf(message.content)) })
       const next = chains.find((chain) => first.includes(chain.marker))?.calls.find((call) => !answered.has(call.id))
       if (next !== undefined && tools.includes(next.name)) {
         toolUse(res, next)

@@ -21,7 +21,7 @@ import { CHAT_COMPACT_AFTER_MS } from '../../src/main/assistant/session/chat'
 import { memoryChatState } from '../../src/main/assistant/session/chat-store'
 import { SessionMemory } from '../../src/main/assistant/session/memory'
 import { AssistantSessions, type AssistantQuery, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
-import { assistantSessionOptions } from '../../src/main/vendors/claude/assistant-session'
+import { ASSISTANT_SESSION_MODEL, assistantSessionOptions } from '../../src/main/vendors/claude/assistant-session'
 import { ASSISTANT_SESSION_KIND, SESSION_KIND_VARIABLE } from '../../src/main/vendors/claude/options'
 import { claudeEnv, startMessagesApiStandIn, startScriptedStandIn, type ScriptedToolUse } from '../../src/main/harness/contract/messages-api-stand-in'
 import { ms } from '../time-scale'
@@ -155,6 +155,7 @@ async function chat() {
     /** What the next Claude Code gets: a new build, or a changed setting, between two messages. */
     instructions: 'You are the Assistant of worfy in a test.',
     tool: 'items_list',
+    model: ASSISTANT_SESSION_MODEL as string,
     now: Date.parse('2026-12-24T10:00:00Z'),
     specs: [] as AssistantSessionSpec[],
     calls: [] as UsageCallInput[],
@@ -181,6 +182,7 @@ async function chat() {
       // The options' own variables (the kind of the Session, how a failed start is told) over the test's environment.
       options: {
         ...options,
+        model: c.model,
         env: { ...claudeEnv(standIn, home), ...options.env },
         spawnClaudeCodeProcess: ({ command, args, cwd: dir, env }) => (child = spawn(command, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })),
       },
@@ -216,12 +218,12 @@ async function chat() {
 }
 
 describe('the Chat of the Assistant on the real Claude Code: one conversation (worfy-polish ticket 371)', () => {
-  it('a resumed Session keeps its id and what was said, and takes the rules and the tools of the new start; its cost is a running total', async () => {
+  it('a resumed Session keeps its id and what was said, and takes the model, the rules and the tools of the new start; its cost is a running total', async () => {
     const c = await chat()
     const first = await c.say('The plan is called Blue Heron.')
     expect(first, c.logs.join('\n')).toMatchObject({ outcome: 'answered', text: 'done' })
     c.restart()
-    Object.assign(c, { instructions: 'You are the Assistant of a newer worfy.', tool: 'projects_list' })
+    Object.assign(c, { instructions: 'You are the Assistant of a newer worfy.', tool: 'projects_list', model: 'sonnet' })
     const second = await c.say('What is it called?')
     expect(second, c.logs.join('\n')).toMatchObject({ outcome: 'answered', sessionId: first.sessionId })
     expect(c.specs.map((spec) => spec.chat)).toEqual(['new', 'resume'])
@@ -234,6 +236,7 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
     expect(two.system).not.toContain('You are the Assistant of worfy in a test.')
     expect(two.tools).toContain('mcp__worfy-app__projects_list')
     expect(two.tools).not.toContain('mcp__worfy-app__items_list')
+    expect([one.model, two.model]).toEqual([expect.stringContaining('opus'), expect.stringContaining('sonnet')])
     // The same request twice: were the totals of Claude Code taken as the cost of a message, the second would cost double.
     expect(c.calls).toHaveLength(2)
     expect(c.calls[0]!.usage.outputTokens).toBeGreaterThan(0)
