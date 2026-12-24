@@ -45,20 +45,23 @@ Code: `src/main/layout/trash.ts:304-306` · key lines: 305
 
 ## 4. Окно ставит имя вместо id
 
-Code: `src/renderer/canvas/history.ts:928-935` · key lines: 930, 934
+Code: `src/renderer/canvas/history.ts:928-938` · key lines: 935, 937
 
 ```ts
 export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
   const kind = node?.kind ?? entry?.kind
   const shown = title ?? entry?.title ?? (node && nodeTitle(node))
-  const name = `${shown == null ? 'this ' : ''}${kind === undefined ? 'Node' : kindLabel(kind)}${shown == null ? '' : ` “${shown}”`}`
-  const ids: unknown[] = [node?.id, node?.data.cardId, entry?.nodeId, entry?.label]
   const said = failureReason('trash.put', failureReason('trash.restore', reason))
-  return said.replace(/(?:\ba )?\b(?:(?:Node|Card)(?: with id)?|entry) (\S+?)(?=[:;]? |$)/gi, (words, id: string) => (ids.includes(id) ? name : words))
+  const label = kind === undefined ? 'Node' : kindLabel(kind)
+  // Without a title: "no such Note", and "this Node" beside words about its Session ("A Session runs on Node <id>").
+  const nameAfter = (no: string): string =>
+    shown != null ? `${no}${label} “${shown}”` : no !== '' ? `${no}such ${label}` : `this ${/\bSession\b/.test(said) ? 'Node' : label}`
+  const ids: unknown[] = [node?.id, node?.data.cardId, entry?.nodeId, entry?.label]
+  return said.replace(/(\bno )?(?:\ba )?\b(?:(?:Node|Card)(?: with id)?|entry) (\S+?)(?=[:;]? |$)/gi, (words, no: string | undefined, id: string) => (ids.includes(id) ? nameAfter(no ?? '') : words))
 }
 ```
 
-- Что делает: убирает имя канала и заменяет id Node-а, Card или записи Trash на вид и заголовок; без заголовка — «this Note».
+- Что делает: убирает имя канала и заменяет id Node-а, Card или записи Trash на вид и заголовок; без заголовка — «this Note» или «no such Note».
 - Почему здесь: заголовок Session знает окно, а не main, поэтому замена в `history.ts`, рядом с toast-ом шага.
 - Без него: toast показывал бы «Node session:3f2a…», и у старого worfy на другой машине тоже.
 - Требование: [Что делаем](../issues/407-undo-архива-и-ложное-changed-elsewhere.md#что-делаем)
@@ -128,7 +131,7 @@ Code: `src/renderer/canvas/nodes/NoteNode.tsx:117-123` · key lines: 117, 120
 ## 9. Как проверено
 
 - Test-ы Canvas, Layout, Note, Trash и всех, кто подменяет `src/renderer/ipc`, 303 файла: exit 0. Изменённые файлы с `--repeats 9`: exit 0 (`note-unsaved.test.tsx` двумя частями).
-- `pnpm typecheck`, `pnpm lint`: exit 0. 27 mutant-ов красные.
+- `pnpm typecheck`, `pnpm lint`: exit 0. 33 mutant-а красные.
 - gate fast не запускался: полный run делает CI. Две настоящие машины, окно Electron и Windows не проверялись.
 
 ## Проверить себя
@@ -143,4 +146,4 @@ Code: `src/renderer/canvas/nodes/NoteNode.tsx:117-123` · key lines: 117, 120
 
 ### 3. Почему id остаётся в словах main, если человек его не видит?
 Ответ: main пишет отказ в журнал, а имя вместо id ставит окно: только оно знает заголовок Session.
-Строки: `src/renderer/canvas/history.ts:928-935`
+Строки: `src/renderer/canvas/history.ts:928-938`

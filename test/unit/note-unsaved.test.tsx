@@ -38,6 +38,8 @@ class Main {
   held: (() => void)[] | null = null
   readonly calls: string[] = []
   readonly written: unknown[] = []
+  /** The data of the last write, as it was sent. */
+  sent: unknown
   readonly handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
 
   state() {
@@ -60,6 +62,7 @@ class Main {
     }
     const { op } = input as { op: { op: string; data: { text: string; textWrite?: string }; textOver?: string[] } }
     expect(op.op).toBe('patchData')
+    this.sent = op.data
     this.beforeWrite?.()
     this.beforeWrite = null
     // As src/main/layout/store.ts does (test/contract/layout-store.test.ts).
@@ -939,6 +942,8 @@ describe('a note of this Machine', () => {
     main.calls.length = 0
     await type('typed')
     expect(main.calls).toEqual(['layout.apply'])
+    // No id of the write beside the text: only the window of a Linked machine sends one.
+    expect(main.sent).toStrictEqual({ text: 'typed' })
     expect(mark()).toBeNull()
     fireEvent.change(field(), { target: { value: 'typed just before' } })
     fireEvent(window, new Event('pagehide'))

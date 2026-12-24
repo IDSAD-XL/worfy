@@ -713,6 +713,23 @@ describe('the selection toolbar, the Command palette and Focus mode', () => {
     expect(screen.getByRole('textbox', { name: 'New tag' })).toBeTruthy()
   })
 
+  it('a refused Delete names a Session by the title its Node shows', async () => {
+    const node = { ...TAGGED, id: 'session:s1', kind: 'session', data: { origin: 'external', source: 'terminal', sessionId: 'S-none-1234', cwd: '/repos/shop', name: 'Fix the login' } } as unknown as LayoutNode
+    await windowOn(M, false, {
+      'layout.get': { projectId: PROJECT, layout: { version: 1, nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
+      'browser.control.list': { controls: [] },
+      'trash.put': new Error('trash.put failed: Node session:s1 has a running Session; close it before deleting the Node'),
+    })
+    const toolbar = await import('../../src/renderer/canvas/overlays/SelectionToolbar')
+    render(
+      <ReactFlowProvider>
+        <toolbar.DeleteSection nodes={[node]} />
+      </ReactFlowProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
+  })
+
   it('read-only: "Show family" stays active beside the inactive Pin — it only moves the camera', async () => {
     await windowOn(M, true)
     const toolbar = await import('../../src/renderer/canvas/overlays/SelectionToolbar')

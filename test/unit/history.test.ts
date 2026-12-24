@@ -2,7 +2,7 @@
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
+import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
@@ -1048,6 +1048,22 @@ describe('history: deleting to the trash', () => {
     expect(refusedText()).toBe('Redo did not finish: Note “Buy milk” is no longer on the Canvas: there is nothing to delete')
     const busy: TrashClient = { ...refusing(session, null, {}, () => 'Fix the login'), put: () => Promise.resolve({ ok: false, error: 'Node session:3f2a has a running Session; close it before deleting the Node' }) }
     expect(await trashRecorded(PROJECT, session.id, busy)).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
+  })
+
+  it.each([
+    ['The trash has no entry 1766600000000-0a1b2c3d', 'The trash has no such Session', 'The trash has no Session “Fix the login”'],
+    ['The Layout has no Node with id session:3f2a', 'The Layout has no such Session', 'The Layout has no Session “Fix the login”'],
+    ['The Layout has a Node with id session:3f2a again; remove it before restoring', 'The Layout has this Session again; remove it before restoring', 'The Layout has Session “Fix the login” again; remove it before restoring'],
+    ['A Session runs on Node session:3f2a; close the Session before deleting its Node', 'A Session runs on this Node; close the Session before deleting its Node', 'A Session runs on Session “Fix the login”; close the Session before deleting its Node'],
+    ['Node session:3f2a has a running Session; close it before deleting the Node', 'this Node has a running Session; close it before deleting the Node', 'Session “Fix the login” has a running Session; close it before deleting the Node'],
+  ])('a refusal, of an older worfy too, reads right without a title and with one: %s', (reason, untitled, titled) => {
+    const entry: TrashEntry = { label: '1766600000000-0a1b2c3d', trashedAt: 1, nodeId: session.id, kind: 'session', title: null, hasFiles: false }
+    expect(trashReason(reason, { node: session, entry })).toBe(untitled)
+    expect(trashReason(reason, { node: session, entry, title: 'Fix the login' })).toBe(titled)
+  })
+
+  it('the title stands only for the ids of its own Node: another Node a refusal names keeps its id', () => {
+    expect(trashReason('Node other is pinned over Node 7c1e', { node: milk })).toBe('Node other is pinned over Note “Buy milk”')
   })
 
   it('a refused delete is not a step', async () => {

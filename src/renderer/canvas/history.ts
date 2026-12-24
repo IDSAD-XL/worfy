@@ -928,10 +928,13 @@ export interface TrashClient {
 export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
   const kind = node?.kind ?? entry?.kind
   const shown = title ?? entry?.title ?? (node && nodeTitle(node))
-  const name = `${shown == null ? 'this ' : ''}${kind === undefined ? 'Node' : kindLabel(kind)}${shown == null ? '' : ` “${shown}”`}`
-  const ids: unknown[] = [node?.id, node?.data.cardId, entry?.nodeId, entry?.label]
   const said = failureReason('trash.put', failureReason('trash.restore', reason))
-  return said.replace(/(?:\ba )?\b(?:(?:Node|Card)(?: with id)?|entry) (\S+?)(?=[:;]? |$)/gi, (words, id: string) => (ids.includes(id) ? name : words))
+  const label = kind === undefined ? 'Node' : kindLabel(kind)
+  // Without a title: "no such Note", and "this Node" beside words about its Session ("A Session runs on Node <id>").
+  const nameAfter = (no: string): string =>
+    shown != null ? `${no}${label} “${shown}”` : no !== '' ? `${no}such ${label}` : `this ${/\bSession\b/.test(said) ? 'Node' : label}`
+  const ids: unknown[] = [node?.id, node?.data.cardId, entry?.nodeId, entry?.label]
+  return said.replace(/(\bno )?(?:\ba )?\b(?:(?:Node|Card)(?: with id)?|entry) (\S+?)(?=[:;]? |$)/gi, (words, no: string | undefined, id: string) => (ids.includes(id) ? nameAfter(no ?? '') : words))
 }
 
 /** Deleting and restoring as the Canvas's gestures and their undo do it: with this screen's id. */
