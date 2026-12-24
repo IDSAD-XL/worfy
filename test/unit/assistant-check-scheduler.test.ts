@@ -5,7 +5,7 @@
 // (UTC+2 in winter, UTC+3 in summer).
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_REASON_MAX, CHECK_RUN_TIMEOUT_MS, CheckFailure, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, OTHER_FAILURE, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
+import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_REASON_MAX, CHECK_RUN_TIMEOUT_MS, CheckFailure, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
 import type { AssistantScheduleChoice, AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 
@@ -749,7 +749,8 @@ describe('the reason of the last failure (worfy-polish ticket 189)', () => {
     checks.register('slack', () => Promise.reject(new Error('claude.ai Acme Metrics was blocked')))
     checks.start()
     await runOnce(checks)
-    expect(checks.failureReason('slack')).toBe(OTHER_FAILURE)
+    // Settings never point at a console the person cannot see (worfy-polish ticket 366).
+    expect(checks.failureReason('slack')).toBe('the check stopped on an error (Error)')
     expect(JSON.stringify(marks.read())).not.toContain('Acme')
     expect(warn.mock.calls.map((call) => String(call[0])).join()).toContain('Acme Metrics')
     warn.mockRestore()

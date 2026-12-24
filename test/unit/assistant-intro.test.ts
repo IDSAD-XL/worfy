@@ -219,11 +219,18 @@ describe('the introduction, the first time the Assistant is turned on', () => {
     expect(proposals[0]?.change.checks).toEqual({ slack: { enabled: true } })
   })
 
-  it('no connector at all: both sources are named with where to connect them; the card sets only the work hours', async () => {
+  it('no connector listed, as without a network: it says it could not read them, never «not connected»; the card sets only the work hours', async () => {
     const { intro, said, proposals } = harness({ connectors: () => Promise.resolve([]) })
     await intro.started(false)
-    expect(said[2]?.text).toMatch(/Slack and Jira are not connected in claude\.ai/u)
+    expect(said[2]?.text).toMatch(/could not read your claude\.ai connectors/u)
+    expect(said[2]?.text).not.toMatch(/not connected/u)
     expect(proposals[0]?.change).toEqual({ workHours: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], windows: [{ from: 540, to: 1080 }], timeZone: 'Europe/Berlin' } })
+  })
+
+  it('neither source among the connectors listed: both are named with where to connect them', async () => {
+    const { intro, said } = harness({ connectors: () => Promise.resolve([{ name: 'claude.ai Acme', status: 'connected' }]) })
+    await intro.started(false)
+    expect(said[2]?.text).toMatch(/Slack and Jira are not connected in claude\.ai/u)
   })
 
   it('the connectors could not be read: it says so, and where to connect them, without guessing', async () => {
