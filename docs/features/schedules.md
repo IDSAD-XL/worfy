@@ -459,6 +459,10 @@ A date whose run has no line yet when worfy quits (it waits for the run before i
 of the run takes the place of that one: a date has one line in the history. A date that worfy could not deal with (its history or its
 line could not be read or written) stays due, and worfy tries it again a minute later.
 
+A date that comes while worfy is quitting, by a quit or an Update, starts no run and stays due: the next start catches it
+up. Run now is refused in these seconds: "worfy is quitting: the run did not start". A run past its 2 hours is still
+interrupted.
+
 #### A restart of worfy
 
 A run that worfy's restart cut off goes on by itself after the start, under the rules of
@@ -467,7 +471,8 @@ within the hour, its 2 hours not over, its Project not paused. It goes on under 
 run whose Project uses another account by then is not continued
 ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
-there. Its date was dealt with before it started, so it never gets a second run.
+there. When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
+over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
 
 A run that is over is never Interrupted, however worfy goes: a quit, an Update or a crash. How it ended is written on its
 line in the moment it ends, before worfy waits for the process of its Session (up to 9.5 seconds), for git and for the
@@ -482,6 +487,14 @@ that git had removed as worfy went is not named any more, and its branch goes wh
 "Restart when idle" waits for a run under way, from its date until
 all of this is done ([Updates](updates.md)).
 
+**A full disk.** When worfy cannot write how a run ended, it tries again after 5 seconds, then after twice as long each time,
+up to 10 minutes, until the line is written or worfy quits. The history shows Running until then, and the notification comes
+with the line, once. When worfy quits first, it tries once more to write how the run ended, and the next start tells of the
+run. Only a run with no line on the disk at all is told of at once. These tries hold up nothing: no date, no other Schedule,
+no Update and no quit. A date itself starts its run only once worfy can mark it on the disk as dealt with; until then it
+stays due. If the disk was full already as the run ended and still is when worfy quits, nothing on it says that the run is
+over, and the next start takes it for cut off.
+
 #### Failures and what you see
 
 The table of the epic's spec, as the code holds it. "Attention item" is an item of the source `schedule` in the
@@ -494,6 +507,8 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | —; the one of its open request closes | — |
 | worfy closed during a run for more than an hour | — | Interrupted | —; the one of its open request closes | Yes |
 | worfy goes while a run that is over still closes | The next start puts away what is left; a worktree somebody works in stays | The outcome the run had | By that outcome | By that outcome |
+| A date comes while worfy is quitting | No run; the next start catches it up | Catch-up for HH:MM | — | — |
+| The end of a run cannot be written (a full disk) | Tried again until it is written; the next start does it when worfy quits first | Running, then the outcome the run had | By that outcome, once | By that outcome, once |
 | worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
