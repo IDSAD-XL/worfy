@@ -266,14 +266,15 @@ After the connection a field is changed through `bin/profile-set --field <name>`
 form calls it): any field except `name`, `mode`, `schema`, `workflow.folder` and `workflow.pipeline`
 (written by `profile-set` without `--field`), checked by the rules of `profiles/draft.schema.json` before
 it is written, and the profile it leaves by the rules `bin/profile` reads it by (`lib/profile-rules.cjs`), with the same `--expect <fingerprint>` and a commit in the git repository of the Harness
-home. `mode` and `workflow.folder` change only with the workflow files: `bin/profile-set --move <full|silent>
-[--folder <path>]` moves the tickets root, the state file, the ADR folder, the glossary and the lessons between the
-repository and the Workflow folder, with a commit on each side, and writes the two fields last; it refuses
-uncommitted changes, an open PR of a ticket's branch and Full mode for several repositories before any write, and a
-failure half-way puts both sides back (`lib/workflow-move.cjs`). A marker beside `profile.json`
-(`.move-in-progress.json`) lets the next `--move` roll back a move that was killed half-way. The qmd collections
-`<name>-docs` and `<name>-tickets` are not moved: after `qmd collection remove` of both and `profile-set --field qmd
---reset`, `qmd-collections <name>` makes them at the new place. The header of `bin/profile-set` holds the details.
+home. `mode` and `workflow.folder` change only with the workflow files: `bin/profile-set --move <full|silent> [--folder
+<path>]` moves the tickets root, the state file, the ADR folder, the glossary and the lessons between the repository and
+the Workflow folder, with a commit on each side, and writes the two fields last; it refuses uncommitted changes,
+workflow files git ignores or does not list under the profile's path (they would stay behind), an open PR of a ticket's
+branch and Full mode for several repositories before any write, and a failure half-way puts both sides back
+(`lib/workflow-move.cjs`). A marker beside `profile.json` (`.move-in-progress.json`) lets the next `--move` roll back a
+move that was killed half-way. The qmd collections `<name>-docs` and `<name>-tickets` are not moved: after `qmd
+collection remove` of both and `profile-set --field qmd --reset`, `qmd-collections <name>` makes them at the new place.
+The header of `bin/profile-set` holds the details.
 
 Secrets are not written into the profile: no environment variable values, no passwords, no
 addresses of private databases. The profile names the variable (`$API_URL`), not its value.
