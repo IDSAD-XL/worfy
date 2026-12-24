@@ -24,7 +24,7 @@ import { lineAt, pickRange, useLinePick } from './line-pick'
 import { addSeenHeads, seenHead, seenHeadsKey } from './seen-heads'
 import { changesWritingFor, changeWriting, isSendingTo, lineRequestFor, sendKeyOf, useChangesView, useLineRequests, type ChangesSubject, type ChangesWriting, type OpenComment } from './open'
 import type { RepoList, RepoScopes } from './ScopeBar'
-import { addSentLines, sentLinesKey, useSentLines, type SentLine } from './sent-lines'
+import { addSentLines, changeSentLines, SENT_LINE_CHARS, sentCode, sentCodeLine, sentLinesKey, useSentLines, type SentLine } from './sent-lines'
 import { Tray } from './Tray'
 
 // The comments on lines of the Changes view (worfy-changes-view tickets 05 and 08; the spec's part on comments on lines): what
@@ -50,6 +50,10 @@ import { Tray } from './Tray'
 //   side (the work tree for null); one whose lines are gone is marked «Line changed» and stays in the tray. On the new
 //   side of All changes and Compare against a comment on no commit or on a head of the Ticket this view has read is
 //   looked for too, and takes the commit of the new read: the agent committed its file, or edited it again (ticket 09).
+//   The comments that went move by the same rules; one whose lines are gone is not drawn (worfy-polish ticket 384).
+// - A comment, sent or not, is drawn under its line only where the view shows its commit on that side, or where it
+//   follows the file as above: in another scope the same number is another line (commitShown, one rule for both). On the
+//   old side its text decides too (isShownAt).
 // - A popover with text or images not saved yet stays open: «+», `c`, Comment and Edit do not replace it. It and the
 //   tray's text are kept per Ticket in the window's store (open.ts, ChangesWriting), so another Ticket shown loses
 //   neither (worfy-polish ticket 340).
@@ -105,14 +109,16 @@ function sideLines(hunks: readonly DiffHunk[], side: LineSide): Map<number, stri
 }
 
 /** A side of a file as anchorLines reads it: the lines the diff shows at their numbers, a line that matches none between them. */
-function sideText(hunks: readonly DiffHunk[], side: LineSide): string {
-  const lines = sideLines(hunks, side)
+function sideText(lines: ReadonlyMap<number, string>, asKept: (line: string) => string): string {
   const last = Math.max(0, ...lines.keys())
-  return Array.from({ length: last }, (_, index) => lines.get(index + 1) ?? '\u0000').join('\n')
+  return Array.from({ length: last }, (_, index) => asKept(lines.get(index + 1) ?? '\u0000')).join('\n')
 }
 
 /** A view of the diff, as the reads of one compare: the scope and Hide whitespace. */
 const viewOf = (scope: ChangesScope, hideWhitespace: boolean): string => JSON.stringify([scope, hideWhitespace])
+
+/** What a file's lines were read for: the view, and the Refresh pressed before. */
+const readForOf = (scope: ChangesScope, hideWhitespace: boolean, generation: number): string => `${viewOf(scope, hideWhitespace)} ${String(generation)}`
 
 /** What a comment of a repository names: its checkout and worktree, its branch, and the commit each side was read at. */
 interface RepoFacts {
@@ -137,6 +143,64 @@ function commitOf(scope: ChangesScope, side: LineSide, file: Pick<ChangedFile, '
   if (scope.kind === 'uncommitted') return side === 'new' ? null : hex(head)
   if (side === 'new') return list?.workTree === true && file.uncommitted !== false ? null : hex(head)
   return hex(list?.base?.mergeBase ?? scopes?.base?.mergeBase) ?? hex(head)
+}
+
+/** What a comment on lines is placed by, sent or not. */
+type Placed = Pick<CodeComment, 'repository' | 'path' | 'side' | 'startLine' | 'endLine' | 'code' | 'commit'>
+
+/** Whether a sent comment keeps what it is placed by; one of a build before ticket 384 does not. */
+const isPlaced = (sent: SentLine): sent is SentLine & Placed => sent.commit !== undefined && sent.code !== undefined
+
+/** What the view shows: its scope, the answers it was read by, and the key of the heads read before. */
+interface Shown {
+  scope: ChangesScope
+  scopes: readonly RepoScopes[]
+  lists: readonly RepoList[] | undefined
+  headsKey: string
+}
+
+/**
+ * The commit at which the view shows the lines of a comment on a file, as `commit`; null when its side there is of
+ * another commit: the comment belongs to another scope then, its lines are true at its commit, and it is neither drawn
+ * nor looked for. On the new side of All changes and Compare against a comment on the work tree or on a head of this
+ * Ticket read before follows the file: the agent committed it, or edited it again, after the comment was made.
+ */
+function commitShown(comment: Pick<Placed, 'side' | 'commit'>, entry: FileEntry, { scope, scopes, lists, headsKey }: Shown): { commit: string | null } | null {
+  const scoped = scopes.find((each) => each.repo === entry.repo)
+  const list = lists?.find((each) => each.repo === entry.repo)
+  const commit = commitOf(scope, comment.side, entry.file, scoped, list)
+  const follows = comment.side === 'new' && (scope.kind === 'all' || scope.kind === 'compare') && (comment.commit === null || seenHead(headsKey, entry.repo, comment.commit))
+  return comment.commit === commit || follows ? { commit } : null
+}
+
+/** Whether the lines of a comment are shown at the very commit it was made on. */
+const isAtItsCommit = (comment: Pick<Placed, 'commit'>, shown: { commit: string | null }): boolean => comment.commit !== null && comment.commit === shown.commit
+
+/**
+ * Whether `text` is the last line of a comment's code. Spaces do not count: with Hide whitespace the old side shows the
+ * spaces of the new one. A sent comment keeps a long line cut.
+ */
+function isLastLine(code: string, text: string): boolean {
+  const bare = (line: string) => line.replace(/\s+/gu, '')
+  const last = code.split(/\r?\n/u).at(-1) ?? ''
+  return bare(text) === bare(last) || (last.length >= SENT_LINE_CHARS && bare(text).startsWith(bare(last)))
+}
+
+/**
+ * Whether the view shows the line of a comment at its number, where `text` stands: what is drawn under it, and where a
+ * click in the tray goes. `text` undefined — the file is not read yet, and the commit alone decides.
+ * - On the old side the text decides too. A comment on the old side of Commit names that commit, though its lines are of
+ *   the parent, and Uncommitted with that commit as HEAD has the same name for other lines. In All changes and Compare
+ *   against the merge-base is another one after a rebase or a merge, and the line may stand where it was.
+ * - One that went and whose lines a Refresh did not find is shown at its commit alone, and only on its text: a file listed
+ *   as clean may be read after the agent edited it.
+ */
+function isShownAt(comment: Placed & Pick<SentLine, 'lost'>, entry: FileEntry, view: Shown, text: string | undefined): boolean {
+  const shown = commitShown(comment, entry, view)
+  const isItsText = text !== undefined && isLastLine(comment.code, text)
+  if (comment.lost === true) return shown !== null && isAtItsCommit(comment, shown) && isItsText
+  if (comment.side === 'new' || text === undefined) return shown !== null
+  return isItsText && (shown !== null || view.scope.kind === 'all' || view.scope.kind === 'compare')
 }
 
 /** Whether the popover holds what Save has not kept: text or images other than the comment had, or an image being read. */
@@ -273,7 +337,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   }
 
   // ── the files' lines ──────────────────────────────────────────────────────────────────────
-  const read = useRef(new Map<string, FileDiff>())
+  /** What was read of each file last, and what for: the view and the Refresh of the read. */
+  const read = useRef(new Map<string, { diff: FileDiff; readFor: string }>())
   const facts = useCallback(
     (repo: string): RepoFacts => {
       const scoped = scopes.find((each) => each.repo === repo)
@@ -318,7 +383,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   const openNew = (key: string, side: LineSide, from: number, to: number) => {
     if (keepsOpen()) return
     const entry = entryOf(key)
-    const diff = read.current.get(key)
+    const diff = read.current.get(key)?.diff
     if (entry === undefined || diff?.kind !== 'hunks') return
     const lines = sideLines(diff.hunks, side)
     const code: string[] = []
@@ -550,10 +615,15 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         return
       }
       const round = composed.round
+      // As the store holds them now: a Refresh while Send ran moved them with their lines.
+      const placed = new Map(readQuotes(follow.key()).drafts.filter(isMine).map((each) => [each.id, each]))
       if (round.length > 0) markPending(follow.key(), { id: newId(), message: result.value?.text ?? text, at: Date.now(), comments: [...round] })
       addSentLines(
         sentKey,
-        round.filter(isMine).map((each): SentLine => ({ id: each.id, repository: each.repository, path: each.path, side: each.side, startLine: each.startLine, endLine: each.endLine, text: each.text, images: each.images.length, to: to.title, at: Date.now() })),
+        round.filter(isMine).map((each): SentLine => {
+          const { startLine, endLine, commit } = placed.get(each.id) ?? each
+          return { id: each.id, repository: each.repository, path: each.path, side: each.side, startLine, endLine, code: sentCode(each.code), commit, lost: latest.current.changed.has(each.id), text: each.text, images: each.images.length, to: to.title, at: Date.now() }
+        }),
       )
       // The field was locked while Send ran (Tray.tsx): what it held is what went. «To» kept the Session since it was written to.
       write({ general: '' })
@@ -571,38 +641,51 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   // whitespace, shows other hunks and, in another scope, other line numbers.
   const [refreshedIn, setRefreshedIn] = useState({ generation, view: viewOf(scope, hideWhitespace) })
   if (refreshedIn.generation !== generation) setRefreshedIn({ generation, view: viewOf(scope, hideWhitespace) })
-  const latest = useRef({ mine, storeKey, refreshedIn, onEntry, scopes, lists, headsKey })
+  const latest = useRef({ mine, storeKey, sentKey, changed, refreshedIn, onEntry, scopes, lists, headsKey })
   useEffect(() => {
-    latest.current = { mine, storeKey, refreshedIn, onEntry, scopes, lists, headsKey }
+    latest.current = { mine, storeKey, sentKey, changed, refreshedIn, onEntry, scopes, lists, headsKey }
   })
   const onFileRead = useCallback((entry: FileEntry, diff: FileDiff, readOf: FileReadOf) => {
-    read.current.set(entry.key, diff)
-    const { mine: drafts, storeKey: key, refreshedIn: refresh, onEntry: isOn, scopes: scoped, lists: listed, headsKey: seen } = latest.current
+    read.current.set(entry.key, { diff, readFor: readForOf(readOf.scope, readOf.hideWhitespace, readOf.generation) })
+    const { mine: drafts, storeKey: key, sentKey: sentTo, refreshedIn: refresh, onEntry: isOn, scopes: scoped, lists: listed, headsKey: seen } = latest.current
     if (refresh.generation === 0 || readOf.generation !== refresh.generation || viewOf(readOf.scope, readOf.hideWhitespace) !== refresh.view) return
-    if (key === null || diff.kind !== 'hunks') return
-    const scopesOf = scoped.find((each) => each.repo === entry.repo)
-    const listOf = listed?.find((each) => each.repo === entry.repo)
-    /** The comment as this read shows it, moved with its lines; `lost` — the read shows its place without them; null — not looked for, or not shown. */
-    const inThisRead = (comment: CodeComment): CodeComment | 'lost' | null => {
-      if (!isOn(comment, entry)) return null
-      // A comment on lines of another commit than the one this read shows on its side belongs to another scope: its
-      // lines are true at its commit, and stay as they are. On the new side of All changes and Compare against a comment
-      // on the work tree or on a head of this Ticket read before follows the file: the agent committed it, or edited it
-      // again, after the comment was made; it takes the commit of this read.
-      const now = commitOf(readOf.scope, comment.side, entry.file, scopesOf, listOf)
-      const follows = comment.side === 'new' && (readOf.scope.kind === 'all' || readOf.scope.kind === 'compare') && (comment.commit === null || seenHead(seen, entry.repo, comment.commit))
-      if (comment.commit !== now && !follows) return null
+    if (diff.kind !== 'hunks') return
+    const shown: Shown = { scope: readOf.scope, scopes: scoped, lists: listed, headsKey: seen }
+    /**
+     * The comment as this read shows it, moved with its lines and on the commit of this read; `lost` — the read shows its
+     * place without them; null — not looked for, or not shown. `asKept` — a line as the comment's text keeps it.
+     */
+    const inThisRead = <T extends Placed>(comment: T, asKept: (line: string) => string = (line) => line): T | 'lost' | null => {
+      const here = isOn(comment, entry) ? commitShown(comment, entry, shown) : null
+      if (here === null) return null
       const lines = sideLines(diff.hunks, comment.side)
-      const at = anchorLines(sideText(diff.hunks, comment.side), comment)
-      if ('mark' in at && at.mark === LINE_CHANGED) {
+      const kept = comment.code.split(/\r?\n/u)
+      // The first line of the text kept: a sent comment keeps the last ones of a long range.
+      const from = comment.endLine - kept.length + 1
+      // The lines of a commit do not change: with nothing else at their place, an equal line elsewhere is not theirs. Other
+      // text on the new side is of a file listed as clean and read after the agent edited it: they are looked for. On the
+      // old side it is of another scope with the same name of the commit (isShownAt), and says nothing of these lines.
+      const isOther = kept.some((line, index) => lines.has(from + index) && asKept(lines.get(from + index)!) !== line)
+      if (isAtItsCommit(comment, here) && (comment.side === 'old' || !isOther)) return comment
+      const at = anchorLines(sideText(lines, asKept), { startLine: from, code: comment.code })
+      if ('mark' in at) {
         // Lines this view does not show are no news: they may stand there unchanged.
-        let shown = true
-        for (let number = comment.startLine; number <= comment.endLine; number += 1) shown &&= lines.has(number)
-        return shown ? 'lost' : null
+        let isShown = true
+        for (let number = from; number <= comment.endLine; number += 1) isShown &&= lines.has(number)
+        return isShown ? 'lost' : null
       }
-      const moved = 'startLine' in at && at.startLine !== comment.startLine ? { startLine: at.startLine, endLine: at.endLine } : null
-      return moved !== null || comment.commit !== now ? { ...comment, ...moved, commit: now } : comment
+      const by = at.startLine - from
+      return by !== 0 || comment.commit !== here.commit ? { ...comment, startLine: Math.max(1, comment.startLine + by), endLine: comment.endLine + by, commit: here.commit } : comment
     }
+    changeSentLines(sentTo, (each) => {
+      if (!isPlaced(each)) return each
+      const now = inThisRead(each, sentCodeLine)
+      // At its commit, its lines not looked for: whether the file still has its lines stays as it was.
+      if (now === null || (now === each && each.commit !== null)) return each
+      if (now === 'lost') return each.lost === true ? each : { ...each, lost: true }
+      return now === each && each.lost !== true ? each : { ...now, lost: false }
+    })
+    if (key === null) return
     const open = writingNow().popover
     const openNow = open === null ? null : inThisRead(open.comment)
     if (open !== null && openNow !== null) putPopover({ ...open, comment: openNow === 'lost' ? open.comment : openNow, lineChanged: openNow === 'lost' })
@@ -637,7 +720,12 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
 
   const goTo = (comment: CodeComment) => {
     const entry = entries.find((each) => onEntry(comment, each))
-    if (entry !== undefined) pane.current?.scrollToLine(entry.key, comment.side, comment.startLine)
+    if (entry === undefined) return
+    const last = read.current.get(entry.key)
+    // Lines read for another scope or before the Refresh are not the ones the view shows.
+    const lines = last?.diff.kind === 'hunks' && last.readFor === readForOf(scope, hideWhitespace, generation) ? sideLines(last.diff.hunks, comment.side) : null
+    // Where its line is not shown, the click goes nowhere, as with a file the scope does not have.
+    if (isShownAt(comment, entry, { scope, scopes, lists, headsKey }, lines?.get(comment.endLine))) pane.current?.scrollToLine(entry.key, comment.side, comment.startLine)
   }
 
   // ── the diff's parts ──────────────────────────────────────────────────────────────────────
@@ -645,8 +733,14 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   const renderBelow = (line: DiffLine, side: LineSide, entry: FileEntry): ReactNode => {
     const number = lineNumber(line, side)
     if (readOnly !== null || number === null) return null
-    const drafts = mine.filter((each) => each.side === side && each.endLine === number && onEntry(each, entry))
-    const gone = sent.filter((each) => each.side === side && each.endLine === number && onEntry(each, entry) && !drafts.some((draft) => draft.id === each.id))
+    const isOnNumber = (each: Pick<Placed, 'repository' | 'path' | 'side' | 'endLine'>) => each.side === side && each.endLine === number && onEntry(each, entry)
+    const isHere = (each: Placed & Pick<SentLine, 'lost'>) => isShownAt(each, entry, { scope, scopes, lists, headsKey }, line.text)
+    const drafts = mine.filter((each) => isOnNumber(each) && isHere(each))
+    const gone = sent.filter((each) => {
+      if (!isOnNumber(each) || mine.some((draft) => draft.id === each.id)) return false
+      // Of a build before ticket 384: nothing to check it by.
+      return !isPlaced(each) || isHere(each)
+    })
     const hint = pick.hint(line, side, entry)
     if (drafts.length === 0 && gone.length === 0 && hint === null) return null
     return (
@@ -669,7 +763,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       if (at === null || (event.target as Element).closest?.('.w-cl, .w-cl-hint')) return
       event.preventDefault()
       if (canComment && !(picked !== null && picked.key === at.key && picked.side === at.side && at.line >= pickRange(picked).from && at.line <= pickRange(picked).to)) setPicked({ key: at.key, side: at.side, block: at.block, start: at.line, end: at.line })
-      const diff = read.current.get(at.key)
+      const diff = read.current.get(at.key)?.diff
       setMenu({ x: event.clientX, y: event.clientY, ...at, text: diff?.kind === 'hunks' ? (sideLines(diff.hunks, at.side).get(at.line) ?? null) : null })
     },
   }
