@@ -112,6 +112,9 @@ function env(): NodeJS.ProcessEnv {
     STAND_IN_SSH_LOG: join(root, 'ssh.log'),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
+    // The github.com origins here are only compared: `update:` runs a fetch from them, and git refuses it before the network.
+    // http — for the server on 127.0.0.1 of one test.
+    GIT_ALLOW_PROTOCOL: 'file:http',
   }
 }
 interface Run {
@@ -548,6 +551,7 @@ describe('the copy stays as it is', () => {
     expect(run.code, run.stderr).toBe(0)
     expect(run.stdout).not.toContain('cloned')
     expect([statSync(copy).ino, git(copy, 'remote', 'get-url', 'origin')]).toEqual([inode, theirs])
+    expect((await script('qmd-sync-main', 'site')).stderr).toMatch(/transport '(?:https|ssh)' not allowed/u)
   })
 
   it('when it is of the second repository of a Project over several', async () => {
