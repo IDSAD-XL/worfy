@@ -246,6 +246,36 @@ describe('a name with several addresses (worfy-polish ticket 382)', () => {
     expect(taken).toHaveLength(0)
   })
 
+  it.each([
+    ['off: the Tailscale one is not dialled', false, 0],
+    ['on: both are dialled, in their order', true, 1],
+  ])('one in the tailnet and one in the local network, "Link through Tailscale" %s', async (_, tailscale, dialled) => {
+    const current = newBench()
+    // ::1 stands for the Tailscale address of the other Machine, which takes nobody there.
+    const a = await current.machine('alpha', { addressesOf: (socket) => ({ remote: socket.remoteAddress === '::1' ? '100.64.0.3' : socket.remoteAddress, local: socket.localAddress }) })
+    const b = await current.machine('beta')
+    a.service.settings.set({ tailscale })
+    const code = await current.codeOf(b)
+    const taken = await onV6(current.portOf(b), drop)
+    resolveTo([V6, V4])
+    expect((await a.service.pair({ host: NAME, port: current.portOf(b), code })).name).toBe('beta')
+    expect(taken).toHaveLength(dialled)
+  })
+
+  it('ends at an address this Machine refuses to dial, with the reason: the next one is not tried', async () => {
+    const own = await generateCertificate(randomUUID())
+    const current = newBench()
+    const port = current.portOf(await opened(await current.machine('beta')))
+    await onV6(port, drop)
+    resolveTo([V6, V4])
+    const asked: (string | undefined)[] = []
+    const error = await rejection(
+      openLinkSocket({ host: NAME, port, path: CONNECT_PATH, key: own.key, certificate: own.certificate, allowServer: (socket) => (asked.push(socket.remoteAddress), 'not there') }),
+    )
+    expect(error.message).toBe('not there')
+    expect(asked).toEqual(['::1'])
+  })
+
   it('goes on to the next address when one takes the connection and drops it', async () => {
     const current = newBench()
     const a = await current.machine('alpha')

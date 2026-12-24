@@ -261,11 +261,11 @@ const ALL_INTERFACES = '::'
 
 /**
  * The addresses of the machine another worfy can link at, with the server's port, `host:port` (IPv6
- * in brackets, link-local IPv6 left out): IPv4, then IPv6. The server drops a peer that comes over
- * any other address (isLinkAddress), so a public one is not shown, and a Tailscale one only while
- * "Link through Tailscale" is on (worfy-polish ticket 382). Those come first then (worfy-link ticket
- * 29; ADR-0070, point 5): through Tailscale the other worfy types one of them, or the MagicDNS name
- * with this port.
+ * in brackets, link-local IPv6 left out): IPv4, then IPv6. The server drops a peer that comes over a
+ * public address, so none is shown (worfy-polish ticket 382). While "Link through Tailscale" is on the
+ * Tailscale addresses come first (worfy-link ticket 29; ADR-0070, point 5): through Tailscale the
+ * other worfy types one of them, or the MagicDNS name with this port. While it is off the server
+ * drops a peer over them too; they come last, and the window says there what to turn on.
  */
 export function linkAddresses(interfaces: HostNames['interfaces'], port: number, tailscale: boolean): string[] {
   const v4: string[] = []
@@ -274,13 +274,13 @@ export function linkAddresses(interfaces: HostNames['interfaces'], port: number,
   for (const entries of Object.values(interfaces)) {
     for (const entry of entries ?? []) {
       if (entry.internal || (entry.family !== 'IPv4' && /^fe[89ab]/i.test(entry.address))) continue
-      if (!isLinkAddress(entry.address, tailscale)) continue
+      if (!isLinkAddress(entry.address, true)) continue
       const shown = entry.family === 'IPv4' ? `${entry.address}:${port}` : `[${entry.address}]:${port}`
       if (isTailscaleAddress(entry.address)) overlay.push(shown)
       else (entry.family === 'IPv4' ? v4 : v6).push(shown)
     }
   }
-  return [...new Set([...overlay, ...v4, ...v6])]
+  return [...new Set(tailscale ? [...overlay, ...v4, ...v6] : [...v4, ...v6, ...overlay])]
 }
 
 export class LinkService extends EventEmitter<LinkServiceEvents> {
@@ -324,6 +324,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * has not yet, so the first one is followed by another dial, and the second one counts.
    */
   private readonly unconfirmed = new Set<string>()
+  /** The dial after that first 401, by Machine id, until it ended: a 401 to another dial meanwhile waits for it. */
+  private readonly retries = new Map<string, Promise<unknown>>()
   /** WebSockets of pairing attempts this side started (pair()); turning Tailscale off cuts those to a Tailscale address. */
   private readonly pairingSocketsOut = new Set<WebSocket>()
   /** The other side's address of each connection and pairing attempt, both directions. */
@@ -621,9 +623,10 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * address another certificate is "not that Machine", and the address is kept once the connection
    * opened: a name as the address it resolved to, a claimed address as it is. A 401 forgets the
    * Machine either way, once it refused the token the link has now; a new link the other side did not
-   * confirm is dialled once more first (`unconfirmed`). Resolves with the connection it opened.
+   * confirm is dialled once more first (`unconfirmed`; `isRetry` marks that dial). Resolves with the
+   * connection it opened.
    */
-  private async connectAt(record: LinkedMachineRecord, target: { host: string; port: number }, kind: 'remembered' | 'name' | 'claimed'): Promise<LinkConnection> {
+  private async connectAt(record: LinkedMachineRecord, target: { host: string; port: number }, kind: 'remembered' | 'name' | 'claimed', isRetry = false): Promise<LinkConnection> {
     const claimed = kind !== 'remembered'
     const token = this.secrets.get(record.outgoingTokenKey)
     if (token === undefined) throw new Error(`the token for Machine ${record.id} (${record.name}) is missing; link it again`)
@@ -648,11 +651,18 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       if (!(error instanceof LinkConnectError) || error.kind !== 'unauthorized') throw error
       const now = this.store.get(record.id)
       if (now !== undefined && this.secrets.get(now.outgoingTokenKey) !== token) throw linkedAgain(record)
-      if (now !== undefined && this.unconfirmed.delete(record.id)) {
-        await new Promise((done) => setTimeout(done, UNCONFIRMED_RETRY_MS))
+      const again = async (after: Promise<unknown>, retry: boolean): Promise<LinkConnection> => {
+        await after
         const kept = this.store.get(record.id)
         if (this.stopped || kept === undefined) throw error
-        return this.connectAt(kept, target, kind)
+        return this.connectAt(kept, target, kind, retry)
+      }
+      const underway = this.retries.get(record.id)
+      if (underway !== undefined && !isRetry) return again(underway, false)
+      if (now !== undefined && this.unconfirmed.delete(record.id)) {
+        const retry = again(new Promise((done) => setTimeout(done, UNCONFIRMED_RETRY_MS)), true)
+        this.retries.set(record.id, retry.catch(() => undefined))
+        return retry.finally(() => this.retries.delete(record.id))
       }
       this.forget(record.id, 'other-machine')
       throw error
@@ -858,6 +868,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     for (const ws of this.pairingSockets) ws.terminate()
     this.pairingSockets.clear()
     for (const ws of this.settling.keys()) ws.terminate()
+    for (const cancel of this.pairingsOut) cancel.abort()
     this.pairingWindow.close()
     this.reasons.clear()
     this.updateReasons()
@@ -1260,6 +1271,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         commit: (result) => {
           // "Link a machine" closed while the attempt ran: nothing is stored.
           if (!this.pairingWindow.isOpen) throw new PairingError(LINKING_CLOSED)
+          // A cancelled right behind its last message: an earlier link of the two stays as it is.
+          if (ws.readyState !== ws.OPEN) throw new PairingError('the other Machine closed the connection while linking; nothing was linked')
           stored = this.commitLink(result, clientFingerprint, remoteAddress, result.peer.port)
         },
       })
@@ -1296,7 +1309,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       this.emit('pairing-failed', { message: 'the other Machine did not keep the link: linking was closed or refused there; nothing was linked' })
       return
     }
-    if (code !== 1000) this.unconfirmed.add(stored.id)
+    if (code !== 1000 && !this.isConnected(stored.id)) this.unconfirmed.add(stored.id)
     this.emit('linked', this.info(current))
   }
 

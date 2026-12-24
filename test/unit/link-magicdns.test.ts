@@ -133,12 +133,12 @@ describe('the Tailscale address in "Link a machine"', () => {
     expect(linkAddresses(interfaces, 52000, true)).toEqual(['100.64.0.3:52000', '[fd7a:115c:a1e0::1]:52000', '192.168.1.20:52000'])
   })
 
-  it('lists the local ones only while the setting is off, IPv4, then IPv6: the server drops a peer over any other', () => {
-    expect(linkAddresses(interfaces, 52000, false)).toEqual(['192.168.1.20:52000'])
+  it('lists the Tailscale addresses last while the setting is off, after the local IPv4 and IPv6, and no public address', () => {
+    expect(linkAddresses({ utun4: interfaces.utun4, en0: interfaces.en0 }, 52000, false)).toEqual(['192.168.1.20:52000', '100.64.0.3:52000', '[fd7a:115c:a1e0::1]:52000'])
     expect(linkAddresses({ en0: [info('2a02:2378::5'), info('fd12:3456::7'), info('203.0.113.9'), info('10.0.0.7')] }, 52000, false)).toEqual(['10.0.0.7:52000', '[fd12:3456::7]:52000'])
   })
 
-  it('lists an address when the server takes a neighbour at it, by the same rule', () => {
+  it('dials an address of a name when the server there takes a neighbour at it, by the same rule', () => {
     for (const { address } of Object.values(interfaces).flat()) {
       for (const tailscale of [true, false]) {
         expect(isLinkAddress(address, tailscale), `${address}, ${tailscale}`).toBe(isAllowedPeer({ remote: address, local: address }, { tailscale, interfaces }))

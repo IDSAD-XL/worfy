@@ -90,10 +90,11 @@ Both windows then say `Linked with <name>`, and each Machine lists the other und
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
 
-**The addresses.** The window shows the addresses at which the server takes a neighbour: the local-network ones, and
-the Tailscale ones while "Link through Tailscale" is on. A public address, IPv6 or IPv4, is not shown: the server drops
-a peer that comes over it. A name typed instead of an address may resolve to several. worfy dials those of them the link
-goes over, one after another, until one answers, and all of them when it has no such address.
+**The addresses.** The window shows this Machine's local-network addresses and its Tailscale ones, which have a mark.
+While "Link through Tailscale" is off the server takes nobody over those: they come last, and the tooltip of the mark
+says to turn the setting on. A public address, IPv6 or IPv4, is not shown: the server drops a peer that comes over it.
+A name typed instead of an address may resolve to several. worfy dials the local ones, and the Tailscale ones while the
+setting is on, one after another, until one answers. A name with no such address is dialled at all it has.
 
 **The list.** Bonjour searches while the window is open and shows the worfy it finds on the local network, without
 this Machine; the Machines already linked get their own "Already linked" rows. It keeps at most 64 announcements. An
@@ -134,7 +135,8 @@ names both versions.
 **Closing the window.** Close, Esc or a click outside closes the window. Linking stays open while any window of this
 Machine has it open. When the last one closes, an attempt in flight is cut off and stores nothing, on the side that
 shows the code and on the side that types it, also while the address is still dialled. When the side with the code has
-stored the link by then and the typing side has not, the first one drops it again. A link both sides have stored stays.
+stored the link by then and the typing side has not, the first one drops it again. If the two were linked before, that
+earlier link then ends on both sides too, because the new one had replaced it. A link both sides have stored stays.
 
 #### States of a Linked machine
 
@@ -420,7 +422,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   the token it presents goes to the secrets file. Entering needs both the token and the certificate of one Linked
   machine. A 401 from a Machine whose certificate checked out means it has forgotten this one, so this side forgets it
   too. The one exception is a link just stored whose socket broke, or stayed open past the 15 seconds: after its first
-  401 worfy dials once more a second later, and the second 401 counts. A 401 to the token of an earlier link does not
+  401 worfy dials once more a second later, and the second 401 counts. Another dial that gets a 401 meanwhile, such as
+  Change address…, waits for that one and then tries again. A 401 to the token of an earlier link does not
   touch the link made since.
 - **An address is only a hint.** A Bonjour announcement or an address typed by hand proves nothing until the
   remembered certificate answers there. An incoming connection that passed the checks updates the remembered address

@@ -256,6 +256,47 @@ describe('a link A did not confirm', () => {
     expect(names(b)).toEqual([])
   })
 
+  it('is confirmed by a connection A opened before the socket broke', async () => {
+    const { a, b, code, port } = await twoOpen()
+    // A's close is lost on the way.
+    vi.spyOn(WebSocket.prototype, 'close').mockImplementationOnce(() => undefined)
+    const last = hold('pake6')
+    const pairing = a.service.pair({ host: '127.0.0.1', port, code })
+    const ws = await last.sent
+    last.release()
+    await pairing
+    await a.service.connect(b.service.machine.id)
+    await expect.poll(() => online(b, a)).toBe(true)
+    const linked = new Promise((resolve) => b.service.once('linked', resolve))
+    ws.terminate()
+    await linked
+    const asked = vi.spyOn(storeOf(a), 'byToken').mockReturnValue(undefined)
+    expect((await rejection(b.service.connect(a.service.machine.id))).message).toMatch(/401/)
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('another dial in the pause after the first 401 waits for the retry: both end connected', async () => {
+    const { a, b, code, port } = await twoOpen()
+    vi.spyOn(WebSocket.prototype, 'close').mockImplementationOnce(function (this: WebSocket) {
+      this.terminate()
+    })
+    const asked = vi.spyOn(storeOf(a), 'byToken').mockReturnValueOnce(undefined).mockReturnValueOnce(undefined)
+    const linked = new Promise((resolve) => b.service.once('linked', resolve))
+    await a.service.pair({ host: '127.0.0.1', port, code })
+    await linked
+    const ended: string[] = []
+    const dial = b.service.connect(a.service.machine.id).then(() => ended.push('retry'))
+    await expect.poll(() => asked.mock.calls.length).toBe(1)
+    const typed = b.service.setAddress(a.service.machine.id, { host: '127.0.0.1', port: bench.portOf(a) }).then(() => ended.push('typed'))
+    await Promise.all([dial, typed])
+    expect(ended).toEqual(['retry', 'typed'])
+    // The first dial and its retry, the typed one and the same again.
+    expect(asked).toHaveBeenCalledTimes(4)
+    expect(names(b)).toEqual(['alpha'])
+    expect(online(b, a)).toBe(true)
+    expect(forgotten()).toEqual([])
+  })
+
   it.each(['stopped', 'removed'] as const)('is not dialled again once B is %s in the pause after the first 401', async (end) => {
     const { a, b, code, port } = await twoOpen()
     vi.spyOn(WebSocket.prototype, 'close').mockImplementationOnce(function (this: WebSocket) {
@@ -367,6 +408,42 @@ describe('closing "Link a machine" on the side that typed the code', () => {
     await expect.poll(() => events).toEqual(['unlinked alpha', 'failed: the other Machine did not keep the link: linking was closed or refused there; nothing was linked'])
     expect([names(a), names(b)]).toEqual([[], []])
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('right behind its last message leaves an earlier link of the two as it was', async () => {
+    const { a, b, code, port } = await twoOpen()
+    await a.service.pair({ host: '127.0.0.1', port, code })
+    await b.service.connect(a.service.machine.id)
+    const events = eventsOf(b)
+    const send = WebSocket.prototype.send
+    vi.spyOn(WebSocket.prototype, 'send').mockImplementation(function (this: WebSocket, data: unknown, ...rest: unknown[]) {
+      const last = typeof data === 'string' && data.startsWith('{"t":"pake5"')
+      // Both go out in one packet.
+      const { _socket: socket } = this as unknown as { _socket: Socket }
+      if (last) socket.cork()
+      ;(send as (...args: unknown[]) => void).call(this, data, ...rest)
+      if (!last) return
+      void a.service.closeLinking()
+      socket.uncork()
+    })
+    expect((await rejection(a.service.pair({ host: '127.0.0.1', port, code: await bench.codeOf(b) }))).message).toBe(CLOSED_HERE)
+    await expect.poll(() => events).toEqual(['failed: the other Machine closed the connection while linking; nothing was linked'])
+    await a.service.connect(b.service.machine.id)
+    await b.service.connect(a.service.machine.id)
+    expect([names(a), names(b)]).toEqual([['beta'], ['alpha']])
+  })
+
+  it('stopping A cancels the attempt too', async () => {
+    const { a, b, code, port } = await twoOpen()
+    const events = eventsOf(b)
+    const late = hold('pake4')
+    const pairing = rejection(a.service.pair({ host: '127.0.0.1', port, code }))
+    await late.sent
+    await a.service.stop()
+    late.release()
+    expect((await pairing).message).toBe(CLOSED_HERE)
+    await expect.poll(() => events).toEqual(['failed: the other Machine closed the connection while linking; nothing was linked'])
+    expect([names(a), names(b)]).toEqual([[], []])
   })
 
   it('a link A cannot store is dropped by B too', async () => {

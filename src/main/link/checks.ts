@@ -94,8 +94,8 @@ export function isTailscaleAddress(address: string): boolean {
 /**
  * Whether the link goes over `address` of a Machine: a neighbour at it is one the server takes
  * (isAllowedPeer). A Tailscale address counts only while "Link through Tailscale" is on; a public
- * address never does. It opens nothing: it picks which addresses are shown and which of a name's are
- * dialled, and the server's own check stays the rule.
+ * address never does. It opens nothing: it picks which addresses of a name are dialled and leaves the
+ * public ones out of the window, and the server's own check stays the rule.
  */
 export function isLinkAddress(address: string, tailscale: boolean): boolean {
   return isTailscaleAddress(address) ? tailscale : isLocalNetworkAddress(address)
