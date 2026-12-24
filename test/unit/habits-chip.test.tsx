@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Habit } from '../../src/shared/habits'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { isTicked } from './own-fields'
 
 const PROJECT = 'p1'
 const SESSION = 's'
@@ -222,7 +223,7 @@ describe('a write made elsewhere', () => {
     habits = habits.map((each) => (each.id === 'h2' ? { ...each, enabled: false } : each))
     await hearChanged({ projectId: 'p2', scope: 'all' })
     expect(chip().textContent).toBe('Habits · 1')
-    expect(inRow<HTMLInputElement>('h2', 'habit-enabled').checked).toBe(false)
+    expect(isTicked(inRow('h2', 'habit-enabled'))).toBe(false)
     expect(screen.getByTestId('habits-summary').textContent).toBe('1/10 on')
   })
 
@@ -247,8 +248,8 @@ describe('the popover of the chip', () => {
     await mount()
     await open()
     expect(screen.getAllByTestId('habit-row').map((each) => each.dataset['id'])).toEqual(['h1', 'h2', 'h3'])
-    expect(inRow<HTMLInputElement>('h1', 'habit-enabled').checked).toBe(true)
-    expect(inRow<HTMLInputElement>('h3', 'habit-enabled').checked).toBe(false)
+    expect(isTicked(inRow('h1', 'habit-enabled'))).toBe(true)
+    expect(isTicked(inRow('h3', 'habit-enabled'))).toBe(false)
     expect(inRow<HTMLInputElement>('h2', 'habit-text').value).toBe('Delete build folders without asking.')
     expect(inRow('h2', 'habit-scope-all').getAttribute('aria-pressed')).toBe('true')
     expect(inRow('h1', 'habit-scope-project').getAttribute('aria-pressed')).toBe('true')
