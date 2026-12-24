@@ -23,8 +23,10 @@ Source: review 396 (2026-12-24), три остатка; прочитано в к
 
 ## Готово, когда
 
-- [ ] Test-ы на три пункта, красные без исправления; test на отменённый выход.
-- [ ] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
+- [x] Test-ы на три пункта, красные без исправления; test на отменённый выход.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/contract/schedule-accept-place.test.ts` exit 0; на прежнем src 21 test красный · mac - · ee21efa926b880b89d936eb42fc30f9d21b32f08
+- [x] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 62 файлах test-ов Schedules, Update, выхода и исходников exit 0; 33 mutant-а красные · mac - · ee21efa926b880b89d936eb42fc30f9d21b32f08
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -53,4 +55,4 @@ Implementer добавил к списку: `docs/features/schedules.md`, Amendm
 - Crash в 2 минуты ожидания, как и раньше, обрывает run: в ticket-е речь только о выходе.
 - Повтор даты, которую не удалось записать, раньше писал в log каждую минуту. Теперь пишет один раз, пока не удастся.
 
-Проверено: 63 файла test-ов Schedules, Update, выхода и исходников, exit 0; изменённые test-ы с `--repeats 9`, exit 0; typecheck и lint, exit 0; 33 mutant-а красные. gate fast и e2e не запускались: полный run делает CI.
+Проверено: 62 файла test-ов Schedules, Update, выхода и исходников, exit 0; изменённые test-ы с `--repeats 9`, exit 0; typecheck и lint, exit 0; 33 mutant-а красные. gate fast и e2e не запускались: полный run делает CI.
