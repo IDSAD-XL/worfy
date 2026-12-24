@@ -522,6 +522,9 @@ async function sendRefresh(send: () => Promise<Response>): Promise<Captured> {
   return captured
 }
 
+/** `value` as a request's form body carries it: `~`, which a PKCE verifier may have, reads %7E there. */
+const formEncoded = (value: string): string => new URLSearchParams([['', value]]).toString().slice(1)
+
 const jsonAnswer = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /** The refresh token of a token request with grant_type=refresh_token; null for any other request. */
@@ -775,7 +778,7 @@ export class IntegrationOAuth {
       const last = state.last
       // The refresh of this token on its way, or done and its access token not refused since: its answer. A service that
       // does not rotate the refresh token gets a new refresh with it once the access token it gave was refused.
-      if (last?.from === spent && (last.pending || kept.access === undefined || !state.refused.has(kept.access))) return this.refreshAnswer(id, spent, await last.answer)
+      if (last?.from === spent && (last.pending || kept.access === undefined || !state.refused.has(kept.access))) return replay(await last.answer)
       if (kept.refresh !== spent) {
         // Spent by a refresh before this one, or signed out since: never sent again.
         return kept.access === undefined ? jsonAnswer(400, { error: 'invalid_grant', error_description: 'signed out' }) : this.keptAnswer(kept)
@@ -789,22 +792,13 @@ export class IntegrationOAuth {
         current.gave = accessTokenIn(captured.body)
         // A refusal (invalid_grant) stays the answer to this token.
         if (captured.status >= 300) current.pending = false
-        return this.refreshAnswer(id, spent, captured)
+        return replay(captured)
       } catch (error) {
         // A failure of the service: a later refresh tries again.
         if (state.last === current) state.last = null
         throw error
       }
     }
-  }
-
-  /**
-   * The answer to a refresh with `spent`: the service's, but a refusal of a token that is no longer the kept one is
-   * answered with the kept tokens: a sign-in ended meanwhile, and the package would throw it away.
-   */
-  private refreshAnswer(id: string, spent: string, captured: Captured): Response {
-    const kept = keptOf(this.store, id)
-    return captured.status >= 300 && kept.access !== undefined && kept.refresh !== spent ? this.keptAnswer(kept) : replay(captured)
   }
 
   /** The kept tokens as a token endpoint's answer, for a refresh that needs none. */
@@ -958,7 +952,7 @@ export class IntegrationOAuth {
     const timer = setTimeout(() => attempt.end(OUT_OF_TIME), this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
     /** What no message may carry, though a service may quote the request in its answer: the state, the verifier, the code. */
     const secrets: string[] = []
-    const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(encodeURIComponent)])
+    const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(formEncoded)])
     const stopped = new Promise<never>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason as Error))
     })

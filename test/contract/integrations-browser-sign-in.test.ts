@@ -223,27 +223,35 @@ describe('a sign-in in the default browser', () => {
   })
 
   it('a service that quotes the request in its refusal: neither the code nor the verifier nor the state is in the error or the log', async () => {
-    const id = add()
+    let state = ''
     let sent = ''
     oauth = make({
       fetch: async (input, init) => {
         if (!String(input).endsWith('/token')) return fetch(input, init)
         sent = String(init?.body)
-        return Response.json({ error: 'invalid_request', error_description: `cannot take ${sent} (${[...new URLSearchParams(sent).values()].join(' ')})` }, { status: 400 })
+        return Response.json({ error: 'invalid_request', error_description: `cannot take ${state} ${sent} (${[...new URLSearchParams(sent).values()].join(' ')})` }, { status: 400 })
       },
     })
-    const failed = oauth.signIn(id, { via: 'browser' }).catch((error: unknown) => error)
-    const url = await page()
-    await comeBack(await approve(url))
-    const text = `${inspect(await failed, { depth: 10 })}${logged.join('')}`
-    expect(text).toContain('Acme: ')
-    expect(text).toContain('cannot take')
-    const form = new URLSearchParams(sent)
-    for (const value of [form.get('code')!, form.get('code_verifier')!, new URL(url).searchParams.get('state')!]) {
-      expect(value.length).toBeGreaterThan(10)
-      expect(text).not.toContain(value)
-      expect(text).not.toContain(new URLSearchParams([['v', value]]).toString().slice(2))
+    // About every second verifier has a `~`, which the body of the request writes as %7E: until one with it was checked.
+    let tilde = false
+    for (let n = 1; !tilde && n <= 40; n++) {
+      const failed = oauth.signIn(add(`Acme ${n}`), { via: 'browser' }).catch((error: unknown) => error)
+      const url = await page(n)
+      state = new URL(url).searchParams.get('state')!
+      await comeBack(await approve(url))
+      // What the log of the channels prints of the error (src/main/ipc/index.ts), its causes included.
+      const text = `${inspect(await failed, { depth: 10 })}${logged.join('')}`
+      expect(text).toContain('cannot take')
+      const form = new URLSearchParams(sent)
+      const verifier = form.get('code_verifier')!
+      for (const value of [form.get('code')!, verifier, state]) {
+        expect(value.length).toBeGreaterThan(10)
+        expect(text).not.toContain(value)
+        expect(text).not.toContain(new URLSearchParams([['v', value]]).toString().slice(2))
+      }
+      tilde = verifier.includes('~')
     }
+    expect(tilde).toBe(true)
   })
 
   it.each([
