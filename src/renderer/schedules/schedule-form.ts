@@ -202,13 +202,15 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
   const base: ScheduleFields | undefined = schedule ?? draft?.fields
   const [opened] = useState<Form>(() => draft?.filled?.form ?? formOf(base, timeZone, openProject))
   const [form, setForm] = useState(opened)
-  /** The fields differ from what the form opened with. */
-  const edited = JSON.stringify(form) !== JSON.stringify(opened)
   // A rule the person has not touched stays the Schedule's own, as it was written.
   const [ruleTouched, setRuleTouched] = useState(draft?.filled?.ruleTouched ?? base === undefined)
 
   // The Projects may come after the editor opened: until the person picks one, a new Schedule takes the open one.
-  const projectId = form.projectId === '' ? openProject : form.projectId
+  const projectOf = (of: Form): string => (of.projectId === '' ? openProject : of.projectId)
+  const projectId = projectOf(form)
+  /** The fields say something else than the form opened with; an RRULE counts only while Custom shows it. */
+  const saysOf = (of: Form): string => JSON.stringify({ ...of, projectId: projectOf(of), rrule: of.preset === 'custom' ? of.rrule : '' })
+  const edited = saysOf(form) !== saysOf(opened)
 
   const set = <K extends keyof Form>(name: K, value: Form[K], rule = false): void => {
     setForm((before) => ({ ...before, [name]: value }))

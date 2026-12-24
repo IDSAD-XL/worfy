@@ -553,6 +553,7 @@ describe('closing with unsaved edits (worfy-polish 397)', () => {
   const PROMPT = 'A long prompt the person typed for ten minutes.'
   const question = (): HTMLElement | null => screen.queryByRole('alertdialog', { name: 'Close without saving your edits?' })
   const escape = (from: HTMLElement): void => void fireEvent.keyDown(from, { key: 'Escape' })
+  const limits = (): void => void fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))
   async function typed(): Promise<{ onClose: () => void }> {
     const opened = await editor()
     act(() => field('Prompt').focus())
@@ -616,6 +617,48 @@ describe('closing with unsaved edits (worfy-polish 397)', () => {
     change('Prompt', before)
     fireEvent.click(button('Cancel'))
     expect(second.onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Project', () => change('Project', DOCS), () => change('Project', SHOP)],
+    // Custom fills its RRULE from the other fields; Daily does not use it.
+    ['When', () => change('When', 'custom'), () => change('When', 'daily')],
+    ['RRULE of Custom', () => [change('When', 'custom'), change('RRULE', 'FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0')], () => change('When', 'daily')],
+    ['Limits', () => limits(), () => limits()],
+  ])('a change of %s alone asks; taken back, the editor closes at once', async (_what, edit, takeBack) => {
+    const { onClose } = await editor()
+    edit()
+    fireEvent.click(button('Cancel'))
+    expect(question()).not.toBeNull()
+    fireEvent.click(button('Keep editing'))
+    takeBack()
+    fireEvent.click(button('Cancel'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a change of the RRULE alone asks', async () => {
+    const { onClose } = await editor(schedule(1, { rule: { freq: 'DAILY', interval: 2, byHour: [9], byMinute: 0, start: '2026-11-02T09:00', timeZone: 'Europe/Berlin' } }))
+    expect(field('When').value).toBe('custom')
+    change('RRULE', 'FREQ=DAILY;INTERVAL=3;BYHOUR=9;BYMINUTE=0')
+    escape(field('RRULE'))
+    expect(question()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('saved, and the list is read again: Esc does not ask about edits that are saved, and the editor closes once', async () => {
+    let answer: (value: IpcResult<unknown>) => void = () => undefined
+    const { onClose } = await editor(schedule(1), { 'schedules.list': () => new Promise((resolve) => (answer = resolve)) })
+    change('Name', 'weekday-audit')
+    await waitFor(() => expect(button('Save').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Save'))
+    await waitFor(() => expect(sent('schedules.list')).not.toEqual([]))
+    escape(field('Name'))
+    expect(question()).toBeNull()
+    // Nor does a second press save twice.
+    fireEvent.click(button('Save'))
+    expect(sent('schedules.update')).toHaveLength(1)
+    await act(async () => answer({ ok: true, value: { schedules: [], timeZone: 'Europe/Berlin' } }))
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('an Accept under way: neither closes nor asks', async () => {

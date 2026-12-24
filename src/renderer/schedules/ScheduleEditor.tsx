@@ -286,17 +286,18 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
         : accepts
           ? (['schedules.accept', await invoke('schedules.accept', { id: schedule.id, fields, from: FORM })] as const)
           : (['schedules.update', await invoke('schedules.update', { id: schedule.id, fields: changes(fields, schedule) })] as const)
-    setPending(false)
     if (!result.ok) {
+      setPending(false)
       setRefused(reasonOf(channel, result.error))
       return
     }
+    // Under way until it closes: Esc has nothing to ask about, and a second press would send it twice.
     await readSchedules()
     onAccepted?.()
     onClose()
   }
 
-  const { asking, close: closeOrAsk, answerByEdit, cancelButton } = useDiscardQuestion({ edited: state.edited, onClose })
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited: state.edited, onClose })
   const close = (): void => {
     // Under way: closing would look like a Cancel.
     if (!pending) closeOrAsk()
@@ -319,7 +320,7 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
       <WhyInactive id={whyId} text={refusal} />
       <div className="w-sch-dialog__buttons">
         {asking ? (
-          <DiscardQuestion onKeep={close} onDiscard={onClose} Answer={Button} />
+          <DiscardQuestion onKeep={keep} onDiscard={onClose} Answer={Button} />
         ) : (
           <>
             <Button ref={cancelButton} aria-disabled={pending} onClick={close}>

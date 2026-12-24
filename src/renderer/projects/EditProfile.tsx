@@ -187,7 +187,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   const read = load.kind === 'form' ? load.read : null
   const edited = read !== null && JSON.stringify(values) !== JSON.stringify(read.values)
   const locked = saving || moving || viewOnly !== null
-  const { asking, close: closeOrAsk, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
+  const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
 
   const check = async (next: ProfileEditValues): Promise<void> => {
     const seq = ++checkSeq.current
@@ -576,7 +576,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       <div style={styles.body}>{body}</div>
       <div style={styles.footer}>
         {asking ? (
-          <DiscardQuestion onKeep={close} onDiscard={onClose} />
+          <DiscardQuestion onKeep={keep} onDiscard={onClose} />
         ) : (
           <>
             {footerText}

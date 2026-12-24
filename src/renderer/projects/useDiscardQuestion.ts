@@ -5,8 +5,10 @@ import { useEffect, useRef, useState, type Ref } from 'react'
 export interface DiscardQuestionState {
   /** Whether the question stands. */
   asking: boolean
-  /** Esc, Cancel and "Keep editing": closes a dialog without edits, asks over edits, takes a question that stands back. */
+  /** Esc and Cancel: closes a dialog without edits, asks over edits; Esc at the question is `keep`. */
   close: () => void
+  /** "Keep editing": only takes the question back, also when the edits are gone meanwhile (Edit profile read the Profile again). */
+  keep: () => void
   /** An edit: it answers the question, and the focus stays where the person types. */
   answerByEdit: () => void
   /** The dialog's Cancel: it gets the focus back when it was asked from there, or when nothing had the focus. */
@@ -29,14 +31,16 @@ export function useDiscardQuestion({ edited, onClose }: { edited: boolean; onClo
     else cancelButton.current?.focus()
   }, [asking])
 
+  const keep = (): void => setAsking(false)
   const close = (): void => {
+    if (asking) return keep()
     if (!edited) return onClose()
-    if (!asking) askedFrom.current = document.activeElement
-    setAsking(!asking)
+    askedFrom.current = document.activeElement
+    setAsking(true)
   }
   const answerByEdit = (): void => {
     askedFrom.current = null
     setAsking(false)
   }
-  return { asking, close, answerByEdit, cancelButton }
+  return { asking, close, keep, answerByEdit, cancelButton }
 }

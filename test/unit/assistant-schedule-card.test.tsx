@@ -253,6 +253,29 @@ describe('the card of a new Schedule', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('Edit… leaves a rule nobody touched as the Assistant wrote it (worfy-polish 397)', async () => {
+    preload()
+    const [{ ScheduleProposalCard }, { SchedulesWithEditor }] = await Promise.all([import('../../src/renderer/assistant/ScheduleProposalCard'), import('../../src/renderer/schedules/ScheduleEditor')])
+    // The hour and the minute stand in its start alone: the fields of Daily would write them out.
+    const rule: ScheduleFields['rule'] = { freq: 'DAILY', interval: 1, start: '2026-11-30T07:30', timeZone: 'Europe/Berlin' }
+    const of: ScheduleProposal = { kind: 'new', fields: { ...FIELDS, rule } }
+    render(
+      <>
+        <ScheduleProposalCard proposal={proposal(of)} schedule={of} />
+        <SchedulesWithEditor />
+      </>,
+    )
+    const shown = screen.getByRole('article', { name: 'Daily audit' })
+    fireEvent.change(within(shown).getByLabelText('Name'), { target: { value: 'daily-audit-2' } })
+    fireEvent.click(button(shown, 'Edit…'))
+    const editor = screen.getByRole('dialog', { name: 'New schedule' })
+    expect((within(editor).getByLabelText('When') as HTMLSelectElement).value).toBe('daily')
+    await active(editor)
+    fireEvent.click(button(editor, 'Accept'))
+    await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))
+    expect(sent('schedules.create')).toEqual([{ fields: { ...of.fields, name: 'daily-audit-2' }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+  })
+
   // worfy-polish ticket 397: a card with one wrong field opened the editor with the Assistant's own text.
   it.each([
     ['an empty time', 'Time', '', '06:15'],
