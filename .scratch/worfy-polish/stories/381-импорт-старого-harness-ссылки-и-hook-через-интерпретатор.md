@@ -43,11 +43,17 @@ Code: `src/main/harness/migrate/apply.ts:363-365` · key lines: 365
 
 ## 4. Что запускает команда hook-а
 
-Code: `src/main/harness/migrate/hook-command.ts:84-92` · key lines: 87, 90, 91
+Code: `src/main/harness/migrate/hook-command.ts:88-102` · key lines: 95, 97, 100, 101
 
 ```ts
 export function hookRun(command: string, userHome: string): HookRun {
-  const bare = command.replace(new RegExp(QUOTED, 'g'), (part) => (part.startsWith('"') && /`|\$\(/.test(part) ? '`' : ''))
+  let ansi = false
+  const bare = command.replace(new RegExp(String.raw`${QUOTED}|${COMMENT}|\$'`, 'g'), (part) => {
+    if (part === "$'") ansi = true
+    return part.startsWith('"') && /`|\$\(/.test(part) ? '`' : ''
+  })
+  // `$'…'` has escapes of its own: where it ends is not known here, so nothing of the command is read.
+  if (ansi) return { steps: [{ target: null, sure: false, loads: false, idle: false }], substitutes: false }
   const steps = command
     .replace(PARTS, (_part, quoted?: string, redirect?: string) => quoted ?? (redirect === undefined ? '\0' : ` ${redirect}`))
     .split('\0')
@@ -69,7 +75,7 @@ Code: `src/main/harness/migrate/plan.ts:402-407` · key lines: 403, 404
 
 ```ts
     // What the command does besides running Harness files leaves settings.json with them.
-    const own = substitutes || harness.length < entries.length
+    const own = substitutes || harness.length < entries.length || steps.some((step) => step.loads)
     if (!own && harness.length > 0 && harness.every(isQmd)) {
       qmdHooks.push(hook)
       continue
@@ -108,7 +114,7 @@ Code: `src/main/harness/migrate/plan.ts:408-411` · key lines: 409
 ## 8. Как проверено
 
 - Три новых файла test-ов с `--repeats 9` — exit 0; 22 test-а красные на прежнем коде. Все test-ы переноса и их соседи — exit 0.
-- 55 mutant-ов после раунда 1 красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 55 mutant-ов после раунда 1 и 11 после раунда 2 красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
