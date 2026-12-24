@@ -34,7 +34,7 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['$(true)git push', 'git push'],
   ['git push$(true)', 'git push'],
   ['``git push', 'git push'],
-  ['gh$(true) pr comment`` 7 -b y', 'gh pr comment'],
+  ['gh$(true) pr comment$(true) 7 -b y', 'gh pr comment'],
   ['gh api $(true)-X POST repos/acme/shop/pulls/7/reviews --input review.json', 'gh api'],
   ['bash $(true)-c "git push$(true)"', 'git push'],
   // Options before the command and between its words.

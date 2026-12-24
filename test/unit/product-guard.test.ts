@@ -855,6 +855,10 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     for (const platform of ['win32', 'darwin', 'linux']) expect(scheduledCodexCommand(bash, platform)).toBe('git push')
   })
 
+  it.each(SCHEDULED_WRITES)('a write waits on Windows too, under the same name: %j (%s)', (command, name) => {
+    expect(scheduledCodexCommand(command, 'win32')).toBe(name)
+  })
+
   it.each(SCHEDULED_READS)('a command that only reads goes on Windows too: %j', (command) => {
     expect(scheduledCodexCommand(command, 'win32')).toBeNull()
   })
