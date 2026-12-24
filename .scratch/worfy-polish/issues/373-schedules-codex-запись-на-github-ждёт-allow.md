@@ -25,13 +25,13 @@ Source: отчёт агента и review тикета 369, 2026-12-24
 ## Готово, когда
 
 - [x] Test: общий список команд даёт на Codex и на Claude Code один ответ.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/product-guard.test.ts test/unit/scheduled-rule-build.test.ts test/contract/scheduled-run-writes.test.ts` exit 0 · mac - · 3bbae07d130be88c74e2b6a8927c3ac5113b5352
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/product-guard.test.ts test/unit/scheduled-rule-build.test.ts test/contract/scheduled-run-writes.test.ts` exit 0 · mac - · 4c315597b650074d01479dd2fdbb46672e520092
 - [x] Test: comment, review, merge и пишущий `gh api` ждут Allow; чтение идёт.
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 3bbae07d130be88c74e2b6a8927c3ac5113b5352
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 4c315597b650074d01479dd2fdbb46672e520092
 - [x] Test: остаток review тикета 369 — время на незакрытых `((`, три формы mutation, `cmd /c` с текстом в кавычках, сдвиг `<<` внутри `((…))`, предел глубины незакрытых `$(`.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · 3bbae07d130be88c74e2b6a8927c3ac5113b5352
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · 4c315597b650074d01479dd2fdbb46672e520092
 - [x] `docs/features/schedules.md` говорит то же. Mutant-ы красные.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 3bbae07d130be88c74e2b6a8927c3ac5113b5352
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4c315597b650074d01479dd2fdbb46672e520092
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -75,5 +75,11 @@ PowerShell, и как Bash; ждёт, если запись нашло любо�
 Чего guard не видит, как и раньше: script, который сам зовёт `gh`, программу в переменной (`$GH pr comment`), запись через MCP server. Без Harness
 run на Codex не держит ничто.
 
-46 mutant-ов красные; один равнозначен (без проверки `closes.has` скобки ищутся второй раз с тем же ответом). gate fast не запускался: полный run делает
+**Раунд 1 review.**
+- Новый модуль не был назван в `harness/evals/lib/coverage.json`, и `test/contract/harness-evals-run.test.ts` падал; теперь назван.
+- `$(true)git push`, `git push$(true)` и push после пустой пары обратных кавычек снова ждут, и в Product Session тоже: слова читаются ещё раз без
+  неизвестного текста, и ждёт то, что нашло любое из двух чтений. Поэтому `gh pr co$(echo mment)` не сходит за `gh pr co`.
+- В run-е на Codex вход shell-инструмента без `command`, с `null` или `[]` получает отказ.
+
+54 mutant-а красные; один равнозначен (без проверки `closes.has` скобки ищутся второй раз с тем же ответом). gate fast не запускался: полный run делает
 CI. Windows и настоящий Codex здесь не проверялись.

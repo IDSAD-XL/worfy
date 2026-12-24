@@ -12,13 +12,13 @@ GraphQL mutation проходили как чтение.
 
 ## 2. Guard спрашивает правило приложения
 
-Code: `harness/hooks/guard.mjs:173-180` · key lines: 177, 179
+Code: `harness/hooks/guard.mjs:172-179` · key lines: 176, 178
 
 ```js
 if (bash && codex && process.env.WORFY_SCHEDULED_RUN === "1") {
     let found
     try {
-        if (typeof payload.tool_input.command !== "string") throw new Error("it is no text")
+        if (typeof payload.tool_input?.command !== "string") throw new Error("it is no text")
         found = (await import("../lib/scheduled-run-command.mjs")).scheduledCodexCommand(cmd, process.platform)
     } catch (e) {
         found = `a command that could not be read (${e?.message || e})`
@@ -55,7 +55,7 @@ Code: `scripts/build-scheduled-rule.mjs:49-57` · key lines: 50, 54
 
 ## 4. Скобки читаются один раз
 
-Code: `src/main/agent/product-guard.ts:874-895` · key lines: 875, 887, 891
+Code: `src/main/agent/product-guard.ts:878-899` · key lines: 879, 891, 895
 
 ```ts
 function closeParens(text: string, start: number, inside: number, closes: Closes): void {
@@ -90,7 +90,7 @@ function closeParens(text: string, start: number, inside: number, closes: Closes
 
 ## 5. Query, к которому shell что-то дописывает
 
-Code: `src/main/agent/product-guard.ts:1074-1099` · key lines: 1075, 1082, 1093
+Code: `src/main/agent/product-guard.ts:1078-1103` · key lines: 1079, 1086, 1097
 
 ```ts
 function queryReads(text: string): boolean {
@@ -129,7 +129,7 @@ function queryReads(text: string): boolean {
 
 ## 6. Кавычки cmd
 
-Code: `src/main/agent/product-guard.ts:562-575` · key lines: 569, 572, 573
+Code: `src/main/agent/product-guard.ts:566-579` · key lines: 573, 576, 577
 
 ```ts
   if (program === 'cmd') {
@@ -162,8 +162,8 @@ Code: `src/main/agent/product-guard.ts:562-575` · key lines: 569, 572, 573
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs --repeats 9` на трёх изменённых test-файлах: exit 0.
-- `bash harness/hooks/tests/guard-merge.test.sh` и ещё 11 shell-test-ов Harness-а: exit 0. Test-ы пользователей правила, 39 файлов: exit 0.
-- `pnpm typecheck` и `pnpm lint`: exit 0. 46 mutant-ов красные, один равнозначен.
+- `bash harness/hooks/tests/guard-merge.test.sh` и ещё 11 shell-test-ов Harness-а: exit 0. Test-ы пользователей правила и списков файлов Harness-а, 143 файлов: exit 0.
+- `pnpm typecheck` и `pnpm lint`: exit 0. 54 mutant-а красные, один равнозначен.
 - Старое и новое чтение сравнены на 355 936 текстах репозитория.
 
 ## Проверить себя
@@ -174,8 +174,8 @@ Code: `src/main/agent/product-guard.ts:562-575` · key lines: 569, 572, 573
 
 ### 2. Что получит run на Codex, если модуль правила не загрузился, и почему не «пропустить»?
 Ответ: отказ на любую shell-команду. О команде тогда ничего не известно, а в Full access больше никто запись не остановит.
-Строки: `harness/hooks/guard.mjs:173-180`
+Строки: `harness/hooks/guard.mjs:172-179`
 
 ### 3. Почему `number: $PR` внутри query идёт без вопроса, а `$MORE` после него ждёт?
 Ответ: внутри скобок неизвестный текст стоит на месте значения, а рядом с query он может быть целым определением, то есть mutation.
-Строки: `src/main/agent/product-guard.ts:1074-1099`
+Строки: `src/main/agent/product-guard.ts:1078-1103`
