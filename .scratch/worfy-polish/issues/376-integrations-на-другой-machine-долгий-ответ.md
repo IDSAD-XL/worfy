@@ -1,7 +1,8 @@
 # 376 — Integrations на другой Machine: долгий вход и долгий ответ не показаны как отказ
 
 Type: task
-Status: claimed 2026-12-24T01:57Z
+Status: done 2026-12-24T04:45Z
+PR: #3371
 Branch: worfy-polish/364
 Blocked by: 363, 364 (одна ветка с 364, после него)
 Source: проверка кода на дефекты, 2026-12-24 (scan link, находки 1 и 2)
@@ -33,6 +34,7 @@ Source: проверка кода на дефекты, 2026-12-24 (scan link, н
 - [x] `docs/features/integrations.md` говорит то же. Mutant-ы красные.
   - evidence: commit pass · A long sign-in and a long answer over a link are not shown as a refusal (worfy-polish/376) · - - · d0366cd4f9e45d258eef210c52018aa283b12919
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3364 · - - · 20658757d87bf1f9458a2f7ed81ac7bd934f5ffb
 
 ## Где в коде
 

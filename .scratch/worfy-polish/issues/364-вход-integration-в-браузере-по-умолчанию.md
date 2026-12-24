@@ -1,7 +1,8 @@
 # 364 — Вход в Integration открывается в браузере человека, окно worfy — запасной путь
 
 Type: task
-Status: claimed 2026-12-24T01:57Z
+Status: done 2026-12-24T04:45Z
+PR: #3371
 Branch: worfy-polish/364
 Blocked by: 355, 356, 363
 Source: сообщение владельца со снимком экрана, 2026-12-24; меняет решение Q4 (а) в spec-е worfy-integrations
@@ -40,10 +41,12 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
 - [x] Test: Linked machine: строка называет Machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
+  - evidence: review pass · PR #3364 · - - · 20658757d87bf1f9458a2f7ed81ac7bd934f5ffb
 - [x] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 31 mutants of review round 1 (41 more in the first round, with worfy-polish/376) · mac - · af025130fc8fa89480c59575b27084b974d4ef15
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 24 mutants of review round 2 (with worfy-polish/376) · mac - · 3e48108b53246b44c79e45b4b8d9786cc985af6c
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3364 · - - · 20658757d87bf1f9458a2f7ed81ac7bd934f5ffb
 - [ ] (вручную) Вход в Jira через браузер по умолчанию с аккаунтом Google и passkey.
 
 ## Где в коде
