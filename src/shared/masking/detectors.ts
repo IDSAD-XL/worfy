@@ -70,9 +70,14 @@ const REFERENCE = new RegExp(
   String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
 )
 
+/** A mark of the sentence that may follow inline code; a straight quote ends a value before it. */
+export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]\u2019\u201d\u00bb\u2013\u2014-]`
+/** The end of inline code, with the marks after it: what `mysql -p` or `curl -u bob:` in backticks has in place of a value. */
+const CLOSING_BACKTICK = new RegExp(`^\`+${MARK_AFTER_CODE}*$`)
+
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
-  return !REFERENCE.test(value)
+  return !REFERENCE.test(value) && !CLOSING_BACKTICK.test(value)
 }
 
 /** Words that stand where a secret would, in examples, types and empty settings. */
@@ -404,7 +409,9 @@ const DETECTORS: readonly Detector[] = [
   { type: 'PASSWORD', find: findUserPasswords },
   { type: 'PASSWORD', find: findMysqlPasswords },
   optionValues('PASSWORD', 'password|passwd'),
-  optionValues('SECRET', 'token|secret|api-key|apikey'),
+  // Not SECRET, the type of a piece hidden by hand: a word given as a token is not looked for elsewhere (HistoryMasker).
+  optionValues('TOKEN', 'token'),
+  optionValues('SECRET', 'secret|api-key|apikey'),
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
   byPattern(

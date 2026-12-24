@@ -89,7 +89,7 @@ describe('Secrets in assignments and options', () => {
 
   it('masks a quoted value of --password whole', () => {
     expect(mask('mytool --password "correct horse battery staple" --verbose', secrets)).toBe('mytool --password "‹PASSWORD_1›" --verbose')
-    expect(mask("mytool --token 'two words' --verbose", secrets)).toBe("mytool --token '‹SECRET_1›' --verbose")
+    expect(mask("mytool --token 'two words' --verbose", secrets)).toBe("mytool --token '‹TOKEN_1›' --verbose")
   })
 
   it('leaves a non-null assertion of code alone', () => {

@@ -263,13 +263,13 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
     expect(text('US Mark MARK May primary orion 12 34')).toBe('‹WORD_1› ‹NAME_1› ‹NAME_1› ‹NAME_2› ‹HOST_1› ‹WORD_2› ‹PHONE_1›')
   })
 
-  it('still masks a value as it stands inside a longer word, one with a capital sigma included', () => {
+  it('still masks a value of eight characters or more as it stands inside a longer word, one with a capital sigma included', () => {
     const text = byTable((table) => {
-      table.placeholderFor('WORD', 'Orion')
+      table.placeholderFor('WORD', 'Nightjar')
       // Greek: its last capital sigma is another small letter at the end of a word than before a letter.
-      table.placeholderFor('WORD', '\u0391\u0398\u039f\u03a3')
+      table.placeholderFor('WORD', '\u0391\u0398\u039f\u03a3-\u0391\u0398\u039f\u03a3')
     })
-    expect(text('OrionClient, \u0391\u0398\u039f\u03a3\u0391')).toBe('‹WORD_1›Client, ‹WORD_2›\u0391')
+    expect(text('NightjarClient, \u0391\u0398\u039f\u03a3-\u0391\u0398\u039f\u03a3\u0391')).toBe('‹WORD_1›Client, ‹WORD_2›\u0391')
   })
 
   it('masks a value too long for a pattern as it stands', () => {
@@ -307,5 +307,183 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
   it('keeps the Project’s path when a value of the table in another case is a part of it', () => {
     const text = byTable((table) => void table.placeholderFor('WORD', 'Demo'))
     expect(text(`cd ${CWD}/src && open demo`)).toBe(`cd ${CWD}/src && open ‹WORD_1›`)
+  })
+})
+
+/** A Russian word and a Latin one with a Russian letter: the password and the token of an example. */
+const RU_WORD = '\u043f\u0430\u0440\u043e\u043b\u044c'
+const MIXED_WORD = 'test-\u0430'
+
+describe('a short value and a value that reads as a word (worfy-polish ticket 361)', () => {
+  it('after `curl -u a:b` leaves the letter alone in every text of the history, and hides it in the command', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    first.text('curl -u a:b https://example.com')
+    first.save()
+    expect(b.values()).toEqual({ '‹PASSWORD_1›': 'b' })
+    const events: AgentEvent[] = [
+      { type: 'text', text: 'The batch of a Subagent: a, b and c', messageId: 'm1', parentToolUseId: null, synthetic: false },
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'curl -u a:b https://example.com', description: 'run the batch' }, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 't1', content: 'batch b done', isError: false, parentToolUseId: null },
+    ]
+    const masker = b.maskers(SESSION)
+    expect(masker.masked(events, EVENT_SHAPE)).toEqual([
+      events[0],
+      { ...events[1], input: { command: 'curl -u a:‹PASSWORD_1› https://example.com', description: 'run the batch' } },
+      events[2],
+    ])
+    expect(masker.grew()).toBe(false)
+  })
+
+  it('leaves a word alone that stood as a password or a token once, and hides it in the command', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const commands = `curl -u bob:${RU_WORD} https://example.com\ndeploy --token ${MIXED_WORD} --password password`
+    const hidden = 'curl -u bob:‹PASSWORD_1› https://example.com\ndeploy --token ‹TOKEN_1› --password ‹PASSWORD_2›'
+    const first = b.maskers(SESSION)
+    expect(first.text(commands)).toBe(hidden)
+    first.save()
+    const prose = `The word ${RU_WORD}, a ${MIXED_WORD} and the password field.`
+    expect(b.maskers(SESSION).text(prose)).toBe(prose)
+    expect(b.maskers(SESSION).text(commands)).toBe(hidden)
+  })
+
+  it.each([
+    ['the end of inline code', '`'],
+    ['the end of inline code and a comma', '`,'],
+    ['a comma', ','],
+    ['a full stop', '.'],
+    ['a colon', ':'],
+    ['a bracket', ')'],
+    ['a square bracket and a full stop', '].'],
+    ['a semicolon', ';'],
+    ['a brace', '}'],
+    ['an angle bracket', '>'],
+    ['an ellipsis', '\u2026'],
+    ['a closing quotation mark', '\u201d'],
+    ['a closing angle quotation mark', '\u00bb'],
+    ['the end of inline code in bold', '`**'],
+    ['the end of inline code and an exclamation mark', '`!'],
+  ])('leaves the word alone when the detector took %s into the value', (_name, marks) => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const commands = [`curl -u bob:${RU_WORD}${marks}`, `curl -u user:password${marks}`]
+    const first = b.maskers(SESSION)
+    expect(commands.map((command) => first.text(command))).toEqual(['curl -u bob:‹PASSWORD_1›', 'curl -u user:‹PASSWORD_2›'])
+    first.save()
+    // The table holds the marks too, as one an earlier version wrote.
+    expect(Object.values(b.values())).toEqual([`${RU_WORD}${marks}`, `password${marks}`])
+    const prose = `The ${RU_WORD}${marks} and old_password${marks} next`
+    expect(b.maskers(SESSION).text(prose)).toBe(prose)
+    expect(b.maskers(SESSION).text(commands[1]!)).toBe('curl -u user:‹PASSWORD_2›')
+  })
+
+  it('leaves the word alone after `--password password.` at the end of a sentence', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    expect(first.text('run it --password password.')).toBe('run it --password ‹PASSWORD_1›')
+    first.save()
+    expect(b.maskers(SESSION).text('Type the password. Then go on.')).toBe('Type the password. Then go on.')
+  })
+
+  it('judges a secret by what stands before its closing marks, and looks for it with them', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('PASSWORD', 'abcd123`')
+      table.placeholderFor('PASSWORD', 'abcdefg1.')
+      table.placeholderFor('PASSWORD', 'ab.c,d1')
+      // A mark a password may end with, with no inline code before it.
+      table.placeholderFor('PASSWORD', 'hunter!')
+      // A person hid these marks by hand: they are a part of the piece.
+      table.placeholderFor('SECRET', 'Acme Co.')
+    })
+    expect(text('abcd123` xabcd123` abcd123')).toBe('‹PASSWORD_1› xabcd123` abcd123')
+    expect(text('xabcdefg1. abcdefg1')).toBe('x‹PASSWORD_2› abcdefg1')
+    expect(text('ab.c,d1, hunter!')).toBe('‹PASSWORD_3›, ‹PASSWORD_4›')
+    expect(text('theAcme Co.')).toBe('the‹SECRET_1›')
+  })
+
+  it('leaves the word PASSWORD alone after `curl -u USER:PASSWORD`', () => {
+    const b = bench(() => ({ level: 'secrets' }))
+    const first = b.maskers(SESSION)
+    expect(first.text('curl -u USER:PASSWORD https://example.com')).toBe('curl -u USER:‹PASSWORD_1› https://example.com')
+    first.save()
+    expect(b.maskers(SESSION).text('set DB_PASSWORD= and the PASSWORD field')).toBe('set DB_PASSWORD= and the PASSWORD field')
+  })
+
+  it.each([
+    ['one letter', 'PASSWORD', 'b'],
+    ['three characters', 'API_KEY', 'x9!'],
+    ['a backtick', 'PASSWORD', '`'],
+    ['a word', 'PASSWORD', 'password'],
+    ['a word with a capital first', 'TOKEN', 'Password'],
+    ['a word with an apostrophe', 'PASSWORD', 'don\u2019t'],
+    ['a word with a straight apostrophe', 'PASSWORD', "won't"],
+    ['a Russian word whose letter is two characters', 'PASSWORD', '\u0438\u0306\u043e\u0434'],
+    ['words of 15 characters', 'PASSWORD', 'correct-horse-b'],
+    ['a word in capitals', 'TOKEN', 'MY-TOKEN'],
+    ['three characters and a full stop', 'PASSWORD', 'x9q.'],
+    ['words of 15 characters and a comma', 'PASSWORD', 'correct-horse-b,'],
+  ] as const)('does not look for a secret of the table that is %s', (_name, type, value) => {
+    const text = byTable((table) => void table.placeholderFor(type, value))
+    expect(text(`see ${value}, and x${value}x`)).toBe(`see ${value}, and x${value}x`)
+  })
+
+  it.each([
+    ['four characters', 'ab12'],
+    ['seven characters', 'abcd123'],
+    ['letters with a capital inside', 'abCd'],
+    ['a mark at its end', 'abc!'],
+    ['a mark at its start', '$x12'],
+    ['marks a pattern would read', '(.*)x'],
+  ])('looks for a secret of %s as a whole word: no letter, digit or `_` beside it', (_name, value) => {
+    const text = byTable((table) => void table.placeholderFor('PASSWORD', value))
+    expect(text(`${value} (${value}) "${value}" -${value}- ${value}`)).toBe('‹PASSWORD_1› (‹PASSWORD_1›) "‹PASSWORD_1›" -‹PASSWORD_1›- ‹PASSWORD_1›')
+    for (const beside of ['z', 'Z', '7', '_', '\u0436']) {
+      const glued = `${beside}${value} ${value}${beside}`
+      expect(text(glued)).toBe(glued)
+    }
+  })
+
+  it.each([
+    ['eight characters with a digit', 'abcdefg1'],
+    ['letters with capitals inside', 'qWeRtYui'],
+    ['a word with a digit', 'password1'],
+    ['two words with a full stop between', 'pass.word'],
+    ['letters of 16 characters', 'correct-horse-ba'],
+  ])('looks for a secret of %s anywhere, inside a word too', (_name, value) => {
+    const text = byTable((table) => void table.placeholderFor('PASSWORD', value))
+    expect(text(`${value} x${value}x _${value}`)).toBe('‹PASSWORD_1› x‹PASSWORD_1›x _‹PASSWORD_1›')
+  })
+
+  it('looks for a piece hidden by hand whatever it is: a short one as a whole word, one of eight characters or more anywhere', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('SECRET', 'ab')
+      table.placeholderFor('SECRET', '`')
+      table.placeholderFor('SECRET', 'kestrel')
+      table.placeholderFor('SECRET', 'nightjar')
+    })
+    expect(text('ab, about, cab ab')).toBe('‹SECRET_1›, about, cab ‹SECRET_1›')
+    expect(text('kestrel, kestrels, ` and `ls`')).toBe('‹SECRET_3›, kestrels, ‹SECRET_2› and `ls`')
+    expect(text('nightjar, mcp__nightjars')).toBe('‹SECRET_4›, mcp__‹SECRET_4›s')
+  })
+
+  it('looks for a short word, a name and a host as a whole word', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('WORD', 'US')
+      table.placeholderFor('NAME', 'Mark')
+      table.placeholderFor('HOST', 'db')
+    })
+    expect(text('US USER, Mark Marketing, db dbname')).toBe('‹WORD_1› USER, ‹NAME_1› Marketing, ‹HOST_1› dbname')
+  })
+
+  it('still hides the Project’s own word when the same word stood as a password too', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('PASSWORD', 'orion')
+      table.placeholderFor('WORD', 'orion')
+    })
+    expect(text('orion and Orion')).toBe('‹WORD_1› and ‹WORD_1›')
+  })
+
+  it('leaves a placeholder in the text whole when a short value is all of its name', () => {
+    const text = byTable((table) => void table.placeholderFor('SECRET', 'IP_1'))
+    expect(text('‹IP_1› of IP_1')).toBe('‹IP_1› of ‹SECRET_1›')
   })
 })
