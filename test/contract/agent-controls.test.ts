@@ -9,7 +9,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FAKE_MODELS, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
+import { FAKE_MODELS, fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
 import { HALT_TURN_MS, modelOptions, SessionRegistry, USER_MODEL_FALLBACK, type QueryRequest } from '../../src/main/agent/session'
 import { readUserEffort, readUserModel } from '../../src/main/claude-home/user-model'
 import { agentHandlers } from '../../src/main/ipc/agent'
@@ -781,6 +781,114 @@ describe('Session.halt: Stop in Autopilot (worfy-week ticket 17)', () => {
     expect(messages()).toEqual(['count'])
     expect(session.state).toBe('idle')
     expect(session.queued().items.map((item) => item.text)).toEqual(['then this'])
+  })
+})
+
+// worfy-polish ticket 409: Stop and Take over of an Agent review used halt(), after which the Session took nothing in for good.
+describe('Session.stopWork: a person goes on in the stopped Session', () => {
+  async function working(script: string, { held = false, settings = DEFAULT_SETTINGS } = {}) {
+    const calls: FakeCall[] = []
+    const releases = new FakeReleases()
+    const factory = fakeQueryFactory({ scriptsDir: fixtures, script, record: (call) => calls.push(call), releases })
+    let start: () => void = () => undefined
+    const gate = held ? new Promise<void>((done) => (start = done)) : Promise.resolve()
+    const registry = new SessionRegistry(async (request) => {
+      await gate
+      return factory(request)
+    })
+    registries.push(registry)
+    const session = registry.start(cwd, undefined, () => undefined, settings)
+    if (!held) await vi.waitFor(() => expect(session.state).toBe('idle'))
+    const messages = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
+    const starts = () => calls.filter((call) => call.kind === 'start').length
+    return { session, calls, releases, messages, starts, start: () => start() }
+  }
+
+  it('in a turn: the same process goes on; a message sent during the stop goes after it', async () => {
+    const { session, messages, starts } = await working('interrupt')
+    session.send('review')
+    const stopped = session.stopWork()
+    expect(session.send('why is this a bug?')).toBe('queued')
+    await stopped
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+    expect(starts()).toBe(1)
+  })
+
+  it('a message queued before the stop stays held, and goes on "Send queued"', async () => {
+    const { session, messages } = await working('interrupt')
+    session.send('review')
+    session.send('then this')
+    await session.stopWork()
+    await new Promise((done) => setTimeout(done, 50))
+    expect(messages()).toEqual(['review'])
+    expect(session.queued()).toMatchObject({ items: [{ text: 'then this' }], paused: true })
+    session.sendQueued()
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'then this']))
+  })
+
+  it('a turn that does not end within the limit: its process is replaced, the conversation goes on', async () => {
+    const { session, messages, starts } = await working('pr-review-agent-turn')
+    session.send('review')
+    await vi.waitFor(() => expect(session.sdkId).not.toBeNull())
+    const conversation = session.sdkId
+    const started = Date.now()
+    await session.stopWork(100)
+    expect(Date.now() - started).toBeLessThan(5000)
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    expect(starts()).toBe(2)
+    expect(session.sdkId).toBe(conversation)
+    session.send('why is this a bug?')
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+  })
+
+  it('in a turn with a background task: a message sent during the stop reaches the new process, not the closed one', async () => {
+    const { session, calls, releases, messages } = await working('pr-review-agent-tasks')
+    session.send('review')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    const stopped = session.stopWork()
+    session.send('why is this a bug?')
+    // The interrupted turn ends; its background task lives on.
+    releases.release('end')
+    await stopped
+    await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
+    const order = calls.flatMap((call) => (call.kind === 'start' || call.kind === 'message' || call.kind === 'close' ? [call.kind] : []))
+    expect(order).toEqual(['start', 'message', 'close', 'start', 'message'])
+    expect(session.queued()).toEqual({ items: [], paused: false })
+  })
+
+  it('an open permission request is refused, also when the agent does not cancel it itself', async () => {
+    const { session, calls, starts } = await working('permission-kept-signal', { settings: { ...DEFAULT_SETTINGS, permissionMode: 'default' } })
+    session.send('review')
+    await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+    await session.stopWork()
+    expect(session.state).toBe('idle')
+    expect(calls).toContainEqual(expect.objectContaining({ kind: 'permission', result: expect.objectContaining({ behavior: 'deny' }) }))
+    // The refusal ended the turn: the process was not replaced for it.
+    expect(starts()).toBe(1)
+  })
+
+  it('while its process is still being started: the message it waits with goes back to the queue, held, and the Session is idle once it runs', async () => {
+    const { session, messages, start } = await working('interrupt', { held: true })
+    session.send('review')
+    expect(session.state).toBe('busy')
+    await session.stopWork()
+    start()
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    expect(messages()).toEqual([])
+    expect(session.queued()).toMatchObject({ items: [{ text: 'review' }], paused: true })
+    session.send('why is this a bug?')
+    await vi.waitFor(() => expect(messages()).toEqual(['why is this a bug?']))
+  })
+
+  it('a halt meanwhile (worfy quits) stays a halt: no new process, nothing more goes in', async () => {
+    const { session, messages, starts } = await working('pr-review-agent-turn')
+    session.send('review')
+    await vi.waitFor(() => expect(messages()).toEqual(['review']))
+    const stopped = session.stopWork(100)
+    await Promise.all([stopped, session.halt(100)])
+    expect(session.send('why is this a bug?')).toBe('queued')
+    expect(starts()).toBe(1)
+    expect(messages()).toEqual(['review'])
   })
 })
 

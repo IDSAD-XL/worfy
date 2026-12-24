@@ -80,6 +80,8 @@
 // (halt(), worfy-week ticket 17, ADR-0050): the queue is held, open requests are refused, and a
 // running turn is interrupted and waited for, HALT_TURN_MS at most. From then on the Session sends
 // nothing more into its process: what a person queues stays held, for the Session that replaces it.
+// Stop and Take over of an Agent review stop the work alone (stopWork(), worfy-polish ticket 409): a person goes on
+// in the same Session.
 //
 // While worfy quits (hold(), src/main/quit-grace.ts, worfy-continuity ticket 04) a Session sends nothing more
 // either, but its queue stays as it is — not held — so the record of live Sessions keeps it for the start after.
@@ -273,6 +275,8 @@ export class Session {
   private closing = false
   /** Set by halt(): nothing more goes into the process; queued messages stay held. */
   private halted = false
+  /** Set while stopWork() waits for the turn's end: what is sent meanwhile goes after the stop, maybe into the next process. */
+  private stopping = false
   /** Set by hold() while worfy quits: nothing more goes into the process; the queue stays as it is. */
   private holding = false
   /** Told when the running turn ends: the Session leaves `busy` and `needs_permission`. */
@@ -698,6 +702,37 @@ export class Session {
     return true
   }
 
+  /**
+   * Stop and Take over of an Agent review (worfy-polish ticket 409): what the Session does ends as with halt(), but a
+   * person goes on in it. Their next message reaches the agent; what was in the queue waits for "Send queued". A live
+   * background task, or a turn that outlives `timeoutMs`, would let the agent go on by itself: its process is replaced then,
+   * with the same conversation. Settles once the work is stopped and that process has started.
+   */
+  async stopWork(timeoutMs = HALT_TURN_MS): Promise<void> {
+    if (this.closing || this.halted) return
+    this.takeBack(this.run?.waiting.splice(0) ?? [], true)
+    this.queue.pause()
+    this.permissions.cancelAll()
+    const run = this.run
+    if (!run?.handle) {
+      // No turn runs: the process is still being started, and what waited for it is back in the queue.
+      if (inTurn(this.stateValue)) this.setState('starting')
+      return
+    }
+    if (inTurn(this.stateValue)) {
+      this.stopping = true
+      try {
+        await this.interruptTurn(run.handle, timeoutMs)
+      } finally {
+        this.stopping = false
+      }
+    }
+    // Closed, or its process replaced meanwhile. After a halt (worfy quits) neither line below does anything.
+    if (this.run !== run) return
+    if (inTurn(this.stateValue) || this.liveTaskList.length > 0) await this.restartProcess({ atOnce: true })
+    else if (this.stateValue === 'idle') this.next()
+  }
+
   /** Interrupts the running turn of `handle` and waits for its end — its `result`, an error or the close — `timeoutMs` at most. */
   private async interruptTurn(handle: SessionHandle, timeoutMs: number): Promise<void> {
     this.interrupted = true
@@ -1084,14 +1119,15 @@ export class Session {
    * (begin(), ADR-0064). The Session is `starting` meanwhile and keeps what is sent to it. Settles once
    * the new process has started, or failed to (the Session is then in `error`). false, the process kept: live
    * background tasks of the Session (ADR-0029, worfy-mcp-live ticket 13), also one the interrupted turn started
-   * before it ended; the turn stays interrupted and the queue held, as after an Interrupt.
+   * before it ended; the turn stays interrupted and the queue held, as after an Interrupt. `atOnce` (stopWork): no
+   * turn is waited for, and live background tasks end with the process.
    */
-  private async restartProcess(): Promise<boolean> {
+  private async restartProcess({ atOnce = false } = {}): Promise<boolean> {
     const run = this.run
     const handle = run?.handle ?? null
     if (run === null || handle === null) throw new Error("The Session's agent is not running")
-    if (this.liveTaskList.length > 0) return false
-    if (inTurn(this.stateValue)) {
+    if (!atOnce && this.liveTaskList.length > 0) return false
+    if (!atOnce && inTurn(this.stateValue)) {
       this.queue.pause()
       this.permissions.cancelAll()
       await this.interruptTurn(handle, HALT_TURN_MS)
@@ -1099,7 +1135,7 @@ export class Session {
     // Closed (close() clears the run), halted or restarted by another Restart while the turn was
     // ending: a new process here would be a second one on the same conversation (ADR-0064).
     if (this.halted || this.run !== run) return true
-    if (this.liveTaskList.length > 0) return false
+    if (!atOnce && this.liveTaskList.length > 0) return false
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
@@ -1263,9 +1299,9 @@ export class Session {
     if (own.length === 0) this.setState('starting')
   }
 
-  /** Sends the next queued message, unless the queue is held or empty, or the Session is halted or held (hold()). */
+  /** Sends the next queued message, unless the queue is held or empty, or the Session is halted, being stopped or held (hold()). */
   private next(): void {
-    if (this.halted || this.holding) return
+    if (this.halted || this.stopping || this.holding) return
     const item = this.queue.take()
     if (item !== undefined) this.deliver(item)
   }

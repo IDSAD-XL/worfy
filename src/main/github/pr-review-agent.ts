@@ -13,11 +13,14 @@
 //   one it saw, the first read before the Session's first word: one file for the length of a review, and it does not
 //   depend on the file events of the OS. Not a poll of the file's stat (chokidar `usePolling`, fs.watchFile): that poll
 //   takes its first state from a stat that runs later, on the thread pool, and a write landing before it was never seen.
-//   It ends when the draft says the agent is done or stopped, when the Session's turn ends (the draft is then marked
-//   done) or the Session closes (stopped), and on Stop. A mark of the end that failed is tried again at the next look; a
-//   draft that cannot be read then is given END_LOOKS looks (worfy-polish ticket 378).
-// - Stop and Take over (`prReview.stopAgent`): the Session is halted — its turn interrupted, its queue held — and the
-//   draft is marked `stopped`, keeping what the agent wrote. bin/pr-review-draft refuses a stopped review.
+//   It ends when the draft says the agent is done or stopped, when the Session's work ends (the draft is then marked
+//   done) or the Session closes (stopped), and on Stop. The work ends with a turn, but not while a background task of the
+//   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409). A mark of
+//   the end that failed is tried again at the next look; a draft that cannot be read then is given END_LOOKS looks
+//   (worfy-polish ticket 378).
+// - Stop and Take over (`prReview.stopAgent`): the work of the Session is stopped (Session.stopWork) — its turn
+//   interrupted, its background tasks ended, its queue held — and the draft is marked `stopped`, keeping what the agent
+//   wrote. The person may go on in that Session; bin/pr-review-draft refuses a stopped review.
 // - worfy quit, updated or crashed while the Session wrote: the draft still says `writing`, and nobody writes. A read of
 //   the draft for the view (`settled`) marks it `stopped` then, as Stop does. A Session the person continued that is in
 //   a turn at that read writes on: it is watched again. An Agent review of this run is left alone: its Session is known
@@ -31,6 +34,7 @@
 import { existsSync } from 'node:fs'
 import type { SessionState } from '../../shared/agent/events'
 import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
+import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
 import { AGENT_REVIEW_VENDOR, agentReviewText } from '../../shared/projects/action-templates'
 import type { RunReview } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -43,8 +47,8 @@ export const AGENT_POLL_MS = 500
 /** This many looks in a row at the draft of a review that is over may fail to read it; then it stays without the mark. */
 export const END_LOOKS = 10
 
-/** What a Session of an Agent review needs: its first message, its stop, its state. */
-export type AgentSession = Pick<Session, 'send' | 'halt' | 'state'>
+/** What a Session of an Agent review needs: its first message, its stop, its state and background tasks. */
+export type AgentSession = Pick<Session, 'send' | 'stopWork' | 'state' | 'backgroundTasks'>
 
 export interface PrReviewAgentDeps {
   drafts: Pick<PrReviewDrafts, 'draft' | 'setAgent' | 'changeNow' | 'startForRun' | 'removeIf'>
@@ -57,6 +61,8 @@ export interface PrReviewAgentDeps {
   /** The draft of `repo`#`number` changed: `prReview.changed` to every window. */
   changed: (input: { projectId: string; repo: string; number: number }) => void
   pollMs?: number
+  /** How long the turn that the end of the last background task starts is waited for (default TASKS_GRACE_MS). */
+  tasksGraceMs?: number
   warn?: (message: string) => void
 }
 
@@ -89,6 +95,8 @@ interface Watch {
   run: string | null
   /** The Session was seen in a turn: back to idle, the turn is over. */
   turned: boolean
+  /** When the Session was last seen with a live background task; null: never, or a turn without one was seen since. */
+  tasksAt: number | null
   ending: boolean
   /** How many looks in a row could not read the draft since the review was over. */
   unread: number
@@ -184,7 +192,10 @@ export class PrReviewAgent {
     return answer
   }
 
-  /** Stop and Take over: the Session halted, the draft `stopped` with what the agent wrote. Refused without an Agent review. */
+  /**
+   * Stop and Take over: the Session's work stopped, the draft `stopped` with what the agent wrote; the person may go on in
+   * that Session, which can write into the draft no more. Refused without an Agent review.
+   */
   async stop(input: ReviewPull): Promise<PrReviewDraftAnswer> {
     const { projectId, root, repo, number } = input
     const current = await this.deps.drafts.draft(root, repo, number)
@@ -193,7 +204,7 @@ export class PrReviewAgent {
     if (agent.run !== undefined) return this.stopRunDraft(input, agent.run)
     await this.end(keyOf(root, repo, number))
     try {
-      await this.session(agent.sessionId).halt()
+      await this.session(agent.sessionId).stopWork()
     } catch {
       // The Session is gone already (its Node closed): nothing to stop.
     }
@@ -366,7 +377,7 @@ export class PrReviewAgent {
   private async follow(pull: ReviewPull, sessionId: string, { turned = false, run = null }: { turned?: boolean; run?: string | null } = {}): Promise<void> {
     const key = keyOf(pull.root, pull.repo, pull.number)
     await this.end(key)
-    const entry: Watch = { sessionId, run, turned, ending: false, unread: 0, told: false, seen: null, timer: null }
+    const entry: Watch = { sessionId, run, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null }
     this.watches.set(key, entry)
     // Before the Session's first word: what it writes afterwards differs from this first state.
     const first = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
@@ -376,7 +387,12 @@ export class PrReviewAgent {
     entry.timer.unref?.()
   }
 
-  /** Ends the watch when the review is over: the draft says so, or the Session's turn ended or it closed. */
+  /** Whether nothing is under way in the idle Session of `entry`: no background task, and no turn due after the last one. */
+  private workOver(entry: Watch): boolean {
+    return entry.turned && (entry.tasksAt === null || Date.now() - entry.tasksAt >= (this.deps.tasksGraceMs ?? TASKS_GRACE_MS))
+  }
+
+  /** Ends the watch when the review is over: the draft says so, or the Session's work ended or it closed. */
   private async look(key: string, pull: ReviewPull, entry: Watch): Promise<void> {
     try {
       await this.lookNow(key, pull, entry)
@@ -388,14 +404,21 @@ export class PrReviewAgent {
   private async lookNow(key: string, pull: ReviewPull, entry: Watch): Promise<void> {
     if (this.watches.get(key) !== entry || entry.ending) return
     let state: SessionState | null = null
+    let tasks = 0
     try {
-      state = this.session(entry.sessionId).state
+      const session = this.session(entry.sessionId)
+      state = session.state
+      tasks = session.backgroundTasks().length
     } catch {
       // Gone: its Node closed.
     }
-    if (state !== null && IN_TURN.has(state)) entry.turned = true
+    if (state !== null && IN_TURN.has(state)) {
+      entry.turned = true
+      entry.tasksAt = null
+    }
+    if (tasks > 0) entry.tasksAt = Date.now()
     // A scheduled run writes several drafts in its turns: closeRun says when they are over.
-    const over = entry.run !== null ? null : state === null || state === 'closed' || state === 'error' ? 'stopped' : entry.turned && state === 'idle' ? 'done' : null
+    const over = entry.run !== null ? null : state === null || state === 'closed' || state === 'error' ? 'stopped' : state === 'idle' && this.workOver(entry) ? 'done' : null
     const { draft, problem } = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
     if (this.watches.get(key) !== entry || entry.ending) return
     if (draft === null && problem !== null) {
