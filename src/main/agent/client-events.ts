@@ -75,7 +75,7 @@ const LIVE_SHAPES: Partial<Record<AgentEvent['type'], HistoryShape>> = {
 const shapeOf = (event: AgentEvent): HistoryShape => LIVE_SHAPES[event.type] ?? EVENT_SHAPE
 
 /** Whether the Sessions of the registry have Masking at all: the app's do, a test's registry may have none. */
-const masks = (sessions: MaskedSessions): sessions is MaskedSessions & { masking: SessionMasking } => sessions.masking !== null
+export const masks = (sessions: MaskedSessions): sessions is MaskedSessions & { masking: SessionMasking } => sessions.masking !== null
 
 /** What a text of a live Session is masked with for a Linked machine: its masker, and the values its table holds now. */
 interface LinkedMasking {
@@ -124,7 +124,7 @@ export type Words = (mask: (text: string) => string) => string
  * by the detectors of the Project alone, so not at all when the Project's settings cannot be read: its own words are
  * known from there only. What the detectors find in those two is not saved: no chat shows it.
  */
-function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner: TextOwner): HistoryMasker {
+export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner: TextOwner): HistoryMasker {
   const { id, cwd } = owner
   const live = id === null ? undefined : sessions.find(id)
   if (live !== undefined) return linkedMasking(sessions, live).masker

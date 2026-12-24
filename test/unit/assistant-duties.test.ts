@@ -2,7 +2,7 @@
 // a clock that is not the machine's and the settings in; out — what each duty shows and proposes, its counters, and
 // whether it is paused. Fixture events take the shape of the events measurement (docs/product/proactive-runtime/), as
 // in the tests of the attention core; the memory file and the Project's settings are real files in a temporary folder.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -133,8 +133,8 @@ describe('a duty', () => {
 })
 
 describe('the built-in duties', () => {
-  it('are the general ones: work stands, CI of the main branch is red, waits for the user, the morning summary, one per outside source', () => {
-    expect(BUILTIN_DUTIES.map((duty) => duty.id)).toEqual(['work-stalled', 'main-ci-red', 'waits-for-user', 'morning-summary', ...SOURCE_CHECK_KINDS.map(sourceDutyId)])
+  it('are the general ones: work stands, CI of the main branch is red, waits for the user, one per outside source', () => {
+    expect(BUILTIN_DUTIES.map((duty) => duty.id)).toEqual(['work-stalled', 'main-ci-red', 'waits-for-user', ...SOURCE_CHECK_KINDS.map(sourceDutyId)])
     // The check of the main branch's CI (ticket 21) feeds «CI of the main branch is red»: no duty of a source of its own.
     expect(BUILTIN_DUTIES.map((duty) => duty.id)).not.toContain('source:main-ci')
   })
@@ -498,6 +498,44 @@ describe('pr-follow is never self (ticket 24, the owner\'s decision of 2026-11-2
       w.duties.configure('work-stalled', { modes: { 'autopilot-start': mode } })
       expect(w.status('work-stalled').modes['autopilot-start']).toBe(mode)
     }
+  })
+
+  it('a memory file with the Duty «Morning summary» of an older build reads whole: that duty is left out, everything else holds (worfy-polish 370)', () => {
+    const file = assistantMemoryPath(join(temp, 'older-build'))
+    mkdirSync(dirname(file), { recursive: true })
+    const counters = { shown: 1, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
+    const proposal = { title: 'Quieter', why: 'You dismissed five.', item: null, prepare: null, createdAt: 1, updatedAt: 1 }
+    const old = { enabled: false, modes: { summary: 'ask' } }
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pauseAfter: 7,
+        duties: { 'morning-summary': { ...old, counters, streak: 2 }, 'waits-for-user': { modes: { open: 'ask' }, thresholdMinutes: 40, counters, streak: 0 } },
+        rules: [],
+        items: {},
+        proposals: [
+          { ...proposal, id: 'only', change: { duties: { 'morning-summary': old } } },
+          { ...proposal, id: 'both', change: { dailyWakeLimit: 5, duties: { 'morning-summary': old } } },
+          { ...proposal, id: 'done', change: { duties: { 'waits-for-user': { enabled: false } } }, applied: { at: 2, rows: [], before: { duties: { 'morning-summary': old, 'waits-for-user': { enabled: true } } } } },
+        ],
+        commitments: [],
+        answers: [],
+      }),
+    )
+    const memory = memoryFileStore(file).read()
+    expect(memory).toMatchObject({ pauseAfter: 7, duties: { 'waits-for-user': { modes: { open: 'ask' }, thresholdMinutes: 40, counters } } })
+    expect(Object.keys(memory!.duties)).toEqual(['waits-for-user'])
+    // A card that would change that duty alone has nothing to apply; the rest of a wider one stays.
+    expect(memory!.proposals!.map((each) => [each.id, each.change, each.applied?.before])).toEqual([
+      ['both', { dailyWakeLimit: 5 }, undefined],
+      ['done', { duties: { 'waits-for-user': { enabled: false } } }, { duties: { 'waits-for-user': { enabled: true } } }],
+    ])
+    expect(readdirSync(dirname(file))).toEqual(['memory.json'])
+    const duties = new Duties({ now: () => 0, store: memoryFileStore(file), projectRules: () => [] })
+    expect(duties.look([], { countShown: false }).duties.map((duty) => duty.id)).not.toContain('morning-summary')
+    duties.configure('waits-for-user', { thresholdMinutes: 50 })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ duties: { 'waits-for-user': { thresholdMinutes: 50 } } })
+    expect(readFileSync(file, 'utf8')).not.toContain('morning-summary')
   })
 
   it('a memory file that holds pre-approved for pr-follow, chosen before ticket 26, reads it as the default ask, with a line in the log', () => {

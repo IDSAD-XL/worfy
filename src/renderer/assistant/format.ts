@@ -18,6 +18,12 @@ export function shortTime(at: number, now: number = Date.now()): string {
   return day.toLocaleDateString([], { weekday: 'short' })
 }
 
+/** A moment in 24 h, as the Chat has it, the day before it when it is not today: `03:10`, `Wed 03:10`. */
+export function momentText(at: number, now: number = Date.now()): string {
+  const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return new Date(at).toDateString() === new Date(now).toDateString() ? time : `${shortTime(at, now)} ${time}`
+}
+
 /** The glyph of an item, by its source and kind. */
 export function itemIcon(source: string, kind: string, subject: string): IconName {
   if (source === 'slack') return 'slack'

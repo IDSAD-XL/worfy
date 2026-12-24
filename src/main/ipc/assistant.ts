@@ -26,6 +26,7 @@ import {
   assistantShown,
   assistantSnooze,
   assistantStart,
+  assistantSummary,
   assistantUndo,
   assistantWaiting,
 } from '../../shared/ipc/assistant'
@@ -34,16 +35,18 @@ import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-
 import { appAssistantIntro } from '../assistant/intro/app'
 import type { AssistantIntro } from '../assistant/intro/intro'
 import { appAssistantSettings, type AssistantSettingsPanel } from '../assistant/settings/app'
+import { appAssistantSummary } from '../assistant/summary/app'
+import type { SummaryTeller } from '../assistant/summary/teller'
 import { appAssistantReveal, appAssistantWindow } from '../assistant/window/app'
 import type { AssistantReveal } from '../assistant/window/reveal'
 import type { AssistantWindow } from '../assistant/window/view'
-import { clientOf, type Client } from '../clients'
+import { clientOf, onPageGone, type Client, type NavigatingClient } from '../clients'
 import { isRemoteCall } from '../link/caller'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /**
  * The handlers over a section; tests pass their own, their own reveal of a clicked notification, their own Settings →
- * Assistant and their own introduction (worfy-assistant ticket 16).
+ * Assistant, their own introduction (worfy-assistant ticket 16) and their own writer of the text of Summary (worfy-polish 370).
  */
 export function assistantHandlers(
   section: () => AssistantWindow,
@@ -51,6 +54,7 @@ export function assistantHandlers(
   settings: () => AssistantSettingsPanel = appAssistantSettings,
   intro: () => Pick<AssistantIntro, 'answer'> = appAssistantIntro,
   sessions: () => MaskedSessions = sharedRegistry,
+  summary: () => Pick<SummaryTeller, 'open' | 'close' | 'again'> | null = appAssistantSummary,
 ): HandlerModule {
   const subscribed = new WeakSet<Client>()
   return [
@@ -62,12 +66,16 @@ export function assistantHandlers(
           if (!client.isDestroyed()) emit(client, assistantChanged, section().view())
         })
         const unfollow = reveal().follow(client)
+        onPageGone(client as NavigatingClient, () => summary()?.close(client))
         client.once('destroyed', () => {
           unsubscribe()
           unfollow()
+          summary()?.close(client)
           subscribed.delete(client)
         })
       }
+      // A window that was loaded anew shows no Summary until it says so.
+      if (client !== undefined) summary()?.close(client)
       return { view: section().view(), reveal: reveal().take() }
     }),
     defineHandler(assistantItem, ({ itemId, op }) => {
@@ -128,6 +136,13 @@ export function assistantHandlers(
       return {}
     }),
     defineHandler(assistantCheckNow, ({ kind }) => settings().checkNow(kind)),
+    defineHandler(assistantSummary, ({ op }, { event }) => {
+      const client = clientOf(event)
+      if (op === 'again') summary()?.again()
+      // Only a window that follows the view: its end is known, so it never stays among the open ones.
+      else if (client !== undefined && subscribed.has(client)) summary()?.[op](client)
+      return {}
+    }),
     defineHandler(assistantOffer, ({ answer }) => {
       intro().answer(answer)
       return {}

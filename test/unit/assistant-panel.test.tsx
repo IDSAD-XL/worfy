@@ -68,7 +68,7 @@ const view = (over: Partial<AssistantView> = {}): AssistantView => ({
   proposals: [],
   journal: [],
   conversation: [],
-  summary: { id: 'summary-1', since: NOW - 16 * 3_600_000, came: 2, done: 0, stopped: 0, waiting: 2, projects: [], first: [], morning: null, rating: null },
+  summary: { since: NOW - 16 * 3_600_000, came: 2, done: 0, stopped: 0, waiting: 2, projects: [], first: [], text: { shown: null, writing: false, problem: null, rating: null } },
   usage: { today: 1200, week: 5400, fiveHour: 0.02, sevenDay: 0.01, estimate: true },
   workHours: true,
   linked: [],
@@ -452,16 +452,6 @@ describe('the Assistant’s messages as Markdown (worfy-polish ticket 162)', () 
     const mine = within(chat(message('m1', '**not bold** and `not code`', 'you', 'user'))).getByText('**not bold** and `not code`')
     expect(mine.querySelector('strong')).toBeNull()
     expect(mine.querySelector('code')).toBeNull()
-  })
-
-  it('renders the morning summary of the Summary tab with the same renderer', () => {
-    useAssistant.setState({ tab: 'summary' })
-    const summary = { ...view().summary, morning: { at: NOW, text: '**Main thing:** run `open`.\n\n- one\n- two' } }
-    render(<AssistantPanel view={view({ summary })} />)
-    const tab = screen.getByTestId('assistant-summary')
-    expect(tab.querySelector('.w-md strong')?.textContent).toBe('Main thing:')
-    expect(tab.querySelector('.w-md code')?.textContent).toBe('open')
-    expect(tab.querySelectorAll('.w-md li')).toHaveLength(2)
   })
 
   it('styles the message text for the narrow panel: no pre-wrap gaps, code and tables scroll inside the bubble', () => {

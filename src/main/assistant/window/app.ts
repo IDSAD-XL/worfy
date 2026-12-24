@@ -33,6 +33,7 @@ import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
 import { appAssistant, onAssistantRun } from '../session/app'
+import { appAssistantSummary, startAssistantSummary } from '../summary/app'
 import { AssistantNotices } from './notices'
 import { LinkedWaits } from './linked'
 import { AssistantReveal } from './reveal'
@@ -117,6 +118,7 @@ export function appAssistantWindow(): AssistantWindow {
     },
     log: (message, error) => console.warn(message, error),
     linked: () => appLinkedWaits().snapshot(),
+    summaryText: () => appAssistantSummary()?.view() ?? { shown: null, writing: false, problem: null },
     // The one offer to turn the Assistant on (worfy-assistant ticket 16).
     offer: () => appAssistantIntro().offer(),
   })
@@ -147,8 +149,8 @@ export function followAssistantRuns(window: AssistantWindow): () => void {
 }
 
 /**
- * Starts the section's watch of the core, the duties and the proposals, a look every WINDOW_LOOK_MS, and the
- * Assistant's system notifications. Answers the function that stops them.
+ * Starts the section's watch of the core, the duties and the proposals, a look every WINDOW_LOOK_MS, the writer of the
+ * text of Summary (worfy-polish 370) and the Assistant's system notifications. Answers the function that stops them.
  */
 export function startAssistantWindow(): () => void {
   const window = appAssistantWindow()
@@ -164,6 +166,7 @@ export function startAssistantWindow(): () => void {
   const stopRuns = followAssistantRuns(window)
   const stopLook = window.subscribe(look)
   const stopLinked = followLinkedWaits(appLinkedWaits(), window)
+  const stopSummary = startAssistantSummary(window)
   const timer = setInterval(() => {
     try {
       window.tick()
@@ -181,6 +184,7 @@ export function startAssistantWindow(): () => void {
     stopWatch()
     stopRuns()
     stopLinked()
+    stopSummary()
   }
 }
 

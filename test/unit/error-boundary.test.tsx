@@ -67,7 +67,7 @@ const view = (over: Partial<AssistantView> = {}): AssistantView => ({
   proposals: [],
   journal: [],
   conversation: [],
-  summary: { id: 'summary-1', since: NOW - 16 * 3_600_000, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], morning: null, rating: null },
+  summary: { since: NOW - 16 * 3_600_000, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], text: { shown: null, writing: false, problem: null, rating: null } },
   usage: { today: 1200, week: 5400, fiveHour: 0.02, sevenDay: 0.01, estimate: true },
   workHours: true,
   linked: [],

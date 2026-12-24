@@ -31,6 +31,7 @@ import {
   hourKey,
   limitsShare,
   pruneUsage,
+  summaryRequestsToday,
   usageCallSchema,
   usageLedgerSchema,
   usageSummary,
@@ -131,6 +132,11 @@ export class AssistantUsageLedger {
   /** The automatic wakes since the local midnight, for the daily limit (wake-gate.ts). */
   automaticWakesToday(): number {
     return automaticWakesToday(this.ledger, this.now())
+  }
+
+  /** The requests for the text of Summary since the local midnight, for the same limit (assistantSummaryGate). */
+  summaryRequestsToday(): number {
+    return summaryRequestsToday(this.ledger, this.now())
   }
 
   /** The Assistant's estimated share of each Limits window in force: an estimate, never a measure. */
