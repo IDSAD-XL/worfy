@@ -150,8 +150,9 @@ export function currentLayout(projectId: string): Layout | undefined {
 
 export const LayoutOpsContext = createContext<LayoutOps>({
   apply: (op) => {
-    console.error(`layout operation ${op.op} sent outside a Canvas`)
-    return Promise.resolve()
+    const refusal = `layout operation ${op.op} sent outside a Canvas`
+    console.error(refusal)
+    return Promise.resolve(refusal)
   },
 })
 

@@ -208,6 +208,20 @@ let asking: number | undefined
 /** Set once the window starts loading another address (a Project of another Machine). */
 let leaving = false
 
+/** Set once the window starts loading again for a new epoch. */
+let reloading = false
+
+/**
+ * Whether what this window shows of its Machine is followed now: always on this Machine; on a Linked one not while no
+ * connection to it is open, nor from its coming back until the window loads again.
+ */
+export function followedNow(): boolean {
+  const machine = windowMachine()
+  if (machine === null) return true
+  const info = useLinkedStore.getState().linked?.machines.find((candidate) => candidate.id === machine)
+  return info === undefined || (info.online && info.epoch === loadedEpoch && !reloading)
+}
+
 /** What a call to a Machine answers when no connection to it is open (src/main/link/remote-calls.ts). */
 const UNREACHABLE = / is unreachable$/
 
@@ -233,6 +247,7 @@ function reloadOnceAnswering(epoch: number): void {
     const info = useLinkedStore.getState().linked?.machines.find((candidate) => candidate.id === machine)
     if (info?.online !== true || (!result.ok && UNREACHABLE.test(result.error))) return
     loadedEpoch = epoch
+    reloading = true
     navigation.reload()
   })
 }

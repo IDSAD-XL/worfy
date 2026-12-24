@@ -44,7 +44,7 @@ export interface ArrangeRun {
   drawn: () => Iterable<DrawnFlowNode>
   /** The block of each Session's Subagent tree, by its Node id (tidy.ts, naturalTreeBlocks). */
   trees: TreeBlocks
-  apply: (op: LayoutOpInput) => Promise<void>
+  apply: (op: LayoutOpInput) => Promise<unknown>
   waitMs?: number
 }
 
