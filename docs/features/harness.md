@@ -669,10 +669,14 @@ the script `qmd-install` does it after the same question.
 In Full mode the documents are read from a git copy of the main branch, `~/.cache/qmd/<project>-<branch>`, which stays when the
 Project is removed. When a Project finds a copy there of another repository (a removed Project had the same name, or its origin
 changed), `qmd-collections` and `qmd-sync-main` clone its own repository next to the copy, under the lock of the index update,
-and put the clone in its place; the old copy is deleted only then. The same repository written another way (https or ssh, with or
-without `.git`, a user in the URL) is not another one. The copy stays as it is, and the scripts name the folder and both origins
-without user or token, when the clone fails, when `qmd.mirror.path` of the Profile names the folder, and when another Project or
-a collection that is not the Project's reads it. `qmd-collections` then exits 1, and `qmd-sync-main` leaves the reason in
+and put the clone in its place. The old copy is never deleted: it is renamed to `<copy>.before-<UTC time>`, the message names it,
+and a person deletes it. The same repository written another way (https or ssh, with or without `.git`, a user in the URL, a host
+name of `~/.ssh/config`) is not another one. The copy stays as it is, and the scripts name the folder and both origins without user
+or token, when the clone fails, when `qmd.mirror.path` of the Profile names the folder, when another Project or a collection that
+is not the Project's reads it, and when that cannot be told: the Profile of another Project cannot be read, or `index.yml` has
+lines in a form qmd does not write. When a repository of the Project has no known origin, a connected Project goes on with the
+copy, and a Project that is being connected gets an error instead of a copy that may be another repository's. On an error
+`qmd-collections` exits 1, and `qmd-sync-main` leaves the reason in
 `~/.cache/qmd/sync-failed-<project>`: until it is settled, collections that already read the copy still answer from it. On Windows a copy cannot be
 replaced from inside `qmd update`, and that reason names the command to run: `qmd-collections <project>`.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session

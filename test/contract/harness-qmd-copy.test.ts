@@ -461,6 +461,7 @@ describe('the copy stays as it is', () => {
     ['a collection with its fields on one line', '  mine: { path: /x, pattern: "**/*.md" }\n'],
     ['a path on the next line', '  mine:\n    path: >-\n      /x\n'],
     ['a path with a comment', '  mine:\n    path: /x # mine\n'],
+    ['a path that goes on in the next line', '  mine:\n    path: /x\n      y\n'],
     ['another indentation', '    mine:\n        path: /x\n'],
   ])('when index.yml has %s, and who reads the copy cannot be told', async (_name, lines) => {
     stale({ collections: ['site-docs'] })
