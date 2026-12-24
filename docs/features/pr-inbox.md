@@ -154,7 +154,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
   focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches; typing
-  alone never does. A blank field and Enter give the inbox back. Under the field the view says, before Enter, what
+  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
+  and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
 - **The scope menu**: **This Project** (the default) — the Project's repositories on GitHub; **Organizations of this
   Project** — every repository of the owners of those repositories; **All of GitHub** — everything the account can
@@ -326,7 +327,8 @@ agent to add comments**. A Session you continued before, still at work when the 
 too: the PR gets the chip Review draft, and Review mode shows the draft as after an Agent review. **Stop** and
 **Take over** end the writing of that draft alone and leave the run to its other pull requests; so does a comment of yours
 while it writes. A draft of yours is never touched by a run. A PR that a run reviewed and that is not in the inbox (nobody
-asked you for its review) is found by the search, whose rows show the chip too.
+asked you for its review) is found by the search for `owner/name#41`, whose rows show the chip too: the links of the
+Schedule's History and its notification open that search.
 
 **On a Linked machine** Start review is inactive with "Review on the machine of the Project". **View changes** opens
 Review mode read only: the diff and the threads, "Read only" in the head, no Viewed, no draft, no bar, no **+**.

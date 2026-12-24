@@ -154,8 +154,10 @@ it), "offline" when `git fetch` failed and the run started from the local defaul
 
 A run that put [reviews into Review mode](#reviews-of-pull-requests) says "Reviewed 4 pull requests" ("Reviewing" while it
 runs, "No review finished" when none is) over a link for each, `owner/name#41`. The link opens the PR in the
-[Pull requests view](pr-inbox.md) of the Project, where Review mode shows the draft. "not finished" stands beside a draft
-the run did not finish, "handled by you" beside one you stopped, changed or discarded while the run wrote it.
+[Pull requests view](pr-inbox.md) of the Project, where Review mode shows the draft: in the inbox, or, when the inbox does
+not have the PR because nobody asked you for its review, in the search for it. "not finished" stands beside a draft the run
+did not finish, "handled by you" beside one you stopped, changed or discarded while the run wrote it, and "not reviewed"
+beside one the run ended with nothing in it.
 
 A run over several repositories has a line of each under its branch: the repository, its own PR, its own "offline", and,
 once the run ended, "worktree kept", "branch kept" (the worktree is gone, a branch with commits is there) or "nothing
@@ -351,7 +353,8 @@ Schedule may prepare drafts of reviews every day, and nothing of them goes to Gi
 **Other drafts are in the last message of the run's Session**: Open Session in the [History](#history) shows it. That is a
 comment or an issue, and a review the run did not put into [Review mode](#reviews-of-pull-requests), as on Codex. worfy
 tells a Session on Claude Code that this message must hold the whole draft: the pull request, the verdict, and each
-comment with its file and line. You post them by hand. After a Done run its worktree and its temporary files are gone, so
+comment with its file and line. The same goes for a review your prompt asks for and Review mode
+[cannot take](#reviews-of-pull-requests). You post them by hand. After a Done run its worktree and its temporary files are gone, so
 the Session cannot be continued: do not ask it to post, and a path to a draft file in it leads nowhere.
 
 worfy reads the Profile folder at the start of each run, and again when it continues one after
@@ -366,26 +369,43 @@ summary and the verdict it suggests there. In the morning the pull request has t
 and submit the review. The run writes nothing of it to GitHub: only your **Submit review** does. The last message of the
 run lists what it reviewed and what it did not, with the reasons.
 
-The run names a pull request, and worfy decides. It reads the pull request on GitHub as the Project's account and refuses:
+The run names a pull request, and worfy decides. It reads the pull request on GitHub as the Project's account. worfy starts
+no draft when somebody has the review already, and the run then writes nothing of it:
 
-- one of a repository that is not the Project's, a closed or merged one, and your own;
 - one with a review draft of yours: any you started, also an empty one, one you submitted, and one of a run you changed;
 - one an Agent review writes now, or is starting;
-- one an earlier run reviewed at the same commit, also when that run did not finish it. After new commits worfy opens a new
-  draft in the place of the old one, unless you commented in it, changed or stopped it, or marked a file Viewed;
-- the eleventh. One run starts at most 10 reviews: it has 2 hours, and a review takes some ten minutes.
+- one an earlier run reviewed at the same commit, also when that run did not finish it, and, for an earlier run of the same
+  Schedule, when you discarded its draft: Discard means "not at this commit". After new commits worfy opens a new draft in
+  the place of the old one, unless you commented in it, changed or stopped it, or marked a file Viewed.
 
-A refused pull request does not end the run: it goes on with the next.
+worfy cannot take the review into Review mode at all when the pull request is your own, closed or merged, of a repository
+that is not the Project's, or on a GitHub Enterprise server, when GitHub could not be read, and when the Project has no
+Profile folder. When your prompt asks for such a review, the run writes the whole of it into its last message.
+
+One run starts at most 10 reviews: it has 2 hours, and a review takes some ten minutes. The last message names the pull
+requests left over. None of this ends the run: it goes on with the next.
+
+**A review that found nothing is a review.** The run then writes a summary of one line and ends the draft. A draft the run
+left with nothing in it and never ended is not a review: worfy removes it when the run ends, does not count it, and the next
+run may start it again.
 
 **You may step in while the run writes.** **Stop**, **Take over**, a comment of yours and **Discard** end the writing of that
 draft alone; the comments written so far stay, except after Discard, and the run goes on with its other pull requests.
+Review mode says so while a run writes: "A comment of yours stops the agent here, and the review is yours then."
 
 **No draft stays "being written".** The end of the run, whatever its outcome, ends its drafts: after Done they are finished,
 after any other end "Agent stopped" with the comments written so far. A run worfy continues after a restart goes on with
-its drafts. When it is not continued, they are stopped at the start of worfy.
+its drafts, except those you stopped, changed or submitted meanwhile. When it is not continued, they are stopped at the
+start of worfy.
 
-One notification tells of all of them: "Done in shop. 3 review drafts wait for you in Review mode". A run that ends
-otherwise adds the number to the notification it sends anyway.
+One notification tells of all of them: "Done in shop. 3 review drafts wait for you in Review mode". A click on it opens the
+first of them in the Pull requests view; on a Linked machine it opens the Session of the run. A review you submitted while
+the run went on is not counted. A run that ends otherwise adds the number to the notification it sends anyway, and a click
+on that one opens the Session.
+
+**With "Read pull requests from GitHub" off** in the Project's settings the drafts are made all the same. The Pull requests
+view then says that pull requests are not read and lists none, so a draft has no chip in a list to be found by: the links
+in the History, the notification, and a search for `owner/name#41` lead to it.
 
 #### Timing
 
