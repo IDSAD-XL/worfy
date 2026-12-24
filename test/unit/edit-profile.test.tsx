@@ -463,6 +463,8 @@ describe('Edit profile', () => {
     expect(calls('profileEdit.write')).toHaveLength(1)
     expect(input(form, 'Title').disabled).toBe(true)
     fireEvent.keyDown(input(form, 'Title'), { key: 'Escape' })
+    // Neither closed nor asked: the edits are being written.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     fireEvent.mouseDown(input(form, 'Title'))
     fireEvent.mouseDown(form.parentElement as HTMLElement)
     expect(screen.getByTestId('edit-profile')).toBe(form)
@@ -560,6 +562,26 @@ describe('Edit profile', () => {
       fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
       expect(screen.queryByTestId('edit-profile')).toBeNull()
     })
+  })
+
+  // The answer of "Build" comes after the press: Project settings must not close with the form opened meanwhile.
+  it('"Build" of the team reviewer that answers while the form is open leaves both windows and the edits', async () => {
+    const build = later()
+    main.answers['projects.reviewer.build'] = build.answer
+    const onClose = vi.fn()
+    render(<ProjectSettings project={PROJECT} onClose={onClose} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile…' }))
+    const form = await vi.waitFor(() => screen.getByTestId('edit-profile'))
+    await vi.waitFor(() => within(form).getByLabelText('Title'))
+    fireEvent.change(input(form, 'Title'), { target: { value: 'Shop 2' } })
+    await act(async () => {
+      build.settle({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(input(form, 'Title').value).toBe('Shop 2')
+    expect(screen.getByTestId('team-reviewer').textContent).toContain('The Session has started on the Canvas.')
   })
 
   // worfy-polish ticket 374: a Profile without `mcp.allowed` gives its Sessions the default servers, and the field says so.
@@ -772,6 +794,12 @@ describe('Edit profile', () => {
     })
     expect(screen.getByText('Moving the workflow files…')).toBeTruthy()
     expect((within(form).getByRole('button', { name: 'Moving…' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(form, { key: 'Escape' })
+    // The last Cancel is the form's own; the one before it is the move's.
+    fireEvent.click(within(form).getAllByRole('button', { name: 'Cancel' }).at(-1)!)
+    fireEvent.mouseDown(form.parentElement as HTMLElement)
+    expect(screen.queryByTestId('edit-profile')).toBe(form)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     await act(async () => {
       answer.settle({ ok: true, value: { status: 'conflict' } })
     })
