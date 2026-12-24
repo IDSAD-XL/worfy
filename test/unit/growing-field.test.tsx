@@ -14,7 +14,10 @@ let resized: (() => void)[] = []
 beforeEach(() => {
   shown = { scrollHeight: 44, clientWidth: 300 }
   resized = []
-  vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(() => shown.scrollHeight)
+  vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLTextAreaElement) {
+    // As a browser counts it: never less than the element's own height.
+    return Math.max(shown.scrollHeight, Number.parseFloat(this.style.height) || 0)
+  })
   vi.spyOn(HTMLTextAreaElement.prototype, 'clientWidth', 'get').mockImplementation(() => shown.clientWidth)
   vi.stubGlobal(
     'ResizeObserver',
