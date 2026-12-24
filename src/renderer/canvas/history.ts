@@ -47,7 +47,7 @@ import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
 import { kindLabel, nodeTitle } from '../find/search-index'
-import { invoke, windowMachine } from '../ipc'
+import { invoke, readableReason, windowMachine } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { showToast } from '../toast/toasts'
 import { screenId } from './screen'
@@ -928,7 +928,7 @@ export interface TrashClient {
 export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
   const kind = node?.kind ?? entry?.kind
   const shown = title ?? entry?.title ?? (node && nodeTitle(node))
-  const said = failureReason('trash.put', failureReason('trash.restore', reason))
+  const said = readableReason(failureReason('trash.put', failureReason('trash.restore', reason)))
   const label = kind === undefined ? 'Node' : kindLabel(kind)
   // Without a title: "no such Note", and "this Node" beside words about its Session ("A Session runs on Node <id>").
   const nameAfter = (no: string): string =>

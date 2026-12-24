@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { imageNodeDataSchema } from '../../../shared/ipc/canvas-images'
 import type { ImageStatus } from '../../../shared/ipc/images'
-import { activeProject, useProjects } from '../../projects/useProjects'
+import { windowMachine } from '../../ipc'
+import { activeProject, useLinked, useProjects } from '../../projects/useProjects'
 import { IMAGE_MIN_SIDE } from '../image-drop'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { useLayoutOps } from '../useLayout'
@@ -19,6 +20,10 @@ import './ImageNode.css'
 // the link and is only shown: no resize handles, and the selection's Delete leaves it alone
 // (deletableNodes, ../history.ts). An image that does not load says why, as main tells it
 // (images.status): not there, too large, or the Linked machine did not answer.
+//
+// After a short drop of the link the window goes on without loading again (the epoch stays,
+// src/main/link/remote-calls.ts), so an image that failed in it loads again here, when `linked.changed`
+// tells that something of the link changed and the Machine is there (worfy-polish ticket 412).
 // IMAGE_NODE_KIND of src/shared/ipc/canvas-images.ts; a literal, as the registry's files have it.
 export const kind = 'image'
 export const defaultWidth = 240
@@ -41,13 +46,18 @@ export default function ImageNode({ id, data, selected }: CanvasNodeProps) {
   const projectId = activeProject(useProjects())?.id
   const image = imageNodeDataSchema.safeParse(data.node.data)
   const src = image.success && projectId !== undefined ? imageSrc(projectId, image.data.file) : null
-  // The address a failed load was for, and why it failed once main has told: a Node whose file changes tries again.
-  const [failed, setFailed] = useState<{ src: string; status: ImageStatus } | null>(null)
+  const linked = useLinked()
+  // The address a failed load was for, why it failed once main has told, and what the window knew of the link then:
+  // a Node whose file changes tries again.
+  const [failed, setFailed] = useState<{ src: string; status: ImageStatus; revision: number | undefined } | null>(null)
+  // `ok` counts too: main was asked why a moment after the load failed, and the Machine may have been back by then.
+  const lostLink = failed !== null && (failed.status === 'unreachable' || failed.status === 'ok')
+  if (lostLink && failed.revision !== linked?.revision && linked?.machines.some((each) => each.id === windowMachine() && each.online && each.sharing !== 'no')) setFailed(null)
   const shown = src !== null && failed?.src !== src
   const failure = IMAGE_FAILURE_TEXT[src !== null && failed?.src === src ? failed.status : 'missing']
   const onError = (address: string) => {
-    setFailed({ src: address, status: 'missing' })
-    void imageFailure(address).then((status) => setFailed((current) => (current?.src === address ? { src: address, status } : current)))
+    setFailed({ src: address, status: 'missing', revision: linked?.revision })
+    void imageFailure(address).then((status) => setFailed((current) => (current?.src === address ? { ...current, status } : current)))
   }
   return (
     <div className="w-node-surface w-image" data-testid="image-node" data-node-id={id}>

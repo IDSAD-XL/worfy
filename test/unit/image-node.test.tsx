@@ -14,6 +14,7 @@ import { LayoutOpsContext, type LayoutOps } from '../../src/renderer/canvas/useL
 import { CANVAS_IMAGE_LIMIT_BYTES, type CanvasImageResult } from '../../src/shared/ipc/canvas-images'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { ImageStatus } from '../../src/shared/ipc/images'
+import type { LinkedMachineInfo } from '../../src/shared/ipc/linked'
 import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
 
 const resizer = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }))
@@ -39,6 +40,7 @@ vi.mock('../../src/renderer/canvas/nodes/image-url', () => ({
 }))
 
 const { default: ImageNode } = await import('../../src/renderer/canvas/nodes/ImageNode')
+const { acceptLinkedState } = await import('../../src/renderer/projects/useProjects')
 
 const FILE = `${'a'.repeat(32)}.png`
 
@@ -177,6 +179,97 @@ describe('an image that does not load says why, as main tells it', () => {
     expect(screen.queryByRole('img', { name: 'Image' })).toBeNull()
     expect(imageMain.asked).toHaveLength(2)
   })
+})
+
+describe('an image of a Linked machine that did not load while the Machine was out of reach', () => {
+  const M = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b'
+  const OTHER = '7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b'
+  const PLATE = 'Image not available: the Linked machine is not reachable'
+  // One counter for the file: the window keeps the state with the highest revision.
+  let revision = 0
+  /** main tells the window what it knows of its Linked machines (`linked.changed`). */
+  const tell = (over: Partial<LinkedMachineInfo> = {}, machines: LinkedMachineInfo[] = []) =>
+    act(() => acceptLinkedState({ revision: (revision += 1), machines: [{ id: M, online: true, sharing: 'yes', readOnly: false, epoch: 1, ...over }, ...machines] }))
+  const picture = () => screen.queryByRole('img', { name: 'Image' })
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', `/?machine=${M}`)
+    imageMain.linked = true
+    imageMain.status = 'unreachable'
+    tell()
+  })
+
+  it('loads again by itself once the Machine is back over the same epoch, when the window does not load again', async () => {
+    renderNode(200, 100)
+    tell({ online: false })
+    await failLoad()
+    expect(screen.getByRole('img', { name: PLATE })).toBeTruthy()
+    tell({ online: false })
+    expect(picture()).toBeNull()
+    tell()
+    expect(picture()?.getAttribute('src')).toBe(`test-image://demo-0a1b2c3d/${FILE}`)
+    expect(screen.queryByRole('img', { name: PLATE })).toBeNull()
+    // The link broke off again: the picture that loads now is not taken away, and a second failure waits for the next return.
+    tell({ online: false })
+    expect(picture()).not.toBeNull()
+    await failLoad()
+    expect(screen.getByRole('img', { name: PLATE })).toBeTruthy()
+    tell()
+    expect(picture()).not.toBeNull()
+  })
+
+  it('without news of the link it is not asked again: one failure, one question to main', async () => {
+    renderNode(200, 100)
+    await failLoad()
+    expect(screen.getByRole('img', { name: PLATE })).toBeTruthy()
+    expect(imageMain.asked).toHaveLength(1)
+  })
+
+  it('a Machine that is online but stopped sharing its Projects is not asked', async () => {
+    renderNode(200, 100)
+    await failLoad()
+    tell({ sharing: 'no' })
+    expect(picture()).toBeNull()
+  })
+
+  it('another Linked machine that is online says nothing of this one', async () => {
+    renderNode(200, 100)
+    tell({ online: false })
+    await failLoad()
+    tell({ online: false }, [{ id: OTHER, online: true, sharing: 'yes', readOnly: false, epoch: 1 }])
+    expect(picture()).toBeNull()
+  })
+
+  it('the Machine came back before main said why: it loads again as soon as main has', async () => {
+    let say: (status: ImageStatus) => void = () => undefined
+    imageMain.pending.push(new Promise<ImageStatus>((resolve) => (say = resolve)))
+    renderNode(200, 100)
+    tell({ online: false })
+    await failLoad()
+    tell()
+    expect(picture()).toBeNull()
+    // The question waited for the link too, and main serves the image by then.
+    await act(async () => {
+      say('ok')
+      await Promise.resolve()
+    })
+    expect(picture()).not.toBeNull()
+  })
+
+  for (const [status, text] of [
+    ['missing', 'Image not available'],
+    ['too-large', 'Image too large'],
+  ] as const) {
+    it(`${status}: the plate stays "${text}" when the Machine comes back`, async () => {
+      imageMain.status = status
+      renderNode(200, 100)
+      tell({ online: false })
+      await failLoad()
+      tell()
+      expect(screen.getByRole('img', { name: text })).toBeTruthy()
+      expect(picture()).toBeNull()
+    })
+  }
 })
 
 describe("on a Linked machine's Canvas the image is only shown", () => {

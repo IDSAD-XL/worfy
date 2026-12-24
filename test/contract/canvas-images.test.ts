@@ -354,7 +354,10 @@ describe('trash: an image Node takes its file along', () => {
     const entry = await put('pic')
     writeFileSync(join(imagesDir(), image.file), 'another')
     const result = await call('trash.restore', { projectId: PROJECT, label: entry.label })
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining(`An image file ${image.file} exists again`) })
+    expect(result).toEqual({
+      ok: false,
+      error: "trash.restore failed: The picture of this image is in worfy's data folder again; restart worfy, which deletes a picture no Node shows, then restore the image from the Trash",
+    })
     expect(nodeOf('pic')).toBeUndefined()
     expect(readFileSync(join(imagesDir(), image.file), 'utf8')).toBe('another')
     expect(existsSync(join(trashDir(), entry.label, image.file))).toBe(true)

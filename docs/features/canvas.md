@@ -145,6 +145,8 @@ back ([Cards](cards.md)).
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
 id, at its old place if clear, otherwise at the nearest clear place. A Card moves with its files and data, and an image with its file unless another Node shows it.
+A row names a Node by the title it was deleted with, or by its kind: "Session without a title", as every Session is named
+there, since its title is not kept with the entry.
 
 **Archive.** worfy takes finished Session Nodes off the Canvas by itself, and nothing is deleted. The rule runs when the
 Project's Layout is first read and every 10 minutes. It takes a Session Node whose Session is not live, without Keep,
@@ -403,7 +405,7 @@ Images cannot be added, whatever the level of access. With Read only, a paste or
 toast. With Full access it shows "Images can't be added to a Linked machine's canvas yet: paste or drop them on this
 machine's canvas". main refuses such a call as well. The images already on that Canvas are shown, with no resize
 handles, and Delete leaves them. If the Machine is out of reach, the plate says "Image not available: the Linked machine
-is not reachable".
+is not reachable", and the image loads again by itself once the link to the Machine is back.
 
 #### Windows
 

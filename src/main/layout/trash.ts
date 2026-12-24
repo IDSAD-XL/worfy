@@ -319,8 +319,9 @@ export class TrashStore {
     if (image?.moved === true) {
       const to = join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file)
       const place = placeOf(to, this.deps.dataDirOf(projectId))
-      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image ${image.file} is not put back`)
-      if (place === 'taken') throw new Error(`An image file ${image.file} exists again; delete it before restoring`)
+      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image is not put back`)
+      // The person cannot tell one file from another: the start-up sweep (sweepImages) takes away the one no Node shows.
+      if (place === 'taken') throw new Error("The picture of this image is in worfy's data folder again; restart worfy, which deletes a picture no Node shows, then restore the image from the Trash")
       back.push({ from: join(dir, image.file), to })
     }
 

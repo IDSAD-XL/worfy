@@ -1,6 +1,7 @@
 // The channel of this screen's recorded gestures (canvas/useLayout.ts screenChannel), which the
 // Canvas and the gestures outside it (Show, "Archive finished sessions now") share: sent with the
 // screen's id; a refusal reaches the Canvas's own answer to it; the Layout is main's latest answer.
+import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
@@ -52,6 +53,30 @@ describe('screenChannel', () => {
       { projectId: 'p1', op: hide, screen: screenId() },
       { projectId: 'p1', op: hide, screen: screenId() },
     ])
+  })
+
+  it.each([
+    ["the handler's own words", 'layout.apply failed: Node n1 is pinned to the screen; unpin it before a move', 'Node n1 is pinned to the screen; unpin it before a move'],
+    ['a Linked machine that is away', 'layout.apply: Mini is unreachable', 'Mini is unreachable'],
+    ['one that does not answer', 'layout.apply: Mini did not answer in time', 'Mini did not answer in time'],
+  ])("a refusal is answered without the channel's name, which the console keeps: %s", async (_what, error, says) => {
+    const { applyLayoutOp, screenChannel } = await import('../../src/renderer/canvas/useLayout')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    answer = { ok: false, error }
+    await expect(screenChannel('p1').send(hide)).resolves.toBe(says)
+    expect(log).toHaveBeenCalledWith('layout.apply hide failed:', error)
+    await expect(applyLayoutOp('p1', hide)).resolves.toBe(says)
+  })
+
+  it.each([
+    ['layout.get failed: the Project is not in the list', 'the Project is not in the list'],
+    ['layout.get: Mini is unreachable', 'Mini is unreachable'],
+  ])("a Layout that could not be loaded says why without the channel's name: %s", async (error, says) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = { invoke: () => Promise.resolve({ ok: false, error }), on: () => 1, off: () => undefined } as unknown as WorfyBridge
+    const { useLayout } = await import('../../src/renderer/canvas/useLayout')
+    const { result } = renderHook(() => useLayout('p1'))
+    await waitFor(() => expect(result.current.error).toBe(says))
   })
 
   it("its Layout is main's latest answer, before it the fallback, without one an empty Layout", async () => {

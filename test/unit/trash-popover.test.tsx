@@ -1,0 +1,55 @@
+// The list of the Trash popover (src/renderer/canvas/overlays/TrashPopover.tsx): what a row calls a deleted Node.
+// A person never reads an id: a Node without a title, a Session among them, is named by its kind (worfy-polish ticket 412).
+import { fireEvent, render, screen } from '@testing-library/react'
+import { ReactFlowProvider } from '@xyflow/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { TrashEntry } from '../../src/shared/ipc/trash'
+
+const PROJECT = 'demo-0a1b2c3d'
+const ID = 'session:3f2a9c1e-0000-4000-8000-000000000001'
+
+vi.mock('../../src/renderer/projects/useProjects', async (original) => ({
+  ...(await original<typeof import('../../src/renderer/projects/useProjects')>()),
+  useProjects: () => ({ projects: [{ id: PROJECT, name: 'demo', path: '/repo' }], activeId: PROJECT }),
+}))
+
+const { default: TrashPopover } = await import('../../src/renderer/canvas/overlays/TrashPopover')
+
+let entries: TrashEntry[]
+
+beforeEach(() => {
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+    invoke: (channel: string) => Promise.resolve(channel === 'trash.list' ? { ok: true, value: { entries } } : { ok: false, error: `${channel}: not in this test` }),
+    on: () => 1,
+    off: () => undefined,
+  } as unknown as WorfyBridge
+})
+
+afterEach(() => {
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+const entry = (kind: string, title: string | null): TrashEntry => ({ label: '1766600000000-0a1b2c3d', trashedAt: Date.now(), nodeId: ID, kind, title, hasFiles: false })
+
+it.each([
+  ['session', null, 'Session', 'Session without a title'],
+  ['note', null, 'Note', 'Note without a title'],
+  ['image', null, 'Image', 'Image without a title'],
+  ['card', 'Plan', 'Card', 'Plan'],
+])('a row of a %s with the title %s says its kind and "%s · %s", with no id in the text or a tooltip', async (kind, title, label, name) => {
+  entries = [entry(kind, title)]
+  render(
+    <ReactFlowProvider>
+      <TrashPopover />
+    </ReactFlowProvider>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Trash1' }))
+  const row = await screen.findByTestId('trash-entry')
+  expect(row.querySelector('.w-trash__kind')?.textContent).toBe(label)
+  const shown = row.querySelector('.w-trash__title')
+  expect(shown?.textContent).toBe(name)
+  expect(shown?.getAttribute('title')).toBe(name)
+  expect(row.textContent).not.toContain(ID)
+  expect([...row.querySelectorAll('[title]')].map((each) => each.getAttribute('title')).join(' ')).not.toContain(ID)
+})
