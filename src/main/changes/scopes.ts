@@ -3,8 +3,8 @@
 //
 // - All changes (default): `git diff <merge-base>` — the work tree of the worktree against the merge-base with the
 //   base, so the commits and what is not committed yet; plus the new files `ls-files --others --exclude-standard`
-//   gives, each through `diff --no-index /dev/null <file>`. A branch checked out nowhere: `git diff <merge-base>
-//   <branch>`, no new files.
+//   gives, each through `diff --no-index /dev/null <file>`; a new link is read by its target (`linkTarget`), never
+//   through it. A branch checked out nowhere: `git diff <merge-base> <branch>`, no new files.
 // - Uncommitted (only a worktree): `git diff HEAD` plus the new files.
 // - Commit: `git log <merge-base>..HEAD` lists the commits, `git show <sha>` gives one (a merge against its first
 //   parent).
@@ -14,10 +14,11 @@
 // and comes folded past FOLD_LINES or FOLD_BYTES, for a lock file and for a `linguist-generated` one, unless the
 // screen asks to expand it; even then no patch is read past PATCH_MAX_BYTES. All git goes through the reading
 // runner of src/main/changes/git.ts.
-import { lstat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { foldOf, isRepoPath, isWorkflowPath, patchOfPath, parseCommits, parseDiffList, parseGenerated, parseNumstat, parsePatch, splitZ, COMMIT_FORMAT, FOLD_BYTES, type ListedFile } from '../../shared/changes/parse'
-import type { ChangedFile, ChangesCommit, ChangesScope, FileDiff, ScopeKind } from '../../shared/changes/types'
+import type { ChangedFile, ChangesCommit, ChangesScope, DiffHunk, FileDiff, ScopeKind } from '../../shared/changes/types'
 import { gitProbe, mergeBase, pickBase, safeRef, type BaseFacts, type BaseSource } from './base'
 import type { ChangesGit, GitRead } from './git'
 import type { RepoSubject } from './subjects'
@@ -30,6 +31,8 @@ export const WHOLE_FILE_CONTEXT = 100_000_000
 export const COMMITS_MAX = 500
 /** How many `diff --no-index` runs for the new files go at once. */
 const UNTRACKED_AT_ONCE = 8
+/** How many paths one `git diff` of touched binary files takes: a command line of Windows holds 32 767 characters. */
+const TOUCHED_PATHS = 50
 
 /** What the scopes of one repository read with. */
 export interface ChangesContext {
@@ -163,31 +166,90 @@ async function untrackedPaths(context: ChangesContext): Promise<string[]> {
   return splitZ(read.stdout).filter((path) => path !== '' && !path.endsWith('/'))
 }
 
-/** The counts of a new file: `diff --no-index --numstat /dev/null <file>` (exit code 1 means it differs). */
-async function untrackedCounts(context: ChangesContext, path: string, options: ReadOptions): Promise<{ additions: number | null; deletions: number | null }> {
-  const read = await context.git(context.subject.cwd, ['diff', '--no-index', '--numstat', '-z', ...whitespace(options), '--', '/dev/null', path])
-  if (read.code !== 0 && read.code !== 1) throw failed(`git diff --no-index of ${path}`, read)
-  const [entry] = parseNumstat(read.stdout)
-  return entry ? { additions: entry.additions, deletions: entry.deletions } : { additions: 0, deletions: 0 }
+/** What reading a new file gave: its counts, and for a link its target as git would store it. */
+interface NewFile {
+  additions: number | null
+  deletions: number | null
+  link: Buffer | null
 }
+
+/** The target of the link at `path`, never followed; null for a file. On Windows with `/`, as git stores it. */
+async function linkTarget(context: ChangesContext, path: string): Promise<Buffer | null> {
+  const file = join(context.subject.cwd, path)
+  if (!(await lstat(file)).isSymbolicLink()) return null
+  const target = await readlink(file, { encoding: 'buffer' })
+  return process.platform === 'win32' ? Buffer.from(target.toString('utf8').replaceAll('\\', '/')) : target
+}
+
+/** A new link as git shows it once added: its target is its text, one line unless the target holds a line break. */
+function linkHunks(target: Buffer): DiffHunk[] {
+  const text = target.toString('utf8')
+  const lines = text.replace(/\n$/u, '').split('\n')
+  const patch = ['diff --git a/link b/link', `@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@`, ...lines.map((line) => `+${line}`), ...(text.endsWith('\n') ? [] : ['\\ No newline at end of file'])]
+  return parsePatch(patch.join('\n'))[0]!.hunks
+}
+
+/**
+ * Reads a new file: a link by its target — `diff --no-index` would look inside a folder it points to —, a file with
+ * `diff --no-index --numstat /dev/null <file>` (exit code 1 means it differs, and also that git could not reach the
+ * file: then there is no entry). Throws when the file cannot be read.
+ */
+async function readNewFile(context: ChangesContext, path: string, options: ReadOptions): Promise<NewFile> {
+  const link = await linkTarget(context, path)
+  if (link !== null) return { additions: linkHunks(link).reduce((sum, hunk) => sum + hunk.lines.length, 0), deletions: 0, link }
+  const read = await context.git(context.subject.cwd, ['diff', '--no-index', '--numstat', '-z', ...whitespace(options), '--', '/dev/null', path])
+  const [entry] = parseNumstat(read.stdout)
+  if (read.code !== 0 && !(read.code === 1 && entry)) throw failed(`git diff --no-index of ${path}`, read)
+  return { additions: entry ? entry.additions : 0, deletions: entry ? entry.deletions : 0, link }
+}
+
+/** A path as a line of `--stdin-paths`: in `"…"` with C escapes when git would read the plain name otherwise. */
+const stdinPath = (path: string): string => (/^"|\n|\r$/u.test(path) ? `"${path.replace(/["\\]/gu, '\\$&').replaceAll('\n', '\\n').replaceAll('\r', '\\r')}"` : path)
 
 /**
  * The blob ids of the new files' bytes as they are (`hash-object --no-filters --stdin-paths`; without `-w`: nothing
  * is written; `--no-filters`: no clean filter runs). For a file with a filter or an end-of-line conversion of
- * `.gitattributes` the id differs from the one `git add` would give.
+ * `.gitattributes` the id differs from the one `git add` would give. hash-object stops at the first path it cannot
+ * open and follows a link, so it gets only the files that were read; the id of a link is counted from its target.
  */
-async function untrackedBlobs(context: ChangesContext, paths: string[]): Promise<Map<string, string>> {
-  const hashable = paths.filter((path) => !path.includes('\n'))
+async function untrackedBlobs(context: ChangesContext, read: ReadonlyMap<string, NewFile>): Promise<Map<string, string>> {
   const blobs = new Map<string, string>()
+  const hashable: string[] = []
+  // The names of the objects are as long as the head's: 64 digits in a repository of SHA-256.
+  const algorithm = context.subject.headSha.length === 64 ? 'sha256' : 'sha1'
+  for (const [path, { link }] of read) {
+    if (link === null) hashable.push(path)
+    else blobs.set(path, createHash(algorithm).update(`blob ${link.length}\0`).update(link).digest('hex'))
+  }
   if (hashable.length === 0) return blobs
-  const read = await context.git(context.subject.cwd, ['hash-object', '--no-filters', '--stdin-paths'], { input: `${hashable.join('\n')}\n` })
-  if (read.code !== 0) return blobs
-  const lines = read.stdout.split('\n')
+  const hashed = await context.git(context.subject.cwd, ['hash-object', '--no-filters', '--stdin-paths'], { input: `${hashable.map(stdinPath).join('\n')}\n` })
+  if (hashed.code !== 0) return blobs
+  const lines = hashed.stdout.split('\n')
   hashable.forEach((path, index) => {
     const blob = lines[index]?.trim()
     if (blob) blobs.set(path, blob)
   })
   return blobs
+}
+
+/**
+ * `files` of a `git diff <revs>` against the work tree without the binary ones that were only written again: with
+ * `diff.autoRefreshIndex=false` numstat leaves out a text whose stat alone changed, but names a binary file (`-`, `-`)
+ * all the same. A patch does not: git compares the two sides for it and prints nothing when they are equal. The paths
+ * are asked for TOUCHED_PATHS at a time; a file whose answer cannot be told stays in the list.
+ */
+async function withoutTouched(context: ChangesContext, revs: string[], files: ListedFile[]): Promise<ListedFile[]> {
+  const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null).map((file) => file.path)
+  const same = new Set<string>()
+  const chunks = Array.from({ length: Math.ceil(asked.length / TOUCHED_PATHS) }, (_, index) => asked.slice(index * TOUCHED_PATHS, (index + 1) * TOUCHED_PATHS))
+  await runPool(chunks, UNTRACKED_AT_ONCE, async (paths) => {
+    const read = await context.git(context.subject.cwd, ['diff', '--patch', '--no-renames', ...revs, '--', ...paths])
+    if (read.code !== 0) return
+    const differ = parsePatch(read.stdout).map((patch) => patch.newPath)
+    if (differ.some((path) => path === null || !paths.includes(path))) return
+    for (const path of paths) if (!differ.includes(path)) same.add(path)
+  })
+  return files.filter((file) => !same.has(file.path))
 }
 
 /** The paths of `paths` git marks `linguist-generated`: in the work tree's attributes, or those of `source`. */
@@ -214,17 +276,18 @@ function runPool<T>(items: readonly T[], limit: number, task: (item: T) => Promi
 }
 
 /**
- * The paths that differ from the head in the index or in the work tree (`git diff --name-only <head>`;
- * worfy-changes-view ticket 09): the files whose lines on the work tree's side are not all committed. The head is the
- * one the answer names (`headSha`, read with the worktree list), not HEAD as it is now: an agent's commit between the
- * two reads would otherwise tell a file against another commit than the answer names. Renames come as the old and the
- * new path (`--no-renames`), so a file moved and not committed is one of them by its new path.
+ * The paths whose work tree's side differs from the head in content or in mode (worfy-changes-view ticket 09): the
+ * files whose lines on that side are not all committed. Read as the list of files is (`--raw --numstat`): `--name-only`
+ * would name a committed file that was only written again (ADR-0110). The head is the one the answer names (`headSha`,
+ * read with the worktree list), not HEAD as it is now: an agent's commit between the two reads would otherwise tell a
+ * file against another commit than the answer names. Renames come as the old and the new path (`--no-renames`), so a
+ * file moved and not committed is one of them by its new path.
  */
 async function uncommittedPaths(context: ChangesContext): Promise<Set<string>> {
   const head = SHA.test(context.subject.headSha) ? context.subject.headSha : 'HEAD'
-  const read = await context.git(context.subject.cwd, ['diff', '--name-only', '--no-renames', '-z', head, '--'])
-  if (read.code !== 0) throw failed(`git diff --name-only ${head}`, read)
-  return new Set(splitZ(read.stdout).filter((path) => path !== ''))
+  const read = await context.git(context.subject.cwd, ['diff', '--raw', '--numstat', '-z', '--no-renames', '--no-abbrev', head, '--'])
+  if (read.code !== 0) throw failed(`git diff ${head}`, read)
+  return new Set((await withoutTouched(context, [head], parseDiffList(read.stdout))).map((file) => file.path))
 }
 
 function changedFile(context: ChangesContext, listed: ListedFile, generated: Set<string>, untracked: boolean, uncommitted: boolean): ChangedFile {
@@ -233,7 +296,8 @@ function changedFile(context: ChangesContext, listed: ListedFile, generated: Set
     untracked,
     uncommitted,
     workflow: isWorkflowPath(listed.path, context.workflowPrefix),
-    fold: foldOf({ ...listed, generated: generated.has(listed.path) }),
+    // A file that could not be read (no counts, not binary) is never folded: opened, it says why.
+    fold: listed.additions === null ? null : foldOf({ ...listed, generated: generated.has(listed.path) }),
   }
 }
 
@@ -258,18 +322,21 @@ export async function listChanges(context: ChangesContext, scope: ChangesScope, 
     const range = await rangeOf(context, scope)
     const read = await context.git(subject.cwd, rangeArgs(range, [...LIST_FLAGS, ...whitespace(options)]))
     if (read.code !== 0) throw failed(`git ${range.kind}`, read)
-    const tracked = parseDiffList(read.stdout)
+    const listed = parseDiffList(read.stdout)
+    const tracked = range.kind === 'diff' && range.workTree ? await withoutTouched(context, range.revs, listed) : listed
     const fresh: ListedFile[] = []
     if (range.kind === 'diff' && range.untracked) {
       const paths = await untrackedPaths(context)
-      const blobs = await untrackedBlobs(context, paths)
-      const counts = new Map<string, { additions: number | null; deletions: number | null }>()
+      const files = new Map<string, NewFile>()
       await runPool(paths, UNTRACKED_AT_ONCE, async (path) => {
-        counts.set(path, await untrackedCounts(context, path, options))
+        // A file that cannot be read stays in the list with its counts unknown; `changes.file` says why.
+        const file = await readNewFile(context, path, options).catch(() => null)
+        if (file !== null) files.set(path, file)
       })
+      const blobs = await untrackedBlobs(context, files)
       for (const path of paths) {
-        const { additions, deletions } = counts.get(path) ?? { additions: 0, deletions: 0 }
-        fresh.push({ path, oldPath: null, status: 'A', additions, deletions, binary: additions === null && deletions === null, oldMode: null, newMode: null, oldBlob: null, newBlob: blobs.get(path) ?? null })
+        const { additions, deletions } = files.get(path) ?? { additions: null, deletions: null }
+        fresh.push({ path, oldPath: null, status: 'A', additions, deletions, binary: files.has(path) && additions === null && deletions === null, oldMode: null, newMode: null, oldBlob: null, newBlob: blobs.get(path) ?? null })
       }
     }
     const generated = await generatedPaths(context, [...tracked, ...fresh].map((file) => file.path), attributeSource(context, range))
@@ -317,11 +384,14 @@ export async function fileDiff(context: ChangesContext, scope: ChangesScope, tar
   const untracked = target.untracked === true && range.kind === 'diff' && range.untracked
   const paths = target.oldPath && target.oldPath !== target.path ? [target.oldPath, target.path] : [target.path]
   let listed: ListedFile | undefined
+  let link: Buffer | null = null
   if (untracked) {
     // `diff --no-index` reads any file it is given: only a new file git itself lists is one of this scope.
     if (!(await untrackedPaths(context)).includes(target.path)) throw new Error(`${target.path} is not a new file of ${subject.repo}`)
-    const counts = await untrackedCounts(context, target.path, options)
-    listed = { path: target.path, oldPath: null, status: 'A', ...counts, binary: counts.additions === null && counts.deletions === null, oldMode: null, newMode: null, oldBlob: null, newBlob: null }
+    const file = await readNewFile(context, target.path, options)
+    const { additions, deletions } = file
+    link = file.link
+    listed = { path: target.path, oldPath: null, status: 'A', additions, deletions, binary: additions === null && deletions === null, oldMode: null, newMode: null, oldBlob: null, newBlob: null }
   } else {
     const read = await git(subject.cwd, rangeArgs(range, [...LIST_FLAGS, ...whitespace(options)], paths))
     if (read.code !== 0) throw failed(`git ${range.kind}`, read)
@@ -343,6 +413,7 @@ export async function fileDiff(context: ChangesContext, scope: ChangesScope, tar
     const reason = foldOf({ ...listed, generated: generated.has(listed.path) })
     if (reason !== null) return { kind: 'folded', path: listed.path, reason, lines }
   }
+  if (link !== null) return { kind: 'hunks', path: listed.path, oldPath: null, oldMode: null, newMode: '120000', hunks: linkHunks(link), whole: options.whole === true }
   const patchFlags = ['-M', '--patch', ...(options.whole ? [`--unified=${WHOLE_FILE_CONTEXT}`] : []), ...whitespace(options)]
   const args = untracked ? ['diff', '--no-index', ...patchFlags, '--', '/dev/null', target.path] : rangeArgs(range, patchFlags, paths)
   const limit = context.patchMaxBytes ?? PATCH_MAX_BYTES
@@ -352,7 +423,7 @@ export async function fileDiff(context: ChangesContext, scope: ChangesScope, tar
     if (options.expand) throw new Error(`The patch of ${target.path} is larger than ${limit % (1024 * 1024) === 0 ? `${limit / 1024 / 1024} MB` : `${limit} bytes`}`)
     return { kind: 'folded', path: listed.path, reason: 'large', lines }
   }
-  if (read.code !== 0 && !(untracked && read.code === 1)) throw failed(`git ${args[0]!}`, read)
+  if (read.code !== 0 && !(untracked && read.code === 1 && read.stdout !== '')) throw failed(`git ${args[0]!}`, read)
   const patches = parsePatch(read.stdout)
   // A type change (a file became a link or back) comes as two patches of one path: the deletion and the addition.
   const patch = patchOfPath(patches, target.path) ?? patches[0]

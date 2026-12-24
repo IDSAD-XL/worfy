@@ -51,7 +51,12 @@ Which scopes a repository has is part of its answer.
 
 The list of files is always whole: for each file its status (A, M, D, R, T — added, modified, deleted, renamed, type
 changed), the lines added and deleted, the modes and the blob ids of the two sides. A file whose modification time
-changed but whose text did not is not a change.
+changed but whose content did not, text or binary, is not a change; a change of the mode alone (`chmod +x`) is one.
+
+A new file git cannot open (no permission to read it, or gone a moment ago) stays in the list with its lines not
+counted: the tree and the header show «—», and in place of the patch stands git's reason. The other files are read as
+usual, and the sums leave it out. A new symbolic link shows its target as one added line, as git shows it once it is
+added; worfy does not follow it, so a link to a folder and a link to nothing read the same way.
 
 The patch of a file is read only when it is asked for. It comes folded, as «Large diff · N lines», when the file has
 more than 2 000 lines added and deleted, when its patch is larger than 1 MB, for a lock file of a package manager
@@ -97,7 +102,7 @@ like) are dropped. Names come with `-z` and `core.quotePath=false`, so a path wi
 reads the same on Windows. No external diff and no text conversion runs. One program of the user's git
 configuration can still run: a work-tree file whose modification time changed goes through the clean filter its
 `.gitattributes` names (git-lfs, for one), as in any `git diff`. A new file's blob id is that of its bytes as they
-are, with no filter. The settings of the user's git that would make it print something else than worfy reads are set
+are, with no filter; that of a new link is counted from its target. The settings of the user's git that would make it print something else than worfy reads are set
 back to git's defaults for the run: `log.showSignature`, `log.showRoot`, `i18n.logOutputEncoding`, `diff.noprefix`,
 `diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`, `diff.submodule` and `diff.ignoreSubmodules`. The number of context lines and the diff
 algorithm stay the user's. Why it is so: [ADR-0110](../adr/0110-changes-reads-git-writes-nothing.md).
@@ -125,8 +130,10 @@ repositories in a temporary folder, a Ticket in two repositories, a Ticket on th
 — a staged file, Hide whitespace, type changes, a merge commit, a patch past 1 MB, paths outside the repository —, the
 branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone or cannot be
 read, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are, and
+files only written again, a new file git cannot open, new links, and
 the check that the files of `.git` are the same after every read). The contract test runs on the Windows runner of
-CI too; the type changes are skipped there, as making a link on Windows needs a privilege the runner does not have.
+CI too; the type changes and the new links are skipped there, as making a link on Windows needs a privilege the runner
+does not have, and so is the file without the permission to read it, which Windows does not lock by its mode.
 
 ## The Changes view
 
@@ -406,7 +413,9 @@ stay dim after a restart. They and the heads read are kept per Machine too, sinc
 has one Project id: a comment sent in a window on one Machine is not dim in a window on another. The commit of a comment is the head of the scope it was made in: the work tree for the lines of
 a file with uncommitted edits, HEAD for the other files of a worktree and for a branch, the commit of a Commit scope,
 the merge-base for the old side. Which files have uncommitted edits main reads once per list with
-`git diff --name-only --no-renames -z <head>` against the head the answer names (read only, as every read of this page), and gives each file of the answer of
+`git diff --raw --numstat --no-renames -z <head>` against the head the answer names (read only, as every read of this
+page), by content and mode, so a committed file that was only written again is not one of them. A binary file `--numstat`
+names for its time alone is asked for once more by its patch, which is empty when the content is the same. main gives each file of the answer of
 `changes.list` the field `uncommitted`: true for those files and the new ones git does not track, false on a branch
 checked out nowhere and in a Commit scope, true for every file of Uncommitted.
 

@@ -34,7 +34,7 @@ export interface ChangedFile {
   /** The path before a rename; null otherwise. */
   oldPath: string | null
   status: ChangeStatus
-  /** Lines added and deleted; null for a binary file. */
+  /** Lines added and deleted; null for a binary file, and, without `binary`, for a new file that could not be read. */
   additions: number | null
   deletions: number | null
   binary: boolean

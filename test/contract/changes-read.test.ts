@@ -234,7 +234,7 @@ describe('a Ticket with a worktree', () => {
     const changes = await listChanges(context, { kind: 'all' })
     expect(changes.error).toBeNull()
     expect(changes.headSha).toBe(firstOnBranch)
-    expect(asked.find((args) => args.includes('--name-only'))).toContain(firstOnBranch)
+    expect(asked.find((args) => args.includes('--numstat') && args.includes('--no-renames'))).toContain(firstOnBranch)
     // b c.txt came with the second commit: against the first one it is not committed.
     expect(changes.files.find((file) => file.path === 'b c.txt')!.uncommitted).toBe(true)
     expect(changes.files.find((file) => file.path === 'crlf.txt')!.uncommitted).toBe(false)
@@ -604,6 +604,171 @@ describe('the edge cases of reading: a Ticket on the checkout itself', () => {
     await list({ kind: 'all' }, { hideWhitespace: true })
     await file({ kind: 'uncommitted' }, 'mixed.txt', { whole: true })
     expect(snapshot(join(edge, '.git'))).toEqual(before)
+  })
+})
+
+// worfy-polish ticket 390: one file must not speak for the others, and a file only written again is not a change.
+describe('files written again, new files git cannot open, new links', () => {
+  const WINDOWS = process.platform === 'win32'
+  const NUL = Buffer.from([0])
+  let repo: string
+  let asked: { args: readonly string[]; input: string | undefined }[]
+  /** An answer in place of git's for the commands it picks; null — git itself. */
+  let instead: ((args: readonly string[]) => { code: number; stderr: string } | null) | null
+  const t09 = { kind: 'ticket' as const, epic: 'ep', num: 9 }
+
+  const watched: ChangesGit = async (cwd, args, options) => {
+    asked.push({ args, input: options?.input })
+    const own = instead?.(args) ?? null
+    return own === null ? git(cwd, args, options) : { stdout: '', bytes: 0, truncated: false, ...own }
+  }
+  const layout = (): ProjectLayout => ({ ...fullLayout(repo), repos: [{ name: 'repo', path: repo }], finish: 'pr-green-ci', mainBranch: 'main' })
+  const call: ReturnType<typeof caller> = (channel, input) => caller(changesHandlers({ project: async () => ({ root: repo, layout: layout() }), git: watched }))(channel, input)
+  const list = async (kind: 'all' | 'uncommitted') => (await call(changesList, { projectId: 'p', subject: t09, scope: { kind } })).repos[0]!
+  const open = async (path: string, untracked = true, extra: Record<string, unknown> = {}) => (await call(changesFile, { projectId: 'p', subject: t09, repo: 'repo', scope: { kind: 'uncommitted' }, path, untracked, ...extra })).file
+  const make = (...init: string[]): void => {
+    mkdirSync(repo)
+    gitIn(repo, 'init', '-q', ...init)
+    commit(repo, 'start', { 'a.txt': 'one\ntwo\n', 'main.bin': Buffer.concat([NUL, Buffer.from('main')]), 'gone.bin': Buffer.concat([NUL, Buffer.from('gone')]) })
+    gitIn(repo, 'checkout', '-q', '-b', 'ep/09')
+  }
+  /** Writes the file again with its own bytes, two minutes later: only its stat changes. */
+  const touch = (path: string): void => {
+    const later = new Date(Date.now() + 120_000)
+    writeFileSync(join(repo, path), readFileSync(join(repo, path)))
+    utimesSync(join(repo, path), later, later)
+  }
+
+  beforeEach(() => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-changes-one-')))
+    ownGitHome()
+    repo = join(root, 'repo')
+    asked = []
+    instead = null
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    removeTestTree(root)
+  })
+
+  it('a committed file written again with the same bytes, text or binary, is not uncommitted and no change of its own', async () => {
+    make()
+    // Past TOUCHED_PATHS (50) binary files, so they are asked for in two goes; names git quotes in a patch header.
+    const many = Array.from({ length: 55 }, (_, index) => `img/${index}.bin`)
+    const names = ['с пробелом.bin', ...(WINDOWS ? [] : ['q"\n.bin'])]
+    commit(repo, 'ticket', { 'a.txt': 'one\nTICKET\n', ...Object.fromEntries([...many, ...names].map((path) => [path, Buffer.concat([NUL, Buffer.from(path)])])) })
+    for (const path of ['a.txt', 'main.bin', ...many, ...names]) touch(path)
+    unlinkSync(join(repo, 'gone.bin'))
+    const before = snapshot(join(repo, '.git'))
+    expect((await list('uncommitted')).files.map((file) => [file.path, file.status])).toEqual([['gone.bin', 'D']])
+    const all = await list('all')
+    expect(all.error).toBeNull()
+    // main.bin is main's own: written again, it is not a file of the Ticket.
+    expect(all.files.map((file) => file.path).sort()).toEqual(['a.txt', 'gone.bin', ...many, ...names].sort())
+    expect(all.files.filter((file) => file.uncommitted).map((file) => file.path)).toEqual(['gone.bin'])
+    // A command line holds so many paths: no git gets all the 58 at once.
+    expect(asked.map(({ args }) => args.length - args.indexOf('--')).filter((paths) => paths > 51)).toEqual([])
+    // The next bytes are a change: of the files asked for together only the ones that differ.
+    for (const path of ['img/54.bin', ...names]) writeFileSync(join(repo, path), Buffer.concat([NUL, Buffer.from('other')]))
+    const edited = ['gone.bin', 'img/54.bin', ...names].sort()
+    expect((await list('uncommitted')).files.map((file) => file.path).sort()).toEqual(edited)
+    expect((await list('all')).files.filter((file) => file.uncommitted).map((file) => file.path).sort()).toEqual(edited)
+    expect(snapshot(join(repo, '.git'))).toEqual(before)
+  })
+
+  it('a change of the mode alone is uncommitted, of a text and of a binary file', async () => {
+    make()
+    commit(repo, 'ticket', { 'run.sh': 'echo hi\n', 'tool.bin': Buffer.concat([NUL, Buffer.from('tool')]), 'still.sh': 'echo\n' })
+    for (const path of ['run.sh', 'tool.bin']) {
+      chmodSync(join(repo, path), 0o755)
+      // On Windows git reads no mode from the file: there it is the index that has it.
+      if (WINDOWS) gitIn(repo, 'update-index', '--chmod=+x', path)
+    }
+    const all = await list('all')
+    expect(all.files.map((file) => [file.path, file.uncommitted])).toEqual([
+      ['run.sh', true],
+      ['still.sh', false],
+      ['tool.bin', true],
+    ])
+    expect((await list('uncommitted')).files.map((file) => [file.path, file.oldMode, file.newMode])).toEqual([
+      ['run.sh', '100644', '100755'],
+      ['tool.bin', '100644', '100755'],
+    ])
+  })
+
+  // git's two answers for a file it cannot open: no permission, and gone since `ls-files` named it.
+  it.each([
+    [128, 'error: open("yarn.lock"): Permission denied'],
+    [1, "error: Could not access 'yarn.lock'"],
+  ])('a new file git cannot open (exit code %i) stays on its row without counts, and the others are read', async (code, stderr) => {
+    make()
+    write(repo, { 'a.txt': 'one\nEDIT\n', 'new.txt': 'new\n', 'yarn.lock': 'x\n' })
+    instead = (args) => (args.includes('--no-index') && args.includes('yarn.lock') ? { code, stderr } : null)
+    const { error, files } = await list('uncommitted')
+    expect(error).toBeNull()
+    expect(files.map((file) => [file.path, file.additions, file.deletions, file.binary, file.fold])).toEqual([
+      ['a.txt', 1, 1, false, null],
+      ['new.txt', 1, 0, false, null],
+      // Not folded as a lock file: opened, it says why.
+      ['yarn.lock', null, null, false, null],
+    ])
+    expect(files[1]!.newBlob).toBe(gitIn(repo, 'hash-object', 'new.txt'))
+    expect(files[2]!.newBlob).toBeNull()
+    await expect(open('yarn.lock')).rejects.toThrow(stderr)
+    // Counted, and gone when its patch is read: the reason, not «No lines changed».
+    instead = (args) => (args.includes('--no-index') && args.includes('--patch') ? { code, stderr } : null)
+    await expect(open('yarn.lock', true, { expand: true })).rejects.toThrow(stderr)
+  })
+
+  it.skipIf(WINDOWS || process.getuid?.() === 0)('a new file without the permission to read it hides neither the other files nor their blob ids (not on Windows or as root: chmod 000 does not lock a file there)', async () => {
+    make()
+    write(repo, { 'a.txt': 'one\nEDIT\n', 'секрет.txt': 'x\n', 'z.txt': 'z\n' })
+    chmodSync(join(repo, 'секрет.txt'), 0)
+    const before = snapshot(join(repo, '.git'))
+    const { error, files } = await list('uncommitted')
+    expect(error).toBeNull()
+    expect(files.map((file) => [file.path, file.additions, file.binary])).toEqual([
+      ['a.txt', 1, false],
+      ['z.txt', 1, false],
+      ['секрет.txt', null, false],
+    ])
+    expect(files[1]!.newBlob).toBe(gitIn(repo, 'hash-object', 'z.txt'))
+    await expect(open('секрет.txt')).rejects.toThrow(/Permission denied/u)
+    expect(snapshot(join(repo, '.git'))).toEqual(before)
+  })
+
+  // Making a link on Windows needs a privilege the runner does not give.
+  it.skipIf(WINDOWS).each(['sha1', 'sha256'])('a new link shows its target as git does once it is added, in a repository of %s; nothing is read through it', async (format) => {
+    make(`--object-format=${format}`)
+    mkdirSync(join(root, 'modules'))
+    write(root, { 'secret.txt': 'outside\nthe\nrepository\n' })
+    const links = { node_modules: join(root, 'modules'), 'битая ссылка': 'no/such/place', 'to\nfile': '../secret.txt', 'two lines': 'папка\nb', 'ends\\': 'a\n' }
+    for (const [name, target] of Object.entries(links)) symlinkSync(target, join(repo, name))
+    write(repo, { 'z.txt': 'z\n' })
+    const names = Object.keys(links)
+    const before = snapshot(join(repo, '.git'))
+    const fresh = (await list('uncommitted')).files
+    const shown = await Promise.all(names.map((name) => open(name)))
+    expect(snapshot(join(repo, '.git'))).toEqual(before)
+    expect(fresh.map((file) => file.path).sort()).toEqual([...names, 'z.txt'].sort())
+    expect(fresh.find((file) => file.path === 'node_modules')).toMatchObject({ status: 'A', untracked: true, additions: 1, deletions: 0, binary: false })
+    expect(shown[0]).toMatchObject({ kind: 'hunks', newMode: '120000', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ kind: 'add', newLine: 1, text: join(root, 'modules'), noNewline: true }] }] })
+    // git gets no link by its name: diff --no-index and hash-object would open what it points to.
+    for (const name of names) expect(asked.filter(({ args, input }) => args.includes(name) || (args[0] === 'hash-object' && input?.includes(name.split('\n')[0]!)))).toEqual([])
+
+    gitIn(repo, 'add', '-A')
+    const added = (await list('uncommitted')).files
+    const facts = (files: typeof fresh) => files.map(({ path, status, additions, deletions, binary, newBlob }) => ({ path, status, additions, deletions, binary, newBlob }))
+    expect(facts(fresh)).toEqual(facts(added))
+    expect(shown).toEqual(await Promise.all(names.map((name) => open(name, false))))
+  })
+
+  it.skipIf(WINDOWS)('a new file whose name git would read otherwise on stdin has its blob id, and so have the others', async () => {
+    make()
+    const names = ['"quoted.txt', 'Icon\r', 'line\nbreak "\\.txt', 'имя.txt', 'z.txt']
+    write(repo, Object.fromEntries(names.map((name) => [name, `text of ${name}\n`])))
+    const { files } = await list('uncommitted')
+    expect(Object.fromEntries(files.map((file) => [file.path, file.newBlob]))).toEqual(Object.fromEntries(names.map((name) => [name, gitIn(repo, 'hash-object', '--no-filters', '--', name)])))
   })
 })
 
