@@ -24,7 +24,9 @@ Source: review 390 (2026-12-24), повторено Orchestrator-ом насто
 ## Готово, когда
 
 - [ ] Test-ы на настоящем git: один и несколько таких файлов среди обычных, в каждом из трёх scope, и test на другой сбой git, который остаётся ошибкой; красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts --repeats 9 -t "written again, new files git"` exit 0; на прежнем scopes.ts 7 новых test-ов красные · mac - · ca0437cfccca7c9ab8add064420a9ede4aa61732
 - [ ] Прежние test-ы Changes зелёные, mutant-ы красные. `docs/features/changes.md` говорит то же, что код; в ADR-0110 есть Amendment.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes test/unit/changes` и три test-а исходников, 15 файлов, exit 0; 18 mutant-ов красные · mac - · ca0437cfccca7c9ab8add064420a9ede4aa61732
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
