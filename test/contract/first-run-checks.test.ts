@@ -1011,6 +1011,35 @@ describe('first-run actions', () => {
     expect(checkOf(result.report, 'qmd').status).toBe('ok')
   })
 
+  // worfy-polish ticket 387: `npm config set prefix` to a folder that is not on the PATH.
+  it("npm's global folder is not on the PATH: after Install the row is ok with the path there, and Download and Set up work with that qmd", async () => {
+    tools(...ALL_TOOLS)
+    collectionsScript()
+    const prefix = join(root, 'npm-prefix')
+    const commands = WINDOWS ? prefix : join(prefix, 'bin')
+    mkdirSync(commands, { recursive: true })
+    const runner = actions(collectionsEnv({ FAKE_NPM_BIN: commands }), [true, true, true], [], [ALPHA])
+    const installed = await runner.run('qmd-install')
+    expect(installed).toMatchObject({ outcome: 'done', message: null })
+    expect(checkOf(installed.report, 'qmd')).toMatchObject({ status: 'ok', detail: `2.8.3 (${join(commands, WINDOWS ? 'qmd.cmd' : 'qmd')})`, actions: [] })
+    expect(checkOf(installed.report, 'qmd').hint ?? '').not.toContain('grep')
+    expect(checkOf(installed.report, 'qmd-models').actions.map((each) => each.id)).toEqual(['qmd-models-download', 'qmd-models-skip'])
+    expect(checkOf(installed.report, 'qmd-collections').actions.map((each) => each.id)).toEqual(['qmd-collections'])
+    expect((await runner.run('qmd-models-download')).outcome).toBe('done')
+    expect(calls()).toContain('qmd pull')
+    expect((await runner.run('qmd-collections')).outcome).toBe('done')
+  })
+
+  it('npm puts qmd where it is not found: the row fails and names the global folder of npm', async () => {
+    tools(...ALL_TOOLS)
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    const result = await actions(loginEnv({ FAKE_NPM_BIN: elsewhere }), [true]).run('qmd-install')
+    expect(result.outcome).toBe('failed')
+    expect(result.message).toContain(WINDOWS ? join(root, 'npm-prefix') : join(root, 'npm-prefix', 'bin'))
+    expect(checkOf(result.report, 'qmd')).toMatchObject({ status: 'fail', hint: `The last attempt failed: ${result.message ?? ''}`, actions: [{ id: 'qmd-install' }] })
+  })
+
   it('a failed action makes its row fail with the error, until the next attempt', async () => {
     tools(...ALL_TOOLS)
     const env = loginEnv({ FAKE_NPM_FAIL: 'code EACCES: permission denied' })

@@ -6,11 +6,11 @@
 // Harness home and the Claude home are temporary too: nothing reaches the owner's folders. The second
 // part runs the qmd scripts of the Harness themselves, as `node <script>`, on a Node stand-in of qmd.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join, sep } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MODELS_ANSWER_FILE,
   QMD_MODELS,
@@ -25,9 +25,11 @@ import {
   setupCollections,
   qmdRunsOnNode,
 } from '../../src/main/harness/qmd'
-import type { SpawnProcess } from '../../src/main/workflow/profile'
+import { killRunningHarnessScripts, type SpawnProcess } from '../../src/main/workflow/profile'
 import { NODE, NODE_DIR, nodeScript, scriptsEnv } from '../harness-node'
 import { removeTestTree } from '../remove'
+import { shellStub } from '../shell-stub'
+import { ms } from '../time-scale'
 
 const REPO = join(import.meta.dirname, '..', '..')
 const WINDOWS = process.platform === 'win32'
@@ -50,24 +52,36 @@ let calls: string
  */
 const STUBS = join(import.meta.dirname, '..', 'fixtures', 'qmd-stub')
 let stubVars: Record<string, string>
-function stub(name: string, vars: Record<string, string>): void {
+function stub(name: string, vars: Record<string, string>, dir = bin): void {
   if (WINDOWS) {
-    writeFileSync(join(bin, `${name}.cmd`), `@"${NODE}" "${join(STUBS, `${name}.mjs`)}" %*\r\n`)
+    writeFileSync(join(dir, `${name}.cmd`), `@"${NODE}" "${join(STUBS, `${name}.mjs`)}" %*\r\n`)
   } else {
-    rmSync(join(bin, name), { force: true })
-    symlinkSync(join(STUBS, name), join(bin, name))
+    rmSync(join(dir, name), { force: true })
+    symlinkSync(join(STUBS, name), join(dir, name))
   }
   Object.assign(stubVars, vars)
 }
 const nodeStub = (version: string): void => stub('node', { NODE_STUB_VERSION: version })
-const qmdStub = (version: string, pullCode = 0): void =>
-  stub('qmd', {
-    QMD_STUB_VERSION: version,
-    QMD_STUB_PULL_CODE: String(pullCode),
-    QMD_STUB_GENERATE_DEFAULT: QMD_MODELS.generateDefault.uri,
-    QMD_STUB_RERANK: QMD_MODELS.rerank.uri,
-  })
+const qmdStub = (version: string, pullCode = 0, dir = bin): void =>
+  stub(
+    'qmd',
+    {
+      QMD_STUB_VERSION: version,
+      QMD_STUB_PULL_CODE: String(pullCode),
+      QMD_STUB_GENERATE_DEFAULT: QMD_MODELS.generateDefault.uri,
+      QMD_STUB_RERANK: QMD_MODELS.rerank.uri,
+    },
+    dir,
+  )
 const npmStub = (code = 0): void => stub('npm', { NPM_STUB_CODE: String(code) })
+/** A global folder of npm that is not on the PATH: what `npm prefix -g` prints, and the folder npm puts commands in. */
+function npmPrefixFolder(): { prefix: string; commands: string } {
+  const prefix = join(root, 'npm-global')
+  const commands = WINDOWS ? prefix : join(prefix, 'bin')
+  mkdirSync(commands, { recursive: true })
+  stubVars.NPM_STUB_PREFIX = prefix
+  return { prefix, commands }
+}
 const callLines = (): string[] => {
   try {
     return readFileSync(calls, 'utf8').split('\n').filter(Boolean)
@@ -75,6 +89,8 @@ const callLines = (): string[] => {
     return []
   }
 }
+/** The calls that change something: `npm prefix -g` only reads. */
+const npmInstalls = (): string[] => callLines().filter((line) => line.startsWith('npm install'))
 /** A login shell's environment on Windows has SystemRoot: node and cmd.exe need it to start. */
 const systemRoot = (): Record<string, string> => (WINDOWS && process.env.SystemRoot !== undefined ? { SystemRoot: process.env.SystemRoot } : {})
 /** The login shell environment the module is handed: only the stand-ins on the PATH. */
@@ -125,11 +141,27 @@ describe('installQmd', () => {
   it('with consent runs exactly `npm install -g @tobilu/qmd@<QMD_VERSION>` in the login shell environment', async () => {
     nodeStub('v24.19.0')
     npmStub()
-    const result = await installQmd({ ...options(), consent: true })
+    await installQmd({ ...options(), consent: true })
     expect(QMD_VERSION).toBe('2.8.3')
-    expect(callLines()).toEqual([`npm install -g @tobilu/qmd@${QMD_VERSION} mark=login-shell`])
-    // The stand-in npm put no qmd on the PATH, so the version after the install is unknown.
-    expect(result).toEqual({ status: 'installed', version: null })
+    expect(callLines().filter((line) => !line.startsWith('npm prefix'))).toEqual([`npm install -g @tobilu/qmd@${QMD_VERSION} mark=login-shell`])
+  })
+
+  it('npm ends well and qmd is neither on the PATH nor in the global folder of npm: failed, and the error names that folder', async () => {
+    nodeStub('v24.19.0')
+    npmStub()
+    const { commands } = npmPrefixFolder()
+    expect(await installQmd({ ...options(), consent: true })).toEqual({
+      status: 'failed',
+      code: 0,
+      stderr: '',
+      error: `npm install -g @tobilu/qmd@${QMD_VERSION} ended, but there is no qmd on the PATH or in the global folder of npm (${commands})`,
+    })
+    // An npm that does not name its folder: the same failure, without the path.
+    delete stubVars.NPM_STUB_PREFIX
+    expect(await installQmd({ ...options(), consent: true })).toMatchObject({
+      status: 'failed',
+      error: `npm install -g @tobilu/qmd@${QMD_VERSION} ended, but there is no qmd on the PATH or in the global folder of npm`,
+    })
   })
 
   it('with qmd of another version on the PATH: a warning with that version, npm is not run', async () => {
@@ -164,7 +196,7 @@ describe('installQmd', () => {
       stderr: 'npm error code EACCES',
       error: `npm install -g @tobilu/qmd@${QMD_VERSION} exited 243: npm error code EACCES`,
     })
-    expect(callLines()).toHaveLength(1)
+    expect(npmInstalls()).toHaveLength(1)
   })
 
   it.for<[string, string | null, string]>([
@@ -187,8 +219,177 @@ describe('installQmd', () => {
   it('node 22.14: npm runs', async () => {
     nodeStub('v22.14.0')
     npmStub()
-    expect(await installQmd({ ...options(), consent: true })).toEqual({ status: 'installed', version: null })
+    await installQmd({ ...options(), consent: true })
+    expect(npmInstalls()).toHaveLength(1)
     expect((await qmdState(options())).node).toEqual({ version: '22.14.0', ok: true })
+  })
+})
+
+// worfy-polish ticket 387: npm's global folder need not be on the PATH (`npm config set prefix`), and
+// findQmd of harness/lib/qmd-common.cjs looks there after the PATH.
+describe('qmd in the global folder of npm, off the PATH', () => {
+  const file = (dir: string): string => join(dir, WINDOWS ? 'qmd.cmd' : 'qmd')
+
+  it('the state names it, the install has nothing to do, and the models are pulled with it', async () => {
+    nodeStub('v24.19.0')
+    npmStub()
+    const { commands } = npmPrefixFolder()
+    expect(await qmdState(options())).toMatchObject({ qmd: null, version: 'missing' })
+    qmdStub(QMD_VERSION, 0, commands)
+    expect(await qmdState(options())).toMatchObject({ qmd: { path: file(commands), version: QMD_VERSION }, version: 'ok' })
+    expect(await installQmd({ ...options(), consent: true })).toEqual({ status: 'already', version: QMD_VERSION })
+    expect(npmInstalls()).toEqual([])
+    expect(await answerModels({ ...options(), download: true })).toMatchObject({ status: 'downloaded' })
+    expect(callLines().filter((line) => line.startsWith('qmd '))).toHaveLength(1)
+  })
+
+  it('a qmd on the PATH comes first, and npm is not started to find it', async () => {
+    nodeStub('v24.19.0')
+    npmStub()
+    qmdStub(QMD_VERSION, 0, npmPrefixFolder().commands)
+    qmdStub(QMD_VERSION)
+    expect((await qmdState(options())).qmd?.path).toBe(file(bin))
+    expect(callLines()).toEqual([])
+  })
+
+  // On Windows the scripts name the JavaScript file behind npm's qmd.cmd, which the stand-in does not have.
+  it.skipIf(WINDOWS)('the Harness scripts find the same file', async () => {
+    nodeStub('v24.19.0')
+    npmStub()
+    const { commands } = npmPrefixFolder()
+    const ofScripts = (): string => spawnSync(NODE, ['-e', `process.stdout.write(String(require(${JSON.stringify(join(REPO, 'harness', 'lib', 'qmd-common.cjs'))}).findQmd()))`], { env: env(), encoding: 'utf8' }).stdout
+    const ofApp = async (): Promise<string> => String((await qmdState(options())).qmd?.path ?? null)
+    expect([await ofApp(), ofScripts()]).toEqual(['null', 'null'])
+    qmdStub(QMD_VERSION, 0, commands)
+    expect([await ofApp(), ofScripts()]).toEqual([file(commands), file(commands)])
+    qmdStub(QMD_VERSION)
+    expect([await ofApp(), ofScripts()]).toEqual([file(bin), file(bin)])
+  })
+})
+
+// worfy-polish ticket 387: npm's qmd is a launcher that starts the real program with its own streams, so the end of
+// the launcher alone neither ends the program nor closes the streams.
+describe('a command that hangs', () => {
+  const realSetTimeout = globalThis.setTimeout
+  const wait = (time: number): Promise<void> => new Promise((resolve) => void realSetTimeout(resolve, time))
+  const until = async (condition: () => boolean, limit = 10_000): Promise<void> => {
+    for (let waited = 0; !condition() && waited < limit; waited += 50) await wait(50)
+  }
+  const pidOf = (name: string): number => Number(readFileSync(join(root, `${name}.pid`), 'utf8'))
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * A qmd, or an npm that answers only `npm prefix`, that starts a program with its streams inherited; both write their pid and run until the stop file
+   * or 60 s. `exits`: the launcher ends at once with code 0. `detached`: the program leads a process group of its own.
+   */
+  function hanging(name: 'qmd' | 'npm', { exits = false, detached = false } = {}): void {
+    const program = join(root, 'program.cjs')
+    const launcher = join(root, 'launcher.cjs')
+    const stop = join(root, 'stop')
+    const lives = (name: string): string =>
+      [
+        "const fs = require('node:fs')",
+        `const pidFile = ${JSON.stringify(join(root, `${name}.pid`))}`,
+        "fs.writeFileSync(pidFile + '.tmp', String(process.pid)); fs.renameSync(pidFile + '.tmp', pidFile)",
+      ].join('\n')
+    const waits = `setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(0) }, 50)\nsetTimeout(() => process.exit(0), 60000)\n`
+    writeFileSync(program, `${lives('program')}\n${waits}`)
+    writeFileSync(
+      launcher,
+      `if (process.argv[2] === 'prefix') process.exit(1)\n${lives('launcher')}\nconst child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(program)}], { stdio: 'inherit', windowsHide: true, detached: ${String(detached)} })\n${exits ? 'child.unref()\n' : waits}`,
+    )
+    if (WINDOWS) writeFileSync(join(bin, `${name}.cmd`), `@"${NODE}" "${launcher}" %*\r\n`)
+    else shellStub(join(bin, name), [`'${NODE}' '${launcher}' "$@"`])
+  }
+  /** Starts the command; both processes run when it returns. Only the limit is on the fake clock. */
+  async function started<T>(start: () => Promise<T>) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const run = start()
+    await until(() => ['launcher', 'program'].every((name) => existsSync(join(root, `${name}.pid`))))
+    return { run, launcher: pidOf('launcher'), program: pidOf('program') }
+  }
+  const startPull = () => started(() => answerModels({ ...options(), download: true }))
+  const TWO_HOURS = 2 * 60 * 60_000
+  const answered = <T>(run: Promise<T>): Promise<T | 'no answer'> => Promise.race([run, wait(5000).then(() => 'no answer' as const)])
+  const TIMED_OUT = { status: 'failed', code: null, error: 'qmd pull did not end within 2 h, and worfy stopped it' }
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    writeFileSync(join(root, 'stop'), '')
+    for (const name of ['launcher', 'program']) if (existsSync(join(root, `${name}.pid`))) await until(() => !alive(pidOf(name)))
+  })
+
+  it('a pull at its limit is answered with the limit named, writes no answer, and no process of it is left', { timeout: ms(20_000) }, async () => {
+    hanging('qmd')
+    const { run, launcher, program } = await startPull()
+    vi.advanceTimersByTime(TWO_HOURS - 1000)
+    expect([alive(launcher), alive(program)]).toEqual([true, true])
+    vi.advanceTimersByTime(1000)
+    expect(await answered(run)).toMatchObject(TIMED_OUT)
+    expect(readModelsAnswer(harnessHome)).toBeNull()
+    await until(() => !alive(launcher) && !alive(program), 3000)
+    expect([alive(launcher), alive(program)]).toEqual([false, false])
+  })
+
+  it('npm install has 10 minutes, and ends the same way', { timeout: ms(20_000) }, async () => {
+    nodeStub('v24.19.0')
+    hanging('npm')
+    const { run, launcher, program } = await started(() => installQmd({ ...options(), consent: true }))
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(await answered(run)).toMatchObject({ status: 'failed', code: null, error: `npm install -g @tobilu/qmd@${QMD_VERSION} did not end within 10 min, and worfy stopped it` })
+    await until(() => !alive(launcher) && !alive(program), 3000)
+    expect([alive(launcher), alive(program)]).toEqual([false, false])
+  })
+
+  // Windows has no process groups: taskkill ends the tree by the parent there.
+  it.skipIf(WINDOWS)('a pull at its limit is answered though a program outside its process group holds the streams', { timeout: ms(20_000) }, async () => {
+    hanging('qmd', { detached: true })
+    const { run, launcher, program } = await startPull()
+    vi.advanceTimersByTime(TWO_HOURS)
+    expect(await answered(run)).toMatchObject(TIMED_OUT)
+    await until(() => !alive(launcher), 3000)
+    expect([alive(launcher), alive(program)]).toEqual([false, true])
+  })
+
+  it.skipIf(WINDOWS)('at the limit of a pull the program of a launcher that has ended already is ended too', { timeout: ms(20_000) }, async () => {
+    hanging('qmd', { exits: true })
+    const { run, launcher, program } = await startPull()
+    await until(() => !alive(launcher))
+    expect([alive(launcher), alive(program)]).toEqual([false, true])
+    vi.advanceTimersByTime(TWO_HOURS)
+    expect(await answered(run)).toMatchObject(TIMED_OUT)
+    await until(() => !alive(program), 3000)
+    expect(alive(program)).toBe(false)
+  })
+
+  // The pull leads a process group of its own, so nothing but worfy ends it when worfy quits.
+  it.skipIf(WINDOWS)('on the exit of worfy a pull is ended with its process group', { timeout: ms(20_000) }, async () => {
+    hanging('qmd')
+    const { run, launcher, program } = await startPull()
+    expect(process.listeners('exit')).toContain(killRunningHarnessScripts)
+    killRunningHarnessScripts()
+    expect(await answered(run)).toMatchObject({ status: 'failed', code: null })
+    await until(() => !alive(launcher) && !alive(program), 3000)
+    expect([alive(launcher), alive(program)]).toEqual([false, false])
+  })
+
+  it('a command that has answered is not signalled on the exit of worfy', async () => {
+    qmdStub(QMD_VERSION)
+    expect(await answerModels({ ...options(), download: true })).toMatchObject({ status: 'downloaded' })
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    try {
+      killRunningHarnessScripts()
+      expect(kill).not.toHaveBeenCalled()
+    } finally {
+      kill.mockRestore()
+    }
   })
 })
 

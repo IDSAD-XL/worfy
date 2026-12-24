@@ -26,6 +26,7 @@ import {
   MODELS_ANSWER_FILE,
   modelCacheDir,
   modelPlan,
+  npmPrefix,
   profileDocsLanguages,
   QMD_MODELS,
   QMD_PACKAGE,
@@ -39,7 +40,6 @@ import type { HarnessStatus } from '../../shared/ipc/harness'
 import type { CheckId, FirstRunReport, RunnableAction } from '../../shared/ipc/first-run'
 import type { ProfileRun } from '../workflow/profile'
 import { formatBytes, type Env, type ProjectProfile } from './checks'
-import { runTool } from './tools'
 
 /** What the dialog shows; its buttons are "Confirm" and "Cancel". */
 export interface Confirmation {
@@ -128,12 +128,6 @@ const done = (message: string | null = null): Outcome => ({ outcome: 'done', mes
 const failed = (message: string, check?: CheckId): Outcome => ({ outcome: 'failed', message, ...(check === undefined ? {} : { check }) })
 /** The rows one action answers for: a run that did not fail clears the failures of all of them. */
 const ROWS_OF: Partial<Record<RunnableAction, readonly CheckId[]>> = { 'harness-install': ['harness', 'harness-dependencies'] }
-
-/** `npm prefix -g`: where `npm install -g` puts qmd. Read only; null when npm does not answer. */
-async function npmPrefix(env: Env): Promise<string | null> {
-  const run = await runTool('npm', ['prefix', '-g'], env, 15_000)
-  return run.code === 0 ? run.stdout.trim() || null : null
-}
 
 const tail = (text: string, lines = 5): string =>
   text

@@ -3,9 +3,10 @@
 // Project. The buttons and the confirmation are the first-run screen's (ticket 19); this module
 // only reads, and writes or runs something only when the call carries the user's answer.
 //
-// - The state: `qmd` on the PATH of the login shell (ADR-0007, src/main/agent/env.ts) and its
-//   version, node (qmd needs 22.14 or newer), which models are in qmd's cache, and the answer the user
-//   gave about the models. On Windows `npm` and `qmd` are the `.cmd` files npm leaves, which only
+// - The state: `qmd` on the PATH of the login shell (ADR-0007, src/main/agent/env.ts), else in the
+//   global folder of npm, as the Harness scripts look for it (findQmd below), and its version, node
+//   (qmd needs 22.14 or newer), which models are in qmd's cache, and the answer the user gave about
+//   the models. On Windows `npm` and `qmd` are the `.cmd` files npm leaves, which only
 //   cmd.exe starts (toolStart of src/main/first-run/tools.ts).
 // - installQmd: `npm install -g @tobilu/qmd@<QMD_VERSION>` in the login shell environment, only with
 //   `consent: true`. The version is pinned: the Harness scripts rely on the behaviour of this one
@@ -29,8 +30,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { agentEnv, getVar } from '../agent/env'
-import { installCommand, killTool, toolStart, windowsProgram } from '../first-run/tools'
-import { runHarnessScript, type SpawnProcess } from '../workflow/profile'
+import { installCommand, toolStart, windowsProgram } from '../first-run/tools'
+import { endOnExit, killTree, runHarnessScript, type SpawnProcess } from '../workflow/profile'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -191,33 +192,49 @@ interface RunResult {
   stderr: string
   /** The command is not on the PATH (or not executable). */
   missing: boolean
+  /** The command did not end within the limit, and worfy ended it. */
+  timedOut: boolean
 }
 
 const MAX_OUTPUT = 1024 * 1024
 
-/** Runs a command with `env`, the PATH of `env` finding it, a `.cmd` on Windows through cmd.exe (toolStart). Never rejects. */
+/**
+ * Runs a command with `env`, the PATH of `env` finding it, a `.cmd` on Windows through cmd.exe (toolStart). Never rejects.
+ * npm's qmd is a launcher that starts the real program with its own streams. So outside Windows the command leads a
+ * process group: at `timeoutMs`, and on the exit of worfy (endOnExit), the whole group is ended. At the limit the answer
+ * does not wait for the streams to close, because a process that left the group may hold them.
+ */
 function runCommand(command: string, args: readonly string[], env: Env, timeoutMs: number): Promise<RunResult> {
   const start = toolStart(command, args, env, process.platform)
-  if (start === null) return Promise.resolve({ code: null, stdout: '', stderr: `${command}: not found on the PATH`, missing: true })
+  if (start === null) return Promise.resolve({ code: null, stdout: '', stderr: `${command}: not found on the PATH`, missing: true, timedOut: false })
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
-    const child = spawn(start.file, start.args, { env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: start.shell })
-    const timer = setTimeout(() => killTool(child, process.platform, env), timeoutMs)
+    const child = spawn(start.file, start.args, { env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: start.shell, detached: process.platform !== 'win32' })
+    const release = endOnExit(child)
+    let settled = false
+    const settle = (result: Omit<RunResult, 'stdout' | 'stderr'>, error = ''): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      release()
+      resolve({ ...result, stdout, stderr: stderr || error })
+    }
+    const timer = setTimeout(() => {
+      // A command that has ended on Windows took its tree with it, and its pid may be another process by now.
+      if (process.platform !== 'win32' || (child.exitCode === null && child.signalCode === null)) killTree(child)
+      child.stdout.destroy()
+      child.stderr.destroy()
+      settle({ code: null, missing: false, timedOut: true })
+    }, timeoutMs)
     child.stdout.on('data', (chunk: Buffer) => {
       if (stdout.length < MAX_OUTPUT) stdout += chunk.toString('utf8')
     })
     child.stderr.on('data', (chunk: Buffer) => {
       if (stderr.length < MAX_OUTPUT) stderr += chunk.toString('utf8')
     })
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer)
-      resolve({ code: null, stdout, stderr: stderr || error.message, missing: error.code === 'ENOENT' || error.code === 'EACCES' })
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({ code, stdout, stderr, missing: false })
-    })
+    child.on('error', (error: NodeJS.ErrnoException) => settle({ code: null, missing: error.code === 'ENOENT' || error.code === 'EACCES', timedOut: false }, error.message))
+    child.on('close', (code) => settle({ code, missing: false, timedOut: false }))
   })
 }
 
@@ -227,6 +244,15 @@ const lastLine = (text: string): string =>
     .map((line) => line.trim())
     .filter((line) => line !== '')
     .at(-1) ?? ''
+
+/** Why `command` failed: its exit code with the last line of its stderr, or the limit it did not keep. */
+function failure(command: string, run: RunResult, limitMs: number): { status: 'failed'; code: number | null; stderr: string; error: string } {
+  const stderr = lastLine(run.stderr)
+  const minutes = limitMs / 60_000
+  const limit = minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`
+  const error = run.timedOut ? `${command} did not end within ${limit}, and worfy stopped it` : `${command} exited ${String(run.code)}: ${stderr}`
+  return { status: 'failed', code: run.code, stderr, error }
+}
 
 /** The first `name` on the PATH of `env`; on Windows the `.exe` or `.cmd` of that name. */
 function onPath(name: string, env: Env): string | null {
@@ -276,19 +302,41 @@ export interface QmdBinaryState {
   version: string | null
 }
 
-async function qmdBinary(env: Env): Promise<QmdBinaryState | null> {
+/** `npm prefix -g`: the global folder of npm, where `npm install -g` puts qmd. Read only; null when npm does not answer. */
+export async function npmPrefix(env: Env): Promise<string | null> {
+  const run = await runCommand('npm', ['prefix', '-g'], env, SHORT_TIMEOUT_MS)
+  return run.code === 0 ? run.stdout.trim() || null : null
+}
+
+/** Where qmd is, or, when it is nowhere, the folder of npm's global commands that was looked at (null: npm named none). */
+type FoundQmd = { path: string } | { path: null; npmCommands: string | null }
+
+/**
+ * qmd on the PATH, else in the global folder of npm, which need not be on the PATH (`npm config set prefix`): the order of
+ * findQmd of harness/lib/qmd-common.cjs, which looks in nvm after that (qmdOnNvm). npm starts only when the PATH has no qmd.
+ */
+async function findQmd(env: Env): Promise<FoundQmd> {
   const path = onPath('qmd', env)
+  if (path !== null) return { path }
+  const prefix = await npmPrefix(env)
+  if (prefix === null) return { path: null, npmCommands: null }
+  const npmCommands = process.platform === 'win32' ? prefix : join(prefix, 'bin')
+  const installed = onPath('qmd', { PATH: npmCommands, PATHEXT: getVar(env, 'PATHEXT') })
+  return installed === null ? { path: null, npmCommands } : { path: installed }
+}
+
+async function qmdBinary(env: Env, path: string | null): Promise<QmdBinaryState | null> {
   if (path === null) return null
   const run = await runCommand(path, ['--version'], env, SHORT_TIMEOUT_MS)
   return { path, version: /(\d+\.\d+\.\d+)/.exec(run.stdout)?.[1] ?? null }
 }
 
 const otherVersionWarning = (qmd: QmdBinaryState): string =>
-  `qmd ${qmd.version ?? '(unknown version)'} is on the PATH (${qmd.path}); the Harness is checked with ${QMD_VERSION} and does not reinstall it by itself`
+  `qmd ${qmd.version ?? '(unknown version)'} is installed (${qmd.path}); the Harness is checked with ${QMD_VERSION} and does not reinstall it by itself`
 
 export interface QmdState {
   qmd: QmdBinaryState | null
-  /** `ok` — the pinned version; `warn` — another one (see `warning`); `missing` — no qmd on the PATH. */
+  /** `ok` — the pinned version; `warn` — another one (see `warning`); `missing` — no qmd on the PATH or in the global folder of npm. */
   version: 'ok' | 'warn' | 'missing'
   warning: string | null
   node: NodeState
@@ -321,10 +369,10 @@ function qmdOnNvm(env: Env): string | null {
   return null
 }
 
-/** What is on the machine. Runs `node --version` and `qmd --version`, writes nothing. */
+/** What is on the machine. Runs `node --version`, `qmd --version` and, with no qmd on the PATH, `npm prefix -g`; writes nothing. */
 export async function qmdState(options: QmdOptions): Promise<QmdState> {
   const env = await loginEnv(options)
-  const [qmd, node] = await Promise.all([qmdBinary(env), nodeState(env)])
+  const [qmd, node] = await Promise.all([findQmd(env).then((found) => qmdBinary(env, found.path)), nodeState(env)])
   const plan = modelPlan(profileDocsLanguages(options))
   const cache = modelCacheDir(env)
   const present = plan.models.filter((model) => existsSync(join(cache, model.file))).map((model) => model.uri)
@@ -350,9 +398,10 @@ export type InstallResult =
 
 /**
  * `npm install -g @tobilu/qmd@<QMD_VERSION>` in the login shell environment. Without `consent: true`
- * it runs nothing. With qmd already on the PATH it does not run npm either: the pinned version is
+ * it runs nothing. With qmd already there (findQmd) it installs nothing either: the pinned version is
  * `already`, another one is `other-version` with the warning. One attempt: a failed npm is an error
- * with its exit code and the last line of its stderr.
+ * with its exit code and the last line of its stderr, and an npm that ended well but left no qmd where
+ * worfy and the Harness look is an error with its global folder.
  */
 export async function installQmd(options: QmdOptions & { consent: boolean }): Promise<InstallResult> {
   if (options.consent !== true) return { status: 'declined' }
@@ -362,17 +411,20 @@ export async function installQmd(options: QmdOptions & { consent: boolean }): Pr
     const found = node.version === null ? 'there is no node' : `node is ${node.version}`
     return { status: 'no-node', error: `qmd needs node ${QMD_NODE_NEED}, and ${found}: install it with \`${installCommand(process.platform === 'win32', 'node')}\`` }
   }
-  const present = await qmdBinary(env)
+  const present = await qmdBinary(env, (await findQmd(env)).path)
   if (present !== null) {
     if (present.version === QMD_VERSION) return { status: 'already', version: QMD_VERSION }
     return { status: 'other-version', version: present.version, warning: otherVersionWarning(present) }
   }
+  const command = `npm install -g ${QMD_PACKAGE}@${QMD_VERSION}`
   const run = await runCommand('npm', ['install', '-g', `${QMD_PACKAGE}@${QMD_VERSION}`], env, NPM_TIMEOUT_MS)
-  if (run.code !== 0) {
-    const stderr = lastLine(run.stderr)
-    return { status: 'failed', code: run.code, stderr, error: `npm install -g ${QMD_PACKAGE}@${QMD_VERSION} exited ${String(run.code)}: ${stderr}` }
+  if (run.code !== 0) return failure(command, run, NPM_TIMEOUT_MS)
+  const found = await findQmd(env)
+  if (found.path === null) {
+    const folder = found.npmCommands === null ? '' : ` (${found.npmCommands})`
+    return { status: 'failed', code: run.code, stderr: lastLine(run.stderr), error: `${command} ended, but there is no qmd on the PATH or in the global folder of npm${folder}` }
   }
-  return { status: 'installed', version: (await qmdBinary(env))?.version ?? null }
+  return { status: 'installed', version: (await qmdBinary(env, found.path))?.version ?? null }
 }
 
 export type ModelsResult =
@@ -393,13 +445,10 @@ export async function answerModels(options: QmdOptions & { download: boolean }):
     return { status: 'skipped' }
   }
   const env = await loginEnv(options)
-  const qmd = onPath('qmd', env)
+  const qmd = (await findQmd(env)).path
   if (qmd === null) return { status: 'no-qmd' }
   const run = await runCommand(qmd, ['pull'], modelEnv(plan, env), PULL_TIMEOUT_MS)
-  if (run.code !== 0) {
-    const stderr = lastLine(run.stderr)
-    return { status: 'failed', code: run.code, stderr, error: `qmd pull exited ${String(run.code)}: ${stderr}` }
-  }
+  if (run.code !== 0) return failure('qmd pull', run, PULL_TIMEOUT_MS)
   const pulled = pulledModels(run.stdout)
   const models = pulled.length > 0 ? pulled : plan.models.map((model) => model.uri)
   writeModelsAnswer(options.harnessHome, 'downloaded', models)

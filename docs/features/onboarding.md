@@ -85,8 +85,9 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 Codex has no row: it is an optional [Vendor](vendors.md), and its sign-in is in Settings → Vendors.
 
 The size of the models is 2.4 GiB, or 2.2 GiB when a Profile has its documents in Russian. The qmd rows report what they find
-only as a warning, because the Harness searches with grep without qmd. A tool gets 15 s to answer. A check that throws is
-Failed with the error, and the other rows still run.
+only as a warning, because the Harness searches with grep without qmd. They look for qmd on the PATH, then in the global folder
+of npm (`npm prefix -g`), as the Harness scripts do, so that folder need not be on the PATH. A tool gets 15 s to answer. A
+check that throws is Failed with the error, and the other rows still run.
 
 **Actions.** An action that changes something first shows a native dialog with "Confirm" and "Cancel" that names what will
 happen: the command, the folder and the download. Only "Confirm" runs it. Actions run one at a time, and the First run dialog
@@ -95,9 +96,11 @@ attempt failed: …", until the next attempt or until the check itself passes.
 
 - "Install", "Update", "Replace", "Retry" and "Install…" on the Harness rows run the Harness installer. A development build
   shows the state and offers no such button, unless `WORFY_CLAUDE_HOME` points it at a sandbox.
-- "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step.
+- "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step. When npm ends
+  well and qmd is neither on the PATH nor in the global folder of npm, the action fails and names that folder.
 - "Download…" and "Skip…" answer the question of the models. "Set up…" runs the collections script for each Project that lacks
-  them.
+  them. The install has 10 minutes and the download 2 hours: at the limit worfy ends the command with everything it started,
+  and the row says which limit passed. Quitting worfy ends them too.
 - "Sign in…" asks, then puts a Terminal Node on the Canvas of the active Project with `gh auth login` typed in, and the dialog
   closes. The user answers gh's questions there and checks again. Without a Project the row has no button and shows the command
   to copy. In a window that shows a Linked machine it opens nothing, see [On a Linked machine](#on-a-linked-machine).
