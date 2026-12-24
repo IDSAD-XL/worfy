@@ -26,6 +26,7 @@ Test `test/e2e/epic-frame.spec.ts:1118` упал дважды подряд на 
 
 - [x] Правило проверено test-ом на записанных числах: этот случай не красный, worfy медленнее в 2 раза на обычной машине — красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` exit 0; 14 mutants red · mac - · c569f9eefc28fd328381baf02588da0e11a59b3b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts test/unit/e2e-gh-stub.test.ts --repeats 9` exit 0 after review; 16 mutants red · mac - · 19fdd9fdaca4011c816bb2124a327cd4daf284a5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
