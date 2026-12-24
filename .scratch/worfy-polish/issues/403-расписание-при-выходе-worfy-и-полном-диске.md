@@ -1,7 +1,8 @@
 # 403 — Расписание не берёт дату, когда worfy уже уходит, и дописывает конец run-а после сбоя диска
 
 Type: task
-Status: claimed 2026-12-24T19:36Z
+Status: done 2026-12-24T22:05Z
+PR: #3408
 Branch: worfy-polish/403
 Blocked by: 396
 Source: review 396 (2026-12-24), три остатка; прочитано в коде, probe-ами не проверено
@@ -28,6 +29,7 @@ Source: review 396 (2026-12-24), три остатка; прочитано в к
 - [x] Прежние test-ы Schedules и Update зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 62 файлах test-ов Schedules, Update, выхода и исходников exit 0; 33 mutant-а красные · mac - · ee21efa926b880b89d936eb42fc30f9d21b32f08
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3406 · - - · 90d9433a912ffdc84c58ad0f83fc24d2e3e7deb8
 
 ## Где в коде
 

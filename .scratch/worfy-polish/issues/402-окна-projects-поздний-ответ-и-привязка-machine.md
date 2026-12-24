@@ -1,7 +1,8 @@
 # 402 — Поздний ответ не меняет открытое окно Add project, а «Link a machine…» не теряет набранное
 
 Type: task
-Status: claimed 2026-12-24T18:53Z
+Status: done 2026-12-24T22:05Z
+PR: #3408
 Branch: worfy-polish/402
 Blocked by: 400
 Source: review 400 (2026-12-24): остатки доработки и находки вне diff-а; пункты 1, 3, 4, 5 воспроизведены probe-ами reviewer-а
@@ -38,6 +39,7 @@ Source: review 400 (2026-12-24): остатки доработки и наход
 - [x] Screenshot нового вопроса и toast-а проверен Orchestrator-ом (светлая и тёмная тема).
   - evidence: screenshot pass · the question before the draft is lost and the toast of a refused folder, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · e1733676bd7daf2430c6e038ed825410b5e07739
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3404 · - - · 90d9433a912ffdc84c58ad0f83fc24d2e3e7deb8
 
 ## Где в коде
 
