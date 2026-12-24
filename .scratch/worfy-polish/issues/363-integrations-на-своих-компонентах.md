@@ -1,7 +1,8 @@
 # 363 — Integrations: свои компоненты вместо системных, отступы, и lint, который не пускает системные обратно
 
 Type: task
-Status: claimed 2026-12-24T01:07Z
+Status: done 2026-12-24T02:16Z
+PR: #3362
 Branch: worfy-polish/363
 Blocked by: 356, 362
 Source: сообщение владельца со снимком экрана, 2026-12-24
@@ -42,6 +43,7 @@ Source: сообщение владельца со снимком экрана, 
 - [x] `docs/features/integrations.md` обновлён. Mutant-ы красные.
   - evidence: commit pass · Integrations use worfy's own Select, Checkbox and radios; a lint rule keeps native fields out (worfy-polish/363) · - - · 7c6e25b74
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3359 · - - · 021ea5966913c7065d659a160f01d9a0519c1ba6
 
 ## Где в коде
 

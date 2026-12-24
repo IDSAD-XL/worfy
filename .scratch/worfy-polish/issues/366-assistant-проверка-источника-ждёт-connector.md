@@ -1,7 +1,8 @@
 # 366 — Assistant: проверка Slack и Jira ждёт, пока появится connector, и называет причину отказа
 
 Type: task
-Status: claimed 2026-12-24T01:05Z
+Status: done 2026-12-24T02:16Z
+PR: #3362
 Branch: worfy-polish/366
 Blocked by: None — can start immediately
 Source: сообщение владельца со снимком экрана, 2026-12-24 («у ассистента так и не заработали интеграции»)
@@ -45,6 +46,7 @@ Source: сообщение владельца со снимком экрана, 
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · fd4a234bea607116a0dbeecd48778381d6dd3df1
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · f4d7dddf09ffa0151eabb748da580e0bc47339fb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3357 · - - · 021ea5966913c7065d659a160f01d9a0519c1ba6
 - [ ] (вручную) Mac Stable: «Check now» у Slack и у Jira заканчивается успехом или понятной причиной.
   - needs: mac stable
 

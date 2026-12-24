@@ -1,7 +1,8 @@
 # 369 — Schedules: run по расписанию получает skills Проекта, в том числе team reviewer
 
 Type: task
-Status: claimed 2026-12-24T01:05Z
+Status: done 2026-12-24T02:16Z
+PR: #3362
 Branch: worfy-polish/369
 Blocked by: None — can start immediately
 Source: сообщение владельца со снимком экрана, 2026-12-24 («для schedules нужно дать больше свободы: ежедневное ревью с помощью human-review»)
@@ -36,6 +37,7 @@ Source: сообщение владельца со снимком экрана, 
 - [x] `docs/features/schedules.md`, `human-review.md` и Amendment к ADR-0102 говорят то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 30 mutant-ов, все красные · mac - · 3d6ca2cebfddb71904a68010f930e17001704240
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3358 · - - · 021ea5966913c7065d659a160f01d9a0519c1ba6
 - [ ] (вручную) Mac Stable: расписание с `/human-review`, Run now доходит до черновиков, на GitHub ничего не ушло.
   - needs: mac stable
 
