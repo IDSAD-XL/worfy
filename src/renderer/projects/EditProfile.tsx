@@ -185,18 +185,17 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     }
   }, [project.path, machine, reads])
 
-  // The question takes the focus, and gives it back to the field or the Cancel it was asked from. An edit made
-  // meanwhile answers it too, and then the focus stays where the person types.
+  // The question takes the focus; answered, it gives it back to the field or the Cancel it was asked from.
   useEffect(() => {
-    if (!asking) return
-    const from = askedFrom.current
-    const keep = keepButton.current
-    keep?.focus()
-    return () => {
-      if (document.activeElement !== keep && document.activeElement !== document.body) return
-      if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus()
-      else cancelButton.current?.focus()
+    if (asking) {
+      keepButton.current?.focus()
+      return
     }
+    const from = askedFrom.current
+    askedFrom.current = null
+    if (from === null) return
+    if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus()
+    else cancelButton.current?.focus()
   }, [asking])
   // The button is gone with its line once pressed: the focus goes to the field it filled.
   useEffect(() => {
@@ -223,6 +222,8 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     const next = { ...values, ...changes }
     setValues(next)
     setMessage(null)
+    // An edit answers the question, and the focus stays where the person types.
+    askedFrom.current = null
     setAsking(false)
     void check(next)
   }
