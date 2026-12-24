@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { newReviewDraft, putComment, reanchor, removeComment, reviewDraftFilePath, reviewPayloadOf, ReviewDraftRefusal, setViewed } from '../../src/main/github/pr-review-draft'
-import { reviewDraftSchema, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { commentRefOf, reviewDraftSchema, type ReviewCommentRef, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -117,7 +117,7 @@ describe('who wrote a comment', () => {
   it('a change of the person makes that comment theirs; the other keeps the agent', () => {
     const before = agentDraft()
     const after = putComment(before, {
-      ref: { index: 1, path: 'src/upload.ts', body: 'This wait grows without a cap.' },
+      ref: { index: 1, path: 'src/upload.ts', line: 21, side: 'RIGHT', start_line: 20, body: 'This wait grows without a cap.' },
       comment: { path: 'src/upload.ts', start_line: 20, start_side: 'RIGHT', line: 21, side: 'RIGHT', body: 'Cap the wait at 30 s.' },
       anchor: '  wait *= 2\n  await sleep(wait)',
     })
@@ -134,18 +134,39 @@ describe('who wrote a comment', () => {
   })
 
   it('a comment the agent rewrote meanwhile is not taken for another: a change or a delete is refused', () => {
-    const ref = { index: 0, path: 'src/upload.ts', body: 'An older text of the agent.' }
+    const ref = { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT' as const, body: 'An older text of the agent.' }
     expect(() => putComment(agentDraft(), { ref, comment: { path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'x' }, anchor: '' })).toThrow(ReviewDraftRefusal)
     expect(() => removeComment(agentDraft(), ref)).toThrow(ReviewDraftRefusal)
   })
 
-  it('a comment moved by the agent is found by its file and text, the nearest to its old place', () => {
+  it('a comment whose place shifted is found by its file, lines and text', () => {
     const draft = agentDraft()
     draft.payload.comments.unshift({ path: 'src/a.ts', line: 1, side: 'RIGHT', body: 'New of the agent.' })
     draft.anchors.unshift({ text: 'x', by: 'agent' })
-    const after = removeComment(draft, { index: 0, path: 'src/upload.ts', body: 'Three tries hide a server that is down.' })
+    const after = removeComment(draft, { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Three tries hide a server that is down.' })
     expect(after.payload.comments.map((comment) => comment.body)).toEqual(['New of the agent.', 'This wait grows without a cap.'])
     expect(after.anchors.map((anchor) => anchor.text)).toEqual(['x', '  wait *= 2\n  await sleep(wait)'])
+  })
+
+  it('the same text in several places: the comment on the lines and the side of the ref; without one there, a refusal (worfy-polish 348)', () => {
+    const same = { path: 'src/upload.ts', line: 5, side: 'RIGHT' as const, body: 'Same here.' }
+    const range = { ...same, start_line: 4, start_side: 'RIGHT' as const }
+    const draft = newReviewDraft(REPO, PR, HEAD)
+    draft.payload.comments.push(same, { ...same, side: 'LEFT' }, { ...same, line: 6 }, range, same)
+    draft.anchors.push(...['new 5', 'old 5', 'new 6', 'new 4\nnew 5', 'again 5'].map((text) => ({ text, by: 'agent' as const })))
+    /** The text of the lines of the comment `ref` takes away. */
+    const taken = (ref: ReviewCommentRef): string[] => {
+      const left = removeComment(draft, ref).anchors.map((anchor) => anchor.text)
+      return draft.anchors.map((anchor) => anchor.text).filter((text) => !left.includes(text))
+    }
+    // Each asked from a place nearer to another one.
+    expect(taken(commentRefOf(0, { ...same, side: 'LEFT' }))).toEqual(['old 5'])
+    expect(taken(commentRefOf(0, { ...same, line: 6 }))).toEqual(['new 6'])
+    expect(taken(commentRefOf(4, range))).toEqual(['new 4\nnew 5'])
+    // The same in everything: the nearest.
+    expect(taken(commentRefOf(1, same))).toEqual(['new 5'])
+    expect(taken(commentRefOf(3, same))).toEqual(['again 5'])
+    for (const none of [{ ...same, line: 7 }, { ...range, start_line: 3 }, { ...same, line: 6, side: 'LEFT' as const }]) expect(() => removeComment(draft, commentRefOf(0, none))).toThrow(ReviewDraftRefusal)
   })
 
   it('the text of a comment has exactly the lines it comments; a trailing line end does not count as a line', () => {

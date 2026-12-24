@@ -8,6 +8,8 @@
 // asks"): main sends `autopilot.confirm.ask` to one window of its Machine (src/main/autopilot/chat-confirm.ts),
 // askFromAgent opens it with the Session that asks and the time left, and the window's choice goes back
 // as `autopilot.confirm.answer` — the Run mode, `cancel`, or `occupied` when a window was open already.
+// Main answers that once the start went or was refused; a refusal is an error toast in this window
+// (worfy-polish ticket 350): the Session that asked may have ended. It names the Project and shows whichever one is active.
 // `autopilot.confirm.close` (the time is up in main) shows "time is up" (agentTimeUp); nothing is answered then.
 //
 // "Run all accepted" of the Command palette (worfy-autopilot-queue ticket 16, runAllAccepted) opens the
@@ -57,7 +59,7 @@ export interface StartRequest {
   /** Where the ask comes from: the Autopilot button on the Canvas, an agent's `autopilot_start`, or "Run all accepted" of the Command palette. */
   from: 'canvas' | 'agent' | 'accepted'
   /** An agent's ask: the Session that asks and when main stops waiting (Date.now() time). */
-  agent?: { id: string; session: string; deadline: number }
+  agent?: { id: string; session: string; assistant: boolean; deadline: number }
   /**
    * Starts the run in `mode` over `epics`: the Epics the person left ticked in the window, in its order
    * (`epics` of the request when the window shows no queue). Resolves to main's reason when the start was
@@ -111,11 +113,11 @@ export function askStart(request: StartRequest): Promise<string | undefined> {
 
 /**
  * Sends the window's answer to the agent's ask `id`, with `epics` — the ticked Epics of its queue, in
- * order — when there are any; resolves to the reason when main did not take it.
+ * order — when there are any; resolves to the reason when main did not take it or refused the start.
  */
 async function answerAsk(id: string, answer: AutopilotConfirmAnswer, epics?: readonly string[]): Promise<string | undefined> {
   const result = await invoke('autopilot.confirm.answer', { id, answer, ...(epics === undefined ? {} : { epics: [...epics] }) })
-  return result.ok ? undefined : readableReason(failureReason('autopilot.confirm.answer', result.error))
+  return result.ok ? (result.value.refused ?? undefined) : readableReason(failureReason('autopilot.confirm.answer', result.error))
 }
 
 /**
@@ -132,8 +134,13 @@ export function askFromAgent(ask: AutopilotConfirmAsk, now: () => number = Date.
     epics: ask.epics ?? [ask.epic],
     ...(ask.tickets === undefined ? {} : { tickets: ask.tickets }),
     from: 'agent',
-    agent: { id: ask.id, session: ask.session, deadline: now() + ask.waitMs },
-    start: (mode, chosen) => answerAsk(ask.id, mode, ask.epics === undefined ? undefined : chosen),
+    agent: { id: ask.id, session: ask.session, assistant: ask.assistant === true, deadline: now() + ask.waitMs },
+    start: async (mode, chosen) => {
+      const reason = await answerAsk(ask.id, mode, ask.epics === undefined ? undefined : chosen)
+      // No projectId: such a toast shows only while its Project is the active one, and an ask comes from any Project.
+      if (reason !== undefined) showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${ask.projectId}`, testId: START_REFUSED_TOAST, text: `Autopilot did not start in ${ask.project}: ${reason}` })
+      return reason
+    },
     cancel: () => void answerAsk(ask.id, 'cancel'),
   })
 }

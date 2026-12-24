@@ -704,6 +704,12 @@ export async function readGithubAccount(options: ReadProfileOptions): Promise<Gi
   return { account: value, reason: null }
 }
 
+/** The reasons above of a Profile that was read and sets no account, from their first word: the reason of a failed run may quote the field too. */
+const ACCOUNT_UNSET = /^(?:the Profile has no github\.account field|github\.account is (?:null|empty)$)/u
+
+/** Whether `reason` of readGithubAccount says that the Profile sets no account, and not that it could not be read or used. */
+export const accountUnset = (reason: string): boolean => ACCOUNT_UNSET.test(reason)
+
 // ── where the workflow is: mode, Workflow folder, repositories ───────────────
 
 /** One repository of the Project as `_resolved.repos` names it; `name` is what a Ticket's `Repo:` line says. */

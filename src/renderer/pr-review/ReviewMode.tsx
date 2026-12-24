@@ -53,7 +53,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitFailed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitFailed, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -120,6 +120,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       if (payload.projectId === projectId && payload.repo.toLowerCase() === repo.toLowerCase() && payload.number === number) readDraft()
     })
   }, [local, readDraft, projectId, repo, number])
+  useEffect(() => {
+    if (!local) return
+    return onSubmitFailed(readDraft)
+  }, [local, readDraft])
   const draft = local ? (draftRead?.draft ?? null) : null
   const draftCommit = draft === null ? null : draftCommitOf(draft)
   const moved = draftCommit !== null && subject !== null && !sameCommit(draftCommit, subject.headOid)
@@ -493,7 +497,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const mine = row.author !== null && viewer !== null && row.author.toLowerCase() === viewer.toLowerCase()
   const dialog: ReactNode =
     finishing !== null && subject !== null ? (
-      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} />
+      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} onFailed={submitFailed} />
     ) : null
 
   const value = list?.value

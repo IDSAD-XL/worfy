@@ -10,6 +10,7 @@
 #   - `status <id> <reason>`: a refusal ("Limits reached until 14:20"), shown in grey.
 # Any key before the answer cancels the ask (`cancel <id>`) and the line stays as it is. Without
 # `# ` in front, with Command request off or without the link, Enter is accept-line as before.
+# So it is on any line but the first of a command: in a here-doc or an open quote `# …` is its text.
 #
 # `insert` carries no id. An answer main sent before the `cancel` of the user's key reached it would
 # still replace the line the user went on with; so an insert that follows the empty status of a
@@ -29,7 +30,7 @@ builtin typeset -gA __worfy_request_waiting  # the ids of the requests with no a
 _worfy_request_ask() {
   builtin emulate -L zsh -o extended_glob
   builtin local REPLY id
-  [[ $BUFFER == '# '*[^[:space:]]* && $BUFFER != *[$'\n\r']* ]] || builtin return 1
+  [[ $CONTEXT == start && $BUFFER == '# '*[^[:space:]]* && $BUFFER != *[$'\n\r']* ]] || builtin return 1
   # Fails, and sends nothing, with Command request off in the settings.
   _worfy_assist_ask request "$BUFFER" || builtin return 1
   __worfy_request_id=$REPLY __worfy_request_fresh=1

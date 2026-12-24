@@ -61,7 +61,7 @@ import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
-import { PageError, StillLoading, type CdpPage, type PageOutcome, type PageTarget } from '../browser/cdp'
+import { LOADING_NOTE, PageError, StillLoading, type CdpPage, type PageOutcome, type PageTarget } from '../browser/cdp'
 import { ControlError, liveBrowsers, type LiveBrowsers } from '../browser/live'
 import { originOf, originRefusal, sessionMayGo } from '../browser/origins'
 import { browserProfileStore } from '../browser/profiles'
@@ -508,7 +508,8 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
 
     browser_screenshot: async (args): Promise<BrowserToolResult> => {
       const { page } = await drive(args.id)
-      return { content: [{ type: 'image', data: await page.screenshot(), mimeType: 'image/png' }] }
+      const { data, loading } = await page.screenshot()
+      return { content: [...(loading ? [{ type: 'text' as const, text: LOADING_NOTE }] : []), { type: 'image', data, mimeType: 'image/png' }] }
     },
 
     browser_read: async (args) => (await drive(args.id)).page.read(),

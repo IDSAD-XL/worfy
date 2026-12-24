@@ -930,9 +930,10 @@ than five minutes. It reads the Profile's `github.account`, takes that account's
 
 **A feature's failure.** The PR inbox, the PR badges, the gate queue, Flight recorder, the probe of the review offer and Send of
 the drafts of replies tell Health check when GitHub refuses their sign-in: no gh login for `github.account`, HTTP 401, gh
-without any token, an organization's SAML enforcement. Send also does when the Profile names no `github.account`. The
-Project's row turns `fail` at once, with the feature's name and gh's first line, before any check runs, so the Health check
-icon turns red with no call to GitHub. Then the row is checked again, and its reason is what the PR inbox and the PR badge
+without any token, an organization's SAML enforcement. Send and Submit review also do when the Profile
+names no `github.account`, or when it could not be read, each with its own reason. The Project's row turns `fail` at once, with
+the feature's name and the first line of the reason, before any check runs, so the Health check icon turns red with no call to
+GitHub. Then the row is checked again, and its reason is what the PR inbox and the PR badge
 show. A feature tells the same failure once; its first answer after it takes the row back to `ok`. No network, a timeout,
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the
 icon and the line at the place of the failure.

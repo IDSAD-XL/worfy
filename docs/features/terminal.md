@@ -103,8 +103,11 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   worfy. The files there read the user's own startup files, unchanged, and then load worfy's script. The script prints
   OSC 633 sequences, the format of VS Code's shell integration, which say where the prompt is, which command runs, in
   which folder and how it ended. Unlike VS Code, every sequence carries a nonce that programs in the shell do not know, so
-  they cannot forge the end of a command. A line that starts with a space gets no command text. The history stays in the
-  user's file, and a zsh started inside the Terminal runs without worfy. Other shells run without any integration.
+  they cannot forge the end of a command. A command that starts with a space or a tab gets no command text, for none of its
+  lines and also with `setopt hist_reduce_blanks`, which cuts that blank from the history. worfy's script is read with aliases
+  off, so global aliases of the user stay out of it, except in its few command substitutions, which zsh parses as they run. The
+  history stays in the user's file, and a zsh started inside the Terminal runs without worfy. Other shells run without any
+  integration.
 
 #### Windows
 
@@ -221,7 +224,8 @@ editor of zsh draws the grey text.
   shown only if it starts with what was typed. Typing cancels the question, and a late answer is not shown.
 
 The model is not asked about an empty line, a line that starts with a space, a line that starts with `# `, a line worfy
-inserted or a line taken from a Suggestion, until the user changes it.
+inserted or a line taken from a Suggestion, until the user changes it. When the first line of a command starts with a space
+or a tab, the model is not asked about its next lines either, such as the body of a here-doc.
 
 | Key | Effect |
 |---|---|
@@ -241,7 +245,7 @@ shell, after an empty line or Ctrl+C, after a command that starts with a space, 
 
 - Type `# ` and words, then press Enter. The line does not run and does not go into the history. A grey "asking Claude…"
   appears, and any key before the answer cancels the request and leaves the line. `#comment` without the space and `# `
-  without words are ordinary lines.
+  without words are ordinary lines. So is `# ` with words on a later line of a command, inside a here-doc or an open quote.
 - On a macOS screen, press ⌘I in a Terminal. A panel opens under the first row of the screen. Enter asks. When the command
   is in the line, the panel closes and the focus goes back to the terminal. Esc closes the panel, with the same result for
   the focus. On a refusal, in a busy Terminal or with an empty field, the panel stays open and the focus stays in its field.
@@ -300,9 +304,9 @@ A window whose reset time has passed does not count, and unknown Limits let ever
 
 Every field is trimmed, and secrets of known shapes are replaced with `[redacted]`: tokens and keys, passwords in options
 and URLs, values of variables whose name says they are secrets, private key blocks. A line or command that starts with a
-space stays out of the context. Nothing goes out while a command runs, because what is typed then may be a password, or
-while a full-screen program holds the Terminal. The log names each process start and the function and model of each
-request. It never has the words, the line, the context or the answer.
+space stays out of the context, a command of several lines as a whole. Nothing goes out while a command runs, because what
+is typed then may be a password, or while a full-screen program holds the Terminal. The log names each process start and
+the function and model of each request. It never has the words, the line, the context or the answer.
 
 **Linked machines.** The settings and the state are local to each Machine, and a Linked machine does not reach them. From a
 Linked machine's screen with write access, Fix works on any system, and the panel works only on a macOS screen, because ⌘I

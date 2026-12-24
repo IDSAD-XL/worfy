@@ -80,11 +80,12 @@ async function mount(draft: ReviewDraft, over: { head?: string; mine?: boolean; 
   const { FinishReviewDialog } = await import('../../src/renderer/pr-review/FinishReviewDialog')
   const onSubmitted = vi.fn()
   const onClose = vi.fn()
-  const props = { projectId: PROJECT, repo: REPO, number: NUMBER, head: over.head ?? START, mine: over.mine ?? false, off: new Set(over.off ?? []), onClose, onSubmitted }
+  const onFailed = vi.fn()
+  const props = { projectId: PROJECT, repo: REPO, number: NUMBER, head: over.head ?? START, mine: over.mine ?? false, off: new Set(over.off ?? []), onClose, onSubmitted, onFailed }
   const view = render(<FinishReviewDialog {...props} draft={draft} />)
   await waitFor(() => expect(calls('prReview.check').length).toBeGreaterThan(0))
   await settle()
-  return { view, onSubmitted, onClose, props, FinishReviewDialog }
+  return { view, onSubmitted, onClose, onFailed, props, FinishReviewDialog }
 }
 
 const dialog = (): HTMLElement => screen.getByTestId('pr-review-finish-dialog')
@@ -265,6 +266,27 @@ describe('the Finish review dialog', () => {
     fireEvent.click(submit())
     await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
     expect(calls('prReview.submit')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, event: 'APPROVE', body: 'Ship it.', comments: [went], commit: START, head: START })
+  })
+
+  it('a Submit that did not go through is told, once per answer; one GitHub took is not', async () => {
+    const draft = draftOf([{ comment: on(1, 'One.'), by: 'person' }])
+    const after = { ...draft, error: `${UNCONFIRMED}: gh: Bad Gateway (HTTP 502)` }
+    const answers: PrReviewSubmitAnswer[] = [
+      { outcome: 'failed', reason: after.error, reviewUrl: null, head: null, draft: after },
+      { outcome: 'refused', reason: 'Not submitted: the draft cannot be read', reviewUrl: null, head: null, draft: null },
+      { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: null },
+    ]
+    preload({ submit: () => answers.shift()! })
+    const { onFailed, onSubmitted } = await mount(draft)
+    fireEvent.click(submit())
+    await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1))
+    await settle()
+    fireEvent.click(submit())
+    await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(2))
+    await settle()
+    fireEvent.click(submit())
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+    expect(onFailed).toHaveBeenCalledTimes(2)
   })
 
   it('Cancel closes without a POST', async () => {

@@ -107,7 +107,7 @@ beforeEach(() => {
         case 'autoContinue.read':
           return Promise.resolve({ ok: true, value: { on: true } })
         case 'autopilot.confirm.answer':
-          return Promise.resolve({ ok: true, value: undefined })
+          return Promise.resolve({ ok: true, value: { refused: null } })
         default:
           return Promise.resolve({ ok: false, error: `no ${channel} here` })
       }

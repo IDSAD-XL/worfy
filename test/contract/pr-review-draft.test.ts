@@ -100,17 +100,17 @@ describe('the draft through the prReview channels', () => {
     const t = await setup({ now: () => now })
     for (const [channel, input] of [
       ['prReview.saveComment', save(12, 'Why three tries?')],
-      ['prReview.saveComment', { ...save(12, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', body: 'Why three tries?' } }],
+      ['prReview.saveComment', { ...save(12, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why three tries?' } }],
       ['prReview.setViewed', { ...pull, head: HEAD, path: 'src/upload.ts', blob: 'b10b5a' }],
       ['prReview.saveComment', save(30, 'And here.')],
-      ['prReview.deleteComment', { ...pull, ref: { index: 1, path: 'src/upload.ts', body: 'And here.' } }],
+      ['prReview.deleteComment', { ...pull, ref: { index: 1, path: 'src/upload.ts', line: 30, side: 'RIGHT', body: 'And here.' } }],
     ] as const) {
       now += WRITE_INTERVAL_MS
       ok(await t.call(channel, input))
     }
     expect(t.onDisk()).toMatchObject({ payload: { comments: [comment(12, 'Why not two?')] }, anchors: [{ text: 'line 12', by: 'person' }], viewed: { 'src/upload.ts': 'b10b5a' } })
     expect(t.writes).toHaveLength(5)
-    expect(await t.call('prReview.deleteComment', { ...pull, ref: { index: 0, path: 'src/upload.ts', body: 'Gone.' } })).toEqual({
+    expect(await t.call('prReview.deleteComment', { ...pull, ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Gone.' } })).toEqual({
       ok: false,
       error: 'prReview.deleteComment failed: The comment changed meanwhile (an Agent review writes the draft): look at it again',
     })
@@ -183,9 +183,9 @@ describe('Start review: the files Viewed on github.com, read once and only read'
     const read = gh.calls().length
     ok(await s.call('prReview.saveComment', save(12, 'Why three tries?')))
     ok(await s.call('prReview.saveComment', { ...pull, head: HEAD, comment: { path: 'src/upload.ts', line: 14, side: 'RIGHT', start_line: 13, start_side: 'RIGHT', body: '```suggestion\nconst TRIES = 2\nconst WAIT = 100\n```' }, anchor: 'line 13\nline 14' }))
-    ok(await s.call('prReview.saveComment', { ...save(12, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', body: 'Why three tries?' } }))
-    ok(await s.call('prReview.saveComment', { ...save(30, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', body: 'Why not two?' } }))
-    const left = ok(await s.call<PrReviewDraftAnswer>('prReview.deleteComment', { ...pull, ref: { index: 1, path: 'src/upload.ts', body: '```suggestion\nconst TRIES = 2\nconst WAIT = 100\n```' } }))
+    ok(await s.call('prReview.saveComment', { ...save(12, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why three tries?' } }))
+    ok(await s.call('prReview.saveComment', { ...save(30, 'Why not two?'), ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why not two?' } }))
+    const left = ok(await s.call<PrReviewDraftAnswer>('prReview.deleteComment', { ...pull, ref: { index: 1, path: 'src/upload.ts', line: 14, side: 'RIGHT', start_line: 13, body: '```suggestion\nconst TRIES = 2\nconst WAIT = 100\n```' } }))
     expect(left.draft?.payload.comments).toEqual([{ path: 'src/upload.ts', line: 30, side: 'RIGHT', body: 'Why not two?' }])
     expect(ok(await s.call<PrReviewDraftAnswer>('prReview.discard', pull)).draft).toBeNull()
     expect(s.onDisk()).toBeNull()
@@ -324,6 +324,54 @@ describe('a write goes through a temporary file and a rename', () => {
     now += WRITE_INTERVAL_MS
     expect(ok(await s.call<PrReviewDraftAnswer>('prReview.setViewed', { ...pull, head: HEAD, path: 'src/upload.ts', blob: 'b10b5a' })).problem).toBeNull()
     expect(s.onDisk()?.payload.comments.map((each) => each.body)).toEqual(['Why three tries?', 'And here.'])
+  })
+
+  it('a change of `orDrop` that could not be written does not wait: the draft is as it was, what waited before it is still written', async () => {
+    let full = false
+    let now = 0
+    const s = await setup({
+      now: () => now,
+      writeFile: async (file, text) => {
+        if (full) throw new Error('ENOSPC: no space left on device')
+        await writeFile(file, text)
+      },
+    })
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    // Waits for its write: the interval is not over.
+    ok(await s.call('prReview.saveComment', save(30, 'Second.')))
+    full = true
+    const mark = (draft: ReviewDraft | null): ReviewDraft => ({ ...draft!, state: 'submitting', payload: { body: '', comments: [] }, anchors: [] })
+    const answer = await s.drafts.changeNow(s.profileDir, API, PR, mark, { orDrop: true })
+    expect(answer.problem).toBe('The review draft could not be written: ENOSPC: no space left on device')
+    expect(answer.draft).toMatchObject({ state: 'draft', payload: { comments: [comment(12, 'First.'), comment(30, 'Second.')] } })
+    full = false
+    now += WRITE_INTERVAL_MS
+    await s.drafts.flush()
+    expect(s.onDisk()).toMatchObject({ state: 'draft', payload: { comments: [comment(12, 'First.'), comment(30, 'Second.')] } })
+    // With nothing else waiting, nothing is left to write.
+    full = true
+    expect((await s.drafts.changeNow(s.profileDir, API, PR, mark, { orDrop: true })).problem).not.toBeNull()
+    const writes = s.writes.length
+    full = false
+    now += WRITE_INTERVAL_MS
+    await s.drafts.flush()
+    expect(s.writes).toHaveLength(writes)
+    expect(s.onDisk()?.state).toBe('draft')
+  })
+
+  it('a change that is in the file is written, also when the clean-up after it fails: neither taken back nor told as not written', async () => {
+    let broken = false
+    const s = await setup({
+      removeTemp: async (file) => {
+        if (broken) throw new Error('EPERM: the temporary file is held')
+        await rm(file, { force: true })
+      },
+    })
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    broken = true
+    const answer = await s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, state: 'submitting' }), { orDrop: true })
+    expect(answer).toMatchObject({ draft: { state: 'submitting' }, problem: null })
+    expect(s.onDisk()?.state).toBe('submitting')
   })
 
   it('the changes waiting are kept when the file cannot be read at the time of the write, and written once it can', async () => {
@@ -491,8 +539,8 @@ describe('a Submit GitHub did not confirm keeps its texts in main too', () => {
     writeFileSync(s.file, JSON.stringify(locked))
     for (const [channel, input] of [
       ['prReview.saveComment', save(30, 'Another.')],
-      ['prReview.saveComment', { ...save(12, 'Changed.'), ref: { index: 0, path: 'src/upload.ts', body: 'First.' } }],
-      ['prReview.deleteComment', { ...pull, ref: { index: 0, path: 'src/upload.ts', body: 'First.' } }],
+      ['prReview.saveComment', { ...save(12, 'Changed.'), ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'First.' } }],
+      ['prReview.deleteComment', { ...pull, ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'First.' } }],
     ] as const) {
       now += WRITE_INTERVAL_MS
       const answer = await s.call(channel, input)

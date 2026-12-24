@@ -134,6 +134,21 @@ export function draftChanged(): void {
   useDraftsSeq.setState((state) => ({ seq: state.seq + 1 }))
 }
 
+/** Grows with each Submit of this window that was refused or failed. */
+const useFailedSubmits = create<{ seq: number }>(() => ({ seq: 0 }))
+
+/**
+ * A Submit was refused or failed: the draft is as it left it — GitHub did not confirm it, or it is as before. Review mode
+ * reads it again, also one closed and opened again while the Submit ran, and so do the lists.
+ */
+export function submitFailed(): void {
+  useFailedSubmits.setState((state) => ({ seq: state.seq + 1 }))
+  draftChanged()
+}
+
+/** Calls `read` after each submitFailed; the answer ends it. */
+export const onSubmitFailed = (read: () => void): (() => void) => useFailedSubmits.subscribe(read)
+
 /** The key of a PR in useReviewDrafts' answer. */
 export const draftKey = (repo: string, pr: number): string => `${repo.toLowerCase()}#${pr}`
 

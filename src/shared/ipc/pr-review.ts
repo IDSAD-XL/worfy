@@ -150,12 +150,41 @@ const projectInput = z.object({ projectId: z.string().min(1) })
 const pullInput = projectInput.extend({ repo: reviewRepoSchema, number: z.number().int().positive() })
 
 /**
- * Which comment: its place in `payload.comments` when the view read it, its file and its text then. An Agent review
- * writing meanwhile may move comments: main takes the comment of that file whose text is `body`, the nearest to
- * `index`, and refuses when there is none.
+ * Which comment: its place in `payload.comments` when the view read it, its file, its lines with their side and its text
+ * then. A comment deleted before it, or one written meanwhile, shifts the places: `commentPlace` finds it again.
  */
-export const reviewCommentRefSchema = z.object({ index: z.number().int().nonnegative(), path: z.string().min(1), body: z.string().max(REVIEW_MAX_CHARS) })
+export const reviewCommentRefSchema = z.object({
+  index: z.number().int().nonnegative(),
+  path: z.string().min(1),
+  line: z.number().int().positive(),
+  side: sideSchema,
+  /** The first line of a range; absent for one line. */
+  start_line: z.number().int().positive().optional(),
+  body: z.string().max(REVIEW_MAX_CHARS),
+})
 export type ReviewCommentRef = z.infer<typeof reviewCommentRefSchema>
+
+export const commentRefOf = (index: number, { path, line, side, start_line, body }: ReviewComment): ReviewCommentRef => ({
+  index,
+  path,
+  line,
+  side,
+  ...(start_line === undefined ? {} : { start_line }),
+  body,
+})
+
+/**
+ * The place in `comments` of the comment `ref` names: of its file, on its lines and side, with its text; of several the
+ * same in all of that, the nearest to its old place. -1 when there is none.
+ */
+export function commentPlace(comments: readonly ReviewComment[], ref: ReviewCommentRef): number {
+  let found = -1
+  comments.forEach((comment, index) => {
+    if (comment.path !== ref.path || comment.line !== ref.line || comment.side !== ref.side || comment.start_line !== ref.start_line || comment.body !== ref.body) return
+    if (found === -1 || Math.abs(index - ref.index) < Math.abs(found - ref.index)) found = index
+  })
+  return found
+}
 
 /** The draft of one PR on this machine. Reads only. */
 export const prReviewDraft = invokeChannel('prReview.draft', pullInput, prReviewDraftAnswerSchema, 'local')

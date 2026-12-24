@@ -237,7 +237,15 @@ export interface AppSchedules {
 }
 
 /** A refusal the agent reads; anything else thrown is answered the same way. */
-class ToolError extends Error {}
+class ToolError extends Error {
+  /** `reason`: text worfy did not write that the refusal rests on; answered beside the message as data. */
+  constructor(
+    message: string,
+    readonly reason?: OutsideText,
+  ) {
+    super(message)
+  }
+}
 
 const DEFAULT_TAIL_LINES = 20
 /** The pages features_search answers without a limit. */
@@ -428,7 +436,22 @@ function handlers(deps: WorfyAppDeps): Handlers {
     if (deps.projects().some((project) => project.id === projectId)) return
     const machine = (await linkedMachines()).find((each) => each.projects.some((project) => project.id === projectId))
     if (machine === undefined) throw new ToolError(`${projectId} is not a Project of this Machine: projects_list lists them`)
-    throw new ToolError(`${projectId} is a Project of the Linked machine ${machine.name}: read what waits there with items_list; its workflow, PRs and runs are read on that machine.`)
+    throw new ToolError(`${projectId} is a Project of the Linked machine ${machine.name}: read what waits there with items_list; its workflow, PRs, runs and Schedules are read on that machine.`)
+  }
+  /**
+   * Why the PR inbox holds no row of a PR: it is off, its last read failed or waits, it was never read, the PR's
+   * details did not read, or the search gave a full page and more PRs may be open. Only an inbox whose whole search
+   * did not find the PR says that it is not an open one of it.
+   */
+  const missingPr = (snapshot: PrInboxSnapshot, repo: string, number: number): ToolError => {
+    const inbox = `the PR inbox of ${snapshot.projectId}`
+    const unknown = `so worfy cannot tell whether ${repo}#${number} is open`
+    if (!snapshot.enabled) return new ToolError(`${inbox} is off, ${unknown}: the Project's settings turn it off, or none of its repositories is on GitHub`)
+    if (snapshot.error !== null) return new ToolError(`${inbox} could not be read last time, ${unknown}`, outsideText(snapshot.error, 'github'))
+    if (snapshot.readAt === null) return new ToolError(`${inbox} is not read yet, ${unknown}: try again in a few minutes`)
+    if (snapshot.search?.found.includes(`${repo}#${number}`.toLowerCase()) === true) return new ToolError(`${repo}#${number} is an open PR of ${inbox}, but its threads and comments are not read: try again in a few minutes`)
+    if (snapshot.search?.complete !== true) return new ToolError(`the last search of ${inbox} gave as many PRs as one page holds and ${repo}#${number} is not among them, ${unknown}`)
+    return new ToolError(`${repo}#${number} is not an open PR of ${inbox}`)
   }
   /** An id of an item of a Linked machine (linkedItemId): refused, with the Machine; anything else goes on. */
   const refuseLinkedItem = async (id: string, what: string): Promise<void> => {
@@ -490,7 +513,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
     }
     const run = (): Promise<string> => {
       if (args.epic === undefined) throw new ToolError('autopilot-start needs epic: the Epic the dialog offers to run')
-      return deps.autopilotStart({ projectId: item.projectId!, epic: args.epic, session: deps.sessionId() })
+      return deps.autopilotStart({ projectId: item.projectId!, epic: args.epic, session: deps.sessionId(), assistant: true })
     }
     let done: string
     try {
@@ -623,7 +646,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const snapshot = deps.prInbox(projectId)
       if (snapshot === null) throw new ToolError(`Project ${projectId} has no PR inbox`)
       const row = snapshot.groups.flatMap((group) => group.rows).find((each) => each.repo.toLowerCase() === repo.toLowerCase() && each.number === number)
-      if (row === undefined) throw new ToolError(`${repo}#${number} is not an open PR of the PR inbox of ${projectId}`)
+      if (row === undefined) throw missingPr(snapshot, repo, number)
       return {
         repo: row.repo,
         number: row.number,
@@ -775,8 +798,9 @@ function handlers(deps: WorfyAppDeps): Handlers {
     },
 
     // worfy-schedules ticket 09: reading; the prompt is text a person or the Assistant wrote, so it comes as data.
-    schedules_list: ({ projectId }) => {
+    schedules_list: async ({ projectId }) => {
       const store = schedulesHere()
+      if (projectId !== undefined) await readableProject(projectId)
       return {
         schedules: store
           .list()
@@ -878,6 +902,7 @@ export function worfyAppToolCaller(deps: WorfyAppDeps): WorfyAppToolCaller {
       const handler = table[name] as (input: unknown) => unknown
       return text(await handler(parsed.data))
     } catch (error) {
+      if (error instanceof ToolError && error.reason !== undefined) return text({ error: error.message, reason: error.reason }, true)
       return text(error instanceof Error ? error.message : String(error), true)
     }
   }

@@ -29,7 +29,8 @@
 //    `POST repos/{o}/{r}/pulls/{n}/reviews` as that account, its body `{ commit_id, event, body, comments }` from the
 //    file, without a byte added. GitHub's answer marks the draft `submitted` with the review's link. A refusal of
 //    GitHub (4xx) takes the draft back to `draft` with GitHub's reason and the comments it had before the mark:
-//    nothing was created. Any other failure — 5xx, the network, gh's time limit — takes it back with UNCONFIRMED in
+//    nothing was created. A mark that could not be written (a full disk) is taken back: no POST, the draft as it was.
+//    Any other failure — 5xx, the network, gh's time limit — takes it back with UNCONFIRMED in
 //    the reason and the texts that went, and the next Submit looks first. Never retried by itself.
 // - Never: a request without `event` (a pending review on GitHub), a second POST on one click, resolve, re-request
 //   review, dismiss, merge.
@@ -41,8 +42,9 @@ import { z } from 'zod'
 import type { ChangesPrRef, DiffHunk } from '../../shared/changes/types'
 import { LISTING_WAIT_MS, markAge, submitPending, UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { PrDiffs, patchHunks, type GhReader } from '../changes/github'
+import type { GithubAccount } from '../workflow/profile'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
-import { lintRulesPath, type LintRun } from './pr-reply-send'
+import { lintRulesPath, noAccountReason, type LintRun } from './pr-reply-send'
 import { reviewPayloadOf, type PrReviewDrafts } from './pr-review-draft'
 import { accountAuth, GhExitError, type GhEnv, type GhRunner } from './prs'
 
@@ -88,8 +90,8 @@ export interface SubmittedTexts {
 export interface PrReviewSubmitterOptions {
   /** gh, as the PR inbox runs it; WORFY_GH points it at a stand-in in tests. */
   run: GhRunner
-  /** The GitHub account the Project's Profile names (`github.account`); null when it names none, and then nothing is posted. */
-  account: (root: string) => Promise<string | null>
+  /** The GitHub account the Project's Profile names (`github.account`); null, with the reason, when there is none, and then nothing is posted. */
+  account: (root: string) => Promise<GithubAccount>
   drafts: Pick<PrReviewDrafts, 'draft' | 'changeNow'>
   /** The Project's Profile folder: the Team reviewer's lint.json lies there. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
@@ -153,10 +155,11 @@ export class PrReviewSubmitter {
       const draft = await this.read(root, repo, pr)
       const texts = textsOf(draft, input)
       // 2. As the Project's account, and no other.
-      const account = await this.options.account(root)
+      const { account, reason: missing } = await this.options.account(root)
       if (account === null) {
-        this.health.signInFailed(root, NO_ACCOUNT)
-        throw new Refusal(NO_ACCOUNT)
+        const refusal = noAccountReason('Not submitted', NO_ACCOUNT, missing)
+        this.health.signInFailed(root, refusal)
+        throw new Refusal(refusal)
       }
       let env: GhEnv
       try {
@@ -203,10 +206,17 @@ export class PrReviewSubmitter {
       if (off.length > 0) throw new Refusal(`Not submitted: GitHub refuses a comment off the lines of the diff on ${commit.slice(0, 7)} — ${off.join('; ')}. Move it to a changed line or remove it`)
       // 6. The mark, the file read again, one POST. The draft as it was before the mark comes back on GitHub's refusal.
       let before: ReviewDraft | null = null
-      const marking = await this.options.drafts.changeNow(root, repo, pr, (current) => {
-        before = current
-        return markSubmitting(current, texts, commit, new Date().toISOString())
-      })
+      // A mark that could not be written is taken back: nothing is posted, so the draft stays as it was.
+      const marking = await this.options.drafts.changeNow(
+        root,
+        repo,
+        pr,
+        (current) => {
+          before = current
+          return markSubmitting(current, texts, commit, new Date().toISOString())
+        },
+        { orDrop: true },
+      )
       const marked = (await this.options.drafts.draft(root, repo, pr)).draft
       if (marking.problem !== null || marked === null || marked.state !== 'submitting' || before === null)
         throw new Refusal(`Not submitted: the draft could not be marked before the POST${marking.problem === null ? '' : `: ${marking.problem}`}`)

@@ -12,6 +12,8 @@
 // - The commit the comments are numbered on (`anchoredOn`, else `startedOn`) is the one they go on. A head past it:
 //   «Your comments are on <a>; the head is <b>.» and Submit on <a>. A head that moved while the dialog was open comes
 //   back from main, which posts nothing then, and the dialog shows it before the next click.
+// - After a Submit that did not go through Review mode reads the draft again (onFailed): the bar, Discard and the next
+//   opening of the dialog show the state after it (worfy-polish ticket 348).
 // - Enter does not submit: a click on Submit or ⌘↵ in the dialog does, once; a second one while it runs does nothing.
 // - A summary the person changed and did not submit stays with the PR while worfy runs (typedSummary): Cancel and Finish
 //   review again give it back. One left as the draft has it is not kept, so the next text of the draft shows. A summary
@@ -50,6 +52,8 @@ export interface FinishReviewDialogProps {
   onClose: () => void
   /** GitHub has the review: posted now, or found there after a Submit whose answer was lost. */
   onSubmitted: (answer: PrReviewSubmitAnswer, event: ReviewEvent, comments: number) => void
+  /** A Submit was refused or failed, which may have changed the draft. Also after the dialog closed. */
+  onFailed: () => void
 }
 
 interface Shown {
@@ -60,7 +64,7 @@ interface Shown {
 
 type Lint = { state: 'checking' } | { state: 'clean' } | { state: 'findings'; findings: string[] } | { state: 'broken'; reason: string }
 
-export function FinishReviewDialog({ projectId, repo, number, draft, head, mine, off, onClose, onSubmitted }: FinishReviewDialogProps) {
+export function FinishReviewDialog({ projectId, repo, number, draft, head, mine, off, onClose, onSubmitted, onFailed }: FinishReviewDialogProps) {
   const titleId = useId()
   // The texts it opened with, kept: a draft that changes while it is open changes nothing here.
   const [opened] = useState(() => ({
@@ -155,6 +159,7 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
       .then((answer) => {
         if (!answer.ok) {
           setReason(failureReason('prReview.submit', answer.error))
+          onFailed()
           return
         }
         if (answer.value.outcome === 'submitted' || answer.value.outcome === 'already-submitted') {
@@ -164,6 +169,7 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
         }
         if (answer.value.head !== null) setHeadNow(answer.value.head)
         setReason(answer.value.reason)
+        onFailed()
       })
       .finally(() => {
         sendingNow.current = false

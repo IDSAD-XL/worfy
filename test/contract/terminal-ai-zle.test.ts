@@ -1100,11 +1100,19 @@ describe('the messages of main', () => {
     expect(await t.redrawn()).toMatch(lineAlone(' echo cc'))
   })
 
-  it('a line that starts with a space is never sent to main', async () => {
-    const { t, feature, askAbout } = await withAskingScript()
+  it('a line that starts with a space is never sent to main, nor is a next line of the command it starts', async () => {
+    const { t, feature, askAbout, probeOn } = await withAskingScript()
     t.type(' echo secret-zz')
     await t.settle(300)
-    t.type('\x15echo public-zz')
+    const from = t.text().length
+    t.type(' <<END\r')
+    await vi.waitFor(() => expect(shown(t.text().slice(from))).toContain('heredoc> '), WAIT)
+    await probeOn()
+    t.type('secret-2-zz')
+    await t.settle(300)
+    await t.run('\rEND')
+    await probeOn()
+    t.type('echo public-zz')
     await askAbout('echo public-zz')
     expect(feature.lines().filter((line) => line.startsWith(' ') || line.includes('secret'))).toEqual([])
   })

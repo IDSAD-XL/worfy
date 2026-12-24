@@ -26,6 +26,9 @@
 //   blocked colours. The choice goes back to main, which starts the run; Cancel, Esc and "change in
 //   Modes" answer `cancel`. Time up (the countdown at 0:00, or main's `autopilot.confirm.close`): «time
 //   is up — the Session got "declined"», every control off, and the window closes after TIME_UP_CLOSE_MS.
+//   An ask of the Assistant says «Asked by the Assistant», and at the end «time is up — nothing started»: no
+//   Session the person could look up asked. The window stays until main started the run or refused it, the refusal
+//   is a toast (start-modal.ts); a click before the deadline is not "time up" while main works on it.
 //   The facts of such an ask are read on this Machine, whichever Machine the window shows.
 // - The "Queue" view (worfy-autopilot-queue ticket 16): "Run all accepted" of the Command palette, and an
 //   agent's ask with a list of Epics. The title counts the ticked Epics and their Waves ("Start Autopilot ·
@@ -132,8 +135,8 @@ function useSecondsLeft(deadline: number | null): number | null {
   return seconds
 }
 
-/** The line under the title: where the ask comes from, and for an agent's the time left. */
-function AskedLine({ open, seconds, timeUp }: { open: OpenStart; seconds: number | null; timeUp: boolean }) {
+/** The line under the title: where the ask comes from, and for an agent's the time left, or that the start is on its way. */
+function AskedLine({ open, seconds, starting, timeUp }: { open: OpenStart; seconds: number | null; starting: boolean; timeUp: boolean }) {
   if (open.from === 'accepted') {
     const count = open.epics.length
     return (
@@ -143,18 +146,35 @@ function AskedLine({ open, seconds, timeUp }: { open: OpenStart; seconds: number
     )
   }
   if (open.agent === undefined) return <div className="w-apstart__asked">From the Autopilot button on the Canvas</div>
-  const session = <b>"{sessionName(open.agent.session)}"</b>
+  const { assistant } = open.agent
+  const asker = assistant ? (
+    <>the Assistant</>
+  ) : (
+    <>
+      Session <b>"{sessionName(open.agent.session)}"</b>
+    </>
+  )
   if (timeUp) {
     return (
       <div className="w-apstart__asked" data-testid="start-autopilot-asked">
-        Asked by Session {session} · <span className="w-apstart__count w-apstart__count--late">time is up — the Session got "declined"</span>
+        Asked by {asker} · <span className="w-apstart__count w-apstart__count--late">time is up — {assistant ? 'nothing started' : 'the Session got "declined"'}</span>
+      </div>
+    )
+  }
+  // Answered: the time left says nothing any more, and it may run out before main has started.
+  if (starting) {
+    return (
+      <div className="w-apstart__asked" data-testid="start-autopilot-asked">
+        Asked by {asker}
+        {assistant ? '' : ' in a chat'} · Starting…
       </div>
     )
   }
   const late = seconds !== null && seconds <= 60
   return (
     <div className="w-apstart__asked" data-testid="start-autopilot-asked">
-      Asked by Session {session} in a chat · answer within{' '}
+      Asked by {asker}
+      {assistant ? '' : ' in a chat'} · answer within{' '}
       <span className={`w-apstart__count${late ? ' w-apstart__count--late' : ''}`} data-testid="start-autopilot-countdown" data-late={late ? '' : undefined}>
         {clock(seconds ?? 0)}
       </span>
@@ -344,7 +364,7 @@ function StartWindow({ open }: { open: OpenStart }) {
   const hours = answer?.window ?? { from: windowFrom, to: windowTo }
   const seconds = useSecondsLeft(open.agent?.deadline ?? null)
   // An agent's ask whose time is up, here or in main: nothing can be chosen any more.
-  const timeUp = open.agent !== undefined && (open.timeUp === true || seconds === 0)
+  const timeUp = open.agent !== undefined && !starting && (open.timeUp === true || seconds === 0)
   const off = starting || timeUp
   const empty = ticked.length === 0
   const tickedWaves = ticked.map((epic) => known[epic]?.waves)
@@ -428,7 +448,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             </span>
           ) : null}
         </h2>
-        <AskedLine open={open} seconds={seconds} timeUp={timeUp} />
+        <AskedLine open={open} seconds={seconds} starting={starting} timeUp={timeUp} />
       </div>
       <div className="w-apstart__body">
         {busy === null ? null : (

@@ -9,6 +9,7 @@
 // - GitHub 500 without the review landed: nothing more is posted; the next Submit looks on GitHub first, then posts once;
 //   with the review landed it is only marked submitted; a 422 says GitHub's reason, gives back the comments removed in
 //   the dialog, and the next Submit posts at once;
+// - a mark that cannot be written (a full disk): no POST, and the draft stays as it was;
 // - `submitting` left by a crash, or a Submit GitHub did not confirm: only the same texts go again, and the lookup runs
 //   before every other check (a moved head too); it takes a review of this account on that commit with that body and
 //   those line comments, in any state, given from the mark on; nothing found frees the draft;
@@ -23,12 +24,13 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PrReviewDrafts, reviewDraftFilePath } from '../../src/main/github/pr-review-draft'
+import { NO_GITHUB_HEALTH } from '../../src/main/github/github-health'
+import { PrReviewDrafts, reviewDraftFilePath, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { AGENT_WRITING, NO_ACCOUNT, NOT_LISTED_YET, OWN_PULL, PrReviewSubmitter, submitLintArgs, UNCONFIRMED, type PrReviewSubmitterOptions } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc } from '../../src/main/link/ipc-adapter'
-import { runHarnessScript } from '../../src/main/workflow/profile'
+import { readGithubAccount, runHarnessScript, type ProfileRun } from '../../src/main/workflow/profile'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { LISTING_WAIT_MS, prReviewCheck, prReviewSubmit, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../src/shared/ipc/pr-review'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -128,7 +130,23 @@ function draftOf(comments: readonly { comment: ReviewComment; by: 'person' | 'ag
   }
 }
 
-async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrReviewSubmitterOptions> = {}): Promise<Setup> {
+/** What bin/profile answers when it could not be read, and what the refusal then says. */
+const UNREAD: [string, ProfileRun, string][] = [
+  ['no node on the PATH', { code: 127, stdout: '', stderr: 'env: node: No such file or directory\n' }, 'the profile script failed with exit code 127: env: node: No such file or directory'],
+  ['no answer in time', { code: null, stdout: '', stderr: '' }, 'the profile script did not answer within 15 s'],
+  ['a broken Profile whose error quotes the field', { code: 1, stdout: '', stderr: 'profile.json: the github.account field is broken\n' }, 'exit code 1: profile.json: the github.account field is broken'],
+  ['a value that is no login', { code: 0, stdout: 'two words\n', stderr: '' }, 'github.account is not a GitHub login: "two words"'],
+]
+/** What bin/profile answers for a Profile that was read and sets no account. */
+const UNSET: [string, ProfileRun][] = [
+  ['no such field', { code: 4, stdout: '', stderr: 'profile: field "github.account" is absent\n' }],
+  ['null', { code: 0, stdout: 'null\n', stderr: '' }],
+  ['an empty value', { code: 0, stdout: '\n', stderr: '' }],
+]
+/** The account as the app reads it, with bin/profile answering `answer`. */
+const accountOf = (answer: ProfileRun) => (root: string) => readGithubAccount({ root, claudeHome: root, env: {}, run: () => Promise.resolve(answer), log: () => undefined })
+
+async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrReviewSubmitterOptions> = {}, draftsOver: Partial<PrReviewDraftsOptions> = {}): Promise<Setup> {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-submit-')))
   temps.push(base)
   const root = join(base, 'project')
@@ -150,8 +168,8 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
   const file = reviewDraftFilePath(profileDir, API, PR)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(draft, null, 2)}\n`)
-  const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), warn: () => undefined })
-  const submitter = new PrReviewSubmitter({ run: gh.run, account: async () => ME, drafts, profileDir: async () => ({ dir: profileDir, reason: null }), lint: lintRunner(base), ...over })
+  const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), warn: () => undefined, ...draftsOver })
+  const submitter = new PrReviewSubmitter({ run: gh.run, account: async () => ({ account: ME, reason: null }), drafts, profileDir: async () => ({ dir: profileDir, reason: null }), lint: lintRunner(base), ...over })
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
   // The PRs the PR inbox was asked to read again: after a Submit GitHub has, the approvals chip of the row.
@@ -431,6 +449,30 @@ describe('Submit review', () => {
     expect(after.submittingAt).toBeUndefined()
   })
 
+  it('the mark before the POST cannot be written (a full disk): no POST, the draft and the comment removed in the dialog stay as they were; Submit works once there is room', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.'), on(3, 'Two.')]
+    const draft = draftOf(comments.map((comment, at) => ({ comment, by: at === 1 ? 'agent' : 'person' })))
+    let full = true
+    const s = await setup(draft, {}, {}, {
+      writeFile: async (file, text) => {
+        if (full) throw new Error('ENOSPC: no space left on device')
+        writeFileSync(file, text)
+      },
+    })
+    const send = () => s.submitter.submit(s.root, API, PR, shown({ event: 'APPROVE', body: 'Body.', comments: [comments[0]!] }))
+    const refused = await send()
+    expect(refused).toMatchObject({ outcome: 'refused', reason: 'Not submitted: the draft could not be marked before the POST: The review draft could not be written: ENOSPC: no space left on device' })
+    expect(s.writes()).toEqual([])
+    expect(refused.draft).toEqual(draft)
+    full = false
+    // A later change writes the draft without the mark.
+    const read = ok(await s.call<{ draft: ReviewDraft }>('prReview.setViewed', { projectId: PROJECT, repo: API, number: PR, head: START, path: FILE, blob: 'b10b5a' }))
+    expect(read.draft).toEqual({ ...draft, viewed: { [FILE]: 'b10b5a' } })
+    expect(s.onDisk()).toEqual(read.draft)
+    expect((await send()).outcome).toBe('submitted')
+    expect(s.posted().map((each) => each.request.comments)).toEqual([[comments[0]]])
+  })
+
   it('`submitting` left by a crash: the next Submit looks on GitHub first and only marks a review found', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
     const existing = [{ id: 9, user: { login: ME }, body: 'Body.', state: 'COMMENTED', html_url: `https://github.com/${API}/pull/${PR}#pullrequestreview-9`, commit_id: START, submitted_at: '2026-11-21T10:00:05Z', comments: [{ path: FILE, line: 2, body: 'One.' }] }]
@@ -522,10 +564,50 @@ describe('Submit review', () => {
 
   it('no account named in the Profile: refused before any gh call', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
-    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: async () => null })
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: async () => ({ account: null, reason: 'the Profile has no github.account field (profile exit code 4)' }) })
     const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))
     expect(answer).toMatchObject({ outcome: 'refused', reason: NO_ACCOUNT })
     expect(s.gh.calls()).toEqual([])
+  })
+
+  // worfy-polish ticket 351: the advice to set a field that is set sent the user the wrong way.
+  it.each(UNREAD)('a Profile that could not be read (%s): refused before any gh call, the dialog and Health check name the reason', { timeout: ms(60_000) }, async (_case, answer, reason) => {
+    const comments = [on(2, 'One.')]
+    const reported: [string, string][] = []
+    const health = { ...NO_GITHUB_HEALTH, signInFailed: (root: string, text: string) => void reported.push([root, text]) }
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: accountOf(answer), health })
+    const refused = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))
+    expect(refused.outcome).toBe('refused')
+    expect(refused.reason).toMatch(/^Not submitted: /u)
+    expect(refused.reason).toContain(reason)
+    expect(refused.reason).not.toContain('names no GitHub account')
+    expect(reported).toEqual([[s.root, refused.reason]])
+    expect(s.gh.calls()).toEqual([])
+    expect(s.onDisk().state).toBe('draft')
+  })
+
+  it.each(UNSET)('a Profile that was read and sets no account (%s): the refusal says what to set', { timeout: ms(60_000) }, async (_case, answer) => {
+    const comments = [on(2, 'One.')]
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: accountOf(answer) })
+    expect(await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))).toMatchObject({ outcome: 'refused', reason: NO_ACCOUNT })
+  })
+
+  it("the app's Submit gets the reason with the account", async () => {
+    vi.resetModules()
+    vi.doMock('electron', () => ({ app: { on: () => undefined }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
+    vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
+    vi.doMock('../../src/main/workflow/profile', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/workflow/profile')>()),
+      readGithubAccount: (options: { root: string }) => accountOf(UNREAD[0]![1])(options.root),
+    }))
+    try {
+      const { sharedPrReviewSubmitter } = await import('../../src/main/ipc/pr-review')
+      const { options } = sharedPrReviewSubmitter() as unknown as { options: PrReviewSubmitterOptions }
+      expect(await options.account('/p')).toEqual({ account: null, reason: UNREAD[0]![2] })
+    } finally {
+      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
+      vi.resetModules()
+    }
   })
 
   it('through the channels: the draft, the check and a refused Submit post nothing; Submit posts once', { timeout: ms(60_000) }, async () => {

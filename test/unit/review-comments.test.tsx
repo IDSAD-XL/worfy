@@ -6,10 +6,12 @@
 // - Suggest change puts a `suggestion` block with the text of the lines picked into the field;
 // - a comment stands on its line: «Pending · Edit · Delete», the agent's «Written by the agent · Edit · Delete»; Edit
 //   saves with a `ref`, so the comment is the person's from then on; Delete is `prReview.deleteComment`;
+// - a delete or a move of one comment leaves the Edit and the Move open on another (worfy-polish ticket 348);
 // - a comment on a line the diff of the PR lacks stands in «Not on a changed line» above the diff, with Move to line
 //   and Delete;
 // - the bar: «N pending comments on M files», «(K by the agent)»; Discard asks «Discard N pending comments?» first;
 //   Finish review opens the dialog of Submit review (ticket 11), and is inactive while the Session of an Agent review writes;
+// - a Submit that did not go through shows on the bar, in Discard and in the dialog opened again (worfy-polish ticket 348);
 // - the keys: `c` is not taken in a field the person types in, and is taken from a checkbox; Escape keeps a changed
 //   popover and does not close Review mode under it;
 // - nothing is written while the draft could not be read, and a Linked machine gets no «+»;
@@ -20,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangedFile, FileDiff } from '../../src/shared/changes/types'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PrInboxRow } from '../../src/shared/ipc/pr-inbox'
-import { UNCONFIRMED, type ReviewComment, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { commentPlace, UNCONFIRMED, type ReviewComment, type ReviewCommentRef, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 
 const PROJECT = 'web-00000001'
 /** A move of the pointer with its main button held: a drag of «+». */
@@ -146,14 +148,8 @@ type Answers = Record<string, (input: Record<string, unknown>) => IpcResult<unkn
 function preload(start: { draft?: ReviewDraft | null; answers?: Answers } = {}): void {
   const fake: Fake = { calls: [], draft: start.draft ?? null }
   const draftAnswer = () => ({ ok: true as const, value: { repo: REPO, pr: NUMBER, draft: fake.draft, problem: null } })
-  /** The comment a `ref` names, as main finds it: of its file, with its text, the nearest to its place. */
-  const locate = (ref: { index: number; path: string; body: string }): number => {
-    let found = -1
-    fake.draft!.payload.comments.forEach((comment, index) => {
-      if (comment.path === ref.path && comment.body === ref.body && (found === -1 || Math.abs(index - ref.index) < Math.abs(found - ref.index))) found = index
-    })
-    return found
-  }
+  /** The comment a `ref` names, as main finds it. */
+  const locate = (ref: unknown): number => commentPlace(fake.draft!.payload.comments, ref as ReviewCommentRef)
   const answer = (channel: string, input: Record<string, unknown>): IpcResult<unknown> => {
     const own = start.answers?.[channel]
     if (own !== undefined) return own(input)
@@ -197,7 +193,8 @@ function preload(start: { draft?: ReviewDraft | null; answers?: Answers } = {}):
       case 'prReview.deleteComment': {
         const draft = structuredClone(fake.draft!)
         fake.draft = draft
-        const index = locate(input.ref as { index: number; path: string; body: string })
+        const index = locate(input.ref)
+        if (index < 0) return { ok: false, error: 'The comment changed meanwhile' }
         draft.payload.comments.splice(index, 1)
         draft.anchors.splice(index, 1)
         return draftAnswer()
@@ -326,6 +323,32 @@ describe('a comment on a line of the PR', () => {
     expect(field().value).toBe('Shorter:\n\n```suggestion\nconst WAIT = [100, 400]\nconst JITTER = 0.1\n```')
   })
 
+  it('Suggest change on lines that hold a code fence: the block is one, with every line picked in it (worfy-polish 348)', async () => {
+    const { unified } = await import('unified')
+    const parse = (await import('remark-parse')).default
+    for (const [lines, fence] of [
+      [['Run it:', '```sh', 'pnpm test', '```', 'Then push.'], '````'],
+      [['`````md', '```', '`````', 'end', '~~~'], '``````'],
+      [['a `b` c', '``d``', '', '', ''], '```'],
+    ] as const) {
+      const markdown: FileDiff = {
+        ...(hunks(RETRY) as Extract<FileDiff, { kind: 'hunks' }>),
+        hunks: [{ header: '@@ -0,0 +1,5 @@', oldStart: 0, oldLines: 0, newStart: 1, newLines: 5, section: '', lines: lines.map((text, at) => ({ kind: 'add', text, oldLine: null, newLine: at + 1, crlf: false, noNewline: false })) }],
+      }
+      preload({ answers: { 'changes.file': () => ({ ok: true, value: { file: markdown } }) } })
+      const { view } = await mountReview()
+      fireEvent.click(line(1).querySelector('.w-changes__code')!)
+      fireEvent.click(line(5).querySelector('.w-changes__code')!, { shiftKey: true })
+      fireEvent.keyDown(document.body, { key: 'c' })
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.click(within(popover()).getByTestId('changes-comment-suggest'))
+      expect(field().value).toBe(`${fence}suggestion\n${lines.join('\n')}\n${fence}`)
+      const tree = unified().use(parse).parse(field().value) as { children: { type: string; lang?: string; value?: string }[] }
+      expect(tree.children.map(({ type, lang, value }) => ({ type, lang, value }))).toEqual([{ type: 'code', lang: 'suggestion', value: lines.join('\n') }])
+      view.unmount()
+    }
+  })
+
   it('`c` is not taken in a field the person types in, and is taken from a checkbox (Viewed)', async () => {
     preload()
     await mountReview()
@@ -413,7 +436,7 @@ describe('the comments of the draft', () => {
       repo: REPO,
       number: NUMBER,
       head: HEAD,
-      ref: { index: 0, path: RETRY, body: 'Jitter of 0.1 is a guess.' },
+      ref: { index: 0, path: RETRY, line: 3, side: 'RIGHT', body: 'Jitter of 0.1 is a guess.' },
       comment: { path: RETRY, line: 3, side: 'RIGHT', body: 'Jitter of 0.1 is a guess: name the source.' },
       anchor: 'x',
     })
@@ -423,7 +446,7 @@ describe('the comments of the draft', () => {
 
     fireEvent.click(within(boxes().find((box) => box.textContent?.includes('Why three?'))!).getByTestId('pr-review-comment-delete'))
     await waitFor(() => expect(calls('prReview.deleteComment')).toHaveLength(1))
-    expect(calls('prReview.deleteComment')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, ref: { index: 1, path: RETRY, body: 'Why three?' } })
+    expect(calls('prReview.deleteComment')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, ref: { index: 1, path: RETRY, line: 1, side: 'RIGHT', body: 'Why three?' } })
     await waitFor(() => expect(boxes()).toHaveLength(1))
   })
 
@@ -446,7 +469,7 @@ describe('the comments of the draft', () => {
       repo: REPO,
       number: NUMBER,
       head: HEAD,
-      ref: { index: 0, path: RETRY, body: 'The client retries too.' },
+      ref: { index: 0, path: RETRY, line: 40, side: 'RIGHT', body: 'The client retries too.' },
       comment: { path: RETRY, line: 3, side: 'RIGHT', body: 'The client retries too.' },
       anchor: 'const JITTER = 0.1',
     })
@@ -454,8 +477,181 @@ describe('the comments of the draft', () => {
     await waitFor(() => expect(within(screen.getByTestId('pr-review-not-on-line')).getAllByTestId('pr-review-comment')).toHaveLength(1))
     fireEvent.click(within(within(screen.getByTestId('pr-review-not-on-line')).getByTestId('pr-review-comment')).getByTestId('pr-review-comment-delete'))
     await waitFor(() => expect(calls('prReview.deleteComment')).toHaveLength(1))
-    expect(calls('prReview.deleteComment')[0]!.ref).toEqual({ index: 1, path: 'src/net/client.ts', body: 'Gone file.' })
+    expect(calls('prReview.deleteComment')[0]!.ref).toEqual({ index: 1, path: 'src/net/client.ts', line: 5, side: 'RIGHT', body: 'Gone file.' })
     await waitFor(() => expect(screen.queryByTestId('pr-review-not-on-line')).toBeNull())
+  })
+})
+
+describe('an Edit or a Move open while another comment is deleted or moved (worfy-polish 348)', () => {
+  const TEXTS = ['const MAX = 3', 'const WAIT = [100, 400]', 'const JITTER = 0.1']
+  const three = (bodies: [string, string, string]): ReviewDraft =>
+    draftOf({ payload: { body: '', comments: bodies.map((body, at) => on(at + 1, body)) }, anchors: TEXTS.map((text) => ({ text, by: 'person' as const })) })
+  const box = (text: string): HTMLElement => boxes().find((each) => each.textContent?.includes(text))!
+  const boxOn = (number: number): HTMLElement => boxes().find((each) => each.dataset.line === String(number))!
+  const press = (on: HTMLElement, what: 'edit' | 'delete' | 'move') => fireEvent.click(within(on).getByTestId(`pr-review-comment-${what}`))
+  const editing = async (on: HTMLElement, text: string) => {
+    press(on, 'edit')
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: text } })
+  }
+
+  it('the one before it and then the one after it deleted: the text typed stays, the box is the same, Save changes that comment', async () => {
+    preload({ draft: three(['One.', 'Two.', 'Three.']) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    const edited = box('Two.')
+    await editing(edited, 'Two, a long new text.')
+    press(box('One.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    press(box('Three.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(1))
+    await settle()
+    expect(field().value).toBe('Two, a long new text.')
+    // The popover stands on this box: drawn anew it would lose its place.
+    expect(boxes()).toEqual([edited])
+    saveKey()
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(2, 'Two, a long new text.')]))
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+  })
+
+  it('the same words on two lines: Save and Delete take the comment that was opened', async () => {
+    preload({ draft: three(['One.', 'Same here.', 'Same here.']) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    await editing(boxOn(2), 'Same here: read Retry-After.')
+    press(box('One.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    // Its neighbour with the same words goes, the Edit stays.
+    press(boxOn(3), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(1))
+    await settle()
+    expect(field().value).toBe('Same here: read Retry-After.')
+    saveKey()
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(2, 'Same here: read Retry-After.')]))
+  })
+
+  it('the same words on one line and on a range that ends there are two comments', async () => {
+    const range: ReviewComment = { path: RETRY, start_line: 2, start_side: 'RIGHT', line: 3, side: 'RIGHT', body: 'Same here.' }
+    preload({ draft: draftOf({ payload: { body: '', comments: [on(1, 'One.'), range, on(3, 'Same here.')] }, anchors: [{ text: TEXTS[0]!, by: 'person' }, { text: `${TEXTS[1]}\n${TEXTS[2]}`, by: 'person' }, { text: TEXTS[2]!, by: 'person' }] }) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    await editing(boxes().find((each) => each.textContent?.includes('lines 2–3'))!, 'The range.')
+    press(box('One.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    saveKey()
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([{ ...range, body: 'The range.' }, on(3, 'Same here.')]))
+  })
+
+  it('the edited comment itself deleted, by its box or in the popover: the Edit ends, also with one just like it left', async () => {
+    preload({ draft: three(['One.', 'Two.', 'Three.']) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    await editing(box('Two.'), 'Two, new.')
+    press(box('Two.'), 'delete')
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+    main.draft = withComments([on(1, 'One.'), on(3, 'Three.'), on(3, 'Three.')].map((comment) => ({ comment, by: 'person' as const })))
+    fireEvent.click(screen.getByTestId('pr-review-refresh'))
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    await editing(box('Three.'), 'Three, new.')
+    fireEvent.click(within(popover()).getByTestId('changes-comment-delete'))
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+    expect(main.draft!.payload.comments).toEqual([on(1, 'One.'), on(3, 'Three.')])
+  })
+
+  it('another Edit opened before the answer to a delete is not closed by it', async () => {
+    preload({ draft: three(['One.', 'Two.', 'Three.']) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    press(box('Two.'), 'edit')
+    await screen.findByTestId('changes-comment-popover')
+    const invoke = (globalThis as { worfy?: WorfyBridge }).worfy!.invoke
+    let release = (): void => undefined
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = async (channel, input) => {
+      const answer = await invoke(channel, input)
+      if (channel === 'prReview.deleteComment') await new Promise<void>((done) => (release = done))
+      return answer
+    }
+    press(box('Two.'), 'delete')
+    fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+    await editing(box('Three.'), 'Three, new.')
+    release()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await settle()
+    expect(field().value).toBe('Three, new.')
+  })
+
+  it('another comment moved: the Edit stays and Save changes its own', async () => {
+    preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }, { comment: on(2, 'Two.'), by: 'person' }]) })
+    await mountReview()
+    await screen.findByTestId('pr-review-not-on-line')
+    await editing(box('Two.'), 'Two, new.')
+    press(box('Off.'), 'move')
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.'), on(2, 'Two.')]))
+    await settle()
+    expect(field().value).toBe('Two, new.')
+    saveKey()
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.'), on(2, 'Two, new.')]))
+  })
+
+  it('the edited comment itself moved: Save keeps its new lines', async () => {
+    preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]) })
+    await mountReview()
+    await screen.findByTestId('pr-review-not-on-line')
+    await editing(box('Off.'), 'Off, new.')
+    press(box('Off.'), 'move')
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.')]))
+    await waitFor(() => expect(within(popover()).getByTestId('changes-comment-where').textContent).toContain('3'))
+    expect(field().value).toBe('Off, new.')
+    saveKey()
+    await waitFor(() => expect(main.draft).toMatchObject({ payload: { comments: [on(3, 'Off, new.')] }, anchors: [{ text: 'const JITTER = 0.1' }] }))
+  })
+
+  it('one of two just alike moved: the Edit stays on the other', async () => {
+    preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }, { comment: on(40, 'Off.'), by: 'agent' }]) })
+    await mountReview()
+    await screen.findByTestId('pr-review-not-on-line')
+    await editing(boxes()[0]!, 'Off, new.')
+    press(boxes()[1]!, 'move')
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(40, 'Off.'), on(3, 'Off.')]))
+    await settle()
+    saveKey()
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(40, 'Off, new.'), on(3, 'Off.')]))
+  })
+
+  it('a Move waiting for its line goes on after others are deleted, and ends when its comment is', async () => {
+    preload({ draft: withComments([{ comment: on(1, 'One.'), by: 'person' }, { comment: on(40, 'Off.'), by: 'agent' }, { comment: on(2, 'Two.'), by: 'person' }, { comment: on(41, 'Off too.'), by: 'agent' }]) })
+    await mountReview()
+    await screen.findByTestId('pr-review-not-on-line')
+    press(box('Off.'), 'move')
+    press(box('One.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    press(box('Two.'), 'delete')
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await settle()
+    expect(screen.getByTestId('pr-review-moving').textContent).toContain(`${RETRY}:40`)
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.'), on(41, 'Off too.')]))
+    await waitFor(() => expect(within(screen.getByTestId('pr-review-not-on-line')).getAllByTestId('pr-review-comment')).toHaveLength(1))
+    press(box('Off too.'), 'move')
+    expect(screen.getByTestId('pr-review-moving')).toBeTruthy()
+    press(box('Off too.'), 'delete')
+    await waitFor(() => expect(screen.queryByTestId('pr-review-moving')).toBeNull())
+  })
+
+  it('a delete main refuses (another window moved the comment) says why and reads the draft again', async () => {
+    preload({ draft: three(['One.', 'Two.', 'Three.']) })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(3))
+    main.draft = draftOf({ ...main.draft!, payload: { body: '', comments: [on(1, 'One.'), on(3, 'Two.'), on(3, 'Three.')] } })
+    press(box('Two.'), 'delete')
+    await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('The comment changed meanwhile'))
+    await waitFor(() => expect(box('Two.').dataset.line).toBe('3'))
+    press(box('Two.'), 'delete')
+    await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(1, 'One.'), on(3, 'Three.')]))
   })
 })
 
@@ -746,6 +942,98 @@ describe('the bar Your review', () => {
     await mountReview()
     expect(screen.getByTestId('pr-review-discard').hasAttribute('disabled')).toBe(true)
     expect(screen.getByTestId('pr-review-bar-count').textContent).toContain('No comments yet')
+  })
+})
+
+describe('a Submit that did not go through, then Cancel in the dialog (worfy-polish 348)', () => {
+  const REASON = `${UNCONFIRMED}: gh: Server Error (HTTP 502). Submit again: worfy first looks whether it is on GitHub already`
+  /** Finish review → Approve → Submit, answered by `submit`; the dialog is then closed. */
+  async function failed(submit: (input: Record<string, unknown>) => IpcResult<unknown>, said: string) {
+    preload({
+      draft: withComments([{ comment: on(2, 'A.'), by: 'person' }]),
+      answers: { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }), 'prReview.submit': submit },
+    })
+    await mountReview()
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    const dialog = await screen.findByTestId('pr-review-finish-dialog')
+    fireEvent.click(within(dialog).getByTestId('pr-review-event-APPROVE'))
+    fireEvent.change(within(dialog).getByTestId('pr-review-summary'), { target: { value: 'Ship it.' } })
+    fireEvent.click(within(dialog).getByTestId('pr-review-submit'))
+    await waitFor(() => expect(within(dialog).getByTestId('pr-review-dialog-reason').textContent).toContain(said))
+    fireEvent.click(within(dialog).getByTestId('pr-review-dialog-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('pr-review-finish-dialog')).toBeNull())
+    await settle()
+  }
+  /** main after GitHub answered 502: the texts that went, with UNCONFIRMED. */
+  const unconfirmed = (input: Record<string, unknown>): ReviewDraft => ({
+    ...main.draft!,
+    error: REASON,
+    submittingAt: new Date().toISOString(),
+    payload: { event: input.event as 'APPROVE', body: input.body as string, comments: input.comments as ReviewComment[] },
+  })
+
+  it('GitHub did not confirm it: the bar and Discard say so, and the dialog opens again on the texts that went, Approve', async () => {
+    await failed((input) => ({ ok: true, value: { outcome: 'failed', reason: REASON, reviewUrl: null, head: null, draft: (main.draft = unconfirmed(input)) } }), UNCONFIRMED)
+    expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('unconfirmed')
+    expect(screen.getByTestId('pr-review-bar-error').textContent).toBe(REASON)
+    fireEvent.click(screen.getByTestId('pr-review-discard'))
+    expect((await screen.findByTestId('pr-review-discard-text')).textContent).toContain('may be on GitHub already')
+    fireEvent.click(screen.getByTestId('pr-review-discard-cancel'))
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    const again = await screen.findByTestId('pr-review-finish-dialog')
+    expect(within(again).getByTestId('pr-review-event-APPROVE').getAttribute('aria-checked')).toBe('true')
+    expect((within(again).getByTestId('pr-review-summary') as HTMLTextAreaElement).value).toBe('Ship it.')
+    expect(within(again).getByTestId('pr-review-dialog-unfinished').textContent).toContain('GitHub did not confirm this review')
+  })
+
+  it('an answer without the draft, or none at all: the draft is read again', async () => {
+    for (const answer of [
+      (): IpcResult<unknown> => ({ ok: true, value: { outcome: 'refused', reason: 'Not submitted: gone', reviewUrl: null, head: null, draft: null } }),
+      (): IpcResult<unknown> => ({ ok: false, error: 'Not submitted: gone' }),
+    ]) {
+      await failed((input) => {
+        main.draft = unconfirmed(input)
+        return answer()
+      }, 'Not submitted: gone')
+      expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('unconfirmed')
+      cleanup()
+    }
+  })
+
+  it('Review mode closed and opened again while the Submit runs: its answer shows there too', async () => {
+    preload({ draft: withComments([{ comment: on(2, 'A.'), by: 'person' }]), answers: { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }) } })
+    const { view } = await mountReview()
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke
+    let answer = (): void => undefined
+    bridge.invoke = ((channel, input) => {
+      if (channel !== 'prReview.submit') return invoke(channel, input)
+      return new Promise((done) => {
+        answer = () => {
+          main.draft = unconfirmed(input as Record<string, unknown>)
+          done({ ok: true, value: { outcome: 'failed', reason: REASON, reviewUrl: null, head: null, draft: main.draft } } as never)
+        }
+      })
+    }) as WorfyBridge['invoke']
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    const dialog = await screen.findByTestId('pr-review-finish-dialog')
+    await waitFor(() => expect(within(dialog).getByTestId('pr-review-dialog-lint').textContent).toContain('Checked'))
+    fireEvent.click(within(dialog).getByTestId('pr-review-submit'))
+    fireEvent.click(within(dialog).getByTestId('pr-review-dialog-cancel'))
+    view.unmount()
+    await mountReview()
+    expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('person')
+    answer()
+    await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('unconfirmed'))
+  })
+
+  it('refused before the POST: the bar stays, with the draft main has now', async () => {
+    await failed(() => {
+      main.draft = withComments([{ comment: on(2, 'A.'), by: 'person' }, { comment: on(3, 'From another window.'), by: 'person' }])
+      return { ok: true, value: { outcome: 'refused', reason: 'Not submitted: the draft changed meanwhile', reviewUrl: null, head: null, draft: main.draft } }
+    }, 'the draft changed meanwhile')
+    expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('person')
+    expect(screen.getByTestId('pr-review-bar-count').textContent).toBe('2 pending comments on 1 file')
   })
 })
 

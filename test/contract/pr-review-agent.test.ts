@@ -7,6 +7,8 @@
 //   Agent review is refused while one writes;
 // - main watches the draft file while the Session writes and sends prReview.changed; the watch ends with `done`;
 // - prReview.stopAgent (Stop, Take over) stops the Session and marks the draft `stopped`, keeping what the agent wrote;
+// - a draft an earlier run of worfy left `writing` is read as `stopped`, one being written now is not touched
+//   (worfy-polish ticket 349);
 // - a Linked machine is refused both channels before the handler.
 // Nothing reaches GitHub: no gh is given at all.
 import { pbkdf2 } from 'node:crypto'
@@ -19,6 +21,7 @@ import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/ag
 import { SessionRegistry } from '../../src/main/agent/session'
 import { PrReviewAgent } from '../../src/main/github/pr-review-agent'
 import { PrReviewDrafts, reviewDraftFilePath } from '../../src/main/github/pr-review-draft'
+import { AGENT_WRITING, NO_ACCOUNT, PrReviewSubmitter } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
@@ -65,9 +68,20 @@ interface Setup {
   onDisk: () => ReviewDraft
 }
 
-async function setup(options: { teamReviewer?: boolean; script?: string; readMs?: number } = {}): Promise<Setup> {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-review-agent-')))
-  temps.push(base)
+interface SetupOptions {
+  teamReviewer?: boolean
+  script?: string
+  readMs?: number
+  pollMs?: number
+  /** The next run of worfy over the folders of this one. */
+  after?: Setup
+  /** Runs once PrReviewAgent has read the draft or marked the agent in it, before it goes on. */
+  step?: (what: 'read' | 'marked') => Promise<void>
+}
+
+async function setup(options: SetupOptions = {}): Promise<Setup> {
+  const base = options.after === undefined ? realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-review-agent-'))) : join(options.after.root, '..')
+  if (options.after === undefined) temps.push(base)
   const root = join(base, 'project')
   const profileDir = join(base, 'profile')
   mkdirSync(root, { recursive: true })
@@ -95,6 +109,7 @@ async function setup(options: { teamReviewer?: boolean; script?: string; readMs?
           try {
             const answer = await drafts.draft(root, repo, number)
             if (options.readMs !== undefined) await new Promise((resolve) => setTimeout(resolve, options.readMs))
+            await options.step?.('read')
             return answer
           } finally {
             reading--
@@ -103,7 +118,12 @@ async function setup(options: { teamReviewer?: boolean; script?: string; readMs?
         failing--
         return { repo, pr: number, draft: null, problem: `The review draft of ${repo}#${number} cannot be read: EBUSY` }
       },
-      setAgent: (...args) => drafts.setAgent(...args),
+      setAgent: async (...args) => {
+        const answer = await drafts.setAgent(...args)
+        await options.step?.('marked')
+        return answer
+      },
+      changeNow: (...args) => drafts.changeNow(...args),
     },
     profileDir: async () => ({ dir: profileDir, reason: null }),
     sessions: {
@@ -113,9 +133,9 @@ async function setup(options: { teamReviewer?: boolean; script?: string; readMs?
         return { nodeId: `node-${++nodes}`, sessionId: session.id }
       },
     },
-    registry: { get: (sessionId) => registry.get(sessionId) },
+    registry: { find: (sessionId) => registry.find(sessionId), get: (sessionId) => registry.get(sessionId) },
     changed: (input) => changed.push(input),
-    pollMs: 50,
+    pollMs: options.pollMs ?? 50,
   })
   cleanups.push(() => agent.closeAll())
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
@@ -376,6 +396,149 @@ describe('prReview.stopAgent', () => {
   })
 })
 
+describe('a draft an earlier run of worfy left writing (worfy-polish ticket 349)', () => {
+  const COMMENT = { path: 'src/upload.ts', line: 3, side: 'RIGHT' as const, body: 'A magic number.' }
+
+  /** An Agent review that wrote one comment when worfy quit: its watch and its Session are gone, the draft says `writing`. */
+  async function quitWhileWriting(): Promise<{ s: Setup; sessionId: string }> {
+    const s = await setup()
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.registry.get(sessionId).state).toBe('busy'), { timeout: ms(10_000) })
+    await agentWrites(s.file, (draft) => {
+      draft.payload.comments.push(COMMENT)
+      draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+    })
+    await s.agent.closeAll()
+    s.registry.closeAll()
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'writing' })
+    return { s, sessionId }
+  }
+
+  const stopped = (sessionId: string): object => ({ state: 'draft', payload: { comments: [COMMENT] }, anchors: [{ by: 'agent' }], agent: { sessionId, state: 'stopped' } })
+
+  it.each([
+    ['prReview.draft', pull],
+    ['prReview.start', { ...pull, head: HEAD, files: [] }],
+  ] as const)('%s reads it as stopped, on disk too, with the comments; every window is told', { timeout: ms(30_000) }, async (channel, input) => {
+    const { s, sessionId } = await quitWhileWriting()
+    const next = await setup({ after: s })
+    const answer = ok(await next.call<PrReviewDraftAnswer>(channel, input))
+    expect(answer.problem).toBeNull()
+    expect(answer.draft).toMatchObject(stopped(sessionId))
+    expect(next.onDisk()).toEqual(answer.draft)
+    expect(next.changed).toEqual([pull])
+    // Read again: nothing changes any more, and nobody is told, else the windows would read for ever.
+    expect(ok(await next.call<PrReviewDraftAnswer>(channel, input)).draft).toEqual(answer.draft)
+    expect(next.changed).toEqual([pull])
+    expect(next.agent.watching()).toBe(0)
+  })
+
+  it('two windows that read it at once both get it stopped, with the comments', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await quitWhileWriting()
+    const next = await setup({ after: s })
+    const answers = await Promise.all([1, 2].map(() => next.call<PrReviewDraftAnswer>('prReview.draft', pull)))
+    for (const answer of answers) expect(ok(answer).draft).toMatchObject(stopped(sessionId))
+    expect(next.onDisk()).toMatchObject(stopped(sessionId))
+  })
+
+  it('Submit refused it as being written, and does not after the read', { timeout: ms(30_000) }, async () => {
+    const { s } = await quitWhileWriting()
+    const next = await setup({ after: s })
+    const profileDir = async (): Promise<{ dir: string; reason: null }> => ({ dir: s.profileDir, reason: null })
+    // Without an account Submit stops at its next check, before anything of GitHub.
+    const submitter = new PrReviewSubmitter({
+      run: () => Promise.reject(new Error('no gh here')),
+      account: async () => ({ account: null, reason: null }),
+      drafts: new PrReviewDrafts({ profileDir, warn: () => undefined }),
+      profileDir,
+      lint: () => Promise.reject(new Error('no lint here')),
+    })
+    const submit = async (): Promise<string | null> => (await submitter.submit(s.root, API, PR, { event: 'COMMENT', body: '', comments: [COMMENT], commit: HEAD, head: HEAD })).reason
+    expect(await submit()).toBe(AGENT_WRITING)
+    ok(await next.call('prReview.draft', pull))
+    expect(await submit()).toBe(NO_ACCOUNT)
+  })
+
+  it('an Agent review being started stays writing: read between its mark and its watch, and before its first turn', { timeout: ms(30_000) }, async () => {
+    const seen: { what: string; mark: string | undefined; working: boolean }[] = []
+    const s: Setup = await setup({
+      step: async (what) => {
+        // The read of the start, its mark, the first read of its watch; the later looks are not of the start.
+        if (seen.length === 3) return
+        const at = { what, mark: undefined as string | undefined, working: false }
+        seen.push(at)
+        at.mark = ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft?.agent?.state
+        at.working = s.registry.list().some((session) => session.state === 'busy')
+      },
+    })
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    expect(seen).toEqual([
+      { what: 'read', mark: undefined, working: false },
+      { what: 'marked', mark: 'writing', working: false },
+      { what: 'read', mark: 'writing', working: false },
+    ])
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft?.agent).toEqual({ sessionId: started.sessionId, state: 'writing' })
+    expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'writing' })
+    expect(s.agent.watching()).toBe(1)
+  })
+
+  it('a turn that just ended is left to its watch, which marks it done, not stopped', { timeout: ms(30_000) }, async () => {
+    // No look of the watch comes in this test.
+    const s = await setup({ script: 'pr-review-agent-turn', pollMs: 600_000 })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.registry.get(sessionId).state).toBe('idle'), { timeout: ms(10_000) })
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft?.agent).toEqual({ sessionId, state: 'writing' })
+    expect(s.agent.watching()).toBe(1)
+  })
+
+  it('a start that failed after its mark leaves nobody writing: the next read stops it', async () => {
+    let fail = true
+    const s: Setup = await setup({
+      step: async (what) => {
+        if (what !== 'marked' || !fail) return
+        fail = false
+        throw new Error('the disk went away')
+      },
+    })
+    expect((await s.call('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' })).ok).toBe(false)
+    expect(s.onDisk().agent?.state).toBe('writing')
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft?.agent?.state).toBe('stopped')
+  })
+
+  it.each([
+    ['a new Agent review started', { sessionId: 'another-session', state: 'writing' }],
+    ['the agent said done', { state: 'done' }],
+  ] as const)('%s after the draft was read: its mark stays', { timeout: ms(30_000) }, async (_what, mark) => {
+    const { s, sessionId } = await quitWhileWriting()
+    const next = await setup({ after: s })
+    const read: PrReviewDraftAnswer = { repo: API, pr: PR, draft: next.onDisk(), problem: null }
+    await agentWrites(s.file, (draft) => {
+      draft.agent = { sessionId, ...mark }
+    })
+    const answer = await next.agent.settled({ projectId: PROJECT, root: s.root, repo: API, number: PR }, read)
+    expect(answer.draft?.agent).toEqual({ sessionId, ...mark })
+    expect(next.onDisk().agent).toEqual({ sessionId, ...mark })
+  })
+
+  it('its Session, continued by the person, is in a turn: the draft stays writing, is watched again, and the end of the turn ends it', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await quitWhileWriting()
+    const next = await setup({ after: s, script: 'pr-review-agent-turn' })
+    const session = next.registry.start(s.root, sessionId, () => undefined)
+    session.send('Go on')
+    // Its agent has not reported yet: the registry lists it under a temporary id.
+    expect(session.state).toBe('busy')
+    expect(session.id).not.toBe(sessionId)
+    const read = next.agent.settled({ projectId: PROJECT, root: s.root, repo: API, number: PR }, { repo: API, pr: PR, draft: next.onDisk(), problem: null })
+    expect((await read).draft?.agent).toEqual({ sessionId, state: 'writing' })
+    expect(next.onDisk().agent).toEqual({ sessionId, state: 'writing' })
+    expect(next.agent.watching()).toBe(1)
+    next.releases.release('end')
+    await vi.waitFor(() => expect(next.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(next.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+})
+
 describe('a Linked machine', () => {
   const LINKED = '66666666-6666-4666-8666-666666666666'
 
@@ -384,7 +547,7 @@ describe('a Linked machine', () => {
   })
 
   it.each(['all', 'read'] as const)('with access %s: both are refused before the handler; no Session starts', async (level) => {
-    const spy = { start: vi.fn(), stop: vi.fn(), closeAll: vi.fn(), watching: vi.fn() }
+    const spy = { start: vi.fn(), stop: vi.fn(), settled: vi.fn(), closeAll: vi.fn(), watching: vi.fn() }
     const drafts = { draft: vi.fn(), saveComment: vi.fn(), deleteComment: vi.fn(), setViewed: vi.fn(), discard: vi.fn(), list: vi.fn() }
     const modules: Record<string, ModuleLoader> = { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts as never, root: () => '/nowhere', agent: () => spy as never }) }
     const adapter = await createLinkIpc({ modules, isLinked: (id) => id === LINKED })
