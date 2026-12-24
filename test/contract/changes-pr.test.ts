@@ -91,6 +91,7 @@ function restAnswers(): Record<string, unknown> {
     [`repos/${API}/commits/${COMMIT}?per_page=100&page=1`]: { sha: COMMIT, files: [ghFile(API, 'src/only-in-commit.ts')] },
     [`repos/${API}/compare/${REVIEWED}...${oid('b')}`]: { merge_base_commit: { sha: REVIEWED }, files: [ghFile(API, 'src/since-review.ts')] },
     [files(WEB, 6, 1)]: [ghFile(WEB, 'not-fetched.ts')],
+    [`repos/${WEB}/commits/${REVIEWED}?per_page=100&page=1`]: { sha: REVIEWED, files: [ghFile(WEB, 'only-in-commit.ts')] },
   }
   for (let page = 1; page <= 31; page++) answers[files(BIG, 9, page)] = Array.from({ length: 100 }, (_, i) => ghFile(BIG, `f/${page}-${i}.ts`))
   return answers
@@ -193,6 +194,29 @@ describe('the diff of a pull request', () => {
       expect(changes!.files.map((file) => file.path)).toEqual(['not-fetched.ts'])
       expect(world.calls()).toEqual([['api', `repos/${WEB}/pulls/6/files?per_page=100&page=1`]])
       expect(gitCalls.filter((args) => args.includes('fetch'))).toEqual([])
+      expect(indexState(repo)).toBe(indexBefore)
+    })
+  })
+
+  // After a force-push the head is fetched, while the commit the review was on is in no checkout (worfy-polish 389).
+  describe('a scope that names a commit the repository does not have, though it has the head and the base', () => {
+    it.each([
+      ['Since my review', { kind: 'compare' as const, repo: WEB, ref: REVIEWED }, 'since-review.ts', () => `repos/${WEB}/compare/${REVIEWED}...${head}`],
+      ['Commit', { kind: 'commit' as const, repo: WEB, sha: REVIEWED }, 'only-in-commit.ts', () => `repos/${WEB}/commits/${REVIEWED}?per_page=100&page=1`],
+    ])('%s is read from GitHub, the list and a file; All changes stays with git', async (_name, scope, path, asked) => {
+      // The head is made in beforeAll, so its answer is added here.
+      writeFileSync(join(world.dir, 'rest.json'), JSON.stringify({ ...restAnswers(), [`repos/${WEB}/compare/${REVIEWED}...${head}`]: { merge_base_commit: { sha: base }, files: [ghFile(WEB, 'since-review.ts')] } }))
+      const before = world.calls().length
+      const layout: ProjectLayout = { ...fullLayout(repo), repos: [{ name: 'web', path: repo }], finish: 'pr-green-ci', mainBranch: 'origin/main' }
+      // Handlers of its own: the answers of GitHub are kept while they live, and a repeat has to ask again.
+      const fresh = caller(changesHandlers({ project: async () => ({ root: repo, layout }), git: changesGitRunner(), gh: () => ghApiGet(world.run, async () => ({}), repo) }))
+      const [list] = (await fresh(changesList, { projectId: 'p', subject: localPr(), scope })).repos
+      expect(list).toMatchObject({ error: null, source: 'github', files: [{ path }] })
+      expect((await fresh(changesFile, { projectId: 'p', subject: localPr(), repo: WEB, scope, path })).file).toMatchObject({ kind: 'hunks', path })
+      expect(world.calls().slice(before)).toEqual([['api', asked()]])
+      const [all] = (await fresh(changesList, { projectId: 'p', subject: localPr(), scope: { kind: 'all' } })).repos
+      expect(all).toMatchObject({ error: null, source: 'git' })
+      expect(world.calls().length).toBe(before + 1)
       expect(indexState(repo)).toBe(indexBefore)
     })
   })

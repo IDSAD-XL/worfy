@@ -92,6 +92,14 @@ export interface ReaderOptions {
 /** Runs git in `cwd` with `args` and answers its stdout. */
 export type GitRunner = (cwd: string, args: string[]) => Promise<string>
 
+/** A worktree as `git worktree list` gives it (listWorktrees). */
+export interface WorktreeEntry {
+  path: string
+  head: string
+  /** The branch checked out there; null when HEAD is detached. */
+  branch: string | null
+}
+
 /** A worktree whose branch names a Ticket. */
 export interface TicketWorktree {
   path: string
@@ -699,25 +707,13 @@ function git(cwd: string, args: string[]): Promise<string> {
 }
 
 /**
- * Worktrees of the Project whose branch names a Ticket (`git worktree list --porcelain`). The
- * first entry is the checkout itself and is skipped: its state is the checkout's read. Outside
- * git the list is empty. Rejects when the list fails in a repository (a git error), and on a timeout anywhere:
- * no worktrees is not what git said, and a Ticket claimed in one would read as open
- * (readBranches with a WorktreeListError). `run` runs git; tests replace it.
- *
- * `withMain`: the checkout itself is listed too, when its branch names a Ticket. So it is when the workflow is read
- * from the main branch (ADR-0107): the checkout's read is then main's, not the folder's, and a Ticket claimed on the
- * folder's own branch (`parallel: single` works there) would otherwise read as open.
- *
- * `names` tells which branches name a Ticket: `<epic>/<NN>` by default. Changes asks for one Ticket, whose `Branch:`
- * line may name any branch (src/main/changes/subjects.ts).
+ * The worktrees of the Project (`git worktree list --porcelain`), whatever is checked out in them; `branch` is null where
+ * HEAD is detached. The first entry is the checkout itself, listed only with `withMain`. Outside git the list is empty.
+ * Rejects when the list fails in a repository (a git error), and on a timeout anywhere: no worktrees is not what git
+ * said. `run` runs git; tests replace it. Changes finds a Ticket's worktree in it by itself, one in the middle of a
+ * rebase too (src/main/changes/subjects.ts); the workflow reads through ticketWorktrees.
  */
-export async function ticketWorktrees(
-  root: string,
-  run: GitRunner = git,
-  withMain = false,
-  names: (branch: string) => boolean = (branch) => parseTicketBranch(branch) !== null,
-): Promise<TicketWorktree[]> {
+export async function listWorktrees(root: string, run: GitRunner = git, withMain = false): Promise<WorktreeEntry[]> {
   let output: string
   try {
     output = await run(root, ['worktree', 'list', '--porcelain'])
@@ -726,18 +722,31 @@ export async function ticketWorktrees(
     if (!gitTimedOut(error) && (await outsideGit(root, run))) return []
     throw error
   }
-  const result: TicketWorktree[] = []
+  const result: WorktreeEntry[] = []
   const blocks = output.split(/\n\n+/).filter((block) => block.trim())
   for (const block of withMain ? blocks : blocks.slice(1)) {
     const field = (name: string) => block.split('\n').find((line) => line.startsWith(`${name} `))?.slice(name.length + 1)
     const path = field('worktree')
     const head = field('HEAD')
-    const ref = field('branch')
-    if (!path || !head || !ref) continue
-    const branch = ref.replace(/^refs\/heads\//, '')
-    if (names(branch)) result.push({ path, branch, head })
+    if (!path || !head) continue
+    result.push({ path, head, branch: field('branch')?.replace(/^refs\/heads\//, '') || null })
   }
   return result
+}
+
+/**
+ * Worktrees of the Project whose branch names a Ticket, `<epic>/<NN>` (listWorktrees). The
+ * first entry is the checkout itself and is skipped: its state is the checkout's read. Outside
+ * git the list is empty. Rejects when the list fails in a repository, and on a timeout anywhere:
+ * a Ticket claimed in a worktree would read as open (readBranches with a WorktreeListError).
+ *
+ * `withMain`: the checkout itself is listed too, when its branch names a Ticket. So it is when the workflow is read
+ * from the main branch (ADR-0107): the checkout's read is then main's, not the folder's, and a Ticket claimed on the
+ * folder's own branch (`parallel: single` works there) would otherwise read as open.
+ */
+export async function ticketWorktrees(root: string, run: GitRunner = git, withMain = false): Promise<TicketWorktree[]> {
+  const listed = await listWorktrees(root, run, withMain)
+  return listed.flatMap(({ path, branch, head }) => (branch !== null && parseTicketBranch(branch) !== null ? [{ path, branch, head }] : []))
 }
 
 /**
