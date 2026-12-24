@@ -4,9 +4,9 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
-import { CardDataStore } from '../../src/main/cards/data'
+import { CardDataStore, cardThere } from '../../src/main/cards/data'
 import { CARD_DATA_LIMIT_BYTES, CARD_DATA_LIMIT_LEVELS, jsonByteLength, type CardData } from '../../src/shared/cards/bridge'
 import { cardApiDataGet } from '../../src/shared/ipc/card-api'
 import { removeTestTree } from '../remove'
@@ -33,6 +33,7 @@ afterAll(() => removeTestTree(bundles))
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'worfy-card-data-'))
   store = new CardDataStore((projectId) => join(dir, projectId))
+  mkdirSync(join(dir, PROJECT, 'cards', CARD), { recursive: true })
 })
 
 afterEach(() => removeTestTree(dir))
@@ -127,4 +128,15 @@ it('reads a file an older build wrote deeper than the limit, sets nothing aside,
   expect(readFileSync(file, 'utf8')).toBe(`${text}\n`)
   store.set(PROJECT, CARD, nested(CARD_DATA_LIMIT_LEVELS, 2))
   expect(JSON.stringify(store.get(PROJECT, CARD))).toBe(JSON.stringify(nested(CARD_DATA_LIMIT_LEVELS, 2)))
+})
+
+it('on Windows a Cards folder that leads to a share is not looked at: its Card counts as deleted', () => {
+  const looked: string[] = []
+  const there = (path: string): boolean => looked.push(path) > 0
+  const links = (target: string | null) => ({ paths: win32, links: { isLink: (path: string) => target !== null && path === 'C:\\data\\cards', readlink: () => target ?? '' } })
+
+  expect(cardThere('C:\\data', CARD, links('\\\\host\\share'), there)).toBe(false)
+  expect(looked).toEqual([])
+  expect(cardThere('C:\\data', CARD, links(null), there)).toBe(true)
+  expect(looked).toEqual([`C:\\data\\cards\\${CARD}`])
 })

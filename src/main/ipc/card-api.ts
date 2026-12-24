@@ -8,16 +8,17 @@
 // askPrepare refuses before any dialog, and the Session's subscribers get a `refused_dialog` event.
 import { BrowserWindow, dialog, type Dialog } from 'electron'
 import { shownTitle } from '../../shared/cards/bridge'
-import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm, cardApiDataGet, cardApiDataSet, type CardPrompt } from '../../shared/ipc/card-api'
+import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm, cardApiDataChanged, cardApiDataGet, cardApiDataSet, type CardPrompt } from '../../shared/ipc/card-api'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
 import type { Session, SessionRegistry } from '../agent/session'
+import { toEveryWindow } from '../broadcast'
 import { CardAsk, type AskQuestion } from '../cards/ask'
 import { cardDataStore } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { clientOf } from '../clients'
 import { layoutStore } from '../layout/store'
-import { defineHandler, type HandlerModule } from './index'
+import { defineHandler, emit, type HandlerModule } from './index'
 
 /** What the Card gets when the recipient Session runs unattended. */
 export const NO_HUMAN_MESSAGE = 'No one is at this Session to confirm the message: it runs unattended (worfy Autopilot). Nothing was sent.'
@@ -96,7 +97,11 @@ function cardAsk(): CardAsk {
 
 export default [
   defineHandler(cardApiDataGet, ({ projectId, cardId }) => ({ value: cardDataStore().get(projectId, cardId) })),
-  defineHandler(cardApiDataSet, ({ projectId, cardId, value }) => ({ bytes: cardDataStore().set(projectId, cardId, value) })),
+  defineHandler(cardApiDataSet, ({ projectId, cardId, value, screen }) => {
+    const bytes = cardDataStore().set(projectId, cardId, value)
+    toEveryWindow((client) => emit(client, cardApiDataChanged, { projectId, cardId, screen: screen ?? null }))
+    return { bytes }
+  }),
   defineHandler(cardApiAskPrepare, ({ projectId, cardId, text }, { event }) => cardAsk().prepare(projectId, cardId, text, clientOf(event))),
   // `local`: only a window of this Machine calls it, so the sender is a window's webContents.
   defineHandler(cardApiConfirm, async (prompt, { event }) => ({ send: await confirmCardMessage(BrowserWindow.fromWebContents(event.sender), prompt) })),

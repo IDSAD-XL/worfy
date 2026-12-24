@@ -6,21 +6,28 @@
 import { z } from 'zod'
 import { askTextSchema, cardDataSchema } from '../cards/bridge'
 import { cardIdSchema } from './cards'
-import { invokeChannel } from './channels'
+import { eventChannel, invokeChannel } from './channels'
+import { screenIdSchema } from './layout'
 
 const card = { projectId: z.string().min(1), cardId: cardIdSchema }
 
 /** The Card's data, or null when it has stored none. */
 export const cardApiDataGet = invokeChannel('cardApi.dataGet', z.object(card), z.object({ value: cardDataSchema }), 'project', 'read')
 
-/** Replaces the Card's data; `bytes` is the size of its compact JSON. */
+/** Replaces the Card's data; `bytes` is the size of its compact JSON. `screen`: the window that writes, handed on in `cardApi.dataChanged`. */
 export const cardApiDataSet = invokeChannel(
   'cardApi.dataSet',
-  z.object({ ...card, value: cardDataSchema }),
+  z.object({ ...card, value: cardDataSchema, screen: screenIdSchema.optional() }),
   z.object({ bytes: z.number().int().nonnegative() }),
   'project',
   'write',
 )
+
+/**
+ * Sent to every window after a Card's data was written (worfy-polish ticket 393), without the value: a window that shows
+ * the same Card loads its copy again before the person works in it. `screen` is the window that wrote, null when it named none.
+ */
+export const cardApiDataChanged = eventChannel('cardApi.dataChanged', z.object({ ...card, screen: screenIdSchema.nullable() }), 'project', 'read')
 
 // `session.ask` (worfy-link ticket 10; ADR-0053): the Machine of the Project prepares the question
 // and sends the message, the Machine of the screen shows the dialog. A window calls askPrepare,
@@ -73,6 +80,7 @@ declare module './channels' {
   interface IpcContract {
     'cardApi.dataGet': typeof cardApiDataGet
     'cardApi.dataSet': typeof cardApiDataSet
+    'cardApi.dataChanged': typeof cardApiDataChanged
     'cardApi.askPrepare': typeof cardApiAskPrepare
     'cardApi.confirm': typeof cardApiConfirm
     'cardApi.askFinish': typeof cardApiAskFinish

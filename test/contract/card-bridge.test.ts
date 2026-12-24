@@ -121,12 +121,12 @@ describe('card bridge protocol: the operations', () => {
     }
   })
 
-  it('main gets exactly these channels from the bridge: data get and set, and the three steps of ask', () => {
+  it('the bridge and main have exactly these channels: data get and set, the notice of a write, and the three steps of ask', () => {
     const channels = (Object.values(cardApi) as unknown[])
       .filter((value): value is { kind: string; name: string } => typeof value === 'object' && value !== null && 'kind' in value)
       .map((channel) => channel.name)
       .sort()
-    expect(channels).toEqual(['cardApi.askFinish', 'cardApi.askPrepare', 'cardApi.confirm', 'cardApi.dataGet', 'cardApi.dataSet'])
+    expect(channels).toEqual(['cardApi.askFinish', 'cardApi.askPrepare', 'cardApi.confirm', 'cardApi.dataChanged', 'cardApi.dataGet', 'cardApi.dataSet'])
   })
 
   const valid: Record<(typeof CARD_OPS)[number], unknown> = {
@@ -437,6 +437,98 @@ describe('card bridge: operations through the window', () => {
   })
 })
 
+describe('card bridge: which copies of a Card are stale (worfy-polish ticket 393)', () => {
+  /** Two frames of Card c1, and one of c2, over one stored value per Card. */
+  function copies(backendOver: Partial<CardBridgeBackend> = {}) {
+    const stored = new Map<string, unknown>()
+    const maybeStale = vi.fn()
+    const windows = { a: frameWindow(), b: frameWindow(), other: frameWindow() }
+    const frames: Record<keyof typeof windows, CardFrame> = {
+      a: { cardId: 'c1', origin: ORIGIN, window: windows.a },
+      b: { cardId: 'c1', origin: ORIGIN, window: windows.b },
+      other: { cardId: 'c2', origin: OTHER_ORIGIN, window: windows.other },
+    }
+    const bridge = createCardBridge({
+      frames: () => Object.values(frames),
+      onMaybeStale: maybeStale,
+      backend: {
+        dataGet: (cardId) => Promise.resolve((stored.get(cardId) ?? null) as never),
+        dataSet: (cardId, value) => Promise.resolve(void stored.set(cardId, value)),
+        ask: () => Promise.resolve({ sent: false }),
+        workflow: () => Promise.resolve(SNAPSHOT),
+        ...backendOver,
+      },
+    })
+    const send = async (from: keyof typeof frames, op: string, args?: unknown) => {
+      const taken = bridge.receive({ source: windows[from], origin: frames[from].origin, data: request(op, args) })
+      await tick()
+      return taken
+    }
+    return { bridge, stored, maybeStale, windows, frames, send, stale: () => (['a', 'b', 'other'] as const).filter((each) => bridge.isStale(frames[each])) }
+  }
+
+  it('a write makes the other copies that read the data stale, until they read or write it themselves', async () => {
+    const { send, stale, maybeStale } = copies()
+    for (const each of ['a', 'b', 'other'] as const) await send(each, 'data.get')
+    expect(stale()).toEqual([])
+
+    await send('a', 'data.set', { value: 1 })
+    expect(stale()).toEqual(['b'])
+    expect(maybeStale).toHaveBeenCalled()
+    await send('b', 'data.get')
+    expect(stale()).toEqual([])
+
+    await send('b', 'data.set', { value: 2 })
+    expect(stale()).toEqual(['a'])
+    await send('a', 'data.set', { value: 3 })
+    expect(stale()).toEqual(['b'])
+  })
+
+  it('a write of another window makes every copy here stale', async () => {
+    const { bridge, send, stale, maybeStale } = copies()
+    for (const each of ['a', 'b', 'other'] as const) await send(each, 'data.get')
+    bridge.dataWrittenElsewhere('c1')
+    expect(stale()).toEqual(['a', 'b'])
+    expect(maybeStale).toHaveBeenCalledTimes(1)
+  })
+
+  it('a write on its way makes the other copies stale already; refused, it leaves them as they were', async () => {
+    let answer: { resolve: () => void; reject: (error: Error) => void } | undefined
+    const { send, stale, maybeStale } = copies({ dataSet: () => new Promise((resolve, reject) => (answer = { resolve, reject })) })
+    for (const each of ['a', 'b', 'other'] as const) await send(each, 'data.get')
+    await send('a', 'data.set', { value: 1 })
+    expect(stale()).toEqual(['b'])
+    expect(maybeStale).toHaveBeenCalledTimes(1)
+    answer?.reject(new Error('read-only'))
+    await tick()
+    expect(stale()).toEqual([])
+
+    await send('a', 'data.set', { value: 2 })
+    answer?.resolve()
+    await tick()
+    expect(stale()).toEqual(['b'])
+  })
+
+  it('a copy that holds no data is not stale, nor one whose read was refused', async () => {
+    const unread = copies()
+    await unread.send('a', 'data.set', { value: 1 })
+    expect(unread.stale()).toEqual([])
+
+    const refused = copies({ dataGet: () => Promise.reject(new Error('no answer')) })
+    await refused.send('b', 'data.get')
+    await refused.send('a', 'data.set', { value: 1 })
+    expect(refused.stale()).toEqual([])
+  })
+
+  it('a retired page saves nothing more: what it sends as it closes is old', async () => {
+    const { bridge, send, stored, windows } = copies()
+    await send('a', 'data.set', { value: 'new' })
+    bridge.retire(windows.b)
+    expect(await send('b', 'data.set', { value: 'old' })).toBe(false)
+    expect(stored.get('c1')).toBe('new')
+  })
+})
+
 describe('card bridge: card.text, worfy asking a Card', () => {
   it('gets the visible text from that Card only, cut to the limit; another frame cannot answer for it', async () => {
     const { bridge, c1, c2 } = setup()
@@ -493,6 +585,10 @@ describe('card data in the Project data folder', () => {
     return join(dataDir(), projectId)
   })
 
+  beforeEach(() => {
+    for (const cardId of ['c1', 'c2']) mkdirSync(join(dataDir(), PROJECT, 'cards', cardId), { recursive: true })
+  })
+
   it('keeps each Card its own JSON in <Project data folder>/card-data/<id>.json, and a new store reads it back', () => {
     expect(store().get(PROJECT, 'c1')).toBeNull()
     expect(store().set(PROJECT, 'c1', { count: 2, list: ['ж'] })).toBe(Buffer.byteLength(JSON.stringify({ count: 2, list: ['ж'] })))
@@ -509,6 +605,11 @@ describe('card data in the Project data folder', () => {
     expect(existsSync(join(dataDir(), PROJECT, CARD_DATA_DIR, 'c1.json'))).toBe(false)
     expect(() => store().set(PROJECT, '../c1', 1)).toThrow(/not a valid Card id/)
     expect(() => store().get('other-0000000f', 'c1')).toThrow(/unknown Project/)
+  })
+
+  it('refuses the data of a Card whose folder is gone, and writes nothing', () => {
+    expect(() => store().set(PROJECT, 'c3', { count: 1 })).toThrow('Card c3 was deleted: its data is not saved')
+    expect(existsSync(join(dataDir(), PROJECT, CARD_DATA_DIR))).toBe(false)
   })
 })
 
