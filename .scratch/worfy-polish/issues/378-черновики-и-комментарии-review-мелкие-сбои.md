@@ -30,8 +30,11 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 ## Готово, когда
 
 - [ ] Test на каждый из пяти пунктов, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-review-agent.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts test/unit/quote-store.test.tsx` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
 - [ ] Прежние test-ы черновиков и комментариев зелёные; правка человека не теряется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 21 test files of the direct users, 1323 tests, exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
 - [ ] Mutant-ы красные. Документы, где поведение описано, говорят то же.
+  - evidence: test-run pass · 23 mutants red; `node scripts/check-feature-docs.mjs` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -39,3 +42,26 @@ Source: находки review тикетов 348, 356, 359 и просмотра
 - `src/main/github/pr-review-agent.ts`, `src/main/github/pr-review-draft.ts`
 - `harness/bin/pr-review-draft`
 - `src/renderer/session/quote-store.ts`
+
+## Итог
+
+**1. Отметка конца Agent review — исправлено.** Ошибка чтения черновика во время отметки оставляла watch жить без единой новой проверки,
+и готовый review стоял «пишется» до Stop. Теперь следующая проверка, через полсекунды, пробует снова, в log идёт одна строка. Рядом нашлась вторая
+дорога к тому же: если в момент конца не читался сам черновик, watch кончался сразу и без отметки. Теперь у него 10 проверок подряд, около 5
+секунд; потом watch кончается, а Review mode перечитывает черновик и показывает причину или «Agent stopped». Отказ диска при самой записи и раньше
+повторялся сам (ticket 354).
+
+**2. Текст черновика в log — исправлено.** Причина теперь `is not JSON (26 characters)`: размер вместо слов parser-а. Так же и при
+просмотре старых черновиков (`prune`), где была та же утечка.
+
+**3. Отказы lock-а — исправлено.** Main и script считают отказы по времени, `REFUSED_MS` = 1 s, а не пять попыток. Test сверяет все три числа обоих
+писателей. Цена: в папке, куда писать нельзя совсем, каждая попытка записи длится секунду, при выходе тоже, на каждый ждущий черновик.
+
+**4. Отклонённая запись комментария — воспроизвелась половина.** Повтор вместе со следующей записью любой Session уже сделан в ticket 368, test на него
+есть и краснеет без той правки. Повтора при открытии Session не было: без новой правки запись ждала закрытия окна, а crash его не ждёт. Добавлен.
+
+**5. Комментарии сообщения за `/clear` — не воспроизводится, код не тронут.** Исправлено в ticket 368: раунд идёт за очередью под новый id, и
+удаление сообщения возвращает комментарии в tray новой Session. Test-ы `session-comment-paths.test.tsx` и `quote-store.test.tsx` краснеют, если эту
+правку убрать.
+
+**Осталось.** Script в своём отказе по-прежнему повторяет слова parser-а: это ответ агенту в его Session, не log. Windows, Electron и e2e не запускались.
