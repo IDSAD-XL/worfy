@@ -28,7 +28,8 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - [x] Прежние test-ы Canvas и Note зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 123 test files that import the Canvas, its nodes or useProjects: exit 0 · mac - · f78e18bcaba42fcec248694b819c32fa59b3afd3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 123 test files that import the Canvas, its nodes or useProjects: exit 0, round 1 · mac - · 6d0e24174ea347b748eed3c4cd6627d166526cf2
-- [ ] Screenshot заметки с пометкой «не сохранено» проверен Orchestrator-ом (свои компоненты, отступы).
+- [x] Screenshot заметки с пометкой «не сохранено» проверен Orchestrator-ом (свои компоненты, отступы).
+  - evidence: screenshot pass · Note with Not saved and Changed elsewhere, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 130f916e34b38d6a342a23f1d0ce2e84ae6df262
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

@@ -27,7 +27,8 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 - [x] Прежние test-ы Schedules, Assistant и Edit profile зелёные, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule test/unit/assistant- test/unit/edit-profile` и test-ы соседних окон, 88 файлов, exit 0; 21 mutant красный · mac - · c58ce0df2e1fa512a755376ef734d3189f8efcae
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule test/unit/assistant- test/unit/edit-profile` и test-ы соседних окон exit 0 после review; 13 mutant-ов красные · mac - · ab8206e19c97fe6e7ccd94084fbc5576ad1ef1f5
-- [ ] Screenshot вопроса проверен Orchestrator-ом (свои компоненты, отступы).
+- [x] Screenshot вопроса проверен Orchestrator-ом (свои компоненты, отступы).
+  - evidence: screenshot pass · Schedule editor question, light and dark, looked at by the Orchestrator; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 130f916e34b38d6a342a23f1d0ce2e84ae6df262
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
