@@ -135,7 +135,7 @@ describe('~/.claude itself is a link', () => {
   it('a hook that names the real folder has its row, and goes with its file', async () => {
     const real = linkClaudeHome()
     const settings = join(real, 'settings.json')
-    const command = `bash ${JSON.stringify(join(realpathSync(real), 'hooks', 'stop.sh').replaceAll('\\', '/'))}`
+    const command = `bash ${JSON.stringify(join(realpathSync.native(real), 'hooks', 'stop.sh').replaceAll('\\', '/'))}`
     writeFileSync(settings, read(settings).replace(JSON.stringify('$HOME/.claude/hooks/stop.sh'), () => JSON.stringify(command)))
     expect(hookCommands(settings)).toContain(command)
     const view = plan()
