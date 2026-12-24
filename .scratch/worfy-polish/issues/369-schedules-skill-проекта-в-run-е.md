@@ -30,6 +30,7 @@ Source: сообщение владельца со снимком экрана, 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts test/contract/workflow-profile.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedules-view.test.tsx test/unit/schedule-skills.test.ts` exit 0 · mac - · 3d6ca2cebfddb71904a68010f930e17001704240
 - [x] Test: комментарий и review через `gh` из run-а без человека ждут Allow.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-claude-push.test.ts test/unit/product-guard.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 · mac - · 3d6ca2cebfddb71904a68010f930e17001704240
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/product-guard.test.ts test/unit/schedule-skills.test.ts` exit 0 · mac - · 05bbcccaae2161160d744b442ff6e4ea8cc5d02a
 - [x] Test: Assistant получает имена skills Проекта; Codex с таким skill — подсказка до Accept.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-schedule-tools.test.ts test/unit/assistant-schedule-card.test.tsx test/unit/schedule-editor.test.tsx test/contract/schedule-accept-place.test.ts test/unit/schedule-store.test.ts` exit 0 · mac - · 3d6ca2cebfddb71904a68010f930e17001704240
 - [x] `docs/features/schedules.md`, `human-review.md` и Amendment к ADR-0102 говорят то же. Mutant-ы красные.
@@ -62,4 +63,30 @@ Assistant получает имена skills от main: `schedules_list` с `pro
 Что guard не видит: script репозитория, который сам зовёт `gh` или `git push`, и запись через MCP server. Так было и с push-ем. Run на
 Codex: Harness guard по-прежнему отказывает только `git push` и `gh pr create`.
 
-30 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows и настоящий Claude Code здесь не проверялись.
+### Раунд 1 review
+
+- Guard больше не теряет команду после here-document внутри `$(…)`: граница `$(…)` ищется тем же чтением, что и сами команды.
+  Проверено на 275 shell-скриптах репозитория: команда, дописанная в конец, найдена в каждом; старый код терял её в 8.
+- PowerShell: присваивание, блоки `{ … }`, here-string, `cmd /c`. Bash: `-lc`, `-ec`, script на stdin, `find -exec`, `gtimeout`.
+- GraphQL query с `fragment` или комментарием в начале, и из `"$(cat <<'EOF' …)"`, идёт без вопроса.
+- Guard общий с Product Session: старое и новое чтение сравнены на командах из docs, Harness и `.scratch`. Новые отказы: только
+  настоящие записи (`cmd /c git reset`, `pwsh -Command git reset`) и текст, который командой не является.
+- Черновик остаётся в последнем сообщении Session run-а. Её system prompt требует привести там всё целиком
+  (`SCHEDULED_RUN_INSTRUCTIONS`): продолжить Session после удаления worktree нельзя, человек отправляет черновик сам.
+- Причина в History пишет домашнюю папку как `~`; имён skills не больше 50, каждое до 64 символов.
+
+68 mutant-ов за два раунда, все красные. gate fast не запускался: полный run делает CI. Windows и настоящий Claude Code здесь не
+проверялись.
+
+### Для следующего ticket-а: отдать черновики в Review mode
+
+- `harness/bin/pr-review-draft` черновик не создаёт, только дополняет: без файла отказ. Создаёт его main: `setAgent` в
+  `src/main/github/pr-review-draft.ts`, вместе с пометкой `agent: { sessionId, state: 'writing' }` и `head` PR-а.
+- `PrReviewAgent.start` (`src/main/github/pr-review-agent.ts`) заводит новую Session Node на каждый PR и шлёт ей
+  `/human-review <repo>#<pr> Agent review: …`. Run-у нужен вход, который берёт уже идущую Session и несколько PR-ов.
+- PR-ы run узнаёт сам, по ходу работы. Значит, main должен создать черновик по его просьбе: новая команда script-а или tool.
+- Конец turn-а Session помечает черновик готовым, закрытие Session помечает его `stopped`; у run-а конец turn-а ещё не конец run-а.
+- `start` с `fill: 'new'` отказывает, когда в черновике уже есть тексты: ежедневный run встретит вчерашний черновик или черновик человека.
+- Комментарий хранит текст строк из `git show` в папке Проекта, поэтому `head` PR-а должен быть скачан. Файл черновика лежит
+  в `<папка Profile-а>/state/pr-review/`, вне worktree, и конец run-а его не удаляет.
+- Skill уже умеет этот режим: раздел «When worfy runs you for Agent review» в его шаблоне.

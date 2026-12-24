@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 369 · PR: - · Language: ru
 
 ## 2. Папка — только вместе с guard-ом run-а
 
-Code: `src/main/vendors/claude/options.ts:1035-1035` · key lines: 1035
+Code: `src/main/vendors/claude/options.ts:1042-1042` · key lines: 1042
 
 ```ts
   if (input.privateSkills != null && (input.unattended !== true || input.pushGuard !== undefined)) directories.push(input.privateSkills)
@@ -26,7 +26,7 @@ Code: `src/main/vendors/claude/options.ts:1035-1035` · key lines: 1035
 
 ## 3. Какая команда пишет на GitHub
 
-Code: `src/main/agent/product-guard.ts:439-448` · key lines: 443, 444, 445
+Code: `src/main/agent/product-guard.ts:440-449` · key lines: 444, 445, 446
 
 ```ts
   if (program === 'gh') {
@@ -49,7 +49,7 @@ Code: `src/main/agent/product-guard.ts:439-448` · key lines: 443, 444, 445
 
 ## 4. Пишущий gh api
 
-Code: `src/main/agent/product-guard.ts:783-792` · key lines: 785, 789, 791
+Code: `src/main/agent/product-guard.ts:962-971` · key lines: 964, 968, 970
 
 ```ts
 function ghApiWrites(args: readonly string[]): boolean {
@@ -58,7 +58,7 @@ function ghApiWrites(args: readonly string[]): boolean {
   const { method, endpoint, fields, input } = call
   if (endpoint === 'graphql' && !input && (method === null || method.toUpperCase() === 'POST')) {
     const queries = fields.filter((field) => field.startsWith('query='))
-    return queries.length === 0 || !queries.every((query) => /^query=\s*(query\b|\{)/.test(query) && !/\bmutation\b/.test(query))
+    return queries.length === 0 || !queries.every((query) => queryReads(query.slice('query='.length)))
   }
   return method === null ? input || fields.length > 0 : !READ_METHODS.has(method.toUpperCase())
 }
@@ -70,13 +70,53 @@ function ghApiWrites(args: readonly string[]): boolean {
 - Требование: [Готово, когда](../issues/369-schedules-skill-проекта-в-run-е.md#готово-когда)
 - Риски и пробелы test-ов: функция общая с Product Session, поэтому и там непонятные options теперь считаются записью.
 
-## 5. Сбой чтения не срывает run
+## 5. Команда за текстом
 
-Code: `src/main/schedules/skills.ts:26-39` · key lines: 30, 35, 36
+Code: `src/main/agent/product-guard.ts:646-658` · key lines: 653, 655, 656
 
 ```ts
-export async function projectSkills(read: () => Promise<ProfileFolder>): Promise<ProjectSkills> {
-  const none = (failed: string | null): ProjectSkills => ({ folder: null, names: [], failed: failed === null ? null : failed.slice(0, SCHEDULE_REASON_MAX) })
+  const substitution = (i: number): number => {
+    inWord = true
+    const sum = shell === 'bash' && text[i + 2] === '(' ? arithmeticEnd(text, i + 3, inside) : null
+    if (sum !== null) {
+      nested.push(arithmeticText(text.slice(i + 3, sum - 1)))
+      return sum
+    }
+    const { end } = readCommands(text, i + 2, shell, [], inside + 1)
+    const inner = text.slice(i + 2, end)
+    nested.push(inner)
+    if (inside === 0 && shell === 'bash') word += catText(inner)
+    return end
+  }
+```
+
+- Что делает: конец `$(…)` ищет то же чтение, которое разбирает команды, поэтому here-document, кавычки и комментарий внутри его не сбивают.
+- Почему здесь: первый review нашёл, что `don't` внутри `"$(cat <<'EOF' …)"` прятал всё, что стоит после.
+- Без него: `gh pr comment` или `git push` после обычного commit message с апострофом ушли бы без Allow.
+- Требование: [Готово, когда](../issues/369-schedules-skill-проекта-в-run-е.md#готово-когда)
+- Риски и пробелы test-ов: разбор свой, не самого Bash; команда, собранная из переменной, по-прежнему не видна.
+
+## 6. Черновик целиком в последнем сообщении
+
+Code: `src/main/vendors/claude/options.ts:1065-1065` · key lines: 1065
+
+```ts
+  if (input.unattended === true && input.pushGuard !== undefined) appended.push(SCHEDULED_RUN_INSTRUCTIONS)
+```
+
+- Что делает: говорит Session run-а, что в последнем сообщении должен быть весь текст, который она только подготовила для GitHub.
+- Почему здесь: Session Wave-а узнаёт о себе из system prompt-а в этом же месте; первое сообщение остаётся точным текстом расписания.
+- Без него: skill назвал бы временный файл, которого после run-а нет.
+- Требование: [Что делаем](../issues/369-schedules-skill-проекта-в-run-е.md#что-делаем)
+- Риски и пробелы test-ов: test держит текст в system prompt-е; следует ли ему модель, видно только на настоящем run-е.
+
+## 7. Сбой чтения не срывает run
+
+Code: `src/main/schedules/skills.ts:33-46` · key lines: 37, 42, 43
+
+```ts
+export async function projectSkills(read: () => Promise<ProfileFolder>, home = homedir()): Promise<ProjectSkills> {
+  const none = (failed: string | null): ProjectSkills => ({ folder: null, names: [], failed: failed === null ? null : withoutHome(failed, home).slice(0, SCHEDULE_REASON_MAX) })
   try {
     const { dir, reason, failed } = await read()
     if (dir === null) return none(failed === true ? (reason ?? 'the Profile folder could not be read') : null)
@@ -84,7 +124,7 @@ export async function projectSkills(read: () => Promise<ProfileFolder>): Promise
     if (!existsSync(reviewerSkill(folder))) return none(null)
     const skills = join(folder, '.claude', 'skills')
     const names = (await readdir(skills)).filter((name) => SKILL_NAME.test(name) && existsSync(join(skills, name, 'SKILL.md')))
-    return { folder, names: names.sort(), failed: null }
+    return { folder, names: names.sort().slice(0, SKILLS_MAX), failed: null }
   } catch (error) {
     return none(messageOf(error) || 'the Profile folder could not be read')
   }
@@ -97,9 +137,9 @@ export async function projectSkills(read: () => Promise<ProfileFolder>): Promise
 - Требование: [Готово, когда](../issues/369-schedules-skill-проекта-в-run-е.md#готово-когда)
 - Риски и пробелы test-ов: сборка приложения проверена с подменой чтения Profile-а; настоящий `bin/profile` через неё не запускался.
 
-## 6. Codex говорит об этом до Accept
+## 8. Codex говорит об этом до Accept
 
-Code: `src/shared/schedules/acceptance.ts:67-73` · key lines: 67, 70, 72
+Code: `src/shared/schedules/acceptance.ts:70-76` · key lines: 70, 73, 75
 
 ```ts
 export function codexSkillsLine({ vendor, prompt }: Pick<ScheduleFields, 'vendor' | 'prompt'>, place: SchedulePlace | null): string | null {
@@ -117,28 +157,28 @@ export function codexSkillsLine({ vendor, prompt }: Pick<ScheduleFields, 'vendor
 - Требование: [Что делаем](../issues/369-schedules-skill-проекта-в-run-е.md#что-делаем)
 - Риски и пробелы test-ов: skills из `.claude/skills` самого репозитория здесь не названы, только частная папка.
 
-## 7. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Harness guard у Codex прежний: из его run-а `gh pr comment` и `gh api` проходят, а частного skill там нет. Запись через MCP server guard не
 видит ни у одного Vendor-а. Текст решения ADR-0102 не тронут, добавлен Amendment.
 
-## 8. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs --repeats 9` на 13 изменённых test-файлах: exit 0.
-- Test-ы модулей, которые трогает изменение, и их пользователей, 258 и 107 файлов: exit 0.
-- `pnpm typecheck`: exit 0. `pnpm lint`: exit 0. 30 mutant-ов, все красные.
+- Test-ы модулей, которые трогает изменение, и их пользователей: 258 и 107 файлов, после review ещё раз 146: exit 0.
+- `pnpm typecheck`: exit 0. `pnpm lint`: exit 0. 68 mutant-ов, все красные.
 - gate fast не запускался: полный run делает CI. Ручная проверка на Mac Stable остаётся.
 
 ## Проверить себя
 
 ### 1. Почему папка skills привязана к guard-у, а не к признаку «это расписание»?
 Ответ: папка безопасна ровно тогда, когда запись на GitHub ждёт человека. Session без человека и без guard-а её не получит, даже если папку ей передали по ошибке.
-Строки: `src/main/vendors/claude/options.ts:1035-1035`
+Строки: `src/main/vendors/claude/options.ts:1042-1042`
 
 ### 2. Run вызывает команду `gh`, которой worfy не знает. Что произойдёт и почему так?
 Ответ: она ждёт Allow. В списке только команды, про которые известно, что они читают, поэтому alias или новая команда не проходит молча.
-Строки: `src/main/agent/product-guard.ts:439-448`
+Строки: `src/main/agent/product-guard.ts:440-449`
 
 ### 3. Чем Проект без Profile-а отличается от Проекта, чей Profile не прочитался?
 Ответ: в обоих случаях run идёт без skills, но причина в History появляется только во втором: в первом сбоя не было.
-Строки: `src/main/schedules/skills.ts:26-39`
+Строки: `src/main/schedules/skills.ts:33-46`
