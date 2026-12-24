@@ -20,9 +20,9 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 ## Готово, когда
 
-- [ ] Test-ы на undo и redo без одного Node-а и на отказ с toast-ом, красные без исправления.
+- [x] Test-ы на undo и redo без одного Node-а и на отказ с toast-ом, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/history.test.ts --repeats 9` exit 0 · mac - · 6ce05c743c552f596080ca6b76561acec03822e8
-- [ ] Прежние test-ы Canvas зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
+- [x] Прежние test-ы Canvas зелёные, mutant-ы красные. `docs/features/canvas.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <180 test files of the Canvas and the Layout>` exit 0, 10 mutants red, `pnpm lint` exit 0 · mac - · 6ce05c743c552f596080ca6b76561acec03822e8
 - [ ] CI PR-а зелёный.
 
