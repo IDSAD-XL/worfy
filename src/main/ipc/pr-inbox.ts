@@ -70,6 +70,9 @@ async function repoFolders(root: string): Promise<string[]> {
   return layout.repos.length > 0 ? layout.repos.map((repo) => repo.path) : [root]
 }
 
+/** The Project's repositories on GitHub, `owner/name`, as the PR inbox reads them. */
+export const projectGithubRepos = async (root: string): Promise<string[]> => remoteRepos(await repoFolders(root))
+
 let shared: PrInbox | undefined
 let sharedSender: PrReplySender | undefined
 
@@ -116,7 +119,7 @@ export function sharedPrInbox(): PrInbox {
     projects: machineProjects,
     enabled: (project) => prInboxSetting(project.dataDir),
     account: projectAccount,
-    repos: async (root) => remoteRepos(await repoFolders(root)),
+    repos: projectGithubRepos,
     onChange: (projectId) => {
       toEveryWindow((client) => emit(client, prInboxChanged, { projectId }))
       for (const listener of changeListeners) listener(projectId)
@@ -148,7 +151,7 @@ export function sharedPrReplySender(): PrReplySender {
     health: appGithubHealth('Send of replies'),
     // The reason for no folder goes to the view with the drafts, not to the log on each look.
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
-    repos: async (root) => remoteRepos(await repoFolders(root)),
+    repos: projectGithubRepos,
     lint: async (draft, root, rules) => {
       const harness = locateHarness(harnessHomes(claudeHome()))
       const env = scriptEnv(harness, await harnessScriptEnv())

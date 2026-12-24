@@ -1292,6 +1292,7 @@ export class Session {
       ...(this.launch.kind === undefined ? {} : { kind: this.launch.kind }),
       ...(this.launch.epic === undefined ? {} : { epic: this.launch.epic }),
       ...(this.launch.privateSkills === undefined ? {} : { privateSkills: this.launch.privateSkills }),
+      ...(this.launch.startReview === undefined ? {} : { startReview: this.launch.startReview }),
       ...(this.guardLog === null ? {} : { guardLog: this.guardLog }),
       // The account of the Session's record (worfy-accounts ticket 06): every process of the Session, a Restart's too.
       ...(this.launch.account === undefined ? {} : { account: this.launch.account }),

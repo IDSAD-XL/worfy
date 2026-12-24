@@ -4,6 +4,7 @@
 // (src/main/github/pr-review-draft.ts, ticket 07). It changes only what the agent wrote (`by: 'agent'`), the summary only
 // while it is empty or the agent's, and refuses without a draft, on a draft being submitted or submitted, and after
 // Stop / Take over. The last case races it with main: both write the same file 200 times at once, and no change is lost.
+// In a scheduled run (worfy-polish ticket 372) it writes only a draft that run started and has not finished.
 // Every run gets a temporary HARNESS_HOME, HOME and project; the texts are invented.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
@@ -14,6 +15,7 @@ import { PrReviewDrafts } from '../../src/main/github/pr-review-draft'
 import { reviewDraftSchema, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { withoutSessionVariables } from '../session-variables'
 import { ms } from '../time-scale'
 
 const CLI = join(process.cwd(), 'harness', 'bin', 'pr-review-draft')
@@ -71,7 +73,7 @@ function env(): NodeJS.ProcessEnv {
   // The gate runs the tests with CLAUDE_GATE_CONFIG naming the registry of this machine; the scripts would read
   // that one instead of the temporary HARNESS_HOME.
   for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_GATE_RESOLVE', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete out[name]
-  return out
+  return withoutSessionVariables(out)
 }
 
 function draftCli(args: string[], input?: string, extra: NodeJS.ProcessEnv = {}): Run {
@@ -209,6 +211,32 @@ describe('pr-review-draft', () => {
       }
       expect(readFileSync(file, 'utf8')).toBe(before)
     }
+  })
+
+  it('in a scheduled run: only a draft this run started and still writes; any other stays as it is', { timeout: ms(60_000) }, () => {
+    const RUN = { WORFY_SCHEDULED_RUN: '1', WORFY_SCHEDULED_RUN_ID: 'run-1' }
+    const own = { sessionId: 'session-1', state: 'writing' as const, run: 'run-1' }
+    reset(draft({ agent: own }))
+    expect(draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Hello.'], undefined, RUN)).toMatchObject({ status: 0 })
+    expect(draftCli([SLUG, 'done'], undefined, RUN)).toMatchObject({ status: 0 })
+    expect(saved().agent).toEqual({ ...own, state: 'done' })
+
+    const { agent: _none, ...personal } = draft()
+    const cases: [string, ReviewDraft, NodeJS.ProcessEnv][] = [
+      ['a draft of the person', personal as ReviewDraft, RUN],
+      ['an Agent review the person started', draft(), RUN],
+      ['a draft of another run', draft({ agent: { ...own, run: 'run-0' } }), RUN],
+      ['its own, done', draft({ agent: { ...own, state: 'done' } }), RUN],
+      ['a run worfy gave no drafts', draft({ agent: { ...own, run: '' } }), { WORFY_SCHEDULED_RUN: '1' }],
+    ]
+    for (const [what, content, extra] of cases) {
+      reset(content)
+      const before = readFileSync(file, 'utf8')
+      for (const args of [['comment', 'src/cart.ts', '3', 'Hello.'], ['summary', 'Hi.'], ['verdict', 'comment'], ['done']]) expect(draftCli([SLUG, ...args], undefined, extra).status, `${args[0]} on ${what}`).toBe(1)
+      expect(readFileSync(file, 'utf8'), what).toBe(before)
+    }
+    reset(null)
+    expect(draftCli([SLUG, 'done'], undefined, RUN).stderr).toContain('start it with the tool review_draft_start first')
   })
 
   it('refuses a broken draft file, a draft of another PR, bad arguments and a folder of no project', { timeout: ms(30_000) }, () => {

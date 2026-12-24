@@ -134,6 +134,30 @@
   font-size: var(--text-11);
   color: var(--text-secondary);
 }
+/* The pull requests a run reviewed (worfy-polish ticket 372): the count, under it each with what it came to. A line of
+   links is as high as a link button, so wrapped lines need no gap of their own. */
+.w-sch-run__reviewed {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+}
+.w-sch-run__reviews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-sch-run__review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* A run over several repositories: one line of each (worfy-polish ticket 343). */
 .w-sch-run__repositories {
   margin: 0;

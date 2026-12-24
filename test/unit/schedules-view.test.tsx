@@ -5,7 +5,8 @@
 // - Pause and Resume, a refusal of main, Delete with its dialog: Cancel and Esc delete nothing;
 // - Edit, Review and Accept, New schedule and Remove worktree only with their callbacks; Run now on this Machine only
 //   (ticket 08; what it does — test/unit/schedule-editor.test.tsx);
-// - the history: 50 lines, newest first, each outcome with its reason, Open Session, a missing Session, the branch, the PR;
+// - the history: 50 lines, newest first, each outcome with its reason, Open Session, a missing Session, the branch, the PR,
+//   the pull requests a run reviewed (worfy-polish 372);
 // - the count on the View button; a window on a Linked machine has no button of a `local` channel.
 // Every Project, Schedule and text is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -487,8 +488,11 @@ describe('Delete', () => {
 })
 
 describe('the history', () => {
-  /** The lines of the runs; the repositories of a run over several are a list inside its line. */
-  const rows = (): HTMLElement[] => within(card('schedule 1')).getAllByRole('listitem').filter((each) => each.dataset.testid !== 'run-repository')
+  /** The lines of the runs; the repositories of a run over several, and the reviews of a run, are a list inside its line. */
+  const rows = (): HTMLElement[] =>
+    within(card('schedule 1'))
+      .getAllByRole('listitem')
+      .filter((each) => !['run-repository', 'run-review'].includes(each.dataset.testid ?? ''))
   const rowText = (n: number, part: string): string | undefined => within(rows()[n]!).queryByTestId(`run-${part}`)?.textContent ?? undefined
 
   async function opened(runs: ScheduledRun[], props: SchedulesViewProps = {}, over: Partial<ScheduleView> = {}): Promise<void> {
@@ -649,6 +653,49 @@ describe('the history', () => {
     await opened([run(1, { skillsMissing: 'profile failed with exit code 1' }), run(2)])
     expect(rowText(0, 'skills-missing')).toBe("Without the project's skills: profile failed with exit code 1")
     expect(rowText(1, 'skills-missing')).toBeUndefined()
+  })
+
+  describe('the reviews of a run (worfy-polish 372)', () => {
+    const REVIEWS: NonNullable<ScheduledRun['reviews']> = [
+      { repo: 'example/shop', pr: 41, state: 'done' },
+      { repo: 'example/api', pr: 7, state: 'stopped' },
+      { repo: 'example/shop', pr: 44, state: 'person' },
+      { repo: 'example/shop', pr: 45, state: 'done' },
+    ]
+    const reviews = (row: number): HTMLElement => within(rows()[row]!).getByTestId('run-reviews')
+    const items = (row: number): (string | null)[] => within(reviews(row)).getAllByRole('listitem').map((each) => each.textContent)
+
+    it('says how many pull requests it reviewed and names each, with what is not finished', async () => {
+      await opened([
+        run(1, { reviews: REVIEWS }),
+        run(2, { reviews: REVIEWS.slice(0, 1) }),
+        run(3, { reviews: REVIEWS.slice(1, 2) }),
+        run(4, { outcome: null, endedAt: null, reviews: [{ repo: 'example/shop', pr: 41, state: 'writing' }] }),
+        run(5),
+      ])
+      expect(within(rows()[0]!).getByRole('list', { name: 'Reviewed 2 pull requests' })).toBeTruthy()
+      expect(within(rows()[1]!).getByRole('list', { name: 'Reviewed 1 pull request' })).toBeTruthy()
+      expect(within(rows()[2]!).getByRole('list', { name: 'No review finished' })).toBeTruthy()
+      expect(within(rows()[3]!).getByRole('list', { name: 'Reviewing' })).toBeTruthy()
+      expect(items(0)).toEqual(['example/shop#41', 'example/api#7not finished', 'example/shop#44handled by you', 'example/shop#45'])
+      expect(rowText(4, 'reviews')).toBeUndefined()
+    })
+
+    it('each opens the Pull requests view of the Project on that pull request', async () => {
+      await opened([run(1, { reviews: REVIEWS })])
+      const { useNavigation } = await import('../../src/renderer/session/navigation')
+      const { usePrInboxFocus } = await import('../../src/renderer/pr-inbox/usePrInbox')
+      fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'example/api#7' }))
+      await waitFor(() => expect(useNavigation.getState().view).toBe('pull-requests'))
+      expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: SHOP, pr: { repo: 'example/api', number: 7 } })
+      expect(sent('shell.openExternal')).toEqual([])
+    })
+
+    it('a Project that is not in the list has no way there: the names alone', async () => {
+      await opened([run(1, { reviews: REVIEWS })], {}, { projectId: GONE })
+      expect(within(reviews(0)).queryByRole('button')).toBeNull()
+      expect(items(0)[0]).toBe('example/shop#41')
+    })
   })
 
   it('a run that started without the network says so: offline, from the local branch (worfy-polish 218)', async () => {

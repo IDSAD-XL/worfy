@@ -50,6 +50,7 @@ import { currentHarness } from '../../harness/locate'
 import { browserForSession, type BrowserResolver, type BrowserSession } from '../../mcp/browser-server'
 import { canvasForSession, type CanvasResolver, type CanvasSession } from '../../mcp/canvas-server'
 import { mindMapForSession, type MindMapResolver, type MindMapSession } from '../../mcp/mind-map-server'
+import { reviewInstructions, reviewServer } from '../../mcp/review-server'
 import type { SecretSource } from '../../integrations/auth/tokens'
 import { integrationProxy, integrationRowFacts, sessionIntegrations, type IntegrationProxy, type SessionIntegration } from '../../integrations/proxy'
 import type { IntegrationRowFacts } from '../../integrations/rows'
@@ -68,7 +69,7 @@ import { readMcpAllowlist, readProfileFolder, readSkillsAllowlist, type ProfileF
 import { claudeMcpServer, labelIntegrations, type ClaudeMcpServer } from './mcp'
 import type { HooksListingStarter } from './harness-hooks'
 import { inventoryServerNames, silentInput, type InventoryQueryStarter } from './mcp-inventory'
-import { habitHooks, harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
+import { habitHooks, harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites, type ReviewAttachment } from './options'
 import { configuredServerNames, projectLocalMcp } from './project-mcp'
 
 /**
@@ -95,6 +96,17 @@ async function browserOrNull(browser: BrowserResolver, request: QueryRequest): P
     return await browser({ cwd: request.cwd, resume: request.resume, autopilot: request.unattended === true })
   } catch (error) {
     console.warn(`[agent] no Browser tools for ${request.cwd}`, error)
+    return null
+  }
+}
+
+/** The review server of a scheduled run (worfy-polish ticket 372); a failure leaves the run without it: its reviews then go into its last message. */
+async function reviewOrNull(request: QueryRequest): Promise<ReviewAttachment | null> {
+  if (request.startReview === undefined || request.unattended !== true || request.pushGuard === undefined) return null
+  try {
+    return { server: await claudeMcpServer(reviewServer(request.startReview)), instructions: reviewInstructions() }
+  } catch (error) {
+    console.warn(`[agent] no review drafts for ${request.cwd}`, error)
     return null
   }
 }
@@ -513,6 +525,7 @@ export function sdkQueryFactory(
       privateSkills: privateSkillsDir,
       browser: browserSession?.attachment,
       mindMap: mindMapSession?.attachment,
+      review: await reviewOrNull(request),
       integrations: sessionIntegrated.map(({ name, server }) => ({ name, server })),
       settings: request.settings,
       canUseTool: request.canUseTool,

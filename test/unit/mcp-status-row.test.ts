@@ -160,7 +160,7 @@ describe('Turn off and worfy’s own servers', () => {
   })
 
   it('isWorfyOwnServer: source worfy and a name worfy registers, nothing else', () => {
-    expect(WORFY_SERVER_NAMES).toEqual(['worfy-canvas', 'worfy-browser', 'worfy-mind-map'])
+    expect(WORFY_SERVER_NAMES).toEqual(['worfy-canvas', 'worfy-browser', 'worfy-mind-map', 'worfy-review'])
     expect(isWorfyOwnServer({ name: 'worfy-mind-map', source: 'worfy' })).toBe(true)
     expect(isWorfyOwnServer({ name: 'plugin:example:server-1', source: 'worfy' })).toBe(false)
     expect(isWorfyOwnServer({ name: 'worfy-canvas', source: 'user' })).toBe(false)

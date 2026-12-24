@@ -77,8 +77,12 @@ export const reviewDraftSchema = z
     bodyBy: z.enum(['person', 'agent']).optional(),
     /** The verdict an Agent review suggested; never sent by itself. */
     suggestedEvent: reviewEventSchema.optional(),
-    /** The Agent review of the draft: the id of its Session (the app's id) and its state. */
-    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES) }).loose().optional(),
+    /**
+     * The Agent review of the draft: the id of its Session (the app's id) and its state. `run` — the id of the scheduled
+     * run that started the draft (worfy-polish ticket 372); `touched` — the person changed that draft or stopped its
+     * agent, so no later run replaces it. An Agent review the person starts over the draft drops both.
+     */
+    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES), run: z.string().optional(), touched: z.literal(true).optional() }).loose().optional(),
     /** The files marked Viewed: path → the blob sha it was viewed at. */
     viewed: z.record(z.string(), z.string()),
     state: z.enum(REVIEW_DRAFT_STATES),
@@ -117,6 +121,22 @@ export const submitPending = (draft: Pick<ReviewDraft, 'state' | 'error'>): bool
  */
 export const emptyReview = (draft: ReviewDraft): boolean =>
   draft.state === 'draft' && !submitPending(draft) && draft.payload.comments.length === 0 && draft.payload.body.trim() === '' && draft.agent === undefined
+
+/**
+ * Whether the draft is one a scheduled run started and no person changed since (worfy-polish ticket 372): only such a
+ * draft may give way to the draft of a later run. A comment, a summary or a Viewed mark of the person, a comment they
+ * deleted, a Stop, and any trace of a Submit make it theirs.
+ */
+export const untouchedRunDraft = (draft: ReviewDraft): boolean =>
+  draft.agent?.run !== undefined &&
+  draft.agent.touched !== true &&
+  draft.state === 'draft' &&
+  draft.error === undefined &&
+  draft.submittingAt === undefined &&
+  draft.payload.event === undefined &&
+  (draft.payload.body === '' || draft.bodyBy === 'agent') &&
+  draft.anchors.every((anchor) => anchor.by === 'agent') &&
+  Object.keys(draft.viewed).length === 0
 
 /** Why main refuses to change the texts of a draft whose Submit may be on GitHub (submitPending). */
 export const TEXTS_LOCKED = `${UNCONFIRMED} yet: its texts stay as they went until worfy finds it on GitHub, a Submit of them posts it, or you Discard the review`

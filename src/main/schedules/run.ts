@@ -22,6 +22,9 @@
 //   ADR-0094), in the worktree, unattended, with the run's approval policy (approval.ts, ticket 13) and the run's own
 //   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message. On Claude Code it
 //   gets the Project's private skills (worfy-polish 369; skills.ts); a read of them that fails goes on the line only.
+// - Its review drafts (worfy-polish 372; reviews.ts): a run on Claude Code may start review drafts in Review mode. The line
+//   lists them; no draft is started past the end of the run, whatever that end is, and each is ended with it. A Done
+//   run that started any is told of, once, with their number.
 // - The outcome (RunWatch): the end of the turn is Done; a request in park, a failed sign-in, Limits that ran out are
 //   Needs you — the Attention item and the notification go out at once, and a park without an answer ends the run as
 //   Needs you, with its 60 minutes as the reason only when they passed; an error of the turn or of the Session is
@@ -65,7 +68,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
@@ -74,10 +77,11 @@ import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
-import { SCHEDULED_RUN_VARIABLE } from '../vendors/session'
+import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
 import { removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees } from './repositories'
+import type { ReviewingRun, RunReviews } from './reviews'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
 import type { ProjectSkills } from './skills'
@@ -513,11 +517,13 @@ export type RunNotice = RunOutcome | { kind: 'missed-long'; count: number } | { 
 
 /**
  * The spec's table of failures (ADR-0118, item 9; confirmed by the owner 2026-12-03): which notice is an Attention item,
- * and which a notification. No notification on Done, Missed and a Skipped for the Limits or a run under way.
+ * and which a notification. No notification on Missed, a Skipped for the Limits or a run under way, and a Done without
+ * review drafts: `drafts`, those the run leaves in Review mode, are what a person does next (worfy-polish ticket 372).
  */
-export function noticeOf(notice: RunNotice): { item: ScheduleItemKind | null; notify: boolean } {
+export function noticeOf(notice: RunNotice, drafts = 0): { item: ScheduleItemKind | null; notify: boolean } {
   switch (notice.kind) {
     case 'done':
+      return { item: null, notify: drafts > 0 }
     case 'missed':
       return { item: null, notify: false }
     case 'needs-you':
@@ -581,6 +587,12 @@ function noticeText(notice: RunNotice, project: string): string {
       }
   }
 }
+
+/** The review drafts a run leaves in Review mode: those it finished, and those it did not. */
+const draftsLeft = (reviews: readonly RunReview[] | undefined): number => (reviews ?? []).filter(({ state }) => state === 'done' || state === 'stopped').length
+
+/** The words of them after the notice of the run; nothing without any. */
+const draftsText = (drafts: number): string => (drafts === 0 ? '' : `. ${drafts} review ${drafts === 1 ? 'draft waits' : 'drafts wait'} for you in Review mode`)
 
 /** An Attention item a Schedule raises (scheduleAttention). */
 export interface ScheduleItem {
@@ -648,6 +660,11 @@ export interface ScheduledRunDeps {
   /** The private skills of the Project at `root` (projectSkills); asked for a run on Claude Code alone. Never rejects. Absent: none. */
   skills?(root: string): Promise<ProjectSkills>
   startSession(start: RunSessionStart): Promise<RunSession>
+  /**
+   * The review drafts of a run on Claude Code (RunReviews, worfy-polish ticket 372); `known`: those of the line of a run a
+   * restart cut off. Absent: a run starts none.
+   */
+  reviews?(run: ReviewingRun, known: readonly RunReview[]): RunReviews
   attention: {
     raise(item: ScheduleItem): void
     /** Run `run` waits for a person no more: its own open items close, no other. */
@@ -674,16 +691,17 @@ export interface RunStarted {
 /**
  * The launch of a run's Session: unattended, with the run's policy, its push answer (judgePush, which the Claude
  * driver's hook asks), WORFY_SCHEDULED_RUN in every Auto-approval mode, Off too, and the folder of the Project's private
- * skills, null for none.
+ * skills, null for none. `reviews`: its way to start review drafts, and its id, which bin/pr-review-draft knows them by.
  */
-export function scheduleLaunch(approval: ScheduleApproval, privateSkills: string | null = null): SessionLaunch {
+export function scheduleLaunch(approval: ScheduleApproval, privateSkills: string | null = null, reviews: { run: string; start: ReviewStarter } | null = null): SessionLaunch {
   const { launch } = approval
   return {
     unattended: true,
     ...(privateSkills === null ? {} : { privateSkills }),
+    ...(reviews === null ? {} : { startReview: reviews.start }),
     approval: {
       mode: () => launch.mode(),
-      environment: () => ({ ...launch.environment(), [SCHEDULED_RUN_VARIABLE]: '1' }),
+      environment: () => ({ ...launch.environment(), [SCHEDULED_RUN_VARIABLE]: '1', ...(reviews === null ? {} : { [SCHEDULED_RUN_ID_VARIABLE]: reviews.run }) }),
       judge: (request, at) => launch.judge(request, at),
       parks: () => launch.parks?.() ?? true,
       judgePush: (request, at) => approval.judgePush(request, at),
@@ -700,6 +718,8 @@ interface Running {
   made: Pick<MadeWorktree, 'path' | 'branch' | 'base'> | null
   approval: ScheduleApproval | null
   session: RunSession
+  /** The review drafts it starts; null for a run that starts none (Codex). */
+  reviews: RunReviews | null
   watch: RunWatch
   /** Every id the Session had: each is unmarked at the end. */
   ids: Set<string>
@@ -726,6 +746,14 @@ function severalOf(line: ScheduledRun): { repository: string; worktree: string }
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** What the launch of a run's Session takes of its review drafts. */
+const launchedReviews = ({ id }: ScheduledRun, reviews: RunReviews | null): { run: string; start: ReviewStarter } | null => (reviews === null ? null : { run: id, start: reviews.start })
+
+/** `line` with the review drafts of its run; without the field when it has none. */
+function withReviews({ reviews: _before, ...line }: ScheduledRun, reviews: readonly RunReview[]): ScheduledRun {
+  return reviews.length === 0 ? line : { ...line, reviews: [...reviews] }
+}
 
 /** The scheduled runs of this Machine: at most one of each Schedule at a time. */
 export class ScheduledRuns {
@@ -798,7 +826,7 @@ export class ScheduledRuns {
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
     const several = severalOf(line)
     const cwd = several === null ? made?.path : line.worktree
-    if (resume === null || project === null || cwd === undefined || cwd === null || this.busy.has(scheduleId)) return ended(this.interrupted(schedule, project, line))
+    if (resume === null || project === null || cwd === undefined || cwd === null || this.busy.has(scheduleId)) return ended(await this.interrupted(schedule, project, line))
     this.busy.add(scheduleId)
     let approval: ScheduleApproval
     try {
@@ -806,17 +834,20 @@ export class ScheduledRuns {
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
       this.busy.delete(scheduleId)
-      return ended(this.interrupted(schedule, project, line))
+      return ended(await this.interrupted(schedule, project, line))
     }
     const skills = await this.skillsOf(schedule, project)
-    let session: RunSession
+    let session: RunSession | null = null
+    const reviews = this.reviewsOf(schedule, project, line, () => session?.sessionId() ?? line.sessionId ?? '')
+    // Before the Session's first word: its next command may write a draft it had begun.
+    await reviews?.takeUp()
     try {
-      session = await resume(scheduleLaunch(approval, skills.folder))
+      session = await resume(scheduleLaunch(approval, skills.folder, launchedReviews(line, reviews)))
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       this.busy.delete(scheduleId)
-      return ended(this.interrupted(schedule, project, line))
+      return ended(await this.interrupted(schedule, project, line, reviews))
     }
     const now = this.deps.now()
     const continuedAt = [...(line.continuedAt ?? []).filter((at) => at > now - CONTINUED_WINDOW_MS), now]
@@ -825,16 +856,41 @@ export class ScheduledRuns {
     // The request it waited on went with the process that asked.
     this.closeItem(schedule, line.id)
     this.log(`[schedules] ${schedule.id}: run ${line.id} continued after a restart`)
-    return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
+    return { line: current, ended: this.watch(schedule, project, current, made, approval, session, reviews) }
   }
 
-  /** A run a restart cut off and worfy did not continue: Interrupted, with a notification. */
-  private interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun): ScheduledRun {
-    const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
+  /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
+  private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
+    // Without a Project there is no folder to look for them in: a view that reads one marks it (PrReviewAgent.settled).
+    const reviews = opened ?? (project === null || line.reviews === undefined ? null : this.reviewsOf(schedule, project, line, () => line.sessionId ?? ''))
+    const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.put(schedule, ended)
     this.closeItem(schedule, line.id)
-    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id)
+    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews))
     return ended
+  }
+
+  /** The review drafts of the run of `line`; null on Codex, whose Sessions get no server of a run, and without the part of worfy that keeps them. */
+  private reviewsOf(schedule: Schedule, project: RunProject, line: ScheduledRun, sessionId: () => string): RunReviews | null {
+    if (schedule.vendor !== 'claude' || this.deps.reviews === undefined) return null
+    const changed = (reviews: readonly RunReview[]): void => {
+      const run = this.runs.get(schedule.id)
+      // Before the run is watched, or after its end: watch() and finish() put them on the line themselves.
+      if (run === undefined || run.finishing || run.line.id !== line.id) return
+      run.line = withReviews(run.line, reviews)
+      this.put(schedule, run.line)
+    }
+    return this.deps.reviews({ id: line.id, projectId: schedule.projectId, root: project.root, sessionId, changed }, line.reviews ?? [])
+  }
+
+  /** Ends the review drafts of the run of `line`; the line with how each of them ended. */
+  private async endReviews(line: ScheduledRun, reviews: RunReviews | null, over: 'done' | 'stopped'): Promise<ScheduledRun> {
+    if (reviews === null) return line
+    const ended = await reviews.end(over).catch((error: unknown) => {
+      this.log(`[schedules] the review drafts of run ${line.id} were not ended`, error)
+      return reviews.list()
+    })
+    return withReviews(line, ended)
   }
 
   /** Tells the person of a notice the scheduler found (a long Missed, a pause after three failures). */
@@ -895,11 +951,13 @@ export class ScheduledRuns {
     }
     const skills = await this.skillsOf(schedule, project)
     current = { ...current, ...skills.missing }
-    let session: RunSession
+    let session: RunSession | null = null
+    const reviews = this.reviewsOf(schedule, project, line, () => session?.sessionId() ?? '')
     try {
       // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
-      session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval, skills.folder), text: schedule.prompt })
+      session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval, skills.folder, launchedReviews(line, reviews)), text: schedule.prompt })
     } catch (error) {
+      await this.endReviews(current, reviews, 'stopped')
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
     }
@@ -907,7 +965,7 @@ export class ScheduledRuns {
     current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now(), ...sessionAccountFields(session.account) }
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
-    return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
+    return { line: current, ended: this.watch(schedule, project, current, made, approval, session, reviews) }
   }
 
   /** The private skills the run's Session gets, and what its line says when they could not be read; none for Codex, which loads no such folder. */
@@ -928,7 +986,7 @@ export class ScheduledRuns {
   }
 
   /** Follows the Session to the end of the run. */
-  private watch(schedule: Schedule, project: RunProject | null, line: ScheduledRun, made: Running['made'], approval: ScheduleApproval | null, session: RunSession): Promise<ScheduledRun> {
+  private watch(schedule: Schedule, project: RunProject | null, line: ScheduledRun, made: Running['made'], approval: ScheduleApproval | null, session: RunSession, reviews: RunReviews | null): Promise<ScheduledRun> {
     return new Promise<ScheduledRun>((done) => {
       const id = session.sessionId()
       const run: Running = {
@@ -938,6 +996,7 @@ export class ScheduledRuns {
         made,
         approval,
         session,
+        reviews,
         watch: new RunWatch(vendorLabel(schedule.vendor as VendorId), () => this.deps.now()),
         ids: new Set([id]),
         raised: 0,
@@ -950,6 +1009,11 @@ export class ScheduledRuns {
       }
       this.runs.set(schedule.id, run)
       markRunSession(id)
+      // One started before the run was watched: a fast agent, while the Session was still being opened.
+      if (reviews !== null && reviews.list().length > (line.reviews?.length ?? 0)) {
+        run.line = withReviews(line, reviews.list())
+        this.put(schedule, run.line)
+      }
       run.unobserve = session.observe((sessionId, event) => this.event(run, sessionId, event))
     })
   }
@@ -1002,6 +1066,8 @@ export class ScheduledRuns {
     run.finishing = true
     run.unobserve()
     this.stopGrace(run)
+    // No review starts past this moment, however long the Session takes to close or a person goes on in it.
+    run.reviews?.seal()
     const { schedule, session } = run
     let given: Promise<void> | null = null
     if (outcome.kind === 'needs-you') {
@@ -1019,10 +1085,12 @@ export class ScheduledRuns {
       await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
       if (run.project !== null) line = await this.cleanUp(run.project, line, run.made)
     }
+    // After the Session closed: the last command of its agent is in the drafts by then.
+    line = await this.endReviews(line, run.reviews, outcome.kind === 'done' ? 'done' : 'stopped')
     this.put(schedule, line)
     // Ended Needs you, it waits for a person still: its item stays, and says so.
     if (run.raised > 0 && outcome.kind !== 'needs-you') this.closeItem(schedule, line.id)
-    this.alert(schedule, run.project, outcome, session.sessionId(), line.id, line.id)
+    this.alert(schedule, run.project, outcome, session.sessionId(), line.id, line.id, draftsLeft(line.reviews))
     this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
@@ -1039,6 +1107,8 @@ export class ScheduledRuns {
     run.finishing = true
     run.unobserve()
     this.stopGrace(run)
+    // Its drafts stay as they are: the start after goes on with them, or ends them (afterRestart).
+    run.reviews?.seal()
     const { schedule, line } = run
     await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
     this.put(schedule, line)
@@ -1102,9 +1172,12 @@ export class ScheduledRuns {
     }
   }
 
-  /** The Attention item and the notification of a notice, by the table (noticeOf). `run`: the run whose item it is, the one that closes it. */
-  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string, run?: string): void {
-    const { item, notify } = noticeOf(notice)
+  /**
+   * The Attention item and the notification of a notice, by the table (noticeOf). `run`: the run whose item it is, the one
+   * that closes it. `drafts`: the review drafts it leaves, named in the one note of the run.
+   */
+  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string, run?: string, drafts = 0): void {
+    const { item, notify } = noticeOf(notice, drafts)
     const text = noticeText(notice, project?.name ?? 'its Project')
     try {
       if (item !== null) {
@@ -1119,7 +1192,7 @@ export class ScheduledRuns {
           ...(run === undefined ? {} : { run }),
         })
       }
-      if (notify) this.deps.notify({ title: schedule.name, body: text, sessionId, ...(sessionId === null || project === null ? {} : { root: project.root }) })
+      if (notify) this.deps.notify({ title: schedule.name, body: `${text}${draftsText(drafts)}`, sessionId, ...(sessionId === null || project === null ? {} : { root: project.root }) })
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: could not tell of ${notice.kind}`, error)
     }

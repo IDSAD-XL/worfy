@@ -18,8 +18,12 @@
 //   - verdict: the verdict the agent suggests (`suggestedEvent`). The person chooses the verdict in worfy; this never
 //     sets `payload.event`.
 //   - done: the agent's writing is over (`agent.state: done`).
+// In a scheduled run (WORFY_SCHEDULED_RUN=1) only a draft that run started and still writes is changed: worfy names the
+// run in the draft (`agent.run`) and in WORFY_SCHEDULED_RUN_ID. A draft of the person, of an Agent review they started or of
+// another run is refused, and so is one whose review is done.
 // The comments and the summary of the person are never changed. Refused, with nothing written: no draft, a draft
-// being submitted or submitted, and an Agent review the person stopped (Stop or Take over in worfy).
+// being submitted or submitted, and an Agent review the person stopped (Stop or Take over in worfy; in a draft of a
+// scheduled run also by a change of theirs).
 //
 // The draft file has two writers, worfy's main process and this script. Each takes the lock `<file>.lock` (a file
 // created only when it does not exist yet) for its read, change and write, writes a temporary file beside the draft
@@ -60,6 +64,8 @@ const REFUSED_TRIES = 5
 const MAX_CHARS = 65_536
 const REPO = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/
 const VERDICTS = { comment: "COMMENT", approve: "APPROVE", request_changes: "REQUEST_CHANGES" }
+/** The scheduled run this Session is, by its id; "" for one that got none (no review drafts), null outside a run. */
+const RUN = process.env.WORFY_SCHEDULED_RUN === "1" ? process.env.WORFY_SCHEDULED_RUN_ID || "" : null
 const BUSY = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"])
 
 const die = (code, msg) => {
@@ -90,6 +96,8 @@ const pull = REPO.exec(slug)
 if (!pull) die(2, `the pull request must be <owner>/<name>#<N>, got ${JSON.stringify(slug)}\n${USAGE}`)
 const repo = `${pull[1]}/${pull[2]}`
 const pr = Number(pull[3])
+
+const NO_DRAFT = `there is no review draft of ${slug}: ${RUN === null ? "worfy creates it when it starts the Agent review" : "start it with the tool review_draft_start first"}`
 
 /** The text argument: `-` reads stdin, without one line end at its very end. */
 function textOf(value, what) {
@@ -184,6 +192,9 @@ function parse(text) {
 function apply(draft) {
     if (draft.state !== "draft") die(1, `the review is ${draft.state}: nothing written`)
     if (isObject(draft.agent) && draft.agent.state === "stopped") die(1, "Agent review was stopped in worfy (Stop or Take over): nothing written")
+    // Named by its run, so a run never writes into the draft of a person, of their Agent review or of another run.
+    if (RUN !== null && (!isObject(draft.agent) || RUN === "" || draft.agent.run !== RUN)) die(1, "this scheduled run did not start this review draft: nothing written")
+    if (RUN !== null && draft.agent.state !== "writing") die(1, "the review is done: nothing written")
     if (request.kind === "comment") {
         const { path: where, line, side, start, body } = request
         const first = start ?? line
@@ -225,7 +236,7 @@ function takeLock() {
         try {
             fd = fs.openSync(lock, "wx")
         } catch (e) {
-            if (e.code === "ENOENT") die(1, `there is no review draft of ${slug}: worfy creates it when it starts the Agent review`)
+            if (e.code === "ENOENT") die(1, NO_DRAFT)
             // Windows refuses with EPERM too while a lock is being deleted, gone when we look: only refusals in a row count.
             refused = e.code !== "EEXIST" && !lockThere() ? refused + 1 : 0
             if (!BUSY.has(e.code) || refused >= REFUSED_TRIES) die(2, `cannot lock the review draft ${file}: ${e.message}`)
@@ -273,7 +284,7 @@ let before
 try {
     before = fs.readFileSync(file, "utf8")
 } catch (e) {
-    if (e.code === "ENOENT") die(1, `there is no review draft of ${slug}: worfy creates it when it starts the Agent review`)
+    if (e.code === "ENOENT") die(1, NO_DRAFT)
     die(2, `cannot read the review draft ${file}: ${e.message}`)
 }
 parse(before)

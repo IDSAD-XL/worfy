@@ -2,13 +2,16 @@
 // the kind, the outcome with its reason, how long it took, its Session, branch and PR, that it started offline, and that
 // its worktree is kept. Remove worktree asks first (RemoveWorktreeDialog, worfy-polish 218). A run over several
 // repositories (worfy-polish 343) has a line of each under it: its PR, that it started offline, and what it left there. A
-// run whose Project's private skills could not be read says why (worfy-polish 369).
+// run whose Project's private skills could not be read says why (worfy-polish 369). A run that started review drafts says how
+// many pull requests it reviewed and leads to each in the Pull requests view (worfy-polish 372).
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
+import type { RunRepositoryLine, RunReview, ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { runDuration } from '../flight-recorder/stop-toast'
 import { invoke } from '../ipc'
+import { openPrInboxOf } from '../pr-inbox/open'
+import { activeProject, projectsNow } from '../projects/useProjects'
 import type { OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openSessionInProject } from '../session/open-in-project'
@@ -16,7 +19,7 @@ import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
 import { readSchedules, reasonOf } from './useSchedules'
-import { dateWords, kindWords, outcomeWords, prWords, repositoryWords } from './words'
+import { dateWords, kindWords, outcomeWords, prWords, repositoryWords, reviewsWords, reviewWords } from './words'
 
 export interface ScheduleHistoryProps {
   /** A new object after each reading of the list: the history is then asked for again. */
@@ -95,6 +98,42 @@ function PrLink({ url }: { url: string }) {
   )
 }
 
+/** Shows the pull request in the Pull requests view of its Project, where its row leads to the draft in Review mode. */
+async function openReview(projectId: string, { repo, pr }: RunReview): Promise<void> {
+  const refused = await openPrInboxOf(projectId, activeProject(projectsNow())?.id, { repo, number: pr })
+  if (refused !== undefined) showToast({ kind: 'error', text: reasonOf('projects.open', refused) })
+}
+
+/** The review drafts the run started, each a way to its pull request while the Project is in the list. */
+function RunReviews({ reviews, running, projectId, projectKnown }: { reviews: readonly RunReview[]; running: boolean; projectId: string; projectKnown: boolean }) {
+  const titleId = useId()
+  return (
+    <div data-testid="run-reviews">
+      <p id={titleId} className="w-sch-run__reviewed">
+        {reviewsWords(reviews, running)}
+      </p>
+      <ul className="w-sch-run__reviews" aria-labelledby={titleId}>
+        {reviews.map((review) => {
+          const name = `${review.repo}#${review.pr}`
+          const words = reviewWords(review)
+          return (
+            <li key={name} className="w-sch-run__review" data-testid="run-review">
+              {projectKnown ? (
+                <Button variant="link" title="Show it in Pull requests" onClick={() => void openReview(projectId, review)}>
+                  {name}
+                </Button>
+              ) : (
+                <span className="w-sch-muted">{name}</span>
+              )}
+              {words !== null ? <span className="w-sch-muted">{words}</span> : null}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 /** `git fetch` failed in the repository of the run, or in this one of several. */
 function Offline() {
   return (
@@ -146,6 +185,7 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
           {`Without the project's skills: ${run.skillsMissing}`}
         </p>
       ) : null}
+      {run.reviews !== undefined && run.reviews.length > 0 ? <RunReviews reviews={run.reviews} running={run.outcome === null} projectId={schedule.projectId} projectKnown={projectKnown} /> : null}
       <div className="w-sch-run__links">
         {session === 'missing' ? (
           <span className="w-sch-muted" data-testid="run-no-session">
