@@ -29,39 +29,75 @@ async function rebasedBranch(gitDir: string): Promise<string | null> {
 - Требование: [Что делаем](../issues/389-changes-во-время-rebase-и-при-сбое-git-не-показывает-чужое.md#что-делаем)
 - Риски и пробелы test-ов: rebase отсоединённого HEAD пишет в файл «detached HEAD», это не ветка, случай проверен. `git bisect` тоже отсоединяет HEAD, он читается как прежде.
 
-## 3. Кого спрашивать
+## 3. Один запуск git на любое число worktree
 
-Code: `src/main/changes/subjects.ts:183-192` · key lines: 187, 188, 190, 191
+Code: `src/main/changes/subjects.ts:104-121` · key lines: 106, 109, 111, 116, 117
 
 ```ts
-  const worktreeOf = async (listed: WorktreeEntry[], checkout: string) => {
-    const ours = async (entries: WorktreeEntry[]) => (await Promise.all(entries.map((entry) => placed(entry, checkout)))).flatMap((entry) => (entry !== null && branchNamesTicket(entry.branch, ticket) ? [entry] : []))
+async function rebasedWorktrees(checkout: string, run: GitRunner): Promise<{ path: string; branch: string }[]> {
+  const line = (text: string): string => text.replace(/\r?\n$/u, '')
+  const common = resolve(checkout, line(await run(checkout, ['rev-parse', '--git-common-dir'])))
+  // As git names the main worktree in its list: the folder of `.git`, or a git directory that lies elsewhere.
+  const main = basename(common) === '.git' ? dirname(common) : common
+  const linked = (await readdir(join(common, 'worktrees')).catch(() => [])).map((name) => join(common, 'worktrees', name))
+  const found = await Promise.all(
+    [common, ...linked].map(async (gitDir) => {
+      const branch = await rebasedBranch(gitDir)
+      if (branch === null) return []
+      if (gitDir === common) return [{ path: main, branch }]
+      // `<worktree>/.git`; from the git directory itself with worktree.useRelativePaths.
+      const link = line(await readFile(join(gitDir, 'gitdir'), 'utf8').catch(() => ''))
+      return link === '' ? [] : [{ path: dirname(resolve(gitDir, link)), branch }]
+    }),
+  )
+  return found.flat()
+}
+```
+
+- Что делает: спрашивает у git общую git-папку, дальше читает файлы: состояние rebase checkout-а и каждого worktree, а папку worktree — из `gitdir`.
+- Почему здесь: первая версия запускала git в каждом отсоединённом worktree сразу; review раунда 1 потребовало, чтобы число запусков от них не зависело.
+- Без него: в репозитории со 164 отсоединёнными worktree каждое чтение запускало бы 164 git-а.
+- Требование: [Что делаем](../issues/389-changes-во-время-rebase-и-при-сбое-git-не-показывает-чужое.md#что-делаем)
+- Риски и пробелы test-ов: опирается на раскладку git-папки (`worktrees/*/gitdir`). Относительный `gitdir` записан в test-е руками, а не git-ом 2.48.
+
+## 4. Кому отдать папку
+
+Code: `src/main/changes/subjects.ts:202-215` · key lines: 206, 208, 209, 212, 214
+
+```ts
+  const worktreeOf = async (listed: TicketWorktree[], checkout: string): Promise<TicketWorktree | undefined> => {
     const isNamed = ({ branch }: { branch: string }): boolean => branch === ticket.branch
-    const attached = await ours(listed.filter(({ branch }) => branch !== null && branchNamesTicket(branch, ticket)))
+    const kept = await Promise.all(listed.map(async (entry) => ({ ...entry, path: await folderOf(entry.path, `refs/heads/${entry.branch}`, checkout) })))
+    const attached = kept.filter((entry): entry is TicketWorktree => entry.path !== null)
     const sure = ticket.branch ? attached.find(isNamed) : attached[0]
     if (sure) return sure
-    // Each detached worktree costs a run of git: they are asked only when no attached one is the answer already.
-    const rebased = await ours(listed.filter(({ branch }) => branch === null))
-    return rebased.find(isNamed) ?? attached[0] ?? rebased[0]
+    const held = (await rebasedWorktrees(checkout, run)).filter(({ branch }) => ours(branch))
+    const rebased = held.find(isNamed) ?? (attached[0] ? undefined : held[0])
+    const path = rebased ? await folderOf(rebased.path, 'HEAD', checkout) : null
+    if (path === null) return attached[0]
+    const [head, ref] = (await run(path, ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD'])).split(/\r?\n/u)
+    // Another branch was checked out there since: the rebase was left behind, though its files are still in place.
+    return ref === 'HEAD' || ref === `refs/heads/${rebased!.branch}` ? { path, branch: rebased!.branch, head: head! } : attached[0]
   }
 ```
 
-- Что делает: сначала ищет worktree, где ветка Ticket-а открыта. Если ответ ещё не ясен, спрашивает отсоединённые; ветка строки `Branch:` побеждает.
-- Почему здесь: рядом с прежним выбором worktree; причина порядка — в комментарии: каждый отсоединённый worktree стоит запуска git.
-- Без него: либо rebase не виден, либо каждое чтение запускает git во всех отсоединённых worktree.
+- Что делает: сначала берёт worktree, где ветка открыта; иначе ищет rebase, который её держит, и спрашивает в его папке `HEAD`. Отказ git-а здесь отклоняет promise и становится `error`.
+- Почему здесь: рядом с прежним выбором worktree. Причина проверки `ref` — в комментарии: файлы брошенного rebase остаются на месте.
+- Без него: либо rebase не виден, либо Ticket получает папку, где уже открыта другая ветка.
 - Требование: [Что делаем](../issues/389-changes-во-время-rebase-и-при-сбое-git-не-показывает-чужое.md#что-делаем)
-- Риски и пробелы test-ов: если git отказывает внутри самого отсоединённого worktree, ветка неизвестна и читаются её commit-ы.
+- Риски и пробелы test-ов: брошенный rebase, после которого HEAD снова отсоединён, от настоящего не отличается; записано в «Итог».
 
-## 4. Отказ git или папка вне git
+## 5. Отказ git или папка вне git
 
-Code: `src/main/changes/subjects.ts:202-207` · key lines: 204, 205
+Code: `src/main/changes/subjects.ts:225-231` · key lines: 227, 228, 230
 
 ```ts
       const list = watched(run)
-      const listed = await listWorktrees(path, list.run, true).catch(() => [])
+      const listed = await ticketWorktrees(path, list.run, true, ours).catch(() => [])
       const refused = list.failure()
       if (refused !== null) return refused.code === 128 && !(await insideRepository(path)) ? null : unread(refused.message)
-      const worktree = await worktreeOf(listed, path)
+      const worktree = await worktreeOf(listed, path).catch((error: Error) => error)
+      if (worktree instanceof Error) return unread(worktree.message)
       if (worktree) return { repo: name, checkout: path, cwd: nativePath(worktree.path, platform), kind: 'worktree', branch: worktree.branch, head: 'HEAD', headSha: worktree.head }
 ```
 
@@ -71,7 +107,7 @@ Code: `src/main/changes/subjects.ts:202-207` · key lines: 204, 205
 - Требование: [Что делаем](../issues/389-changes-во-время-rebase-и-при-сбое-git-не-показывает-чужое.md#что-делаем)
 - Риски и пробелы test-ов: отказ подменён stub-ом, настоящей папки другого владельца в test-ах нет.
 
-## 5. Все commit-ы запроса
+## 6. Все commit-ы запроса
 
 Code: `src/main/ipc/changes.ts:90-93` · key lines: 91, 92
 
@@ -88,26 +124,26 @@ function prCommits(pr: ChangesPrRef, scope: ChangesScope): string[] {
 - Требование: [Что делаем](../issues/389-changes-во-время-rebase-и-при-сбое-git-не-показывает-чужое.md#что-делаем)
 - Риски и пробелы test-ов: имя ветки вместо SHA сюда не попадает, такой запрос отвечает как раньше.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
-Ответ `ticketWorktrees` для Board и watch прежний, это держит test в `test/contract/workflow-reader.test.ts`. Слова ошибки базы (`src/main/changes/base.ts`) и renderer
+`src/main/workflow/reader.ts` не изменён: ответ для Board и watch прежний, это держит test в `test/contract/workflow-reader.test.ts`. Слова ошибки базы (`src/main/changes/base.ts`) и renderer
 не тронуты: ошибку репозитория экран уже показывал.
 
-## 7. Как проверено
+## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts test/contract/changes-pr.test.ts` — exit 0; без исправления 11 test-ов красные.
+- `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts test/contract/changes-pr.test.ts` — exit 0; без исправления test-ы трёх пунктов красные.
 - Новые test-ы с `--repeats 9` — exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
-- 24 mutant-а, все красные. gate fast не запускался: полный run делает CI.
+- 30 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
-### 1. Почему во время rebase head — это `HEAD` worktree-а, а не ветка?
-Ответ: ветка до конца rebase указывает на старые commit-ы, а в папке уже новая база. Поэтому отсоединённая запись остаётся worktree-ом, и `head` у неё `HEAD`.
-Строки: `src/main/changes/subjects.ts:202-207`
+### 1. Почему имя ветки читается из файлов, а не спрашивается у git в каждом worktree?
+Ответ: запусков git было бы столько же, сколько отсоединённых worktree. Общая git-папка узнаётся одним запуском, остальное лежит в ней файлами.
+Строки: `src/main/changes/subjects.ts:104-121`
 
 ### 2. Почему кода 128 мало, чтобы сказать «вне git»?
 Ответ: тем же кодом git отказывает в папке другого владельца. Различает их наличие `.git` в папке или выше.
-Строки: `src/main/changes/subjects.ts:202-207`
+Строки: `src/main/changes/subjects.ts:225-231`
 
 ### 3. Почему All changes того же PR остаётся локальным, когда Since my review уходит на GitHub?
 Ответ: All changes нужны только head и base, а Since my review называет ещё commit, на котором начато review.

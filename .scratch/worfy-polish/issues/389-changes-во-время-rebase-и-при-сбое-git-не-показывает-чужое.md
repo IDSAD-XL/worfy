@@ -31,10 +31,13 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [ ] Test-ы на настоящем git для пунктов 1 и 3 (merge- и apply-rebase) и с подменённым отказом для пункта 2; красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts test/contract/changes-pr.test.ts` exit 0 · mac - · dc9e4fd6c780f95506f7d7997becdd121df36102
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts test/contract/changes-pr.test.ts` exit 0 · mac - · 6f819e35235728c29d6990c31d81dcb92a5d9d97
 - [ ] Test: отсоединённый HEAD без rebase и папка вне git читаются, как прежде.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts` exit 0 · mac - · dc9e4fd6c780f95506f7d7997becdd121df36102
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts` exit 0 · mac - · 6f819e35235728c29d6990c31d81dcb92a5d9d97
 - [ ] Прежние test-ы Changes и workflow reader зелёные, mutant-ы красные. `docs/features/changes.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes- test/unit/changes- test/contract/workflow- test/unit/workflow-` exit 0 · mac - · dc9e4fd6c780f95506f7d7997becdd121df36102
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes- test/unit/changes- test/contract/workflow- test/unit/workflow-` exit 0 · mac - · 6f819e35235728c29d6990c31d81dcb92a5d9d97
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -44,9 +47,9 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 ## Итог
 
-**Worktree посреди rebase.** `git worktree list` даёт такую запись без ветки, поэтому `subjects.ts` спрашивает git в самом worktree, где его git-папка, и берёт
-ветку из `rebase-merge/head-name` или `rebase-apply/head-name`. Работает и для самого checkout-а, и для checkout-а с `--separate-git-dir`. Отсоединённые
-worktree спрашиваются, только когда обычный worktree Ticket-а не нашёлся: каждый стоит одного запуска git.
+**Worktree посреди rebase.** Changes один раз спрашивает у git общую git-папку репозитория и читает из неё файлы: `rebase-merge/head-name` или
+`rebase-apply/head-name` самого checkout-а и каждого worktree, а папку worktree — из его `gitdir`. Работает и для submodule, `--separate-git-dir` и worktree
+bare-репозитория. Файлы читаются, только когда обычный worktree Ticket-а не нашёлся.
 
 **Какие base и head показаны.** Head — `HEAD` worktree, до которого дошёл rebase, base — merge-base с этим `HEAD`. Видны уже перенесённые commit-ы, конфликт
 и незакоммиченное; ещё не перенесённых commit-ов нет, пока rebase не пойдёт дальше. Вариант «head — старая ветка» отвергнут: diff worktree-а против неё
@@ -58,10 +61,13 @@ worktree спрашиваются, только когда обычный worktr
 
 **«Show new commits».** Локальный git читает PR, только если в нём есть head, base и commit, который называет scope (Since my review или Commit), иначе GitHub.
 
-**Workflow reader.** Чтение списка вынесено в `listWorktrees`, `ticketWorktrees` отбирает из него то же, что раньше; Board и watch не изменились.
+**Workflow reader** не изменён (`src/main/workflow/reader.ts` тот же, что на main).
 
-**Не сделано.** Если git отказывает только внутри worktree, а в checkout-е отвечает, ошибка по-прежнему из `base.ts` («No base branch in …»), а worktree посреди
-rebase в этом случае читается как ветка.
+**Не сделано.** Если git отказывает только внутри обычного worktree, ошибка по-прежнему из `base.ts` («No base branch in …»). Если rebase брошен и в той же
+папке сделан `git checkout --detach`, папка остаётся за веткой rebase, пока его не прервали: сам git тоже считает, что rebase идёт.
 
-Test-ы: `test/contract/changes-read.test.ts`, `test/contract/changes-pr.test.ts`, `test/contract/workflow-reader.test.ts`. 24 mutant-а, все красные. gate fast не
+**После review (раунд 1).** Раньше git запускался сразу во всех detached worktree; теперь число запусков от их числа не зависит, это держит test (1 и 12
+worktree). git, который отказал в папке rebase, даёт `error`, а не старые commit-ы. Rebase, брошенный ради другой ветки в той же папке, папку не держит.
+
+Test-ы: `test/contract/changes-read.test.ts`, `test/contract/changes-pr.test.ts`, `test/contract/workflow-reader.test.ts`. 30 mutant-ов, все красные. gate fast не
 запускался: полный run делает CI. На Windows локально не проверялось.
