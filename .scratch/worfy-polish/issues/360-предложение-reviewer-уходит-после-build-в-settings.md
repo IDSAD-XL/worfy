@@ -20,11 +20,24 @@ Source: чтение `src/renderer/projects/review-offer.ts` на main `1c6ffd71
 
 ## Готово, когда
 
-- [ ] Test: «Build» в Project settings при открытом предложении: toast ушёл, Session генератора одна, «Later» не записан; второе окно тоже закрывает.
-- [ ] Test: сборка отклонена: toast на месте.
-- [ ] Mutant-ы красные.
+- [x] Test: «Build» в Project settings при открытом предложении: toast ушёл, Session генератора одна, «Later» не записан; второе окно тоже закрывает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-shell.test.tsx test/unit/review-offer-toast.test.ts test/contract/projects.test.ts --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Test: сборка отклонена: toast на месте.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-shell.test.tsx test/contract/projects.test.ts --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-shell.test.tsx test/unit/review-offer-toast.test.ts test/contract/projects.test.ts` exit 0, exit 1 on each of 5 mutants · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/projects/review-offer.ts`, `src/renderer/shell/ProjectSettings.tsx`
+
+## Итог
+
+После удачного `projects.reviewer.build` main посылает во все окна событие `projects.reviewer.building` с id Project-а, и toast предложения
+закрывается без записи «Later». Окно, в котором нажали «Build» в Project settings, закрывает свой toast сразу: main старой версии на Linked machine
+события не посылает. Если settings открыты для Project-а другой Machine, toast этой Machine остаётся: id Project-ов на двух Machine могут совпасть.
+Отказ сборки ничего не посылает и toast не трогает.
+
+Отдельное событие, а не поле в `projects.reviewer.offer`: окно старой версии приняло бы его за новое предложение, а неизвестное событие
+пропускает. Кроме файлов из «Где в коде» изменены `src/shared/ipc/projects.ts` и `src/main/ipc/projects.ts`.

@@ -30,14 +30,41 @@ Source: чтение `src/renderer/session/` и `src/renderer/changes/` на mai
 
 ## Готово, когда
 
-- [ ] Test: новый комментарий и правка, начатые в Session A: в Session B popover-а нет, её tray пуст; в A текст на месте, Save пишет в A.
-- [ ] Test: Session получила настоящий id при открытом popover-е: текст на месте, Save пишет в неё.
-- [ ] Test: Masking скрыл значение в комментарии: после ответа агента строки «Waiting to send» нет; сообщение убрано из очереди — комментарии снова в tray.
-- [ ] Test: ответ `agent.send` без нового поля: раунд без скрытых значений узнаётся, как сейчас.
-- [ ] Test: новый Orchestrator у того же Node: комментарии к коду видны и уходят ему один раз; комментарии к сообщениям у прежней Session.
-- [ ] Mutant-ы красные.
+- [x] Test: новый комментарий и правка, начатые в Session A: в Session B popover-а нет, её tray пуст; в A текст на месте, Save пишет в A.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/quote-comments-ui.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Test: Session получила настоящий id при открытом popover-е: текст на месте, Save пишет в неё.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Test: Masking скрыл значение в комментарии: после ответа агента строки «Waiting to send» нет; сообщение убрано из очереди — комментарии снова в tray.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/contract/masking-send.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Test: ответ `agent.send` без нового поля: раунд без скрытых значений узнаётся, как сейчас.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/contract/agent-quote-comments.test.ts --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Test: новый Orchestrator у того же Node: комментарии к коду видны и уходят ему один раз; комментарии к сообщениям у прежней Session.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx test/unit/session-view.test.tsx test/unit/quote-store.test.tsx --repeats 9` exit 0 · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
+- [x] Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/changes-tray.test.tsx test/unit/quote-store.test.tsx test/unit/quote-comments-ui.test.tsx test/contract/masking-link.test.ts test/contract/masking-send.test.ts` exit 0, exit 1 on each of 12 mutants · mac - · 078e16e9941966c42a3dbab25b98b0ba6e42b592
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/SessionView.tsx`, `src/renderer/changes/line-comments.tsx`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`
+
+## Итог
+
+**Popover своей Session.** Popover-ы лежат в `quote-store.ts` по тому же ключу, что и комментарии Session, только в памяти окна: другая Session
+его не показывает, restart закрывает. Картинка, которую читали при уходе в другую Session, попадает в свой popover. Если комментарий правки
+за это время ушёл или удалён, Save говорит об этом, а следующий Save кладёт текст новым комментарием, как в Changes.
+
+**Временный id.** Временный id — это `pending-…`, `starting-…` или собственный uuid worfy у новой Session Codex: в её log-е ещё нет события `init`.
+Когда main называет настоящий id, к нему переходят комментарии, ожидающие раунды и popover. `/clear` — другая беседа, там ничего не переносится.
+
+**Отправленный раунд.** Окно просит у `agent.send` поле `text` флагом `answerText` и ждёт этот текст в transcript-е и в очереди. Поле приходит
+только по просьбе: старая версия worfy на Linked machine проверяет ответ своей схемой и отклонила бы его, а человек отправил бы сообщение второй
+раз. Окну Linked machine текст отдаётся замаскированным. Main старой версии текста не называет: раунд ждёт составленный текст, как раньше, поэтому
+там комментарий со скрытым значением всё ещё остаётся в «Waiting to send».
+
+**Новый Orchestrator.** Неотправленные комментарии к коду переходят к Session, которая сейчас на Node, всех Ticket-ов сразу. Это делает то окно
+просмотра, которое узнало о ней первым: Session view, Changes после Refresh или сам Send. Комментарии к сообщениям и ожидающие раунды остаются
+у прежней Session. Отправленный раунд записывается в localStorage сразу: после сбоя окна он не вернётся в tray.
+
+Кроме файлов из «Где в коде» изменены `src/main/agent/session.ts` и `src/main/agent/session/run.ts` (текст после Masking известен только там),
+`src/renderer/session/quote-store.ts`, `src/renderer/session/quote-comments.ts` и `src/renderer/session/store.ts` (событие `renamed`).
