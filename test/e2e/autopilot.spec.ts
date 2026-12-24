@@ -406,7 +406,7 @@ async function contrast(target: Locator): Promise<number> {
 /** The Run history screen is on, at `run`; Esc takes the window back to the Canvas. */
 async function expectHistoryAt(window: Page, run: string): Promise<void> {
   await expect(window.getByTestId('run-history')).toBeVisible()
-  await expect(window.getByTestId('run-history-choose')).toHaveValue(run)
+  await expect(window.getByTestId('run-history-choose')).toHaveAttribute('data-value', run)
   await expect(window.getByTestId('run-history-epic')).toHaveText(EPIC)
   await window.keyboard.press('Escape')
   await expect(window.getByTestId('run-history')).toBeHidden()
@@ -541,7 +541,10 @@ test('the stop of a Run: a toast with its count that stays; "Open history", "His
     const later = await openRun({ project: PROJECT, epic: 'other' }, { env: { WORFY_DATA_DIR: dataDir }, now: () => new Date(Date.now() + 3_600_000) })
     await later.append({ kind: 'run-stopped', reason: 'user-stop' })
     await toast.getByRole('button', { name: 'Open history' }).click()
-    await expect(window.getByTestId('run-history-choose').locator('option')).toHaveCount(3)
+    await window.getByTestId('run-history-choose').click()
+    await expect(window.getByTestId('run-history-choose-list').getByRole('option')).toHaveCount(3)
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('run-history-choose-list')).toBeHidden()
     await expectHistoryAt(window, next)
     await history.click()
     await expectHistoryAt(window, next)

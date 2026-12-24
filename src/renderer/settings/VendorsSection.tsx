@@ -21,6 +21,8 @@ import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, sameAccountLabel, ty
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { VendorBadge } from '../session/VendorBadge'
+import { Checkbox } from '../theme/kit/Checkbox'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import type { SettingsGroup, SettingsIconName } from './sections'
 import { openAccountSignInTerminal } from './sign-in-terminal'
 
@@ -57,7 +59,7 @@ const styles = {
   },
   accountLabel: { fontSize: 'var(--text-12)', fontWeight: 600, color: 'var(--text)' },
   field: { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
-  choice: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-12)', color: 'var(--text)' },
+  choices: { display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1) var(--space-4)' },
   input: {
     font: 'inherit',
     fontSize: 'var(--text-12)',
@@ -386,29 +388,24 @@ export function AddAccountFlow({ vendor, accounts, onChanged, onClose }: { vendo
         </>
       ) : step.kind === 'folder' ? (
         <>
-          <label style={styles.choice}>
-            <input type="radio" name="vendor-account-folder" checked={folderKind === 'new'} onChange={() => setFolderKind('new')} />
-            New folder
-          </label>
+          <RadioGroup aria-label="Folder of the account" style={styles.choices} value={folderKind} onValueChange={setFolderKind}>
+            <RadioOption value="new">New folder</RadioOption>
+            <RadioOption value="existing">Use existing folder</RadioOption>
+          </RadioGroup>
           {folderKind === 'new' ? (
             <>
               <p style={styles.note} data-testid="vendor-add-account-new-folder">
                 New folder: {newFolder ?? '…'}
               </p>
-              <label style={styles.choice}>
-                <input type="checkbox" checked={copySettings} onChange={(event) => setCopySettings(event.target.checked)} />
+              <Checkbox checked={copySettings} onCheckedChange={setCopySettings}>
                 Copy settings from "{firstNeedsLabel ? firstLabel.trim() : (first?.label ?? '')}"
-              </label>
+              </Checkbox>
               <p style={styles.note}>
                 {vendor === 'codex' ? 'AGENTS.md, prompts and skills' : 'CLAUDE.md, settings without the status line, skills, agents, commands and plugins'}, once. Never MCP servers,
                 the sign-in, transcripts, history or memory.
               </p>
             </>
           ) : null}
-          <label style={styles.choice}>
-            <input type="radio" name="vendor-account-folder" checked={folderKind === 'existing'} onChange={() => setFolderKind('existing')} />
-            Use existing folder
-          </label>
           {folderKind === 'existing' ? (
             <label style={styles.field}>
               Folder
