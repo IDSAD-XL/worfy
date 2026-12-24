@@ -117,6 +117,8 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['cmd //c bash -c "x; git push"', 'git push'],
   // UTF-16 in base64: git push.
   ['pwsh -NoProfile -enc ZwBpAHQAIABwAHUAcwBoAA==', 'git push'],
+  ['pwsh gh pr comment 5 -b y -e x', 'gh pr comment'],
+  ['pwsh -Command git push -e x', 'git push'],
   ['fish -c "git push"', 'git push'],
   // Words before the command.
   ['sudo -u ci git push', 'git push'],

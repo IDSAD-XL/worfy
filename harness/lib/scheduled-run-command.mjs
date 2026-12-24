@@ -588,10 +588,10 @@ function scriptsOf(program, args, input) {
   }
   if (program === "pwsh" || program === "powershell") {
     const encoded = args.findIndex((arg) => /^-(ec|e|en[a-z]*)$/i.test(arg) && "-encodedcommand".startsWith(arg.toLowerCase().replace(/^-ec$/, "-e")));
-    if (encoded >= 0) return { scripts: [Buffer.from(args[encoded + 1] ?? "", "base64").toString("utf16le")], language: "powershell" };
+    const decoded = encoded < 0 ? [] : [Buffer.from(args[encoded + 1] ?? "", "base64").toString("utf16le")];
     const flag = args.findIndex((arg) => arg.length > 1 && "-command".startsWith(arg.toLowerCase()));
     const script = flag < 0 ? wordsWithoutFlag(args) : args.slice(flag + 1).join(" ");
-    return { scripts: script === "" || script === "-" ? input : [script], language: "powershell" };
+    return { scripts: [...decoded, ...script === "" || script === "-" ? input : [script]], language: "powershell" };
   }
   let command = false;
   let stdin = false;
