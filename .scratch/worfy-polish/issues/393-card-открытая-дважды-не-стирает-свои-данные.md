@@ -27,8 +27,10 @@ Source: чтение кода 2026-12-24, подтверждено красны�
 
 - [x] Test-ы на оба пункта, красные без исправления; test на две копии, которые пишут по таймеру, и на второе окно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/card-copies.test.tsx test/contract/card-data.test.ts test/contract/card-bridge.test.ts test/contract/card-api.test.ts test/contract/trash.test.ts --repeats 9` exit 0 · mac - · bd1e7bf26afcb6d59b017705c6c1ba49a2972af5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/card-copies.test.tsx test/contract/card-data.test.ts test/contract/card-bridge.test.ts test/contract/card-api.test.ts test/contract/trash.test.ts --repeats 9` exit 0 · mac - · 610fd78aa6e7d8203194115ce3e794e12fe76693
 - [x] Прежние test-ы Cards, focus mode и корзины зелёные, mutant-ы красные. `docs/features/cards.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 100 test files around Cards, Canvas, focus mode, the trash and the Project panel exit 0; 28 mutants red · mac - · bd1e7bf26afcb6d59b017705c6c1ba49a2972af5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 100 test files around Cards, Canvas, focus mode, the trash and the Project panel exit 0; 33 mutants of the second round red · mac - · 610fd78aa6e7d8203194115ce3e794e12fe76693
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
