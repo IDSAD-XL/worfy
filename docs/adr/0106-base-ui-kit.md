@@ -133,3 +133,8 @@ Ticket 10 (popover-ы Queued messages и Effort в composer-е, `test/e2e/layers
   - Правило проверяет lint: `worfy/own-fields` (`scripts/eslint-own-fields.mjs`, включено в `eslint.config.js`).
     Файлы, где системные поля остались, названы поимённо в `NATIVE_FIELDS_LEFT`; новых туда не добавляют, список убирает
     Ticket 365. Test `test/unit/own-fields-rule.test.ts` не пропускает строку, в чьём файле системных полей уже нет.
+- 2026-12-24 — свои поля на всех экранах (worfy-polish, Ticket 365). Списка `NATIVE_FIELDS_LEFT` больше нет: правило
+  `worfy/own-fields` действует во всём renderer-е вне `src/renderer/theme/`, без исключений. `RadioOption` получил prop
+  `card`: выбор с описанием, нарисованный карточкой с рамкой (режим Project-а, аккаунт GitHub). Своё поле — кнопка, а
+  не `<input>`, поэтому `isTextTarget` (`src/renderer/shortcuts/match.ts`) оставляет клавиши и элементам с `role`
+  `checkbox`, `radio` и `combobox`: Delete, `?` и Esc в таком поле не доходят до Canvas.
