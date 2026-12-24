@@ -44,7 +44,7 @@ export interface RepositoryGit extends Pick<RunWorktrees, 'isRepository' | 'remo
   placeInRepository(root: string): Promise<string | null>
   /** The git folder all worktrees of the repository share, by its real path. */
   commonDir(root: string): Promise<string>
-  /** The commit a run starts from, after a fetch of the default branch; `offline`: the fetch failed. */
+  /** The commit a run starts from, after a fetch of the default branch; `offline`: origin could not be reached. */
   startOf(root: string): Promise<{ base: string; offline: boolean }>
   /** Whether the repository has the branch, or lists a worktree at `path`. */
   taken(root: string, branch: string, path: string): Promise<boolean>

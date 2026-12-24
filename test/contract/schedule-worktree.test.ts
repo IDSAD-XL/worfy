@@ -4,15 +4,20 @@
 //   `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, the base `origin/<default branch>` just fetched, no
 //   upstream, and no hook of the repository run;
 // - without the network the base is the local default branch, and the run says so;
+// - a default branch renamed on the server gives way to the new one, and nothing of the person's repository is set; a
+//   server that is there and does not say what it has ends the run with the name of the branch (worfy-polish 398). The
+//   refusing servers are loopback ones, and no test reads git's words;
 // - after the run a clean worktree goes with its branch; one with a commit, a change, a new or an ignored file stays,
 //   and a branch with commits is never deleted;
 // - no git command of the run starts a hook of the repository, and a fetch keeps the Project's own core.sshCommand.
 // Paths are joined by the platform's rules: the same test runs on the Windows runner.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
+import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { delimiter, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gitRun, gitWorktrees, runBranch, runWorktreePath, type KeptWorktrees, type MadeWorktree, type RunWorktrees } from '../../src/main/schedules/run'
 import { removeTestTree } from '../remove'
 
@@ -113,11 +118,11 @@ describe('the worktree of a scheduled run', () => {
   })
 
   it("fetches with the Project's own core.sshCommand", async () => {
-    // An ssh remote and the Project's own ssh command, which notes that it ran and fails: no network in a test.
+    // An ssh remote at a port nobody listens on, and the Project's own ssh command, which notes that it ran and fails.
     const sshLog = join(scratch, 'ssh.log')
     writeFileSync(join(scratch, 'fake-ssh.sh'), `echo used >> "${sshLog.replaceAll('\\', '/')}"\nexit 1\n`)
     git(project, 'config', 'core.sshCommand', `sh "${join(scratch, 'fake-ssh.sh').replaceAll('\\', '/')}"`)
-    git(project, 'remote', 'set-url', 'origin', 'ssh://git@example.invalid/demo.git')
+    git(project, 'remote', 'set-url', 'origin', 'ssh://git@127.0.0.1:1/demo.git')
     const calls: string[][] = []
     const real = gitRun(gitEnv())
     const watched = gitWorktrees({ git: (cwd, args) => (calls.push([...args]), real(cwd, args)), noHooks: join(scratch, 'no-hooks') })
@@ -133,6 +138,153 @@ describe('the worktree of a scheduled run', () => {
     const watched = gitWorktrees({ git: (cwd, args) => (calls.push([...args]), real(cwd, args)), noHooks: join(scratch, 'no-hooks') })
     await watched.make(project, 'nightly-audit', PLANNED, ZONE)
     expect(calls.find((args) => args.includes('fetch'))).toContain('core.sshCommand=ssh -o BatchMode=yes')
+  })
+
+  describe('when the default branch could not be fetched', () => {
+    /** `main` of origin is `trunk` now, one commit further; the clone still has main and an origin/HEAD that names it. */
+    const rename = (): string => {
+      // Its full name ends as the one asked for does.
+      git(origin, 'branch', 'old/refs/heads/main')
+      git(origin, 'branch', '-m', 'main', 'trunk')
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'third')
+      return git(origin, 'rev-parse', 'trunk')
+    }
+    /** The worktrees of runs, with the arguments of every git command; `before` may throw in the place of one. */
+    const watched = (before: (args: readonly string[]) => void = () => undefined): { made: () => Promise<MadeWorktree>; calls: string[][] } => {
+      const calls: string[][] = []
+      const real = gitRun({ ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file:http:ssh' })
+      const each = gitWorktrees({
+        git: async (cwd, args) => {
+          calls.push([...args])
+          before(args)
+          return real(cwd, args)
+        },
+        noHooks: join(scratch, 'no-hooks'),
+        log: () => undefined,
+      })
+      return { made: () => each.make(project, 'nightly-audit', PLANNED, ZONE), calls }
+    }
+    const servers: Server[] = []
+    /** Starts `server` on a free port of this Machine alone; answers the port. */
+    const listen = async (server: Server): Promise<number> => {
+      servers.push(server)
+      await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
+      return (server.address() as AddressInfo).port
+    }
+    const close = (server: Server): Promise<void> => new Promise((done) => server.close(() => done()))
+    /** The Project's ssh, which reaches nobody: it ends as ssh does when it is refused, and when it finds no server. */
+    const failingSsh = (): void => {
+      writeFileSync(join(scratch, 'fake-ssh.sh'), 'exit 255\n')
+      git(project, 'config', 'core.sshCommand', `sh "${join(scratch, 'fake-ssh.sh').replaceAll('\\', '/')}"`)
+    }
+    /** No run on old code, and nothing of it left. */
+    const refused = async (made: Promise<MadeWorktree>, reason: RegExp): Promise<void> => {
+      await expect(made).rejects.toThrow(reason)
+      expect(git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/schedule/')).toBe('')
+      expect(existsSync(join(project, '.claude'))).toBe(false)
+    }
+
+    afterEach(async () => {
+      vi.unstubAllEnvs()
+      await Promise.all(servers.splice(0).map(close))
+    })
+
+    it('starts from the branch the server renamed it to, and sets nothing in the person\'s repository', async () => {
+      const newest = rename()
+      const config = readFileSync(join(project, '.git', 'config'), 'utf8')
+      const { made, calls } = watched()
+      expect(await made()).toMatchObject({ base: newest, offline: false })
+      expect(readFileSync(join(project, '.git', 'config'), 'utf8')).toBe(config)
+      expect(git(project, 'symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/main')
+      expect(git(project, 'symbolic-ref', 'HEAD')).toBe('refs/heads/main')
+      expect(git(project, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/')).toBe('main\nschedule/nightly-audit/2026-12-04-0740')
+      // The question to the server goes as the fetch does: no hook, no password asked.
+      const asked = calls.filter((args) => args.includes('ls-remote'))
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toEqual(expect.arrayContaining([`core.hooksPath=${join(scratch, 'no-hooks')}`, 'core.sshCommand=ssh -o BatchMode=yes']))
+    })
+
+    it('finds the renamed branch in a clone of a single branch, which keeps no other', async () => {
+      git(project, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main')
+      // An old local branch of the new name: not what the server has.
+      git(project, 'branch', 'trunk')
+      const newest = rename()
+      expect(await watched().made()).toMatchObject({ base: newest, offline: false })
+    })
+
+    it('takes a name of the server for a branch, never for an option of git', async () => {
+      git(origin, 'update-ref', 'refs/heads/--upload-pack=false', 'HEAD')
+      git(origin, 'symbolic-ref', 'HEAD', 'refs/heads/--upload-pack=false')
+      git(origin, 'update-ref', '-d', 'refs/heads/main')
+      expect(await watched().made()).toMatchObject({ base: git(origin, 'rev-parse', 'HEAD'), offline: false })
+    })
+
+    it('asks the server nothing more when the fetch worked', async () => {
+      const { made, calls } = watched()
+      await made()
+      expect(calls.some((args) => args.includes('ls-remote'))).toBe(false)
+    })
+
+    it('fetches again a branch the server has, whatever its default branch is now', async () => {
+      git(origin, 'checkout', '-q', '-b', 'next')
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'on next')
+      let failures = 1
+      const { made } = watched((args) => {
+        if (args.includes('fetch') && failures-- > 0) throw new Error('cut off')
+      })
+      expect(await made()).toMatchObject({ base: git(origin, 'rev-parse', 'main'), offline: false })
+    })
+
+    it('is an error that names the branch when the server has it and the second fetch fails too', async () => {
+      const { made } = watched((args) => {
+        if (args.includes('fetch')) throw new Error('cut off')
+      })
+      await refused(made(), /\bmain\b.*cut off/u)
+    })
+
+    it('is an error that names the branch when the server lost it and names no other', async () => {
+      git(origin, 'update-ref', 'refs/heads/other', 'HEAD')
+      git(origin, 'update-ref', '-d', 'refs/heads/main')
+      await refused(watched().made(), /\bmain\b/u)
+    })
+
+    it('is an error that names the branch when a server over http refuses', async () => {
+      const port = await listen(createHttpServer((_request, response) => void response.writeHead(403).end()))
+      git(project, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/demo.git`)
+      await refused(watched().made(), /\bmain\b/u)
+    })
+
+    it('is an error that names the branch when a server over ssh refuses, and offline when no server is there', async () => {
+      failingSsh()
+      const server = createServer((socket) => void socket.on('error', () => undefined).end())
+      const port = await listen(server)
+      git(project, 'remote', 'set-url', 'origin', `ssh://git@127.0.0.1:${port}/demo.git`)
+      await refused(watched().made(), /\bmain\b/u)
+      await close(servers.pop()!)
+      expect(await watched().made()).toMatchObject({ base: git(project, 'rev-parse', 'main'), offline: true })
+    })
+
+    // Windows starts no script by the name `ssh`.
+    it.skipIf(process.platform === 'win32')('looks for the server an alias of the ssh config stands for', async () => {
+      failingSsh()
+      const port = await listen(createServer((socket) => void socket.on('error', () => undefined).end()))
+      mkdirSync(join(scratch, 'bin'))
+      writeFileSync(join(scratch, 'bin', 'ssh'), `#!/bin/sh\n[ "$1 $2 $3" = "-G -- work" ] && printf 'user git\\nhostname 127.0.0.1\\nport ${port}\\n'\n`, { mode: 0o755 })
+      vi.stubEnv('PATH', `${join(scratch, 'bin')}${delimiter}${process.env.PATH}`)
+      git(project, 'remote', 'set-url', 'origin', 'git@work:demo.git')
+      await refused(watched().made(), /\bmain\b/u)
+    })
+
+    it('is an error that names the branch when the folder of origin is there and is no repository', async () => {
+      mkdirSync(join(scratch, 'empty'))
+      git(project, 'remote', 'set-url', 'origin', join(scratch, 'empty'))
+      await refused(watched().made(), /\bmain\b/u)
+    })
+
+    it('a repository without an origin starts from its own default branch', async () => {
+      git(project, 'remote', 'remove', 'origin')
+      expect(await watched().made()).toMatchObject({ base: git(project, 'rev-parse', 'main'), offline: true })
+    })
   })
 
   const branches = (): string => git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/schedule/')

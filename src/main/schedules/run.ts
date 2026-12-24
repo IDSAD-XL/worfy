@@ -9,10 +9,12 @@
 //   the window and the share. A run of the Schedule under way skips the date: «previous run still in progress».
 // - The worktree (gitWorktrees; the exception of ADR-0005): `git fetch origin <default branch>`, then
 //   `git worktree add --no-track -b schedule/<slug>/<YYYY-MM-DD-HHmm> <Project>/.claude/worktrees/schedule-<slug>-
-//   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. Without the
-//   network the base is the local default branch, and the line says so (`offline`). No upstream, so a plain `git push`
-//   leads nowhere by itself. No git command of the run starts a hook of the repository (core.hooksPath points
-//   nowhere); the repository's filters still run (ADR-0118, open question 1, decided the hooks only).
+//   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. A default branch
+//   renamed on the server gives way to the new one (startOf; worfy-polish 398). While the server cannot be reached
+//   (reach.ts) the base is the local default branch, and the line says so (`offline`); a server that is there and does
+//   not say what it has is an Error. No upstream, so a plain `git push` leads nowhere by itself. No git command of the
+//   run starts a hook of the repository (core.hooksPath points nowhere); the repository's filters still run (ADR-0118,
+//   open question 1, decided the hooks only).
 // - A Project over several repositories, whose folder is none itself (worfy-polish 342; repositories.ts): the run's folder
 //   `schedule-<slug>-<YYYYMMDD-HHmm>` is a plain one with a worktree of each repository in it, all on one branch name, and
 //   the Session starts in the folder. All or nothing: one that fails takes the others back, and the run is Error with its
@@ -85,6 +87,7 @@ import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
+import { reaches } from './reach'
 import { namedAfter, removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
 import type { ReviewingRun, RunReviews } from './reviews'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
@@ -122,7 +125,7 @@ export function gitRun(env: NodeJS.ProcessEnv): GitRun {
     })
 }
 
-/** The worktree a run made: its folder, its branch, the commit it started from, and whether `git fetch` failed. */
+/** The worktree a run made: its folder, its branch, the commit it started from, and whether the server of origin could not be reached. */
 export interface MadeWorktree {
   path: string
   branch: string
@@ -201,6 +204,22 @@ const NAME_TRIES = 20
 
 /** Remove worktree's refusal of a worktree whose HEAD no branch holds (worfy-polish 218, round 2). */
 export const DETACHED_COMMITS = 'The worktree has commits no branch holds (a detached HEAD, or a rebase stopped midway): it stays. Put them on a branch in the worktree first.'
+
+/**
+ * The branch to start from by the answer of `ls-remote --symref origin HEAD refs/heads/<branch>`, by its full name, which
+ * git reads as no option: `branch` while the server has it, else the one its HEAD names; null when it has neither.
+ */
+function branchNow(answer: string, branch: string): { ref: string; sha: string } | null {
+  const lines = answer.split(/\r?\n/u).map((line) => line.split('\t'))
+  // Exact names: a pattern of ls-remote matches the end of a name too.
+  const shaOf = (name: string): string | undefined => lines.find(([value, of]) => of === name && value?.startsWith('ref: ') === false)?.[0]
+  const own = `refs/heads/${branch}`
+  const sha = shaOf(own)
+  if (sha !== undefined) return { ref: own, sha }
+  const head = shaOf('HEAD')
+  const ref = lines.find(([value, of]) => of === 'HEAD' && value?.startsWith('ref: refs/heads/'))?.[0]?.slice('ref: '.length)
+  return head === undefined || ref === undefined ? null : { ref, sha: head }
+}
 
 /** The ssh of a fetch where neither the Project nor the Machine names one: it never asks for a password or a host key. */
 const BATCH_SSH = 'ssh -o BatchMode=yes'
@@ -282,26 +301,45 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     return (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
   }
 
-  /** The commit a run starts from: the default branch as origin has it now, or as this clone has it (`offline`). */
+  /**
+   * The commit a run starts from: the default branch as origin has it now, or, while its server cannot be reached, as this
+   * clone has it (`offline`). A fetch that fails asks the server, once: a branch it no longer has gives way to its default
+   * branch now, one it has is fetched again. No answer from a server that is there, or a second failure, rejects with the
+   * name of the branch. The person's origin/HEAD stays as it is.
+   */
   const startOf = async (root: string): Promise<{ base: string; offline: boolean }> => {
     const branch = await defaultBranch(root)
     // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
     const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
     const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
-    const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
-      () => false,
-      (error: unknown) => {
-        log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
-        return true
-      },
-    )
+    const fetch = (ref: string): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', ref])
+    const commitOf = async (rev: string): Promise<string> => (await git(root, ['rev-parse', '--verify', `${rev}^{commit}`])).trim()
     const remote = `refs/remotes/origin/${branch}`
     const local = `refs/heads/${branch}`
-    const order = offline ? [local, remote] : [remote, local]
-    let from: string | undefined
-    for (const ref of order) if (from === undefined && (await refExists(root, ref))) from = ref
-    if (from === undefined) throw new Error(`no branch ${branch} to start from`)
-    return { base: (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim(), offline }
+    const firstOf = async (order: readonly string[]): Promise<string> => {
+      for (const ref of order) if (await refExists(root, ref)) return commitOf(ref)
+      throw new Error(`no branch ${branch} to start from`)
+    }
+    try {
+      await fetch(branch)
+    } catch (error) {
+      log(`[schedules] git fetch of ${branch} failed; its server is asked what it has`, error)
+      const answer = await git(root, [...ssh, 'ls-remote', '--symref', 'origin', 'HEAD', local]).catch(async (refusal: unknown) => {
+        // Without an origin there is no server to reach.
+        const url = (await git(root, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
+        if (url !== '' && (await reaches(root, url))) throw new Error(`${branch} could not be fetched, and origin did not say what its default branch is: ${messageOf(refusal)}`)
+        return null
+      })
+      if (answer === null) return { base: await firstOf([local, remote]), offline: true }
+      const now = branchNow(answer, branch)
+      if (now === null) throw new Error(`origin has no branch ${branch}, and names no other default branch`, { cause: error })
+      await fetch(now.ref).catch((again: unknown) => {
+        throw new Error(`${now.ref.slice('refs/heads/'.length)} could not be fetched from origin: ${messageOf(again)}`)
+      })
+      // The commit the server named: a clone of a single branch keeps no origin/<branch> of another one.
+      return { base: await commitOf(now.sha), offline: false }
+    }
+    return { base: await firstOf([remote, local]), offline: false }
   }
 
   return {
