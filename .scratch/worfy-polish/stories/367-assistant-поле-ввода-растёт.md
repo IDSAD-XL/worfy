@@ -51,10 +51,10 @@ Code: `src/renderer/assistant/AssistantPanel.tsx:461-470` · key lines: 461, 463
     clearDraft(ASSISTANT_DRAFT)
     void sendMessage(text).then((taken) => {
       if (taken) useAssistant.setState({ tab: 'chat' })
-      else if (readDraft(ASSISTANT_DRAFT) === '') keepDraft(ASSISTANT_DRAFT, draft)
+      else keepDraft(ASSISTANT_DRAFT, withReturned(draft, readDraft(ASSISTANT_DRAFT)))
 ```
 
-- Что делает: держит текст в `drafts.ts` под ключом `assistant`; Send очищает поле сразу, а отказ main возвращает текст, если в поле ещё ничего не набрали.
+- Что делает: держит текст в `drafts.ts` под ключом `assistant`; Send очищает поле сразу, а отказ main возвращает текст перед тем, что набрали с тех пор, через пустую строку.
 - Почему здесь: `AssistantPanel.tsx` назван в «Где в коде»; ключ без Node: Assistant один на Machine.
 - Без него: текст пропадал бы с закрытием панели и с restart-ом.
 - Требование: [Что делаем](../issues/367-assistant-поле-ввода-растёт.md#что-делаем)
@@ -86,7 +86,7 @@ Code: `src/renderer/assistant/assistant.css:919-925` · key lines: 922, 924, 925
 
 ## 6. Как проверено
 
-- Test-ы: `assistant-panel.test.tsx`, `growing-field.test.tsx` с `--repeats 9` — exit 0. 9 mutant-ов красные.
+- Test-ы: `assistant-panel.test.tsx`, `growing-field.test.tsx` с `--repeats 9` — exit 0. 10 mutant-ов красные.
 - Снимки в Chromium, тёмная и светлая тема: 1, 4 и 30 строк. Высота Assistant-а 26, 80 и 200 px, Session 44, 96 и 200 px. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
@@ -96,5 +96,5 @@ Code: `src/renderer/assistant/assistant.css:919-925` · key lines: 922, 924, 925
 Строки: `src/renderer/session/growing-field.ts:19-34`
 
 ### 2. main не взял сообщение, а человек уже пишет следующее. Что в поле?
-Ответ: новое. Прежний текст возвращается только в пустое поле.
+Ответ: оба текста. Прежний стоит первым, пустая строка, потом новый.
 Строки: `src/renderer/assistant/AssistantPanel.tsx:461-470`

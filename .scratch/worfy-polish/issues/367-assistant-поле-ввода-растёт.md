@@ -22,9 +22,11 @@ Source: сообщение владельца со снимком экрана, 
 
 - [x] Test: черновик переживает закрытие панели и перезапуск, уходит с отправкой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-panel.test.tsx test/unit/growing-field.test.tsx` exit 0 · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-panel.test.tsx` exit 0 · mac - · f93b484e2563048db5c2a8911d7eec2b44438ef0
 - [x] Снимки на тёмной и светлой теме: одна строка, четыре строки, больше предела; рядом поле Session для сравнения отступов.
 - [x] `docs/features/assistant.md` говорит то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 9 mutants red · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 10 mutants red · mac - · f93b484e2563048db5c2a8911d7eec2b44438ef0
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -38,7 +40,9 @@ Source: сообщение владельца со снимком экрана, 
 черновик, прочитанный в закрытой секции, получает свою высоту, когда её откроют.
 
 Черновик лежит в `drafts.ts` под ключом `assistant`, один на Machine. Изменение поведения: Send очищает поле сразу, а не после ответа main; если
-main сообщение не взял, текст возвращается, если в поле ещё ничего не набрали.
+main сообщение не взял, текст возвращается перед тем, что набрали с тех пор, через пустую строку. Так же теперь в поле Session и в поле Node на
+Canvas (там строка одна, между текстами пробел); раньше набранный текст стирал отказанный. Сообщение, которое могло уйти, к новому тексту не
+присоединяется.
 
 Снимки просмотрены: 1, 4 и 30 строк на тёмной и светлой теме, рядом поле Session. Высота поля Assistant-а 26, 80 и 200 px, поля Session 44, 96 и
 200 px. Сняты в Chromium со страницы с настоящими компонентами и поддельным main, без Electron и без данных владельца. В PR их нет: картинке в
