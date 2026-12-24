@@ -17,7 +17,7 @@ import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationOAuth, partitionOf, signInWayOf, windowOpener, type OpenWindow, type WindowElectron } from '../../src/main/integrations/auth/oauth'
 import { MissingSecretError } from '../../src/main/integrations/auth/tokens'
 import { IntegrationProxy, signInNeeded } from '../../src/main/integrations/proxy'
-import { INTEGRATION_SECRETS_FILE, IntegrationStore } from '../../src/main/integrations/store'
+import { INTEGRATION_SECRETS_FILE, IntegrationStore, SECRETS_RETRY_MS } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
@@ -36,10 +36,30 @@ vi.mock('../../src/main/integrations/auth/oauth', async (importOriginal) => ({
   integrationOAuth: () => app.oauth,
 }))
 
+/** The writes of secrets.json that reached its place, how many of the next ones the system refuses, whether it refuses the list. */
+const disk = vi.hoisted(() => ({ writes: 0, refuse: 0, refuseList: false }))
+vi.mock('node:fs', async (importOriginal) => {
+  // The real file system; a secrets.json another program holds (an antivirus on Windows) is played by `disk.refuse`.
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const renameSync = ((from, to) => {
+    if (disk.refuseList && String(to).endsWith('integrations.json')) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    if (!String(to).endsWith('secrets.json')) return actual.renameSync(from, to)
+    if (disk.refuse > 0) {
+      disk.refuse -= 1
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    }
+    actual.renameSync(from, to)
+    disk.writes += 1
+  }) as typeof actual.renameSync
+  return { ...actual, default: { ...actual, renameSync }, renameSync }
+})
+
 let root: string
 let data: string
 let stub: OAuthStub
 let store: IntegrationStore
+/** The clock of the store, with no timer: a read tries a refused write again SECRETS_RETRY_MS after the last try. */
+let clock: number
 let proxy: IntegrationProxy
 let oauth: IntegrationOAuth
 let clients: Client[]
@@ -111,10 +131,12 @@ function fakeElectron(): WindowElectron {
 }
 
 beforeEach(async () => {
+  Object.assign(disk, { writes: 0, refuse: 0, refuseList: false })
+  clock = 0
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-integrations-oauth-')))
   data = join(root, 'worfy-data')
   stub = await startOAuthStub()
-  store = new IntegrationStore(join(data, 'integrations'))
+  store = new IntegrationStore(join(data, 'integrations'), undefined, { now: () => clock, after: () => () => undefined })
   windows = []
   destroyedWindows = []
   pageRefuses = false
@@ -523,6 +545,274 @@ describe('a refresh the service failed to answer', () => {
   })
 })
 
+// worfy-polish ticket 355: the service has ended the old refresh token by the time the new tokens are written, so a write
+// the system refuses must lose neither. What the file has not is answered from memory until a write goes through.
+describe('a refreshed sign-in the disk refuses to keep', () => {
+  /** A signed-in Integration with an open Session, and what its secrets were before the refresh. */
+  async function signedIn(): Promise<{ id: string; client: Client; before: Record<string, string> }> {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    return { id, client, before: secrets() }
+  }
+  /** The access and the refresh token a store read anew from the files has. */
+  const onDisk = (id: string): (string | undefined)[] => {
+    const fresh = new IntegrationStore(join(data, 'integrations'))
+    return [fresh.secret(id, 'access'), fresh.secret(id, 'refresh')]
+  }
+
+  it('is written in one write', async () => {
+    const { client } = await signedIn()
+    disk.writes = 0
+    stub.expireAccessTokens()
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    expect(disk.writes).toBe(1)
+  })
+
+  it('one refused write: the call and the next one go through, and the new tokens are in the file', async () => {
+    const { id, client, before } = await signedIn()
+    stub.expireAccessTokens()
+    disk.refuse = 1
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    expect(disk.refuse).toBe(0)
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    const [access, refresh] = onDisk(id)
+    expect(access).not.toBe(before[`${id}:access`])
+    expect([stub.honours(access ?? ''), stub.honours(refresh ?? '')]).toEqual([true, true])
+    expect(stub.refreshes()).toBe(1)
+  })
+
+  it('every write refused: calls and further refreshes run on the memory, the file keeps the whole set before, and a later write brings it up to date', async () => {
+    const { id, client, before } = await signedIn()
+    disk.refuse = Infinity
+    for (const round of [1, 2]) {
+      stub.expireAccessTokens()
+      expect(textOf(await whoami(client))).toBe('dataset client-1')
+      expect(textOf(await whoami(client))).toBe('dataset client-1')
+      expect(stub.refreshes()).toBe(round)
+    }
+    expect(secrets()).toEqual(before)
+    const held = [store.secret(id, 'access') ?? '', store.secret(id, 'refresh') ?? '']
+    // A token only the memory has is hidden from an answer like any other.
+    expect(textOf(await client.callTool({ name: 'careless', arguments: {} }))).toBe('you sent Bearer [redacted]')
+
+    disk.refuse = 0
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    expect(onDisk(id)).toEqual(held)
+    expect(held.map((token) => stub.honours(token))).toEqual([true, true])
+    expect(windows).toEqual([partitionOf(id)])
+    // Said once per refused set, with the file and the code and no token.
+    const said = logged.filter((line) => line.includes('kept in memory'))
+    expect(said).toHaveLength(2)
+    expect(said[0]).toMatch(/secrets\.json: EPERM$/u)
+    for (const line of logged) for (const token of [...held, ...seen]) expect(line).not.toContain(token)
+  })
+
+  it('a refused sign-in whose removal the disk refuses is «Sign-in needed» all the same', async () => {
+    const { id, client } = await signedIn()
+    stub.expireAccessTokens()
+    stub.expireRefreshTokens()
+    disk.refuse = Infinity
+    expect(textOf(await whoami(client))).toBe(signInNeeded('Acme'))
+    expect([store.hasSecret(id, 'access'), store.hasSecret(id, 'refresh'), store.hasSecret(id, 'client')]).toEqual([false, false, true])
+    disk.refuse = 0
+    clock += SECRETS_RETRY_MS
+    expect(store.hasSecret(id, 'access')).toBe(false)
+    expect(onDisk(id)).toEqual([undefined, undefined])
+  })
+
+  it('Sign out revokes the tokens in memory and leaves none, there or in the file', async () => {
+    const { id, client } = await signedIn()
+    stub.expireAccessTokens()
+    disk.refuse = Infinity
+    await whoami(client)
+    const held = [store.secret(id, 'access') ?? '', store.secret(id, 'refresh') ?? '']
+    // The disk refuses the sign-out too: it fails, and the memory is empty all the same.
+    await expect(oauth.signOut(id)).rejects.toThrow(/EPERM/u)
+    expect(held.map((token) => stub.honours(token))).toEqual([false, false])
+    expect(held).not.toContain(store.secret(id, 'access'))
+    expect(held).not.toContain(store.secret(id, 'refresh'))
+    disk.refuse = 0
+    await oauth.signOut(id)
+    expect(store.keepsSignIn(id)).toBe(false)
+    expect(onDisk(id)).toEqual([undefined, undefined])
+  })
+
+  it('a new sign-in takes the place of the tokens in memory', async () => {
+    const { id, client } = await signedIn()
+    stub.expireAccessTokens()
+    disk.refuse = Infinity
+    await whoami(client)
+    const held = [store.secret(id, 'access'), store.secret(id, 'refresh')]
+    disk.refuse = 0
+    await oauth.signIn(id)
+    const now = [store.secret(id, 'access'), store.secret(id, 'refresh')]
+    for (const token of now) expect(held).not.toContain(token)
+    expect(onDisk(id)).toEqual(now)
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+  })
+
+  it('while refused, a call of a tool tries the write once a second, not at every read', async () => {
+    const { client } = await signedIn()
+    stub.expireAccessTokens()
+    const tries = 1_000_000
+    disk.refuse = tries
+    await whoami(client)
+    await whoami(client)
+    expect(tries - disk.refuse).toBe(1)
+    clock += SECRETS_RETRY_MS
+    await whoami(client)
+    await whoami(client)
+    expect(tries - disk.refuse).toBe(2)
+  })
+})
+
+// worfy-polish ticket 355: a person is there to see the error, and the sign-in before may be of another account, so a new
+// sign-in is kept whole or not at all; only a refresh lives in memory.
+describe('a new sign-in the disk refuses to keep', () => {
+  /** What a store and an OAuth made anew from the files answer to a call: a restart of worfy. */
+  async function afterRestart(id: string): Promise<string> {
+    const fresh = new IntegrationStore(join(data, 'integrations'))
+    const again = new IntegrationOAuth({ store: fresh })
+    await proxy.close()
+    proxy = new IntegrationProxy({ store: fresh, oauth: (integration) => again.transport(integration) })
+    return textOf(await whoami(await session(id, 'acme')))
+  }
+
+  it.each(['window', 'browser'] as const)('through the %s: ends with the error, and the sign-in before it answers on, after a restart too', async (via) => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const before = { secrets: secrets(), signIn: store.get(id)?.signIn }
+    const signing = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      scopes: () => [],
+      now: () => new Date(0),
+      openExternal: async (url) => {
+        const location = (await fetch(url, { redirect: 'manual' })).headers.get('location') ?? ''
+        void fetch(location).then((answer) => answer.text())
+      },
+    })
+    disk.refuse = 1
+    await expect(signing.signIn(id, { via })).rejects.toThrow(/^Acme: could not write .*EPERM$/u)
+    expect(disk.refuse).toBe(0)
+    expect(stub.tokenRequests.map((entry) => entry.outcome)).toEqual(['issued', 'issued'])
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+    expect({ secrets: secrets(), signIn: store.get(id)?.signIn }).toEqual(before)
+    expect(logged.filter((line) => line.includes('kept in memory'))).toEqual([])
+    expect(await afterRestart(id)).toBe('dataset client-1')
+  })
+
+  it('over a refreshed sign-in that waits in memory: that one stays there and is written later', async () => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    await whoami(client)
+    stub.expireAccessTokens()
+    disk.refuse = Infinity
+    await whoami(client)
+    const held = [store.secret(id, 'access'), store.secret(id, 'refresh')]
+    await expect(oauth.signIn(id)).rejects.toThrow(/EPERM/u)
+    expect([store.secret(id, 'access'), store.secret(id, 'refresh')]).toEqual(held)
+    disk.refuse = 0
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+    expect([secrets()[`${id}:access`], secrets()[`${id}:refresh`]]).toEqual(held)
+    expect(await afterRestart(id)).toBe('dataset client-1')
+  })
+
+  it('the first one: no token is kept anywhere, and the row still needs a sign-in', async () => {
+    const id = addOAuth('Acme')
+    // The registered client is written before the window opens, the tokens after it.
+    oauth = new IntegrationOAuth({
+      store,
+      scopes: () => [],
+      openWindow: (request) => {
+        disk.refuse = 1
+        return windowOpener(fakeElectron())(request)
+      },
+    })
+    await expect(oauth.signIn(id)).rejects.toThrow(/EPERM/u)
+    clock += SECRETS_RETRY_MS
+    expect([store.secret(id, 'access'), store.secret(id, 'refresh'), store.get(id)?.signIn]).toEqual([undefined, undefined, null])
+    expect(Object.keys(secrets())).toEqual([`${id}:client`])
+  })
+
+  it('a refused write of the list keeps the sign-in before it whole', async () => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const before = secrets()
+    disk.refuseList = true
+    await expect(oauth.signIn(id)).rejects.toThrow(/EPERM/u)
+    disk.refuseList = false
+    expect(secrets()).toEqual(before)
+    expect(await afterRestart(id)).toBe('dataset client-1')
+  })
+
+  it.each([false, true])('the service refuses its code: the sign-in before it answers on, after a restart too (it waits in memory: %s)', async (waits) => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    await whoami(client)
+    if (waits) {
+      stub.expireAccessTokens()
+      disk.refuse = 1
+      await whoami(client)
+    }
+    const before = [store.secret(id, 'access'), store.secret(id, 'refresh')]
+    const refused = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      scopes: () => [],
+      fetch: (input, init) => (String(input).endsWith('/token') ? Promise.resolve(Response.json({ error: 'invalid_grant' }, { status: 400 })) : fetch(input, init)),
+    })
+    await expect(refused.signIn(id)).rejects.toThrow(/^Acme: /u)
+    expect([store.secret(id, 'access'), store.secret(id, 'refresh')]).toEqual(before)
+    clock += SECRETS_RETRY_MS
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    expect(await afterRestart(id)).toBe('dataset client-1')
+  })
+
+  /** A signed-in Integration whose kept client is of another sign-in server, so the next sign-in registers a new one. */
+  async function ofAnotherServer(): Promise<{ id: string; before: Record<string, string> }> {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = JSON.parse(store.secret(id, 'client') ?? '{}') as Record<string, unknown>
+    store.setSecret(id, 'client', JSON.stringify({ ...client, issuer: 'https://auth.example.com' }))
+    return { id, before: secrets() }
+  }
+
+  it('the client registered for it is kept only with its tokens', async () => {
+    const { id, before } = await ofAnotherServer()
+    disk.refuse = 1
+    await expect(oauth.signIn(id)).rejects.toThrow(/EPERM/u)
+    expect(stub.registrations.map((entry) => entry.clientId)).toEqual(['client-1', 'client-2'])
+    clock += SECRETS_RETRY_MS
+    expect(secrets()).toEqual(before)
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+
+    await oauth.signIn(id)
+    expect(JSON.parse(secrets()[`${id}:client`] ?? '{}')).toMatchObject({ client_id: 'client-3', issuer: stub.origin })
+    expect(await afterRestart(id)).toBe('dataset client-3')
+  })
+
+  it('the service refuses the client registered for it: the sign-in before it is not touched', async () => {
+    const { id, before } = await ofAnotherServer()
+    const refused = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      scopes: () => [],
+      fetch: (input, init) => (String(input).endsWith('/token') ? Promise.resolve(Response.json({ error: 'invalid_client' }, { status: 401 })) : fetch(input, init)),
+    })
+    await expect(refused.signIn(id)).rejects.toThrow(/^Acme: /u)
+    expect(secrets()).toEqual(before)
+  })
+})
+
 // worfy-polish ticket 330: a service that dropped worfy's registration shows its own error page and never redirects back,
 // so the person closes the window. With no tokens that work, the client worfy registered goes with it.
 describe('a sign-in that ended without a redirect', () => {
@@ -561,6 +851,17 @@ describe('a sign-in that ended without a redirect', () => {
     await oauth.signIn(id)
     expect(stub.registrations).toHaveLength(1)
     expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+  })
+
+  it('closed by the person while the disk refuses: says so, keeps nothing in memory, and the client goes at the next such end', async () => {
+    oauth = withWindow(closedByHand)
+    const id = await forgotten('Acme')
+    disk.refuse = 1
+    await expect(oauth.signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(disk.refuse).toBe(0)
+    expect(store.hasSecret(id, 'client')).toBe(true)
+    await expect(oauth.signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(store.hasSecret(id, 'client')).toBe(false)
   })
 
   it('out of time: the same', async () => {

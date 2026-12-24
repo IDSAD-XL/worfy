@@ -9,7 +9,7 @@ import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
-import { IntegrationStore, LabelTakenError } from '../../src/main/integrations/store'
+import { IntegrationStore, LabelTakenError, SECRETS_RETRY_MS } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { readProjectIntegrations, readProjectSettings, settingsPath, writeProjectIntegrations, writeProjectSettings, writeProjectVendorAccounts } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
@@ -18,6 +18,23 @@ import { removeTestTree } from '../remove'
 
 // The module's default export subscribes to the app's quit (ticket 06): Electron's app, which a test has not.
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
+
+/** The writes of secrets.json that reached its place, and how many of the next ones the system refuses. */
+const disk = vi.hoisted(() => ({ writes: 0, refuse: 0 }))
+vi.mock('node:fs', async (importOriginal) => {
+  // The real file system; a secrets.json another program holds (an antivirus on Windows) is played by `disk.refuse`.
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const renameSync = ((from, to) => {
+    if (!String(to).endsWith('secrets.json')) return actual.renameSync(from, to)
+    if (disk.refuse > 0) {
+      disk.refuse -= 1
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    }
+    actual.renameSync(from, to)
+    disk.writes += 1
+  }) as typeof actual.renameSync
+  return { ...actual, default: { ...actual, renameSync }, renameSync }
+})
 
 const SECRET = 'lin_api_THE-SECRET-VALUE-0123456789'
 const REFRESH = 'refresh-THE-OTHER-SECRET-9876'
@@ -37,6 +54,7 @@ function snapshot(dir: string): Record<string, string> {
 let root: string
 
 beforeEach(() => {
+  Object.assign(disk, { writes: 0, refuse: 0 })
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-integrations-')))
 })
 
@@ -146,6 +164,198 @@ describe('the Machine store: integrations.json and secrets.json', () => {
     expect(message).not.toContain(SECRET)
     expect(readFileSync(join(dir, 'integrations.json'), 'utf8')).toBe(list)
     expect(readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+})
+
+// worfy-polish ticket 355.
+describe('the whole set of secrets of one Integration', () => {
+  let dir: string
+  let store: IntegrationStore
+  let id: string
+  let other: string
+  let clock: number
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    dir = join(root, 'integrations')
+    clock = 0
+    store = new IntegrationStore(dir, undefined, { now: () => clock, after: () => () => undefined })
+    id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
+    other = store.add({ service: 'notion', label: 'Notion', auth: 'oauth' }).id
+    store.setSecret(other, 'access', 'other-access')
+    for (const part of ['client', 'access', 'refresh'] as const) store.setSecret(id, part, `old-${part}`)
+    disk.writes = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The secrets in the file, without the `<id>:` of the Integration under test. */
+  const inFile = (): Record<string, string> => {
+    const kept = (JSON.parse(readFileSync(join(dir, 'secrets.json'), 'utf8')) as { secrets: Record<string, string> }).secrets
+    return Object.fromEntries(Object.entries(kept).map(([key, value]) => [key.replace(`${id}:`, ''), value]))
+  }
+  const others = (): Record<string, string> => ({ [`${other}:access`]: 'other-access' })
+  const old = { client: 'old-client', access: 'old-access', refresh: 'old-refresh' }
+
+  it('is replaced in one write, a part not named goes, and another Integration’s secrets stay', () => {
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })
+    expect(disk.writes).toBe(1)
+    expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
+  })
+
+  it('a refused write throws and changes nothing, a set held in memory neither', () => {
+    disk.refuse = 1
+    expect(() => store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })).toThrow(/EPERM/u)
+    expect(store.secret(id, 'access')).toBe('old-access')
+    expect(inFile()).toEqual({ ...others(), ...old })
+    disk.refuse = 2
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'held-access' })
+    expect(() => store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })).toThrow(/EPERM/u)
+    expect(store.secret(id, 'access')).toBe('held-access')
+  })
+
+  it('a refused write of a held set leaves the whole set before in the file, answers the new one, and a read a second after the last try writes it', () => {
+    disk.refuse = 2
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access' })
+    expect(inFile()).toEqual({ ...others(), ...old })
+    // Within the second a read tries nothing.
+    clock = SECRETS_RETRY_MS - 1
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.refuse).toBe(1)
+    clock = SECRETS_RETRY_MS
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.refuse).toBe(0)
+    expect(inFile()).toEqual({ ...others(), ...old })
+    // The second counts from the last try.
+    clock = 2 * SECRETS_RETRY_MS - 1
+    expect(store.secret(id, 'refresh')).toBeUndefined()
+    expect(disk.writes).toBe(0)
+    clock = 2 * SECRETS_RETRY_MS
+    expect(store.secret(id, 'refresh')).toBeUndefined()
+    expect(disk.writes).toBe(1)
+    expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
+    // Written once: a further read writes nothing.
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.writes).toBe(1)
+  })
+
+  it('a secret set, or a set replaced, after a refused write is not put back by the retry', () => {
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store.setSecret(id, 'client', 'later-client')
+    clock += SECRETS_RETRY_MS
+    expect(store.secret(id, 'client')).toBe('later-client')
+    expect(inFile()).toEqual({ ...others(), client: 'later-client', access: 'new-access', refresh: 'new-refresh' })
+
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { access: 'third-access' })
+    store.replaceSecrets(id, { access: 'fourth-access' })
+    clock += SECRETS_RETRY_MS
+    expect(store.secret(id, 'access')).toBe('fourth-access')
+    expect(inFile()).toEqual({ ...others(), access: 'fourth-access' })
+  })
+
+  it.each(['deleteSecrets', 'remove'] as const)('%s, in one write, takes the set in memory with it: no later read brings it back', (way) => {
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store[way](id)
+    expect(disk.writes).toBe(1)
+    clock += SECRETS_RETRY_MS
+    for (const part of ['client', 'access', 'refresh'] as const) expect(store.secret(id, part)).toBeUndefined()
+    expect(inFile()).toEqual(others())
+  })
+
+  it('a refused removal throws, keeps the Integration and its whole set in the file, and forgets the memory', () => {
+    disk.refuse = 2
+    store.replaceOrHoldSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    expect(() => store.remove(id)).toThrow(/EPERM/u)
+    expect(store.get(id)?.label).toBe('Linear')
+    expect(store.secret(id, 'access')).toBe('old-access')
+    expect(inFile()).toEqual({ ...others(), ...old })
+  })
+})
+
+// worfy-polish ticket 355: a quit soon after the refresh, with no read in between, must not leave the ended tokens.
+describe('the timer of a set of secrets held in memory', () => {
+  let store: IntegrationStore
+  let id: string
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    store = new IntegrationStore(join(root, 'integrations'))
+    id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
+    store.setSecret(id, 'access', 'old-access')
+    disk.writes = 0
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const inFile = (): string | undefined => (JSON.parse(readFileSync(join(root, 'integrations', 'secrets.json'), 'utf8')) as { secrets: Record<string, string> }).secrets[`${id}:access`]
+  const hold = (): void => {
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { access: 'new-access' })
+    expect(vi.getTimerCount()).toBe(1)
+  }
+
+  it('writes it a second later with no read, and does not keep worfy from quitting', () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    hold()
+    expect((timers.mock.results[0]?.value as NodeJS.Timeout).hasRef()).toBe(false)
+    vi.advanceTimersByTime(SECRETS_RETRY_MS - 1)
+    expect(inFile()).toBe('old-access')
+    vi.advanceTimersByTime(1)
+    expect(inFile()).toBe('new-access')
+    expect([disk.writes, vi.getTimerCount()]).toEqual([1, 0])
+  })
+
+  it('refused again it sets no other timer: a read a second after that writes it', () => {
+    hold()
+    disk.refuse = 1
+    vi.advanceTimersByTime(SECRETS_RETRY_MS)
+    expect([disk.refuse, vi.getTimerCount()]).toEqual([0, 0])
+    vi.advanceTimersByTime(SECRETS_RETRY_MS - 1)
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(inFile()).toBe('old-access')
+    vi.advanceTimersByTime(1)
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(inFile()).toBe('new-access')
+  })
+
+  it('a second refused refresh has one timer, for its own set', () => {
+    hold()
+    disk.refuse = 1
+    store.replaceOrHoldSecrets(id, { access: 'newer-access' })
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(SECRETS_RETRY_MS)
+    expect(inFile()).toBe('newer-access')
+    expect(disk.writes).toBe(1)
+  })
+
+  it.each([
+    ['Sign out', () => store.deleteSecrets(id), undefined],
+    ['Remove', () => store.remove(id), undefined],
+    ['a new sign-in', () => store.replaceSecrets(id, { access: 'signed-in-access' }), 'signed-in-access'],
+    ['a secret set', () => store.setSecret(id, 'access', 'set-access'), 'set-access'],
+  ])('is cleared by %s', (_name, act, kept) => {
+    hold()
+    act()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(2 * SECRETS_RETRY_MS)
+    expect([inFile(), store.secret(id, 'access')]).toEqual([kept, kept])
+  })
+
+  it('is cleared by Sign out even when the disk refuses that too', () => {
+    hold()
+    disk.refuse = 1
+    expect(() => store.deleteSecrets(id)).toThrow(/EPERM/u)
+    vi.advanceTimersByTime(2 * SECRETS_RETRY_MS)
+    expect(inFile()).toBe('old-access')
   })
 })
 
