@@ -147,7 +147,9 @@ Under «worfy integrations» each Integration of the Project has a row:
 - **On in**: «Projects that turn it on» (the default) or «All Projects». An Integration on in all Projects stands in
   every Project's section without being turned on there, marked «On in all Projects», tools All and Autopilot off; its
   tick is **Off here**, which turns it off in this Project only.
-- **Accounts**: a line per Vendor, Claude Code and Codex, each All (the default) or the Vendor accounts ticked. Accounts
+- **Accounts**: a line per Vendor, Claude Code and Codex, each All (the default) or the Vendor accounts ticked. A
+  Vendor's line shows once it has two accounts or more on the Machine, or when the Integration is limited to some of its
+  accounts already; with one account and All there is nothing to choose, and no line. Accounts
   is stronger than On in and than Enabled: an Integration not allowed for the Project's account of a Vendor is off for
   that Vendor's Sessions, and its row says why — «Off: not allowed for "Personal"» when it is off for both Vendors,
   «Off in Codex: not allowed for "Work"» when for one. Once a Vendor has two accounts or more on the Machine, a hint
@@ -184,12 +186,13 @@ before. A Profile with no list shows the default one as allowed, as Sessions get
 
 #### Settings → Integrations
 
-Settings → Integrations lists every Integration of the Machine, its status and the Projects that use it, with Sign out
-and Remove; Remove asks first when any Project has it on. The status is the one a Project's section shows, as far as
+Settings → Integrations lists every Integration of the Machine with its status, its service, Sign out and Remove, and
+under them «Used in» (the Projects that use it), On in and Accounts; Remove asks first when any Project has it on. What
+the service answered to an error stands on a line of its own. The status is the one a Project's section shows, as far as
 worfy knows it without asking the service: a sign-in refused or an error met in a Session stands here too. An Integration that signs in through the service's page and
 needs a sign-in or has an error has Sign in too, through the first Project that uses it. One no Project uses shows «Not used in any
-Project»; one on in all Projects shows «All Projects» and names those that turned it off. Each Integration has On in
-and Accounts here too, as in a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
+Project»; one on in all Projects shows «All Projects» and names those that turned it off. On in and Accounts work as in
+a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
 one line with Clean up. When the Machine's list could not be read (its file damaged or of another version, and set
 aside), a line names the set-aside file and says Clean up waits: every entry would look removed.
 The list is this Machine's in every window: in one that shows a Linked machine, Sign in, On in, Accounts and the other
@@ -403,12 +406,12 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret, a secret the service quotes back hidden. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
-| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; a sign-in closed or failed giving the row back, Test of a kept token; On in, Off here, Accounts and «Off: not allowed for …». |
+| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; a sign-in closed or failed giving the row back, Test of a kept token; On in, Off here, «Off: not allowed for …»; Accounts hidden with one account and All, shown with two or when limited. |
 | `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up and the status the proxy knows, a token typed while the service was away and a restart, Remove from Settings, the `gh` account's token. |
-| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects»; in a window on a Linked machine every change goes to this Machine. |
+| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects», an error on its own line; in a window on a Linked machine every change goes to this Machine. |
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |

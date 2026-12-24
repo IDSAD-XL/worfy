@@ -219,7 +219,7 @@ describe('the ticks and the menu «…»', () => {
     fireEvent.click(screen.getByLabelText(`Available to Autopilot: ${A.label}`))
     await flush()
     expect(asked('integrations.setAutopilot')).toEqual([{ projectId: PROJECT.id, id: A.id, autopilot: true }])
-    expect((screen.getByLabelText(`Available to Autopilot: ${A.label}`) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByLabelText(`Available to Autopilot: ${A.label}`).getAttribute('aria-checked')).toBe('true')
     fireEvent.click(screen.getByLabelText(`Enabled in this Project: ${A.label}`))
     await flush()
     expect(asked('integrations.setEnabled')).toEqual([{ projectId: PROJECT.id, id: A.id, enabled: false }])
@@ -499,8 +499,8 @@ describe('a Linked machine', () => {
     await open({ machine: 'mac-b' })
     expect(row(A.id).dataset.status).toBe('signed-in')
     expect((screen.getByTestId('integrations-add') as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByLabelText(`Enabled in this Project: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByLabelText(`Available to Autopilot: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText(`Enabled in this Project: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByLabelText(`Available to Autopilot: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
     expect((within(row(A.id)).getByTestId('integration-filter') as HTMLButtonElement).disabled).toBe(true)
     // The calls go to the Project's Machine, and the Machine-wide view (local) is not asked over the link.
     expect(main.calls.filter((call) => call.channel === 'integrations.list').map((call) => call.machine)).toEqual(['mac-b'])
@@ -512,7 +512,7 @@ describe('a Linked machine', () => {
     const add = screen.getByTestId('integrations-add') as HTMLButtonElement
     expect(add.disabled).toBe(true)
     expect(add.title).toContain("On the Project's machine only")
-    expect((screen.getByLabelText(`Enabled in this Project: ${A.label}`) as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByLabelText(`Enabled in this Project: ${A.label}`) as HTMLButtonElement).disabled).toBe(false)
     expect((within(row(A.id)).getByTestId('integration-filter') as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(within(row(A.id)).getByTestId('integration-more'))
     expect((await screen.findByRole('menuitem', { name: 'Sign out' })).getAttribute('aria-disabled')).toBe('true')
@@ -748,7 +748,7 @@ describe('Add integration closed without Done', () => {
 
   it('Cancel while the sign-in window is open shows the Integration at once, and its status once the sign-in has ended', async () => {
     const form = await openForm(O, { state: 'needs-sign-in' })
-    fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    fireEvent.click(within(form).getByRole('radio', { name: /sign in/iu }))
     let end: (answer: Answer) => void = () => undefined
     main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
     fireEvent.click(screen.getByTestId('add-integration-save'))
@@ -769,7 +769,7 @@ describe('Add integration closed without Done', () => {
   /** Adds one and closes the window while `channel` has not answered; what it returns answers it. */
   async function cancelDuring(channel: 'integrations.add' | 'integrations.signIn' | 'integrations.setSecret', added: Integration): Promise<(answer: Answer) => Promise<void>> {
     const form = await openForm(added, { state: 'needs-sign-in' })
-    if (added.auth === 'oauth') fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    if (added.auth === 'oauth') fireEvent.click(within(form).getByRole('radio', { name: /sign in/iu }))
     else fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
     fireEvent.change(within(form).getByLabelText('Label'), { target: { value: added.label } })
     let end: (answer: Answer) => void = () => undefined
@@ -829,6 +829,12 @@ describe('«On in» and «Accounts»', () => {
   const G = integration('gggg0007', 'Tracker — all', { onIn: 'all' })
   const W = integration('wwww0008', 'Tracker — work', { accounts: { claude: ['work-0000a1b2'] } })
 
+  /** Chooses in «On in» of the row, the shared Select. */
+  const chooseOnIn = (of: Integration, option: string): void => {
+    fireEvent.click(within(row(of.id)).getByLabelText(`On in: ${of.label}`))
+    fireEvent.click(screen.getByRole('option', { name: option }))
+  }
+
   /** The list with the Machine's Vendor accounts and, for each Integration, the Project's accounts it is not allowed for. */
   function listed(items: { integration: Integration; project: ProjectIntegration; blocked?: { vendor: string; account: string }[] }[], accounts = ACCOUNTS): void {
     project(items.map((item) => ({ integration: item.integration, project: item.project, status: { state: 'signed-in' } })))
@@ -841,14 +847,14 @@ describe('«On in» and «Accounts»', () => {
     await open()
     expect(within(row(G.id)).getByTestId('integration-on-in-all').textContent).toBe('On in all Projects')
     expect(screen.queryByLabelText(`Enabled in this Project: ${G.label}`)).toBeNull()
-    const offHere = screen.getByLabelText(`Off here: ${G.label}`) as HTMLInputElement
-    expect(offHere.checked).toBe(false)
+    const offHere = screen.getByLabelText(`Off here: ${G.label}`)
+    expect(offHere.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(offHere)
     await flush()
     expect(asked('integrations.setEnabled')).toEqual([{ projectId: PROJECT.id, id: G.id, enabled: false }])
-    expect((screen.getByLabelText(`Off here: ${G.label}`) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByLabelText(`Off here: ${G.label}`).getAttribute('aria-checked')).toBe('true')
     // «On in: all» leaves Autopilot off.
-    expect((screen.getByLabelText(`Available to Autopilot: ${G.label}`) as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByLabelText(`Available to Autopilot: ${G.label}`).getAttribute('aria-checked')).toBe('false')
   })
 
   it('an Integration the Project`s account is not allowed for says why it is off', async () => {
@@ -877,12 +883,12 @@ describe('«On in» and «Accounts»', () => {
       return { ok: true, value: { integration: { ...A, onIn: 'all' } } }
     }
     await open()
-    const onIn = within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement
-    expect(onIn.value).toBe('projects')
-    fireEvent.change(onIn, { target: { value: 'all' } })
+    const onIn = within(row(A.id)).getByLabelText(`On in: ${A.label}`)
+    expect(onIn.dataset.value).toBe('projects')
+    chooseOnIn(A, 'All Projects')
     await flush()
     expect(asked('integrations.setOnIn')).toEqual([{ projectId: PROJECT.id, id: A.id, onIn: 'all' }])
-    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('all')
+    expect(within(row(A.id)).getByLabelText(`On in: ${A.label}`).dataset.value).toBe('all')
   })
 
   it('after «On in» and «Accounts» change, the rows follow main`s list read again: a row on only by «On in: all» leaves, a reason appears', async () => {
@@ -912,7 +918,7 @@ describe('«On in» and «Accounts»', () => {
       return { ok: true, value: { integration: { ...A, accounts: { claude: ['work-0000a1b2'] } } } }
     }
     await open()
-    fireEvent.change(within(row(G.id)).getByLabelText(`On in: ${G.label}`), { target: { value: 'projects' } })
+    chooseOnIn(G, 'Projects that turn it on')
     await flush()
     expect(screen.getAllByTestId('integration-row').map((each) => each.dataset.id)).toEqual([A.id])
     fireEvent.click(within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`))
@@ -934,14 +940,14 @@ describe('«On in» and «Accounts»', () => {
     }
     main.answers['integrations.setOnIn'] = (input) => ({ ok: true, value: { integration: { ...A, onIn: (input as { onIn: 'all' | 'projects' }).onIn } } })
     await open()
-    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'all' } })
+    chooseOnIn(A, 'All Projects')
     await flush()
-    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'projects' } })
+    chooseOnIn(A, 'Projects that turn it on')
     await flush()
     release(answerOf('all'))
     await flush()
     expect(reads).toBe(3)
-    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('projects')
+    expect(within(row(A.id)).getByLabelText(`On in: ${A.label}`).dataset.value).toBe('projects')
   })
 
   it('«Accounts» has a line per Vendor: All, or the accounts ticked', async () => {
@@ -954,10 +960,9 @@ describe('«On in» and «Accounts»', () => {
       return { ok: true, value: { integration: changed } }
     }
     await open()
-    const all = within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLInputElement
-    expect(all.checked).toBe(true)
-    expect((within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
-    expect(within(row(A.id)).getByLabelText(`Codex, all accounts: ${A.label}`)).toBeTruthy()
+    const all = within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`)
+    expect(all.getAttribute('aria-checked')).toBe('true')
+    expect((within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
     // All off keeps every account ticked; then one is unticked.
     fireEvent.click(all)
     await flush()
@@ -967,8 +972,26 @@ describe('«On in» and «Accounts»', () => {
       { projectId: PROJECT.id, id: A.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] },
       { projectId: PROJECT.id, id: A.id, vendor: 'claude', accounts: ['work-0000a1b2'] },
     ])
-    expect((within(row(A.id)).getByLabelText(`Claude Code, Personal: ${A.label}`) as HTMLInputElement).checked).toBe(false)
-    expect((within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`) as HTMLInputElement).checked).toBe(true)
+    expect(within(row(A.id)).getByLabelText(`Claude Code, Personal: ${A.label}`).getAttribute('aria-checked')).toBe('false')
+    expect(within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`).getAttribute('aria-checked')).toBe('true')
+  })
+
+  // worfy-polish ticket 363: with one account and All there is nothing to choose, and «All Default» says nothing.
+  it('«Accounts» of a Vendor is hidden with a single account and All, shown with two accounts, and shown once limited', async () => {
+    const vendors = (id: string): string[] => ['claude', 'codex'].filter((vendor) => within(row(id)).queryByTestId(`integration-accounts-${vendor}`) !== null)
+    const single = [ACCOUNTS[0]!, ACCOUNTS[2]!]
+    const limited = integration('llll0009', 'Tracker — limited', { accounts: { codex: ['codex-first'] } })
+    const gone = integration('nnnn0010', 'Tracker — of an account that left', { accounts: { claude: ['work-0000a1b2'] } })
+    const rows = [A, limited, gone].map((each) => ({ integration: each, project: entry(each.id) }))
+    listed(rows, single)
+    await open()
+    expect([vendors(A.id), vendors(limited.id), vendors(gone.id)]).toEqual([[], ['codex'], ['claude']])
+    expect(within(row(A.id)).queryByText('Accounts')).toBeNull()
+    expect(within(row(limited.id)).getByText('Accounts')).toBeTruthy()
+    cleanup()
+    listed(rows)
+    await open()
+    expect([vendors(A.id), vendors(limited.id), vendors(gone.id)]).toEqual([['claude'], ['claude', 'codex'], ['claude']])
   })
 
   it('the hint at «Accounts» shows once a Vendor has two accounts or more on the Machine', async () => {
@@ -985,13 +1008,13 @@ describe('«On in» and «Accounts»', () => {
     listed([{ integration: A, project: entry(A.id) }])
     main.answers['integrations.setOnIn'] = { ok: true, value: { integration: { ...A, onIn: 'all' } } }
     await open({ machine: 'mac-b' })
-    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'all' } })
+    chooseOnIn(A, 'All Projects')
     await flush()
     expect(main.calls.filter((call) => call.channel === 'integrations.setOnIn').map((call) => call.machine)).toEqual(['mac-b'])
     cleanup()
     main.readOnly['mac-b'] = 'Shared read-only by mac-b.'
     await open({ machine: 'mac-b' })
-    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).disabled).toBe(true)
-    expect((within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
+    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
   })
 })

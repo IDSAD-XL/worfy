@@ -13,6 +13,7 @@ import type { Integration, IntegrationStatus } from '../../shared/integrations/t
 import type { ClaudeAiAccount, IntegrationToolInfo } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { costOf, tokensText } from './cost'
 import { claudeAiAccountText, keepSecrets, sameLabel, secretFields, secretsOf } from './model'
@@ -136,20 +137,17 @@ export function ChooseToolsDialog({
       <ul className="w-int-choose">
         {tools.map((tool) => (
           <li key={tool.name}>
-            <label className="w-int__check">
-              <input
-                type="checkbox"
-                checked={chosen.has(tool.name)}
-                onChange={(event) => {
-                  const next = new Set(chosen)
-                  if (event.target.checked) next.add(tool.name)
-                  else next.delete(tool.name)
-                  setChosen(next)
-                }}
-              />
-              <span className="w-mono">{tool.name}</span>
-              <span className="w-int__note">{tool.readOnly === true ? 'read-only' : tool.readOnly === false ? 'writes' : ''}</span>
-            </label>
+            <Checkbox
+              checked={chosen.has(tool.name)}
+              onCheckedChange={(on) => {
+                const next = new Set(chosen)
+                if (on) next.add(tool.name)
+                else next.delete(tool.name)
+                setChosen(next)
+              }}
+            >
+              <span className="w-mono">{tool.name}</span> <span className="w-int__note">{tool.readOnly === true ? 'read-only' : tool.readOnly === false ? 'writes' : ''}</span>
+            </Checkbox>
           </li>
         ))}
       </ul>

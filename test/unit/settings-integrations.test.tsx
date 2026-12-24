@@ -123,6 +123,12 @@ describe('Settings → Integrations', () => {
   })
 })
 
+/** Chooses in «On in» of the Integration, the shared Select. */
+const chooseOnIn = (option: string): void => {
+  fireEvent.click(screen.getByLabelText(`On in: ${oauth.label}`))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 // worfy-mcp-accounts ticket 01: «On in» and «Accounts» of each Integration of the Machine, set here without a Project.
 describe('«On in» and «Accounts» in Settings → Integrations', () => {
   const ACCOUNTS = [
@@ -157,7 +163,7 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     await flush()
     // Back to «Projects that turn it on»: neither Project has an entry of it.
     main.answers['integrations.machine'] = machine(oauth, [])
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'projects' } })
+    chooseOnIn('Projects that turn it on')
     await flush()
     expect(screen.getByTestId('settings-integration-used').textContent).toBe('Not used in any Project')
   })
@@ -168,7 +174,7 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     main.answers['integrations.setAccounts'] = { ok: true, value: { integration: { ...oauth, accounts: { claude: ['claude-first', 'work-0000a1b2'] } } } }
     render(<IntegrationsSection />)
     await flush()
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    chooseOnIn('All Projects')
     await flush()
     fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
     await flush()
@@ -211,7 +217,7 @@ describe('Settings → Integrations in a window on a Linked machine', () => {
       await flush()
     }
     await press('Sign in')
-    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    chooseOnIn('All Projects')
     await flush()
     fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
     await flush()

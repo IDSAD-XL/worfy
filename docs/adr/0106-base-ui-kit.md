@@ -125,3 +125,11 @@ Ticket 10 (popover-ы Queued messages и Effort в composer-е, `test/e2e/layers
     unit test-ов), обёртка показывает только текст. В jsdom `esm-env` отвечает «не браузер», и NumberFlow иначе записал
     бы свою разметку для сервера в light DOM. В сборке renderer-а разметки для сервера нет: Vite берёт условие
     `browser`.
+- 2026-12-24 — свои поля вместо системных (worfy-polish, Ticket 363; решение владельца). В renderer-е вне
+  `src/renderer/theme/` нет системных `<select>`, `<input type="checkbox">` и `<input type="radio">`: их место занимают
+  `theme/Select.tsx`, `theme/kit/Checkbox.tsx` и `RadioOption` из `theme/kit/RadioGroup.tsx`.
+  - `Checkbox` и `RadioOption` — одна native `<button>` с `role` и `aria-checked`, внутри неё квадрат или круг и текст:
+    нажатие на текст работает, текст и есть доступное имя. Вид у них общий, `theme/kit/choice.css`, на токенах.
+  - Правило проверяет lint: `worfy/own-fields` (`scripts/eslint-own-fields.mjs`, включено в `eslint.config.js`).
+    Файлы, где системные поля остались, названы поимённо в `NATIVE_FIELDS_LEFT`; новых туда не добавляют, список убирает
+    Ticket 365. Test `test/unit/own-fields-rule.test.ts` не пропускает строку, в чьём файле системных полей уже нет.
