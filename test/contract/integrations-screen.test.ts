@@ -133,7 +133,7 @@ describe('integrations.tools and the price of the tools', () => {
       transport: { kind: 'stdio', command: 'worfy-no-such-command', args: [], env: {}, secretEnv: ['KEY'] },
     })) as { integration: { id: string } }
     store.setSecret(integration.id, 'access', TOKEN_A)
-    expect(await call('integrations.tools', { projectId: 'p1', id: integration.id })).toEqual({ status: { state: 'needs-sign-in' }, tools: null, hidden: [] })
+    expect(await call('integrations.tools', { projectId: 'p1', id: integration.id })).toEqual({ status: { state: 'needs-sign-in' }, kept: true, tools: null, hidden: [] })
     expect(proxy.status(integration.id)).toBeNull()
   })
 
@@ -141,9 +141,10 @@ describe('integrations.tools and the price of the tools', () => {
     const call = handlers()
     const id = await added(call, 'Stub — A', TOKEN_A)
     stub.revoke(TOKEN_A)
-    const answer = (await call('integrations.tools', { projectId: 'p1', id })) as { status: { state: string }; tools: unknown }
+    const answer = (await call('integrations.tools', { projectId: 'p1', id })) as { status: { state: string }; kept?: boolean; tools: unknown }
     expect(answer.status.state).toBe('needs-sign-in')
     expect(answer.tools).toBeNull()
+    expect(answer.kept).toBe(true)
   })
 
   it('two Integrations on one address list their tools each with its own token', async () => {
@@ -209,7 +210,7 @@ describe('a token entered while the service was away', () => {
     const id = await added(start(), 'Stub — A', TOKEN_A)
     stub.revoke(TOKEN_A)
     const call = await restarted()
-    expect(await tested(call, id)).toEqual({ status: { state: 'needs-sign-in' }, tools: null, hidden: [] })
+    expect(await tested(call, id)).toEqual({ status: { state: 'needs-sign-in' }, kept: true, tools: null, hidden: [] })
     // The service was asked: the refusal is its own.
     expect(proxy.status(id)?.status).toEqual({ state: 'needs-sign-in' })
     expect(store.get(id)?.signIn).toBeNull()
@@ -228,9 +229,9 @@ describe('a token entered while the service was away', () => {
   })
 
   it.each([
-    ['another token came in meanwhile', TOKEN_B, 'signed-in' as const],
-    ['the list is one kept from before a refusal', TOKEN_A, 'needs-sign-in' as const],
-  ])('tools listed prove nothing when %s: no sign-in is kept', async (_name, then, state) => {
+    ['another token came in meanwhile', TOKEN_B, 'signed-in' as const, 'error'],
+    ['the list is one kept from before a refusal', TOKEN_A, 'needs-sign-in' as const, 'needs-sign-in'],
+  ])('tools listed prove nothing when %s: no sign-in is kept', async (_name, then, state, shown) => {
     const call = start()
     const id = await added(call, 'Stub — A', TOKEN_A)
     vi.spyOn(proxy, 'serviceToolsOf').mockImplementation(async () => {
@@ -240,7 +241,20 @@ describe('a token entered while the service was away', () => {
     vi.spyOn(proxy, 'status').mockReturnValue({ status: { state }, tools: null, hidden: [] })
     await tested(call, id)
     expect(store.get(id)?.signIn).toBeNull()
-    expect(await inProject(call)).toMatchObject({ status: { state: 'error' } })
+    expect(await inProject(call)).toMatchObject({ status: { state: shown } })
+  })
+
+  it('restarted and still away at the Test, shows the same error on both screens', async () => {
+    const id = await added(start(), 'Stub — A', TOKEN_A)
+    const call = await restarted()
+    // The address answers nothing any more; the stub of afterEach is another one.
+    await stub.close()
+    stub = await startServiceStub({ bearer: {} })
+    const { status } = await tested(call, id)
+    expect(status).toMatchObject({ state: 'error' })
+    expect(await inProject(call)).toEqual({ id, status })
+    expect(await inSettings(call)).toMatchObject({ status })
+    expect(store.get(id)?.signIn).toBeNull()
   })
 
   it('a sign-in that could not be written leaves the answer of the service as it is', async () => {

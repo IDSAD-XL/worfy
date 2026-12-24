@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationOAuth, redirectOutcome, type OpenWindow } from '../../src/main/integrations/auth/oauth'
+import type { IntegrationProxyStatus } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
@@ -71,13 +72,13 @@ afterEach(async () => {
 })
 
 /** A call from a Linked machine with access `level`, served by this Machine's `integrations` handlers. */
-async function linked(level: 'read' | 'all'): Promise<(channel: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>> {
+async function linked(level: 'read' | 'all', known: IntegrationProxyStatus | null = null): Promise<(channel: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>> {
   const module = integrationsHandlers({
     store: () => store,
     projects: { list: () => [{ id: PROJECT, name: 'alpha' }], dataDir },
     oauth: () => oauth,
     closeConnections: async () => undefined,
-    proxy: () => ({ serviceToolsOf: async () => [], status: () => null, clearStatus: () => undefined, retell: () => undefined }),
+    proxy: () => ({ serviceToolsOf: async () => [], status: () => known, clearStatus: () => undefined, retell: () => undefined }),
     accounts: () => [firstVendorAccount('claude'), firstVendorAccount('codex')],
   })
   const adapter = await createLinkIpc({ modules: { './integrations.ts': async () => module }, isLinked: () => true })
@@ -161,6 +162,16 @@ describe('a Linked machine with Full access', () => {
 })
 
 describe('at any level', () => {
+  // worfy-polish ticket 356: a window of this Machine records the sign-in then; `read` changes no state (ADR-0066 item 3).
+  it.each(['read', 'all'] as const)('with access %s, Test of a token not checked yet shows the answer and records no sign-in', async (level) => {
+    store.setSignIn(tokenId, null)
+    const before = machineFiles()
+    const call = await linked(level, { status: { state: 'signed-in' }, tools: null, hidden: [] })
+    expect(await call('integrations.tools', { projectId: PROJECT, id: tokenId })).toEqual({ ok: true, value: { status: { state: 'signed-in' }, tools: [], hidden: [] } })
+    expect(machineFiles()).toEqual(before)
+    expect(store.get(tokenId)?.signIn).toBeNull()
+  })
+
   it('Add integration, a token, Sign out, Remove and the Machine`s list are not open to a Linked machine', async () => {
     for (const level of ['read', 'all'] as const) {
       const call = await linked(level)

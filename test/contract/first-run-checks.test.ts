@@ -1874,12 +1874,22 @@ describe('the Vendor account rows of Health check', () => {
     expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\n`)
   })
 
+  it.each([
+    ['no such key', 'model = "x"\r\n\r\n[a]\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "x"\r\n\r\n[a]\r\n`],
+    ['another value of the key', 'model = "x"\r\nmcp_oauth_credentials_store = "keyring"\r\n[a]\r\n', `model = "x"\r\n${CODEX_MCP_OAUTH_FILE_STORE}\r\n[a]\r\n`],
+  ])('the Fix of a file with CRLF and %s keeps its line endings and sets the key once', (_name, before, after) => {
+    expect(withCodexMcpFileStore(before)).toBe(after)
+    expect(withCodexMcpFileStore(after)).toBe(after)
+  })
+
   const BOM = '\uFEFF'
   it.each([
     ['no such key', 'model = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n`],
     ['another value of the key on its first line', 'mcp_oauth_credentials_store = "keyring"\nmodel = "x"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "x"\n`],
     ['a table on its first line', '[profiles.work]\nmcp_oauth_credentials_store = "keyring"\n', `${CODEX_MCP_OAUTH_FILE_STORE}\n[profiles.work]\nmcp_oauth_credentials_store = "keyring"\n`],
     ['nothing else', '', `${CODEX_MCP_OAUTH_FILE_STORE}\n`],
+    ['CRLF and no such key', 'model = "gpt-5"\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "gpt-5"\r\n`],
+    ['CRLF and another value of the key', 'mcp_oauth_credentials_store = "keyring"\r\nmodel = "x"\r\n', `${CODEX_MCP_OAUTH_FILE_STORE}\r\nmodel = "x"\r\n`],
   ])('the Fix keeps the BOM of a file with %s first and single; a second run changes nothing', async (_name, before, after) => {
     const folder = join(root, 'codex-bom')
     mkdirSync(folder)

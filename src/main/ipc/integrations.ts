@@ -16,7 +16,8 @@
 // (initialize and tools/list on the shared connection) and answers the whole list, before the Project's filter, with
 // each tool's size — the screen counts what the filter lets through. It asks nothing of an Integration that lacks a
 // secret. A token no check let in yet — the service was away when it was typed — is asked about, and the tools the
-// service then lists are the check it lacked: the sign-in is recorded, so it outlives a restart (worfy-polish ticket 356). `integrations.machine` lists the Machine's Integrations with the Projects that have an entry for each, and
+// service then lists are the check it lacked: the sign-in is recorded, so it outlives a restart (worfy-polish ticket 356).
+// A call over the link gets the answer and records nothing: `read` changes no state (ADR-0066 item 3). `integrations.machine` lists the Machine's Integrations with the Projects that have an entry for each, and
 // the entries of Integrations the Machine no longer has (a Remove cut short: the store is written before the
 // Projects); `integrations.cleanUp` drops those. `integrations.signOut` and the gh account's token (ticket 04's
 // signOut, offerGhToken and signInWithGhToken) are reached here.
@@ -98,6 +99,7 @@ import {
 import { mainServiceEntry } from '../integrations/service-entry'
 import { closeIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
+import { isRemoteCall } from '../link/caller'
 import { programStart } from '../program'
 import { readProjectIntegrations, readProjectSettings, writeProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
@@ -376,15 +378,19 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   }
 
   /**
-   * The service listed the tools of Integration `integration` with `token`: while that is still its token, the error of
-   * the last check is over, and a token no check let in yet gets its sign-in, as a check of it would record it. A
-   * sign-in that could not be written changes nothing of the answer: the next list tries again.
+   * The service answered `status` when asked for the tools of Integration `integration` with `token`. While that is still
+   * its token: signed in, the error of the last check is over, and a token no check let in yet gets its sign-in, as a
+   * check of it would record it; else, for such a token, this answer is its last check, so every screen shows the same.
+   * A sign-in that could not be written changes nothing of the answer: the next list tries again.
    */
-  const recordWorking = async (machine: IntegrationStore, integration: Integration, token: string | undefined): Promise<void> => {
+  const recordAnswer = async (machine: IntegrationStore, integration: Integration, token: string | undefined, status: CheckedStatus): Promise<void> => {
     if (!checksToken(integration) || !isCurrentToken(machine, integration.id, token)) return
-    errors.delete(integration.id)
-    // Read anew: a check that ran meanwhile may have recorded it, with its account.
-    if (machine.get(integration.id)?.signIn !== null) return
+    // Read anew: a check that ran meanwhile may have recorded the sign-in, with its account.
+    const unchecked = machine.get(integration.id)?.signIn === null
+    if (status.state === 'signed-in' || unchecked) errors.delete(integration.id)
+    if (!unchecked) return
+    if (status.state === 'error') errors.set(integration.id, status.message)
+    if (status.state !== 'signed-in') return
     try {
       await verifyTokenSignIn(machine, integration.id, { check: async () => ({ status: { state: 'signed-in' }, transient: false }) })
     } catch (error) {
@@ -393,8 +399,9 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   }
 
   /**
-   * Where Integration `integration` stands without asking its service, by the rule of integrations.tools: a sign-in it
-   * lacks first, then what the proxy last heard from the service, then the last check (worfy-polish ticket 331).
+   * Where Integration `integration` stands without asking its service: a sign-in it lacks first — a secret not kept, or a
+   * token no check let in and none failed on — then what the proxy last heard from the service, then the last check
+   * (worfy-polish ticket 331).
    */
   const lastKnown = (machine: IntegrationStore, integration: Integration): IntegrationStatus => {
     const own = statusOf(machine, integration, errors)
@@ -561,26 +568,28 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       // A token replaced or signed out while the service answered: its error is not the Integration's any more.
       return { status: recordChecked(machine, id, value, status) }
     }),
-    defineHandler(integrationsTools, async ({ projectId, id }) => {
+    defineHandler(integrationsTools, async ({ projectId, id }, { event }) => {
       dataDirOf(projectId)
       const machine = store()
       const integration = integrationOf(id)
       const known = statusOf(machine, integration, errors)
       const token = machine.secret(id, 'access')
       // Without its secret the service would only refuse: nothing is started for it. A kept token is for the service to judge.
-      if (known.state === 'needs-sign-in' && !(checksToken(integration) && token !== undefined)) return { status: known, tools: null, hidden: [] }
+      if (known.state === 'needs-sign-in' && !(checksToken(integration) && token !== undefined)) return { status: known, ...keptOf(machine, id, known), tools: null, hidden: [] }
+      const record = async (status: CheckedStatus): Promise<void> => (isRemoteCall(event) ? undefined : recordAnswer(machine, integration, token, status))
       const proxy = proxyOf()
       try {
         const tools = await proxy.serviceToolsOf(id)
         const after = proxy.status(id)
-        if (after?.status.state === 'signed-in') await recordWorking(machine, integration, token)
+        if (after !== null) await record(after.status)
         const status = after?.status ?? { state: 'signed-in' as const }
         // A list kept from before a refused sign-in is not this answer's: the row shows the sign-in, not old tools.
-        return { status, tools: status.state === 'signed-in' ? tools.map(toolInfo) : null, hidden: after?.hidden ?? [] }
+        return { status, ...keptOf(machine, id, status), tools: status.state === 'signed-in' ? tools.map(toolInfo) : null, hidden: after?.hidden ?? [] }
       } catch (error) {
         const after = proxy.status(id)
         const status = after !== null && after.status.state !== 'signed-in' ? after.status : { state: 'error' as const, message: error instanceof Error ? error.message : 'the service did not list its tools' }
-        return { status, tools: null, hidden: after?.hidden ?? [] }
+        await record(status)
+        return { status, ...keptOf(machine, id, status), tools: null, hidden: after?.hidden ?? [] }
       }
     }),
     defineHandler(integrationsSignOut, async ({ id }) => {

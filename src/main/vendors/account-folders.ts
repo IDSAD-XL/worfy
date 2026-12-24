@@ -63,15 +63,16 @@ const BOM = '\uFEFF'
 
 /**
  * The text of a Codex config.toml with CODEX_MCP_OAUTH_FILE_STORE at its top level: the line that sets the key to
- * another value is replaced, else the line goes first. Every other line stays as it was, and so does a BOM at the start.
+ * another value is replaced, else the line goes first. Every other line stays as it was, and so do a BOM at the start and
+ * the line endings, LF or CRLF.
  */
 export function withCodexMcpFileStore(text: string): string {
   if (codexMcpStoreIsFile(text)) return text
   if (text.startsWith(BOM)) return `${BOM}${withCodexMcpFileStore(text.slice(BOM.length))}`
-  const lines = text === '' ? [] : text.split('\n')
-  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line))
-  if (at !== -1) return lines.map((line, index) => (index === at ? CODEX_MCP_OAUTH_FILE_STORE : line)).join('\n')
-  return [CODEX_MCP_OAUTH_FILE_STORE, ...lines].join('\n') + (lines.length === 0 ? '\n' : '')
+  const lines = text.split('\n')
+  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line.replace(/\r$/u, '')))
+  if (at !== -1) return lines.map((line, index) => (index === at ? `${CODEX_MCP_OAUTH_FILE_STORE}${line.endsWith('\r') ? '\r' : ''}` : line)).join('\n')
+  return `${CODEX_MCP_OAUTH_FILE_STORE}${/\r?\n/u.exec(text)?.[0] ?? '\n'}${text}`
 }
 
 /** The file a write of `file` goes to: `file` itself, or the one it is a link to — a link to nothing throws. Null when nothing is at `file`. */

@@ -331,6 +331,16 @@ describe('Test of a token at «Sign-in needed»', () => {
     expect((await testItem()).getAttribute('aria-disabled')).toBe('true')
   })
 
+  it.each([
+    ['the token is still kept', true],
+    ['nothing is kept any more', false],
+  ])('follows a refusal met while the section is open: %s', async (_name, kept) => {
+    project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' }, tools: { ok: true, value: { status: { state: 'needs-sign-in' }, ...(kept ? { kept } : {}), tools: null, hidden: [] } } }])
+    await open()
+    expect(row(A.id).dataset.status).toBe('needs-sign-in')
+    expect((await testItem()).getAttribute('aria-disabled') === 'true').toBe(!kept)
+  })
+
   it('is offered at once after the service did not answer for the token typed on the row', async () => {
     needsSignIn(untried, false)
     main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'error', message: 'the service answered 503' } } }
@@ -599,11 +609,32 @@ describe('Sign in with OAuth', () => {
     expect(within(row(O.id)).getByTestId('integration-cost').textContent).toBe(cost)
   })
 
+  it('a Re-sign in that cost the kept sign-in shows «Sign-in needed», not the row from before', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    main.answers['integrations.signIn'] = () => {
+      // The service refused the code: main erased the tokens and keeps the client.
+      main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, kept: true }] } }
+      return { ok: false, error: 'Jira — client A: invalid_grant' }
+    }
+    await open()
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Re-sign in' }))
+    await flush()
+    await flush()
+    expect(screen.getByTestId('integrations-problem').textContent).toContain('invalid_grant')
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    expect((await screen.findByTestId('integration-sign-out')).getAttribute('aria-disabled')).not.toBe('true')
+  })
+
   it('Sign out while the sign-in window is open is not undone when the window closes', async () => {
     project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
     let closeWindow: (answer: Answer) => void = () => undefined
     main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (closeWindow = resolve))
-    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    main.answers['integrations.signOut'] = () => {
+      main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' } }] } }
+      return { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    }
     await open()
     for (const name of ['Re-sign in', 'Sign out']) {
       fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
