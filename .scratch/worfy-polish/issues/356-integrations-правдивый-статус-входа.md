@@ -25,12 +25,37 @@ Source: чтение `src/renderer/integrations/` и `src/main/ipc/integrations.
 
 ## Готово, когда
 
-- [ ] Test: закрытое окно входа и неудачный вход после «Sign-in needed» от сервиса: строка «Sign-in needed», кнопка Sign in есть.
-- [ ] Test: token введён при ответе 503, позже tools прочитаны: после перезапуска «Signed in» в Project settings и в Settings.
-- [ ] Test: token введён при ответе 503, перезапуск до первой удачной проверки: Test доступен и его удача даёт «Signed in»; ответ 401 — «Sign-in needed».
-- [ ] Mutant-ы красные.
+- [x] Test: закрытое окно входа и неудачный вход после «Sign-in needed» от сервиса: строка «Sign-in needed», кнопка Sign in есть.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx` exit 0 · mac - · b2fb776f1402bfb72fedb39cabb45a2863a689c8
+- [x] Test: token введён при ответе 503, позже tools прочитаны: после перезапуска «Signed in» в Project settings и в Settings.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-screen.test.ts` exit 0 · mac - · b2fb776f1402bfb72fedb39cabb45a2863a689c8
+- [x] Test: token введён при ответе 503, перезапуск до первой удачной проверки: Test доступен и его удача даёт «Signed in»; ответ 401 — «Sign-in needed».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-screen.test.ts test/unit/integrations-section.test.tsx` exit 0 · mac - · b2fb776f1402bfb72fedb39cabb45a2863a689c8
+- [x] Mutant-ы красные.
+  - evidence: commit pass · Integrations: the sign-in status is true after a closed sign-in window and after a restart · - - · 7c9a9ceda27b98a34889040c9d8002494dd8919e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/integrations/IntegrationsSection.tsx`, `src/main/ipc/integrations.ts`
+
+## Итог
+
+**Закрытый или неудачный вход.** Строка запоминает ответ сервиса до нажатия Sign in (или Re-sign in) и возвращает его, с tools и ценой. Если
+за время входа пришёл новый ответ сервиса или человек нажал Sign out, остаётся это новое.
+
+**Token, введённый, пока сервис не отвечал.** Когда `integrations.tools` удался и token за это время не сменился, main записывает вход так же,
+как проверка token-а (у Basic с e-mail), и забывает прежнюю ошибку. Не удалось записать — ответ сервиса на экране тот же, следующий
+удачный список пробует снова. Записывает только `integrations.tools`: одна работа Session вход не записывает.
+
+**Test до первой проверки.** После перезапуска строка «Sign-in needed», но Test доступен, пока token сохранён (поле `kept`); сам раздел сервис
+об этом token-е не спрашивает. Test доступен и сразу после Cancel в окне token-а, если сервис не ответил. Main после перезапуска не
+отличает непроверенный token от того, на который сервис ответил 401: Test доступен для обоих, и на 401 строка остаётся «Sign-in needed».
+
+**Что изменилось из прежнего.** Test «asks the service nothing for a token kept but never checked» держал обратное правило и заменён:
+`integrations.tools` теперь спрашивает сервис о сохранённом token-е. Без token-а и для stdio без переменной по-прежнему ничего не запускается.
+
+**Граница.** Если token аккаунта `gh` впервые сработал уже после ввода, имя аккаунта в строке не появляется: при записи оно неизвестно.
+
+Test-ы: `test/contract/integrations-screen.test.ts`, `test/unit/integrations-section.test.tsx`. 14 mutant-ов, все красные. gate fast не
+запускался: полный run делает CI. Windows не проверялась. `src/main/integrations/` не изменён.
