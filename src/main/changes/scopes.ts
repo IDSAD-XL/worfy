@@ -236,10 +236,11 @@ async function untrackedBlobs(context: ChangesContext, read: ReadonlyMap<string,
  * `files` of a `git diff <revs>` against the work tree without the binary ones that were only written again: with
  * `diff.autoRefreshIndex=false` numstat leaves out a text whose stat alone changed, but names a binary file (`-`, `-`)
  * all the same. A patch does not: git compares the two sides for it and prints nothing when they are equal. The paths
- * are asked for TOUCHED_PATHS at a time; a file whose answer cannot be told stays in the list.
+ * are asked for TOUCHED_PATHS at a time; a file whose answer cannot be told stays in the list. So does one whose name is
+ * not in NFC: on macOS git turns an argument into NFC (`core.precomposeunicode`) and would find no such file.
  */
 async function withoutTouched(context: ChangesContext, revs: string[], files: ListedFile[]): Promise<ListedFile[]> {
-  const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null).map((file) => file.path)
+  const asked = files.filter((file) => file.binary && file.status === 'M' && file.newBlob === null && file.path === file.path.normalize('NFC')).map((file) => file.path)
   const same = new Set<string>()
   const chunks = Array.from({ length: Math.ceil(asked.length / TOUCHED_PATHS) }, (_, index) => asked.slice(index * TOUCHED_PATHS, (index + 1) * TOUCHED_PATHS))
   await runPool(chunks, UNTRACKED_AT_ONCE, async (paths) => {

@@ -614,13 +614,13 @@ describe('files written again, new files git cannot open, new links', () => {
   let repo: string
   let asked: { args: readonly string[]; input: string | undefined }[]
   /** An answer in place of git's for the commands it picks; null — git itself. */
-  let instead: ((args: readonly string[]) => { code: number; stderr: string } | null) | null
+  let instead: ((args: readonly string[]) => Partial<Awaited<ReturnType<ChangesGit>>> | null) | null
   const t09 = { kind: 'ticket' as const, epic: 'ep', num: 9 }
 
   const watched: ChangesGit = async (cwd, args, options) => {
     asked.push({ args, input: options?.input })
     const own = instead?.(args) ?? null
-    return own === null ? git(cwd, args, options) : { stdout: '', bytes: 0, truncated: false, ...own }
+    return own === null ? git(cwd, args, options) : { code: 0, stdout: '', bytes: 0, truncated: false, stderr: '', ...own }
   }
   const layout = (): ProjectLayout => ({ ...fullLayout(repo), repos: [{ name: 'repo', path: repo }], finish: 'pr-green-ci', mainBranch: 'main' })
   const call: ReturnType<typeof caller> = (channel, input) => caller(changesHandlers({ project: async () => ({ root: repo, layout: layout() }), git: watched }))(channel, input)
@@ -674,6 +674,41 @@ describe('files written again, new files git cannot open, new links', () => {
     expect((await list('uncommitted')).files.map((file) => file.path).sort()).toEqual(edited)
     expect((await list('all')).files.filter((file) => file.uncommitted).map((file) => file.path).sort()).toEqual(edited)
     expect(snapshot(join(repo, '.git'))).toEqual(before)
+  })
+
+  // Told against the base of the scope, not against HEAD or the index: there the file is as it was committed.
+  it('a new version of a binary file of main, committed and then written again, stays a change of the Ticket and is not uncommitted', async () => {
+    make()
+    commit(repo, 'ticket', { 'main.bin': Buffer.concat([NUL, Buffer.from('ticket')]) })
+    touch('main.bin')
+    expect((await list('all')).files.map((file) => [file.path, file.status, file.uncommitted])).toEqual([['main.bin', 'M', false]])
+    expect((await list('uncommitted')).files).toEqual([])
+  })
+
+  it.each([
+    ['fails', { code: null, stderr: 'git diff did not finish' }],
+    ['names a file nobody asked for', { stdout: 'diff --git a/other.bin b/other.bin\nBinary files a/other.bin and b/other.bin differ\n' }],
+  ])('a binary file stays in the list when the git that compares it %s', async (_, answer) => {
+    make()
+    touch('main.bin')
+    instead = (args) => (args.includes('--patch') ? answer : null)
+    expect((await list('uncommitted')).files.map((file) => file.path)).toEqual(['main.bin'])
+    instead = null
+    expect((await list('uncommitted')).files).toEqual([])
+  })
+
+  it('a changed binary file whose name in git is in NFD stays in the list: on macOS git looks for the NFC name it is given', async () => {
+    make()
+    const name = 'й.bin'.normalize('NFD')
+    write(repo, { [name]: Buffer.concat([NUL, Buffer.from('one')]) })
+    gitIn(repo, '-c', 'core.precomposeunicode=false', 'add', '--', name)
+    gitIn(repo, 'commit', '-q', '-m', 'ticket')
+    gitIn(repo, 'config', 'core.precomposeunicode', 'true')
+    write(repo, { [name]: Buffer.concat([NUL, Buffer.from('other')]) })
+    // git on macOS lists the name in NFC as a new file besides: only the row of the file in git is looked at.
+    const tracked = async (kind: 'all' | 'uncommitted') => (await list(kind)).files.filter((file) => !file.untracked)
+    expect((await tracked('uncommitted')).map((file) => [file.path, file.status])).toEqual([[name, 'M']])
+    expect((await tracked('all')).map((file) => [file.path, file.uncommitted])).toEqual([[name, true]])
   })
 
   it('a change of the mode alone is uncommitted, of a text and of a binary file', async () => {
