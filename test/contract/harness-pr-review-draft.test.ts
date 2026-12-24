@@ -355,6 +355,20 @@ describe('pr-review-draft', () => {
     expect(leftovers()).toEqual([])
   })
 
+  it('a draft that moves each time git reads the lines: given up after five tries, with nothing written', { timeout: ms(30_000) }, () => {
+    // Each read of git leaves the draft on a commit of its own.
+    const { cwd, extra } = withGit(
+      `const fs = require('node:fs'); fs.appendFileSync('asked', 'x'); const n = fs.readFileSync('asked', 'utf8').length;\n` +
+        `const draft = JSON.parse(fs.readFileSync(${FILE()}, 'utf8')); draft.anchoredOn = String(n % 10).repeat(40); fs.writeFileSync(${FILE()}, JSON.stringify(draft)); if (n > 20) process.exit(1); process.stdout.write('one\\n')\n`,
+    )
+    reset(draft())
+    const run = draftCli(['-C', repo, SLUG, 'comment', 'src/cart.ts', '1', 'Why?'], undefined, extra, cwd)
+    expect(run).toMatchObject({ status: 2, stderr: expect.stringContaining('changed each time it was written: nothing written, try again') as string })
+    expect(readFileSync(join(cwd, 'asked'), 'utf8')).toHaveLength(5)
+    expect(saved().payload.comments).toHaveLength(1)
+    expect(leftovers()).toEqual([])
+  })
+
   it('a lock another writer took over before the rename: nothing of the old copy is written, that lock stays, and the change is made anew', { timeout: ms(30_000) }, () => {
     // Loaded into the script: as it writes its temporary file, main takes the lock over and saves a comment of the person;
     // it lets go of the lock when the script asks for it again.

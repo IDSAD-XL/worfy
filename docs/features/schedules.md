@@ -384,6 +384,10 @@ no draft when somebody has the review already, and the run then writes nothing o
   Schedule, when you discarded its draft: Discard means "not at this commit". After new commits worfy opens a new draft in
   the place of the old one, unless you commented in it, changed or stopped it, or marked a file Viewed.
 
+The new draft takes the place of a finished one too, also when you have not read it yet: its comments were on the lines of
+older commits. It does so when the new review begins, so a run that crashes before its first comment leaves neither the old
+review nor a new one; the next run then starts it again. A look at a draft does not keep it: a comment or a Viewed mark does.
+
 worfy cannot take the review into Review mode at all when the pull request is your own, closed or merged, of a repository
 that is not the Project's, or on a GitHub Enterprise server, when GitHub could not be read, and when the Project has no
 Profile folder. When your prompt asks for such a review, the run writes the whole of it into its last message.
@@ -393,7 +397,8 @@ requests left over. None of this ends the run: it goes on with the next.
 
 **A review that found nothing is a review.** The run then writes a summary of one line and ends the draft. A draft the run
 left with nothing in it and never ended is not a review: worfy removes it when the run ends, does not count it, and the next
-run may start it again.
+run may start it again. When you are reading that pull request in Review mode then, you go on in a draft of your own, with the
+summary and the comment you were typing.
 
 **You may step in while the run writes.** **Stop**, **Take over**, a comment of yours and **Discard** end the writing of that
 draft alone; the comments written so far stay, except after Discard, and the run goes on with its other pull requests.

@@ -7,14 +7,14 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ScheduledRunDeps } from '../../src/main/schedules/run'
 import type { ProfileFolder } from '../../src/main/workflow/profile'
 import { NEEDS_COMMIT } from '../../src/shared/schedules/acceptance'
 import { removeTestTree } from '../remove'
 
-const world = vi.hoisted(() => ({ root: '', env: {} as NodeJS.ProcessEnv, profile: { dir: null, reason: 'no Profile' } as ProfileFolder, asked: [] as string[], account: null as string | null, deps: null as ScheduledRunDeps | null }))
+const world = vi.hoisted(() => ({ root: '', env: {} as NodeJS.ProcessEnv, profile: { dir: null, reason: 'no Profile' } as ProfileFolder, asked: [] as string[], account: null as string | null, repos: [] as string[], deps: null as ScheduledRunDeps | null }))
 vi.mock('electron', () => ({ app: { getPath: () => world.root, on: () => undefined, isPackaged: false }, BrowserWindow: { getAllWindows: () => [] }, Notification: {}, ipcMain: {}, powerSaveBlocker: {}, powerMonitor: {}, shell: {} }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: world.env }) }))
 vi.mock('../../src/main/projects/store', async (original) => ({
@@ -22,6 +22,15 @@ vi.mock('../../src/main/projects/store', async (original) => ({
   projectStore: () => ({ find: (id: string) => (id === 'shop-0001' ? { id, name: 'shop', path: join(world.root, 'shop') } : undefined) }),
 }))
 
+// The layout of a Project of several repositories, when a test names them.
+vi.mock('../../src/main/workflow/folder', async (original) => {
+  const real = await original<typeof import('../../src/main/workflow/folder')>()
+  const get = async (root: string) => {
+    const layout = await real.projectLayouts().get(root)
+    return world.repos.length === 0 ? layout : { ...layout, repos: world.repos.map((path) => ({ name: basename(path), path })) }
+  }
+  return { ...real, projectLayouts: () => ({ get }) }
+})
 vi.mock('../../src/main/workflow/profile', async (original) => ({
   ...(await original<object>()),
   readProfileFolder: ({ root }: { root: string }) => (world.asked.push(root), Promise.resolve(world.profile)),
@@ -48,6 +57,7 @@ beforeEach(() => {
   mkdirSync(join(world.root, 'shop'))
   world.profile = { dir: null, reason: 'no Profile' }
   world.asked = []
+  world.repos = []
 })
 
 afterEach(() => {
@@ -93,10 +103,12 @@ it("a review a run of the app starts is read on GitHub as the Project's account,
   const gh = join(ghFolder, 'gh.mjs')
   const log = join(ghFolder, 'gh.log')
   writeFileSync(log, '')
-  const answer = { data: { viewer: { login: 'team-account' }, repository: { nameWithOwner: 'example-org/shop', pullRequest: { state: 'OPEN', author: { login: 'colleague' }, headRefOid: 'a'.repeat(40) } } } }
+  const answers = join(ghFolder, 'answer.json')
+  const answerOf = (repo: string): unknown => ({ data: { viewer: { login: 'team-account' }, repository: { nameWithOwner: repo, pullRequest: { state: 'OPEN', author: { login: 'colleague' }, headRefOid: 'a'.repeat(40) } } } })
+  writeFileSync(answers, JSON.stringify(answerOf('example-org/shop')))
   writeFileSync(
     gh,
-    `#!/usr/bin/env node\nimport { appendFileSync } from 'node:fs'\nconst args = process.argv.slice(2)\nif (args[0] === 'auth') process.stdout.write('token-of-' + args[3] + '\\n')\nelse {\n  appendFileSync(${JSON.stringify(log)}, (process.env.GH_TOKEN ?? 'none') + ' ' + args[0] + ' ' + args[1] + '\\n')\n  process.stdout.write(${JSON.stringify(JSON.stringify(answer))})\n}\n`,
+    `#!/usr/bin/env node\nimport { appendFileSync, readFileSync } from 'node:fs'\nconst args = process.argv.slice(2)\nif (args[0] === 'auth') process.stdout.write('token-of-' + args[3] + '\\n')\nelse {\n  appendFileSync(${JSON.stringify(log)}, (process.env.GH_TOKEN ?? 'none') + ' ' + args[0] + ' ' + args[1] + '\\n')\n  process.stdout.write(readFileSync(${JSON.stringify(answers)}))\n}\n`,
   )
   chmodSync(gh, 0o755)
   vi.stubEnv('WORFY_GH', gh)
@@ -109,6 +121,15 @@ it("a review a run of the app starts is read on GitHub as the Project's account,
     expect(readFileSync(log, 'utf8')).toBe('token-of-team-account api graphql\n')
     expect(JSON.parse(readFileSync(join(world.root, 'profile', 'state', 'pr-review', 'example-org-shop-41.json'), 'utf8'))).toMatchObject({ startedOn: 'a'.repeat(40), agent: { run: 'run-1', state: 'writing' } })
     await expect(reviews.start('other-org/shop#1')).rejects.toThrow('not a repository of this Project')
+    // A Project over several repositories: a run may review in each of them.
+    const api = join(root, 'api')
+    mkdirSync(api)
+    execFileSync('git', ['init', '-q'], { cwd: api, env: world.env })
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example-org/api.git'], { cwd: api, env: world.env })
+    await expect(reviews.start('example-org/api#7')).rejects.toThrow('not a repository of this Project')
+    world.repos = [root, api]
+    writeFileSync(answers, JSON.stringify(answerOf('example-org/api')))
+    expect(await reviews.start('example-org/api#7')).toContain('The review draft of example-org/api#7 is open in worfy.')
     await reviews.end('stopped')
   } finally {
     vi.unstubAllEnvs()

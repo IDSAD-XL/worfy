@@ -196,10 +196,12 @@ export class RunReviews {
     // The name GitHub gives may not be the one the call had (a renamed repository).
     const key = keyOf(repo, pr)
     this.mayStart(key)
+    // Asked before the line says anything: a history that cannot be read leaves nothing started.
+    const reviewedBefore = this.reviewedBefore(key, head)
     const review: RunReview = { repo, pr, head, state: 'starting' }
     this.put(key, review)
     const { id, projectId, root } = this.run
-    const opening = this.deps.agent.startForRun({ projectId, root, repo, number: pr }, { run: id, head, sessionId: this.run.sessionId(), reviewedBefore: this.reviewedBefore(key, head) }).then(
+    const opening = this.deps.agent.startForRun({ projectId, root, repo, number: pr }, { run: id, head, sessionId: this.run.sessionId(), reviewedBefore }).then(
       () => this.put(key, { ...review, state: 'writing' }),
       (error: unknown) => {
         this.put(key, null)

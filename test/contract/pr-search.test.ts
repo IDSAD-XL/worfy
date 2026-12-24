@@ -189,6 +189,14 @@ describe('prSearch.run: the name of one PR (worfy-polish 372)', () => {
     expectNoWrite(bench.gh)
   })
 
+  it('the name inside other words is an ordinary search', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([])
+    await run(bench, `fix ${WEB}#5`)
+    expect(bench.searchCalls()).toHaveLength(1)
+    expect(bench.detailsCalls()).toHaveLength(0)
+  })
+
   it('a PR of the inbox is the inbox row, without a call; one GitHub does not show says so', async () => {
     const bench = setUp([minePull(API, 1)])
     await bench.inbox.tick()

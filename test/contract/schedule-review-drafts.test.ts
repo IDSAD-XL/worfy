@@ -124,7 +124,10 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
   const notes: ScheduleRunNote[] = []
   const launches: SessionLaunch[] = []
   const session = new FakeSession()
-  const flags = { departing: false }
+  /** `deleted`: the Schedule is gone from the list, as after Delete during its run. */
+  const flags = { departing: false, deleted: false }
+  /** Each line as it was written, in order. */
+  const written: ScheduledRun[] = []
   /** The pull requests whose draft the windows were told changed. */
   const changed: number[] = []
   const live = new Map<string, AgentSession>()
@@ -197,10 +200,14 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
   const deps: ScheduledRunDeps = {
     store: {
       get: () => schedule,
-      history: () => [...lines].reverse(),
+      history: () => {
+        if (flags.deleted) throw new Error(`No schedule with id ${SCHEDULE_ID}`)
+        return [...lines].reverse()
+      },
       putRun: (_id, line) => {
         // Kept as the store keeps it: a field the schema does not know would be gone.
         const kept = scheduledRunSchema.parse(JSON.parse(JSON.stringify(line)))
+        written.push(kept)
         const index = lines.findIndex((each) => each.id === line.id)
         if (index === -1) lines.push(kept)
         else lines[index] = kept
@@ -247,7 +254,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
     const run = spawnSync(scriptNode(), [CLI, ...args], { cwd: repo, encoding: 'utf8', env: { ...clean, ...launch!.approval!.environment() } })
     return { status: run.status, err: run.stderr }
   }
-  return { runs, calls, lines, notes, launches, session, flags, changed, profile, disk, drafts, agent, github, pulls, live, tool, script }
+  return { runs, gh, calls, lines, written, notes, launches, session, flags, changed, profile, disk, drafts, agent, github, pulls, live, tool, script }
 }
 type Worfy = ReturnType<typeof worfy>
 
@@ -499,7 +506,7 @@ describe('what a run may not start', () => {
     }
     const answer = await w.tool(`${REPO}#1`)
     await clicked
-    expect(answer).toMatchObject({ refused: true, text: expect.stringMatching(/Agent review/) as string })
+    expect(answer).toMatchObject({ refused: true, text: expect.stringContaining(`An Agent review of ${REPO}#1 is starting: its draft is not touched. Write no review of it, also not in your last message`) as string })
     expect(saved(1).agent).toEqual({ sessionId: 'agent-1', state: 'writing' })
   })
 
@@ -572,6 +579,36 @@ describe('the draft of an earlier run', () => {
     expect(next.lines.at(-1)).not.toHaveProperty('reviews')
     next.pulls[`${REPO}#1`] = { head: newer }
     expect(await next.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+  })
+
+  it('the line says a review is starting before its draft is there, then that it is written', LONG, async () => {
+    const w = worfy()
+    await start(w)
+    await w.tool(`${REPO}#1`)
+    expect(w.written.flatMap(({ reviews }) => (reviews === undefined ? [] : [reviews.map(({ state }) => state)]))).toEqual([['starting'], ['writing']])
+  })
+
+  it('the Schedule was deleted while its run goes on: it has no earlier runs, and the review starts', LONG, async () => {
+    const w = worfy()
+    await start(w)
+    w.flags.deleted = true
+    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    expect(saved(1).agent?.state).toBe('writing')
+  })
+
+  it('earlier runs that cannot be read start nothing and lock nothing: the run may ask again', LONG, async () => {
+    const w = worfy()
+    let broken = true
+    const earlier = (): never[] => {
+      if (broken) throw new Error('EACCES: the history')
+      return []
+    }
+    const reviews = new RunReviews({ agent: w.agent, repos: () => Promise.resolve(PLACES), github: () => w.gh }, { id: 'run-1', projectId: PROJECT, root: repo, sessionId: () => 'session-1', earlier, changed: () => undefined })
+    await expect(reviews.start(`${REPO}#1`)).rejects.toThrow('EACCES')
+    expect(reviews.list()).toEqual([])
+    broken = false
+    expect(await reviews.start(`${REPO}#1`)).toContain('is open in worfy')
+    await reviews.end('stopped')
   })
 
   it('one a crash left with nothing in it is no review: the next run starts it again', LONG, async () => {
@@ -788,6 +825,8 @@ describe('no draft stays «being written»', () => {
     ['commented in it', (w) => w.drafts.saveComment(repo, REPO, 1, { head, comment: comment('Mine.'), anchor: 'export const items = []' }), /was stopped/],
     // A Submit GitHub did not confirm keeps the texts as they went.
     ['submitted it, and GitHub did not confirm it', () => put({ ...saved(1), error: UNCONFIRMED, submittingAt: new Date(NOW).toISOString(), agent: { ...saved(1).agent!, state: 'stopped' } }), /was stopped/],
+    // A Submit GitHub refused (422) is over, but the texts are the ones the person sent.
+    ['submitted it, and GitHub refused it', () => put({ ...saved(1), error: 'GitHub refused the review: Unprocessable Entity', agent: { ...saved(1).agent!, state: 'stopped' } }), /was stopped/],
     ['gave it to another run', () => put({ ...saved(1), agent: { sessionId: 'session-2', state: 'stopped', run: 'run-2' } }), /was stopped/],
   ])('the person %s before the run went on: the run does not write it again', LONG, async (_what, act, words) => {
     const { lines } = await cutOff()

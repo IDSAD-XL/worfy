@@ -882,7 +882,17 @@ export class ScheduledRuns {
       run.line = withReviews(run.line, reviews)
       this.put(schedule, run.line)
     }
-    const earlier = (): RunReview[] => this.deps.store.history(schedule.id).flatMap(({ id, reviews }) => (id === line.id ? [] : (reviews ?? [])))
+    const earlier = (): RunReview[] => {
+      let lines: ScheduledRun[]
+      try {
+        lines = this.deps.store.history(schedule.id)
+      } catch (error) {
+        // The Schedule was deleted while its run goes on, and its history with it: no run came before this one.
+        this.log(`[schedules] ${schedule.id}: the earlier runs were not read`, error)
+        return []
+      }
+      return lines.flatMap(({ id, reviews }) => (id === line.id ? [] : (reviews ?? [])))
+    }
     return this.deps.reviews({ id: line.id, projectId: schedule.projectId, root: project.root, sessionId, earlier, changed }, line.reviews ?? [])
   }
 

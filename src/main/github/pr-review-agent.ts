@@ -29,7 +29,7 @@
 // Nothing here reaches GitHub; the Session's own writes there are refused by the skill's text and the guard hook.
 import { existsSync } from 'node:fs'
 import type { SessionState } from '../../shared/agent/events'
-import { submitPending, TEXTS_LOCKED, unwrittenRunDraft, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
+import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { AGENT_REVIEW_VENDOR, agentReviewText } from '../../shared/projects/action-templates'
 import type { RunReview } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -225,7 +225,8 @@ export class PrReviewAgent {
 
   /**
    * The run `id` goes on after a restart of worfy, in the Session `sessionId`: the drafts it was writing are written again,
-   * also one a window read meanwhile and found nobody writing (settled). One the person changed, stopped or submits is not.
+   * also one a window read meanwhile and found nobody writing (settled). One the person changed, stopped or submitted is
+   * not, also when GitHub refused that Submit or did not confirm it (untouchedRunDraft).
    * Answers for each of `pulls` whether its draft is one of this run; one that could not be read counts as such. Never rejects.
    */
   async takeUpRun(id: string, pulls: readonly ReviewPull[], sessionId: string): Promise<boolean[]> {
@@ -237,7 +238,7 @@ export class PrReviewAgent {
       try {
         const answer = await this.deps.drafts.changeNow(root, repo, number, (draft) => {
           mine = draft?.agent?.run === id
-          if (draft?.agent === undefined || !mine || draft.agent.touched === true || draft.agent.state === 'done' || draft.state !== 'draft' || submitPending(draft)) throw LEAVE
+          if (draft?.agent === undefined || !mine || draft.agent.state === 'done' || !untouchedRunDraft(draft)) throw LEAVE
           return { ...draft, agent: { ...draft.agent, sessionId, state: 'writing' } }
         })
         if (answer.draft?.agent?.run === id && answer.draft.agent.state === 'writing') await this.follow(pull, sessionId, { run: id })
