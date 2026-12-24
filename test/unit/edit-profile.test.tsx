@@ -575,6 +575,8 @@ describe('Edit profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit profile…' }))
     const form = await vi.waitFor(() => screen.getByTestId('edit-profile'))
     await vi.waitFor(() => within(form).getByLabelText('Title'))
+    // The edit's check waits on the fake clock: on the real one it would come during a later test.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fireEvent.change(input(form, 'Title'), { target: { value: 'Shop 2' } })
     await act(async () => {
       build.settle({ ok: true, value: { nodeId: 'node-1', sessionId: 'session-1' } })
