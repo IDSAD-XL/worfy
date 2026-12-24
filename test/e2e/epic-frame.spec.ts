@@ -15,6 +15,7 @@ import { evidenceItems } from '../../src/shared/workflow/evidence'
 import { epicStatusSchema, type Ticket } from '../../src/shared/workflow/types'
 import { readyWave, ticketLevels } from '../../src/shared/workflow/waves'
 import { canvasReady, expectSettledWithoutOverlaps, flowPositionsInOnePass, launchApp, oneBoxEachInOnePass, parkPointer, repoRoot, settledBoxes, settledRead, showSidebarSection, ticketCardCuts, type LaunchedApp } from './helpers'
+import { blankStart } from './blank-start'
 import { snapshotThemes } from './snapshots'
 import { measuresReference, RUNNER_START_CAP_MS, startBudget, startFailures } from './start-budget'
 import { settled } from './wait'
@@ -1121,6 +1122,8 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
   // On GitHub Actions the budget is measured against the same start of a one-Ticket Project on the
   // runner (test/e2e/start-budget.ts); everywhere else it is 3 s and needs no reference.
   const starts: number[] = []
+  // The speed of the runner itself: a blank Electron window started right before each of them.
+  const blanks: (number | null)[] = []
   if (measuresReference(process.env)) {
     let small: { json: string; biggest: string } | undefined
     const repo = makeProject((dir) => {
@@ -1136,6 +1139,7 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
         mkdirSync(dataDir)
         listProject(repo)
       }
+      blanks.push(blankStart(join(scratch, `blank-${n}`)))
       const reference = await launch()
       try {
         starts.push(await interactiveAfter(reference.window, small!.biggest))
@@ -1218,14 +1222,14 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
     const ratioBudget = startBudget(referenceMs, process.env)
     const budget = measuresReference(process.env) ? `ratio budget ${ratioBudget} ms, ceiling ${RUNNER_START_CAP_MS} ms` : `budget ${ratioBudget} ms`
     const reference =
-      starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms` : 'no one-Ticket reference off GitHub Actions'
+      starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms; a blank Electron window ${blanks.join(', ')} ms` : 'no one-Ticket reference off GitHub Actions'
     console.log(
       `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; ${budget}); ` +
         `pan/zoom 5 s: ${frames.length} frames, median ${fps} fps, longest frame ${longest} ms; ${ticketsDrawn} Ticket Nodes in the DOM`,
     )
     test.info().annotations.push({
       type: 'perf',
-      description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
+      description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh blankStarts=${blanks.join('/') || 'none'} medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
     })
     // Three checks, each failing with its own text: the one-Ticket start against the runner's known start,
     // the Auberge-sized start against the runner's ceiling, and against 5 × the one-Ticket start (3 s off GitHub Actions).

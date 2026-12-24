@@ -121,6 +121,8 @@ const KNOWN_TOOLS = [
   "test/e2e/terminal-shell.ts: win32.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')",
   // Windows PowerShell 5.1 again, which lists every process from CIM for processesWith (worfy-windows ticket 95).
   'test/e2e/helpers.ts: powershell',
+  // Electron on a blank window of the tests' own (blank-window.mjs), without worfy: the speed of the machine (worfy-polish ticket 399).
+  'test/e2e/blank-start.ts: electron',
 ]
 
 /** The starts that may be the app and do not take the env of directStartEnv. */
