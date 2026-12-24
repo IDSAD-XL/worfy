@@ -44,6 +44,9 @@
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
 //   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base, no commit in its reflog
 //   that no branch or tag holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
+//   How the run ended goes on its line before any of that is waited for (ScheduledRun.closing, worfy-polish ticket 396),
+//   and becomes the outcome of the same line at the end. A start of worfy that finds it there puts away what is left and
+//   tells of it (afterRestart): a quit, an Update or a crash meanwhile makes no finished run Interrupted, nor continues it.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -74,6 +77,7 @@ import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
+import { within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
@@ -387,6 +391,15 @@ export type RunSignal = { kind: 'needs-you'; reason: string } | { kind: 'answere
 const INTERRUPTED = 'its turn was interrupted'
 const WROTE = 'you wrote in its Session'
 
+/**
+ * How long the end of a run waits for its Session to become a person's (RunSession.giveBack): an agent that hangs never
+ * answers it. The run is over then all the same: neither the next date nor an Update waits for that agent.
+ */
+export const GIVE_BACK_WAIT_MS = 60_000
+
+/** The words of a failure; `otherwise` for one that gives none, or an empty text, which a line does not take. */
+const wordsOf = (error: string | null, otherwise: string): string => (error === null || error.trim() === '' ? otherwise : error)
+
 /** How much early by the Machine's clock the timer of a park may fire and still be its 60 minutes. */
 const PARK_SLACK_MS = 1_000
 
@@ -465,7 +478,7 @@ export class RunWatch {
         return this.end({ kind: 'done' })
       case 'result': {
         if (event.interrupted) this.needs ??= INTERRUPTED
-        const outcome: RunOutcome = event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' }
+        const outcome: RunOutcome = event.isError ? { kind: 'error', reason: wordsOf(event.error, 'The turn ended with an error') } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
         if ((this.tasks === 0 && !this.taskEnded) || this.needsPerson(outcome) || this.queued > 0) return this.end(outcome)
         this.kept = outcome
@@ -478,7 +491,7 @@ export class RunWatch {
           this.kept = null
         }
         this.asking = event.state === 'needs_permission'
-        if (event.state === 'error') return this.end({ kind: 'error', reason: event.error ?? 'The Session stopped with an error' })
+        if (event.state === 'error') return this.end({ kind: 'error', reason: wordsOf(event.error, 'The Session stopped with an error') })
         if (event.state !== 'closed') return []
         // Nobody can go on in a closed Session, whatever its queue holds.
         this.queued = 0
@@ -709,6 +722,9 @@ export function scheduleLaunch(approval: ScheduleApproval, privateSkills: string
   }
 }
 
+/** The line of a run that is over, while what it leaves is put away. */
+type ClosingRun = ScheduledRun & Required<Pick<ScheduledRun, 'closing'>>
+
 /** One run under way. */
 interface Running {
   schedule: Schedule
@@ -813,7 +829,8 @@ export class ScheduledRuns {
   }
 
   /**
-   * A line a restart of worfy cut off (no outcome). `resume` continues the run's Session by ADR-0108 with the launch it
+   * A line a restart of worfy cut off (no outcome). One whose run was over already, and only closed (`closing`), gets that
+   * outcome: what is left is put away, and nothing is continued. For any other, `resume` continues the run's Session by ADR-0108 with the launch it
    * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
    * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
    * any other way: without `resume` (the scheduler's checks said no: ADR-0108's, the 2 hours, a paused Project),
@@ -826,6 +843,7 @@ export class ScheduledRuns {
     const schedule = this.deps.store.get(scheduleId)
     const project = this.deps.project(schedule.projectId)
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
+    if (line.closing !== undefined) return ended(await this.putAway(schedule, project, { ...line, closing: line.closing }, made, this.leftReviews(schedule, project, line), line.sessionId))
     const several = severalOf(line)
     const cwd = several === null ? made?.path : line.worktree
     if (resume === null || project === null || cwd === undefined || cwd === null || this.busy.has(scheduleId)) return ended(await this.interrupted(schedule, project, line))
@@ -863,13 +881,20 @@ export class ScheduledRuns {
 
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
-    // Without a Project there is no folder to look for them in: a view that reads one marks it (PrReviewAgent.settled).
-    const reviews = opened ?? (project === null || line.reviews === undefined ? null : this.reviewsOf(schedule, project, line, () => line.sessionId ?? ''))
+    const reviews = opened ?? this.leftReviews(schedule, project, line)
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.put(schedule, ended)
     this.closeItem(schedule, line.id)
     this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews))
     return ended
+  }
+
+  /**
+   * The review drafts on a line a restart left; null when it has none. Without a Project there is no folder to look for them
+   * in: a view that reads one marks it (PrReviewAgent.settled).
+   */
+  private leftReviews(schedule: Schedule, project: RunProject | null, line: ScheduledRun): RunReviews | null {
+    return project === null || line.reviews === undefined ? null : this.reviewsOf(schedule, project, line, () => line.sessionId ?? '')
   }
 
   /** The review drafts of the run of `line`; null on Codex, whose Sessions get no server of a run, and without the part of worfy that keeps them. */
@@ -960,7 +985,8 @@ export class ScheduledRuns {
       const repositories = severalOf(current)
       approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(repositories === null ? {} : { repositories }) })
     } catch (error) {
-      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The approval policy could not be opened: ${messageOf(error)}`)
+      const reason = `The approval policy could not be opened: ${messageOf(error)}`
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, this.closing(schedule, current, { kind: 'error', reason }), made), reason)
     }
     const skills = await this.skillsOf(schedule, project)
     current = { ...current, ...skills.missing }
@@ -970,9 +996,11 @@ export class ScheduledRuns {
       // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
       session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval, skills.folder, launchedReviews(line, reviews)), text: schedule.prompt })
     } catch (error) {
+      const reason = `The Session could not start: ${messageOf(error)}`
+      current = this.closing(schedule, current, { kind: 'error', reason })
       await this.endReviews(current, reviews, 'stopped')
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
-      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), reason)
     }
     // The account its Session runs under (worfy-accounts ticket 06), beside the Vendor of the Schedule.
     current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now(), ...sessionAccountFields(session.account) }
@@ -1073,7 +1101,10 @@ export class ScheduledRuns {
     run.grace = null
   }
 
-  /** Ends the run: the policy closes, the Session goes to a person or closes, a clean worktree goes, the line is written. */
+  /**
+   * Ends the run: how it ended goes on its line at once, then the policy closes, the Session goes to a person or closes,
+   * and the rest is put away (putAway).
+   */
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
     if (run.finishing) return
     run.finishing = true
@@ -1082,6 +1113,8 @@ export class ScheduledRuns {
     // No review starts past this moment, however long the Session takes to close or a person goes on in it.
     run.reviews?.seal()
     const { schedule, session } = run
+    // Before anything is awaited: worfy may be gone before the Session has closed.
+    const line = this.closing(schedule, run.line, outcome)
     let given: Promise<void> | null = null
     if (outcome.kind === 'needs-you') {
       // A person goes on in the Session and its worktree: it is no scheduled run any more. Asked for before anything is
@@ -1091,23 +1124,42 @@ export class ScheduledRuns {
     }
     await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${run.line.id} did not close`, error))
     unmarkRunSession(...run.ids)
-    let line: ScheduledRun = { ...run.line, endedAt: this.deps.now(), outcome }
-    if (given !== null) {
-      await given
-    } else {
-      await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
-      if (run.project !== null) line = await this.cleanUp(run.project, line, run.made)
-    }
+    if (given === null) await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
+    else if (!(await within(given, GIVE_BACK_WAIT_MS))) this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not answer the give-back: the run ends without it`)
     // After the Session closed: the last command of its agent is in the drafts by then.
-    line = await this.endReviews(line, run.reviews, outcome.kind === 'done' ? 'done' : 'stopped')
-    this.put(schedule, line)
-    // Ended Needs you, it waits for a person still: its item stays, and says so.
-    if (run.raised > 0 && outcome.kind !== 'needs-you') this.closeItem(schedule, line.id)
-    this.alert(schedule, run.project, outcome, session.sessionId(), line.id, line.id, draftsLeft(line.reviews))
-    this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
+    const last = await this.putAway(schedule, run.project, line, run.made, run.reviews, session.sessionId(), run.raised > 0)
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
-    run.done(line)
+    run.done(last)
+  }
+
+  /** The line of a run that ended with `outcome`, while what it leaves is put away: written at once. */
+  private closing(schedule: Schedule, line: ScheduledRun, outcome: RunOutcome): ClosingRun {
+    const closing: ClosingRun = { ...line, closing: { at: this.deps.now(), outcome } }
+    this.put(schedule, closing)
+    return closing
+  }
+
+  /**
+   * What a run whose Session closed, or is a person's, leaves: a clean worktree goes, its review drafts end, and the same
+   * line gets the outcome; then the person is told. `asked`: whether an Attention item of the run may be open. Never rejects.
+   */
+  private async putAway(schedule: Schedule, project: RunProject | null, line: ClosingRun, made: Running['made'], reviews: RunReviews | null, sessionId: string | null, asked = true): Promise<ScheduledRun> {
+    const { at, outcome } = line.closing
+    let last: ScheduledRun = line
+    if (outcome.kind !== 'needs-you' && project !== null) {
+      last = await this.cleanUp(project, line, made)
+      // At once: a crash while the drafts end leaves no line that names a worktree which is gone.
+      if (last !== line) this.put(schedule, last)
+    }
+    last = { ...(await this.endReviews(last, reviews, outcome.kind === 'done' ? 'done' : 'stopped')), endedAt: at, outcome }
+    delete last.closing
+    this.put(schedule, last)
+    // Ended Needs you, it waits for a person still: its item stays, and says so.
+    if (asked && outcome.kind !== 'needs-you') this.closeItem(schedule, last.id)
+    this.alert(schedule, project, outcome, sessionId, last.id, last.id, draftsLeft(last.reviews))
+    this.log(`[schedules] ${schedule.id}: run ${last.id} ended: ${outcome.kind}`)
+    return last
   }
 
   /**
@@ -1130,17 +1182,23 @@ export class ScheduledRuns {
     this.busy.delete(schedule.id)
   }
 
-  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. */
+  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it. */
   private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
     const { repositories } = line
-    if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
-    if (made === null) return line
-    return (await this.deps.worktrees.removeIfClean(project.root, made)) ? { ...line, worktree: null, branch: null } : line
+    try {
+      if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
+      if (made === null) return line
+      return (await this.deps.worktrees.removeIfClean(project.root, made)) ? { ...line, worktree: null, branch: null } : line
+    } catch (error) {
+      this.log(`[schedules] what run ${line.id} left was not cleaned up`, error)
+      return line
+    }
   }
 
   /** The run ended with an Error before any Session: no Session to open, the Schedule is free. */
   private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string): RunStarted {
-    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: this.deps.now(), outcome: { kind: 'error', reason } }
+    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: line.closing?.at ?? this.deps.now(), outcome: { kind: 'error', reason } }
+    delete ended.closing
     this.put(schedule, ended)
     this.alert(schedule, project, { kind: 'error', reason }, null, ended.id)
     this.log(`[schedules] ${schedule.id}: run ${ended.id} failed to start`)

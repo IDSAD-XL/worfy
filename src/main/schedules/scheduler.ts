@@ -34,7 +34,8 @@
 //   its first start are not over, its Project is not paused and the checks of ADR-0108 let it (`restart`: in the app,
 //   continuity.ts's — cut off less than an hour before, at most twice within the hour, no previous process still
 //   running, no unknown side effects). Then it is a run under way as any other: keep-awake, the rest of its 2 hours,
-//   the failures in a row. Otherwise it ends Interrupted, with a notification. Its date was dealt with before it
+//   the failures in a row. Otherwise it ends Interrupted, with a notification. A run that was over and only closed as
+//   worfy went (ScheduledRun.closing) is neither: it ends as it had. Its date was dealt with before it
 //   started, so no second run of it starts; a date that comes while it goes on is «previous run still in progress».
 //
 // The log names the ids of the Schedule and the run; never the text of the prompt.
@@ -251,12 +252,14 @@ export class ScheduleScheduler {
 
   /**
    * A line a restart cut off: its Session goes on, a run under way from then on, or the line ends Interrupted. The 2
-   * hours count from the run's first start: once they are over, it does not go on.
+   * hours count from the run's first start: once they are over, it does not go on. A run that was over and only closed
+   * (ScheduledRun.closing) is not continued: its line gets the outcome it had, and a failure counts in the row.
    */
   private async carryOn(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
-    const resume = await this.resumeOf(schedule, line, startedAt)
+    const resume = line.closing === undefined ? await this.resumeOf(schedule, line, startedAt) : null
     if (resume === null) {
-      await this.deps.runs.afterRestart(schedule.id, line, null)
+      const { line: last } = await this.deps.runs.afterRestart(schedule.id, line, null)
+      this.ended(schedule.id, last)
       return { underWay: false, notStarted: null }
     }
     return this.underWay(schedule, () => this.deps.runs.afterRestart(schedule.id, line, resume))

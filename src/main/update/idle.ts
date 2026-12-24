@@ -1,6 +1,9 @@
 // "Nothing works" for "Restart when idle" (worfy-update ticket 04, spec R6, ADR-0089 point 5): no
-// Session in a turn (`busy` or `needs_permission`), no Session with a background task, and no
-// Autopilot run at work. A run that waits for the Limits, the budget or the Start window is not at
+// Session in a turn (`busy` or `needs_permission`), no Session with a background task, no scheduled
+// run in flight and no Autopilot run at work. A scheduled run (worfy-polish ticket 396) is work from its
+// date to its end, while no Session of it is in a turn too: its worktree is made, its Session starts or
+// closes, its worktree is put away. Each of those steps has its limit, and the run its 2 hours; one that
+// ended Needs you is over, and its Session counts as a person's. A run that waits for the Limits, the budget or the Start window is not at
 // work (worfy-continuity ticket 08): the restart suspends it, and it goes on with its Wait after the
 // start (ticket 06). A run with a Wave in work, one that waits to retry after an API error or for
 // its Orchestrator, one that stops, and a stopped run that still waits for the background tasks of
@@ -8,9 +11,10 @@
 //
 // The watch looks again on each `state` and `background_tasks` event of a Session (the registry's
 // observe). Autopilot tells no subscriber of its own, so it is looked at every 2 s
-// (IDLE_POLL_MS); the look is a few reads in memory.
+// (IDLE_POLL_MS), and the scheduled runs with it; the look is a few reads in memory.
 import type { AgentEvent, SessionState } from '../../shared/agent/events'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
+import { scheduledRunsInFlight } from '../schedules/scheduler'
 
 /** How often the watch looks at Autopilot, which sends no event it could follow. */
 export const IDLE_POLL_MS = 2000
@@ -42,6 +46,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 /** Nothing works: spec R6. */
 export function idle({ sessions, autopilot }: IdleSources): boolean {
   if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0)) return false
+  if (scheduledRunsInFlight() > 0) return false
   return autopilot().every(inQuietWait)
 }
 

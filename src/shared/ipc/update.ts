@@ -209,7 +209,7 @@ export const updateShowLog = invokeChannel('update.showLog', z.void(), z.void(),
 /**
  * What a restart button answers (ticket 04): worfy quits now (`quitting`), "Restart when idle" waits
  * (`waiting`), the wish or the roll back was cancelled, or a refusal with its reason. `busy`: refused
- * because a Session works or an Autopilot Wave is under way (the wish of "Restart when idle" and a
+ * because a Session works, or an Autopilot Wave or a scheduled run is under way (the wish of "Restart when idle" and a
  * roll back; "Restart now" is not refused for it, worfy-continuity ticket 08). `temporary`: refused for
  * the moment (GitHub's comparison failed, an Update builds, a roll back asks): the wish of "Restart when
  * idle" tries again by itself (worfy-polish ticket 335).

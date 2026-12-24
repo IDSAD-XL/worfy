@@ -782,6 +782,22 @@ describe('no draft stays «being written»', () => {
     ])
   })
 
+  it('a quit while the Session of a Done run closes: the start after finishes its drafts and tells of them once (worfy-polish ticket 396)', LONG, async () => {
+    const gone = worfy()
+    await start(gone)
+    expect(await gone.tool(`${REPO}#1`)).toMatchObject({ refused: false })
+    expect(gone.script([`${REPO}#1`, 'summary', 'Looks right.'])).toMatchObject({ status: 0 })
+    gone.session.close = () => new Promise(() => undefined)
+    gone.session.emit(result())
+    await gone.agent.closeAll()
+    expect(gone.lines[0]).toMatchObject({ outcome: null, closing: { outcome: { kind: 'done' } }, reviews: [{ pr: 1, state: 'writing' }] })
+    const w = worfy({ lines: gone.lines })
+    const { line } = await w.runs.afterRestart(SCHEDULE_ID, gone.lines[0]!, null)
+    expect(line).toMatchObject({ outcome: { kind: 'done' }, reviews: [{ pr: 1, state: 'done' }] })
+    expect(saved(1).agent?.state).toBe('done')
+    expect([...gone.notes, ...w.notes].map(({ body }) => body)).toEqual(['Done in demo. 1 review draft waits for you in Review mode'])
+  })
+
   it('a quit, and a start after that continues the run: it writes on, starts another, and its end ends them', LONG, async () => {
     const { lines } = await cutOff()
     const w = worfy({ lines })

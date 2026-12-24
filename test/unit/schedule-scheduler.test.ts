@@ -79,6 +79,8 @@ class FakeSession implements RunSession {
   listener: ((sessionId: string, event: AgentEvent) => void) | null = null
   closed = false
   interrupted = false
+  /** While set, `close` answers only once it settles: the process of the Session exits seconds after it closed. */
+  exit: Promise<void> | null = null
   constructor(readonly id: string) {
     this.nodeId = `node-${id}`
   }
@@ -97,7 +99,7 @@ class FakeSession implements RunSession {
   }
   close(): Promise<void> {
     this.closed = true
-    return Promise.resolve()
+    return this.exit ?? Promise.resolve()
   }
   interrupt(): Promise<void> {
     this.interrupted = true
@@ -751,6 +753,65 @@ describe('ScheduleScheduler: a run a restart cut off (worfy-schedules ticket 16;
     expect(history(id)[0]).toMatchObject({ plannedAt: Date.parse('2026-12-04T07:00:00Z'), outcome: { kind: 'skipped', reason: 'previous run still in progress' } })
     expect(history(id)[1]).toMatchObject({ id: LINE, outcome: null })
     expect(sessions).toHaveLength(1)
+  })
+})
+
+describe('ScheduleScheduler: worfy goes while a run that is over still closes (worfy-polish ticket 396)', () => {
+  const never = new Promise<void>(() => undefined)
+  /** A run whose turn ended with `end`; worfy goes a second later, before the process of its Session exited, and starts again. */
+  async function goneWhileClosing(id: string, end: AgentEvent, restart?: ScheduleSchedulerDeps['restart']): Promise<void> {
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(DATE - Date.now())
+    const session = sessions.at(-1)
+    if (session === undefined) throw new Error('no Session started')
+    session.exit = never
+    session.emit(end)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(session.closed).toBe(true)
+    // The window shows Running until the run has closed, as ever; how it ended is on the line already.
+    expect(history(id)[0]).toMatchObject({ outcome: null, endedAt: null })
+    expect(notes).toEqual([])
+    scheduler?.stop()
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    startScheduler(storeFor(), restart)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('Done stays Done: nobody is told of a restart, the Session is not continued, the clean worktree goes, and the date keeps one line', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    const before = scheduledRunsInFlight()
+    let asked = 0
+    await goneWhileClosing(id, turnEnd(), () => {
+      asked += 1
+      return Promise.resolve(null)
+    })
+    expect(history(id)).toEqual([expect.objectContaining({ plannedAt: DATE, startedAt: DATE, endedAt: DATE, outcome: { kind: 'done' }, worktree: null, branch: null })])
+    expect(history(id)[0]).not.toHaveProperty('closing')
+    expect(asked).toBe(0)
+    expect(notes).toEqual([])
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+    expect(sessions).toHaveLength(1)
+    // Only the run of the worfy that went holds its count still: this process stands for both.
+    expect(scheduledRunsInFlight() - before).toBe(1)
+  })
+
+  it('a failure is told once, as the failure it was, and the third in a row pauses the Schedule', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    for (const n of [1, 2]) store.putRun(id, { id: `00000000-0000-4000-8000-00000000000${n}`, plannedAt: DATE - n * 24 * HOUR, kind: 'scheduled', startedAt: DATE - n * 24 * HOUR, endedAt: DATE - n * 24 * HOUR, outcome: { kind: 'timed-out' }, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+    await goneWhileClosing(id, turnEnd({ isError: true, error: 'API Error: 500', text: null }))
+    expect(history(id)[0]).toMatchObject({ endedAt: DATE, outcome: { kind: 'error', reason: 'API Error: 500' } })
+    expect(notes.map(({ body }) => body)).toEqual(['Failed in demo: API Error: 500', 'Paused in demo after 3 failed runs'])
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('a turn that failed with an empty text is an Error with words, and the run ends', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    sessions[0]?.emit(turnEnd({ isError: true, error: '', text: null }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'error', reason: 'The turn ended with an error' })
+    expect(notes.map(({ body }) => body)).toEqual(['Failed in demo: The turn ended with an error'])
   })
 })
 
