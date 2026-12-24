@@ -353,20 +353,20 @@ describe('what a run may not start', () => {
     expect(saved(1).repo).toBe(REPO)
   })
 
-  it.each([
+  it.each<[string, Partial<ReviewDraft>, RegExp?]>([
     ['a comment of the person', { payload: { body: '', comments: [comment('Mine.')] }, anchors: [{ text: 'x', by: 'person' as const }] }],
     ['a summary of the person', { payload: { body: 'Mine.', comments: [] }, bodyBy: 'person' as const }],
     ['nothing in it yet: the person opened Review mode', {}],
-    ['a submitted review', { state: 'submitted' as const }],
-    ['a Submit under way', { state: 'submitting' as const }],
+    ['a submitted review', { state: 'submitted' as const }, /is submitted: it stays as it is/],
+    ['a Submit under way', { state: 'submitting' as const }, /is submitting: it stays as it is/],
     ['an Agent review the person started, done', { agent: { sessionId: 'agent-9', state: 'done' as const } }],
-    ['an Agent review under way', { agent: { sessionId: 'agent-9', state: 'writing' as const } }],
-  ])('a draft with %s stays byte for byte, also from the script of the run', LONG, async (_what, more) => {
+    ['an Agent review under way', { agent: { sessionId: 'agent-9', state: 'writing' as const } }, /An Agent review writes/],
+  ])('a draft with %s stays byte for byte, also from the script of the run', LONG, async (_what, more, reason = /a review draft of the user in worfy/) => {
     // On another commit than the head: nothing here is a mere skip of the same one.
     const before = put({ pr: 1, startedOn: newer, ...more })
     const w = worfy()
     const { ended } = await start(w)
-    expect(await w.tool(`${REPO}#1`)).toMatchObject({ refused: true })
+    expect(await w.tool(`${REPO}#1`)).toEqual({ refused: true, text: expect.stringMatching(reason) as string })
     for (const args of [['comment', 'src/cart.ts', '1', 'Mine now.'], ['summary', 'Mine now.'], ['verdict', 'approve'], ['done']]) expect(w.script([`${REPO}#1`, ...args]), args[0]).toMatchObject({ status: 1 })
     w.session.emit(result())
     expect(await ended).not.toHaveProperty('reviews')
@@ -507,8 +507,10 @@ describe('no draft stays «being written»', () => {
     expect(await ended).toMatchObject({ outcome: { kind: outcome }, reviews: [{ repo: REPO, pr: 1, state }] })
     expect(saved(1)).toMatchObject({ agent: { state }, payload: { comments: [{ body: 'Why empty?' }] } })
     expect(w.notes.at(-1)?.body).toMatch(/\. 1 review draft waits for you in Review mode$/)
-    // The Session of a Needs you goes on with the person: it starts and writes no review of the run any more.
+    // The Session of a Needs you goes on with the person: it starts and writes no review of the run any more, nor asks GitHub.
+    w.calls.length = 0
     expect(await w.tool(`${REPO}#2`)).toMatchObject({ refused: true, text: expect.stringContaining('The run is over') as string })
+    expect(w.calls).toEqual([])
     expect(w.script([`${REPO}#1`, 'comment', 'src/cart.ts', '2', 'Late.'])).toMatchObject({ status: 1 })
   })
 
@@ -535,6 +537,45 @@ describe('no draft stays «being written»', () => {
     const answer = await racing
     const { draft } = await next.drafts.draft(repo, REPO, 2)
     expect(draft?.agent?.state).toBe(answer.refused ? undefined : 'stopped')
+  })
+
+  it('the end that comes while a draft waits for its lock: it is not written', async () => {
+    const w = worfy()
+    const pull = { projectId: PROJECT, root: repo, repo: REPO, number: 1 }
+    w.agent.openRun('run-1')
+    const starting = w.agent.startForRun(pull, { run: 'run-1', head, sessionId: 'session-1' })
+    w.agent.sealRun('run-1')
+    await expect(starting).rejects.toThrow('The run is over')
+    expect(await w.drafts.list(repo)).toEqual({ drafts: [], problem: null })
+  })
+
+  it('the end waits for a draft being written, and lists it only when it was', async () => {
+    let refuse: (error: Error) => void = () => undefined
+    const over: string[][] = []
+    const reviews = new RunReviews(
+      {
+        agent: {
+          openRun: () => undefined,
+          sealRun: () => undefined,
+          takeUpRun: () => Promise.resolve(),
+          startForRun: () => new Promise((_resolve, reject) => (refuse = reject)),
+          closeRun: (_id, pulls) => {
+            over.push(pulls.map(({ number }) => `#${number}`))
+            return Promise.resolve(pulls.map(() => 'stopped' as const))
+          },
+        },
+        repos: () => Promise.resolve([REPO]),
+        github: () => () => Promise.resolve(JSON.stringify({ data: { viewer: { login: 'me' }, repository: { nameWithOwner: REPO, pullRequest: { state: 'OPEN', author: null, headRefOid: head } } } })),
+      },
+      { id: 'run-1', projectId: PROJECT, root: repo, sessionId: () => 'session-1', changed: () => undefined },
+    )
+    const asked = reviews.start(`${REPO}#1`).catch(String)
+    await vi.waitFor(() => expect(reviews.list()).toHaveLength(1))
+    const ended = reviews.end('stopped')
+    refuse(new Error('The run is over'))
+    expect(await ended).toEqual([])
+    expect(over).toEqual([[]])
+    expect(await asked).toContain('The run is over')
   })
 
   /** A run a quit cut off while it wrote #1; #2 is done. */

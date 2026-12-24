@@ -102,7 +102,8 @@ async function browserOrNull(browser: BrowserResolver, request: QueryRequest): P
 
 /** The review server of a scheduled run (worfy-polish ticket 372); a failure leaves the run without it: its reviews then go into its last message. */
 async function reviewOrNull(request: QueryRequest): Promise<ReviewAttachment | null> {
-  if (request.startReview === undefined || request.unattended !== true || request.pushGuard === undefined) return null
+  // Which Sessions may have it is decided in one place: sessionOptions, by `unattended` and `pushGuard`.
+  if (request.startReview === undefined) return null
   try {
     return { server: await claudeMcpServer(reviewServer(request.startReview)), instructions: reviewInstructions() }
   } catch (error) {
