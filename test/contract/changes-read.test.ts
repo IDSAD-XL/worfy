@@ -34,6 +34,17 @@ import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
 
+/** The end of the path whose opening fails as on Windows while another program holds the file; null — none. */
+const held = vi.hoisted(() => ({ path: null as string | null }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  const open: typeof real.open = async (path, ...rest) => {
+    if (held.path !== null && String(path).endsWith(held.path)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    return real.open(path, ...rest)
+  }
+  return { ...real, open }
+})
+
 let root: string
 
 function gitIn(cwd: string, ...args: string[]): string {
@@ -628,6 +639,7 @@ describe('files written again, new files git cannot open, new links', () => {
   const layout = (): ProjectLayout => ({ ...fullLayout(repo), repos: [{ name: 'repo', path: repo }], finish: 'pr-green-ci', mainBranch: 'main' })
   const call: ReturnType<typeof caller> = (channel, input) => caller(changesHandlers({ project: async () => ({ root: repo, layout: layout() }), git: watched }))(channel, input)
   const list = async (kind: 'all' | 'uncommitted') => (await call(changesList, { projectId: 'p', subject: t09, scope: { kind } })).repos[0]!
+  const SCOPES = [{ kind: 'all' as const }, { kind: 'uncommitted' as const }, { kind: 'compare' as const, repo: 'repo', ref: 'other' }]
   const open = async (path: string, untracked = true, extra: Record<string, unknown> = {}) => (await call(changesFile, { projectId: 'p', subject: t09, repo: 'repo', scope: { kind: 'uncommitted' }, path, untracked, ...extra })).file
   const make = (...init: string[]): void => {
     mkdirSync(repo)
@@ -648,6 +660,7 @@ describe('files written again, new files git cannot open, new links', () => {
     repo = join(root, 'repo')
     asked = []
     instead = null
+    held.path = null
   })
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -714,6 +727,16 @@ describe('files written again, new files git cannot open, new links', () => {
     expect((await tracked('all')).map((file) => [file.path, file.uncommitted])).toEqual([[name, true]])
   })
 
+  it('a file rewritten in a commit and then moved is uncommitted by both names: its old one is a row of All changes too', async () => {
+    make()
+    commit(repo, 'ticket', { 'a.txt': SPEC(40) })
+    gitIn(repo, 'mv', 'a.txt', 'b.txt')
+    expect((await list('all')).files.map((file) => [file.path, file.status, file.uncommitted])).toEqual([
+      ['a.txt', 'D', true],
+      ['b.txt', 'A', true],
+    ])
+  })
+
   it('a change of the mode alone is uncommitted, of a text and of a binary file', async () => {
     make()
     commit(repo, 'ticket', { 'run.sh': 'echo hi\n', 'tool.bin': Buffer.concat([NUL, Buffer.from('tool')]), 'still.sh': 'echo\n' })
@@ -773,6 +796,206 @@ describe('files written again, new files git cannot open, new links', () => {
     expect(files[1]!.newBlob).toBe(gitIn(repo, 'hash-object', 'z.txt'))
     await expect(open('секрет.txt')).rejects.toThrow(/Permission denied/u)
     expect(snapshot(join(repo, '.git'))).toEqual(before)
+  })
+
+  // The same for a file git tracks: there the whole `git diff --numstat` ends with exit code 128.
+  describe.skipIf(WINDOWS || process.getuid?.() === 0)('a changed file git tracks without the permission to read it (not on Windows or as root, as above)', () => {
+    const lock = (...paths: string[]): void => paths.forEach((path) => chmodSync(join(repo, path), 0))
+    const rows = (files: Awaited<ReturnType<typeof list>>['files']) => files.map((file) => [file.path, file.status, file.additions, file.deletions, file.binary])
+    const change = (): void => {
+      make()
+      const many = Array.from({ length: 55 }, (_, index) => `many/${String(index).padStart(2, '0')}.txt`)
+      const start = { 'locked.txt': 'x\n', 'b/yarn.lock': 'x\n', 'c.bin': Buffer.concat([NUL, Buffer.from('c')]), 'old name.txt': SPEC(40), 'spaces.txt': 'a b\n', 'touched.txt': 't\n', 'ticket.bin': Buffer.concat([NUL, Buffer.from('main')]), 'я.txt': 'я\n', ...Object.fromEntries(many.map((path) => [path, 'one\n'])) }
+      gitIn(repo, 'checkout', '-q', 'main')
+      commit(repo, 'files', start)
+      gitIn(repo, 'branch', 'other')
+      gitIn(repo, 'checkout', '-q', '-B', 'ep/09')
+      // Committed by the Ticket and written again: a change against the base, not against HEAD.
+      commit(repo, 'ticket', { 'ticket.bin': Buffer.concat([NUL, Buffer.from('ticket')]) })
+      write(repo, { 'locked.txt': 'x\ny\n', 'b/yarn.lock': 'x\ny\n', 'c.bin': Buffer.concat([NUL, Buffer.from('cc')]), 'spaces.txt': 'a  b\n', 'я.txt': 'я\nю\n', 'new.txt': 'new\n', ...Object.fromEntries(many.map((path) => [path, 'one\ntwo\n'])) })
+      gitIn(repo, 'mv', 'old name.txt', 'new name.txt')
+      write(repo, { 'new name.txt': `${SPEC(40)}more\n` })
+      unlinkSync(join(repo, 'gone.bin'))
+      for (const path of ['touched.txt', 'main.bin', 'ticket.bin']) touch(path)
+    }
+
+    it.each([['one', ['locked.txt']], ['several', ['b/yarn.lock', 'locked.txt', 'new name.txt', 'c.bin']]])('%s: stays on its row without counts, the others are as they were, in every scope of a work tree', async (_, locked) => {
+      change()
+      const scopes = async (extra: Record<string, unknown> = {}) => Promise.all(SCOPES.map(async (scope) => (await call(changesList, { projectId: 'p', subject: t09, scope, ...extra })).repos[0]!))
+      const before = await scopes()
+      expect(before.map((repo) => repo.files.length)).toEqual([64, 63, 64])
+      expect(before.map((repo) => repo.files.filter((file) => file.path === 'ticket.bin').map((file) => file.uncommitted))).toEqual([[false], [], [false]])
+      // Usual reading is one `git diff` of the list, and one more of the uncommitted files outside Uncommitted.
+      expect(asked.filter(({ args }) => args[0] === 'diff' && args.includes('--raw'))).toHaveLength(5)
+      expect(asked.filter(({ args }) => args[0] === 'diff' && args.includes('--raw') && args.at(-1) !== '--')).toEqual([])
+      lock(...locked)
+      const stored = snapshot(join(repo, '.git'))
+      asked = []
+      const after = await scopes()
+      expect(asked.map(({ args }) => args.length - args.indexOf('--')).filter((paths) => paths > 52)).toEqual([])
+      expect(after.map((repo) => repo.error)).toEqual([null, null, null])
+      const split = locked.includes('new name.txt')
+      for (const [index, repo] of after.entries()) {
+        const closed = repo.files.filter((file) => locked.includes(file.path))
+        // git cannot tell a file it does not read for the renamed one: it is new, and the old one is deleted.
+        expect(rows(closed)).toEqual([...locked].sort().map((path) => [path, path === 'new name.txt' ? 'A' : 'M', null, null, false]))
+        expect(closed.map((file) => [file.fold, file.uncommitted, file.untracked])).toEqual(locked.map(() => [null, true, false]))
+        expect(repo.files.filter((file) => !locked.includes(file.path) && !(split && file.path === 'old name.txt'))).toEqual(before[index]!.files.filter((file) => !locked.includes(file.path)))
+        if (split) expect(rows(repo.files.filter((file) => file.path === 'old name.txt'))).toEqual([['old name.txt', 'D', 0, 40, false]])
+      }
+      for (const scope of SCOPES) await expect(call(changesFile, { projectId: 'p', subject: t09, repo: 'repo', scope, path: 'locked.txt', untracked: false })).rejects.toThrow(/Permission denied/u)
+      // Hide whitespace: a file with nothing else in it leaves the list as it does without such a file.
+      for (const repo of await scopes({ hideWhitespace: true })) {
+        expect(repo.error).toBeNull()
+        expect(repo.files.filter((file) => ['locked.txt', 'spaces.txt', 'я.txt'].includes(file.path)).map((file) => [file.path, file.additions])).toEqual([['locked.txt', null], ['я.txt', 1]])
+      }
+      expect(snapshot(join(repo, '.git'))).toEqual(stored)
+    })
+
+    it('in a folder at the place of a deleted or a renamed file: git is not asked for that name, as it stands for the folder too', async () => {
+      make()
+      gitIn(repo, 'checkout', '-q', 'main')
+      commit(repo, 'files', { place: 'x\n', moved: SPEC(40), 'z.txt': 'z\n' })
+      gitIn(repo, 'checkout', '-q', '-B', 'ep/09')
+      gitIn(repo, 'mv', 'moved', 'kept')
+      unlinkSync(join(repo, 'place'))
+      write(repo, { 'place/in.txt': 'in\n', 'place/open.txt': 'open\n', 'moved/in.txt': 'in\n', 'z.txt': 'z\nz\n' })
+      gitIn(repo, 'add', '-A')
+      lock('place/in.txt', 'moved/in.txt')
+      const { error, files } = await list('uncommitted')
+      expect(error).toBeNull()
+      expect(rows(files)).toEqual([
+        ['kept', 'R', null, null, false],
+        ['moved/in.txt', 'A', null, null, false],
+        ['place', 'D', null, null, false],
+        ['place/in.txt', 'A', null, null, false],
+        ['place/open.txt', 'A', 1, 0, false],
+        ['z.txt', 'M', 1, 0, false],
+      ])
+    })
+
+    it('a name in git in NFD beside it stays in the list: on macOS git looks for the NFC name it is given', async () => {
+      make()
+      const name = 'й.txt'.normalize('NFD')
+      write(repo, { [name]: 'one\n', 'locked.txt': 'x\n' })
+      gitIn(repo, '-c', 'core.precomposeunicode=false', 'add', '-A')
+      gitIn(repo, 'commit', '-q', '-m', 'ticket')
+      gitIn(repo, 'config', 'core.precomposeunicode', 'true')
+      write(repo, { [name]: 'one\ntwo\n', 'locked.txt': 'x\ny\n' })
+      lock('locked.txt')
+      const { error, files } = await list('uncommitted')
+      expect(error).toBeNull()
+      expect(files.filter((file) => !file.untracked).map((file) => file.path)).toEqual(['locked.txt', name])
+    })
+
+    it('a name in git that is not UTF-8 beside it stays in the list: git does not find it by the name worfy read', async () => {
+      make()
+      commit(repo, 'ticket', { 'locked.txt': 'x\n' })
+      const blob = gitIn(repo, 'rev-parse', 'HEAD:locked.txt')
+      // Only into the index and the commit: macOS makes no file of such a name.
+      execFileSync('git', ['update-index', '-z', '--index-info'], { cwd: repo, input: Buffer.concat([Buffer.from(`100644 ${blob}\tcaf`), Buffer.from([0xe9]), Buffer.from('.txt\0')]) })
+      gitIn(repo, 'commit', '-q', '-m', 'latin1')
+      write(repo, { 'locked.txt': 'x\ny\n' })
+      lock('locked.txt')
+      const { error, files } = await list('uncommitted')
+      expect(error).toBeNull()
+      expect(rows(files)).toEqual([
+        ['caf\uFFFD.txt', 'D', null, null, false],
+        ['locked.txt', 'M', null, null, false],
+      ])
+    })
+
+    /** The whole `git diff` of the list, and the one of the names alone that comes after its failure. */
+    const isWhole = (args: readonly string[]): boolean => args.includes('--numstat') && args.at(-1) === '--'
+    const isNames = (args: readonly string[]): boolean => args.includes('--raw') && !args.includes('--numstat')
+    const twoFiles = (): void => {
+      make()
+      commit(repo, 'ticket', { 'locked.txt': 'x\n', 'z.txt': 'z\n' })
+      write(repo, { 'locked.txt': 'x\ny\n', 'z.txt': 'z\nz\n' })
+      lock('locked.txt')
+    }
+
+    it('is told by the files, not by the words of git; another failure of git beside it is still an error', async () => {
+      twoFiles()
+      instead = (args) => (isWhole(args) ? { code: 128, stderr: 'Fehler: open("locked.txt"): Keine Berechtigung' } : null)
+      expect(rows((await list('uncommitted')).files)).toEqual([
+        ['locked.txt', 'M', null, null, false],
+        ['z.txt', 'M', 1, 0, false],
+      ])
+      // The names alone fail half way: a part of the list is no list.
+      const zero = '0'.repeat(40)
+      instead = (args) => (isNames(args) ? { code: 128, stdout: `:100644 100644 ${zero} ${zero} M\0locked.txt\0` } : null)
+      expect(await list('uncommitted')).toMatchObject({ files: [], error: expect.stringMatching(/locked\.txt/u) })
+      instead = null
+      const blob = gitIn(repo, 'rev-parse', 'HEAD:z.txt')
+      unlinkSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+      for (const kind of ['all', 'uncommitted'] as const) expect(await list(kind)).toMatchObject({ files: [], error: expect.stringMatching(/^git diff failed: .*(?:z\.txt|[0-9a-f]{40})/u) })
+    })
+
+    it('only a file git has to read counts as one: not a link to it, not one out of the index, not one gone meanwhile', async () => {
+      make()
+      write(root, { 'outside.txt': 'x\n' })
+      symlinkSync('nowhere', join(repo, 'link'))
+      commit(repo, 'ticket', { 'gone.txt': 'g\n', 'locked.txt': 'x\n', 'out.txt': 'o\n' })
+      unlinkSync(join(repo, 'link'))
+      symlinkSync('../outside.txt', join(repo, 'link'))
+      write(repo, { 'gone.txt': 'g\ng\n', 'locked.txt': 'x\ny\n' })
+      gitIn(repo, 'rm', '-q', '--cached', 'out.txt')
+      lock('locked.txt', 'out.txt', '../outside.txt')
+      instead = (args) => {
+        if (!isNames(args)) return null
+        const stdout = gitIn(repo, '-c', 'diff.autoRefreshIndex=false', ...args)
+        unlinkSync(join(repo, 'gone.txt'))
+        return { stdout }
+      }
+      const { error, files } = await list('uncommitted')
+      expect(error).toBeNull()
+      expect(rows(files.filter((file) => !file.untracked))).toEqual([
+        ['gone.txt', 'D', 0, 1, false],
+        ['link', 'M', 1, 1, false],
+        ['locked.txt', 'M', null, null, false],
+        ['out.txt', 'D', 0, 1, false],
+      ])
+    })
+  })
+
+  // As on Windows, and runs there too: git's failure and the refusal of the system are put in place of the real ones.
+  it('a changed file another program holds (EBUSY) stays on its row without counts, and the others are counted', async () => {
+    make()
+    commit(repo, 'ticket', { 'dir/held.txt': 'x\n', 'z.txt': 'z\n' })
+    write(repo, { 'dir/held.txt': 'x\ny\n', 'z.txt': 'z\nz\n' })
+    held.path = join('dir', 'held.txt')
+    instead = (args) => (args.includes('--numstat') && (args.at(-1) === '--' || args.includes('dir/held.txt')) ? { code: 128, stderr: 'error: open("dir/held.txt"): Permission denied' } : null)
+    const { error, files } = await list('uncommitted')
+    expect(error).toBeNull()
+    expect(files.map((file) => [file.path, file.status, file.additions, file.deletions, file.binary])).toEqual([
+      ['dir/held.txt', 'M', null, null, false],
+      ['z.txt', 'M', 1, 0, false],
+    ])
+  })
+
+  it('a failure of git with every file readable stays an error: a broken object, a time limit, no names', async () => {
+    make()
+    write(repo, { 'a.txt': 'one\nEDIT\n' })
+    const answers: [string, ReturnType<NonNullable<typeof instead>>][] = [
+      ['git diff failed: git diff did not finish in 60000 ms', { code: null, stderr: 'git diff did not finish in 60000 ms' }],
+      ['git diff failed: fatal: bad object', { code: 128, stderr: 'fatal: bad object' }],
+    ]
+    for (const [error, answer] of answers) {
+      instead = (args) => (args[0] === 'diff' ? answer : null)
+      asked = []
+      expect(await list('uncommitted')).toMatchObject({ files: [], error })
+      // Nothing more is asked of a git that did not finish.
+      expect(asked.filter(({ args }) => args[0] === 'diff')).toHaveLength(answer!.code === null ? 1 : 2)
+    }
+    // The names come, and every file opens: it was not a file that stopped git.
+    instead = (args) => (args.includes('--numstat') && args.at(-1) === '--' ? answers[1]![1] : null)
+    expect(await list('uncommitted')).toMatchObject({ files: [], error: answers[1]![0] })
+    instead = null
+    const blob = gitIn(repo, 'rev-parse', 'HEAD:a.txt')
+    chmodSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), 0o644)
+    unlinkSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+    for (const kind of ['all', 'uncommitted'] as const) expect(await list(kind)).toMatchObject({ files: [], error: expect.stringMatching(/^git diff failed: .*[0-9a-f]{40}/u) })
   })
 
   // Making a link on Windows needs a privilege the runner does not give.
