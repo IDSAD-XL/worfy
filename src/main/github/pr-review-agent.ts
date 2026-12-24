@@ -40,7 +40,7 @@ import { ReviewDraftRefusal, RunDraftRefusal, type PrReviewDrafts } from './pr-r
 
 /** How often the draft file and the Session are looked at while an Agent review writes. */
 export const AGENT_POLL_MS = 500
-/** This many looks in a row at the draft of a review that is over may fail to read it; then its watch ends without the mark. */
+/** This many looks in a row at the draft of a review that is over may fail to read it; then it stays without the mark. */
 export const END_LOOKS = 10
 
 /** What a Session of an Agent review needs: its first message, its stop, its state. */
@@ -272,25 +272,34 @@ export class PrReviewAgent {
   private async closeRunDraft(id: string, pull: ReviewPull, over: 'done' | 'stopped'): Promise<RunDraftState> {
     const { projectId, root, repo, number } = pull
     let state: RunDraftState = over
-    try {
-      await this.end(keyOf(root, repo, number), id)
-      if (await this.deps.drafts.removeIf(root, repo, number, (draft) => draft.agent?.run === id && unwrittenRunDraft(draft))) state = 'empty'
-      else
-        await this.deps.drafts.changeNow(root, repo, number, (draft) => {
-          const agent = draft?.agent
-          if (draft === null || agent === undefined || agent.run !== id) {
-            // Only a draft this run finished gives way to another run (runDraft).
-            state = agent?.run === undefined ? 'person' : 'past'
-            throw LEAVE
-          }
-          const theirs = agent.state === 'stopped' && agent.touched === true
-          state = theirs ? 'person' : draft.state !== 'draft' ? 'past' : agent.state === 'writing' ? over : agent.state
-          // Nothing to write: the mark says it is over already, or the review went to GitHub.
-          if (agent.state !== 'writing' || draft.state !== 'draft') throw LEAVE
-          return { ...draft, agent: { ...agent, state: over } }
-        })
-    } catch (error) {
-      if (error !== LEAVE) this.warn(`[pr-review] the draft of ${repo}#${number} was not marked ${over}: ${String(error)}`)
+    await this.end(keyOf(root, repo, number), id)
+    // A draft that cannot be read for a moment is tried again, as often as the watch of an Agent review does.
+    for (let look = 1; ; look++) {
+      try {
+        if (await this.deps.drafts.removeIf(root, repo, number, (draft) => draft.agent?.run === id && unwrittenRunDraft(draft))) state = 'empty'
+        else
+          await this.deps.drafts.changeNow(root, repo, number, (draft) => {
+            const agent = draft?.agent
+            if (draft === null || agent === undefined || agent.run !== id) {
+              // Only a draft this run finished gives way to another run (runDraft).
+              state = agent?.run === undefined ? 'person' : 'past'
+              throw LEAVE
+            }
+            const theirs = agent.state === 'stopped' && agent.touched === true
+            state = theirs ? 'person' : draft.state !== 'draft' ? 'past' : agent.state === 'writing' ? over : agent.state
+            // Nothing to write: the mark says it is over already, or the review went to GitHub.
+            if (agent.state !== 'writing' || draft.state !== 'draft') throw LEAVE
+            return { ...draft, agent: { ...agent, state: over } }
+          })
+        break
+      } catch (error) {
+        if (error === LEAVE) break
+        if (look >= END_LOOKS) {
+          this.warn(`[pr-review] the draft of ${repo}#${number} was not marked ${over}: ${String(error)}`)
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, this.deps.pollMs ?? AGENT_POLL_MS))
+      }
     }
     this.deps.changed({ projectId, repo, number })
     return state

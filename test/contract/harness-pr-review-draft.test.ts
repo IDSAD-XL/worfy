@@ -290,7 +290,7 @@ describe('pr-review-draft', () => {
       "const fs = require('node:fs'); const { openSync, writeFileSync } = fs; const how = process.env.REFUSE_LOCK; let left = Number(process.env.REFUSE_TIMES); let lock;\n" +
         "const from = Date.now(); let spent = 0; Date.now = () => from + spent\n" +
         "const refuse = (code) => { throw Object.assign(new Error(code + ': refused by the test'), { code }) }\n" +
-        "fs.openSync = (path, ...rest) => { const own = String(path).endsWith('.lock'); if (own) spent += 50; if (own && spent / 50 === Number(process.env.LOCK_GOES)) fs.unlinkSync(path); if (own && how !== 'ENOSPC' && left-- > 0) refuse(how); const fd = openSync(path, ...rest); if (own) lock = fd; return fd }\n" +
+        "fs.openSync = (path, ...rest) => { const own = String(path).endsWith('.lock'); if (own) spent += 50; if (own && spent / 50 === Number(process.env.LOCK_COMES)) fs.closeSync(openSync(path, 'w')); if (own && spent / 50 === Number(process.env.LOCK_GOES)) fs.unlinkSync(path); if (own && how !== 'ENOSPC' && left-- > 0) refuse(how); const fd = openSync(path, ...rest); if (own) lock = fd; return fd }\n" +
         "fs.writeFileSync = (to, ...rest) => { if (how === 'ENOSPC' && to === lock) refuse(how); return writeFileSync(to, ...rest) }\n",
     )
     const refusing = (how: string, times = 0): NodeJS.ProcessEnv => ({ NODE_OPTIONS: `--require ${JSON.stringify(preload)}`, REFUSE_LOCK: how, REFUSE_TIMES: String(times) })
@@ -309,9 +309,9 @@ describe('pr-review-draft', () => {
     const run = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Why three?'], undefined, refusing('EPERM', 20))
     expect(run.status, run.stdout + run.stderr).toBe(0)
     expect(saved().payload.comments.map((each) => each.body)).toEqual(['Why an array?', 'Why three?'])
-    // The lock of another writer is there for the first 29 tries: the refusals meanwhile are not the folder's.
-    writeFileSync(`${file}.lock`, '1\n')
-    const held = draftCli([SLUG, 'comment', 'src/cart.ts', '4', 'And here?'], undefined, { ...refusing('EPERM', 40), LOCK_GOES: '30' })
+    // The lock of another writer is there from the 5th try to the 29th: the refusals meanwhile are not the folder's, and
+    // the ones after it are counted anew.
+    const held = draftCli([SLUG, 'comment', 'src/cart.ts', '4', 'And here?'], undefined, { ...refusing('EPERM', 40), LOCK_COMES: '5', LOCK_GOES: '30' })
     expect(held.status, held.stdout + held.stderr).toBe(0)
     expect(leftovers()).toEqual([])
   })

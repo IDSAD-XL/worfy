@@ -425,9 +425,9 @@ function lockThere(file: string): boolean {
  * Tries at the lock of `file`: true when taken, false while another writer has it; a stale lock is removed for the next
  * try. Throws when no waiting helps: a full disk, a folder that takes no file. Windows refuses with EPERM too while the
  * lock of another writer is being deleted, and it may be gone by the time we look, so only refusals in a row
- * for REFUSED_MS count.
+ * for REFUSED_MS count. `patience.ms` — how long they are waited out; none is left once they lasted that long.
  */
-function lockTries(file: string): () => boolean {
+function lockTries(file: string, patience = { ms: REFUSED_MS }): () => boolean {
   let refusedSince: number | null = null
   return () => {
     let lock: number | null = null
@@ -436,7 +436,10 @@ function lockTries(file: string): () => boolean {
     } catch (error) {
       if (!BUSY.has(codeOf(error) ?? '')) throw error
       refusedSince = codeOf(error) !== 'EEXIST' && !lockThere(file) ? (refusedSince ?? Date.now()) : null
-      if (refusedSince !== null && Date.now() - refusedSince >= REFUSED_MS) throw error
+      if (refusedSince !== null && Date.now() - refusedSince >= patience.ms) {
+        patience.ms = 0
+        throw error
+      }
     }
     if (lock === null) {
       removeStale(file, Date.now())
@@ -508,7 +511,7 @@ async function withLock<T>(file: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-function withLockSync<T>(file: string, work: () => T): T {
+function withLockSync<T>(file: string, patience: { ms: number }, work: () => T): T {
   if (heldHere.has(file) && ownLock(file)) {
     try {
       return work()
@@ -518,7 +521,7 @@ function withLockSync<T>(file: string, work: () => T): T {
     }
   }
   const until = Date.now() + LOCK_WAIT_MS
-  const taken = lockTries(file)
+  const taken = lockTries(file, patience)
   while (!taken()) {
     if (Date.now() > until) throw lockedFor(file)
     pauseSync(5)
@@ -796,11 +799,13 @@ export class PrReviewDrafts {
   /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again. */
   flushSync(): void {
     this.ended = true
+    // One for all the drafts: worfy stands still meanwhile, and after a folder's second each of the others gets one try.
+    const patience = { ms: REFUSED_MS }
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
       try {
         mkdirSync(dirname(file), { recursive: true })
-        withLockSync(file, () => {
+        withLockSync(file, patience, () => {
           let text: string | null = null
           try {
             text = readFileSync(file, 'utf8')

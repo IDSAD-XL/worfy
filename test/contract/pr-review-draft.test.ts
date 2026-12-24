@@ -13,7 +13,7 @@
 //   reads nothing.
 // The race of main with bin/pr-review-draft is ticket 08's. Apart from Start review nothing reaches GitHub: no gh is
 // given at all.
-import fs, { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -483,17 +483,23 @@ describe('a write goes through a temporary file and a rename', () => {
         const s = await setup()
         ok(await s.call('prReview.saveComment', save(12, 'First.')))
         const lock = `${s.file}.lock`
-        closeSync(openSync(lock, 'w'))
         disk.lock = 'EPERM'
         disk.tries = 0
         const from = Date.now()
         const clock = vi.spyOn(Date, 'now').mockReturnValue(from)
         try {
           const change = s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: 'b10b' } }))
-          // Longer than a folder's refusal gets; then the lock goes, one more is refused, and the next is taken.
-          await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(2), { timeout: ms(5_000) })
+          // Refused with no lock there, then with one there for longer than a folder's refusal gets: the count is over. The
+          // lock goes, one more is refused, a count of its own, and the next is taken.
+          const tried = async (): Promise<void> => {
+            const at = disk.tries
+            await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(at + 2), { timeout: ms(5_000) })
+          }
+          await tried()
+          await writeFile(lock, '1\n')
+          await tried()
           clock.mockReturnValue(from + 2 * REFUSED_MS)
-          await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(12), { timeout: ms(5_000) })
+          await tried()
           await rm(lock)
           const at = disk.tries
           while (disk.tries === at) await new Promise((done) => setImmediate(done))
@@ -503,6 +509,29 @@ describe('a write goes through a temporary file and a rename', () => {
         } finally {
           clock.mockRestore()
         }
+      })
+    })
+
+    it('at quit the folder that refuses gets REFUSED_MS once for all the drafts that wait, not for each', async () => {
+      await withLockDisk(async (disk) => {
+        const warned: string[] = []
+        // The clock of the drafts stands: the second change of each waits for the quit.
+        const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+        const prs = [1, 2, 3]
+        for (const number of prs) for (const line of [12, 30]) ok(await s.call('prReview.saveComment', { ...save(line, 'Mine.'), number }))
+        disk.lock = 'EPERM'
+        disk.tries = 0
+        const from = Date.now()
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => from + disk.tries * 50)
+        try {
+          s.drafts.flushSync()
+        } finally {
+          clock.mockRestore()
+        }
+        // 21 tries of 50 ms for the first, one for each of the others: another folder may still take its draft.
+        expect(disk.tries).toBe(REFUSED_MS / 50 + 1 + 2)
+        expect(warned).toHaveLength(prs.length)
+        for (const line of warned) expect(line).toContain('was not written at quit: EPERM')
       })
     })
 

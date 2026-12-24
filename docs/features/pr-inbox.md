@@ -531,7 +531,7 @@ draft: Start review is inactive there, and Review mode opens read only through *
   A write of the draft file that failed is tried again every `DRAFT_RETRY_MS` until it succeeds or worfy quits; till then every
   answer carries `problem` beside the draft, and Review mode reads the draft as often. A folder that refuses the lock of the draft
   file is tried for a second (`REFUSED_MS`) before the write counts as failed: an antivirus or an indexer may have the folder
-  for a moment. The reason of a draft file that is not JSON gives its size, never its text. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  for a moment. At quit that second is one for all the drafts that wait. The reason of a draft file that is not JSON gives its size, never its text. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)

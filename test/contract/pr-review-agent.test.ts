@@ -65,7 +65,7 @@ interface Setup {
   /** How many looks of the watch are reading the draft now: Windows refuses a rename over the file meanwhile. */
   reading: () => number
   failing: () => number
-  /** The next `n` marks of the agent in the draft fail before they are taken, as a read of the file under them may. */
+  /** The next `n` marks of the end, of an Agent review or a run, fail before they are taken, as a read of the file under them may. */
   failMarks: (n: number) => void
   /** What PrReviewAgent put into the log. */
   warned: string[]
@@ -136,7 +136,14 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
       },
       changeNow: (...args) => drafts.changeNow(...args),
       startForRun: (...args) => drafts.startForRun(...args),
-      removeIf: (...args) => drafts.removeIf(...args),
+      // The first thing the end of a run does to a draft.
+      removeIf: async (...args) => {
+        if (failingMarks > 0) {
+          failingMarks--
+          throw new Error('The review draft cannot be read: EBUSY')
+        }
+        return drafts.removeIf(...args)
+      },
     },
     profileDir: async () => ({ dir: profileDir, reason: null }),
     sessions: {
@@ -368,6 +375,49 @@ describe('the watch of an Agent review', () => {
     expect(s.failing()).toBe(0)
     expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'stopped' })
     expect(s.changed.at(-1)).toEqual(pull)
+  })
+
+  it('looks that fail while the Session writes do not count for its end', { timeout: ms(30_000) }, async () => {
+    const s = await setup()
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.registry.get(started.sessionId).state).toBe('busy'))
+    s.failLooks(1_000)
+    await vi.waitFor(() => expect(s.failing()).toBeLessThan(1_000 - END_LOOKS - 1), { timeout: ms(10_000) })
+    s.registry.get(started.sessionId).close()
+    s.failLooks(END_LOOKS - 1)
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'stopped' })
+  })
+
+  it('a look that reads the draft starts the count of the failed ones anew', { timeout: ms(30_000) }, async () => {
+    const s = await setup()
+    const started = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.registry.get(started.sessionId).close()
+    s.failLooks(END_LOOKS - 1)
+    s.failMarks(1_000)
+    // The draft was read, and its mark failed.
+    await vi.waitFor(() => expect(s.warned).toHaveLength(1), { timeout: ms(10_000) })
+    s.failLooks(END_LOOKS - 1)
+    s.failMarks(0)
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId: started.sessionId, state: 'stopped' })
+  })
+
+  it.each([
+    ['a moment: it is marked by a later try', END_LOOKS - 1, 'done', 0],
+    ['longer: it stays as it is, with one line in the log', END_LOOKS, 'writing', 1],
+  ])('the end of a scheduled run whose draft cannot be read for %s', { timeout: ms(30_000) }, async (_name, failures, state, lines) => {
+    const s = await setup()
+    s.agent.openRun('run-1')
+    await s.agent.startForRun({ ...pull, root: s.root }, { run: 'run-1', head: HEAD, sessionId: 'session-1' })
+    await agentWrites(s.file, (draft) => {
+      draft.payload.body = 'Two remarks.'
+      draft.bodyBy = 'agent'
+    })
+    s.failMarks(failures)
+    expect(await s.agent.closeRun('run-1', [{ ...pull, root: s.root }], 'done')).toEqual(['done'])
+    expect(s.onDisk().agent?.state).toBe(state)
+    expect(s.warned).toHaveLength(lines)
   })
 
   it('the Session’s turn ends without done: the draft is marked done and the watch ends', { timeout: ms(30_000) }, async () => {
