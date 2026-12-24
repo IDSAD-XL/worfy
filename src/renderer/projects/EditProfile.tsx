@@ -92,7 +92,8 @@ const styles = {
   account: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap', margin: '0 0 var(--space-2)' },
   footer: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderTop: '1px solid var(--border)' },
   footerMessage: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' },
-  missing: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', margin: '0 0 var(--space-2)' },
+  /** Under the field, as close to it as a hint. */
+  missing: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-1)', margin: 'calc(-1 * var(--space-1)) 0 var(--space-2)' },
   footerQuestion: { flex: 1, display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 },
   footerError: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
