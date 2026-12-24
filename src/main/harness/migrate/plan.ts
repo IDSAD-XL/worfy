@@ -390,31 +390,44 @@ export function buildPlan(options: PlanOptions): BuiltPlan {
   const removable = [...[...fileRows].filter(([, file]) => file.choices.includes('remove')).map(([rel]) => rel), ...qmdBins]
   const qmdHooks: HookRef[] = []
   for (const hook of hookRecords(settings?.json)) {
-    const { target, sure } = hookRun(hook.command, userHome)
-    const [dir = '', name = ''] = relOf(target)?.split(sep) ?? []
-    if (dir === 'bin' && (QMD_BINS as readonly string[]).includes(name)) {
+    const { steps, substitutes } = hookRun(hook.command, userHome)
+    const entries = steps
+      .filter((step) => !step.idle)
+      .map((step) => {
+        const [dir = '', name = ''] = relOf(step.target)?.split(sep) ?? []
+        return join(dir, name)
+      })
+    const isQmd = (rel: string): boolean => QMD_BINS.some((name) => rel === join('bin', name))
+    const harness = entries.filter((rel) => removable.includes(rel) || isQmd(rel))
+    // What the command does besides running Harness files leaves settings.json with them.
+    const own = substitutes || harness.length < entries.length
+    if (!own && harness.length > 0 && harness.every(isQmd)) {
       qmdHooks.push(hook)
       continue
     }
-    const entry = join(dir, name)
-    const file = fileRows.get(entry)
     // What else the command may run: only a file the move can take matters.
-    const named = sure ? [] : removable.filter((rel) => rel !== entry && namesFile(hook.command, rel, claudeHomes, userHome))
-    if (file === undefined && named.length === 0) continue
-    const goes = file?.choices.includes('remove') ?? false
-    const runs = file === undefined ? null : `runs ${file.label}, which is not in the plugin`
+    const named = substitutes || steps.some((step) => !step.sure) ? removable.filter((rel) => namesFile(hook.command, rel, claudeHomes, userHome)) : []
+    const stays = entries.map((rel) => fileRows.get(rel)).find((file) => file !== undefined)
+    if (harness.length === 0 && stays === undefined && named.length === 0) continue
+    const list = (rels: string[]): string => [...new Set(rels)].map((rel) => shown(join(claudeHome, rel))).join(', ')
     const value = row({
       id: hookId(hook),
       group: 'hooks',
       label: hook.command,
       detail: `${hook.event}: ${JSON.stringify((settings?.json.hooks as Record<string, { hooks: unknown[] }[]>)[hook.event]?.[hook.group]?.hooks[hook.index])}`,
-      removable: goes,
-      note: goes
-        ? null
-        : (runs ?? `names ${named.map((rel) => shown(join(claudeHome, rel))).join(', ')}, and worfy cannot tell what the whole command does: keep what it names, or change this hook in settings.json first`),
+      removable: harness.length > 0,
+      defaultChoice: own ? 'keep' : 'remove',
+      note:
+        harness.length > 0
+          ? own
+            ? `does more than run ${list(harness)}: Remove takes the whole command with it. To keep the rest, change the command in settings.json first`
+            : null
+          : named.length > 0
+            ? `names ${list(named)}, and worfy cannot tell what the whole command does: keep what it names, or change this hook in settings.json first`
+            : `runs ${stays?.label ?? ''}, which is not in the plugin`,
     })
     add(value)
-    operations.set(value.id, { kind: 'hook', hook, targets: file === undefined ? named : [entry, ...named] })
+    operations.set(value.id, { kind: 'hook', hook, targets: [...new Set([...harness, ...named])] })
   }
 
   const statusLine = settings?.json.statusLine

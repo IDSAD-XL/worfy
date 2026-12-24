@@ -26,7 +26,7 @@ import { pathToFileURL } from 'node:url'
 import type { HarnessState } from '../../../shared/ipc/harness'
 import type { MigrationChoice, MigrationResult, MigrationSelection, MigrationStep, ProfileFields } from '../../../shared/ipc/harness-migration'
 import { HARNESS_PLUGIN_ID } from '../install'
-import { buildPlan, hookRecords, inside, LEGACY_MARKER, type HookRef, type Operation, type PlanOptions } from './plan'
+import { buildPlan, hookRecords, inside, LEGACY_MARKER, QMD_BINS, type HookRef, type Operation, type PlanOptions } from './plan'
 import { jsonText, profileToSchema2, rewriteHarnessPaths, type Homes } from './profiles'
 import { BACKUP_AFTER_DIR, BACKUP_CLAUDE_DIR, PENDING, restoreCommand, RESTORE_SCRIPT, treeHash, writeManifest, writeRestoreFiles, type Manifest } from './restore'
 import { realpathOnDisk } from '../../projects/real-path'
@@ -529,7 +529,7 @@ function resolveActions(selection: MigrationSelection, view: ReturnType<typeof b
     }
   }
   const broken = keptHooks.flatMap(({ label, targets }) => targets.filter((target) => removedFiles.has(target)).map((target) => ({ label, target })))[0]
-  if (broken !== undefined) throw new Refusal(`the hook "${broken.label}" runs ${broken.target}, which would be removed: keep the file or remove the hook`)
+  if (broken !== undefined) throw new Refusal(`the hook "${broken.label}" runs ${broken.target}, which would be removed: keep the ${QMD_BINS.some((name) => broken.target === join('bin', name)) ? 'qmd row' : 'file'}, remove the hook, or change its command in settings.json`)
   const nothing =
     actions.removeFiles.length === 0 &&
     !actions.removeMarker &&

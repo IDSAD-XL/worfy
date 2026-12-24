@@ -41,6 +41,8 @@ describe('a Harness file or folder that is a relative link', () => {
     needsLinks(context)
     const file = stow('agents', 'implementer.md')
     const folder = stow('skills', 'ship-ticket')
+    // A link inside a folder that is copied: it keeps its text, and is not made absolute.
+    symlinkSync('SKILL.md', join(sandbox.claudeHome, 'skills', 'epic-wave', 'README.md'))
     const behind = treeOf(join(sandbox.home, 'dotfiles'), everything)
     const before = treeOf(sandbox.claudeHome)
     expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
@@ -142,6 +144,27 @@ describe('~/.claude itself is a link', () => {
     expect(view.rows.find((row) => row.label === command)?.choices).toEqual(['remove', 'keep'])
     expect((await applyMigration(selection(view), applyOptions())).outcome).toBe('done')
     expect(hookCommands(settings)).not.toContain(command)
+  })
+
+  it('a command that cannot be read and names the real folder: the move is refused', async () => {
+    const real = linkClaudeHome()
+    const settings = join(real, 'settings.json')
+    const command = `env bash '${join(realpathSync.native(real), 'hooks', 'stop.sh')}'`
+    writeFileSync(settings, read(settings).replace(JSON.stringify('$HOME/.claude/hooks/stop.sh'), () => JSON.stringify(command)))
+    const result = await applyMigration(selection(plan()), applyOptions())
+    expect(result.outcome === 'refused' ? result.reason : result.outcome).toContain(`runs ${join('hooks', 'stop.sh')}, which would be removed`)
+  })
+
+  it('a qmd record of .claude.json that names the real folder belongs to the qmd row', async () => {
+    const real = linkClaudeHome()
+    const claudeJson = join(real, '.claude.json')
+    const json = readJson(claudeJson) as { mcpServers: Record<string, unknown> }
+    json.mcpServers.qmd = { command: join(realpathSync.native(real), 'bin', 'qmd-mcp') }
+    writeFileSync(claudeJson, JSON.stringify(json))
+    const view = plan()
+    expect(view.rows.find((row) => row.id === 'qmd')?.detail).toContain('mcpServers.qmd in ')
+    expect((await applyMigration(selection(view), applyOptions())).outcome).toBe('done')
+    expect(Object.keys((readJson(claudeJson) as typeof json).mcpServers)).not.toContain('qmd')
   })
 
   it('a Harness folder inside it that leads outside is still refused, and nothing is written', async () => {

@@ -27,7 +27,7 @@ function hook(command: string, replaced = STOP): void {
 const rowOf = (view: MigrationPlan, command: string): MigrationRow | undefined => view.rows.find((row) => row.group === 'hooks' && row.label === command)
 
 describe('a hook that runs a Harness file through an interpreter', () => {
-  it.each([`bash ${STOP}`, `/bin/zsh -f "${STOP}" fast`, `node --no-warnings ${STOP}`, `python3 -u ${STOP} >> ~/hook.log 2>&1`])('%s: has the row of a direct one, and goes with the file', async (command) => {
+  it.each([`bash ${STOP}`, `/bin/zsh -f "${STOP}" fast`, `node --no-warnings ${STOP}`, `python3 -u ${STOP} >> ~/hook.log 2>&1`, `bash ${STOP} || true`, `bash ${STOP}; exit 0`, `${STOP};exit 0`, `${STOP} >/dev/null&`, `[ -x ${STOP} ] && ${STOP}`, `${STOP};$HOME/.claude/hooks/session-start.sh`])('%s: has the row of a direct one, and goes with the file', async (command) => {
     hook(command)
     const view = plan()
     expect(rowOf(view, command)).toMatchObject({ choices: ['remove', 'keep'], defaultChoice: 'remove', note: null })
@@ -42,7 +42,7 @@ describe('a hook that runs a Harness file through an interpreter', () => {
     const id = rowOf(view, `bash ${STOP}`)?.id
     const before = treeOf(sandbox.root, everything)
     const result = await applyMigration(selection(view, (each) => (each === id ? 'keep' : undefined)), applyOptions())
-    expect(result).toEqual({ outcome: 'refused', reason: `the hook "bash ${STOP}" runs ${join('hooks', 'stop.sh')}, which would be removed: keep the file or remove the hook` })
+    expect(result).toEqual({ outcome: 'refused', reason: `the hook "bash ${STOP}" runs ${join('hooks', 'stop.sh')}, which would be removed: keep the file, remove the hook, or change its command in settings.json` })
     expect(treeOf(sandbox.root, everything)).toEqual(before)
   })
 
@@ -55,15 +55,75 @@ describe('a hook that runs a Harness file through an interpreter', () => {
   })
 })
 
+describe("a hook that runs a command of the person's own next to a Harness file", () => {
+  /** What Move sends when the person changes nothing in the form, but for `pick`. */
+  const untouched = (view: MigrationPlan, pick: Record<string, 'remove' | 'keep'> = {}) => selection(view, (id) => pick[id] ?? view.rows.find((row) => row.id === id)?.defaultChoice)
+
+  it.each([`bash ${STOP} && ~/bin/mine.sh`, `${STOP};~/bin/mine.sh`, `${STOP} | ~/bin/mine.sh`, `~/bin/mine.sh; bash ${STOP}`, `${STOP} && $HOME/.claude/bin/notify-mcp`, `${STOP} "$(~/bin/mine.sh)"`])(
+    '%s: starts at Keep and says what Remove takes; Move refuses until the person chooses',
+    async (command) => {
+      hook(command)
+      const view = plan()
+      const row = rowOf(view, command)
+      expect(row).toMatchObject({ choices: ['remove', 'keep'], defaultChoice: 'keep' })
+      expect(row?.note).toMatch(/^does more than run \S+stop\.sh: Remove takes the whole command with it\. To keep the rest, change the command in settings\.json first$/)
+      const before = treeOf(sandbox.root, everything)
+      const refused = await applyMigration(untouched(view), applyOptions())
+      expect(refused).toEqual({ outcome: 'refused', reason: `the hook "${command}" runs ${join('hooks', 'stop.sh')}, which would be removed: keep the file, remove the hook, or change its command in settings.json` })
+      expect(treeOf(sandbox.root, everything)).toEqual(before)
+      expect((await applyMigration(untouched(view, { [fileId('hooks/stop.sh')]: 'keep' }), applyOptions())).outcome).toBe('done')
+      expect(hookCommands(settings())).toContain(command)
+    },
+  )
+
+  it('goes when the person says Remove', async () => {
+    const command = `bash ${STOP} && ~/bin/mine.sh`
+    hook(command)
+    const view = plan()
+    expect((await applyMigration(untouched(view, { [rowOf(view, command)?.id ?? '']: 'remove' }), applyOptions())).outcome).toBe('done')
+    expect(hookCommands(settings())).toEqual(['$HOME/.claude/bin/notify-mcp --hello'])
+  })
+
+  const REFRESH = '$HOME/.claude/bin/qmd-refresh --quiet'
+  it('with a qmd script: a row of its own at Keep, not a silent part of the qmd row', async () => {
+    const command = `${REFRESH} && ~/bin/mine.sh`
+    hook(command, REFRESH)
+    const view = plan()
+    expect(view.rows.find((row) => row.id === 'qmd')?.detail).not.toContain('mine.sh')
+    expect(rowOf(view, command)).toMatchObject({ choices: ['remove', 'keep'], defaultChoice: 'keep' })
+    expect(rowOf(view, command)?.note).toMatch(/^does more than run \S+qmd-refresh: Remove takes the whole command with it/)
+    const refused = await applyMigration(untouched(view), applyOptions())
+    expect(refused).toEqual({ outcome: 'refused', reason: `the hook "${command}" runs ${join('bin', 'qmd-refresh')}, which would be removed: keep the qmd row, remove the hook, or change its command in settings.json` })
+    expect((await applyMigration(untouched(view, { qmd: 'keep' }), applyOptions())).outcome).toBe('done')
+    expect(hookCommands(settings())).toContain(command)
+  })
+
+  it.each([`${REFRESH} || true`, `${REFRESH};exit 0`, `${REFRESH} >/dev/null 2>&1 &`])('%s: nothing of the person in it, it stays a part of the qmd row', (command) => {
+    hook(command, REFRESH)
+    const view = plan()
+    expect(rowOf(view, command)).toBeUndefined()
+    expect(view.rows.find((row) => row.id === 'qmd')?.detail).toContain(`Stop hook: ${command}`)
+  })
+
+  it('a qmd script with another Harness file: a row of its own at Remove', async () => {
+    const command = `${REFRESH}; ${STOP}`
+    hook(command, REFRESH)
+    const view = plan()
+    expect(rowOf(view, command)).toMatchObject({ choices: ['remove', 'keep'], defaultChoice: 'remove', note: null })
+    expect((await applyMigration(untouched(view), applyOptions())).outcome).toBe('done')
+    expect(hookCommands(settings())).toEqual(['$HOME/.claude/bin/notify-mcp --hello'])
+  })
+})
+
 describe('a hook command that cannot be read for certain', () => {
-  it.each([`bash -c '${STOP}'`, `env bash ${STOP}`, `[ -x ${STOP} ] && ${STOP}`, 'cd ~/.claude && bash hooks/stop.sh'])('%s: the form says so, and the move is refused while the file goes', async (command) => {
+  it.each([`bash -c '${STOP}'`, `env bash ${STOP}`, `~/.bun/bin/bun ${STOP}`, `test -f ${STOP} && ~/bin/mine.sh`, 'cd ~/.claude && bash hooks/stop.sh'])('%s: the form says so, and the move is refused while the file goes', async (command) => {
     hook(command)
     const view = plan()
     expect(rowOf(view, command)).toMatchObject({ choices: ['keep'], defaultChoice: 'keep' })
     expect(rowOf(view, command)?.note).toMatch(/^names \S+stop\.sh, and worfy cannot tell what the whole command does/)
     const before = treeOf(sandbox.root, everything)
     const result = await applyMigration(selection(view), applyOptions())
-    expect(result).toEqual({ outcome: 'refused', reason: `the hook "${command}" runs ${join('hooks', 'stop.sh')}, which would be removed: keep the file or remove the hook` })
+    expect(result).toEqual({ outcome: 'refused', reason: `the hook "${command}" runs ${join('hooks', 'stop.sh')}, which would be removed: keep the file, remove the hook, or change its command in settings.json` })
     expect(treeOf(sandbox.root, everything)).toEqual(before)
 
     // With the file kept the move goes on, and the hook works as before.
@@ -77,7 +137,7 @@ describe('a hook command that cannot be read for certain', () => {
     hook(command, '$HOME/.claude/bin/qmd-refresh --quiet')
     const view = plan()
     const refused = await applyMigration(selection(view), applyOptions())
-    expect(refused.outcome === 'refused' ? refused.reason : refused.outcome).toContain(`runs ${join('bin', 'qmd-refresh')}, which would be removed`)
+    expect(refused.outcome === 'refused' ? refused.reason : refused.outcome).toContain(`runs ${join('bin', 'qmd-refresh')}, which would be removed: keep the qmd row, remove the hook`)
     expect((await applyMigration(selection(view, (id) => (id === 'qmd' ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
     expect(hookCommands(settings())).toContain(command)
   })
@@ -93,7 +153,7 @@ describe('a hook command that cannot be read for certain', () => {
 })
 
 it("the person's own script that only gets the path as an argument has no row and stays", async () => {
-  const mine = [`~/bin/mine.sh ${STOP}`, `bash ~/bin/mine.sh ${STOP}`]
+  const mine = [`~/bin/mine.sh ${STOP}`, `bash ~/bin/mine.sh ${STOP} || true`]
   hook(mine[0] ?? '')
   hook(mine[1] ?? '', '$HOME/.claude/bin/worktree-lock beat')
   const view = plan()

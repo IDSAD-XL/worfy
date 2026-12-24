@@ -8,6 +8,10 @@ const HOME = resolve('/home/someone')
 const CLAUDE = join(HOME, '.claude')
 const STOP = join(CLAUDE, 'hooks', 'stop.sh')
 
+const MINE = join(HOME, 'bin', 'mine.sh')
+/** A command that runs `target` and nothing else. */
+const only = (target: string | null, sure = true) => ({ steps: [{ target, sure, idle: false }], substitutes: false })
+
 describe('hookRun', () => {
   it.each([
     '$HOME/.claude/hooks/stop.sh',
@@ -16,28 +20,60 @@ describe('hookRun', () => {
     'sh ~/.claude/hooks/stop.sh fast',
     'zsh -f "${HOME}/.claude/hooks/stop.sh"',
     '/bin/bash -eu "$HOME"/.claude/hooks/stop.sh',
-    '/usr/bin/env-less/bash.exe --noprofile --norc -- ~/.claude/hooks/stop.sh',
+    '/usr/local/bin/bash.exe --noprofile --norc -- ~/.claude/hooks/stop.sh',
     'bash -euo pipefail ~/.claude/hooks/stop.sh',
     'bash +x -O extglob ~/.claude/hooks/stop.sh',
     'node --no-warnings --max-old-space-size=200 ~/.claude/hooks/stop.sh',
     '/usr/local/bin/node -C dev ~/.claude/hooks/stop.sh',
     'python3 -u -W ignore -Xdev ~/.claude/hooks/stop.sh',
     'python3.12 ~/.claude/hooks/stop.sh',
+    "bash ~/.claude/hooks/stop.sh 'a; b' \"c && d\" e\\;f",
+    // A redirect ends no command, and `&` at the end starts none.
     'bash ~/.claude/hooks/stop.sh >> ~/hook.log 2>&1',
+    'bash ~/.claude/hooks/stop.sh>/dev/null 2>&1&',
+    '~/.claude/hooks/stop.sh &>~/hook.log',
+    '~/.claude/hooks/stop.sh >| ~/hook.log < /dev/null &',
   ])('%s: runs the file, and nothing else', (command) => {
-    expect(hookRun(command, HOME)).toEqual({ target: STOP, sure: true })
+    expect(hookRun(command, HOME)).toEqual(only(STOP))
   })
 
+  it.each(['node -r ~/preload.cjs ~/.claude/hooks/stop.sh', 'node --import=./preload.mjs ~/.claude/hooks/stop.sh'])('%s: runs the file, and loads another', (command) => {
+    expect(hookRun(command, HOME)).toEqual(only(STOP, false))
+  })
+
+  const stop = { target: STOP, sure: true, idle: false }
+  const mine = { target: MINE, sure: true, idle: false }
+  const nothing = { target: null, sure: true, idle: true }
+  const check = { target: null, sure: false, idle: true }
+  const unread = { target: null, sure: false, idle: false }
   it.each([
-    'bash ~/.claude/hooks/stop.sh && ~/bin/mine.sh',
-    'bash ~/.claude/hooks/stop.sh || true',
-    '~/.claude/hooks/stop.sh && ~/bin/mine.sh',
-    '~/.claude/hooks/stop.sh | tee ~/hook.log',
-    'node -r ~/preload.cjs ~/.claude/hooks/stop.sh',
-    'node --import=./preload.mjs ~/.claude/hooks/stop.sh',
-    'bash ~/.claude/hooks/stop.sh "$(cat ~/x)"',
-  ])('%s: runs the file, and may run more', (command) => {
-    expect(hookRun(command, HOME)).toEqual({ target: STOP, sure: false })
+    ['bash ~/.claude/hooks/stop.sh && ~/bin/mine.sh', [stop, mine]],
+    ['bash ~/.claude/hooks/stop.sh;~/bin/mine.sh', [stop, mine]],
+    ['bash ~/.claude/hooks/stop.sh; ~/bin/mine.sh', [stop, mine]],
+    ['~/.claude/hooks/stop.sh|~/bin/mine.sh', [stop, mine]],
+    ['~/.claude/hooks/stop.sh&~/bin/mine.sh', [stop, mine]],
+    ['~/bin/mine.sh || "$HOME/.claude/hooks/stop.sh"', [mine, stop]],
+    ['~/.claude/hooks/stop.sh\n~/bin/mine.sh\n', [stop, mine]],
+    ['~/.claude/hooks/stop.sh | tee ~/hook.log', [stop, unread]],
+    ['bash ~/.claude/hooks/stop.sh || true', [stop, nothing]],
+    ['bash ~/.claude/hooks/stop.sh;exit 0', [stop, nothing]],
+    ['~/.claude/hooks/stop.sh; :; false;', [stop, nothing, nothing]],
+    ['[ -x ~/.claude/hooks/stop.sh ] && ~/.claude/hooks/stop.sh', [check, stop]],
+    ['[[ -x ~/.claude/hooks/stop.sh ]] && bash ~/.claude/hooks/stop.sh', [check, stop]],
+    ['test -f ~/.claude/hooks/stop.sh && ~/bin/mine.sh', [check, mine]],
+    ['cd ~/.claude && bash hooks/stop.sh', [unread, { target: null, sure: true, idle: false }]],
+  ])('%j: one step for each command', (command, steps) => {
+    expect(hookRun(command, HOME)).toEqual({ steps, substitutes: false })
+  })
+
+  it.each(['bash ~/.claude/hooks/stop.sh "$(cat ~/x)"', '~/.claude/hooks/stop.sh "`cat ~/x`"', '~/.claude/hooks/stop.sh $(date)', '~/.claude/hooks/stop.sh <(date)'])('%s: runs a command inside', (command) => {
+    const run = hookRun(command, HOME)
+    expect(run.substitutes).toBe(true)
+    expect(run.steps[0]?.target).toBe(STOP)
+  })
+
+  it("a substitution in single quotes is text", () => {
+    expect(hookRun("~/.claude/hooks/stop.sh '$(date)' '`date`'", HOME)).toEqual(only(STOP))
   })
 
   it.each([
@@ -51,26 +87,26 @@ describe('hookRun', () => {
     'bash - ~/.claude/hooks/stop.sh',
     'bash',
     'bash < ~/.claude/hooks/stop.sh',
+    'bash 2>~/hook.log ~/.claude/hooks/stop.sh',
     'bash "$DIR"/run.sh ~/.claude/hooks/stop.sh',
     'env bash ~/.claude/hooks/stop.sh',
     'FAST=1 ~/.claude/hooks/stop.sh',
-    'cd ~/.claude && bash hooks/stop.sh',
-    '[ -x ~/.claude/hooks/stop.sh ] && ~/.claude/hooks/stop.sh',
   ])('%s: not read for certain', (command) => {
-    expect(hookRun(command, HOME)).toEqual({ target: null, sure: false })
+    expect(hookRun(command, HOME)).toEqual(only(null, false))
   })
 
-  it("a program outside the home folder is not the person's own script: it may run its argument", () => {
-    expect(hookRun('/usr/bin/env bash ~/.claude/hooks/stop.sh', HOME)).toMatchObject({ sure: false })
-    expect(hookRun('/usr/bin/timeout 5 ~/.claude/hooks/stop.sh', HOME)).toMatchObject({ sure: false })
-  })
+  it.each(['/usr/bin/env bash', '/usr/local/bin/some-tool', '/usr/bin/timeout 5', '~/.bun/bin/bun', '~/.deno/bin/deno run', '~/.local/bin/uv run', '~/bin/timeout 5', '~/bin/env', '~/.volta/bin/npx.cmd tsx'])(
+    "%s: is not the person's own script wherever it is, and may run its argument",
+    (runner) => {
+      expect(hookRun(`${runner} ~/.claude/hooks/stop.sh`, HOME).steps).toMatchObject([{ sure: false, idle: false }])
+    },
+  )
 
   it("the person's own script with the path as an argument: only that script runs", () => {
-    const mine = join(HOME, 'bin', 'mine.sh')
-    expect(hookRun('~/bin/mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual({ target: mine, sure: true })
-    expect(hookRun("~/bin/mine.sh 'a; b' ~/.claude/hooks/stop.sh", HOME)).toEqual({ target: mine, sure: true })
-    expect(hookRun('bash ~/bin/mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual({ target: mine, sure: true })
-    expect(hookRun('bash ./mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual({ target: null, sure: true })
+    expect(hookRun('~/bin/mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual(only(MINE))
+    expect(hookRun("~/bin/mine.sh 'a; b' ~/.claude/hooks/stop.sh", HOME)).toEqual(only(MINE))
+    expect(hookRun('bash ~/bin/mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual(only(MINE))
+    expect(hookRun('bash ./mine.sh ~/.claude/hooks/stop.sh', HOME)).toEqual(only(null))
   })
 })
 
