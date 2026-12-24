@@ -227,6 +227,7 @@ export function startSchedules(power: PowerEvents): () => void {
   appScheduler = scheduler
   return () => {
     scheduler.stop()
+    appScheduledRuns().recordUnwritten()
     stopPower()
     stopPrs()
   }

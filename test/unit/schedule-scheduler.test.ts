@@ -1057,6 +1057,28 @@ describe('ScheduleScheduler: a full disk (worfy-polish ticket 403)', () => {
   })
 })
 
+describe('the log of dates that cannot be dealt with (worfy-polish ticket 403)', () => {
+  it('says each new cause once, whatever temporary file its text names', async () => {
+    scheduleAt(DATE - MINUTE)
+    let code = 'ENOSPC'
+    let tries = 0
+    startScheduler(
+      storeFor({
+        markHandled: () => {
+          throw Object.assign(new Error(`${code}: open '/data/.schedules.json.${++tries}.tmp'`), { code })
+        },
+      }),
+    )
+    const failures = (): number => logged.filter((line) => line.includes('could not be dealt with')).length
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(tries).toBeGreaterThan(10)
+    expect(failures()).toBe(1)
+    code = 'EACCES'
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(failures()).toBe(2)
+  })
+})
+
 describe('ScheduleScheduler: what holds a run', () => {
   it('a run still under way: the next date is «Skipped: previous run still in progress», with no catch-up for it', async () => {
     const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })

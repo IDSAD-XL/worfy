@@ -77,6 +77,12 @@ export const QUIT_LOOK_MS = 1_000
 /** Why a Run now did not start while worfy quits. */
 const QUITTING = 'worfy is quitting: the run did not start'
 
+/**
+ * What a failure is told apart by in the log: its code (ENOSPC, EACCES), since the text of an error of the file system may
+ * name a new temporary file each time (writeJsonFile); without one, its text.
+ */
+export const causeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? String(error)
+
 /** How many dates are counted at once: the rule's own check counts 500. */
 const BATCH = 500
 
@@ -228,8 +234,8 @@ export class ScheduleScheduler {
   private readonly reasons = new Map<string, { first: number; reason: MissedReason }>()
   /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
   private failedAt: number | null = null
-  /** The Schedules whose dates could not be dealt with at the last look: the log says it once, not at every try. */
-  private readonly failing = new Set<string>()
+  /** Why the dates of a Schedule could not be dealt with at the last look (causeOf): the log says each cause once, not at every try. */
+  private readonly failing = new Map<string, string>()
   /** The dates whose turn came while worfy goes: each waits here for the end of that (letGo). */
   private held: (() => void)[] = []
   private unsubscribe: (() => void) | null = null
@@ -480,8 +486,9 @@ export class ScheduleScheduler {
         this.failing.delete(schedule.id)
       } catch (error) {
         this.failedAt = now
-        if (this.failing.has(schedule.id)) continue
-        this.failing.add(schedule.id)
+        const cause = causeOf(error)
+        if (this.failing.get(schedule.id) === cause) continue
+        this.failing.set(schedule.id, cause)
         this.log(`[schedules] ${schedule.id}: the dates due could not be dealt with`, error)
       }
     }

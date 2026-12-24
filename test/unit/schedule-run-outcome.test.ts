@@ -1026,6 +1026,17 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       expect((await ended).outcome).toEqual({ kind: 'done' })
     })
 
+    it('a run past its 2 hours in that wait is Timed out, whatever its last turn ended with', async () => {
+      let departing = false
+      const { h } = await waiting({ departing: () => departing })
+      h.session.emit(tasks())
+      void h.runs.timeOut(SCHEDULE_ID, MINUTE)
+      departing = true
+      h.session.emit(state('closed'))
+      expect(h.lines.at(-1)).toMatchObject({ outcome: null, closing: { outcome: { kind: 'timed-out' } } })
+      await vi.advanceTimersByTimeAsync(MINUTE)
+    })
+
     it('a task ended in a quit that was called off says nothing of the next quit', async () => {
       let departing = false
       const { h } = await waiting({ departing: () => departing })
@@ -1521,7 +1532,7 @@ describe('ScheduledRuns: the end of a run that could not be written (worfy-polis
 
   /** A harness whose disk is full while `disk.full`; from the last write of a run on with `from: 'outcome'`, at any write else. */
   function onDisk(over: Parameters<typeof harness>[0] = {}, from: 'outcome' | 'any' = 'outcome') {
-    const disk = { full: true, tries: [] as number[], gone: false, unreadable: false, log: [] as string[] }
+    const disk = { full: true, tries: [] as number[], gone: false, unreadable: false, noHistory: false, code: 'ENOSPC', log: [] as string[] }
     const lines: ScheduledRun[] = []
     const current = schedule()
     const h = harness({
@@ -1531,11 +1542,14 @@ describe('ScheduledRuns: the end of a run that could not be written (worfy-polis
           if (disk.unreadable) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' })
           return current
         },
-        history: () => [...lines].reverse(),
+        history: () => {
+          if (disk.noHistory) throw new Error('EIO: i/o error, read')
+          return [...lines].reverse()
+        },
         putRun: (_id, line) => {
           if (disk.gone) throw new Error(`No schedule with id ${SCHEDULE_ID}`)
           if (line.outcome !== null) disk.tries.push(Date.now())
-          if (disk.full && (from === 'any' || line.outcome !== null)) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+          if (disk.full && (from === 'any' || line.outcome !== null)) throw Object.assign(new Error(`${disk.code}: open '/data/.runs.json.${disk.tries.length}.tmp'`), { code: disk.code })
           const index = lines.findIndex((each) => each.id === line.id)
           if (index === -1) lines.push(line)
           else lines[index] = line
@@ -1611,6 +1625,67 @@ describe('ScheduledRuns: the end of a run that could not be written (worfy-polis
     h.session.emit(failure)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.notes).toEqual(FAILED)
+  })
+
+  it('so it is when the history cannot be read: no start is known to tell of it', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    disk.noHistory = true
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('the log says each new cause once', async () => {
+    const { h, disk } = onDisk()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const failures = (): number => disk.log.filter((line) => line.includes('not written')).length
+    expect(failures()).toBe(1)
+    disk.code = 'EACCES'
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(failures()).toBe(2)
+  })
+
+  it('worfy goes in the pause, the disk free again: how it ended is on the line, and the start after ends it so and tells of it once', async () => {
+    const gone = onDisk({}, 'any')
+    gone.disk.full = false
+    await gone.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    gone.disk.full = true
+    gone.h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    // Nothing on the disk says that the run is over: a start would take it for cut off.
+    expect(gone.lines[0]).not.toHaveProperty('closing')
+    gone.disk.full = false
+    gone.h.runs.recordUnwritten()
+    expect(gone.lines).toEqual([expect.objectContaining({ outcome: null, endedAt: null, closing: { at: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } } })])
+    // Notifications have stopped by then, and no later try writes an end nobody hears of.
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(gone.h.notes).toEqual([])
+    expect(gone.lines[0]?.outcome).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    const h = harness()
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, structuredClone(gone.lines[0]!), null)
+    expect(line).toMatchObject({ endedAt: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } })
+    expect(h.notes).toEqual(FAILED)
+  })
+
+  it('at that last try a run already told of gets its outcome, and one cut off by a restart stays as it was', async () => {
+    const told = onDisk({}, 'any')
+    await told.h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    told.h.session.emit(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    const cut = onDisk()
+    cut.lines.push(cutOffLine({}))
+    await cut.h.runs.afterRestart(SCHEDULE_ID, cut.lines[0]!, null)
+    for (const { h, disk } of [told, cut]) {
+      disk.full = false
+      h.runs.recordUnwritten()
+    }
+    expect(told.lines).toEqual([expect.objectContaining({ outcome: { kind: 'error', reason: 'API Error: 500' } })])
+    expect(told.h.notes).toEqual(FAILED)
+    expect(cut.lines).toEqual([cutOffLine({})])
   })
 
   it('the disk full again later: the end of the next run is tried again too', async () => {

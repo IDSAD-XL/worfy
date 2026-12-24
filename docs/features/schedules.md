@@ -489,10 +489,11 @@ all of this is done ([Updates](updates.md)).
 
 **A full disk.** When worfy cannot write how a run ended, it tries again after 5 seconds, then after twice as long each time,
 up to 10 minutes, until the line is written or worfy quits. The history shows Running until then, and the notification comes
-with the line, once. When worfy quits first, the next start tells of the run. Only a run with no line on the disk at all
-is told of at once. Nothing waits for the disk: the next date of the Schedule, the other Schedules, an Update and a quit go
-on. If the disk was full already as the run ended, nothing on it says that it is over, and the next start takes it for cut
-off.
+with the line, once. When worfy quits first, it tries once more to write how the run ended, and the next start tells of the
+run. Only a run with no line on the disk at all is told of at once. These tries hold up nothing: no date, no other Schedule,
+no Update and no quit. A date itself starts its run only once worfy can mark it on the disk as dealt with; until then it
+stays due. If the disk was full already as the run ended and still is when worfy quits, nothing on it says that the run is
+over, and the next start takes it for cut off.
 
 #### Failures and what you see
 

@@ -15,7 +15,7 @@ import type { ProfileFolder } from '../../src/main/workflow/profile'
 import { NEEDS_COMMIT } from '../../src/shared/schedules/acceptance'
 import { removeTestTree } from '../remove'
 
-const world = vi.hoisted(() => ({ root: '', env: {} as NodeJS.ProcessEnv, profile: { dir: null, reason: 'no Profile' } as ProfileFolder, asked: [] as string[], account: null as string | null, repos: [] as string[], deps: null as ScheduledRunDeps | null }))
+const world = vi.hoisted(() => ({ root: '', env: {} as NodeJS.ProcessEnv, profile: { dir: null, reason: 'no Profile' } as ProfileFolder, asked: [] as string[], account: null as string | null, repos: [] as string[], deps: null as ScheduledRunDeps | null, recorded: 0 }))
 vi.mock('electron', () => ({ app: { getPath: () => world.root, on: () => undefined, isPackaged: false }, BrowserWindow: { getAllWindows: () => [] }, Notification: {}, ipcMain: {}, powerSaveBlocker: {}, powerMonitor: {}, shell: {} }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: world.env }) }))
 vi.mock('../../src/main/projects/store', async (original) => ({
@@ -42,6 +42,9 @@ vi.mock('../../src/main/schedules/run', async (original) => ({
   ScheduledRuns: class {
     constructor(deps: ScheduledRunDeps) {
       world.deps = deps
+    }
+    recordUnwritten(): void {
+      world.recorded += 1
     }
   },
 }))
@@ -145,13 +148,17 @@ it('a Project this Machine does not list has no place', async () => {
 
 it('the scheduler of the app takes nothing once the registry of its Sessions departs: Run now says worfy quits (worfy-polish 403)', async () => {
   const going = vi.spyOn(sharedRegistry(), 'isDeparting').mockReturnValue(false)
+  world.recorded = 0
   const stop = startSchedules({ on: () => undefined })
   try {
     await expect(runScheduleNow('no-such-schedule')).rejects.toThrow('No schedule with id')
     going.mockReturnValue(true)
     await expect(runScheduleNow('no-such-schedule')).rejects.toThrow('worfy is quitting')
+    expect(world.recorded).toBe(0)
   } finally {
     stop()
     going.mockRestore()
   }
+  // As it stops, the ends of runs that wait for the disk get their last try.
+  expect(world.recorded).toBe(1)
 })

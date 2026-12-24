@@ -52,8 +52,10 @@
 //   tells of it (afterRestart): a quit, an Update or a crash meanwhile makes no finished run Interrupted, nor continues
 //   it. It removes no worktree somebody still works in (worktreeInUse).
 // - A last line that cannot be written (a full disk, worfy-polish ticket 403) is tried again until it is, after a pause
-//   that grows to WRITE_RETRY_MAX_MS (settle). The run is over meanwhile, for its next date and for an Update. The person
-//   is told once it is written: worfy gone before that, the next start finds the unfinished line and tells of it.
+//   that grows to WRITE_RETRY_MAX_MS (settle). The tries hold up nothing: the run is over meanwhile, for its next date and
+//   for an Update; that date itself waits until it can be marked (scheduler.ts). The person is told once it is written:
+//   worfy gone before that, the next start finds the unfinished line and tells of it. As worfy goes, how the run ended is
+//   tried once more (recordUnwritten), so that the start does not take it for cut off.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -97,6 +99,7 @@ import type { ReviewingRun, RunReviews } from './reviews'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
 import type { ProjectSkills } from './skills'
+import { causeOf } from './scheduler'
 import type { ScheduleStore } from './store'
 
 /** What a run ended with: the outcome of its line. */
@@ -871,8 +874,11 @@ function severalOf(line: ScheduledRun): { repository: string; worktree: string }
 
 /** The ends of runs of one Schedule that wait for the disk, by the run: the line, and the word to the person that follows it. */
 interface UnwrittenEnds {
-  lines: Map<string, { line: ScheduledRun; tell: () => void }>
+  /** `tell`: null when the person was told already, as no line of the run is on the disk. */
+  lines: Map<string, { line: ScheduledRun; tell: (() => void) | null }>
   pause: number
+  /** Why the last write failed (causeOf): the log has it. */
+  cause: string
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -1371,14 +1377,18 @@ export class ScheduledRuns {
     }
   }
 
-  /** Writes the line; a Schedule deleted meanwhile keeps none. Answers whether it is written; `quiet`: a failure is not logged. */
-  private put(schedule: Schedule, line: ScheduledRun, quiet = false): boolean {
+  /**
+   * Writes the line; a Schedule deleted meanwhile keeps none. Answers null once it is written, else the cause of the
+   * failure (causeOf), which is logged unless it is `known`.
+   */
+  private put(schedule: Pick<Schedule, 'id'>, line: ScheduledRun, known: string | null = null): string | null {
     try {
       this.deps.store.putRun(schedule.id, line)
-      return true
+      return null
     } catch (error) {
-      if (!quiet) this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
-      return false
+      const cause = causeOf(error)
+      if (cause !== known) this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+      return cause
     }
   }
 
@@ -1388,18 +1398,20 @@ export class ScheduledRuns {
    * tells of it, itself. Without such a line nobody else would, so the word goes now. Holds up nothing.
    */
   private settle(schedule: Schedule, line: ScheduledRun, tell: () => void): void {
-    if (this.put(schedule, line)) return tell()
+    const cause = this.put(schedule, line)
+    if (cause === null) return tell()
     const later = this.unfinishedOnDisk(schedule, line.id)
-    const { lines } = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule)
-    lines.set(line.id, { line, tell: later ? tell : () => undefined })
+    const ends = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule, cause)
+    ends.cause = cause
+    ends.lines.set(line.id, { line, tell: later ? tell : null })
     // No more than the history holds: the next start ends the ones left out.
-    const [oldest] = lines.keys()
-    if (lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) lines.delete(oldest)
+    const [oldest] = ends.lines.keys()
+    if (ends.lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) ends.lines.delete(oldest)
     if (!later) tell()
   }
 
-  private waitForDisk(schedule: Schedule): UnwrittenEnds {
-    const ends: UnwrittenEnds = { lines: new Map(), pause: WRITE_RETRY_MS }
+  private waitForDisk(schedule: Schedule, cause: string): UnwrittenEnds {
+    const ends: UnwrittenEnds = { lines: new Map(), pause: WRITE_RETRY_MS, cause }
     this.unwritten.set(schedule.id, ends)
     this.writeLater(schedule, ends)
     return ends
@@ -1413,10 +1425,14 @@ export class ScheduledRuns {
   private writeAgain(schedule: Schedule, ends: UnwrittenEnds): void {
     const deleted = this.deleted(schedule)
     for (const [id, { line, tell }] of ends.lines) {
-      if (!deleted && !this.put(schedule, line, true)) continue
+      const cause = deleted ? null : this.put(schedule, line, ends.cause)
+      if (cause !== null) {
+        ends.cause = cause
+        continue
+      }
       ends.lines.delete(id)
       if (!deleted) this.log(`[schedules] ${schedule.id}: the end of run ${id} is written now`)
-      tell()
+      tell?.()
     }
     if (ends.lines.size === 0) {
       this.unwritten.delete(schedule.id)
@@ -1424,6 +1440,23 @@ export class ScheduledRuns {
     }
     ends.pause = Math.min(2 * ends.pause, WRITE_RETRY_MAX_MS)
     this.writeLater(schedule, ends)
+  }
+
+  /**
+   * worfy goes (will-quit): the ends that wait for the disk are tried once more, and no more after that. Nobody can be told
+   * any more — the notifications and the attention core stopped before the scheduler — so a run the person was not told of
+   * gets how it ended as `closing`: the next start ends it so, and tells of it. Interrupted is the start's to judge again.
+   */
+  recordUnwritten(): void {
+    for (const [scheduleId, ends] of this.unwritten) {
+      for (const { line, tell } of ends.lines.values()) {
+        const { outcome, endedAt } = line
+        if (outcome === null || outcome.kind === 'interrupted') continue
+        const last = tell === null ? line : { ...line, endedAt: null, outcome: null, closing: { at: endedAt ?? this.deps.now(), outcome } }
+        ends.cause = this.put({ id: scheduleId }, last, ends.cause) ?? ends.cause
+      }
+      ends.lines.clear()
+    }
   }
 
   /** Whether the store has the Schedule no more; a list that cannot be read (an error of the file system, with its code) does not say so. */

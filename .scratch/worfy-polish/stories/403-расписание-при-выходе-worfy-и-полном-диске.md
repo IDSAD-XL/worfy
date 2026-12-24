@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 403 · PR: - · Language: ru
 
 ## 2. Пока worfy уходит, даты остаются на месте
 
-Code: `src/main/schedules/scheduler.ts:464-489` · key lines: 474, 475
+Code: `src/main/schedules/scheduler.ts:470-496` · key lines: 480, 481
 
 ```ts
   private tick(from: TickSource): void {
@@ -33,8 +33,9 @@ Code: `src/main/schedules/scheduler.ts:464-489` · key lines: 474, 475
         this.failing.delete(schedule.id)
       } catch (error) {
         this.failedAt = now
-        if (this.failing.has(schedule.id)) continue
-        this.failing.add(schedule.id)
+        const cause = causeOf(error)
+        if (this.failing.get(schedule.id) === cause) continue
+        this.failing.set(schedule.id, cause)
         this.log(`[schedules] ${schedule.id}: the dates due could not be dealt with`, error)
       }
     }
@@ -50,7 +51,7 @@ Code: `src/main/schedules/scheduler.ts:464-489` · key lines: 474, 475
 
 ## 3. Дата, которая уже ждала очереди
 
-Code: `src/main/schedules/scheduler.ts:572-593` · key lines: 575, 576, 579
+Code: `src/main/schedules/scheduler.ts:579-600` · key lines: 582, 583, 586
 
 ```ts
   private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number, lineId?: string): Promise<Launch> {
@@ -85,17 +86,19 @@ Code: `src/main/schedules/scheduler.ts:572-593` · key lines: 575, 576, 579
 
 ## 4. Конец run-а: сначала запись, потом уведомление
 
-Code: `src/main/schedules/run.ts:1390-1399` · key lines: 1391, 1392, 1398
+Code: `src/main/schedules/run.ts:1400-1411` · key lines: 1402, 1403, 1410
 
 ```ts
   private settle(schedule: Schedule, line: ScheduledRun, tell: () => void): void {
-    if (this.put(schedule, line)) return tell()
+    const cause = this.put(schedule, line)
+    if (cause === null) return tell()
     const later = this.unfinishedOnDisk(schedule, line.id)
-    const { lines } = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule)
-    lines.set(line.id, { line, tell: later ? tell : () => undefined })
+    const ends = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule, cause)
+    ends.cause = cause
+    ends.lines.set(line.id, { line, tell: later ? tell : null })
     // No more than the history holds: the next start ends the ones left out.
-    const [oldest] = lines.keys()
-    if (lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) lines.delete(oldest)
+    const [oldest] = ends.lines.keys()
+    if (ends.lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) ends.lines.delete(oldest)
     if (!later) tell()
   }
 ```
@@ -104,20 +107,24 @@ Code: `src/main/schedules/run.ts:1390-1399` · key lines: 1391, 1392, 1398
 - Почему здесь: через этот метод идут все три конца run-а: обычный, до Session и Interrupted после старта.
 - Без него: человек узнавал о конце сразу, а после старта ещё раз.
 - Требование: [Что делаем](../issues/403-расписание-при-выходе-worfy-и-полном-диске.md#что-делаем)
-- Риски и пробелы test-ов: пока диск полон, уведомления нет. Если не записался и `closing`, следующий старт считает run оборванным, как раньше.
+- Риски и пробелы test-ов: пока диск полон, уведомления нет. Если не записался и `closing`, а диск полон до закрытия worfy, следующий старт считает run оборванным, как раньше.
 
 ## 5. Повтор с растущей паузой
 
-Code: `src/main/schedules/run.ts:1413-1427` · key lines: 1417, 1422, 1425
+Code: `src/main/schedules/run.ts:1425-1443` · key lines: 1433, 1438, 1441
 
 ```ts
   private writeAgain(schedule: Schedule, ends: UnwrittenEnds): void {
     const deleted = this.deleted(schedule)
     for (const [id, { line, tell }] of ends.lines) {
-      if (!deleted && !this.put(schedule, line, true)) continue
+      const cause = deleted ? null : this.put(schedule, line, ends.cause)
+      if (cause !== null) {
+        ends.cause = cause
+        continue
+      }
       ends.lines.delete(id)
       if (!deleted) this.log(`[schedules] ${schedule.id}: the end of run ${id} is written now`)
-      tell()
+      tell?.()
     }
     if (ends.lines.size === 0) {
       this.unwritten.delete(schedule.id)
@@ -129,14 +136,38 @@ Code: `src/main/schedules/run.ts:1413-1427` · key lines: 1417, 1422, 1425
 ```
 
 - Что делает: пробует записать все ждущие строки одного Schedule-а. Что не записалось, ждёт вдвое дольше, но не больше 10 минут.
-- Почему здесь: для worfy run уже закончен, поэтому повтор не держит ни следующую дату, ни Update, ни выход.
+- Почему здесь: для worfy run уже закончен, поэтому сам повтор не держит ни другие даты, ни Update, ни выход. Дата начинает run, когда её удалось отметить на диске.
 - Без него: строка оставалась Running до следующего старта.
 - Требование: [Что делаем](../issues/403-расписание-при-выходе-worfy-и-полном-диске.md#что-делаем)
 - Риски и пробелы test-ов: на Schedule один timer и не больше 50 строк; более старые закончит следующий старт. Настоящий полный диск не проверялся: в test-ах запись отклоняет подмена.
 
-## 6. Выход после последней задачи
+## 6. Последняя попытка перед уходом worfy
 
-Code: `src/main/schedules/run.ts:1304-1320` · key lines: 1312, 1313, 1316
+Code: `src/main/schedules/run.ts:1450-1460` · key lines: 1455, 1458
+
+```ts
+  recordUnwritten(): void {
+    for (const [scheduleId, ends] of this.unwritten) {
+      for (const { line, tell } of ends.lines.values()) {
+        const { outcome, endedAt } = line
+        if (outcome === null || outcome.kind === 'interrupted') continue
+        const last = tell === null ? line : { ...line, endedAt: null, outcome: null, closing: { at: endedAt ?? this.deps.now(), outcome } }
+        ends.cause = this.put({ id: scheduleId }, last, ends.cause) ?? ends.cause
+      }
+      ends.lines.clear()
+    }
+  }
+```
+
+- Что делает: на `will-quit` ещё раз пишет ждущие строки, синхронно и без нового timer-а. Пишет `closing`, если человек ещё не знает о конце, и сам исход, если уже знает.
+- Почему здесь: добавлено после review. Уведомления и attention core останавливаются раньше планировщика, поэтому сказать человеку уже некому: это делает следующий старт.
+- Без него: диск освободили, но worfy закрыли в паузу до 10 минут: законченный run после старта выглядел оборванным.
+- Требование: [Что делаем](../issues/403-расписание-при-выходе-worfy-и-полном-диске.md#что-делаем)
+- Риски и пробелы test-ов: run, который ещё закрывает свою Session в момент выхода, сюда не попадает. Interrupted не пишется: его старт судит заново.
+
+## 7. Выход после последней задачи
+
+Code: `src/main/schedules/run.ts:1310-1326` · key lines: 1318, 1319, 1322
 
 ```ts
   private async cutOff(run: Running): Promise<void> {
@@ -164,9 +195,9 @@ Code: `src/main/schedules/run.ts:1304-1320` · key lines: 1312, 1313, 1316
 - Требование: [Что делаем](../issues/403-расписание-при-выходе-worfy-и-полном-диске.md#что-делаем)
 - Риски и пробелы test-ов: после crash-а в эти 2 минуты run по-прежнему продолжается.
 
-## 7. Задача, которую завершил сам выход
+## 8. Задача, которую завершил сам выход
 
-Code: `src/main/schedules/run.ts:1216-1217` · key lines: 1216, 1217
+Code: `src/main/schedules/run.ts:1222-1223` · key lines: 1222, 1223
 
 ```ts
     if (!run.watch.turnDue) run.tasksKilled = false
@@ -179,27 +210,28 @@ Code: `src/main/schedules/run.ts:1216-1217` · key lines: 1216, 1217
 - Требование: [Что делаем](../issues/403-расписание-при-выходе-worfy-и-полном-диске.md#что-делаем)
 - Риски и пробелы test-ов: задача, которая сама кончилась в секунды выхода, тоже считается прерванной.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Правила продолжения оборванного run-а (ADR-0108) и «Missed (1)» для даты, которая ждала очереди ещё до выхода.
 - `SessionRegistry.depart()`: он вне файлов ticket-а, и назад его ничто не берёт.
 - Строки Skipped: если такая не записалась, она не повторяется.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 62 файлах test-ов Schedules, Update, выхода и исходников — exit 0; три изменённых файла с `--repeats 9` — exit 0. На прежнем коде 21 test красный.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. 33 mutant-а красные. gate fast и e2e не запускались: полный run делает CI.
+- После review: 29 файлов test-ов Schedules, изменённые с `--repeats 9`, typecheck и lint — exit 0; ещё 13 mutant-ов красные.
 
 ## Проверить себя
 
 ### 1. Почему уведомление ждёт записи, а не приходит сразу?
 Ответ: на полном диске некуда записать, что человек уже знает. Следующий старт найдёт незаконченную строку, закончит её и пришлёт своё уведомление — второе.
-Строки: `src/main/schedules/run.ts:1390-1399`
+Строки: `src/main/schedules/run.ts:1400-1411`
 
 ### 2. Почему нельзя просто посмотреть при закрытии, что живых задач нет?
 Ответ: закрытие Session само завершает её задачи и сообщает об этом раньше, чем о закрытии. Работа, которую прервал выход, выглядела бы законченной.
-Строки: `src/main/schedules/run.ts:1216-1217`
+Строки: `src/main/schedules/run.ts:1222-1223`
 
 ### 3. Почему дата из очереди ждёт, а не возвращается следующему старту?
 Ответ: она уже отмечена как обработанная, а отметка назад не двигается. Поэтому либо она начнётся после отмены выхода, либо останется строкой Missed.
-Строки: `src/main/schedules/scheduler.ts:572-593`
+Строки: `src/main/schedules/scheduler.ts:579-600`
