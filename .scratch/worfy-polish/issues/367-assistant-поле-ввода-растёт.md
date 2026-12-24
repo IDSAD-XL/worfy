@@ -1,7 +1,8 @@
 # 367 — Assistant: поле ввода растёт вместе с текстом, как в Session
 
 Type: task
-Status: claimed 2026-12-24T01:07Z
+Status: done 2026-12-24T02:49Z
+PR: #3365
 Branch: worfy-polish/367
 Blocked by: None — can start immediately
 Source: сообщение владельца со снимком экрана, 2026-12-24
@@ -28,6 +29,7 @@ Source: сообщение владельца со снимком экрана, 
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 9 mutants red · mac - · da04ae02ac506f8ff61f47cf4dead8b3e035637d
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 10 mutants red · mac - · f93b484e2563048db5c2a8911d7eec2b44438ef0
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3360 · - - · c4822f10739226449e1a23267fca85304c1ebab8
 
 ## Где в коде
 

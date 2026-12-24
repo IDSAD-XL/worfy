@@ -1,7 +1,8 @@
 # 374 — Edit profile: правки не теряются от нажатия мимо, а список MCP servers показывает серверы по умолчанию
 
 Type: task
-Status: claimed 2026-12-24T01:40Z
+Status: done 2026-12-24T02:49Z
+PR: #3365
 Branch: worfy-polish/374
 Blocked by: None — can start immediately
 Source: проверка кода на дефекты, 2026-12-24 (scan install, находки 1 и 2)
@@ -33,6 +34,7 @@ Source: проверка кода на дефекты, 2026-12-24 (scan install,
 - [x] Снимок поля на обеих темах. Документы, где это описано. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/374: Edit profile keeps unsaved edits and shows the default MCP servers · - - · 08fa06298dce4860048dc08e6d4ca58aad954203
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3361 · - - · c4822f10739226449e1a23267fca85304c1ebab8
 
 ## Где в коде
 
