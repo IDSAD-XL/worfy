@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ScheduledRunDeps } from '../../src/main/schedules/run'
 import type { ProfileFolder } from '../../src/main/workflow/profile'
 import { NEEDS_COMMIT } from '../../src/shared/schedules/acceptance'
@@ -37,6 +37,10 @@ vi.mock('../../src/main/schedules/run', async (original) => ({
 }))
 
 const { acceptProject, appScheduledRuns, placeOfProject } = await import('../../src/main/schedules/app')
+
+// The app keeps the gh it found first for as long as it runs, so the stand-in has one folder for the whole file.
+const ghFolder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-372-gh-')))
+afterAll(() => removeTestTree(ghFolder))
 
 beforeEach(() => {
   world.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-343-')))
@@ -86,8 +90,9 @@ it("a review a run of the app starts is read on GitHub as the Project's account,
   world.profile = { dir: join(world.root, 'profile'), reason: null }
   world.account = 'team-account'
   // gh: prints a token for the account, and notes the token each other call came with.
-  const gh = join(world.root, 'gh.mjs')
-  const log = join(world.root, 'gh.log')
+  const gh = join(ghFolder, 'gh.mjs')
+  const log = join(ghFolder, 'gh.log')
+  writeFileSync(log, '')
   const answer = { data: { viewer: { login: 'team-account' }, repository: { nameWithOwner: 'example-org/shop', pullRequest: { state: 'OPEN', author: { login: 'colleague' }, headRefOid: 'a'.repeat(40) } } } }
   writeFileSync(
     gh,
