@@ -22,11 +22,31 @@ Source: scan Agent review (2026-12-24), красные test-ы
 
 ## Готово, когда
 
-- [ ] Test-ы на оба пункта, красные без исправления.
-- [ ] Прежние test-ы Agent review, Autopilot и Session зелёные, mutant-ы красные. Страница PR review говорит то же, что код.
+- [x] Test-ы на оба пункта, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-agent.test.ts test/contract/agent-controls.test.ts --repeats 9` exit 0; 12 of them red before the fix · mac - · 2166e7e3edd33f30ad5cbc30089eae80f1c9db8a
+- [x] Прежние test-ы Agent review, Autopilot и Session зелёные, mutant-ы красные. Страница PR review говорит то же, что код.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 2166e7e3edd33f30ad5cbc30089eae80f1c9db8a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/github/pr-review-agent.ts`
 - `src/main/agent/session.ts`
+
+## Итог
+
+**1. Session после Stop и Take over — исправлено.** Agent review больше не зовёт `halt()`: у Session есть отдельный `stopWork()`. Он
+прерывает ход, отказывает открытым запросам разрешения и держит очередь до «Send queued», но Session остаётся рабочей: следующее сообщение
+человека уходит агенту, Restart работает. Живая фоновая задача или ход, который не кончился за 15 секунд, дали бы агенту продолжить
+самому: тогда процесс агента закрывается и сразу стартует новый с тем же разговором. `halt()`, Autopilot и выход из worfy не изменены.
+
+**2. Review с фоновой проверкой — исправлено.** Пока у Session есть живые фоновые задачи, review остаётся `writing`, и комментарии
+Subagent-а появляются в открытом окне. Конец последней задачи запускает ещё один ход агента; его ждут до 2 минут (`TASKS_GRACE_MS`, как в
+Autopilot и Schedules), иначе review кончился бы как раз перед ответом Subagent-а. Вечная задача не держит: Stop, Take over и закрытая
+Session кончают review.
+
+**Что заметит человек.** Stop при живой фоновой задаче перезапускает процесс агента, поэтому может занять несколько секунд. Если задача кончилась,
+а хода после неё не было, Finish review станет активной через 2 минуты; Take over работает сразу.
+
+**Осталось.** Настоящий Claude Code, Electron, e2e и Windows не запускались: поведение проверено на fake agent. Если агент сам сказал `done`,
+пока его Subagent ещё работает, review кончается сразу, как и раньше.
