@@ -249,9 +249,10 @@ describe('the automatic archive in src/main/index.ts', () => {
 
   it('stops on will-quit, and «Archive finished sessions now» then finds no archiver', async () => {
     const { runningArchiver } = await import('../../src/main/layout/archive')
-    expect(seen.stops).toBe(0)
+    // A repeat of this test in one process finds the app stopped already: its stop is counted from here.
+    const before = seen.stops
     for (const listener of electron.quit) listener()
-    expect(seen.stops).toBe(1)
+    expect(seen.stops).toBe(before + 1)
     expect(runningArchiver()).toBeNull()
     expect((await import('../../src/main/vendors/codex/sessions-on-canvas')).codexSessionsListeners.size).toBe(0)
   })
