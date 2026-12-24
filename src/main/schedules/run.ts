@@ -35,7 +35,8 @@
 //   lives, the end of a turn is not the end of the run, an error's neither. The turn that the end of a task starts judges
 //   the run again; with no task left and no such turn within TASKS_GRACE_MS the last turn's end is the run's. A task that
 //   ended inside a turn may start one after it as well: the same wait. A task that never ends runs into the 2 hours. A
-//   restart meanwhile is a run cut off, as in a turn.
+//   restart while a task lives is a run cut off, as in a turn; one in the wait after the last task finds the run over, by
+//   its last turn (worfy-polish ticket 403).
 // - A person takes the run over (worfy-polish 316): their Interrupt, a message of theirs that waits in the queue at the end
 //   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
@@ -50,6 +51,9 @@
 //   and becomes the outcome of the same line at the end. A start of worfy that finds it there puts away what is left and
 //   tells of it (afterRestart): a quit, an Update or a crash meanwhile makes no finished run Interrupted, nor continues
 //   it. It removes no worktree somebody still works in (worktreeInUse).
+// - A last line that cannot be written (a full disk, worfy-polish ticket 403) is tried again until it is, after a pause
+//   that grows to WRITE_RETRY_MAX_MS (settle). The run is over meanwhile, for its next date and for an Update. The person
+//   is told once it is written: worfy gone before that, the next start finds the unfinished line and tells of it.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -74,7 +78,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
@@ -490,6 +494,10 @@ const WROTE = 'you wrote in its Session'
  */
 export const GIVE_BACK_WAIT_MS = 60_000
 
+/** The pause before the end of a run that could not be written is tried again: doubled each time, up to the longest. */
+export const WRITE_RETRY_MS = 5_000
+export const WRITE_RETRY_MAX_MS = 10 * 60_000
+
 /** The words of a failure; `otherwise` for one that gives none, or an empty text, which a line does not take. */
 const wordsOf = (error: string | null, otherwise: string): string => (error === null || error.trim() === '' ? otherwise : error)
 
@@ -844,6 +852,8 @@ interface Running {
   timingOut: (() => void) | null
   /** While the turn after the last background task is due (RunWatch.turnDue): the end of the wait for it. */
   grace: ReturnType<typeof setTimeout> | null
+  /** Whether that turn is due only since the quit ended the last tasks (Session.close does): they were work under way. */
+  tasksKilled: boolean
   /** When the line was last written with the time of the Session's last event. */
   touchedAt: number
   unobserve: () => void
@@ -857,6 +867,12 @@ interface Running {
 function severalOf(line: ScheduledRun): { repository: string; worktree: string }[] | null {
   const kept = line.repositories?.flatMap(({ repository, worktree }) => (worktree === null ? [] : [{ repository, worktree }]))
   return kept === undefined || kept.length !== line.repositories?.length ? null : kept
+}
+
+/** The ends of runs of one Schedule that wait for the disk, by the run: the line, and the word to the person that follows it. */
+interface UnwrittenEnds {
+  lines: Map<string, { line: ScheduledRun; tell: () => void }>
+  pause: number
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -876,6 +892,8 @@ export class ScheduledRuns {
   /** The Schedules with a run under way, from the first check to the end. */
   private readonly busy = new Set<string>()
   private readonly runs = new Map<string, Running>()
+  /** By Schedule: the ends that could not be written yet (settle). */
+  private readonly unwritten = new Map<string, UnwrittenEnds>()
 
   constructor(private readonly deps: ScheduledRunDeps) {}
 
@@ -994,9 +1012,8 @@ export class ScheduledRuns {
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
     const reviews = opened ?? this.leftReviews(schedule, project, line)
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
-    this.put(schedule, ended)
     this.closeItem(schedule, line.id)
-    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews))
+    this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
     return ended
   }
 
@@ -1155,6 +1172,7 @@ export class ScheduledRuns {
         finishing: false,
         timingOut: null,
         grace: null,
+        tasksKilled: false,
         touchedAt: line.lastEventAt ?? this.deps.now(),
         unobserve: () => undefined,
         done,
@@ -1195,6 +1213,8 @@ export class ScheduledRuns {
       return
     }
     this.follow(run, sessionId, run.watch.take(event))
+    if (!run.watch.turnDue) run.tasksKilled = false
+    else if (event.type === 'background_tasks' && this.deps.departing?.() === true) run.tasksKilled = true
     if (!run.watch.turnDue) this.stopGrace(run)
     else run.grace ??= setTimeout(() => this.follow(run, run.session.sessionId(), run.watch.noTurnCame()), this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
   }
@@ -1266,10 +1286,10 @@ export class ScheduledRuns {
     }
     last = { ...(await this.endReviews(last, reviews, outcome.kind === 'done' ? 'done' : 'stopped')), endedAt: at, outcome }
     delete last.closing
-    this.put(schedule, last)
     // Ended Needs you, it waits for a person still: its item stays, and says so.
     if (asked && outcome.kind !== 'needs-you') this.closeItem(schedule, last.id)
-    this.alert(schedule, project, outcome, sessionId, last.id, last.id, draftsLeft(last.reviews))
+    const { id, reviews: left } = last
+    this.settle(schedule, last, () => this.alert(schedule, project, outcome, sessionId, id, id, draftsLeft(left)))
     this.log(`[schedules] ${schedule.id}: run ${last.id} ended: ${outcome.kind}`)
     return last
   }
@@ -1278,7 +1298,8 @@ export class ScheduledRuns {
    * worfy quits under the run (ADR-0108): no outcome, no notice — the line stays cut off, with the time of the Session's
    * last event, for the start after to decide on (ScheduleScheduler.start). The policy closes; the Session stays a
    * run's, so that the record of live Sessions never takes it for a person's; its worktree stays. A run past its 2 hours,
-   * whose turn was being interrupted (timeOut), is over: its line says Timed out for the start after to end (closing).
+   * whose turn was being interrupted (timeOut), is over: its line says Timed out for the start after to end (closing). So is
+   * one whose last turn and last task had ended, and which only waited for a turn that task might start (RunWatch.turnDue).
    */
   private async cutOff(run: Running): Promise<void> {
     if (run.finishing) return
@@ -1288,7 +1309,9 @@ export class ScheduledRuns {
     // Its drafts stay as they are: the start after goes on with them, or ends them (afterRestart).
     run.reviews?.seal()
     const { schedule } = run
-    const line = run.timingOut === null ? run.line : this.closing(schedule, run.line, { kind: 'timed-out' })
+    const [end] = run.tasksKilled ? [] : run.watch.noTurnCame()
+    const outcome: RunOutcome | null = run.timingOut !== null ? { kind: 'timed-out' } : end?.kind === 'end' ? end.outcome : null
+    const line = outcome === null ? run.line : this.closing(schedule, run.line, outcome)
     await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
     this.put(schedule, line)
     this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the quit`)
@@ -1314,8 +1337,7 @@ export class ScheduledRuns {
   private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string): RunStarted {
     const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: line.closing?.at ?? this.deps.now(), outcome: { kind: 'error', reason } }
     delete ended.closing
-    this.put(schedule, ended)
-    this.alert(schedule, project, { kind: 'error', reason }, null, ended.id)
+    this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'error', reason }, null, ended.id))
     this.log(`[schedules] ${schedule.id}: run ${ended.id} failed to start`)
     this.busy.delete(schedule.id)
     return { line: ended, ended: Promise.resolve(ended) }
@@ -1349,12 +1371,77 @@ export class ScheduledRuns {
     }
   }
 
-  /** Writes the line; a Schedule deleted meanwhile keeps none. */
-  private put(schedule: Schedule, line: ScheduledRun): void {
+  /** Writes the line; a Schedule deleted meanwhile keeps none. Answers whether it is written; `quiet`: a failure is not logged. */
+  private put(schedule: Schedule, line: ScheduledRun, quiet = false): boolean {
     try {
       this.deps.store.putRun(schedule.id, line)
+      return true
     } catch (error) {
-      this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+      if (!quiet) this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+      return false
+    }
+  }
+
+  /**
+   * Writes the last line of a run, and tells the person of it (`tell`) once. A write that fails is tried again (writeAgain),
+   * and the word waits for it while the disk holds the run unfinished: a start of worfy before that ends the line, and
+   * tells of it, itself. Without such a line nobody else would, so the word goes now. Holds up nothing.
+   */
+  private settle(schedule: Schedule, line: ScheduledRun, tell: () => void): void {
+    if (this.put(schedule, line)) return tell()
+    const later = this.unfinishedOnDisk(schedule, line.id)
+    const { lines } = this.unwritten.get(schedule.id) ?? this.waitForDisk(schedule)
+    lines.set(line.id, { line, tell: later ? tell : () => undefined })
+    // No more than the history holds: the next start ends the ones left out.
+    const [oldest] = lines.keys()
+    if (lines.size > SCHEDULE_HISTORY_MAX && oldest !== undefined) lines.delete(oldest)
+    if (!later) tell()
+  }
+
+  private waitForDisk(schedule: Schedule): UnwrittenEnds {
+    const ends: UnwrittenEnds = { lines: new Map(), pause: WRITE_RETRY_MS }
+    this.unwritten.set(schedule.id, ends)
+    this.writeLater(schedule, ends)
+    return ends
+  }
+
+  private writeLater(schedule: Schedule, ends: UnwrittenEnds): void {
+    setTimeout(() => this.writeAgain(schedule, ends), ends.pause).unref()
+  }
+
+  /** Tries the ends of runs of `schedule` that wait for the disk again; what is left waits twice as long. */
+  private writeAgain(schedule: Schedule, ends: UnwrittenEnds): void {
+    const deleted = this.deleted(schedule)
+    for (const [id, { line, tell }] of ends.lines) {
+      if (!deleted && !this.put(schedule, line, true)) continue
+      ends.lines.delete(id)
+      if (!deleted) this.log(`[schedules] ${schedule.id}: the end of run ${id} is written now`)
+      tell()
+    }
+    if (ends.lines.size === 0) {
+      this.unwritten.delete(schedule.id)
+      return
+    }
+    ends.pause = Math.min(2 * ends.pause, WRITE_RETRY_MAX_MS)
+    this.writeLater(schedule, ends)
+  }
+
+  /** Whether the store has the Schedule no more; a list that cannot be read (an error of the file system, with its code) does not say so. */
+  private deleted({ id }: Schedule): boolean {
+    try {
+      this.deps.store.get(id)
+      return false
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === undefined
+    }
+  }
+
+  /** Whether the history holds the run `id` without its outcome, as a start of worfy looks for it. */
+  private unfinishedOnDisk({ id: scheduleId }: Schedule, id: string): boolean {
+    try {
+      return this.deps.store.history(scheduleId).some((line) => line.id === id && line.outcome === null)
+    } catch {
+      return false
     }
   }
 

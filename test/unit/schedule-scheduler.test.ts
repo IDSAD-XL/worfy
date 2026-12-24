@@ -16,7 +16,9 @@ import {
   CATCH_UP_MS,
   datesUpTo,
   failuresInRow,
+  ON_TIME_MS,
   onScheduledRunsInFlight,
+  QUIT_LOOK_MS,
   RETRY_MS,
   RUN_LIMIT_MS,
   ScheduleScheduler,
@@ -130,6 +132,10 @@ let startGate: Promise<void> | null
 let modelGate: Promise<void> | null
 /** The look at who works in a worktree at a start of worfy: it answers once it settles. */
 let useGate: Promise<string | null>
+/** Whether worfy is on its way out (SessionRegistry.isDeparting): between the quit or the Update and `will-quit`. */
+let departing: boolean
+/** What the scheduler wrote to the log. */
+let logged: string[]
 
 /** The store the scheduler sees; `over` replaces some of its calls (a write that fails). */
 function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled' | 'putRun' | 'history'>> = {}): ConstructorParameters<typeof ScheduleScheduler>[0]['store'] {
@@ -171,6 +177,7 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
     attention: { raise: (item) => items.push(item), resolve: () => undefined },
     notify: (note) => notes.push(note),
     now: () => Date.now(),
+    departing: () => departing,
     log: () => undefined,
   })
   const start = runs.start.bind(runs)
@@ -203,7 +210,8 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
       store.on('changed', listener)
       return () => store.off('changed', listener)
     },
-    log: () => undefined,
+    departing: () => departing,
+    log: (message) => logged.push(message),
     ...(restart === undefined ? {} : { restart }),
   })
   scheduler.start()
@@ -231,6 +239,8 @@ beforeEach(() => {
   startGate = null
   modelGate = null
   useGate = Promise.resolve(null)
+  departing = false
+  logged = []
 })
 
 afterEach(() => {
@@ -864,6 +874,186 @@ describe('ScheduleScheduler: worfy goes while a run that is over still closes (w
     await vi.advanceTimersByTimeAsync(0)
     expect(history(id)[0]?.outcome).toEqual({ kind: 'error', reason: 'The turn ended with an error' })
     expect(notes.map(({ body }) => body)).toEqual(['Failed in demo: The turn ended with an error'])
+  })
+})
+
+describe('ScheduleScheduler: a date while worfy goes (worfy-polish ticket 403)', () => {
+  /** A worfy that began to quit a second before the date of `id`, `ms` after it. */
+  async function goingAt(id: string, ms: number): Promise<void> {
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(DATE - 1_000 - Date.now())
+    departing = true
+    await vi.advanceTimersByTimeAsync(1_000 + ms)
+    expect(starts).toEqual([])
+    expect(history(id)).toEqual([])
+    expect(store.get(id).handledUntil).toBeLessThan(DATE)
+  }
+
+  it('starts no run and stays due: the next start catches it up, once', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    const before = scheduledRunsInFlight()
+    await goingAt(id, 9_000)
+    expect(scheduledRunsInFlight()).toBe(before)
+    scheduler?.stop()
+    expect(history(id)).toEqual([])
+    departing = false
+    await vi.advanceTimersByTimeAsync(2 * MINUTE)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+    expect(history(id)).toHaveLength(1)
+  })
+
+  it.each([
+    [20_000, 'scheduled'],
+    [ON_TIME_MS + MINUTE, 'catch-up'],
+  ] as const)('a quit called off %i ms after the date: its run starts by the usual rule, once', async (ms, kind) => {
+    const id = scheduleAt(DATE - HOUR)
+    await goingAt(id, ms)
+    departing = false
+    await vi.advanceTimersByTimeAsync(QUIT_LOOK_MS)
+    expect(starts).toEqual([[id, kind, DATE]])
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toHaveLength(1)
+    expect(history(id).map((line) => line.outcome)).toEqual([{ kind: 'done' }])
+  })
+
+  it('a date that waited its turn as worfy began to go does not start: «Missed» at the quit', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const waiting = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    const before = scheduledRunsInFlight()
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    departing = true
+    release()
+    await vi.advanceTimersByTimeAsync(3 * QUIT_LOOK_MS)
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+    scheduler?.stop()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toHaveLength(1)
+    // It waits no more: only the run under way is in flight.
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    expect(history(waiting).map((line) => line.outcome)).toEqual([{ kind: 'missed', reason: 'worfy closed', count: 1 }])
+  })
+
+  it('a date that waited its turn starts once the quit is called off, and those behind it', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const others = ['weekly-deps', 'release-notes'].map((name) => store.create(fields({ name }), { kind: 'form' }).id)
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    departing = true
+    release()
+    await vi.advanceTimersByTimeAsync(3 * QUIT_LOOK_MS)
+    expect(starts).toHaveLength(1)
+    departing = false
+    await vi.advanceTimersByTimeAsync(QUIT_LOOK_MS)
+    expect(starts).toEqual([first, ...others].map((id) => [id, 'scheduled', DATE]))
+    for (const id of others) expect(history(id).map((line) => line.outcome)).toEqual([null])
+  })
+
+  it('so it does when the run before it left no line, on a full disk', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const waiting = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    let fail: (error: Error) => void = () => undefined
+    startGate = new Promise((_done, no) => (fail = no))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const write = store.putRun.bind(store)
+    const put = vi.spyOn(store, 'putRun').mockImplementation((id, line) => {
+      if (id === first) throw new Error('ENOSPC: no space left on device')
+      write(id, line)
+    })
+    departing = true
+    fail(new Error('no agent'))
+    await vi.advanceTimersByTimeAsync(0)
+    startGate = null
+    departing = false
+    await vi.advanceTimersByTimeAsync(QUIT_LOOK_MS)
+    expect(starts).toEqual([first, waiting].map((id) => [id, 'scheduled', DATE]))
+    put.mockRestore()
+  })
+
+  it('a Run now is refused with the words of a quit, with no line; one that waited its turn too; called off, it goes', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    const waiting = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    const late = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    const before = scheduledRunsInFlight()
+    const running = scheduler?.runNow(id)
+    const waitingNow = scheduler?.runNow(waiting)
+    await vi.advanceTimersByTimeAsync(0)
+    departing = true
+    await expect(scheduler?.runNow(late)).rejects.toThrow('worfy is quitting: the run did not start')
+    release()
+    await running
+    await expect(waitingNow).rejects.toThrow('worfy is quitting: the run did not start')
+    expect([...history(waiting), ...history(late)]).toEqual([])
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    departing = false
+    await scheduler?.runNow(late)
+    expect(history(late).map((line) => line.kind)).toEqual(['run now'])
+  })
+
+  it('a run past its 2 hours is still interrupted while worfy goes', async () => {
+    scheduleAt(DATE - HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR + RUN_LIMIT_MS - 1_000)
+    departing = true
+    await vi.advanceTimersByTimeAsync(1_000 + QUIT_LOOK_MS)
+    expect(sessions[0]?.interrupted).toBe(true)
+  })
+})
+
+describe('ScheduleScheduler: a full disk (worfy-polish ticket 403)', () => {
+  const full = (): never => {
+    throw new Error('ENOSPC: no space left on device')
+  }
+
+  it('the end of a run that could not be written holds neither the next run, nor another Schedule, nor an Update', async () => {
+    const id = scheduleAt(DATE - HOUR, { rule: { ...HOURLY, byMinute: 40 } })
+    const other = store.create(fields({ name: 'weekly-deps', rule: { ...HOURLY, byMinute: 40 } }), { kind: 'form' }).id
+    const before = scheduledRunsInFlight()
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(10)
+    // The first date is DATE - HOUR + 1 hour.
+    await vi.advanceTimersByTimeAsync(DATE - Date.now())
+    expect(starts.map(([each]) => each)).toEqual([id, other])
+    const write = store.putRun.bind(store)
+    const put = vi.spyOn(store, 'putRun').mockImplementation((scheduleId, line) => (scheduleId === id ? full() : write(scheduleId, line)))
+    sessions[0]?.emit(turnEnd({ isError: true, error: 'API Error: 500', text: null }))
+    sessions[1]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(other)[0]?.outcome).toEqual({ kind: 'done' })
+    expect(scheduledRunsInFlight()).toBe(before)
+    expect(awake.held).toBe(0)
+    put.mockRestore()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts.map(([each]) => each)).toEqual([id, other, id, other])
+    expect(history(id).map((line) => line.outcome)).toEqual([null, { kind: 'error', reason: 'API Error: 500' }])
+    expect(notes.map(({ body }) => body)).toEqual(['Failed in demo: API Error: 500'])
+  })
+
+  it('dates that cannot be dealt with for hours leave one line in the log, and one more when it happens again', async () => {
+    const id = scheduleAt(DATE - MINUTE)
+    let broken = true
+    startScheduler(storeFor({ markHandled: (scheduleId, until) => (broken ? full() : store.markHandled(scheduleId, until)) }))
+    const failures = (): number => logged.filter((line) => line.includes('could not be dealt with')).length
+    await vi.advanceTimersByTimeAsync(5 * HOUR)
+    expect(failures()).toBe(1)
+    expect(starts).toEqual([])
+    broken = false
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+    broken = true
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+    expect(failures()).toBe(2)
   })
 })
 

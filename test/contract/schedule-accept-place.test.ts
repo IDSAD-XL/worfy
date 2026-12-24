@@ -3,7 +3,8 @@
 // stand-ins; the repositories a Profile names are test/contract/schedule-several-repositories.test.ts. And the Project's
 // private skills in the same wiring (worfy-polish ticket 369): their names for an Accept, their folder for a run, both
 // read by the Project's own folder; the Profile folder is a stand-in. And the reviews a run of the app starts (worfy-polish
-// ticket 372): gh is a stand-in that notes the token it was called with.
+// ticket 372): gh is a stand-in that notes the token it was called with. And that the scheduler hears of a quit from the
+// registry of the app's Sessions (worfy-polish ticket 403).
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -45,7 +46,8 @@ vi.mock('../../src/main/schedules/run', async (original) => ({
   },
 }))
 
-const { acceptProject, appScheduledRuns, placeOfProject } = await import('../../src/main/schedules/app')
+const { acceptProject, appScheduledRuns, placeOfProject, runScheduleNow, startSchedules } = await import('../../src/main/schedules/app')
+const { sharedRegistry } = await import('../../src/main/agent/app-registry')
 
 // The app keeps the gh it found first for as long as it runs, so the stand-in has one folder for the whole file.
 const ghFolder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-372-gh-')))
@@ -139,4 +141,17 @@ it("a review a run of the app starts is read on GitHub as the Project's account,
 it('a Project this Machine does not list has no place', async () => {
   expect(await acceptProject('elsewhere-0001')).toBeUndefined()
   await expect(placeOfProject('elsewhere-0001')).rejects.toThrow('Project not found')
+})
+
+it('the scheduler of the app takes nothing once the registry of its Sessions departs: Run now says worfy quits (worfy-polish 403)', async () => {
+  const going = vi.spyOn(sharedRegistry(), 'isDeparting').mockReturnValue(false)
+  const stop = startSchedules({ on: () => undefined })
+  try {
+    await expect(runScheduleNow('no-such-schedule')).rejects.toThrow('No schedule with id')
+    going.mockReturnValue(true)
+    await expect(runScheduleNow('no-such-schedule')).rejects.toThrow('worfy is quitting')
+  } finally {
+    stop()
+    going.mockRestore()
+  }
 })
