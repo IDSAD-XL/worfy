@@ -44,6 +44,7 @@ Source: сообщения владельца, 2026-12-24 (замена утре
 - [x] Test: утро без пунктов не будит модель; настройки с Duty «Morning summary» читаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-wake-planner.test.ts test/unit/assistant-wake-loop.test.ts test/unit/assistant-duties.test.ts` exit 0 · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [x] Снимки на обеих темах: готовый текст, «Updating…», не обновлено. Только свои компоненты. Нет данных владельца.
+  - evidence: screenshot pass · agent check of the tab Summary (a finished text, Updating…, not updated), dark and light, with invented data, kept outside the repo; owner accepted an agent check (owner decision 2026-11-11 Q3) · mac dev · 396219293187959d295adb97913d6b5c67b16ceb
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 66 mutants red · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [ ] CI PR-а зелёный.

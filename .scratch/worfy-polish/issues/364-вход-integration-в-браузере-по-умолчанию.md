@@ -39,7 +39,7 @@ listener в `src/main/integrations/auth/oauth.ts`), но на экране та�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
 - [x] Test: Linked machine: строка называет Machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-browser-sign-in.test.ts test/unit/integrations-oauth-redirect.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/add-integration-dialog.test.tsx test/contract/integrations-over-link.test.tsx test/contract/integrations-oauth.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · af025130fc8fa89480c59575b27084b974d4ef15
-- [ ] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
+- [x] e2e входа на заглушке сервиса проходит через браузер-заглушку и через окно.
 - [x] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 31 mutants of review round 1 (41 more in the first round, with worfy-polish/376) · mac - · af025130fc8fa89480c59575b27084b974d4ef15
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <test files of the mutated modules>` exit 0, exit 1 on each of 24 mutants of review round 2 (with worfy-polish/376) · mac - · 3e48108b53246b44c79e45b4b8d9786cc985af6c
