@@ -19,6 +19,23 @@ import { removeTestTree } from '../remove'
 // The module's default export subscribes to the app's quit (ticket 06): Electron's app, which a test has not.
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
+/** The writes of secrets.json that reached its place, and how many of the next ones the system refuses. */
+const disk = vi.hoisted(() => ({ writes: 0, refuse: 0 }))
+vi.mock('node:fs', async (importOriginal) => {
+  // The real file system; a secrets.json another program holds (an antivirus on Windows) is played by `disk.refuse`.
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const renameSync = ((from, to) => {
+    if (!String(to).endsWith('secrets.json')) return actual.renameSync(from, to)
+    if (disk.refuse > 0) {
+      disk.refuse -= 1
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    }
+    actual.renameSync(from, to)
+    disk.writes += 1
+  }) as typeof actual.renameSync
+  return { ...actual, default: { ...actual, renameSync }, renameSync }
+})
+
 const SECRET = 'lin_api_THE-SECRET-VALUE-0123456789'
 const REFRESH = 'refresh-THE-OTHER-SECRET-9876'
 const ENV_SECRET = 'env-THIRD-SECRET-5555'
@@ -37,6 +54,7 @@ function snapshot(dir: string): Record<string, string> {
 let root: string
 
 beforeEach(() => {
+  Object.assign(disk, { writes: 0, refuse: 0 })
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-integrations-')))
 })
 
@@ -146,6 +164,89 @@ describe('the Machine store: integrations.json and secrets.json', () => {
     expect(message).not.toContain(SECRET)
     expect(readFileSync(join(dir, 'integrations.json'), 'utf8')).toBe(list)
     expect(readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+})
+
+// worfy-polish ticket 355.
+describe('the whole set of secrets of one Integration', () => {
+  let dir: string
+  let store: IntegrationStore
+  let id: string
+  let other: string
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    dir = join(root, 'integrations')
+    store = new IntegrationStore(dir)
+    id = store.add({ service: 'linear', label: 'Linear', auth: 'oauth' }).id
+    other = store.add({ service: 'notion', label: 'Notion', auth: 'oauth' }).id
+    store.setSecret(other, 'access', 'other-access')
+    for (const part of ['client', 'access', 'refresh'] as const) store.setSecret(id, part, `old-${part}`)
+    disk.writes = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The secrets in the file, without the `<id>:` of the Integration under test. */
+  const inFile = (): Record<string, string> => {
+    const kept = (JSON.parse(readFileSync(join(dir, 'secrets.json'), 'utf8')) as { secrets: Record<string, string> }).secrets
+    return Object.fromEntries(Object.entries(kept).map(([key, value]) => [key.replace(`${id}:`, ''), value]))
+  }
+  const others = (): Record<string, string> => ({ [`${other}:access`]: 'other-access' })
+  const old = { client: 'old-client', access: 'old-access', refresh: 'old-refresh' }
+
+  it('is replaced in one write, a part not named goes, and another Integration’s secrets stay', () => {
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })
+    expect(disk.writes).toBe(1)
+    expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
+  })
+
+  it('a refused write leaves the whole set before in the file, answers the new one, and the next read writes it', () => {
+    disk.refuse = 2
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access' })
+    expect(inFile()).toEqual({ ...others(), ...old })
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(inFile()).toEqual({ ...others(), ...old })
+    expect(store.secret(id, 'refresh')).toBeUndefined()
+    expect(disk.writes).toBe(1)
+    expect(inFile()).toEqual({ ...others(), client: 'old-client', access: 'new-access' })
+    // Written once: a further read writes nothing.
+    expect(store.secret(id, 'access')).toBe('new-access')
+    expect(disk.writes).toBe(1)
+  })
+
+  it('a secret set, or a set replaced, after a refused write is not put back by the retry', () => {
+    disk.refuse = 1
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store.setSecret(id, 'client', 'later-client')
+    expect(store.secret(id, 'client')).toBe('later-client')
+    expect(inFile()).toEqual({ ...others(), client: 'later-client', access: 'new-access', refresh: 'new-refresh' })
+
+    disk.refuse = 1
+    store.replaceSecrets(id, { access: 'third-access' })
+    store.replaceSecrets(id, { access: 'fourth-access' })
+    expect(store.secret(id, 'access')).toBe('fourth-access')
+    expect(inFile()).toEqual({ ...others(), access: 'fourth-access' })
+  })
+
+  it.each(['deleteSecrets', 'remove'] as const)('%s, in one write, takes the set in memory with it: no later read brings it back', (way) => {
+    disk.refuse = 1
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    store[way](id)
+    expect(disk.writes).toBe(1)
+    for (const part of ['client', 'access', 'refresh'] as const) expect(store.secret(id, part)).toBeUndefined()
+    expect(inFile()).toEqual(others())
+  })
+
+  it('a refused removal throws, keeps the Integration and its whole set in the file, and forgets the memory', () => {
+    disk.refuse = 2
+    store.replaceSecrets(id, { client: 'old-client', access: 'new-access', refresh: 'new-refresh' })
+    expect(() => store.remove(id)).toThrow(/EPERM/u)
+    expect(store.get(id)?.label).toBe('Linear')
+    expect(store.secret(id, 'access')).toBe('old-access')
+    expect(inFile()).toEqual({ ...others(), ...old })
   })
 })
 

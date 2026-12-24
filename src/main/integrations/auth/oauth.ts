@@ -274,14 +274,9 @@ function keptOf(store: TokenStore, id: string): Kept {
   return { client, access: value('access'), refresh: value('refresh') }
 }
 
-/** Keeps only `parts` of Integration `id`'s secrets: the store removes all of them at once, so the rest are put back. */
+/** Keeps only `parts` of Integration `id`'s secrets. */
 function keepOnly(store: TokenStore, id: string, parts: readonly IntegrationSecretPart[]): void {
-  const kept = parts.flatMap((part) => {
-    const value = store.secret(id, part)
-    return value === undefined ? [] : [[part, value] as const]
-  })
-  store.deleteSecrets(id)
-  for (const [part, value] of kept) store.setSecret(id, part, value)
+  store.replaceSecrets(id, Object.fromEntries(parts.map((part) => [part, store.secret(id, part)])))
 }
 
 /**
@@ -348,10 +343,9 @@ function providerOf(
     },
     saveTokens: (tokens) => {
       // Both are replaced: after a refresh that gave no new refresh token the package hands the old one back itself
-      // (refreshAuthorization, RFC 6749 6).
-      keepOnly(store, id, ['client'])
-      store.setSecret(id, 'access', tokens.access_token)
-      if (tokens.refresh_token !== undefined) store.setSecret(id, 'refresh', tokens.refresh_token)
+      // (refreshAuthorization, RFC 6749 6). In one write, and from memory while the disk refuses it: the service has
+      // ended the refresh token before this one (worfy-polish ticket 355).
+      store.replaceSecrets(id, { client: store.secret(id, 'client'), access: tokens.access_token, refresh: tokens.refresh_token })
       onSaved()
     },
     redirectToAuthorization: (url) => {

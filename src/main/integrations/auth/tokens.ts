@@ -20,6 +20,7 @@ import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn, IntegrationStatus } from '../../../shared/integrations/types'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { accountAuth, type GhRunner } from '../../github/prs'
+import type { IntegrationSecrets } from '../store'
 
 /** Reads a secret of one Integration; undefined when it is not kept. */
 export type SecretReader = (part: IntegrationSecretPart) => string | undefined
@@ -274,6 +275,8 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
 /** The part of the Integration store a token sign-in reads and writes; IntegrationStore is one. */
 export interface TokenStore extends SecretSource {
   setSecret(id: string, part: IntegrationSecretPart, value: string): void
+  /** Replaces the whole set in one write; a refused write keeps the new set in memory instead of throwing. */
+  replaceSecrets(id: string, secrets: IntegrationSecrets): void
   setSignIn(id: string, signIn: IntegrationSignIn | null): Integration
   deleteSecrets(id: string): void
 }

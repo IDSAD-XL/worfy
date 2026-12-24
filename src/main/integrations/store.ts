@@ -8,7 +8,9 @@
 // - secrets.json — the tokens, the OAuth client and the secret variables of stdio servers, in a FileSecretStore of
 //   its own (src/main/link/secrets.ts): 0600 in a 0700 folder, under `<id>:access`, `<id>:refresh`,
 //   `<id>:client` and `<id>:env:<NAME>` (owner's answer Q3; not Electron's safeStorage, for the reason secrets.ts
-//   gives). The folder is the one of the list, so the list sits in the 0700 folder too.
+//   gives). The folder is the one of the list, so the list sits in the 0700 folder too. The set of one Integration is
+//   replaced in one write (replaceSecrets); a set the disk refused is answered from memory until a write goes through
+//   (worfy-polish ticket 355).
 // A label is unique on the Machine, compared without case and without the spaces around it.
 // «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01) are kept in the list too; which Integrations a
 // Session gets by them is src/main/integrations/session-set.ts.
@@ -88,8 +90,13 @@ export interface NewIntegration {
 
 const sameLabel = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
 
+/** Every secret of one Integration; a part left out or undefined is not kept. */
+export type IntegrationSecrets = Readonly<Partial<Record<IntegrationSecretPart, string | undefined>>>
+
 export class IntegrationStore {
   private readonly secrets: SecretStore
+  /** By Integration id: the change of the secret store that replaceSecrets could not write, in memory only. */
+  private readonly unwritten = new Map<string, Readonly<Record<string, string | undefined>>>()
 
   /** Does no I/O: the files are read on first use. */
   constructor(
@@ -284,16 +291,51 @@ export class IntegrationStore {
   setSecret(id: string, part: IntegrationSecretPart, value: string): void {
     const integration = this.existing(id)
     if (!this.parts(integration).includes(part)) throw new Error(`Integration ${id} has no secret ${part}`)
-    this.secrets.set(secretKey(id, part), value)
+    // With what an earlier write left unwritten, so a later retry does not put an older value back.
+    this.secrets.update({ ...this.unwritten.get(id), [secretKey(id, part)]: value })
+    this.unwritten.delete(id)
+  }
+
+  /** The change that makes `secrets` the whole set of `integration`: every other part it may have is removed. */
+  private wholeSet(integration: Integration, secrets: IntegrationSecrets): Record<string, string | undefined> {
+    return Object.fromEntries(this.parts(integration).map((part) => [secretKey(integration.id, part), secrets[part]]))
+  }
+
+  /**
+   * Makes `secrets` the whole set of Integration `id` in one write: the file has the new set or the one before, never a
+   * part of either. A refused write (the file held by an antivirus, a full disk) does not throw: a service that rotates
+   * the refresh token has ended the old one by then, so the new set is answered from memory and written on the next read
+   * of a secret of `id` that finds the disk willing (worfy-polish ticket 355). It lives as long as this run of worfy.
+   */
+  replaceSecrets(id: string, secrets: IntegrationSecrets): void {
+    const change = this.wholeSet(this.existing(id), secrets)
+    try {
+      this.secrets.update(change)
+      this.unwritten.delete(id)
+    } catch (error) {
+      this.unwritten.set(id, change)
+      // The error of the secret store names the file and the code, never a value.
+      console.warn(`[integrations] ${id}: its sign-in is kept in memory until it can be written: ${error instanceof Error ? error.message : 'the write failed'}`)
+    }
   }
 
   /** Whether a secret of Integration `id` is kept; the value itself never leaves main through here. */
   hasSecret(id: string, part: IntegrationSecretPart): boolean {
-    return this.secrets.get(secretKey(id, part)) !== undefined
+    return this.secret(id, part) !== undefined
   }
 
   /** The secret itself, for the proxy and the sign-in in main (tickets 04–06); never for a channel. */
   secret(id: string, part: IntegrationSecretPart): string | undefined {
+    const change = this.unwritten.get(id)
+    if (change !== undefined) {
+      try {
+        this.secrets.update(change)
+        this.unwritten.delete(id)
+      } catch {
+        // Still refused: replaceSecrets has said so in the log.
+        return change[secretKey(id, part)]
+      }
+    }
     return this.secrets.get(secretKey(id, part))
   }
 
@@ -303,9 +345,14 @@ export class IntegrationStore {
     return integration.signIn !== null || this.parts(integration).some((part) => this.hasSecret(id, part))
   }
 
-  /** Removes every secret of Integration `id` and keeps the Integration: Sign out (ticket 04). */
+  /**
+   * Removes every secret of Integration `id`, in one write, and keeps the Integration: Sign out (ticket 04). What only the
+   * memory has goes first, whether or not the write is refused; a refused one throws.
+   */
   deleteSecrets(id: string): void {
-    for (const part of this.parts(this.existing(id))) this.secrets.delete(secretKey(id, part))
+    const integration = this.existing(id)
+    this.unwritten.delete(id)
+    this.secrets.update(this.wholeSet(integration, {}))
   }
 
   /**
@@ -316,7 +363,7 @@ export class IntegrationStore {
   remove(id: string): void {
     const integration = this.get(id)
     if (integration === undefined) return
-    for (const part of this.parts(integration)) this.secrets.delete(secretKey(id, part))
+    this.deleteSecrets(id)
     this.save(this.list().filter((other) => other.id !== id), integration.serverName)
   }
 }
