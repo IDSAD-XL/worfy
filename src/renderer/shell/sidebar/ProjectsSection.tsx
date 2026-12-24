@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
+import { create } from 'zustand'
 import '../../canvas/actions/actions.css'
 import { needYouCount } from '../../../shared/asks/asks'
 import type { LinkState } from '../../../shared/ipc/link'
@@ -31,6 +32,7 @@ import { StatusChip } from '../../theme/primitives'
 import { openFirstRun } from '../first-run-store'
 import { ProjectSettings } from '../ProjectSettings'
 import { showSidebarSection } from '../sidebar-scope'
+import { focusSidebarToggle } from '../sidebar-visibility'
 import { SidebarSection } from '../SidebarSection'
 import { MachineName } from './MachinesSection'
 
@@ -183,14 +185,16 @@ function machineOptions(groups: readonly ProjectGroup[], link: LinkState | undef
 }
 
 interface MachineChoiceProps {
-  options: readonly MachineOption[]
   onChoose: (option: MachineOption) => void
   onCancel: () => void
 }
 
 /** The first step of "Add project" when there are Linked machines: on which Machine. A modal window of the kit (theme/kit/Dialog.tsx). */
-function MachineChoice({ options, onChoose, onCancel }: MachineChoiceProps) {
+function MachineChoice({ onChoose, onCancel }: MachineChoiceProps) {
   const titleId = useId()
+  const link = useMachines()
+  const groups = useProjectGroups(link)
+  if (groups === null) return null
   return (
     <Dialog open onClose={onCancel} labelledBy={titleId} className="" style={choiceStyles.dialog} data-testid="add-project-machine">
       <div style={choiceStyles.header}>
@@ -200,7 +204,7 @@ function MachineChoice({ options, onChoose, onCancel }: MachineChoiceProps) {
         <p style={choiceStyles.hint}>Choose the Machine the project&apos;s folder is on. The Project is added there.</p>
       </div>
       <ul style={choiceStyles.list} aria-label="Machines">
-        {options.map((option) => (
+        {machineOptions(groups, link).map((option) => (
           <li key={option.machine ?? ''}>
             <button
               type="button"
@@ -465,6 +469,188 @@ function ProjectCard({ project, selected, parts, onSelect, onNeedYou }: CardProp
   )
 }
 
+interface ProjectWindowsState {
+  /** What the section says above its list: also about an action of a window. */
+  message: Message | undefined
+  settingsFor: { machine: string | null; project: ProjectView } | undefined
+  /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
+  removing: ProjectView | undefined
+  connecting: { machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts } | undefined
+  /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
+  picking:
+    | { kind: 'machine' }
+    | { kind: 'accounts'; machine: string | null; name: string; vendors: AccountChoice[] }
+    | { kind: 'browse'; machine: string; name: string; vendorAccounts: ChosenAccounts }
+    | undefined
+}
+
+const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined, removing: undefined, connecting: undefined, picking: undefined }
+
+/**
+ * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes the Sidebar away with its sections,
+ * and a window with what was typed in it must stay (worfy-polish ticket 400). ProjectWindows draws them.
+ */
+const useProjectWindows = create<ProjectWindowsState>(() => CLOSED)
+
+const setMessage = (message: Message | undefined): void => useProjectWindows.setState({ message })
+const setSettingsFor = (settingsFor: ProjectWindowsState['settingsFor']): void => useProjectWindows.setState({ settingsFor })
+const setRemoving = (removing: ProjectWindowsState['removing']): void => useProjectWindows.setState({ removing })
+const setConnecting = (connecting: ProjectWindowsState['connecting']): void => useProjectWindows.setState({ connecting })
+const setPicking = (picking: ProjectWindowsState['picking']): void => useProjectWindows.setState({ picking })
+
+const fail = (error: string): void => setMessage({ kind: 'error', text: readableReason(error) })
+
+/**
+ * A Project added on Machine `machine` (null — this Machine): the list, the notice, and the window
+ * on it. Added here, it is this Machine's active Project: a window on a Linked machine comes back to
+ * show it. Added on a Linked machine, its active Project stays; this window opens the new one there.
+ */
+const added = async (machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
+  acceptMachineProjects(machine, state)
+  if (notice) setMessage({ kind: 'notice', text: notice })
+  if (machine === null && windowMachine() === null) return
+  const failure = await openProject(machine, project.id)
+  if (failure !== undefined) fail(failure)
+}
+
+/** The folder `path` of Machine `machine`: known to its Harness — added; new — the connect dialog. */
+const inspect = async (machine: string | null, machineName: string, path: string, vendorAccounts: ChosenAccounts): Promise<void> => {
+  const inspected = await invokeOn(machine, 'projects.connect.inspect', { path, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
+  if (!inspected.ok) return fail(inspected.error)
+  const answer = inspected.value
+  if (answer.status === 'rejected') return fail(answer.reason)
+  if (answer.status === 'new') return setConnecting({ machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome, vendorAccounts })
+  await added(machine, answer.state, answer.project, answer.notice)
+}
+
+/**
+ * The account step (worfy-accounts ticket 05): with two accounts of a Vendor or more on Machine `machine`, "Add
+ * project" asks which one the new Project uses, nothing chosen beforehand; otherwise — and when that Machine cannot
+ * say, a build from before the accounts — the folder comes next as before.
+ */
+const chooseAccounts = async (machine: string | null, machineName: string): Promise<void> => {
+  const choices = await invokeOn(machine, 'projects.accounts.choices')
+  const vendors = choices.ok ? accountsToChoose(choices.value) : []
+  if (vendors.length === 0) return pickOn(machine, machineName, undefined)
+  // The Machine step closes in a commit of its own, for the focus, as pickOn says.
+  flushSync(() => setPicking(undefined))
+  setPicking({ kind: 'accounts', machine, name: machineName, vendors })
+}
+
+/** The folder on Machine `machine`: this Machine's system picker, or a Linked machine's folders inside worfy. */
+const pickOn = async (machine: string | null, machineName: string, vendorAccounts: ChosenAccounts): Promise<void> => {
+  if (machine !== null) {
+    // The window on screen (the Machine step, the connect dialog) closes first, in a commit of its
+    // own: a window of the kit gives the focus back to what opened it as it closes, and the folder
+    // browser takes the focus from there, and gives it back there (theme/kit/Dialog.tsx). Opened
+    // in the same commit, it would find the focus nowhere and give it back to nothing.
+    flushSync(() => {
+      setMessage(undefined)
+      setConnecting(undefined)
+      setPicking(undefined)
+    })
+    return setPicking({ kind: 'browse', machine, name: machineName, vendorAccounts })
+  }
+  setMessage(undefined)
+  setConnecting(undefined)
+  setPicking(undefined)
+  const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'project' })
+  if (!picked.ok) return fail(picked.error)
+  if (picked.value.path === null) return
+  await inspect(null, machineName, picked.value.path, vendorAccounts)
+}
+
+const remove = async (machine: string | null, project: ProjectView): Promise<void> => {
+  setMessage(undefined)
+  const result = await invokeOn(machine, 'projects.remove', { id: project.id })
+  if (result.ok) acceptMachineProjects(machine, result.value)
+  else fail(result.error)
+}
+
+/**
+ * The windows the section opens: Project settings, "Remove project…" and the steps of "Add project". The shell draws
+ * them next to the Sidebar (AppShell.tsx), so hiding the Sidebar leaves them, and the text typed in them, on screen.
+ */
+export function ProjectWindows() {
+  const { settingsFor, removing, connecting, picking } = useProjectWindows()
+  const open = settingsFor !== undefined || removing !== undefined || connecting !== undefined || picking !== undefined
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      // The row or the button that opened the window went away with the Sidebar: the kit had nothing to give the focus to.
+      if (document.activeElement === document.body) focusSidebarToggle(document)
+    }
+  }, [open])
+  // Gone with the shell, or with a window that failed to render: Reload of the error boundary starts with none open.
+  useEffect(() => () => useProjectWindows.setState(CLOSED), [])
+  return (
+    <>
+      {removing ? (
+        <RemoveProject
+          project={removing}
+          onCancel={() => setRemoving(undefined)}
+          onRemoveFromList={() => {
+            setRemoving(undefined)
+            void remove(null, removing)
+          }}
+          onRemoved={(state, notes) => {
+            setRemoving(undefined)
+            acceptMachineProjects(null, state)
+            setMessage({ kind: 'notice', text: [`${removing.name} was removed; its folders can be connected again.`, ...notes].join(' ') })
+          }}
+        />
+      ) : null}
+
+      {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} onClose={() => setSettingsFor(undefined)} /> : null}
+
+      {picking?.kind === 'machine' ? (
+        <MachineChoice
+          onCancel={() => setPicking(undefined)}
+          onChoose={(option) => void chooseAccounts(option.machine, option.name)}
+        />
+      ) : null}
+
+      {picking?.kind === 'accounts' ? (
+        <AddProjectAccounts vendors={picking.vendors} onCancel={() => setPicking(undefined)} onChoose={(chosen) => void pickOn(picking.machine, picking.name, chosen)} />
+      ) : null}
+
+      {picking?.kind === 'browse' ? (
+        <FolderBrowser
+          machine={picking.machine}
+          machineName={picking.name}
+          title="Add project"
+          hint="Choose the folder of a git repository, or the folder above the repositories of one project."
+          onCancel={() => setPicking(undefined)}
+          onChoose={(path) => {
+            setPicking(undefined)
+            void inspect(picking.machine, picking.name, path, picking.vendorAccounts)
+          }}
+        />
+      ) : null}
+
+      {connecting ? (
+        <ConnectProject
+          folder={connecting.folder}
+          machine={connecting.machine}
+          machineName={connecting.machineName}
+          harnessHome={connecting.harnessHome}
+          onClose={() => setConnecting(undefined)}
+          vendorAccounts={connecting.vendorAccounts}
+          onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
+          onFirstRun={() => {
+            setConnecting(undefined)
+            openFirstRun()
+          }}
+          onConnected={(connected) => {
+            setConnecting(undefined)
+            void added(connecting.machine, connected.state, connected.project, connected.notice)
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
 /**
  * The "Projects" section: every Project (one git repository each), the one the window shows
  * highlighted, its branch on the right. With Linked machines (worfy-link ticket 09) the Projects
@@ -483,82 +669,10 @@ export default function ProjectsSection() {
   const state = useProjects()
   const link = useMachines()
   const groups = useProjectGroups(link)
-  const [message, setMessage] = useState<Message>()
+  const message = useProjectWindows((store) => store.message)
   const [menu, setMenu] = useState<{ machine: string | null; project: ProjectView; x: number; y: number; opener: HTMLElement | null }>()
-  const [settingsFor, setSettingsFor] = useState<{ machine: string | null; project: ProjectView }>()
-  /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
-  const [removing, setRemoving] = useState<ProjectView>()
-  const [connecting, setConnecting] = useState<{ machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts }>()
-  /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
-  const [picking, setPicking] = useState<
-    | { kind: 'machine' }
-    | { kind: 'accounts'; machine: string | null; name: string; vendors: AccountChoice[] }
-    | { kind: 'browse'; machine: string; name: string; vendorAccounts: ChosenAccounts }
-  >()
   // The Demo project of Getting started, always one of this Machine; the panel keeps the state read.
   const demoId = useGettingStartedStore((store) => store.snapshot?.demo?.projectId ?? null)
-
-  const fail = (error: string): void => setMessage({ kind: 'error', text: readableReason(error) })
-
-  /**
-   * A Project added on Machine `machine` (null — this Machine): the list, the notice, and the window
-   * on it. Added here, it is this Machine's active Project: a window on a Linked machine comes back to
-   * show it. Added on a Linked machine, its active Project stays; this window opens the new one there.
-   */
-  const added = async (machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
-    acceptMachineProjects(machine, state)
-    if (notice) setMessage({ kind: 'notice', text: notice })
-    if (machine === null && windowMachine() === null) return
-    const failure = await openProject(machine, project.id)
-    if (failure !== undefined) fail(failure)
-  }
-
-  /** The folder `path` of Machine `machine`: known to its Harness — added; new — the connect dialog. */
-  const inspect = async (machine: string | null, machineName: string, path: string, vendorAccounts: ChosenAccounts): Promise<void> => {
-    const inspected = await invokeOn(machine, 'projects.connect.inspect', { path, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
-    if (!inspected.ok) return fail(inspected.error)
-    const answer = inspected.value
-    if (answer.status === 'rejected') return fail(answer.reason)
-    if (answer.status === 'new') return setConnecting({ machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome, vendorAccounts })
-    await added(machine, answer.state, answer.project, answer.notice)
-  }
-
-  /**
-   * The account step (worfy-accounts ticket 05): with two accounts of a Vendor or more on Machine `machine`, "Add
-   * project" asks which one the new Project uses, nothing chosen beforehand; otherwise — and when that Machine cannot
-   * say, a build from before the accounts — the folder comes next as before.
-   */
-  const chooseAccounts = async (machine: string | null, machineName: string): Promise<void> => {
-    const choices = await invokeOn(machine, 'projects.accounts.choices')
-    const vendors = choices.ok ? accountsToChoose(choices.value) : []
-    if (vendors.length === 0) return pickOn(machine, machineName, undefined)
-    // The Machine step closes in a commit of its own, for the focus, as pickOn says.
-    flushSync(() => setPicking(undefined))
-    setPicking({ kind: 'accounts', machine, name: machineName, vendors })
-  }
-
-  /** The folder on Machine `machine`: this Machine's system picker, or a Linked machine's folders inside worfy. */
-  const pickOn = async (machine: string | null, machineName: string, vendorAccounts: ChosenAccounts): Promise<void> => {
-    if (machine !== null) {
-      // The window on screen (the Machine step, the connect dialog) closes first, in a commit of its
-      // own: a window of the kit gives the focus back to what opened it as it closes, and the folder
-      // browser takes the focus from there, and gives it back there (theme/kit/Dialog.tsx). Opened
-      // in the same commit, it would find the focus nowhere and give it back to nothing.
-      flushSync(() => {
-        setMessage(undefined)
-        setConnecting(undefined)
-        setPicking(undefined)
-      })
-      return setPicking({ kind: 'browse', machine, name: machineName, vendorAccounts })
-    }
-    setMessage(undefined)
-    setConnecting(undefined)
-    setPicking(undefined)
-    const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'project' })
-    if (!picked.ok) return fail(picked.error)
-    if (picked.value.path === null) return
-    await inspect(null, machineName, picked.value.path, vendorAccounts)
-  }
 
   // With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker as before.
   const addProject = async (): Promise<void> => {
@@ -592,13 +706,6 @@ export default function ProjectsSection() {
     chooseTab(project.id, 'work')
     const refused = await openOrchestrator(project.id)
     if (refused !== undefined) fail(refused)
-  }
-
-  const remove = async (machine: string | null, project: ProjectView): Promise<void> => {
-    setMessage(undefined)
-    const result = await invokeOn(machine, 'projects.remove', { id: project.id })
-    if (result.ok) acceptMachineProjects(machine, result.value)
-    else fail(result.error)
   }
 
   /**
@@ -661,106 +768,40 @@ export default function ProjectsSection() {
         ) : null
       }
       overlay={
-        <>
-          {menu ? (
-            <ProjectMenu
-              x={menu.x}
-              y={menu.y}
-              opener={menu.opener}
-              readOnly={menuGroup?.readOnly === true ? readOnlyHint(menuGroup.name) : null}
-              onClose={() => setMenu(undefined)}
-              onSettings={() => {
-                setSettingsFor({ machine: menu.machine, project: menu.project })
-                setMenu(undefined)
-              }}
-              onGateQueue={
-                menuQueue?.role === 'serve'
-                  ? () => {
-                      setMenu(undefined)
-                      void gateQueue(menu.machine, menu.project)
-                    }
-                  : null
-              }
-              onRemove={() => {
-                setMenu(undefined)
-                void remove(menu.machine, menu.project)
-              }}
-              onRemoveProject={
-                menu.machine === null
-                  ? () => {
-                      setMenu(undefined)
-                      if (menu.project.id === demoId) void removeDemo()
-                      else setRemoving(menu.project)
-                    }
-                  : null
-              }
-            />
-          ) : null}
-
-          {removing ? (
-            <RemoveProject
-              project={removing}
-              onCancel={() => setRemoving(undefined)}
-              onRemoveFromList={() => {
-                setRemoving(undefined)
-                void remove(null, removing)
-              }}
-              onRemoved={(state, notes) => {
-                setRemoving(undefined)
-                acceptMachineProjects(null, state)
-                setMessage({ kind: 'notice', text: [`${removing.name} was removed; its folders can be connected again.`, ...notes].join(' ') })
-              }}
-            />
-          ) : null}
-
-          {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} onClose={() => setSettingsFor(undefined)} /> : null}
-
-          {picking?.kind === 'machine' && groups !== null ? (
-            <MachineChoice
-              options={machineOptions(groups, link)}
-              onCancel={() => setPicking(undefined)}
-              onChoose={(option) => void chooseAccounts(option.machine, option.name)}
-            />
-          ) : null}
-
-          {picking?.kind === 'accounts' ? (
-            <AddProjectAccounts vendors={picking.vendors} onCancel={() => setPicking(undefined)} onChoose={(chosen) => void pickOn(picking.machine, picking.name, chosen)} />
-          ) : null}
-
-          {picking?.kind === 'browse' ? (
-            <FolderBrowser
-              machine={picking.machine}
-              machineName={picking.name}
-              title="Add project"
-              hint="Choose the folder of a git repository, or the folder above the repositories of one project."
-              onCancel={() => setPicking(undefined)}
-              onChoose={(path) => {
-                setPicking(undefined)
-                void inspect(picking.machine, picking.name, path, picking.vendorAccounts)
-              }}
-            />
-          ) : null}
-
-          {connecting ? (
-            <ConnectProject
-              folder={connecting.folder}
-              machine={connecting.machine}
-              machineName={connecting.machineName}
-              harnessHome={connecting.harnessHome}
-              onClose={() => setConnecting(undefined)}
-              vendorAccounts={connecting.vendorAccounts}
-              onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
-              onFirstRun={() => {
-                setConnecting(undefined)
-                openFirstRun()
-              }}
-              onConnected={(connected) => {
-                setConnecting(undefined)
-                void added(connecting.machine, connected.state, connected.project, connected.notice)
-              }}
-            />
-          ) : null}
-        </>
+        menu ? (
+          <ProjectMenu
+            x={menu.x}
+            y={menu.y}
+            opener={menu.opener}
+            readOnly={menuGroup?.readOnly === true ? readOnlyHint(menuGroup.name) : null}
+            onClose={() => setMenu(undefined)}
+            onSettings={() => {
+              setSettingsFor({ machine: menu.machine, project: menu.project })
+              setMenu(undefined)
+            }}
+            onGateQueue={
+              menuQueue?.role === 'serve'
+                ? () => {
+                    setMenu(undefined)
+                    void gateQueue(menu.machine, menu.project)
+                  }
+                : null
+            }
+            onRemove={() => {
+              setMenu(undefined)
+              void remove(menu.machine, menu.project)
+            }}
+            onRemoveProject={
+              menu.machine === null
+                ? () => {
+                    setMenu(undefined)
+                    if (menu.project.id === demoId) void removeDemo()
+                    else setRemoving(menu.project)
+                  }
+                : null
+            }
+          />
+        ) : null
       }
     >
       {groups === null ? (

@@ -29,7 +29,7 @@ vi.mock('../../src/renderer/projects/useProjects', () => ({
 const TEMPLATES = { shipTicket: '/ship-ticket {epic} {NN}', runWave: '', gateQueue: '', prReply: '', fixChecks: '', resolveConflicts: '', addressComments: '', ownerCheck: '' }
 const PROJECT = { id: 'demo-00000001', name: 'demo' }
 
-async function open(props: { machine?: string | null } = {}): Promise<{ onClose: () => void }> {
+async function open(props: { machine?: string | null; project?: { id: string; name: string; path: string } } = {}): Promise<{ onClose: () => void }> {
   const onClose = vi.fn()
   render(<ProjectSettings project={PROJECT} onClose={onClose} {...props} />)
   await act(async () => {})
@@ -359,5 +359,39 @@ describe('closing Project settings with edits not saved (worfy-polish 400)', () 
     escape()
     expect(question()).toBeNull()
     expect(again.onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a refused Save keeps the window with its edits, and it can be closed and saved again', async () => {
+    main.answers['projects.settings.set'] = { ok: false, error: 'the settings cannot be saved' }
+    const { onClose } = await open()
+    type(template(), 'x')
+    await save()
+    await save()
+    expect(main.calls.filter((call) => call.channel === 'projects.settings.set')).toHaveLength(2)
+    act(() => template().focus())
+    escape()
+    expect(question()).not.toBeNull()
+    expect(template().value).toBe('x')
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('"Edit profile…" opened while a Save runs stays when it is saved; the settings under it then close without a question', async () => {
+    const profile = (): HTMLElement | null => screen.queryByRole('dialog', { name: /^Edit profile/ })
+    const answer = hold('projects.settings.set')
+    const { onClose } = await open({ project: { ...PROJECT, path: '/repos/demo' } })
+    type(template(), 'x')
+    fireEvent.click(button('Save'))
+    await act(async () => void fireEvent.click(button('Edit profile…')))
+    expect(profile()).not.toBeNull()
+    await answer({ ok: true, value: { actionTemplates: TEMPLATES } })
+    expect(profile()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    escape()
+    expect(profile()).toBeNull()
+    act(() => template().focus())
+    escape()
+    expect(question()).toBeNull()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

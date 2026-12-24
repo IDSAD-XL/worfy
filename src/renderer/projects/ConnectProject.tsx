@@ -351,7 +351,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     }
     const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'workflow-folder' })
     if (!picked.ok) setMessage({ error: true, text: picked.error })
-    else if (picked.value.path !== null) setWorkflowFolder(picked.value.path)
+    else if (picked.value.path !== null) {
+      answerByEdit()
+      setWorkflowFolder(picked.value.path)
+    }
   }
 
   const current = step.kind === 'mode' ? 'Mode' : step.kind === 'harness' ? 'Harness' : step.kind === 'form' ? 'Review' : 'Draft'
@@ -740,6 +743,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
           onCancel={() => setBrowsing(false)}
           onChoose={(path) => {
             setBrowsing(false)
+            answerByEdit()
             setWorkflowFolder(path)
           }}
         />

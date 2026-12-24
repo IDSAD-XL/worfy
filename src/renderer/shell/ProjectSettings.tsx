@@ -170,6 +170,11 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const [saving, setSaving] = useState(false)
   // "Edit profile" is open over the window; the line its Save left.
   const [editingProfile, setEditingProfile] = useState(false)
+  // As it is when main answers a Save: "Edit profile" may be opened after the press.
+  const editingProfileNow = useRef(editingProfile)
+  useEffect(() => {
+    editingProfileNow.current = editingProfile
+  })
   const [tab, setTab] = useState<'general' | 'integrations'>('general')
   const [profileSaved, setProfileSaved] = useState<string>()
   // The window gives the focus back to "Edit profile…" when it closes (theme/kit/Dialog.tsx).
@@ -279,7 +284,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     const wordsSaved = wordsEdited ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
     setSaving(false)
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
-    else onClose()
+    // "Edit profile" may hold edits of its own, and it would close with this window.
+    else if (!editingProfileNow.current) onClose()
   }
 
   // The defaults depend on the Harness on the machine (worfy-harness ticket 12): main says which.
@@ -811,10 +817,14 @@ function TeamReviewerSection({ projectId, machine, readOnly, onBuilt }: TeamRevi
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [started, setStarted] = useState(false)
-  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press.
+  // The window as it is when main answers: an edit may be made, or "Edit profile" opened, after the press. Closed
+  // meanwhile, nobody is told: the window open then is another one.
   const builtNow = useRef(onBuilt)
   useEffect(() => {
     builtNow.current = onBuilt
+    return () => {
+      builtNow.current = () => true
+    }
   })
 
   useEffect(() => {

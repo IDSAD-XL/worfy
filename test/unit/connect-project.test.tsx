@@ -7,7 +7,7 @@
 // off whatever the Session proposed (test/contract/projects-connect.test.ts), a Full draft carries
 // the Session's value — the value the person picks is written as picked, and the mode cannot change
 // under a draft.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectFolder, GithubAccountsStep, ProfileDraft } from '../../src/shared/ipc/projects'
@@ -749,5 +749,61 @@ describe('closing Add project with edits (worfy-polish 400)', () => {
     // onConnected of this page: the window's owner takes it away.
     expect(onClose).toHaveBeenCalledOnce()
     expect(calls('projects.connect.write')).toHaveLength(1)
+  })
+
+  it.each([
+    ['a write that failed', { status: 'failed', reason: 'the write broke' }],
+    ['a draft main refused', { status: 'refused', issues: [{ path: 'profile.commands', message: 'the test command is not there' }] }],
+  ])('%s keeps the window with its edits, and it can be closed again', async (_what, write) => {
+    await form({ write })
+    type('rules.md', RULES)
+    await advance(CHECK_DELAY_MS)
+    await act(async () => void fireEvent.click(button('Connect')))
+    expect(calls('projects.connect.write')).toHaveLength(1)
+    expect(rules().value).toBe(RULES)
+    act(() => rules().focus())
+    escape()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a Connect that never reached main keeps the window too, and it can be closed again', async () => {
+    await form()
+    const before = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation(async (channel: string) => (channel === 'projects.connect.write' ? { ok: false, error: 'no main' } : before(channel)))
+    fireEvent.click(button('Connect'))
+    await advance(0)
+    expect(screen.getByTestId('connect-message')).toBeTruthy()
+    escape()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('another Workflow folder answers the question, chosen in the system picker or among the folders of a Linked machine', async () => {
+    answers()
+    ipc.invokeOn.mockReset()
+    ipc.invokeOn.mockImplementation(async (_machine: string | null, channel: string) =>
+      channel === 'projects.pickFolder' ? { ok: true, value: { path: '/work/shop' } } : { ok: true, value: { ok: true, path: '/Users/someone', parent: null, truncated: false, folders: [] } },
+    )
+    start()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Silent mode/ }))
+    await act(async () => void fireEvent.click(button('Choose…')))
+    escape()
+    expect(question()).not.toBeNull()
+    await act(async () => void fireEvent.click(button('Choose…')))
+    expect(question()).toBeNull()
+    cleanup()
+    render(<ConnectProject folder={folder} machine="mini" machineName="Mini" harnessHome="/h" onClose={onClose} onConnected={onClose} onPickAnother={() => undefined} onFirstRun={() => undefined} />)
+    const browse = async (): Promise<void> => {
+      await act(async () => void fireEvent.click(button('Choose…')))
+      await act(async () => void fireEvent.click(within(screen.getByTestId('folder-browser')).getByRole('button', { name: 'Choose' })))
+    }
+    await browse()
+    expect(screen.getByTestId('connect-workflow-folder').textContent).toBe('/Users/someone')
+    escape()
+    expect(question()).not.toBeNull()
+    await browse()
+    expect(question()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
