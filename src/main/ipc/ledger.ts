@@ -45,7 +45,7 @@ export function sharedLedger(): Promise<LedgerService> {
       { ORCHESTRATOR_KIND },
       { isArchived },
       { dataRoot },
-      { assistantSessionDir },
+      { ownSessionFolders },
       { connectorCheckDir },
       { bindingStore },
       { BindingSignalReader },
@@ -66,7 +66,7 @@ export function sharedLedger(): Promise<LedgerService> {
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
       import('../storage/paths'),
-      import('../vendors/claude/assistant-session'),
+      import('../storage/own-sessions'),
       import('../vendors/claude/connector-check'),
       import('../layout/bindings'),
       import('../claude-home/binding-signals'),
@@ -113,7 +113,7 @@ export function sharedLedger(): Promise<LedgerService> {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic
       },
-      exclude: [assistantSessionDir(dataRoot()), connectorCheckDir(dataRoot())],
+      exclude: [...ownSessionFolders(dataRoot()), connectorCheckDir(dataRoot())],
       codex: async () => ((await codexThere()) ? codexHistory : null),
     })
   })()

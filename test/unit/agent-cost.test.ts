@@ -54,6 +54,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -603,6 +604,17 @@ describe('agent-cost --calibrate on the calibrate fixture', () => {
     expect(c.k).toBeCloseTo(0.58 / 4.5, 12)
     expect(c.low).toBeCloseTo(0.575 / 4.5, 12)
     expect(c.high).toBeCloseTo(0.585 / 4.5, 12)
+  })
+
+  it("leaves the transcripts of the Assistant's own Session out: usage.json counts its calls (worfy-polish ticket 371)", async () => {
+    const dir = tempDir()
+    cpSync(CALIBRATE, dir, { recursive: true })
+    const data = realpathSync(join(dir, 'data'))
+    const transcripts = join(dir, 'config', 'projects', projectDirName(join(data, 'assistant', 'session')))
+    cpSync(join(dir, 'config', 'projects', '-other-repo'), transcripts, { recursive: true })
+    const c = await calibration(['--transcripts', join(dir, 'config', 'projects', '-work-repo')], { CLAUDE_CONFIG_DIR: join(dir, 'config'), WORFY_DATA_DIR: data })
+    expect(c.otherFolders).toBe(1)
+    expect(c.weight.total).toBeCloseTo(4.5, 9)
   })
 
   it('prints U, the window start, W, k and its spread, and no name of another folder', async () => {

@@ -9,28 +9,40 @@
 //
 // Under WORFY_AGENT=fake (the e2e runs) a Session does not start: it is refused and logged, so a test of the app never
 // reaches the model. The e2e scenario with the fake agent is tickets 14–16.
+import { dailyWakeLimitOf } from '../../../shared/assistant/settings'
+import { appLimits } from '../../agent/limits'
 import { publicItemId, wakeItemRecord } from '../../mcp/app-server'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
+import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { claudeAssistantQuery, type AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import { startClosedList } from '../actions/app'
 import { appAssistantUsage } from '../budget/ledger'
+import { assistantWakeGate } from '../budget/wake-gate'
 import { appAttentionCore } from '../core/app'
 import { assistantMemoryPath, sessionMemoryStore } from '../duties/memory'
 import type { PowerEvents } from '../schedule/scheduler'
 import { startAssistantWake } from '../wake/app'
+import { chatStateFile, chatStatePath } from './chat-store'
 import { readMemoryView, SessionMemory } from './memory'
 import { AssistantSessions, composeAssistant, type Assistant, type AssistantRun } from './runner'
 
 let running: Assistant | null = null
 let memory: SessionMemory | undefined
 const runListeners = new Set<(run: AssistantRun) => void>()
+const compactingListeners = new Set<() => void>()
 
 /** Follows the finished runs of the Assistant, a wake's or the user's message's (ticket 14); answers the unsubscribe. */
 export function onAssistantRun(listener: (run: AssistantRun) => void): () => void {
   runListeners.add(listener)
   return () => void runListeners.delete(listener)
+}
+
+/** Follows the compaction of the Chat, its start and its end (worfy-polish 371); answers the unsubscribe. */
+export function onChatCompacting(listener: () => void): () => void {
+  compactingListeners.add(listener)
+  return () => void compactingListeners.delete(listener)
 }
 
 /** The Assistant once started; null while it is off. */
@@ -52,16 +64,25 @@ function appStarter(env: NodeJS.ProcessEnv = process.env): AssistantQueryStarter
 
 /**
  * Turns the Assistant on: the decision to wake and the closed list over the app (the attention core must run:
- * startAttentionCore), each wake a new Session (`power`: Electron's powerMonitor). Answers the stop; null when it runs
- * already or the attention core does not.
+ * startAttentionCore), each wake a new Session, the user's messages one that goes on (`power`: Electron's powerMonitor).
+ * Answers the stop; null when it runs already or the attention core does not.
  */
 export function startAssistant(power: PowerEvents): (() => void) | null {
   if (running !== null) return null
   const file = assistantMemoryPath(dataRoot())
+  const ledger = appAssistantUsage()
   const sessions = new AssistantSessions({
     start: appStarter(),
     memory: () => readMemoryView(file, publicItemId),
-    ledger: appAssistantUsage(),
+    ledger,
+    chat: {
+      store: chatStateFile(chatStatePath(dataRoot())),
+      now: appNow,
+      mayCompact: () => assistantWakeGate({ limits: appLimits().snapshot(), urgent: false, wakesToday: ledger.automaticWakesToday(), limit: dailyWakeLimitOf(appSettingsStore().get()), now: appNow() }).ok,
+      changed: () => {
+        for (const listener of [...compactingListeners]) listener()
+      },
+    },
     itemRecord: wakeItemRecord,
     // Every item of this Machine, read at an automatic wake: the open ones worfy cannot check again go in its first message (worfy-polish 172).
     openItems: () => {
@@ -77,7 +98,10 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       for (const listener of [...runListeners]) listener(run)
     },
   })
-  if (assistant === null) return null
+  if (assistant === null) {
+    sessions.stop()
+    return null
+  }
   running = assistant
   return () => {
     assistant.stop()

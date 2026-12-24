@@ -15,8 +15,8 @@
 //   lines for the cache losses, and `run-stopped.actual`. A Run that is over is kept in memory by its Journal's size and
 //   modification time;
 // - the responses of the other folders of the Claude home (readOtherProjectsUsage of other-projects.ts), but those of
-//   `exclude`: the Assistant's Sessions, which usage.json counts (they run with no transcript, and stay out if one
-//   ever comes);
+//   `exclude`: the Assistant's Sessions, which usage.json counts (the Session of its Chat keeps a transcript); the
+//   Project's own transcripts leave them out too, when its folder holds worfy's data folder;
 // - the Codex responses worfy saw live (live.ts): Codex's history has sums with no time, so they are the only ones;
 // - the Assistant's calls of `<WORFY_DATA_DIR>/assistant/usage.json`, a call of a wake at the time of its wake
 //   (countedAt of src/shared/assistant/budget.ts), as the Assistant's own screen counts it;

@@ -5,7 +5,7 @@
 //
 // The attention core and the duties are the real ones over a temporary data folder; the clock is the test's; the
 // Assistant, the Session starter and the journal are fakes that record what they get. Nothing runs a model or a Session.
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,7 +57,10 @@ interface World {
   book: ProposalBook
   journal: ActionJournalLine[]
   started: { projectId: string; text: string }[]
-  assistant: { said: string[]; answer: (text: string) => Promise<AssistantRunLike> | null } | null
+  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
+  /** How many new conversations the window asked for, and what it told the user's conversation (worfy-polish 371). */
+  newChats: number
+  told: { reason: string; text: string }[]
   /** What the Linked machines last answered of what waits there (worfy-assistant ticket 18). */
   linked: LinkedMachineWaits[]
   window: AssistantWindow
@@ -86,7 +89,7 @@ function world(options: { demo?: boolean } = {}, extra: Partial<AssistantWindowD
   const book = new ProposalBook({ now, id: () => `proposal-${++id}` })
   const journal: ActionJournalLine[] = []
   const started: World['started'] = []
-  const w: World = { clock, core, duties, book, journal, started, assistant: null, linked: [], window: undefined as unknown as AssistantWindow }
+  const w: World = { clock, core, duties, book, journal, started, assistant: null, newChats: 0, told: [], linked: [], window: undefined as unknown as AssistantWindow }
   w.window = new AssistantWindow({
     now,
     core: () => core,
@@ -98,7 +101,15 @@ function world(options: { demo?: boolean } = {}, extra: Partial<AssistantWindowD
     usage: () => ({ today: 25_800, week: 244_600, shares: [{ window: 'five_hour', share: 0.011 }, { window: 'seven_day', share: 0.002 }] }),
     workHours: () => ({ ...WORK, days: [...WORK.days] }),
     store: memoryWindowState(),
-    assistant: () => (w.assistant === null ? null : { userMessage: (text) => w.assistant!.answer(text) }),
+    assistant: () =>
+      w.assistant === null
+        ? null
+        : {
+            userMessage: (text, onNew) => w.assistant!.answer(text, onNew),
+            newChat: () => void (w.newChats += 1),
+            tell: ({ reason, text }) => void w.told.push({ reason, text }),
+            compacting: () => w.assistant?.compacting === true,
+          },
     nodeOf: (projectId, sessionId) => (projectId === MOBILE && sessionId === 'sess-04' ? 'node-04' : null),
     start: (projectId, text) => {
       started.push({ projectId, text })
@@ -704,6 +715,110 @@ describe('the conversation', () => {
     w.window.send('hello')
     expect(w.window.view().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending'])
     expect(left.read().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending'])
+  })
+})
+
+describe('the lines of the conversation (worfy-polish ticket 371)', () => {
+  const lines = (w: World) => w.window.view().conversation.map((message) => message.line ?? `${message.who}:${message.text}`)
+  const answering = (text = 'Yes.', lost?: boolean): NonNullable<World['assistant']> => ({
+    said: [],
+    answer: (_, onNew) => {
+      if (lost !== undefined) onNew({ lost })
+      return Promise.resolve({ outcome: 'answered', text })
+    },
+  })
+  const say = async (w: World, text: string) => {
+    w.window.send(text)
+    await new Promise((done) => setTimeout(done, 0))
+  }
+
+  it('New chat keeps the messages above one line and begins a new conversation; a second click, or another window, adds no line', async () => {
+    const w = world()
+    w.assistant = answering()
+    await say(w, 'First')
+    w.window.newChat()
+    w.window.newChat()
+    expect(w.newChats).toBe(2)
+    expect(lines(w)).toEqual(['you:First', 'assistant:Yes.', 'new-chat'])
+    w.assistant = answering('Hello.', false)
+    await say(w, 'Second')
+    expect(lines(w)).toEqual(['you:First', 'assistant:Yes.', 'new-chat', 'you:Second', 'assistant:Hello.'])
+    w.window.newChat()
+    expect(lines(w).filter((line) => line === 'new-chat')).toHaveLength(2)
+  })
+
+  it('New chat is refused while the Assistant is off, and draws no line where the user wrote nothing', () => {
+    const w = world()
+    expect(() => w.window.newChat()).toThrow(ASSISTANT_OFF)
+    w.assistant = answering()
+    w.window.noteWakeRun({ reason: 'batch', outcome: 'answered', text: 'Two things wait.' })
+    w.window.newChat()
+    expect(w.newChats).toBe(1)
+    expect(lines(w)).toEqual(['assistant:Two things wait.'])
+  })
+
+  it('an answer under way at New chat comes above the line, where it was asked for', async () => {
+    const w = world()
+    let answer: (run: AssistantRunLike) => void = () => undefined
+    w.assistant = { said: [], answer: () => new Promise((done) => (answer = done)) }
+    w.window.send('First')
+    w.window.newChat()
+    answer({ outcome: 'answered', text: 'Late.' })
+    await new Promise((done) => setTimeout(done, 0))
+    expect(lines(w)).toEqual(['you:First', 'assistant:Late.', 'new-chat'])
+  })
+
+  it('a conversation that could not go on: one line, above the message the new Session took', async () => {
+    const w = world()
+    w.assistant = answering()
+    await say(w, 'First')
+    w.assistant = answering('Hello.', true)
+    await say(w, 'Second')
+    await say(w, 'Third')
+    expect(lines(w).filter((line) => line === 'not-continued')).toHaveLength(2)
+    const again = world()
+    again.assistant = answering('Hello.', true)
+    await say(again, 'Second')
+    again.assistant = answering('Hello.')
+    await say(again, 'Third')
+    expect(lines(again)).toEqual(['not-continued', 'you:Second', 'assistant:Hello.', 'you:Third', 'assistant:Hello.'])
+  })
+
+  it('the first conversation has no line; one after answers of a worfy that started a Session for each message has', async () => {
+    const w = world()
+    w.assistant = answering('Hello.', false)
+    await say(w, 'First')
+    expect(lines(w)).toEqual(['you:First', 'assistant:Hello.'])
+    // chat.json knows no Session, while the window shows an answered message.
+    await say(w, 'Second')
+    expect(lines(w)).toEqual(['you:First', 'assistant:Hello.', 'not-continued', 'you:Second', 'assistant:Hello.'])
+  })
+
+  it('an older worfy reads the line as a message, and this one reads a file with no lines', () => {
+    const file = windowStatePath(join(temp, 'lines'))
+    const w = world({}, { store: windowStateFile(file) })
+    w.assistant = { said: [], answer: () => null }
+    w.window.send('First')
+    w.window.newChat()
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as { conversation: Record<string, unknown>[] }
+    const line = kept.conversation.at(-1)!
+    expect(line).toMatchObject({ line: 'new-chat', text: 'New chat', who: 'assistant', state: 'done', reason: 'user' })
+    // Every key but the new one is what a message had before, with the values an older schema takes.
+    expect(Object.keys(line).sort()).toEqual(['at', 'id', 'line', 'rating', 'reason', 'state', 'text', 'who'])
+    for (const message of kept.conversation) delete message.line
+    writeFileSync(file, JSON.stringify(kept))
+    expect(windowStateFile(file).read().conversation).toHaveLength(3)
+  })
+
+  it('the view says the conversation is being compacted; the introduction is told to the conversation, a wake is not told twice', () => {
+    const w = world()
+    w.assistant = { said: [], answer: () => null, compacting: true }
+    expect(w.window.view().compacting).toBe(true)
+    w.assistant.compacting = false
+    expect(w.window.view().compacting).toBeUndefined()
+    w.window.noteAssistantMessage('intro', 'Hi, I’m Assistant.')
+    w.window.noteWakeRun({ reason: 'batch', outcome: 'answered', text: 'Two things wait.' })
+    expect(w.told).toEqual([{ reason: 'intro', text: 'Hi, I’m Assistant.' }])
   })
 })
 

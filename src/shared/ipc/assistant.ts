@@ -72,6 +72,12 @@ export const assistantStart = invokeChannel(
 export const assistantSend = invokeChannel('assistant.send', z.object({ text: z.string().min(1).max(10_000) }), z.object({}), 'local')
 
 /**
+ * New chat (worfy-polish 371): the user's next message begins a new conversation, which knows nothing of the messages
+ * above its line. Refused, with the reason, while the Assistant is off.
+ */
+export const assistantNewChat = invokeChannel('assistant.newChat', z.void(), z.object({}), 'local')
+
+/**
  * The window showed these items to the user, in the open section or on a speech card: their duties count them as shown
  * (Duties.look). The view itself counts nothing, so a section nobody looks at never pauses a duty.
  */
@@ -174,6 +180,7 @@ declare module './channels' {
     'assistant.dismissProposal': typeof assistantDismissProposal
     'assistant.start': typeof assistantStart
     'assistant.send': typeof assistantSend
+    'assistant.newChat': typeof assistantNewChat
     'assistant.shown': typeof assistantShown
     'assistant.cardClosed': typeof assistantCardClosed
     'assistant.waiting': typeof assistantWaiting

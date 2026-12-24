@@ -2,7 +2,8 @@
 // prototype Card the owner accepted: the status, four tabs — Waits, Summary, Journal, Chat — the line of usage and the
 // box to write to the Assistant at any moment. Waits shows what waits on each Linked machine too, read-only (ticket 18).
 // While the one offer to turn the Assistant on stands, it heads the body (ticket 16, Offer.tsx); in the conversation the
-// card of the first setup of its introduction follows the message that hands it over.
+// card of the first setup of its introduction follows the message that hands it over. Chat is one conversation that goes
+// on (worfy-polish ticket 371): New chat begins another below a line, and the messages above it stay.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import type { AssistantView, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
@@ -18,7 +19,7 @@ import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, RateButtons } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, dismissProposal, forgetRule, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -344,6 +345,38 @@ function MessageTime({ at, now }: { at: number; now: number }): ReactElement | n
   return when === null ? null : <RowTime at={at} when={when} className="w-asst-time" />
 }
 
+/** New chat, above the conversation, so in sight while it scrolls: active once the user wrote something below the last line. */
+function ChatBar({ view }: { view: AssistantView }): ReactElement {
+  const below = view.conversation.slice(view.conversation.findLastIndex((message) => message.line !== undefined) + 1)
+  return (
+    <div className="w-asst-chatbar">
+      <button
+        type="button"
+        className="w-asst-button w-asst-button--ghost"
+        title="Your next message begins a new conversation. The messages above stay; Assistant does not remember them."
+        disabled={!view.on || !below.some((message) => message.who === 'you')}
+        onClick={() => void newChat()}
+      >
+        New chat
+      </button>
+    </div>
+  )
+}
+
+/** The Assistant has not answered yet: it writes, or its conversation is being compacted first. */
+function Pending({ compacting }: { compacting: boolean }): ReactElement {
+  return (
+    <span className="w-asst-pending">
+      <span className="w-asst-typing" role="img" aria-label="Assistant is writing">
+        <i />
+        <i />
+        <i />
+      </span>
+      {compacting ? <span className="w-asst-pending__why">Summing up the conversation so far. Your message goes right after.</span> : null}
+    </span>
+  )
+}
+
 function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
@@ -354,6 +387,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
+        if (message.line !== undefined) {
+          return (
+            <div key={message.id} className="w-asst-line" role="separator" aria-label={message.text} data-testid="assistant-chat-line" data-line={message.line}>
+              <span>{message.text}</span>
+            </div>
+          )
+        }
         if (message.who === 'you') {
           return (
             <div key={message.id} className="w-asst-message w-asst-message--you" data-testid="assistant-your-message">
@@ -374,11 +414,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
               <div className="w-asst-said">
                 <div className="w-asst-bubble">
                   {message.state === 'pending' ? (
-                    <span className="w-asst-typing" aria-label="Assistant is writing">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
+                    <Pending compacting={view.compacting === true} />
                   ) : (
                     <>
                       <AssistantWords text={message.text} />
@@ -523,6 +559,7 @@ export function AssistantPanel({ view }: { view: AssistantView }): ReactElement 
           </button>
         ))}
       </div>
+      {tab === 'chat' && view.conversation.length > 0 ? <ChatBar view={view} /> : null}
       <div ref={body} className="w-asst-body" role="tabpanel">
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}

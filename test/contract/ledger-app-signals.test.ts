@@ -46,7 +46,7 @@ vi.mock('../../src/main/ipc/workflow', () => ({ workflowHub: {} }))
 vi.mock('../../src/main/projects/store', () => ({ projectStore: () => ({}) }))
 vi.mock('../../src/main/layout/store', () => ({ layoutStore: () => ({}) }))
 vi.mock('../../src/main/layout/bindings', () => ({ bindingStore: () => ({}) }))
-vi.mock('../../src/main/vendors/claude/assistant-session', () => ({ assistantSessionDir: () => '/none' }))
+vi.mock('../../src/main/storage/own-sessions', () => ({ ownSessionFolders: () => ['/none'] }))
 vi.mock('../../src/main/vendors/claude/connector-check', () => ({ connectorCheckDir: () => '/none' }))
 
 it('are read from the transcript the ledger named; a Session with none is asked of Codex, and nothing is looked up', async () => {

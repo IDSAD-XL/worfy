@@ -34,6 +34,7 @@ import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/wo
 import type { Period } from '../../src/shared/work-track/facts'
 import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
 import { maskedSessions } from '../masked-sessions'
+import { assistantSessionDir } from '../../src/main/storage/own-sessions'
 import { removeTestTree } from '../remove'
 
 const PROJECT = 'demo-0a1b2c3d'
@@ -192,6 +193,17 @@ describe('the Work track of a Project', () => {
     expect(brief(through)).toEqual(brief(without))
     expect(through.sessions).toEqual(without.sessions)
     expect(brief(through).some(([kind]) => kind === 'turn')).toBe(true)
+  })
+
+  // worfy-polish ticket 371: the Session of the Assistant's Chat keeps its transcript.
+  it("does not show the Assistant's own Session of a worfy whose data folder lies in the Project", async () => {
+    const inside = join(repo, 'worfy-data')
+    const own = 'f0f0f0f0-0000-4000-8000-000000000371'
+    await session(own, assistantSessionDir(inside), '2026-03-04T15:00:00.000Z', '2026-03-04T15:10:00.000Z')
+    const ids = async (dataDir: string) => (await service({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claude } }).read(PROJECT, WEEK, { wait: true })).sessions.map((info) => info.id)
+    expect(await ids(inside)).toEqual([A, B, C])
+    // With its data folder elsewhere the folder is the Project's own, as any other.
+    expect(await ids(data)).toContain(own)
   })
 
   it('gives every fact of every source: the Run, a Wave sent by hand, the turns of three Sessions, the PR, CI, gate and the status change', async () => {

@@ -790,6 +790,32 @@
 }
 
 /* The conversation. */
+/* New chat, over the conversation, which scrolls under it (worfy-polish ticket 371). */
+.w-asst-chatbar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 2px 2px;
+}
+/* A line across the conversation: what is above it the Assistant does not remember. */
+.w-asst-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 2px;
+  font-size: var(--text-11);
+  line-height: 15px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.w-asst-line::before,
+.w-asst-line::after {
+  content: '';
+  flex: 1 1 24px;
+  min-width: 24px;
+  height: 1px;
+  background: var(--border);
+}
 .w-asst-message {
   display: flex;
   gap: 8px;
@@ -920,6 +946,16 @@
   display: inline-flex;
   gap: 3px;
   padding: 3px 1px;
+}
+.w-asst-pending {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.w-asst-pending__why {
+  font-size: var(--text-12);
+  color: var(--text-secondary);
 }
 .w-asst-typing i {
   width: 6px;

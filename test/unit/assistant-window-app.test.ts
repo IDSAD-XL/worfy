@@ -21,6 +21,7 @@ vi.mock('../../src/main/assistant/session/app', () => ({
     app.runs.add(listener)
     return () => void app.runs.delete(listener)
   },
+  onChatCompacting: () => () => undefined,
 }))
 
 // The Limits the app reads: a stand-in, so no status line file is followed.
@@ -42,6 +43,9 @@ function runningAssistant(): { assistant: Assistant; woke: { reason: string; mes
   let onWake: (wake: AssistantWake) => void = () => undefined
   const assistant = composeAssistant({
     sessions: {
+      newChat: () => undefined,
+      tell: () => undefined,
+      compacting: false,
       stop: () => undefined,
       wake: (wake, message): Promise<AssistantRun> => {
         woke.push({ reason: wake.reason, message })

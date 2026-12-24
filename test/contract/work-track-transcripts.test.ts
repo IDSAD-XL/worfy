@@ -84,6 +84,21 @@ function counted(): { lines: (file: string) => AsyncIterable<string>; opened: st
 const brief = (fact: { id: string; start: string; end: string | null; outcome: string | null; title: string; parent?: string }) => [fact.id, fact.title, fact.start, fact.end, fact.outcome, fact.parent]
 
 describe('the transcripts of every Session of a Project over a period', () => {
+  // worfy-polish ticket 371: the Session of the Assistant's Chat, when the Project's folder holds worfy's data folder.
+  it('leave out the Sessions of a folder named in exclude, in the facts and in the usage', async () => {
+    const claude = await home('exclude')
+    const worktree = `${ROOT}/.claude/worktrees/07`
+    const of = async (exclude?: string[]) => {
+      const read = await readProjectTranscripts({ ...WEEK, ...(exclude === undefined ? {} : { exclude }) }, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
+      return new Set(read.facts.map((fact) => fact.session))
+    }
+    expect(await of()).toContain(C)
+    expect(await of([worktree])).not.toContain(C)
+    expect(await of([worktree])).toContain(A)
+    // Another folder whose name only begins so is not in it.
+    expect(await of([worktree.slice(0, -1)])).toContain(C)
+  })
+
   it('give the turns and Subagents of a Session on the Canvas, a hidden one and one with no Node, not of another Project, with no text', async () => {
     const claude = await home('all')
     const before = await snapshot(claude)

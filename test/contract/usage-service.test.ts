@@ -37,7 +37,7 @@ import { readRunTranscripts } from '../../src/main/flight-recorder/transcripts'
 import { LiveUsage } from '../../src/main/usage/live'
 import { ENDED_RUNS_KEPT, type RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession, type LedgerServiceOptions } from '../../src/main/usage/service'
-import { assistantSessionDir } from '../../src/main/vendors/claude/assistant-session'
+import { assistantSessionDir } from '../../src/main/storage/own-sessions'
 import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import type { CodexUsageRecord } from '../../src/main/vendors/codex/items'
@@ -105,7 +105,7 @@ async function journal(run: string, events: Record<string, unknown>[]): Promise<
 
 const limitsJson = (utilization: number) => JSON.stringify({ windows: { seven_day: { utilization, resetsAt: RESETS_AT, status: 'allowed', receivedAt: NOW, source: 'sdk' } } })
 
-/** A Session of the Assistant with one heavy response: had it a transcript, usage.json would already count it. */
+/** A Session of the Assistant with one heavy response: usage.json counts it already. */
 async function assistantTranscript(folder: string, id: string): Promise<void> {
   const usage = { input_tokens: 9_000, output_tokens: 9_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   const line = { type: 'assistant', sessionId: id, cwd: folder, timestamp: '2026-03-05T12:00:00.000Z', message: { id: `msg-${id}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage } }
@@ -186,6 +186,17 @@ const weightOf = (records: typeof S1_RESPONSES) => records.reduce((all, record) 
 const S1_COUNTED = S1_RESPONSES.filter((record) => !record.limitsRefused)
 
 describe('the ledger of a period', () => {
+  // worfy-polish ticket 371: the Session of the Assistant's Chat keeps its transcript, and usage.json counts it.
+  it("does not count the Assistant's own transcript twice when worfy's data folder lies in the Project", async () => {
+    const own = assistantSessionDir(join(LEDGER_ROOT, 'worfy-data'))
+    const before = await read({ kind: 'period', period: WEEK })
+    await assistantTranscript(own, 'ffff0009-0000-4000-8000-000000000009')
+    const exclude = [assistantSessionDir(data), connectorCheckDir(data)]
+    const after = await read({ kind: 'period', period: WEEK }, undefined, { exclude: [...exclude, own] })
+    expect(after.ledger.total).toEqual(before.ledger.total)
+    expect((await read({ kind: 'period', period: WEEK }, undefined, { exclude })).ledger.total.responses).toBe(before.ledger.total.responses + 1)
+  })
+
   it('gives the slices with the Assistant as its own role, the cache losses by cause, and k with its spread and U', async () => {
     const view = await read({ kind: 'period', period: WEEK })
     const { ledger } = view

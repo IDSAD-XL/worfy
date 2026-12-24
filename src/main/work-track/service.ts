@@ -54,6 +54,8 @@ import { readSessionStates, sessionStatesFolder, type SessionStateLine } from '.
 import { listRuns } from '../autopilot/journal'
 import type { ClientId } from '../clients'
 import { parseRemote } from '../github/remote'
+import { ownSessionFolders } from '../storage/own-sessions'
+import { dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
 import { gitRunner, type GitRunner } from '../workflow/stages'
 import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from './github'
@@ -531,7 +533,7 @@ export class WorkTrackService {
     const canvas = await this.options.canvas(projectId)
     const { index } = this.options
     const read: ProjectTranscripts = await readProjectTranscripts(
-      { root, period, now, canvas },
+      { root, period, now, canvas, exclude: ownSessionFolders(dataRoot(this.env)) },
       {
         env: this.env,
         codex: (await this.options.codex?.()) ?? null,

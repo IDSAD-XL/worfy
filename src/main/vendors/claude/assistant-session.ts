@@ -1,6 +1,6 @@
 // The Session of the Assistant on Claude Code (worfy-assistant ticket 10; ADR-0114, point 2 and boundary 1; spec, the
-// Session of the Assistant). One Claude Code per wake, started here and closed after its result
-// (src/main/assistant/session/runner.ts); the Assistant on Codex is not in this Epic.
+// Session of the Assistant). One Claude Code per wake and per message of the user, started here and closed after its
+// result (src/main/assistant/session/runner.ts, chat.ts); the Assistant on Codex is not in this Epic.
 //
 // - Where: a folder of its own in worfy's data folder, outside every Project (assistantSessionDir), and no settings
 //   file at all (`settingSources: []`): no Project's CLAUDE.md, hooks or settings load, nor the user's.
@@ -17,13 +17,21 @@
 //   denies every tool of worfy-app (test/contract/assistant-session-claude.test.ts runs the real Claude Code); with
 //   `settingSources: []` no allow rule of a settings file loads anyway.
 // - Its model: the strong one (ASSISTANT_SESSION_MODEL). Haiku 5.5 only sorts the text of outside sources (ticket 11).
-// - Each wake is a new Session: the id it is given, never `resume` or `continue`, and no transcript under
+// - Each automatic wake is a new Session: the id it is given, never `resume` or `continue`, and no transcript under
 //   ~/.claude/projects (`persistSession: false`) — what the next Session must know is in the memory file.
+// - The Chat with the user is one Session that goes on (`chat`; worfy-polish ticket 371, ADR-0114, the Amendment of
+//   2026-12-24): its transcript is kept, and each message resumes it in a new process with these same options, so a new
+//   build's tools, rules and model hold from the next message on. Nothing of its rights differs from a wake's Session.
+//   `snapshot: false`: Claude Code would else send the system prompt it recorded at the start of the conversation, the
+//   rules of an older build or the language the Guide had then. `idleCompaction: false`: Claude Code would else compact
+//   by itself when a conversation is resumed after its prompt cache ran out; when to compact is worfy's rule (chat.ts).
+//   A full context window is still compacted by Claude Code. The folder is the wakes' own, and no list of Sessions
+//   shows it (src/main/storage/own-sessions.ts).
 // - No API key: it runs on the user's subscription, as every Session of worfy.
-import { join } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys, type Env } from '../../agent/env'
+import { assistantSessionDir } from '../../storage/own-sessions'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
 import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, type RuntimeInfo } from './options'
@@ -33,9 +41,6 @@ import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, ty
  * Decided without the owner (ticket 10, result section).
  */
 export const ASSISTANT_SESSION_MODEL = 'opus'
-/** The folder the Sessions of the Assistant run in, under `<WORFY_DATA_DIR>/assistant/`: empty, worfy's own. */
-export const ASSISTANT_SESSION_DIR = 'session'
-export const assistantSessionDir = (dataDir: string): string => join(dataDir, 'assistant', ASSISTANT_SESSION_DIR)
 /**
  * The most turns one Session of the Assistant may take: reading items, threads and tails, a few proposals, an action,
  * the answer. A ceiling against a Session that loops, not a spend. Decided without the owner.
@@ -44,10 +49,12 @@ export const ASSISTANT_MAX_TURNS = 40
 
 /** What one Session of the Assistant is started for. */
 export interface AssistantSessionSpec {
-  /** The id of the new Session: a new one on each wake. */
+  /** The id of the Session: a new one on each automatic wake, the conversation's for the Chat. */
   sessionId: string
   /** The wake it answers (AssistantWake.id). */
   wakeId: string
+  /** The Session of the Chat, whose transcript is kept: `new` starts it, `resume` goes on with it. Absent: a wake's own. */
+  chat?: 'new' | 'resume'
 }
 
 /** The part of a query of the SDK a Session of the Assistant uses: its messages, and close. */
@@ -64,6 +71,8 @@ export interface AssistantSessionOptionsInput {
   env: Env
   runtime: RuntimeInfo
   sessionId: string
+  /** AssistantSessionSpec.chat. */
+  chat?: AssistantSessionSpec['chat']
   /** The server `worfy-app` of this Session (worfyAppForSession). */
   server: ClaudeMcpServer
   /** worfy-app's instructions, appended to the system prompt. */
@@ -75,17 +84,28 @@ export interface AssistantSessionOptionsInput {
 
 const ALLOWED_TOOLS: readonly string[] = APP_TOOL_NAMES.map(appToolUseName)
 
+/**
+ * Has Claude Code write why it could not start as a `result` with `startup_failure_reason` (SDKStartupFailureReason:
+ * `resume_target_not_found` among them), not on stderr alone.
+ */
+const STARTUP_FAILURE_RESULTS = 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS'
+
+/** What the Session of the Chat has beside the options of a wake's: which conversation, and that it is kept. */
+function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options, 'sessionId' | 'resume' | 'persistSession' | 'settings'> {
+  if (input.chat === undefined) return { sessionId: input.sessionId, persistSession: false }
+  return { ...(input.chat === 'resume' ? { resume: input.sessionId } : { sessionId: input.sessionId }), persistSession: true, settings: { idleCompaction: false } }
+}
+
 /** The options of one Session of the Assistant; see the header. */
 export function assistantSessionOptions(input: AssistantSessionOptionsInput): Options {
   const executable = claudeExecutablePath(input.runtime)
   return {
     cwd: input.cwd,
-    env: { ...withoutApiKeys(input.env), [SESSION_KIND_VARIABLE]: ASSISTANT_SESSION_KIND },
+    env: { ...withoutApiKeys(input.env), [SESSION_KIND_VARIABLE]: ASSISTANT_SESSION_KIND, ...(input.chat === undefined ? {} : { [STARTUP_FAILURE_RESULTS]: '1' }) },
     model: ASSISTANT_SESSION_MODEL,
-    sessionId: input.sessionId,
-    persistSession: false,
+    ...conversationOptions(input),
     settingSources: [],
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions, ...(input.chat === undefined ? {} : { snapshot: false }) },
     tools: [],
     mcpServers: { [WORFY_APP_SERVER_NAME]: sdkServerConfig(input.server) },
     managedSettings: { allowManagedMcpServersOnly: true, allowedMcpServers: [] },
@@ -122,6 +142,7 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
     env: (await agentEnv()).env,
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     sessionId: spec.sessionId,
+    ...(spec.chat === undefined ? {} : { chat: spec.chat }),
     server,
     instructions,
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),

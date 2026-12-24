@@ -9,7 +9,9 @@
 // - The clicks: Open, Dismiss and Snooze change the item in the attention core (ticket 03) and are counted by its duty;
 //   like and dislike reach the duty (Duties.rate), and taking one back uncounts it (Duties.unrate); Start of a prepared
 //   Session starts a new Session with exactly the text the user read, and nothing else starts one (boundary 3); a message
-//   of the user goes to the Assistant's Session (ticket 10), refused while the Assistant is off. Apply under a card
+//   of the user goes on with their conversation with the Assistant (ticket 10; worfy-polish 371), refused while the
+//   Assistant is off; New chat begins another below a line, and a conversation that could not go on has its line too.
+//   Apply under a card
 //   «before → after» applies the change of the settings a proposal carries (ticket 15): nothing else does. Undo under an
 //   applied card puts those settings back as they were, unless one of them changed since (ticket 25).
 // - Two machines (worfy-assistant ticket 18; boundary 5): every item and every click is of this Machine's Projects. What
@@ -34,10 +36,12 @@ import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import { changeBefore, changedSince, changeRows, type SettingsChange, type SettingsNow, type SettingsRestore } from '../../../shared/assistant/settings-change'
 import { inWorkHours, nextWorkHoursStart, type WorkHours } from '../../../shared/assistant/schedule/work-hours'
 import {
+  CHAT_LINE_TEXT,
   isUrgentItem,
   SOURCE_LABELS,
   SUMMARY_HOURS,
   type AssistantView,
+  type ChatLine,
   type ConversationMessage,
   type JournalRow,
   type OpenTarget,
@@ -72,9 +76,19 @@ export interface AssistantRunLike {
   text: string | null
 }
 
-/** The Assistant once it runs (ticket 10, Assistant.userMessage): a new Session with the user's text; null once stopped. */
+/** The Assistant once it runs (ticket 10, Assistant): the user's conversation with it. */
 export interface AssistantConversation {
-  userMessage(text: string): Promise<AssistantRunLike> | null
+  /**
+   * The conversation goes on with the user's text; null once stopped. `onNew`: a new Session took the text; `lost` — as
+   * the conversation before it could not go on.
+   */
+  userMessage(text: string, onNew: (start: { lost: boolean }) => void): Promise<AssistantRunLike> | null
+  /** The next text begins a new conversation. */
+  newChat(): void
+  /** The conversation learns with the next text of what the Assistant said beside it. */
+  tell(news: { at: number; reason: 'intro'; text: string }): void
+  /** Whether the conversation is being compacted: a text waits for its end. */
+  compacting(): boolean
 }
 
 export interface WindowCore {
@@ -497,6 +511,7 @@ export class AssistantWindow {
       linked: [...(this.deps.linked?.() ?? [])],
       offer: this.deps.offer?.() ?? { ...NO_OFFER },
       ...(card === undefined ? { cardBacklog: true } : {}),
+      ...(this.deps.assistant()?.compacting() === true ? { compacting: true } : {}),
     }
   }
 
@@ -764,7 +779,42 @@ export class AssistantWindow {
     return this.deps.newId?.() ?? randomUUID()
   }
 
-  /** The user writes to the Assistant: their message, then the Assistant's answer when its Session ends. */
+  private lineOf(line: ChatLine): ConversationMessage {
+    return { id: this.newId(), at: this.deps.now(), who: 'assistant', text: CHAT_LINE_TEXT[line], state: 'done', reason: 'user', rating: null, line }
+  }
+
+  /**
+   * New chat (worfy-polish 371): the user's next message begins a new conversation. The messages stay, above a line: one
+   * line, however often it is asked for — a second click, another window — while the user wrote nothing below it. An
+   * answer under way comes where it was asked for.
+   */
+  newChat(): void {
+    const assistant = this.deps.assistant()
+    if (assistant === null) throw new Error(ASSISTANT_OFF)
+    assistant.newChat()
+    if (this.sinceLine(this.load().conversation).some((message) => message.who === 'you')) this.save((state) => void state.conversation.push(this.lineOf('new-chat')))
+  }
+
+  /** The messages below the last line. */
+  private sinceLine(messages: readonly ConversationMessage[]): readonly ConversationMessage[] {
+    return messages.slice(messages.findLastIndex((message) => message.line !== undefined) + 1)
+  }
+
+  /**
+   * A new Session took the message `id`: a line above it when the conversation the user sees there is not the one the
+   * Assistant remembers — it could not go on (`lost`), or worfy knows no Session of it (messages of a worfy that started
+   * one for each).
+   */
+  private startedAnew(id: string, lost: boolean): void {
+    const { conversation } = this.load()
+    const at = conversation.findIndex((message) => message.id === id)
+    if (at < 0) return
+    const above = this.sinceLine(conversation.slice(0, at))
+    const answered = above.some((message) => message.who === 'assistant' && message.reason === 'user' && message.state === 'done')
+    if (lost || answered) this.save((state) => void state.conversation.splice(at, 0, this.lineOf('not-continued')))
+  }
+
+  /** The user writes to the Assistant: their message, then the Assistant's answer when it comes. */
   send(text: string): void {
     const assistant = this.deps.assistant()
     if (assistant === null) throw new Error(ASSISTANT_OFF)
@@ -776,7 +826,7 @@ export class AssistantWindow {
       const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
       this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: run.outcome === 'answered' ? NO_ANSWER['no-answer'] : NO_ANSWER[run.outcome], state: 'failed' })
     }
-    const run = assistant.userMessage(text)
+    const run = assistant.userMessage(text, ({ lost }) => this.startedAnew(mine.id, lost))
     if (run === null) return settle({ outcome: 'stopped', text: null })
     run.then(settle, (error: unknown) => {
       this.deps.log?.('[assistant] a message of the user got no answer', error)
@@ -809,5 +859,7 @@ export class AssistantWindow {
     if (text.trim() === '') return
     const message: ConversationMessage = { id: this.newId(), at: this.deps.now(), who: 'assistant', text, state: 'done', reason, rating: null, ...(proposalId === null ? {} : { proposalId }) }
     this.save((state) => void state.conversation.push(message))
+    // A wake's own message reaches the conversation from its run (session/runner.ts).
+    if (reason === 'intro') this.deps.assistant()?.tell({ at: message.at, reason, text })
   }
 }
