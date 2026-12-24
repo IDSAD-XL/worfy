@@ -18,7 +18,7 @@
 //   with `@` each get their line under the attachments.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageMaskingChoice } from '../../src/shared/ipc/agent'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
@@ -116,9 +116,22 @@ beforeEach(() => {
   } as unknown as WorfyBridge
 })
 
+// The modules a test loaded stop listening to the window after it, as in session-view.test.tsx: the window would keep every
+// one of them in memory (vi.resetModules).
+const onPageGone: [string, EventListenerOrEventListenerObject][] = []
+const listenOnWindow = window.addEventListener.bind(window)
+beforeAll(() => {
+  window.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+    if (type === 'pagehide' || type === 'beforeunload') onPageGone.push([type, listener])
+    listenOnWindow(type, listener, options)
+  }
+})
+afterAll(() => void (window.addEventListener = listenOnWindow))
+
 afterEach(async () => {
   // The draft of this test is written now: its timer must not write into the next test's storage.
   ;(await import('../../src/renderer/session/drafts')).flushDrafts()
+  for (const [type, listener] of onPageGone.splice(0)) window.removeEventListener(type, listener)
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.restoreAllMocks()
 })
@@ -1109,6 +1122,67 @@ describe('a send that fails gives its level back only with what came back (worfy
     expect(other.shield()).toBe(BY_CHOICE)
   })
 
+  it('a view left with its file on the way: the refusal gives the file its level back in the draft (worfy-polish ticket 368)', async () => {
+    const { readDraftMasking } = await import('../../src/renderer/session/drafts')
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.choose(2)
+    await pasteImage(one.field)
+    await one.send()
+    await act(async () => one.view.unmount())
+    expect(readDraftMasking(DRAFT_KEY)).toBeNull()
+    await settle()
+    expect(readDraftMasking(DRAFT_KEY)?.override).toEqual(CONTACTS)
+    const again = await mount([], { recipient: 'again' })
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1)
+    expect(again.shield()).toBe(BY_CHOICE)
+  })
+
+  it.each(['goes', 'is made again'])('a view that %s with a file still being attached: a text refused at Off does not open the file (worfy-polish ticket 368)', async (then) => {
+    const { readDraftMasking } = await import('../../src/renderer/session/drafts')
+    project = { level: 'allPersonal', mode: 'mask' }
+    const { until, settle } = held()
+    const attach = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.choose(0)
+    await one.type(`ask ${EMAIL}`)
+    await one.send()
+    attachHeld = attach.until
+    await act(async () => {
+      fireEvent.paste(one.field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+    })
+    await act(async () => one.view.unmount())
+    if (then === 'is made again') await mount([], { recipient: 'again' })
+    await settle()
+    await attach.settle()
+    expect(readDraftMasking(DRAFT_KEY)?.override).toBeUndefined()
+    if (then === 'goes') await mount([], { recipient: 'again' })
+    await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toMatchObject({ text: `ask ${EMAIL}`, attachments: [{ kind: 'image' }] })
+    expect(sent[1]?.masking).toBeUndefined()
+  })
+
+  it.each([
+    ['the message went at Off', 0, null, undefined],
+    ['the message went stricter', 2, null, CONTACTS],
+    ['the next one is stricter', 0, 2, CONTACTS],
+    ['the next one is at Off', 2, 0, CONTACTS],
+  ])('a refused text joins the one typed meanwhile, and the stricter of the two levels stands: %s', async (_name, first, next, expected) => {
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(first)
+    await type('the first')
+    await send()
+    await type(`ask ${EMAIL}`)
+    if (next !== null) await choose(next)
+    await settle()
+    expect(field.value).toBe(`the first\n\nask ${EMAIL}`)
+    await send()
+    expect(sent[1]?.masking).toEqual(expected === undefined ? undefined : { override: expected, reveal: [] })
+  })
+
   it('a level chosen meanwhile in an empty field another Session took is not the text’s that comes back', async () => {
     const { until, settle } = held()
     const { field, type, send, choose, become } = await mount(['Session is not running'], { until })
@@ -1193,6 +1267,22 @@ describe('a paste main has not answered yet', () => {
     })
     await vi.waitFor(() => expect(field.value).toBe(`see ${LOG.replace(KEY, '‹API_KEY_1›')}!`))
     expect(field.value).not.toContain(KEY)
+  })
+
+  it('goes where the paste was when a refused message comes back before the typed text meanwhile', async () => {
+    const { until, settle } = held()
+    const { field, type, send, paste } = await mount(['Session is not running'], { until })
+    await type('the first')
+    await send()
+    await type('see ')
+    field.setSelectionRange(4, 4)
+    const pasted = held()
+    pasteHeld = pasted.until
+    await paste(LOG)
+    await settle()
+    expect(field.value).toBe('the first\n\nsee ')
+    await pasted.settle()
+    await vi.waitFor(() => expect(field.value).toBe(`the first\n\nsee ${LOG.replace(KEY, '‹API_KEY_1›')}`))
   })
 })
 

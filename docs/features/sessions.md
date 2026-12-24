@@ -203,7 +203,9 @@ interrupts a quiet turn by itself. On a read-only screen both buttons show and d
 
 **Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
-attachment chips back into the field. "/" at the start of the field or after a space or a line break opens the menu of
+attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
+a space in the one-line field of a Session Node on the Canvas. A message that may have been sent (the link to the Linked
+machine lost the answer) does not join another text: that text stays alone, and a line speaks of the previous message. "/" at the start of the field or after a space or a line break opens the menu of
 the slash commands and skills that the Session's Vendor reports. The menu opens and closes as the caret enters or
 leaves such a word, and stays closed while text in the field is selected. The whole word filters the menu, and a picked
 command replaces only that word: the text around it stays. Escape closes the menu until the caret leaves the word. A
@@ -230,9 +232,11 @@ there after another view, another Session picked and back, another Project, or a
 Every Session has one draft in the Session view, whatever its Vendor, the Orchestrator and a Product Session too. The
 field of a Session Node on the Canvas keeps its own. Sending clears the draft. The Masking choices made for the message
 stay and go with its draft ("Masking in the input field" below). A Node deleted or taken by the automatic
-archive drops its drafts, and Undo does not bring them back. Drafts live in the window's storage inside worfy's data
+archive drops its drafts, and Undo does not bring them back. A file still being attached then, or a message refused after
+it, goes nowhere. Drafts live in the window's storage inside worfy's data
 folder, written a moment after the last keystroke and when the window goes. A draft over about 100 kB is cut to that
-size there; the open window keeps it whole.
+size there; the open window keeps it whole. When the storage refuses a draft, a toast says "The message being written could
+not be saved: it stays in this window until it closes", once until a write goes through.
 
 The storage holds no image bytes: worfy keeps a copy of an attached image in its data folder (`attachments/images`, by
 the sha256 of its bytes), and the draft names it by that hash; a file is named by its path. The copy goes when no draft
@@ -483,7 +487,8 @@ to this message only — its pastes, its send and the line for the model — and
 the send on, the field goes by the Project's settings again, and a level chosen while the message is on its way is the
 next message's. A send that fails brings the choices back with the text or the files that come back, and none when neither
 does. When a text or a file stands in the field already, or a level was chosen in it meanwhile, the level after it
-hides what either of the two hides, and Send as is of the message comes back with its text alone. The shield
+hides what either of the two hides; a file still being attached counts, also from a field that is gone. Send as is of the
+message comes back only with a text that finds none typed there. The shield
 reads the Project's settings again when they are saved with the field open. The level and the
 placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
 worfy, and go when the draft does; the storage holds a level and placeholders, never a value. The level goes with the

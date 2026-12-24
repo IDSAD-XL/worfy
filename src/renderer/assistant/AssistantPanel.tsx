@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import type { AssistantView, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
-import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft } from '../session/drafts'
+import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
 import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
@@ -454,8 +454,8 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
 /**
  * The box to write to the Assistant. It grows with its text as a Session's field does (session/growing-field.ts), and what
  * is typed and not sent is its draft (session/drafts.ts; worfy-polish ticket 367): there again after another section, a
- * closed panel or a restart. A send empties it at once; a message main did not take comes back, unless another one is
- * being written by then.
+ * closed panel or a restart. A send empties it at once; a message main did not take comes back, before what
+ * is written there by then.
  */
 function Composer({ on }: { on: boolean }): ReactElement {
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
@@ -467,7 +467,7 @@ function Composer({ on }: { on: boolean }): ReactElement {
     clearDraft(ASSISTANT_DRAFT)
     void sendMessage(text).then((taken) => {
       if (taken) useAssistant.setState({ tab: 'chat' })
-      else if (readDraft(ASSISTANT_DRAFT) === '') keepDraft(ASSISTANT_DRAFT, draft)
+      else keepDraft(ASSISTANT_DRAFT, withReturned(draft, readDraft(ASSISTANT_DRAFT)))
     })
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

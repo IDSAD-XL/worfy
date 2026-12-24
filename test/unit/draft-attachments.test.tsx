@@ -230,6 +230,16 @@ describe('what is attached to a message not sent yet', () => {
     expect(field().value).toBe('look')
   })
 
+  it('a file attached while a message is on its way, and then a refusal: both are in the field, the returned ones first', async () => {
+    let answer: (failure: string) => void = () => undefined
+    await mount(ONE, { onSend: () => new Promise((done) => (answer = done)) })
+    await attach(png('shot.png', 1), text('notes.txt'))
+    await send()
+    await attach(text('later.txt'))
+    await act(async () => answer('The Session is not running'))
+    expect(names()).toEqual(['shot.png', 'notes.txt', 'later.txt'])
+  })
+
   it('a message on its way counts against the 20 of a field made again meanwhile', async () => {
     let answer: (failure: string | null) => void = () => undefined
     await mount(ONE, { onSend: () => new Promise((done) => (answer = done)) })
@@ -368,6 +378,49 @@ describe('an attachment that is gone from the disk', () => {
   })
 })
 
+describe('a window whose storage refuses them', () => {
+  const refusing = async (name: string, work: () => void | Promise<void>) => {
+    const write = Storage.prototype.setItem
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith(name)) throw new Error('quota')
+      write.call(this, key, value)
+    })
+    try {
+      await work()
+    } finally {
+      setItem.mockRestore()
+      error.mockRestore()
+    }
+  }
+
+  it('says so once, keeps them in the field, and says it again only after a write went through', async () => {
+    const { toasts, dismissToast } = await import('../../src/renderer/toast/toasts')
+    const shown = () => toasts.getState().toasts.map((toast) => [toast.testId, toast.kind, toast.text])
+    const notice = ['draft-store-error-toast', 'error', 'The message being written could not be saved: it stays in this window until it closes']
+    await mount(ONE)
+    const module = await drafts()
+    await refusing(STORED, async () => {
+      await attach(text('notes.txt'))
+      act(() => module.flushDrafts())
+      expect(shown()).toEqual([notice])
+      act(() => dismissToast('draft-store-error'))
+      await type('more')
+      act(() => module.flushDrafts())
+      expect(shown()).toEqual([])
+    })
+    expect(names()).toEqual(['notes.txt'])
+    await type('more of it')
+    module.flushDrafts()
+    expect(Object.keys(stored())).toEqual([ONE])
+    await refusing(STORED, async () => {
+      await type('and more')
+      act(() => module.flushDrafts())
+    })
+    expect(shown()).toEqual([notice])
+  })
+})
+
 describe('what main hears of the images', () => {
   const REF = refOf(dataOf(1))
   const SECOND = refOf(dataOf(2))
@@ -413,6 +466,91 @@ describe('what main hears of the images', () => {
     leave()
     await mount(ONE)
     expect(chips()).toEqual([])
+  })
+
+  describe('a Node that goes while something of it is under way', () => {
+    const goes = async () => {
+      const module = await drafts()
+      act(() => module.dropGoneDrafts('p1', layout(node('n1'), node('n2')), layout(node('n2'))))
+      leave()
+      module.flushDrafts()
+      calls = []
+      return module
+    }
+    /** Holds main's answers to `agent.attach` until `release`. */
+    const heldAttach = () => {
+      const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+      const invoke = bridge.invoke
+      let release: () => void = () => undefined
+      const until = new Promise<void>((done) => (release = done))
+      bridge.invoke = async (channel, input) => {
+        const answered = await invoke(channel, input)
+        if (channel === 'agent.attach') await until
+        return answered
+      }
+      return async () => {
+        await act(async () => {
+          release()
+          await new Promise((done) => setTimeout(done, 0))
+        })
+      }
+    }
+
+    it('an image main still attaches: no draft of the gone Node has it, and main hears that it is not needed', async () => {
+      const release = heldAttach()
+      await mount(ONE)
+      await act(async () => handle.current?.drop([png('shot.png', 1)]))
+      await vi.waitFor(() => expect(calls.some((each) => each.channel === 'agent.attach')).toBe(true))
+      const module = await goes()
+      await release()
+      expect(module.readAttachments(ONE)).toEqual([])
+      expect(told()).toBeUndefined()
+      await vi.waitFor(() => expect(told()).toEqual([]))
+      expect(stored()).toEqual({})
+    })
+
+    it('one that stays has it, with another Node gone', async () => {
+      const release = heldAttach()
+      await mount(TWO)
+      await act(async () => handle.current?.drop([png('shot.png', 1)]))
+      await vi.waitFor(() => expect(calls.some((each) => each.channel === 'agent.attach')).toBe(true))
+      ;(await drafts()).keepDraft(ONE, 'typed there')
+      const module = await goes()
+      await release()
+      expect(module.readDraft(ONE)).toBe('')
+      expect(module.readAttachments(TWO).map((chip) => chip.attachment.name)).toEqual(['shot.png'])
+    })
+
+    it.each([
+      ['refused', 'The Session is not running'],
+      ['taken', null],
+    ])('a message %s after that: nothing of it comes back to the gone Node, and main hears that its image is not needed', async (_name, outcome) => {
+      let answer: (failure: string | null) => void = () => undefined
+      await mount(ONE, { onSend: () => new Promise((done) => (answer = done)) })
+      await attach(png('shot.png', 1))
+      await type('look')
+      await send()
+      const module = await goes()
+      await act(async () => answer(outcome))
+      expect(module.readAttachments(ONE)).toEqual([])
+      expect(module.readDraft(ONE)).toBe('')
+      await vi.waitFor(() => expect(told()).toEqual([]))
+      expect(Object.keys(localStorage)).toEqual(['worfy.draftHolder'])
+    })
+  })
+
+  it('a storage that cannot be read whole: main is told nothing, so it deletes nothing', async () => {
+    await mount(ONE)
+    await attach(png('shot.png', 1), png('second.png', 2))
+    const module = await drafts()
+    module.flushDrafts()
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' })))
+    const key = vi.spyOn(Storage.prototype, 'key').mockImplementation(() => {
+      throw new Error('unreadable')
+    })
+    module.flushDrafts()
+    key.mockRestore()
+    expect(told()).toBeUndefined()
   })
 
   it('the window that loads tells the ones it has: what a crash left is deleted; a window that never had one tells nothing', async () => {

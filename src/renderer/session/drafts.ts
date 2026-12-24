@@ -4,6 +4,7 @@ import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke } from '../ipc'
+import { showToast } from '../toast/toasts'
 import { roomFor } from './attach-files'
 import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
 
@@ -42,6 +43,8 @@ import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf,
 //   no image bytes: main keeps a copy of each image for the draft (agent.attach with `holder`, this storage's own uuid),
 //   and hears every image the drafts have when one leaves a draft and when the window loads (agent.draftImages): it
 //   deletes the others it kept for them. A message on its way still has its images: they come back if it is not sent.
+//   What main still checks, or a message gives back, after its Node went (dropGoneDrafts) goes nowhere: no draft is made
+//   for a Node that is gone, and main hears that the images are not needed.
 // - A draft whose send lost its answer in the link (worfy-polish ticket 319) is marked: its message may have been sent, and
 //   every field of the key says so (MAY_HAVE_BEEN_SENT, src/shared/ipc/linked.ts). The drop that loses the answer also
 //   makes the window load again, so the mark is stored beside the text. It holds the words of that message, and goes with
@@ -50,7 +53,8 @@ import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf,
 //   worfy does not take the text out by itself: the transcript names no message by the send it came from, so an equal
 //   prompt there may be another one.
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
-//   window alone, for as long as it is open. Another window sees a draft the next time its field opens.
+//   window alone, for as long as it is open, and a toast says so once until a write of it goes through. Another window
+//   sees a draft the next time its field opens.
 
 const PREFIX = 'worfy.draft:'
 const MASKING_PREFIX = 'worfy.draftMasking:'
@@ -98,12 +102,16 @@ const mayBeSent = new Map<string, readonly string[]>()
 /** The attachments of the drafts, by key; read with the drafts. */
 const attachments = new Map<string, readonly Chip[]>()
 const NO_CHIPS: readonly Chip[] = []
-/** The attachments of the messages on their way, with the key they were sent from. */
-const underWay = new Set<{ key: string; chips: readonly Chip[] }>()
+/** The attachments of the messages on their way, with the key they were sent from; `gone`: its Node went meanwhile. */
+const underWay = new Set<{ key: string; chips: readonly Chip[]; gone: boolean }>()
+/** What is being attached and main has not answered yet, with the key it is for; `gone`: its Node went meanwhile. */
+const arriving = new Set<{ key: string; gone: boolean }>()
 /** An image left a draft since main was told of the images they have. */
 let imageLeft = false
 /** The keys whose storage is behind their draft in memory. */
 const pending = new Set<string>()
+/** The keys whose last write the storage refused: the person was told. */
+const refused = new Set<string>()
 /** The fields shown now, by key: each is told when its draft changes. */
 const listeners = new Map<string, Set<() => void>>()
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -197,12 +205,21 @@ function store(key: string): void {
     else globalThis.localStorage.setItem(PREFIX + key, text.slice(0, DRAFT_LIMIT))
     if (chips === undefined) globalThis.localStorage.removeItem(ATTACHMENTS_PREFIX + key)
     else globalThis.localStorage.setItem(ATTACHMENTS_PREFIX + key, chipsToStored(chips))
+    refused.delete(key)
+  } catch (error) {
+    console.error('[drafts] could not keep the draft of a message', error)
+    if (refused.has(key) || nothingIn(key)) return
+    refused.add(key)
+    showToast({ kind: 'error', key: 'draft-store-error', text: 'The message being written could not be saved: it stays in this window until it closes', testId: 'draft-store-error-toast' })
+    return
+  }
+  try {
     // The mark last: a storage too full for it still keeps the text.
     const words = mayBeSent.get(key)
     if (words === undefined) globalThis.localStorage.removeItem(MAY_BE_SENT_PREFIX + key)
     else globalThis.localStorage.setItem(MAY_BE_SENT_PREFIX + key, JSON.stringify(words))
   } catch (error) {
-    console.error('[drafts] could not keep the draft of a message', error)
+    console.error('[drafts] could not keep the mark of a message that may have been sent', error)
   }
 }
 
@@ -279,6 +296,14 @@ export function readAttachments(key: string): readonly Chip[] {
   return attachments.get(key) ?? NO_CHIPS
 }
 
+/**
+ * A field's text once a refused message is back in it: before what was typed meanwhile, so neither is lost, with an empty
+ * line between; `between`: what stands there in a field of one line.
+ */
+export function withReturned(message: string, typed: string, between = '\n\n'): string {
+  return message === '' || typed === '' ? message + typed : message + between + typed
+}
+
 /** Keeps the attachments of a field's draft as keepDraft keeps its text. */
 function keepAttachments(key: string, chips: readonly Chip[]): void {
   const before = readAttachments(key)
@@ -296,6 +321,12 @@ function noteImagesLeft(before: readonly Chip[], after: readonly Chip[]): void {
   if (refsOf(before).some((ref) => !has.has(ref))) imageLeft = true
 }
 
+/** Attachments no draft takes: main is told soon that their images are not needed. */
+function letGo(chips: readonly Chip[]): void {
+  noteImagesLeft(chips, NO_CHIPS)
+  if (imageLeft) timer ??= setTimeout(flushDrafts, DRAFT_DELAY_MS)
+}
+
 /** The mark of a field's draft whose message may have been sent (markMayBeSent): its words; undefined for none. */
 export function readMayBeSent(key: string): readonly string[] | undefined {
   known()
@@ -305,10 +336,10 @@ export function readMayBeSent(key: string): readonly string[] | undefined {
 /**
  * Marks the draft under `key` as one whose message may have been sent, when it is that message: `text` and its
  * attachments, put back after the send failed. `earlier`: the mark it had before this send, when only an earlier one may
- * have gone. False, and no mark, for a field with another text in it by now, or none.
+ * have gone. False, and no mark, for a field that does not start with that text by now.
  */
 export function markMayBeSent(key: string, text: string, earlier?: readonly string[], chips: readonly Chip[] = NO_CHIPS): boolean {
-  if (text === '' ? chips.length === 0 : readDraft(key) !== text) return false
+  if (text === '' ? chips.length === 0 : !readDraft(key).startsWith(text)) return false
   mayBeSent.set(key, earlier ?? tokensOf(text, chips))
   changed(key)
   return true
@@ -359,7 +390,7 @@ export function clearDraft(key: string): void {
  * window has not seen in a Layout yet.
  */
 export function dropGoneDrafts(projectId: string, before: Layout | undefined, after: Layout): void {
-  const keys = new Set([...known().keys(), ...maskings.keys(), ...attachments.keys()])
+  const keys = new Set([...known().keys(), ...maskings.keys(), ...attachments.keys(), ...[...underWay, ...arriving].map(({ key }) => key)])
   if (keys.size === 0) return
   const now = new Map(after.nodes.map((node) => [node.id, node]))
   const had = new Set(before?.nodes.map((node) => node.id) ?? [])
@@ -369,7 +400,9 @@ export function dropGoneDrafts(projectId: string, before: Layout | undefined, af
     if (prefix === undefined) continue
     const nodeId = key.slice(prefix.length)
     const node = now.get(nodeId)
-    if (node === undefined ? had.has(nodeId) : isArchived(node)) clearDraft(key)
+    if (node === undefined ? !had.has(nodeId) : !isArchived(node)) continue
+    clearDraft(key)
+    for (const each of [...underWay, ...arriving]) if (each.key === key) each.gone = true
   }
 }
 
@@ -416,7 +449,10 @@ export interface FieldAttachments {
   chips: readonly Chip[]
   /** The attachments as they are now, ahead of the next render: attaching and sending are async. */
   now: () => readonly Chip[]
-  add: (chips: readonly Chip[]) => void
+  /** Something is being attached: `add` puts in what main took, unless the Node is gone by then; `end`: no more of it comes. */
+  attach: () => { add: (chips: readonly Chip[]) => void; end: () => void }
+  /** Whether something is being attached to the message, from any field of its draft, one that is gone too. */
+  awaited: () => boolean
   remove: (key: number) => void
   /** An image did not load from main's copy (goneChip). */
   gone: (key: number) => void
@@ -425,7 +461,15 @@ export interface FieldAttachments {
   /** Asks main for what the draft was read back with: the images' bytes, and whether each file is still there (readChips). */
   check: (sessionId: string) => Promise<void>
   /** Takes them out of the field, for a message on its way; `settle` says what comes back: null, sent, or the ones to try again with. */
-  take: () => { chips: readonly Chip[]; settle: (back: readonly Chip[] | null) => void }
+  take: () => TakenAttachments
+}
+
+/** The attachments of a message on its way. */
+export interface TakenAttachments {
+  chips: readonly Chip[]
+  /** Its Node went meanwhile, its drafts with it: nothing of the message has a field to come back to. */
+  gone: () => boolean
+  settle: (back: readonly Chip[] | null) => void
 }
 
 /** The key of a field with no draft: its attachments are its own, in memory, and go with it. */
@@ -446,7 +490,15 @@ export function useAttachments(key: string | undefined): FieldAttachments {
     }
     return {
       now,
-      add: (more: readonly Chip[]) => keepAttachments(id, [...now(), ...more]),
+      attach: () => {
+        const one = { key: id, gone: false }
+        arriving.add(one)
+        return {
+          add: (more: readonly Chip[]) => (one.gone ? letGo(more) : keepAttachments(id, [...now(), ...more])),
+          end: () => void arriving.delete(one),
+        }
+      },
+      awaited: () => [...arriving].some((each) => each.key === id),
       remove: (chip: number) => keepAttachments(id, now().filter((other) => other.key !== chip)),
       gone: (chip: number) => each((other) => (other.key === chip ? goneChip(other) : other)),
       room: () => roomFor([...underWay].reduce((sum, message) => sum + (message.key === id ? message.chips.length : 0), now().length)),
@@ -455,14 +507,16 @@ export function useAttachments(key: string | undefined): FieldAttachments {
         each((chip) => read.get(chip.key) ?? chip)
       },
       take: () => {
-        const message = { key: id, chips: now() }
+        const message = { key: id, chips: now(), gone: false }
         underWay.add(message)
         keepAttachments(id, NO_CHIPS)
         return {
           chips: message.chips,
+          gone: () => message.gone,
           settle: (back: readonly Chip[] | null) => {
             underWay.delete(message)
-            if (back !== null && back.length > 0) keepAttachments(id, [...back, ...now()])
+            if (message.gone) letGo(message.chips)
+            else if (back !== null && back.length > 0) keepAttachments(id, [...back, ...now()])
           },
         }
       },

@@ -710,6 +710,53 @@ describe('a send while Resume is on its way', () => {
     expect(screen.getByRole('button', { name: 'Remove c.txt' })).toBeTruthy()
   })
 
+  it('a refused message comes back before what was typed meanwhile: the field has one line, so a space parts them', async () => {
+    let refuse: () => void = () => undefined
+    sendAnswer = () => new Promise((resolve) => (refuse = () => resolve({ ok: false, error: 'The Session is closed' })))
+    await mountRunning()
+    const input = () => screen.getByTestId('session-node-input') as HTMLInputElement
+    fireEvent.change(input(), { target: { value: 'deploy it' } })
+    await act(async () => void fireEvent.click(screen.getByTestId('session-node-send')))
+    await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+    fireEvent.change(input(), { target: { value: 'and the tests' } })
+    await act(async () => refuse())
+    await vi.waitFor(() => expect(input().value).toBe('deploy it and the tests'))
+    expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is closed')
+  })
+
+  it('a Node deleted meanwhile: neither the text nor a file main still checks comes to its draft', async () => {
+    const module = await import('../../src/renderer/session/drafts')
+    const key = `node:${PROJECT.id}/${NODE}`
+    let refuse: () => void = () => undefined
+    sendAnswer = () => new Promise((resolve) => (refuse = () => resolve({ ok: false, error: 'The Session is closed' })))
+    const node = await mountRunning()
+    fireEvent.change(screen.getByTestId('session-node-input'), { target: { value: 'deploy it' } })
+    await act(async () => void fireEvent.click(screen.getByTestId('session-node-send')))
+    await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+    // main answers about the file once the Node is gone.
+    let checked: () => void = () => undefined
+    const until = new Promise<void>((done) => (checked = done))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const { invoke } = bridge
+    bridge.invoke = async (channel, input) => {
+      const answered = await invoke(channel, input)
+      if (channel === 'agent.attach') await until
+      return answered
+    }
+    await drop(node, [text()])
+    await vi.waitFor(() => expect(called('agent.attach')).toHaveLength(1))
+    const of = (...ids: string[]) => ({ nodes: ids.map((id) => ({ id, data: {} })), viewport: { x: 0, y: 0, zoom: 1 } }) as unknown as Parameters<typeof module.dropGoneDrafts>[2]
+    act(() => module.dropGoneDrafts(PROJECT.id, of(NODE), of()))
+    cleanup()
+    await act(async () => {
+      refuse()
+      checked()
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    expect(module.readDraft(key)).toBe('')
+    expect(module.readAttachments(key)).toEqual([])
+  })
+
   it('a drop meanwhile takes the room the message on its way leaves: 10 chips sent, 10 more taken', async () => {
     views = []
     const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'finished')

@@ -137,10 +137,10 @@ export interface TakenChoice {
   /**
    * The message was not sent, and its text, its files or both are back in the field: so are its choices, and with
    * neither back none are. When something `stands` in the field by then, or a level was chosen in it meanwhile, the level
-   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back with
-   * the text alone, since the next message's text did not ask for it.
+   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back only
+   * with a text that finds none `typed` there, since the next message's text did not ask for it.
    */
-  giveBack(back: { text: boolean; files: boolean; stands: boolean }): void
+  giveBack(back: { text: boolean; files: boolean; typed: boolean; stands: boolean }): void
 }
 
 /** What main answered for a Session. */
@@ -327,7 +327,7 @@ export function useInputMasking(sessionId: string | null, conversation: string |
       setPreviewOf(null)
       return {
         choice: choice(),
-        giveBack: ({ text, files, stands }) => {
+        giveBack: ({ text, files, typed, stands }) => {
           if (text && preview) setPreviewOf(sessionId)
           if (!text && !files) return
           const [hereThen, byProject] = [hereNow.current, projectNow.current]
@@ -336,7 +336,7 @@ export function useInputMasking(sessionId: string | null, conversation: string |
             if (stored === null) return now === null ? null : { ...now, ...level }
             // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
             const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
-            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
+            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text && !typed ? stored.reveal : [])])] } : { ...now, ...level }
           })
         },
       }

@@ -28,7 +28,7 @@ import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
-import { clearDraft, draftHolder, draftKey, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, withReturned, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
@@ -659,13 +659,16 @@ function LiveSessionNode({
     } finally {
       sending.current = false
     }
-    if (failure === null) return outgoing.settle(null)
+    // With the Node gone meanwhile nothing comes back: its drafts went with it.
+    if (failure === null || outgoing.gone()) return outgoing.settle(null)
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
+    // A text that may have been sent does not join another one: Send would send it again. The field has one line, so a space parts the two.
     const typed = readDraft(draftId)
-    setDraft((current) => (current === '' ? text : current))
-    outgoing.settle(attached)
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
-    const marked = (lost || earlier !== undefined) && markMayBeSent(draftId, text, lost ? undefined : earlier, attached)
+    const back = typed === '' || !lost
+    if (back) setDraft((current) => withReturned(text, current, ' '))
+    outgoing.settle(attached)
+    const marked = (lost || earlier !== undefined) && (back || text === '') && markMayBeSent(draftId, text, lost ? undefined : earlier, attached)
     if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : text !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
   }
 
@@ -673,13 +676,22 @@ function LiveSessionNode({
   const attachDropped = async (dropped: readonly File[]): Promise<void> => {
     if (readOnly !== null) return setProblem(readOnly)
     setProblem(null)
+    const into = files.attach()
+    try {
+      await attachRead(into, dropped)
+    } finally {
+      into.end()
+    }
+  }
+
+  const attachRead = async (into: ReturnType<FieldAttachments['attach']>, dropped: readonly File[]): Promise<void> => {
     const read = await readFiles(dropped, 'dropped', files.room())
     // Nothing to attach: no reason to start the Session.
     const sessionId = read.sources.length === 0 ? null : await ensure()
     if (read.sources.length > 0 && sessionId === null) return
     const outcome = sessionId === null ? { results: [], refused: read.refused } : await checkFiles(read, sessionId, invoke, draftHolder())
     const { taken, problem: refused } = takeAttached(outcome, files.room())
-    if (taken.length > 0) files.add(taken.map(chipOf))
+    if (taken.length > 0) into.add(taken.map(chipOf))
     setProblem(refused)
   }
 

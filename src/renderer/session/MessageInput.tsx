@@ -21,7 +21,7 @@ import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, draftHolder, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent } from './drafts'
+import { clearDraft, draftHolder, markMayBeSent, readDraft, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, withReturned, type FieldAttachments } from './drafts'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
@@ -312,8 +312,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [sending, setSending] = useState(false)
   const files = useAttachments(draft)
   const { chips, check } = files
-  // The answers of main awaited for files being attached: their chips are not there yet.
-  const attaching = useRef(0)
+  // How many characters came before the typed text since the field was made: a place in it kept meanwhile moves along.
+  const ahead = useRef(0)
   const field = useRef<HTMLTextAreaElement>(null)
   const chooser = useRef<HTMLInputElement>(null)
   // A window on a Linked machine picks files with this Machine's dialog (the hidden input). The
@@ -404,9 +404,9 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   )
 
   /** Shows what main made of the attached things: chips for the taken ones, the reasons for the others. */
-  const took = (results: readonly AttachResult[], refused: readonly string[] = []) => {
+  const took = (into: ReturnType<FieldAttachments['attach']>, results: readonly AttachResult[], refused: readonly string[] = []) => {
     const { taken, problem } = takeAttached({ results, refused }, files.room())
-    if (taken.length > 0) files.add(taken.map(chipOf))
+    if (taken.length > 0) into.add(taken.map(chipOf))
     setError(problem)
   }
 
@@ -416,12 +416,12 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   /** Pasted or dropped files: read here, checked in main (attach-files.ts). */
   const attachFiles = async (chosenFiles: readonly File[], kind: FileKind) => {
     if (sessionId === null) return
-    attaching.current += 1
+    const into = files.attach()
     try {
       const { results, refused } = await attachFilesIn(chosenFiles, kind, files.room(), sessionId, invoke, holder())
-      took(results, refused)
+      took(into, results, refused)
     } finally {
-      attaching.current -= 1
+      into.end()
     }
   }
 
@@ -431,12 +431,12 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       chooser.current?.click()
       return
     }
-    attaching.current += 1
+    const into = files.attach()
     const mine = holder()
     void invoke('agent.attachPick', { sessionId, ...(mine === undefined ? {} : { holder: mine }) }).then((result) => {
-      attaching.current -= 1
-      if (result.ok) took(result.value.results)
+      if (result.ok) took(into, result.value.results)
       else setError(result.error)
+      into.end()
     })
   }
 
@@ -447,6 +447,15 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     event.target.value = ''
     if (disabled || picked.length === 0) return
     void attachFiles(picked, 'dropped')
+  }
+
+  /** Puts a refused message before what was typed meanwhile (withReturned); the caret and a paste under way keep their place in it. */
+  const putBack = (message: string, typed: string) => {
+    const by = withReturned(message, typed).length - typed.length
+    ahead.current += by
+    if (typed !== '' && field.current !== null) placeCaret.current = field.current.selectionStart + by
+    setHeld((paste) => (paste === null ? null : { ...paste, start: paste.start + by, end: paste.end + by }))
+    setText((current) => withReturned(message, current))
   }
 
   const send = async () => {
@@ -477,17 +486,21 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       : await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
     setSending(false)
     if (failure === null) outgoing.settle(null)
-    if (failure !== null) {
+    else if (outgoing.gone()) {
+      // The Node went with its drafts, and nothing comes back to them.
+      outgoing.settle(null)
+      setError(failure)
+    } else {
       // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
-      // They go into the draft, also with this field gone.
+      // They go into the draft, also with this field gone. A text that may have been sent does not join another one: Send would send it again.
       const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
-      const shown = field.current !== null
-      taken.giveBack({ text: message !== '' && typed === '', files: (shown || draft !== undefined) && attached.length > 0, stands: typed !== '' || files.now().length > 0 || (shown && attaching.current > 0) })
-      setText((current) => (current === '' ? message : current))
+      const lost = mayHaveBeenSent(failure)
+      const back = message !== '' && (typed === '' || !lost)
+      taken.giveBack({ text: back, files: (field.current !== null || draft !== undefined) && attached.length > 0, typed: typed !== '', stands: typed !== '' || files.now().length > 0 || files.awaited() })
+      if (back) putBack(message, typed)
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       outgoing.settle(attached)
-      const lost = mayHaveBeenSent(failure)
-      const marked = (lost || earlier !== undefined) && draft !== undefined && markMayBeSent(draft, message, lost ? undefined : earlier, attached)
+      const marked = (lost || earlier !== undefined) && draft !== undefined && (back || message === '') && markMayBeSent(draft, message, lost ? undefined : earlier, attached)
       setError(!lost ? failure : marked ? null : message !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
     }
   }
@@ -542,10 +555,12 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         placeCaret.current = start
         setText((current) => current.slice(0, start) + current.slice(end))
       }
+      const aheadThen = ahead.current
       void masking.paste(pasted).then((masked) => {
-        const caretNow = field.current?.selectionStart ?? start
-        placeCaret.current = caretNow >= start ? caretNow + masked.length : caretNow
-        setText((current) => insertAt(current, start, masked))
+        const place = start + ahead.current - aheadThen
+        const caretNow = field.current?.selectionStart ?? place
+        placeCaret.current = caretNow >= place ? caretNow + masked.length : caretNow
+        setText((current) => insertAt(current, place, masked))
         setAt(null)
       })
       return

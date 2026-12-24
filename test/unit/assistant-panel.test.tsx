@@ -563,7 +563,7 @@ describe('the box to write and the Journal filters (mutation-2026-12-13-r14 tick
     await waitFor(() => expect(sends()).toEqual([['assistant.send', { text: 'not sent yet' }]]))
   })
 
-  it('a message main did not take leaves alone what is written by then', async () => {
+  it('a message main did not take comes back before what is written by then, with an empty line between', async () => {
     let answer: (result: unknown) => void = () => undefined
     ipc.invoke.mockImplementation((channel: string) => (channel === 'assistant.send' ? new Promise((done) => (answer = done)) : Promise.resolve({ ok: true, value: {} })))
     render(<AssistantPanel view={view()} />)
@@ -571,7 +571,7 @@ describe('the box to write and the Journal filters (mutation-2026-12-13-r14 tick
     fireEvent.keyDown(box(), { key: 'Enter' })
     fireEvent.change(box(), { target: { value: 'the next' } })
     await act(async () => answer({ ok: false, error: 'busy' }))
-    expect(box().value).toBe('the next')
+    expect(box().value).toBe('the first\n\nthe next')
   })
 
   it('is as tall as its text, to the limit of a Session’s field, and one line again after a send', () => {
