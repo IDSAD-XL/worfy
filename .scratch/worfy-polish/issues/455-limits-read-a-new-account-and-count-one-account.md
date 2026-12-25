@@ -18,10 +18,44 @@ Source: глубокий review Limits и usage, 2026-12-25 (Opus); показа
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления: для 1 индекс с первым вопросом до добавления аккаунта; для 2 свой transcript внутри окна в папке другого аккаунта; для 3 ответ вчера и полная перезапись cache сегодня, период — Day.
-- [ ] Прежние test-ы usage, Work track и Run history зелёные, mutant-ы красные. Страницы `transcripts-and-usage.md` и `limits-ledger.md` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления: для 1 индекс с первым вопросом до добавления аккаунта; для 2 свой transcript внутри окна в папке другого аккаунта; для 3 ответ вчера и полная перезапись cache сегодня, период — Day.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on `transcript-index-new-account` and `usage-service`: 7 red without the fix by behaviour (2 of point 1, 3 of point 2, 2 of point 3), 5 more for want of the new API; with it, and 8 more test files of the modules, exit 0, 248 passed · mac - · 6f8f90bcd1691067a85b5f1a731fa7851e8363bc
+- [x] Прежние test-ы usage, Work track и Run history зелёные, mutant-ы красные. Страницы `transcripts-and-usage.md` и `limits-ledger.md` говорят то же, что код.
+  - evidence: test-run pass · 29 mutants red, `node scripts/check-feature-docs.mjs` exit 0, `pnpm typecheck` exit 0; the test files of usage, Work track and Run history run in groups, green · mac - · 6f8f90bcd1691067a85b5f1a731fa7851e8363bc
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/usage/transcript-index/`, `src/main/usage/ledger-view.ts`, `src/main/work-track/transcripts.ts`, `src/main/flight-recorder/transcripts.ts`
+
+## Итог
+
+Все три пункта подтвердились test-ами, красными до исправления.
+
+- **Новый аккаунт виден сразу.** Приложение спрашивает список папок Claude Code перед каждым вопросом к индексу transcript-ов. Список изменился — работающий worker получает новый, и следующий ответ уже по нему: дорожки Work track,
+  ответы в Limits ledger, Wave в Run history. Разобранное остаётся, и у папки, которая из списка ушла, тоже. Если список не прочитался, остаётся прежний. Папка, которую login shell назвал поздно, — тот же путь.
+- **Законченный Run** читается заново при новом списке, только если у какой-то его Wave не нашлось transcript-а: он может лежать в новой папке.
+- **Доля недели — по одному аккаунту.** Калибровка берёт transcript-ы самого Project-а только из папок аккаунта, чей процент она делит. На Machine с одним аккаунтом лишнего чтения нет.
+- **Первая потеря cache периода и Run-а считается.** Поиск потерь получает последний ответ разговора до начала, последний ответ, который писал в cache (по нему известен срок жизни cache), и отказ Limits после них. В суммы они не входят.
+  То же для живых ответов Codex. Намеренного решения не нашлось: в `worfy-limits-ledger` (`spec.md`, ticket-ы 04 и 07) и в `docs/adr` исключён только первый ответ разговора.
+
+Что стоит знать:
+
+- Список потраченного показывает работу Project-а на всех аккаунтах. Доля строки — её вес по курсу аккаунта, который Project называет сейчас. Для Project-а, который сменил аккаунт внутри окна, сумма строк может быть больше процента
+  аккаунта. Это записано на странице `transcripts-and-usage.md`.
+- У такого Project-а открытие таблицы cache одной Session читает transcript-ы двумя вопросами вместо одного: Session может лежать в папке другого аккаунта.
+
+Измерено на созданном дереве (300 Session, около 345 MB), потом добавлена папка с тремя Session:
+
+| Вопрос | Время | Разборов файлов | Прочитано |
+|---|---|---|---|
+| Первый | 1367 мс | 400 | 689,6 MB |
+| Тот же ещё раз | 146 мс | 0 | 0 |
+| После новой папки | 186 мс | 5 | 8,6 MB |
+| Индекс, созданный заново, для сравнения | 1560 мс | 405 | 698,3 MB |
+
+Readers проверены по коду. Индекс спрашивают Work track, Limits ledger, Run history, Subagent-ы и ходы агента. Остальные (Canvas, история Session, Bindings, счётчик Project-ов, Autopilot) спрашивают список папок сами при каждом чтении.
+Один раз при старте его берёт только уборка таблиц Masking, так и задумано.
+
+Проверено: test-ы usage, Work track и Run history группами, `pnpm typecheck`, eslint на изменённых файлах, 29 mutant-ов красные (шесть сначала выжили, test-ы дополнены). Под `--repeats 9` новые и изменённые test-ы зелёные; два прежних
+test-а `usage-other-projects` красные со второго повтора: каждый создаёт папку с тем же именем. Не проверялись окно Electron, настоящий Claude Code и Windows. gate fast не запускался: полный run делает CI.
