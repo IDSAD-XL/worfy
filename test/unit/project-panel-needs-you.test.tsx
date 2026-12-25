@@ -764,6 +764,24 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
     expect(field()!.disabled).toBe(false)
   })
 
+  // worfy-polish ticket 461.
+  it('a lost answer told after its Ask went is not shown under the next Ask of the same Ticket', async () => {
+    let lose = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : new Promise((resolve) => (lose = () => resolve({ ok: false, error: 'agent.send: Mini did not answer in time' }))))
+    await mount([ticketAsk()])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByTestId('ticket-answer-send'))
+    await next([permission('s-2', 'req-1')])
+    lose()
+    await settle()
+    await next([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    expect(field()!.value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('an answer that went is kept no more, and once the hub says «Sent» the next Ask opens, without the focus', async () => {
     questions('q-s-1')
     await mount([ticketAsk()])

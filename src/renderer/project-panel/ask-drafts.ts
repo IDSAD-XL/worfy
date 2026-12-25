@@ -59,8 +59,10 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const isSent = (asks: AskList['asks'] | undefined): boolean => asks?.find((ask) => ask.id === held.chosen)?.sent?.state === 'sent'
     const here = new Set(list.asks.map((ask) => ask.id))
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
-    if (chosen === held.chosen && [held.words, held.problems].every((all) => Object.keys(all).every((id) => here.has(id)))) return held
-    const kept = (all: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(all).filter(([id]) => here.has(id)))
+    // An Ask the list before did not have is a new one: what is kept by its id came late, from the one that went.
+    const stays = (id: string): boolean => here.has(id) && before?.asks.some((ask) => ask.id === id) !== false
+    if (chosen === held.chosen && [held.words, held.problems].every((all) => Object.keys(all).every(stays))) return held
+    const kept = (all: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(all).filter(([id]) => stays(id)))
     return { ...held, chosen, words: kept(held.words), problems: kept(held.problems) }
   })
 }
