@@ -21,7 +21,8 @@ const BIN = join(REPO, 'harness', 'bin')
 const WINDOWS = process.platform === 'win32'
 // Apart from the user before them: check-personal reads the two together as an address of a person.
 const [GITHUB, GITLAB] = ['github.com', 'gitlab.com']
-const { sameRepository, withoutUser } = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'qmd-copy.cjs')) as {
+const require = createRequire(import.meta.url)
+const { sameRepository, withoutUser } = require(join(REPO, 'harness', 'lib', 'qmd-copy.cjs')) as {
   sameRepository: (one: string, other: string) => boolean
   withoutUser: (text: string) => string
 }
@@ -925,11 +926,12 @@ describe('the copy stays as it is', () => {
     ['a path with a comment', '  mine:\n    path: /x # mine\n'],
     ['a path that goes on in the next line', '  mine:\n    path: /x\n      y\n'],
     ['another indentation', '    mine:\n        path: /x\n'],
+    ['another indentation of the fields', '  mine:\n      path: /x\n'],
   ])('when index.yml has %s, and who reads the copy cannot be told', async (_name, lines) => {
     stale({ collections: ['site-docs'] })
     mkdirSync(dirname(index), { recursive: true })
     writeFileSync(index, `collections:\n${lines}  site-docs:\n    path: ${JSON.stringify(copy)}\n    ignore:\n      - "x/**"\nmodels:\n  embed: e\n`)
-    expect((await script('qmd-sync-main', 'site')).stderr).toMatch(/the copy is not replaced: line \d+ of .*index\.yml is not in the form qmd writes/)
+    expect((await script('qmd-sync-main', 'site')).stderr).toMatch(/the copy is not replaced: line \d+ of .*index\.yml is not in the form qmd writes, so who reads the folder is not known/)
     expect(adrOf(copy)).toBe('decision of client-a')
   })
 
@@ -1237,12 +1239,23 @@ describe('index.yml while another program writes it', () => {
 
   const lines = (...text: string[]): string => `${text.join('\n')}\n`
   it.each([
-    ['a comment behind the name', 2, lines('collections:', '  site-docs: # my notes', '    path: /m')],
-    ['a quoted name', 4, lines('collections:', '  notes:', '    path: /m', '  "site-docs":', '    path: /m')],
-    ['an indent of 4', 2, lines('collections:', '    site-docs:', '        path: /m')],
-    ['a quoted key of the block', 1, lines('"collections":', '  site-docs:', '    path: /m')],
-  ])('a collection that is in index.yml in a form of a person is not given back beside itself: refused, nothing changed: %s', async (_name, line, text) => {
+    ['a comment behind the name', lines('collections:', '  site-docs: # my notes', '    path: /m')],
+    ['a quoted name and key of the block', lines('"collections":', '  notes:', '    path: /m', "  'site-docs' :", '    path: /m')],
+  ])('a collection that is in index.yml in a form of a person is not given back beside itself: nothing to change: %s', async (_name, text) => {
     register('site', [repo('client-a').work], { collections: ['site-docs'] })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, text)
+    const run = await script('qmd-collections', 'site')
+    expect(run).toMatchObject({ code: 0, stderr: '', stdout: expect.stringContaining('nothing to change') as string })
+    expect([readFileSync(index, 'utf8'), backups()]).toEqual([text, []])
+  })
+
+  it.each([
+    ['an indent of 4', ['site-docs'], 2, lines('collections:', '    site-docs:', '        path: /m')],
+    ['an anchor before the name', ['site-docs'], 4, lines('collections:', '  notes:', '    path: /m', '  &a site-docs:', '    path: /m')],
+    ['at the first connection', [], 2, lines('collections:', '    notes:', '        path: /m')],
+  ])('a line that may be any collection: refused before the clone and under the lock, nothing changed: %s', async (_name, collections, line, text) => {
+    register('site', [repo('client-a').work], { collections })
     mkdirSync(dirname(index), { recursive: true })
     writeFileSync(index, text)
     const refused = { code: 1, stderr: expect.stringContaining(`line ${line} of ${index} is not in the form qmd writes`) as string }
@@ -1284,4 +1297,85 @@ describe('index.yml while another program writes it', () => {
     expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining(`the profile names collections that ${index} does not have: ${missing} — nothing changed`) as string })
     expect([readFileSync(index, 'utf8'), existsSync(copy)]).toEqual(['collections: {}\n', false])
   })
+})
+
+describe('index.yml in a form of a person: qmd reads every other collection as before, or the file stays', () => {
+  // The parser of electron-builder: the Harness has none, and qmd's own is not here.
+  const { load } = ['app-builder-lib', 'js-yaml'].reduce((from, name) => createRequire(from.resolve(name)), createRequire(require.resolve('electron-builder')))('js-yaml') as { load: (text: string) => Record<string, unknown> | undefined }
+  const notes = '  notes:\n    path: /m\n    pattern: "**/*.md"\n'
+  const models = 'models:\n  embed: e\n'
+
+  it.each<[string, string, line: number]>([
+    ['a byte order mark', `\uFEFFcollections:\n${notes}`, 1],
+    ['a byte order mark before a comment', `\uFEFF# mine\ncollections:\n${notes}`, 1],
+    ['a root with an indent', ' collections:\n   notes:\n     path: /m\n', 1],
+    ['JSON', '{"collections": {"notes": {"path": "/m"}}}\n', 1],
+    ['JSON over several lines', '{\n  "collections": {\n    "notes": {"path": "/m"}\n  }\n}\n', 1],
+    ['JSON behind ---', '--- {collections: {notes: {path: /m}}}\n', 1],
+    ['an anchor before the key', `&c collections:\n${notes}`, 1],
+    ['a tag before a name', `collections:\n  !!str notes:\n    path: /m\n`, 2],
+    ['a name with ?', `collections:\n  ? notes\n  : path: /m\n`, 2],
+    ['a key with ?', `? collections\n:\n${notes}`, 1],
+    ['an escape in the key', `"\\x63ollections":\n${notes}`, 1],
+    ['an indent of 4', `${models}collections:\n    notes:\n        path: /m\n`, 4],
+    ['an indent of 1', 'collections:\n notes:\n  path: /m\n', 2],
+    ['two documents', `collections:\n${notes}---\n${models}`, 5],
+    ['the end of a document', `collections:\n${notes}...\n`, 5],
+    ['--- and no collections', `---\n${models}`, 1],
+    ['a value that keeps the lines behind it', `collections:\n${notes}    update: |+\n      git pull\n\n${models}`, 5],
+    ['a value up to the end of the file', `collections:\n${notes}    update: |\n      git pull`, 5],
+    ['line ends of the old Mac behind a comment', '# mine\rcollections:\r  notes:\r    path: /m\r', 1],
+    ['a second collections:', `collections:\n${notes}collections:\n`, 5],
+  ])('refused with the line, the file is as it was: %s', async (_name, text, line) => {
+    const run = await connect(text)
+    expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining(`line ${line} of ${index} `) as string })
+    expect([run.stderr.includes('nothing changed'), run.stderr.includes('byte order mark')]).toEqual([true, text.startsWith('\uFEFF')])
+    expect([readFileSync(index, 'utf8'), readdirSync(dirname(index)), existsSync(join(home, '.cache', 'qmd', 'refresh.lock'))]).toEqual([text, ['index.yml'], false])
+  })
+
+  it.each([
+    ['as qmd writes it', `collections:\n${notes}${models}`],
+    ['no file text', ''],
+    ['no collections', `# mine\n${models}`],
+    ['collections: {}', `---\ncollections: {}\n${models}`],
+    ['a space before the colon', `collections :\n${notes}`],
+    ['the key in quotes', `"collections":\n${notes}`],
+    ['a comment behind the key', `collections: # mine\n${notes}`],
+    ['a comment behind a name', 'collections:\n  notes: # mine\n    path: /m # there\n'],
+    ['a name in quotes', `collections:\n  'my notes':\n    path: /m\n`],
+    ['a collection on one line', `collections:\n  mine: { path: /x }\n${notes}`],
+    ['fields with an indent of 6', 'collections:\n  notes:\n      path: /m\n'],
+    ['an update: of several lines, as qmd writes it', `collections:\n${notes}    update: |-\n      git pull\n\n      # then\n      ./build: all\n${models}`],
+    ['the same at the end, without a last line end', `collections:\n${notes}    update: |-\n      git pull\n      ./build`],
+    ['a plain value that goes on', `collections:\n${notes}    update: git pull &&\n      ./build\n`],
+    ['lists of a person', `ignore:\n- a\n- b: c\ncollections:\n${notes}    ignore:\n    - "x/**"\n`],
+    ['text that looks like the key', `about: |\n  collections:\n    notes:\ncollections:\n${notes}`],
+    ['line ends of Windows', `collections:\n${notes}${models}`.replaceAll('\n', '\r\n')],
+    ['no last line end', `collections:\n${notes}`.trimEnd()],
+  ])('written, and the rest is read as before: %s', async (_name, text) => {
+    const run = await connect(text)
+    expect(run.code, run.stderr).toBe(0)
+    const [before, after] = [load(text) ?? {}, load(readFileSync(index, 'utf8'))!]
+    const own = Object.fromEntries(['site-docs', 'site-tickets', 'site-memory'].map((name) => [name, { path: expect.any(String) as string, pattern: expect.any(String) as string }]))
+    expect(after).toEqual({ ...before, collections: { ...(before.collections as object | undefined), ...own } })
+  })
+
+  it('a collection of the Project itself that is left there: someone else\'s, not a second one of its name', async () => {
+    const text = 'collections:\n  site-docs: # old\n    path: >-\n      /old\n'
+    expect(await connect(text)).toMatchObject({ code: 1, stderr: expect.stringContaining("site-docs in") as string })
+    expect(readFileSync(index, 'utf8')).toBe(text)
+  })
+
+  /** qmd-collections of a Silent mode Project that is not connected yet, over index.yml with `text`: no copy, and a qmd that does nothing. */
+  async function connect(text: string): Promise<Run> {
+    const folder = join(root, 'workflow')
+    mkdirSync(folder)
+    mkdirSync(join(root, 'work'))
+    register('site', [join(root, 'work')])
+    amend('site', { mode: 'silent', workflow: { folder } })
+    writeFileSync(join(root, 'bin', 'qmd'), '#!/usr/bin/env node\n', { mode: 0o755 })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, text)
+    return script('qmd-collections', 'site')
+  }
 })

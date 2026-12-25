@@ -514,7 +514,10 @@ repo "$T/q7"; repo "$T/q8"
 draft q7 full null "$T/q7" >"$T/q7.json"
 # q8: the draft itself names the collections.
 draft q8 full null "$T/q8" | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); d.profile.qmd = { collections: ["q8-docs"] }; process.stdout.write(JSON.stringify(d))' >"$T/q8.json"
-for q in q7 q8; do
+# q9: it names none, in so many words.
+repo "$T/q9"
+draft q9 full null "$T/q9" | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); d.profile.qmd = { collections: [] }; process.stdout.write(JSON.stringify(d))' >"$T/q9.json"
+for q in q7 q8 q9; do
     env PROJECT_CONNECT_QMD="$QMD_STUB" PROJECT_CONNECT_QMD_BIN="$(stub_bin "$T/bin/qmd-gave-up")" "$CONNECT" <"$T/$q.json" >"$T/$q.out" 2>&1
     grep -qF '"status": "skipped"' "$T/$q.out" && grep -qF 'qmd-collections failed: refresh.lock is held for over 120 s, nothing changed' "$T/$q.out" && grep -q 'another-docs' "$T/qmd/index.yml" \
         && ok "$q: index.yml written by another project meanwhile is not taken for this one's collections" || bad "$q: $(cat "$T/$q.out")"
