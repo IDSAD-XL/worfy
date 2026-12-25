@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
-import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpToolAsk, mcpToolResponse, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpInputNotice, mcpToolAsk, mcpToolResponse, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
@@ -853,6 +853,9 @@ describe('the approval of an MCP tool call (approvals.ts)', () => {
     expect(isMcpToolApproval(asking({ mode: 'url' }))).toBe(false)
     expect(isMcpToolApproval(asking({ _meta: null }))).toBe(false)
     expect(isMcpToolApproval(asking({}, { codex_approval_kind: 'tool_suggestion' }))).toBe(false)
+    // An MCP server can put the mark on a form of its own: one with fields asks the person for input.
+    expect(isMcpToolApproval(asking({ requestedSchema: { type: 'object', properties: { team: { type: 'string' } } } }))).toBe(false)
+    expect(isMcpToolApproval(asking({ requestedSchema: { type: 'object' } }))).toBe(false)
   })
 
   it('finds the call by the server, the tool and the arguments; two alike are none', () => {
@@ -866,20 +869,57 @@ describe('the approval of an MCP tool call (approvals.ts)', () => {
     const request = asking({ message: 'Allow Mail to send a message?' })
     expect(mcpToolAsk(request, [call('a')])).toMatchObject({ subject: 'mcp__capture__echo', toolUseId: 'a', description: 'Allow Mail to send a message?' })
     expect(ids(request, [call('a')])).toEqual(['accept', 'acceptForSession', 'decline'])
-    expect(mcpToolAsk(request, [])).toMatchObject({ subject: 'a tool of the MCP server capture', toolName: 'mcpToolCall', toolUseId: null, title: 'Codex wants to call a tool of the MCP server capture', input: { text: 'hello' } })
+    expect(mcpToolAsk(request, [])).toMatchObject({ subject: 'a tool of the MCP server capture', toolName: 'mcpToolCall', toolUseId: null, title: 'Codex wants to call a tool of the MCP server capture', input: { server: 'capture', arguments: { text: 'hello' } } })
     expect(ids(request)).toEqual(['accept', 'decline'])
   })
 
   it('takes the arguments from the call when the request leaves them out, and an answer for the Session only as Codex offers it', () => {
     expect(mcpToolAsk(asking({}, { tool_params: undefined }), [call('a')]).input).toEqual({ text: 'hello' })
     expect(mcpToolAsk(asking({}, { tool_params: undefined }), []).input).toEqual({})
+    expect(mcpToolAsk(asking({ message: 'Allow it?' }, { tool_params: undefined }), []).input).toEqual({ server: 'capture', arguments: {} })
     expect(ids(asking({}, { persist: 'session' }))).toEqual(['accept', 'acceptForSession', 'decline'])
     expect(ids(asking({}, { persist: 'always' }))).toEqual(['accept', 'decline'])
     expect(ids(asking({}, { persist: undefined }))).toEqual(['accept', 'decline'])
   })
 
-  it('spells out hidden characters in the title', () => {
+  it('spells out hidden characters in the title, in a question in other words and in the notice of a declined form', () => {
     expect(mcpToolAsk(asking({ serverName: 'cap\u202eture' }), []).title).toBe('Codex wants to call the tool echo of the MCP server cap\\u202Eture')
+    expect(mcpToolAsk(asking({ message: 'Allow the capture MCP server to run tool "ec\u202eho"?' }), []).title).toBe('Codex wants to call the tool ec\\u202Eho of the MCP server capture')
+    expect(mcpToolAsk(asking({ message: 'Allow Mail to send\u202e a message?' }), []).description).toBe('Allow Mail to send\\u202E a message?')
+    expect(mcpInputNotice('cap\u202eture')).toContain('The MCP server cap\\u202Eture asked for input')
+  })
+
+  it('takes the name of a tool whole, quotes in it too', () => {
+    expect(mcpToolAsk(asking({ message: 'Allow the capture MCP server to run tool "a" and "b"?' }), []).subject).toBe('mcp__capture__a" and "b')
+  })
+
+  it('names what an answer for the Session covers: the tool, not this one call (rule of ticket 253)', () => {
+    expect(mcpToolAsk(asking(), []).options).toEqual([
+      { id: 'accept', label: 'Accept', kind: 'allow' },
+      { id: 'acceptForSession', label: 'Accept this tool for this Session', kind: 'allow_always' },
+      { id: 'decline', label: 'Decline', kind: 'deny' },
+    ])
+  })
+
+  it('the running calls are those of the thread asked about; one its turn left open is gone with the turn', () => {
+    const items = new CodexItems(CONTEXT)
+    const start = (threadId: string, turnId: string, item: unknown) => ({ method: 'item/started', params: { threadId, turnId, startedAtMs: 1, item } }) as ServerNotification
+    const over = (threadId: string, turnId: string, status = 'interrupted') => ({ method: 'turn/completed', params: { threadId, turn: { id: turnId, items: [], status } } }) as unknown as ServerNotification
+    const running = (threadId: string) => items.mcpCalls(threadId).map((each) => each.id)
+    items.take(start('thr_fake_1', 'turn_1', call('main_1')))
+    items.take(start('thr_fake_1', 'turn_1', { type: 'commandExecution', id: 'cmd_1', command: 'ls', cwd: '/fake/project', status: 'inProgress' }))
+    items.follow(start('thr_sub_1', 'turn_sub_1', call('sub_1')))
+    items.follow(start('thr_sub_1', 'turn_sub_2', call('sub_2')))
+    items.follow(start('thr_sub_2', 'turn_sub_3', call('sub_3')))
+    expect(['thr_fake_1', 'thr_sub_1', 'thr_sub_2'].map(running)).toEqual([['main_1'], ['sub_1', 'sub_2'], ['sub_3']])
+    // A Subagent in the background works on after the Session's own turn.
+    items.take(over('thr_fake_1', 'turn_1'))
+    expect(['thr_fake_1', 'thr_sub_1', 'thr_sub_2'].map(running)).toEqual([[], ['sub_1', 'sub_2'], ['sub_3']])
+    expect(items.item('cmd_1')).toBeDefined()
+    items.follow(over('thr_sub_1', 'turn_sub_1'))
+    expect(['thr_sub_1', 'thr_sub_2'].map(running)).toEqual([['sub_2'], ['sub_3']])
+    items.follow({ method: 'thread/closed', params: { threadId: 'thr_sub_1' } } as ServerNotification)
+    expect(['thr_sub_1', 'thr_sub_2'].map(running)).toEqual([[], ['sub_3']])
   })
 
   it('every answer passes the schema of McpServerElicitationRequestResponse, and Accept is the recorded one', () => {

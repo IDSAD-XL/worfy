@@ -42,21 +42,32 @@ Red test: `worfy-orch/scans/pictures/zz-probe-pic-codex.test.ts`.
 
 ## Итог
 
-В presets «Read only» и «Auto» Codex теперь спрашивает о вызове MCP tool обычной карточкой: tool `mcp__<server>__<tool>`, строка «Codex wants to call the tool … of the MCP server …», аргументы, Accept и Decline. «Accept for this Session» есть, когда его предлагает Codex.
+В presets «Read only» и «Auto» Codex теперь спрашивает о вызове MCP tool обычной карточкой: tool `mcp__<server>__<tool>`, строка «Codex wants to call the tool … of the MCP server …», аргументы, Accept и Decline. «Accept this tool for this Session» есть, когда его предлагает Codex и имя tool-а известно.
 
 **Как устроено.**
-- Вопрос Codex — elicitation, и ответ на него своей формы: `{action, content, _meta}`. Accept совпадает с живой записью. «Accept for this Session» — это accept с `_meta: {persist: "session"}`: значение взято из исходников Codex 0.166.0 (`mcp_approval_meta.rs`, `mcp_tool_call.rs`), в живой записи такого ответа нет.
+- Вопрос Codex — elicitation, и ответ на него своей формы: `{action, content, _meta}`. Accept совпадает с живой записью. «Accept this tool for this Session» — это accept с `_meta: {persist: "session"}`: значение взято из исходников Codex 0.166.0 (`mcp_approval_meta.rs`, `mcp_tool_call.rs`), в живой записи такого ответа нет.
 - Ответ «на Session» помнит сам Codex, gate worfy его не запоминает. Поэтому после Restart, когда имя server-а может вести к другому, Codex спросит снова. Ответ действует на tool с любыми аргументами: так считает Codex, и так написано в docs.
-- Запрос не называет вызов, а имя tool-а стоит только в тексте вопроса. Вызов ищется среди идущих по server-у, tool-у и аргументам; два одинаковых — карточка без привязки к строке вызова. Если tool назвать нельзя, «Accept for this Session» не предлагается.
+- Запрос не называет вызов, а имя tool-а стоит только в тексте вопроса. Вызов ищется среди идущих в том же thread-е по server-у, tool-у и аргументам; два одинаковых — карточка без привязки к строке вызова. Если tool назвать нельзя, ответ на Session не предлагается, а карточка и уведомление называют server.
 - «Decline and stop the turn» нет: на `cancel` Codex пропускает только сам вызов, ход идёт дальше.
 
 **Без человека.**
 - Off и Shadow отклоняют, как команду. On: policy не знает ни одного MCP tool и на Claude Code откладывает такой вызов для владельца (`unknown-tool`); на Codex теперь так же. Сама policy не менялась и ни одного вызова не разрешает.
-- Запуск по расписанию: вызов tool-а Integration отклоняется сразу и в On, с правилом `scheduled-write`. Тикет ссылается на правило 373, но guard из 373 видит только команды; до этого тикета такой вызов отклоняла ошибка worfy. Отклоняются все вызовы Integration-а, о которых Codex спросил: о tool-ах, помеченных «только чтение», он сам не спрашивает.
+- Запуск по расписанию: вызов tool-а Integration, о котором Codex спросил, отклоняется сразу и в On, с правилом `scheduled-write`. О tool-ах, помеченных «только чтение», Codex не спрашивает.
+- **Сегодня этот отказ не срабатывает.** Запуск без человека всегда идёт в Full access с `approvalPolicy: never`: Codex выполняет вызов сам и ничего не спрашивает. Так было и до этого тикета. Integration не попадает в такой запуск, только если у неё выключен «Available to Autopilot» (`givenTo` в `src/main/integrations/session-set.ts`). Guard из тикета 373 видит только команды. Нужен ли более строгий запрет, решает владелец: права этот тикет не менял.
 - В журнал идёт имя tool-а, без аргументов. Аргумент с именем `command` командой не считается.
 
 **Одна карточка на вызов.** `profile_propose` Codex по-прежнему не спрашивает. О записи через Integration worfy сам не спрашивает нигде, второй карточки нет. `autopilot_start` на «Read only» и «Auto» даёт карточку Codex, а потом своё подтверждение запуска, как в Claude Code при «Ask before tools».
 
-**Форма или страница от самого MCP server-а** отклоняется ответом `decline`, а Session пишет: «The MCP server … asked for input, which worfy does not show here: the request was declined.»
+**Форма с полями или страница от самого MCP server-а** отклоняется ответом `decline`, а Session пишет: «The MCP server … asked for input, which worfy does not show here: the request was declined.»
 
 Проверено на fake app-server. Настоящий Codex не запускался, e2e тоже.
+
+### Review
+
+Три reviewer-а, замечаний high и med нет. Одиннадцать мелких исправлены:
+- Форма с полями не считается одобрением вызова, даже если MCP server поставил на неё метку Codex.
+- Вопрос Codex на карточке показывает скрытые символы. Неназванный вызов в уведомлении читается «A tool of the MCP server …», без аргументов.
+- Ответ на Session называется «Accept this tool for this Session»: он действует на tool с любыми аргументами.
+- Вызов ищется только в thread-е запроса. Вызов, прерванный Interrupt-ом, забывается с концом своего хода, и следующий такой же находится.
+- Test-ы: один ответ на запрос после Interrupt и закрытия, имя tool-а с кавычками, скрытые символы в имени tool-а и server-а. Отклонённый вызов в fixture заканчивается ошибкой, как у Codex.
+- Docs и этот «Итог» прямо говорят, когда отказ в запуске по расписанию не действует.

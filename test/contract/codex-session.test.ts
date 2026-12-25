@@ -931,7 +931,7 @@ const MCP_DECLINED = { action: 'decline', content: null, _meta: null }
 const MCP_CANCELLED = { action: 'cancel', content: null, _meta: null }
 
 describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket 414)', () => {
-  it('opens a permission request with the server, the tool and the arguments; Accept, Accept for this Session and Decline go back in the form Codex reads', async () => {
+  it('opens a permission request with the server, the tool and the arguments; Accept, Accept this tool for this Session and Decline go back in the form Codex reads', async () => {
     const at = fake('mcp-approval')
     const session = await live(at)
     await session.handle.send(message('Create a Card'))
@@ -948,7 +948,7 @@ describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket
     })
     expect(first.request.options).toEqual([
       { id: 'accept', label: 'Accept', kind: 'allow' },
-      { id: 'acceptForSession', label: 'Accept for this Session', kind: 'allow_always' },
+      { id: 'acceptForSession', label: 'Accept this tool for this Session', kind: 'allow_always' },
       { id: 'decline', label: 'Decline', kind: 'deny' },
     ])
     first.answer('accept')
@@ -967,6 +967,12 @@ describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket
     ])
     expect(RECORDED_MCP.answer).toEqual(MCP_ACCEPTED)
     expect(session.events.filter((event) => event.type === 'unknown' || event.type === 'notice')).toEqual([])
+    // The transcript says what became of each call: the declined one failed.
+    expect(session.events.filter((event) => event.type === 'tool_result')).toEqual([
+      { type: 'tool_result', toolUseId: 'mcp_1', content: 'done', isError: false, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'mcp_2', content: 'user rejected MCP tool call', isError: true, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'mcp_3', content: 'done', isError: false, parentToolUseId: null },
+    ])
   })
 
   it('the gate remembers no answer for the Session: Codex keeps it, and what Codex asks again opens a card again', async () => {
@@ -1023,6 +1029,62 @@ describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket
     expect(closed.asks[0]?.request.signal.aborted).toBe(true)
     await eventually(() => closing.spawnedChildren.every(hasExited), 'the process exited')
     expect(closing.answers()).toEqual([{ id: 1, result: MCP_CANCELLED }])
+  })
+
+  it('an answered request gets one answer: an Interrupt or a close after it sends no second one, for a command too', async () => {
+    for (const [script, accepted] of [
+      ['mcp-approval-interrupt', MCP_ACCEPTED],
+      ['approval-interrupt', { decision: 'accept' }],
+    ] as const) {
+      for (const end of ['interrupt', 'close'] as const) {
+        const at = fake(script)
+        const session = await live(at)
+        await session.handle.send(message('Create a Card'))
+        await eventually(() => session.asks.length === 1, 'the approval')
+        session.asks[0]?.answer('accept')
+        await eventually(() => at.answers().length === 1, 'the answer')
+        if (end === 'interrupt') {
+          await session.handle.interrupt()
+          await session.until(isResult, 'the result')
+        }
+        session.handle.close()
+        await eventually(() => at.spawnedChildren.every(hasExited), 'the process exited')
+        expect(at.answers()).toEqual([{ id: 1, result: accepted }])
+      }
+    }
+  })
+
+  it('a call an Interrupt cut off is over with its turn: the same call in the next turn is found', async () => {
+    const at = fake('mcp-approval-interrupt')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the approval')
+    await session.handle.interrupt()
+    await session.until(isResult, 'the result')
+    await session.handle.send(message('Try again'))
+    await eventually(() => session.asks.length === 2, 'the approval of the next turn')
+    expect(session.asks.map((ask) => ask.request.toolUseId)).toEqual(['mcp_1', 'mcp_2'])
+  })
+
+  it('two Subagents and the main agent with the same call at once: each request names the call of its own thread', async () => {
+    const same = (n: number): string => {
+      const at = { threadId: `thr_sub_${n}`, turnId: `turn_sub_${n}` }
+      const item = { type: 'mcpToolCall', id: `mcp_sub_${n}`, server: 'capture', tool: 'echo', status: 'inProgress', arguments: { text: 'hello' }, result: null, error: null, durationMs: null }
+      const lines = [
+        { method: 'item/started', params: { ...at, startedAtMs: 1793000000000, item } },
+        { id: `sub-${n}`, method: 'mcpServer/elicitation/request', params: { ...RECORDED_MCP.params, ...at } },
+      ]
+      return lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+    }
+    const at = fake('mcp-approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: same(1) + same(2) })
+    const session = await live(at)
+    await session.handle.send(message('Delegate the Card'))
+    await eventually(() => session.asks.length === 3, 'the three approvals')
+    expect(session.asks.map(({ request }) => [request.agent, request.toolUseId])).toEqual([
+      [null, 'mcp_1'],
+      ['thr_sub_1', 'mcp_sub_1'],
+      ['thr_sub_2', 'mcp_sub_2'],
+    ])
   })
 
   it('withdraws a request Codex resolved itself, and answers nothing', async () => {
@@ -1083,9 +1145,10 @@ describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket
       await session.until(isResult, 'the result')
       expect(session.asks).toEqual([])
       expect(session.refused).toEqual([])
-      expect(at.answers()).toEqual([1, 2].map((id) => ({ id, result: MCP_DECLINED })))
+      // The third is a form with fields under the mark of Codex's own approval.
+      expect(at.answers()).toEqual([1, 2, 3].map((id) => ({ id, result: MCP_DECLINED })))
       const said = { type: 'notice', kind: 'notification', text: 'The MCP server capture asked for input, which worfy does not show here: the request was declined.' }
-      expect(session.events.filter((event) => event.type === 'notice' || event.type === 'unknown')).toEqual([said, said])
+      expect(session.events.filter((event) => event.type === 'notice' || event.type === 'unknown')).toEqual([said, said, said])
     }
   })
 })

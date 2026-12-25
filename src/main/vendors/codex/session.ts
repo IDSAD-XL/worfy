@@ -837,7 +837,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // An approval of another thread is a Subagent's, which works on after the Session's own turn (worfy-polish ticket 408).
     const { threadId, turnId } = request.params
     const agent = this.threadId !== '' && threadId !== this.threadId ? threadId : null
-    const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls()) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
+    const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls(threadId)) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
     if (this.opts.unattended) {
       const approval = this.opts.approval
       const mode = approvalMode(approval, 'codex')

@@ -269,20 +269,32 @@ export const mcpInputNotice = (server: string): string => `The MCP server ${visi
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 
-/** Whether an elicitation is Codex's approval of one call of an MCP tool (codex-rs, mcp_approval_meta.rs of 0.166.0). */
-export const isMcpToolApproval = (request: McpElicitation): boolean => request.params.mode === 'form' && record(request.params._meta)['codex_approval_kind'] === 'mcp_tool_call'
+/** Whether the form of an elicitation has no field to fill in. */
+const asksNothing = (schema: { properties?: unknown }): boolean => typeof schema.properties === 'object' && schema.properties !== null && Object.keys(schema.properties).length === 0
+
+/**
+ * Whether an elicitation is Codex's approval of one call of an MCP tool (codex-rs, mcp_approval_meta.rs of 0.166.0): its
+ * form has no fields. Codex passes on a form of an MCP server with the server's own `_meta`, so the mark alone does not
+ * tell: one with fields asks the person for input.
+ */
+export const isMcpToolApproval = (request: McpElicitation): boolean =>
+  request.params.mode === 'form' && record(request.params._meta)['codex_approval_kind'] === 'mcp_tool_call' && asksNothing(record(request.params.requestedSchema))
+
+/** What "Accept for this Session" of an MCP tool call is called: it covers more than the call the card shows (worfy-polish ticket 253). */
+const MCP_SESSION_LABEL = 'Accept this tool for this Session'
 
 /** The question Codex words itself, which names the tool; one of a connector may have other words (mcp_tool_call.rs of 0.166.0). */
 const MCP_QUESTION = / to run tool "(.+)"\?$/su
 
 /**
  * The permission request of an MCP tool call, without its signal; the tool is named `mcp__<server>__<tool>`, as its call
- * in the transcript (items.ts, toolUse). `running`: the MCP calls that run now. The request names the server and the
- * arguments; the tool only in its question, and the call not at all: the call is the one running call it fits, none when
- * two fit alike.
+ * in the transcript (items.ts, toolUse). `running`: the MCP calls that run now in the thread that asks. The request names
+ * the server and the arguments; the tool only in its question, and the call not at all: the call is the one running call
+ * it fits, none when two fit alike. One whose tool nothing names is `mcpToolCall`, with the server beside the arguments in
+ * its input, which words it (codexRequestWords of src/shared/agent/codex-request.ts).
  *
  * "Accept for this Session" is offered when Codex offers it (`persist`) and worfy can name the tool. Codex keeps that
- * answer itself, for the tool with any arguments, until its process ends; the gate remembers nothing (`remember` null),
+ * answer itself, for the tool with any arguments, until its process ends, so its label names the tool; the gate remembers nothing (`remember` null),
  * so after a Restart, when the server's name may lead elsewhere, Codex asks again. `always` is never offered: it writes
  * to the person's config. Nor is "Decline and stop the turn": Codex skips the call alone on either refusal.
  */
@@ -295,18 +307,19 @@ export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[])
   const call = calls.length === 1 ? calls[0] : undefined
   const tool = named ?? call?.tool
   const name = tool === undefined ? 'mcpToolCall' : `mcp__${server}__${tool}`
+  const args = params ?? call?.arguments ?? {}
   const session = tool !== undefined && [meta['persist']].flat().includes('session')
   return {
     subject: tool === undefined ? `a tool of the MCP server ${server}` : name,
     remember: null,
     toolName: name,
     toolUseId: call?.id ?? null,
-    input: params ?? call?.arguments ?? {},
+    input: tool === undefined ? { server, arguments: args } : args,
     title: `Codex wants to call ${tool === undefined ? 'a tool' : `the tool ${visible(tool)}`} of the MCP server ${visible(server)}`,
-    description: named === undefined ? text(message) : null,
+    description: named === undefined && text(message) !== null ? visible(message) : null,
     blockedPath: null,
     suggestions: [],
-    options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option })),
+    options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option, ...(option.kind === 'allow_always' ? { label: MCP_SESSION_LABEL } : {}) })),
   }
 }
 

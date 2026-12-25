@@ -114,7 +114,8 @@ about a request it refused with Auto-approval off. A request for network access 
 `Network access to <host> (<protocol>)`, with a command or without one. A request to send input to a command that runs
 already has the line `Input to a running command`, and its title says "Codex wants to send input to a running command".
 Needs you, the notification and the Orchestrator's status block word these two the same way: `Input to a running command:
-<text>`, and for network access without a command its line. Hidden characters are spelled out as `\uXXXX`, as on
+<text>`, and for network access without a command its line. A call of an MCP tool that worfy cannot name is `A tool of the
+MCP server <server>` there. Hidden characters are spelled out as `\uXXXX`, as on
 every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,
 in its order:
 
@@ -134,11 +135,12 @@ of these: Codex sends it without a command and a folder. Interrupt, closing the 
 server, unless the server marks the tool as safe (as only reading, for one): the tools of worfy (Canvas, Browser), of an
 Integration and of the person's own servers alike. The card names the call `mcp__<server>__<tool>`, as its row in the transcript does, says
 "Codex wants to call the tool <tool> of the MCP server <server>" and shows the arguments. When Codex words its question
-another way, the card shows the question. The answers:
+another way, the card shows the question, and worfy takes the tool from the call that runs in the same thread; when that
+does not tell either, the card names the server alone. The answers:
 
 - Accept: this one call.
-- Accept for this Session, when Codex offers it: this tool of this server, with any arguments. Codex keeps the answer
-  itself, until its process ends, so after a Restart it asks again. An answer for good, which Codex would write into its
+- Accept this tool for this Session, when Codex offers it and worfy knows the tool: this tool of this server, with any
+  arguments. Codex keeps the answer itself, until its process ends, so after a Restart it asks again. An answer for good, which Codex would write into its
   config, is not offered.
 - Decline: refuses the call, and the turn goes on. There is no "Decline and stop the turn" here, since Codex stops no turn
   for a refused MCP call.
@@ -146,7 +148,7 @@ another way, the card shows the question. The answers:
 A request of a Subagent ends with the turn of that Subagent, as its other requests do. An unattended Session answers by
 [Auto-approval](auto-approval.md#during-a-run).
 
-An MCP server can also ask the person for input itself, with a form or a page to open. worfy has no form for it: the
+An MCP server can also ask the person for input itself, with a form to fill in or a page to open. worfy has no form for it: the
 request is declined, and the Session says "The MCP server <server> asked for input, which worfy does not show here: the
 request was declined."
 

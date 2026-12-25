@@ -6,4 +6,5 @@
 {"notify":"turn/started","params":{"threadId":"thr_fake_1","turn":{"id":"turn_1","items":[],"status":"inProgress","startedAt":1793000000}}}
 {"request":"mcpServer/elicitation/request","params":{"threadId":"thr_fake_1","turnId":"turn_1","serverName":"capture","mode":"form","_meta":null,"message":"Which team?","requestedSchema":{"type":"object","properties":{"team":{"type":"string"}}}}}
 {"request":"mcpServer/elicitation/request","params":{"threadId":"thr_fake_1","turnId":"turn_1","serverName":"capture","mode":"url","_meta":{"codex_approval_kind":"mcp_tool_call"},"message":"Sign in","url":"https://auth.example/x","elicitationId":"el_1"}}
+{"request":"mcpServer/elicitation/request","params":{"threadId":"thr_fake_1","turnId":"turn_1","serverName":"capture","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call"},"message":"Allow the capture MCP server to run tool \"echo\"?","requestedSchema":{"type":"object","properties":{"team":{"type":"string"}}}}}
 {"notify":"turn/completed","params":{"threadId":"thr_fake_1","turn":{"id":"turn_1","items":[],"status":"completed","startedAt":1793000000,"completedAt":1793000003,"durationMs":3000}}}

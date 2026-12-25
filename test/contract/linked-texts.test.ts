@@ -407,6 +407,10 @@ describe('a notification', () => {
     // A parked one quotes neither: its note may stand on the lock screen.
     expect(tell(parked(stdin))).toEqual(['Parked: Input to a running command in Session', 'Parked: Input to a running command in Session'])
     expect(tell(parked(network))).toEqual(['Parked: Network access in Session', 'Parked: Network access in Session'])
+    // A call of an MCP tool worfy cannot name (worfy-polish ticket 414): its server, never the arguments.
+    const unnamed = permission({ server: `one\u202E.${BY_HAND}`, arguments: { text: 'an argument' } }, 'mcpToolCall')
+    expect(tell(unnamed)).toEqual([`Needs permission: A tool of the MCP server one\\u202E.${BY_HAND}`, 'Needs permission: A tool of the MCP server one\\u202E.‹SECRET_1›'])
+    expect(tell(parked(unnamed))).toEqual([`Parked: A tool of the MCP server one\\u202E.${BY_HAND} in Session`, 'Parked: A tool of the MCP server one\\u202E.‹SECRET_1› in Session'])
     // To run a command, with network access too: as any call.
     expect(tell(codex({ command: 'ls', network: { host: 'a.example', protocol: 'https' } }))[0]).toContain('Needs permission: commandExecution {')
   })

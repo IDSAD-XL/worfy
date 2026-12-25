@@ -29,10 +29,10 @@ Code: `src/main/vendors/codex/session.ts:825-840` · key lines: 826, 828, 840
     // An approval of another thread is a Subagent's, which works on after the Session's own turn (worfy-polish ticket 408).
     const { threadId, turnId } = request.params
     const agent = this.threadId !== '' && threadId !== this.threadId ? threadId : null
-    const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls()) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
+    const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls(threadId)) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
 ```
 
-- Что делает: одобрение вызова идёт дальше тем же путём, что команда и правка файла: карточка, thread Subagent-а, отказ без человека. Форму или страницу, о которой просит сам MCP server, отклоняет ответом `decline` и пишет об этом строку в Session.
+- Что делает: одобрение вызова идёт дальше тем же путём, что команда и правка файла: карточка, thread Subagent-а, отказ без человека. Форму с полями или страницу, о которой просит сам MCP server, отклоняет ответом `decline` и пишет об этом строку в Session.
 - Почему здесь: ticket называет `asked` в этом файле; общий путь даёт запросу правила тикета 408 без второй копии.
 - Без него: любой такой запрос получает ошибку, и человека никто не спрашивает.
 - Требование: [Что делаем](../issues/414-codex-спрашивает-о-вызове-mcp-tool-карточкой.md#что-делаем)
@@ -40,7 +40,7 @@ Code: `src/main/vendors/codex/session.ts:825-840` · key lines: 826, 828, 840
 
 ## 3. Карточка
 
-Code: `src/main/vendors/codex/approvals.ts:289-311` · key lines: 294, 298, 301, 309
+Code: `src/main/vendors/codex/approvals.ts:301-324` · key lines: 306, 308, 314, 322
 
 ```ts
 export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[]): Omit<PermissionAsk, 'signal'> {
@@ -52,23 +52,24 @@ export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[])
   const call = calls.length === 1 ? calls[0] : undefined
   const tool = named ?? call?.tool
   const name = tool === undefined ? 'mcpToolCall' : `mcp__${server}__${tool}`
+  const args = params ?? call?.arguments ?? {}
   const session = tool !== undefined && [meta['persist']].flat().includes('session')
   return {
     subject: tool === undefined ? `a tool of the MCP server ${server}` : name,
     remember: null,
     toolName: name,
     toolUseId: call?.id ?? null,
-    input: params ?? call?.arguments ?? {},
+    input: tool === undefined ? { server, arguments: args } : args,
     title: `Codex wants to call ${tool === undefined ? 'a tool' : `the tool ${visible(tool)}`} of the MCP server ${visible(server)}`,
-    description: named === undefined ? text(message) : null,
+    description: named === undefined && text(message) !== null ? visible(message) : null,
     blockedPath: null,
     suggestions: [],
-    options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option })),
+    options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option, ...(option.kind === 'allow_always' ? { label: MCP_SESSION_LABEL } : {}) })),
   }
 }
 ```
 
-- Что делает: называет server, tool и аргументы. Tool берёт из вопроса Codex, а сам вызов ищет среди идущих; два одинаковых — вызов не назван. «Accept for this Session» есть, только когда его предлагает Codex и tool известен.
+- Что делает: называет server, tool и аргументы. Tool берёт из вопроса Codex, а сам вызов ищет среди идущих в том же thread-е; два одинаковых — вызов не назван. «Accept this tool for this Session» есть, только когда его предлагает Codex и tool известен.
 - Почему здесь: ticket называет `approvals.ts`, где собираются карточки остальных запросов Codex.
 - Без него: карточка не знала бы, о каком вызове речь; без `remember: null` ответ «на Session» остался бы в gate worfy и после Restart пропускал бы вызов без вопроса.
 - Требование: [Что делаем](../issues/414-codex-спрашивает-о-вызове-mcp-tool-карточкой.md#что-делаем)
@@ -76,7 +77,7 @@ export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[])
 
 ## 4. Ответ в форме Codex
 
-Code: `src/main/vendors/codex/approvals.ts:314-317` · key lines: 315, 316
+Code: `src/main/vendors/codex/approvals.ts:327-330` · key lines: 328, 329
 
 ```ts
 export function mcpToolResponse(decision: CodexDecision): McpServerElicitationRequestResponse {
@@ -85,7 +86,7 @@ export function mcpToolResponse(decision: CodexDecision): McpServerElicitationRe
 }
 ```
 
-- Что делает: переводит ответ карточки в `action`, `content` и `_meta`. «Accept for this Session» — это accept с `persist: "session"`.
+- Что делает: переводит ответ карточки в `action`, `content` и `_meta`. «Accept this tool for this Session» — это accept с `persist: "session"`.
 - Почему здесь: ответы команд и файлов устроены иначе (`decision`), поэтому форма ответа хранится рядом с каждым открытым запросом.
 - Без него: Codex не прочитал бы ответ, а Interrupt и закрытие оставили бы вызов висеть.
 - Требование: [Готово, когда](../issues/414-codex-спрашивает-о-вызове-mcp-tool-карточкой.md#готово-когда)
@@ -111,9 +112,9 @@ Code: `src/main/vendors/codex/session.ts:880-890` · key lines: 881, 882, 887
 
 - Что делает: policy судит вызов по имени tool-а, а она MCP tools не знает и откладывает их для владельца, как на Claude Code. В запуске по расписанию вызов tool-а Integration отклоняется сразу, без ожидания.
 - Почему здесь: ticket называет `judged` и требует не расширять policy и оставить правило тикета 373.
-- Без него: запись через Integration в запуске по расписанию ждала бы ответа до 60 минут, вместо отказа сразу.
+- Без него: запрос о записи через Integration в запуске по расписанию ждал бы ответа до 60 минут, вместо отказа сразу.
 - Требование: [Что делаем](../issues/414-codex-спрашивает-о-вызове-mcp-tool-карточкой.md#что-делаем)
-- Риски и пробелы test-ов: отклоняется любой вызов Integration-а, о котором Codex спросил, даже если он только читает. Unattended Codex сейчас работает в Full access и об этом не спрашивает.
+- Риски и пробелы test-ов: отклоняется любой вызов Integration-а, о котором Codex спросил, даже если он только читает. Сегодня этот отказ не срабатывает: unattended Codex работает в Full access с `approvalPolicy: never` и ничего не спрашивает. Integration не даёт такому запуску только выключенный «Available to Autopilot».
 
 ## 6. Что сознательно не меняли
 
@@ -123,17 +124,17 @@ Policy, gate и `approval_mode` у `profile_propose`. Ответ «always» не
 
 ## 7. Как проверено
 
-13 contract test-ов красные на прежнем `session.ts` и зелёные с исправлением; новые test-ы с `--repeats 9`, 120 файлов test-ов Codex, permissions и
-Auto-approval, `pnpm typecheck`, `pnpm lint` — exit 0. 27 mutant-ов нового кода красные.
+13 contract test-ов красные на прежнем `session.ts` и зелёные с исправлением; новые test-ы с `--repeats 9`, 122 файла test-ов Codex, permissions и
+Auto-approval, `pnpm typecheck`, `pnpm lint` — exit 0. 46 mutant-ов нового кода красные. Для правок после review 11 test-ов были красными до них.
 
 - Требование: [Готово, когда](../issues/414-codex-спрашивает-о-вызове-mcp-tool-карточкой.md#готово-когда)
 
 ## Проверить себя
 
-### 1. Почему worfy не запоминает «Accept for this Session» сам?
+### 1. Почему worfy не запоминает «Accept this tool for this Session» сам?
 Ответ: Его помнит Codex, пока жив его процесс. После Restart имя server-а может вести к другому, и память worfy пропустила бы вызов без вопроса.
-Строки: `src/main/vendors/codex/approvals.ts:301`
+Строки: `src/main/vendors/codex/approvals.ts:314`
 
 ### 2. Что будет с вызовом Integration-а в запуске по расписанию при Auto-approval On?
-Ответ: Отказ сразу, с правилом `scheduled-write`: policy не спрашивают, карточки нет. Вызов другого MCP server-а откладывается для владельца.
+Ответ: Если Codex спросит, отказ сразу, с правилом `scheduled-write`: policy не спрашивают, карточки нет. Вызов другого MCP server-а откладывается для владельца. Но в Full access, где идут такие запуски, Codex не спрашивает.
 Строки: `src/main/vendors/codex/session.ts:882`, `src/main/vendors/codex/session.ts:887`

@@ -107,8 +107,10 @@ While a run goes on:
   owner's pick is Codex's answer, and a park that ends without one is declined. Codex's request to approve
   a call of an MCP tool ([Vendors](vendors.md)) is answered the same way: declined in Off and Shadow; in On parked
   with the rule `unknown-tool`, since the policy knows no MCP tool, on Claude Code either, with Accept and Decline. In a
-  scheduled run a call of an Integration's tool is refused at once instead, with the rule `scheduled-write`. The journal
-  names the tool, never its arguments. A request Codex withdraws, or one
+  scheduled run a call of an Integration's tool that Codex asks about is refused at once instead, with the rule
+  `scheduled-write`. Today Codex does not ask: a run without a person has Full access, where Codex makes the call without a
+  request, so this refusal keeps no Integration out of a run. Its switch "Available to Autopilot" does: a Session without a
+  person gets no Integration that has it off. The journal names the tool, never its arguments. A request Codex withdraws, or one
   Interrupt cancels, while it is being judged gets no journal line on Codex
   and is not parked; on Claude Code each judged request gets one. An unattended Codex runs in Full access, so it
   asks nothing for now. Each request is judged in the environment the agent's process started with: its
