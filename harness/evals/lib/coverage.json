@@ -35,7 +35,7 @@
     "connect-project-draft": ["skills/connect-project/SKILL.md"],
     "research-local-source": ["skills/research/SKILL.md"],
     "diagnosing-bugs-median": ["skills/diagnosing-bugs/SKILL.md"],
-    "owner-check-fail": ["skills/owner-check/SKILL.md"],
+    "owner-check-fail": ["skills/owner-check/SKILL.md", "skills/owner-check/record.cjs"],
     "grill-with-docs-refunds": ["skills/grill-with-docs/SKILL.md", "skills/grilling/SKILL.md", "skills/domain-modeling/SKILL.md", "skills/domain-modeling/GLOSSARY-FORMAT.md", "skills/domain-modeling/ADR-FORMAT.md"],
     "continuous-audit-severity": ["skills/continuous-audit/SKILL.md"],
     "prototype-ticket-states": ["skills/prototype/SKILL.md", "skills/prototype/LOGIC.md"],
