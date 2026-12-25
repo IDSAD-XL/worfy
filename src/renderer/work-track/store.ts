@@ -115,6 +115,8 @@ export function canGoLater(state: Pick<WorkTrackState, 'period' | 'day'>): boole
 
 /** Bumped by every read: an answer to an older one is for a screen that is no longer there. */
 let asked = 0
+/** The start of the period last read; null before the first read. */
+let askedStart: string | null = null
 
 /** Reads the period on screen for the Project on screen, and its ledger: the work at once, then again with `wait` while sources load. */
 export async function readWorkTrack(): Promise<void> {
@@ -123,6 +125,7 @@ export async function readWorkTrack(): Promise<void> {
   asked += 1
   const mine = asked
   const input = { projectId: state.projectId, period: periodOf(state) }
+  askedStart = input.period.start
   await Promise.all([readWork(mine, input), readPeriodLimits(mine, input)])
 }
 
@@ -202,6 +205,17 @@ export function leaveWorkTrack(projectId: string): void {
 function movePeriod(change: Pick<WorkTrackState, 'period' | 'day'>): Promise<void> {
   useWorkTrack.setState({ ...change, view: undefined, limits: undefined })
   return readWorkTrack()
+}
+
+/**
+ * Reads the period on screen anew when it is not the one last read (worfy-polish 456): a view left open on today's Day,
+ * Week or Month stands on another one after midnight, after a sleep over it, or in another time zone. The view asks this
+ * while it is on screen. A read that failed is not asked again: its period is the one on screen.
+ */
+export function catchUpPeriod(): void {
+  const { projectId, period, day } = useWorkTrack.getState()
+  if (projectId === null || askedStart === null || periodOf({ period, day }).start === askedStart) return
+  void movePeriod({ period, day })
 }
 
 export function setPeriod(period: PeriodKind): Promise<void> {
@@ -349,6 +363,7 @@ export function setRunsTab(projectId: string, tab: RunsTab): void {
 /** Back to nothing shown, for the tests. */
 export function resetWorkTrack(): void {
   asked += 1
+  askedStart = null
   pushedFor = -1
   unsubscribe?.()
   unsubscribe = null

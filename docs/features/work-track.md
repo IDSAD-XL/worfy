@@ -28,6 +28,9 @@ new Session or Subagent gets its lane by itself. An update keeps the unfolded Se
 panel and the scroll of the lanes. Between updates "now" moves on every 15 seconds and the work that goes on grows to
 it. The whole period always fits the width of the lanes, so the "now" line stays in view. A Month and a past period are
 read once; the switch, the View button or another period reads them anew. Leaving the view stops the following.
+A view left open on today's Day, Week or Month moves on with the calendar: within 15 seconds after the period on screen
+becomes another one — midnight passed, the Machine slept over it, the time zone changed — the view reads the new period,
+so the words of the period, the lanes and the summary are always of one period. A day chosen with `‹` or by a click stays.
 
 #### The controls
 
@@ -281,7 +284,9 @@ computation before that keeps the status as last read. A Month and a past period
 or a Week that ends while followed is let go at its next signal. A window follows one period of a Project:
 watching another period, `workTrack.unwatch` or the window closing ends it, and the last window to leave stops the
 signals and the timers. The view asks with `workTrack.watch` each time it reads, takes `workTrack.changed` for the
-Project and the period on screen only, and asks `workTrack.unwatch` when it leaves the screen.
+Project and the period on screen only, and asks `workTrack.unwatch` when it leaves the screen. While it is on screen it
+also compares, every 15 seconds, the start of the period on screen with the one it last asked for, and asks again when
+they differ; a read that failed is not repeated by this.
 
 **Waits and errors of a Session.** Each computation reads the journal of states of every Session the period's work
 names, the transcripts know or the Canvas holds, through the journal's own reader. A wait runs from its start to the end
@@ -356,7 +361,7 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-github.test.ts` | The weekly and daily reads, the answer kept for a minute, the stop on the first failure. |
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
 | `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following, a write to a journal of Session states as a signal, slow sources that cannot be read again sent as gaps; the channels over the link. The waits and errors from the journals, with no text of the requests, a wait with no end ended by a new start of the Session or, for a Session the app runs no more, at the journal's last line, and a Session of the Canvas named by its Node. |
-| `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. The live period: an update keeps the unfolded Sessions and the scroll, moves "now" and adds a new Session; no update of another period; the waits hatched and errors marked with no text; the following ended when the view goes; the open work growing between updates. |
+| `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. The live period: an update keeps the unfolded Sessions and the scroll, moves "now" and adds a new Session; no update of another period; a Day, a Week and a Month left open past their end, a sleep over midnight and another time zone read the new period once; the waits hatched and errors marked with no text; the following ended when the view goes; the open work growing between updates. |
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
 | `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. The live Day: a Session on the fake agent waiting for permission gets its lane with the wait hatched, and the hatch grows. |

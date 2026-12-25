@@ -213,6 +213,34 @@ describe('the summary of an Epic, read by the reader', () => {
     expect(w.gh.length).toBe(calls)
   })
 
+  // worfy-polish 456: a path read while its Ticket was Queued said «no returns» until the app was started again.
+  it('reads again the Tickets that moved on since, and only them: one search and the runs of their branches', async () => {
+    const tickets = [...EPIC_28]
+    const w = world(tickets)
+    const returnsOf = (paths: Awaited<ReturnType<typeof w.reader.readEpic>>, name: string): number => {
+      const state = paths.find((item) => item.ticket === name)?.state
+      if (state?.state !== 'read') throw new Error(`${name} is not read: ${JSON.stringify(state)}`)
+      return state.path.returnCount
+    }
+    expect(returnsOf(await w.reader.readEpic(PROJECT, EPIC), 'ep/25')).toBe(0)
+    // Two of the Queued Tickets went through work while no window showed the Project.
+    tickets[24] = ticket(25, 'done')
+    tickets[25] = ticket(26, 'done')
+    w.gh.length = 0
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect([returnsOf(paths, 'ep/25'), returnsOf(paths, 'ep/26')]).toEqual([1, 1])
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'run list branch'])
+    expect(w.gh.slice(1).map((args) => args[args.indexOf('--branch') + 1])).toEqual(['ep/25', 'ep/26'])
+    w.gh.length = 0
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.gh).toEqual([])
+    // The same two again within the minute an answer of GitHub is kept: it is asked anew, for a read after the move.
+    tickets[24] = ticket(25, 'work')
+    tickets[25] = ticket(26, 'work')
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'run list branch'])
+  })
+
   it('a full page of the search may have left PRs out: each branch is looked up on its own, still within 84', async () => {
     const w = world(EPIC_28, { full: true })
     const paths = await w.reader.readEpic(PROJECT, EPIC)

@@ -13,7 +13,8 @@
 // (store.ts: `workTrack.watch`, its pushes, `workTrack.unwatch` when the view goes). A push replaces the view only: the
 // unfolded Sessions, the density, the chosen Span and the scroll of the lanes stay, as the lanes keep their elements.
 // Between pushes «now» moves on every LIVE_TICK_MS, so the open spans grow to the «now» line; the whole period is always
-// in the width of the track (positions are percents, no side scroll), so the line never leaves the frame.
+// in the width of the track (positions are percents, no side scroll), so the line never leaves the frame. The same timer
+// has the store read the period again once «today» is another day (catchUpPeriod).
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import type { WorkTrackSlowSource } from '../../shared/ipc/work-track'
 import type { PeriodKind } from '../../shared/work-track/facts'
@@ -21,7 +22,7 @@ import { buildSpans } from '../../shared/work-track/lanes'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { Lanes } from './Lanes'
 import { SpanPanel } from './SpanPanel'
-import { canGoLater, leaveWorkTrack, LIVE_TICK_MS, periodLabel, periodOf, readWorkTrack, setDensity, setLanes, setPeriod, shiftPeriod, showWorkTrack, useWorkTrack, type Density, type LaneMode } from './store'
+import { canGoLater, catchUpPeriod, leaveWorkTrack, LIVE_TICK_MS, periodLabel, periodOf, readWorkTrack, setDensity, setLanes, setPeriod, shiftPeriod, showWorkTrack, useWorkTrack, type Density, type LaneMode } from './store'
 import { SummaryRow } from './SummaryRow'
 import './work-track.css'
 
@@ -121,11 +122,15 @@ export function WorkTrackView({ projectId, active, switcher }: { projectId: stri
   const ticking = active && live && view !== undefined
   const [tick, setTick] = useState(() => Date.now())
   useEffect(() => {
-    if (!ticking) return
-    // A tick older than the view's own «now» draws nothing: the view's now stands until the next one.
-    const timer = setInterval(() => setTick(Date.now()), LIVE_TICK_MS)
+    if (!active) return
+    const timer = setInterval(() => {
+      // First: past midnight the words of the period and the lanes move on together.
+      catchUpPeriod()
+      // A tick older than the view's own «now» draws nothing: the view's now stands until the next one.
+      if (ticking) setTick(Date.now())
+    }, LIVE_TICK_MS)
     return () => clearInterval(timer)
-  }, [ticking])
+  }, [active, ticking])
   const drawn = useMemo(() => (view === undefined || !ticking || tick <= Date.parse(view.now) ? view : { ...view, now: new Date(tick).toISOString() }), [view, ticking, tick])
 
   const shown = periodOf({ period, day })

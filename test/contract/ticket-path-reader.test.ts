@@ -375,6 +375,64 @@ describe('the history of the Status line', () => {
   })
 })
 
+// worfy-polish 456: nobody polls a Project no window shows, so a kept path is held against the workflow model.
+describe('a Ticket that moved on since its path was read', () => {
+  it('read while Queued, then done with no poll in between: the next request reads its life, once', async () => {
+    const tickets = [ticket(4, 'open')]
+    const w = world(tickets)
+    expect(readPath(await w.reader.read(PROJECT, ticket(4, 'open'))).done).toBe(false)
+
+    tickets[0] = ticket(4, 'done')
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    const path = readPath(await w.reader.read(PROJECT, ticket(4, 'done')))
+    expect(path.done).toBe(true)
+    expect(path.returns.map((item) => item.label)).toContain('Gate REJECTED')
+    const calls = [w.gh.length, w.git.length]
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+    await w.reader.read(PROJECT, ticket(4, 'done'))
+    expect([w.gh.length, w.git.length]).toEqual(calls)
+  })
+
+  it('claimed again: the same state with a new time of its Status line is another life', async () => {
+    const w = world([ticket(4, 'done')])
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-01'))
+    const calls = w.gh.length
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-01'))
+    expect(w.gh).toHaveLength(calls)
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-02'))
+    expect(w.gh).toHaveLength(calls + GH_CALLS_PER_TICKET)
+  })
+
+  it('moved while its read goes on: the read of the old state ends first, then one of the new', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(4, 'open')]
+    let most = 0
+    let now = 0
+    const w = world(tickets, {
+      hold: async () => {
+        now += 1
+        most = Math.max(most, now)
+        await hold
+        now -= 1
+      },
+    })
+    const first = w.reader.read(PROJECT, ticket(4, 'open'))
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    // Asked by two at once: one read of the new state for both.
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    const second = w.reader.read(PROJECT, ticket(4, 'done'))
+    release()
+    hold = undefined
+    tickets[0] = ticket(4, 'done')
+    await first
+    expect(readPath(await second).done).toBe(true)
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+    expect(most).toBe(1)
+    expect(w.gh.filter((args) => args[0] === 'pr')).toHaveLength(2)
+  })
+})
+
 describe('the poll', () => {
   it('reads only the Tickets in work, every 5 minutes; a Ticket in Done or Queued is read only when asked', async () => {
     const tickets = [ticket(1, 'open'), ticket(2, 'work'), ticket(3, 'blocked'), ticket(4, 'done')]

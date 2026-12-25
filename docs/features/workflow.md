@@ -432,7 +432,7 @@ without selecting the Node; keys pressed in the popover do not select or move th
 
 Only the names of Stages and reasons are shown, never the text of a verdict or a tool's arguments. Each opening asks the
 reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
-(at most 2 `gh` calls, then kept in memory while worfy runs), and `Reading the path of <epic>/<NN>…` shows until it is. A
+(at most 2 `gh` calls, then kept in memory until the Ticket's status changes or worfy quits), and `Reading the path of <epic>/<NN>…` shows until it is. A
 source that did not answer is named under the path; a path that could not be read at all says why. A window on a Linked
 machine opens the path the same way, from that Machine. The returns of all the Tickets of an Epic, counted by pair
 «from → to», are under **Returns** in the header of its frame ([Epic frames](epic-frames.md)). A Ticket of an Autopilot
@@ -551,9 +551,11 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   only when asked. The poll spends at most 30 `gh` calls an interval for all Projects together, and an interval begins
   5 minutes after the last at the earliest, so at most 360 calls in an hour: the quota is one per GitHub account, shared
   with the PR inbox and CI. Tickets read longest ago go first; the rest wait for the next interval. A read when asked
-  is outside that budget and costs at most 2 calls a Ticket. Paths are kept in memory while worfy runs and nothing is
-  written to disk ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several
-  repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
+  is outside that budget and costs at most 2 calls a Ticket. A path is kept with the state and the time of the `Status:`
+  line its Ticket had. When the workflow model has others — a Ticket read in Queued went through its work while no window
+  showed the Project — the next request reads the path again, and the Returns of an Epic read again only the Tickets that
+  changed. Paths are kept in memory while worfy runs and nothing is written to disk
+  ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
   path says so.
 - **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot.
 - **The editor never writes the Profile itself.** It goes through the Harness's `bin/profile-set` with the fingerprint of what

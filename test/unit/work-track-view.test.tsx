@@ -15,7 +15,7 @@ import { summarize } from '../../src/shared/work-track/summary'
 import { RunsView } from '../../src/renderer/flight-recorder/RunsView'
 import { resetRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView } from '../../src/renderer/session/navigation'
-import { LIVE_TICK_MS, resetWorkTrack } from '../../src/renderer/work-track/store'
+import { LIVE_TICK_MS, resetWorkTrack, useWorkTrack } from '../../src/renderer/work-track/store'
 
 /** A local moment of 2026: November unless `month` (0-based) says otherwise. */
 const at = (day: number, hour: number, minute = 0, month = 10): string => new Date(2026, month, day, hour, minute).toISOString()
@@ -584,5 +584,107 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
     const grown = live ? 100 / 168 : 0
     expect(widthOf('turn-open')).toBeCloseTo(width + grown, 5)
     expect(nowLeft()).toBeCloseTo(now + grown, 5)
+  })
+
+  // worfy-polish 456: «today» is the day it is now, not the day the view was opened on.
+  describe('left open while its period ends', () => {
+    /** Lets the view's own timer run once, `later` being the time then. */
+    const tickAt = async (later: number): Promise<void> => {
+      vi.setSystemTime(later - LIVE_TICK_MS)
+      act(() => {
+        vi.advanceTimersByTime(LIVE_TICK_MS)
+      })
+      await settle()
+    }
+    const label = (): string => screen.getByTestId('work-track-period').textContent ?? ''
+    const open = async (time: number, period: 'Day' | 'Week' | 'Month', live: boolean) => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(time)
+      const main = fakeMain({ live })
+      render(<RunsView activeProjectId="p-1" />)
+      await openWorkTrack()
+      if (period !== 'Week') fireEvent.click(screen.getByRole('button', { name: period }))
+      await settle()
+      return main
+    }
+
+    it.each([
+      ['Day', new Date(2026, 10, 5, 23, 59, 50), 'Thu 5 Nov 2026', 'Fri 6 Nov 2026', new Date(2026, 10, 6)],
+      ['Week', new Date(2026, 10, 5, 23, 59, 50), '30 Oct – 5 Nov 2026', '31 Oct – 6 Nov 2026', new Date(2026, 9, 31)],
+      ['Month', new Date(2026, 10, 30, 23, 59, 50), 'November 2026', 'December 2026', new Date(2026, 11, 1)],
+    ] as const)('a %s that ends now is read again for the one that begins, once', async (period, before, was, is, start) => {
+      const main = await open(before.getTime(), period, period !== 'Month')
+      expect(label()).toBe(was)
+      const asked = main.reads.length
+      const midnight = new Date(before.getFullYear(), before.getMonth(), before.getDate() + 1).getTime()
+      await tickAt(midnight + 5_000)
+      expect(label()).toBe(is)
+      expect(main.reads.slice(asked).map((read) => read.period)).toEqual([{ kind: period.toLowerCase(), start: start.toISOString() }])
+      // What is drawn is of the period the words name.
+      expect(useWorkTrack.getState().view?.period.start).toBe(start.toISOString())
+      expect(laneTitles().length).toBeGreaterThan(0)
+      // The day after midnight is read once, and main's pushes for it are taken.
+      await tickAt(midnight + 60_000)
+      expect(main.reads).toHaveLength(asked + 1)
+      await main.push(pushed(new Date(midnight + 61_000), [NEW_TURN], [NEW_SESSION], { kind: period.toLowerCase() as Period['kind'], start: start.toISOString() }))
+      expect(useWorkTrack.getState().view?.sessions.map((session) => session.id)).toContain('s-new')
+    })
+
+    it('a Machine that slept over midnight, or over several, shows today', async () => {
+      const main = await open(NOW.getTime(), 'Day', true)
+      const asked = main.reads.length
+      await tickAt(new Date(2026, 10, 9, 8, 0).getTime())
+      expect(label()).toBe('Mon 9 Nov 2026')
+      expect(main.reads.slice(asked).map((read) => read.period.start)).toEqual([new Date(2026, 10, 9).toISOString()])
+    })
+
+    it('a change of the time zone reads the day that holds now there', async () => {
+      const zone = process.env.TZ
+      try {
+        process.env.TZ = 'Europe/Berlin'
+        // 14:00 in Berlin, 22:00 of the same day in Tokyo: another midnight, the same date.
+        const main = await open(Date.UTC(2026, 10, 5, 13), 'Day', true)
+        const asked = main.reads.length
+        process.env.TZ = 'Asia/Tokyo'
+        await tickAt(Date.UTC(2026, 10, 5, 13, 1))
+        expect(main.reads.slice(asked).map((read) => read.period.start)).toEqual(['2026-11-04T15:00:00.000Z'])
+      } finally {
+        if (zone === undefined) delete process.env.TZ
+        else process.env.TZ = zone
+      }
+    })
+
+    it('a day gone back to stays, and a view off the screen reads nothing', async () => {
+      const main = await open(new Date(2026, 10, 5, 23, 59, 50).getTime(), 'Day', false)
+      fireEvent.click(screen.getByRole('button', { name: 'Earlier' }))
+      await settle()
+      const asked = main.reads.length
+      await tickAt(new Date(2026, 10, 6, 0, 0, 5).getTime())
+      expect(label()).toBe('Wed 4 Nov 2026')
+      expect(main.reads).toHaveLength(asked)
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+      await settle()
+      expect(label()).toBe('Fri 6 Nov 2026')
+      const today = main.reads.length
+      act(() => setView('canvas'))
+      await tickAt(new Date(2026, 10, 7, 0, 0, 5).getTime())
+      expect(main.reads).toHaveLength(today)
+    })
+
+    it('a read that fails after midnight says so and is not asked again by itself', async () => {
+      const options: { live: boolean; fail?: string } = { live: true }
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(NOW)
+      const main = fakeMain(options)
+      render(<RunsView activeProjectId="p-1" />)
+      await openWorkTrack()
+      options.fail = 'the data folder is gone'
+      await tickAt(new Date(2026, 10, 6, 0, 0, 5).getTime())
+      expect(screen.getByTestId('work-track-error').textContent).toContain('the data folder is gone')
+      const asked = main.reads.length
+      await tickAt(new Date(2026, 10, 6, 0, 1).getTime())
+      expect(main.reads).toHaveLength(asked)
+    })
   })
 })

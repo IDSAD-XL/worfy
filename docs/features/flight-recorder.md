@@ -44,6 +44,11 @@ another view — unless a dialog, a menu or a text field takes it. Opened from t
 stopped Run, Esc goes back to the Canvas. Opening another Run from the screen itself keeps where Esc goes. Choosing
 another Project in the sidebar goes back to the Canvas too.
 
+Coming back to the screen from a view opened over it — **← Run history** of a Sequence, Esc out of a Code story — takes
+the run up again: what changed meanwhile is there, a live run goes on changing, and the chosen span, the open rows and
+the time window stay. If the run cannot be read any more, the notice "The timeline stopped following the Run: <reason>"
+stands over the timeline as it was.
+
 #### The header
 
 The header has a picker of the Project's runs, newest first, each as its local start time and Epic, with `live` for a
@@ -444,7 +449,8 @@ long, as the PR badges do. With nothing new no file is read and nothing is sent 
    Once the timeline is there, the window asks `ledger.read` for the run's ledger, and again when the run stops on
    screen.
 3. While the run is live and the window holds it, the service computes again on growth of its files and sends what
-   changed, `runs.patched`. `runs.close` lets the run go when the window shows another run or leaves the view.
+   changed, `runs.patched`. `runs.close` lets the run go when the window shows another run or leaves the view; the window
+   asks `runs.open` again when it comes back to the view with that run on it.
 4. `runs.retry` asks GitHub at once and answers the new timeline.
 5. The stop toast comes from `autopilot.changed`: a stopped state carries the run id and its counts.
 
@@ -467,7 +473,7 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-summary.test.ts`, `test/unit/flight-recorder-summary-waits.test.ts` | Self time and the summary; the background-tasks wait without work. |
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | The facts of each source. |
 | `test/unit/flight-recorder-sources.test.ts` | The parse shared with `scripts/critical-path.mjs`. |
-| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run; a Ticket's row of Stages with arcs in the panel and under Rounds, with no call to main. |
+| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run; the screen left and come back to; a Ticket's row of Stages with arcs in the panel and under Rounds, with no call to main. |
 | `test/unit/ticket-path.test.ts` | The path of a Ticket, and the row of Stages a run's Stage spans give: the same Stages, attempts and arcs as the path of the same events; the Pipeline's order and the target of an arc when spans are clamped or dropped. |
 | `test/unit/view-return.test.tsx` | Where Esc goes back from the screen, by where it was opened. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | The `until` of a wait's reason in local time, in a fixed time zone and on the day the clocks change. |
