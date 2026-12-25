@@ -27,8 +27,10 @@ Red test-ы: `scans/autopilot/zz-scan-429.test.ts` (папка оркестра�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; также настоящий отказ Limits с событием и без него, 429 дважды подряд, перезапуск worfy во время такого ожидания, Codex.
-- [ ] Прежние test-ы Autopilot, Limits и Auto-continue зелёные, mutant-ы красные. `docs/features/autopilot.md` говорит то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления; также настоящий отказ Limits с событием и без него, 429 дважды подряд, перезапуск worfy во время такого ожидания, Codex.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs autopilot limits auto-continue orchestrator-continue continue-countdown flight-recorder assistant --repeats 9 -t "ticket 419"` exit 0 · mac - · ade1ad0eb16680a8709c2a43e8505a9faf285ebe
+- [x] Прежние test-ы Autopilot, Limits и Auto-continue зелёные, mutant-ы красные. `docs/features/autopilot.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs autopilot limits auto-continue orchestrator-continue continue-countdown codex-orchestrator canvas-actions flight-recorder assistant usage` exit 0 · mac - · ade1ad0eb16680a8709c2a43e8505a9faf285ebe
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -36,3 +38,29 @@ Red test-ы: `scans/autopilot/zz-scan-429.test.ts` (папка оркестра�
 - `src/main/autopilot/limits-wait.ts` — `hitOf`, `plan`
 - `src/shared/autopilot/resume-at.ts` — `isLimitsMessage`, `isLimitsRefusalText`, `resumeAt`
 - `src/main/autopilot/run.ts` — `edit`, `endGateQueue`
+
+## Итог
+
+- **Временный 429 — не отказ Limits.** Текст «API Error: … (not your usage limit)» больше не заставляет run ждать чужое окно. Новая попытка — через 30 минут, окна не читаются, предел прежний:
+  24 часа, потом `limits-timeout` со своим объяснением. Настоящий отказ Limits, с событием и без него, работает как раньше.
+- **Слова.** Строка run-а: `API error (rate limited) · next try 14:20`; строка над полем ввода: `API error (rate limited) · next try in 27:40`. Сообщение Orchestrator-у говорит, что пауза была
+  не из-за Limits. Если в том же ожидании Limits тоже отказали, пауза названа паузой Limits.
+- **Ручной Auto-continue и Session на Canvas** ждут так же, и notice в chat говорит про API, а не про Limits.
+- **Очередь.** Пока идёт ход «Process gate queue», добавление и удаление отвечают отказом: «Autopilot has no Wave left to run and is finishing: its queue no longer changes. Start Autopilot again
+  once it has stopped».
+
+Что решено и что стоит знать:
+
+- Отказ не говорит «последний Epic закончен», как предлагал ticket: этот ход идёт и тогда, когда run останавливается на заблокированных Ticket-ах, а в очереди ещё есть Epic-и.
+- Нового вида записи в journal-е нет. У `waiting-until` появились поля `cause: "rate-limited"` и `message`, а `limits-hit` перед ней не пишется. Прежняя версия worfy лишние поля отбрасывает и ждёт
+  до того же времени, как при отказе Limits. По той же причине в состоянии run-а осталось `waitingFor: limits` с новым полем `rateLimited`.
+- Если в том же ходе пришло `rejected`, а текст говорит только «API Error: Rate limited», без «not your usage limit», это по-прежнему отказ Limits.
+- В `transcript-responses.ts` копии `API_ERROR` уже нет, файл не менялся. `turn-failure.ts` не тронут.
+- Кроме файлов из «Где в коде» изменены те, кто читает это ожидание: journal, checkpoint, длительность Wave, Flight Recorder, IPC, `orchestrator-continue.ts`, notice и сводка Assistant-а.
+- Не исправлено: Session на Canvas, которую после такой паузы продолжает Assistant, получает прежний текст «the Limits refused your previous turn» (`src/shared/assistant/actions.ts`). Так было и раньше.
+
+Проверено: test-ы scan-а красные на базе и зелёные с исправлением, 17 mutant-ов красные, test-ы вокруг Autopilot, Limits, Auto-continue, Assistant-а и Flight Recorder-а зелёные. Не проверялись окно Electron,
+e2e, Windows и настоящий 429 от API.
+
+gate fast красный, 3 test-а, ни один не из этого diff-а. `plugin-neutral.test.sh` красный и на базе: в `harness/hooks/tests/rules-hooks.test.sh:1645` стоит «worfy-polish ticket 371». Пока строку не
+исправят, CI PR-а тоже будет красным. Два test-а `terminal-snippet.test.ts` упали под нагрузкой, отдельно весь файл зелёный.
