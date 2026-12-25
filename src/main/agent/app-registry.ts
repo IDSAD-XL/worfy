@@ -112,7 +112,7 @@ export function appSessionMasking(): SessionMasking {
     settings: (cwd, memory) => {
       const projects = projectStore()
       const listed = projects.list()
-      const settingsOf = ({ id }: { id: string }): ReadMaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store)
+      const settingsOf = ({ id }: { id: string }): ReadMaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store, undefined, listed.some((each) => each.id === id))
       const project = projectOfFolder(listed, cwd)
       if (memory !== undefined) {
         const former = memory.project

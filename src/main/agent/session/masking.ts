@@ -1008,7 +1008,7 @@ export class SessionMasker {
   paste(text: string, id: string | null, override?: MaskingOverride): string {
     let settings: MaskingSettings | null
     try {
-      settings = this.settingsNow(override)
+      settings = this.settingsNow(override, { pasted: true })
     } catch {
       return text
     }
@@ -1044,7 +1044,7 @@ export class SessionMasker {
    * written. The text only: an attachment's masked copy is made at the send.
    */
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
-    const settings = this.settingsNow(choice.override, true)
+    const settings = this.settingsNow(choice.override, { shown: true })
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
     const found = settings === null ? text : maskAround(text, this.keep, settings, table, true, (choice.reveal ?? []).length > 0)
     const masked = revealIn(firstOnes(found, choice.reveal, table), choice.reveal, table)
@@ -1059,8 +1059,8 @@ export class SessionMasker {
    */
   review(text: string, id: string | null, categories: readonly MaskingCategory[]): PasteReview {
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
-    const all = this.settingsNow(exactlyCategories(CATEGORIES))
-    const chosen = this.settingsNow(exactlyCategories(categories))
+    const all = this.settingsNow(exactlyCategories(CATEGORIES), { pasted: true })
+    const chosen = this.settingsNow(exactlyCategories(categories), { pasted: true })
     const place = ({ start, end, category }: MaskedValue): ReviewedValue => ({ start, end, category })
     return {
       found: all === null ? [] : valuesAround(text, this.keep, all, table, false).map(place),
@@ -1149,9 +1149,10 @@ export class SessionMasker {
    * own word list kept. Null when they turn no category on. Throws MaskingUnreadable when they cannot be read, but for an
    * `override` that hides no own words, as Send as is of the whole message does: the Project says nothing it lacks. So
    * they are when they hide own words and those were lost (wordsMissing).
-   * `shown`: for a text that goes nowhere (settingsToShow).
+   * `shown`: for a text that goes nowhere (settingsToShow). `pasted`: for a paste on its way into the input field, whose
+   * `override` leaves lost own words out in a Project that hides none; the message is asked for them at its send.
    */
-  private settingsNow(override?: MaskingOverride, shown = false): MaskingSettings | null {
+  private settingsNow(override?: MaskingOverride, { shown = false, pasted = false } = {}): MaskingSettings | null {
     const read = (): ReadMaskingSettings | null => this.deps.settings(this.cwd, this.memory)
     let settings: ReadMaskingSettings | null
     try {
@@ -1161,7 +1162,9 @@ export class SessionMasker {
       settings = null
     }
     if (override !== undefined) {
-      const { level, categories, mode } = override
+      const { level, mode } = override
+      const hidesNone = settings !== null && settings.ownWordsLost !== undefined && (settings.mode === 'detect' || wordsMissing(settings) === null)
+      const categories = pasted && hidesNone ? { ...override.categories, ownWords: false } : override.categories
       settings = { level, mode, ...(categories === undefined ? {} : { categories }), ...(settings?.ownWords === undefined ? {} : { ownWords: settings.ownWords }), ...(settings?.ownWordsLost === undefined ? {} : { ownWordsLost: settings.ownWordsLost }) }
     }
     const missing = settings === null || settings.mode === 'detect' ? null : wordsMissing(settings)
@@ -1182,7 +1185,7 @@ export class SessionMasker {
   /** Whether Masking is off for a message with `override`; settings that cannot be read do not say so. */
   private maskingOff(override?: MaskingOverride, shown = false): boolean {
     try {
-      return this.settingsNow(override, shown) === null
+      return this.settingsNow(override, { shown }) === null
     } catch {
       return false
     }

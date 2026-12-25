@@ -11,12 +11,21 @@ export interface ReadMaskingSettings extends MaskingSettings {
   ownWordsLost?: string
 }
 
+/** What the person can do about a lost `part` of the settings. A Project that left the list has no settings to open. */
+export const saveAgain = (part: 'Masking' | 'Own words', listed: boolean): string =>
+  listed ? `Check ${part} in Project settings and press Save` : `The Project is not in the list any more: send the message as is, or add the Project again and save ${part} in its settings`
+
 /** Why the own word list of a Project is not known, until it is saved again. */
 export class OwnWordsLost extends Error {
+  /** The message without what to do (saveAgain). */
+  readonly reason: string
+
   /** `setAside`: the name the damaged store file is kept under; null: the entry alone is broken. */
   constructor(setAside: string | null) {
-    super(`${setAside === null ? 'the own words in masking/store.json could not be read' : `masking/store.json, which keeps the own words, was damaged and is kept as ${setAside}`}. Check Own words in Project settings and press Save`)
+    const reason = setAside === null ? 'the own words in masking/store.json could not be read' : `masking/store.json, which keeps the own words, was damaged and is kept as ${setAside}`
+    super(`${reason}. ${saveAgain('Own words', true)}`)
     this.name = 'OwnWordsLost'
+    this.reason = reason
   }
 }
 

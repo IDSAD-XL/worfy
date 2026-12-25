@@ -200,11 +200,20 @@ describe('the Masking settings of a Project', () => {
       writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking })}\n`)
       write()
       expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).not.toHaveProperty('masking')
-      expect(read).toThrow(/kept as settings\.json\.unreadable-.*\. Check Masking in Project settings and press Save$/u)
+      expect(read).toThrow(/^settings\.json held a level, a category or a mode worfy did not know and is kept as settings\.json\.unreadable-\S+\. Check Masking in Project settings and press Save$/u)
     }
     writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking })}\n`)
     await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES } })
     expect(read()).toStrictEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
+  })
+
+  it('a Save of the default the window shows is the choice in place of one this version does not know, with nothing set aside before (worfy-polish ticket 437)', async () => {
+    const id = await addProject('saved-over')
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking: { level: 'paranoid', mode: 'mask' } })}\n`)
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES } })
+    expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).toMatchObject({ masking: { level: 'secrets', mode: 'mask' } })
+    const { projectMaskingSettings } = await import('../../src/main/projects/settings')
+    expect(projectMaskingSettings(join(dataDir, id), id, memoryStore())).toStrictEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
   })
 
   it('a choice lost with a damaged file is not read as the default until Project settings are saved, which writes the default out (worfy-polish ticket 427)', async () => {

@@ -29,6 +29,7 @@ import type * as Remove from '../../src/main/storage/remove'
 import { agentEvent, openRequestEvent, type AgentEvent, type OpenRequestEvent } from '../../src/shared/agent/events'
 import { agentControls, agentMcp } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
+import { CATEGORIES, exactlyCategories } from '../../src/shared/masking/categories'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { ReadMaskingSettings } from '../../src/shared/masking/unreadable'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
@@ -37,8 +38,11 @@ import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
-/** `reading`: called with each file before it is read; one that throws is a read the system refuses. `waits`: how often main waited for a file. */
-const disk = vi.hoisted(() => ({ reading: null as ((path: string) => void) | null, waits: 0 }))
+/**
+ * `reading`: called with each file before it is read; one that throws is a read the system refuses. `renaming`: the same
+ * with the new name of a file. `waits`: how often main waited for a file.
+ */
+const disk = vi.hoisted(() => ({ reading: null as ((path: string) => void) | null, renaming: null as ((to: string) => void) | null, waits: 0 }))
 vi.mock('../../src/main/storage/remove', async (original) => ({
   ...(await original<typeof Remove>()),
   sleep: () => {
@@ -51,7 +55,11 @@ vi.mock('node:fs', async (original) => {
     disk.reading?.(String(args[0]))
     return fs.readFileSync(...args)
   }) as typeof fs.readFileSync
-  return { ...fs, readFileSync, default: { ...fs, readFileSync } }
+  const renameSync = ((...args: Parameters<typeof fs.renameSync>) => {
+    disk.renaming?.(String(args[1]))
+    fs.renameSync(...args)
+  }) as typeof fs.renameSync
+  return { ...fs, readFileSync, renameSync, default: { ...fs, readFileSync, renameSync } }
 })
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getVersion: () => '1.2.3', on: (event: string, listener: () => void) => void (event === 'will-quit' && electron.quit.push(listener)) },
@@ -176,6 +184,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   disk.reading = null
+  disk.renaming = null
   for (const quit of electron.quit.splice(0)) quit()
   for (const registry of registries) registry.closeAll()
   vi.restoreAllMocks()
@@ -419,6 +428,64 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
     next.session.send(TEXT)
     await vi.waitFor(() => expect(next.sent()).toHaveLength(1), WAIT)
     expect(next.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
+  it('lost with a file nothing can be written over: no message goes, now or after another start, and one copy is kept of it in the end', async () => {
+    const copies = () => readdirSync(join(root, 'data', 'masking')).filter((name) => name.includes('.unreadable-'))
+    await damageStore()
+    disk.renaming = (to) => {
+      if (to === store()) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    }
+    const h = await running()
+    for (let count = 0; count < 3; count += 1) expect(refusal(() => h.session.send(TEXT))).toContain(`${REFUSED}: could not write the masking secrets file`)
+    await restart()
+    const next = await running()
+    expect(refusal(() => next.session.send(TEXT))).toContain(REFUSED)
+    expect(copies()).toEqual([])
+    disk.renaming = null
+    expect(refusal(() => next.session.send(TEXT))).toMatch(LOST)
+    expect(copies()).toHaveLength(1)
+    expect([h.sent(), next.sent()]).toEqual([[], []])
+  })
+
+  it.each(['{}', 'null', '[]', '"words"', '{"version":1,"secrets":null}', '{"version":2,"entries":{"list:a":["Kestrel"]}}'])('lost with a file that is JSON of another shape, %s: it does not say that there were none', async (text) => {
+    await damageStore(text)
+    const h = await running()
+    expect(refusal(() => h.session.send(TEXT))).toMatch(LOST)
+  })
+
+  it.each<[string, ProjectMasking]>([
+    ['Detect only', { level: 'secrets', mode: 'detect' }],
+    ['Own words off', { level: 'secrets', categories: { ownWords: false }, mode: 'mask' }],
+  ])('lost, they do not close the review sheet of a long paste in a Project with %s, nor its «Mask»; the shield’s level is still refused at the send', async (_name, masking) => {
+    await save(masking)
+    await damageStore()
+    const h = await running()
+    const { masker, id } = h.session.inputMasking()!
+    const review = masker.review(TEXT, id, ['secrets', 'ownWords'])
+    expect(review.found.map(({ category }) => category)).toEqual(['secrets'])
+    expect(review.planned.map(({ placeholder }) => placeholder)).toEqual(['‹API_KEY_1›'])
+    const every = exactlyCategories(CATEGORIES)
+    expect(masker.paste(TEXT, id, every)).toBe('Tell Kestrel the key ‹API_KEY_1›')
+    expect(refusal(() => h.session.send(TEXT, [], { override: every }))).toMatch(LOST)
+  })
+
+  it('lost, they close the sheet in a Project that hides them, and its paste stays in the field as it is', async () => {
+    await damageStore()
+    const h = await running()
+    const { masker, id } = h.session.inputMasking()!
+    expect(refusal(() => masker.review(TEXT, id, ['secrets']))).toMatch(LOST)
+    expect(masker.paste(TEXT, id)).toBe(TEXT)
+  })
+
+  it.each<[string, ProjectMasking]>([
+    ['Masking off', OFF],
+    ['Own words off', { level: 'secrets', categories: { ownWords: false }, mode: 'mask' }],
+  ])('in a file the system goes on refusing hold back nothing in a Project with %s', async (_name, masking) => {
+    await save(masking)
+    await restart()
+    refuseReads(Infinity, 'EBUSY', store())
+    expect(app.appSessionMasking().settings(repo)).toMatchObject({ ...masking, ownWordsLost: expect.stringContaining('EBUSY') as string })
   })
 
   it('a Save of an empty list is a choice too', async () => {

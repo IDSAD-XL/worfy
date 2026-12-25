@@ -116,15 +116,11 @@ function parsed<T extends z.ZodType>(text: string | undefined, schema: T): z.out
 
 /**
  * The entries of the store at `file` after it was set aside: the words of each Project of the data folder are lost, but
- * for a Project the text, whole JSON all the same, shows to have had none. A Project added later has none to lose.
+ * for a Project the text shows to have had none, whole JSON with the entries where a store has them (`secrets`). A Project
+ * added later has none to lose.
  */
 function lostWords(file: string, damaged: string, setAside: string): Record<string, string> {
-  let whole = true
-  try {
-    JSON.parse(damaged)
-  } catch {
-    whole = false
-  }
+  const whole = parsed(damaged, z.object({ secrets: z.record(z.string(), z.unknown()) })) !== undefined
   const projects = readdirSync(dirname(dirname(file))).filter((name) => PROJECT_ID_HASH_SUFFIX.test(name))
   const lost = projects.map((id) => `${WORDS}${id}`).filter((key) => !whole || damaged.includes(JSON.stringify(key)))
   return Object.fromEntries(lost.map((key) => [key, JSON.stringify({ lost: setAside })]))

@@ -80,10 +80,17 @@ choice as `settings.json.unreadable-<time>`.
 
 The own words lie in another file, `masking/store.json`. When it is damaged, worfy sets it aside as
 `store.json.unreadable-<time>`, and each Project of that time has lost its list, whether it had one or not. Only when the
-file is whole JSON all the same does it show which Projects had a list; the others go on. Until the person looks at Own
+file is whole JSON that still holds its entries where worfy keeps them does it show which Projects had a list; the others
+go on. Until the person looks at Own
 words in Project settings, empty then, and presses Save, an empty list included, the messages of the Project are refused
 as above, with that reason. A Project whose Masking hides no own words is not held back: at Off, with Own words turned
-off, or on Detect only. Neither is a Project added later. «Always mask» is refused until then too.
+off, or on Detect only. Neither is a Project added later. The review sheet of a long paste shows there what the other
+categories find, without the own words, and masks by them. A Linked machine is stricter on Detect only: it gets
+placeholders whatever the model got, so it reads «Not shown here…» in place of the texts of such a Project until the Save,
+while its messages go on this Machine. «Always mask» is refused until then too.
+
+A Project that has left the list has no Project settings to save. The refusal of its live Session names what is left: send
+the message as is, or add the Project again and save there.
 
 **Mask and Detect only.** Mask replaces what it finds. Detect only shows what Masking would hide and sends the text as
 it is.

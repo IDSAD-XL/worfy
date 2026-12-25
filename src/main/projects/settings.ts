@@ -27,7 +27,7 @@ import {
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
 import { enabledCategories } from '../../shared/masking/categories'
-import { OwnWordsLost, type ReadMaskingSettings } from '../../shared/masking/unreadable'
+import { OwnWordsLost, type ReadMaskingSettings, saveAgain } from '../../shared/masking/unreadable'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
 import { copyAside, readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
@@ -181,28 +181,31 @@ export function writeProjectWords(store: ProjectWordStore, projectId: string, wo
 }
 
 /**
- * The set-aside settings.json a choice of Masking may be lost with, by its name: one that is no JSON object, so nobody can
+ * The set-aside settings.json a choice of Masking may be lost with, and how: one that is no JSON object, so nobody can
  * say what stood there, or one with a `masking` field. Null when none lies there: a file set aside for another reason, with
  * no choice in it, loses none.
  */
 function lostChoice(projectDataDir: string): string | null {
-  const holdsChoice = (name: string): boolean => {
+  for (const name of setAsidesOf(settingsPath(projectDataDir))) {
+    const damaged = `settings.json was damaged and is kept as ${name}`
     const text = readFileSync(join(projectDataDir, name), 'utf8')
+    let saved: unknown
     try {
-      const saved: unknown = JSON.parse(text)
-      return typeof saved !== 'object' || saved === null || Array.isArray(saved) || 'masking' in saved
+      saved = JSON.parse(text)
     } catch {
-      return true
+      return damaged
     }
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return damaged
+    // Only its Masking could not be read: the copy writeSettings kept.
+    if ('masking' in saved) return savedProjectSettingsSchema.safeParse(saved).success ? `settings.json held a level, a category or a mode worfy did not know and is kept as ${name}` : damaged
   }
-  return setAsidesOf(settingsPath(projectDataDir)).find(holdsChoice) ?? null
+  return null
 }
 
 /** How the choice of Masking was lost, when settings.json, read just now, gives none; null when none was made. */
 function lostMasking(projectDataDir: string): string | null {
   if (unknownMasking(projectDataDir)) return 'settings.json holds a level, a category or a mode this version of worfy does not know'
-  const setAside = lostChoice(projectDataDir)
-  return setAside === null ? null : `settings.json was damaged and is kept as ${setAside}`
+  return lostChoice(projectDataDir)
 }
 
 /**
@@ -211,18 +214,20 @@ function lostMasking(projectDataDir: string): string | null {
  * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
  * Project with no choice saved, not for one whose choice is lost (lostMasking). So until Masking is saved again
  * (worfy-polish ticket 427). Own words that are lost, or that this Project does not hide and cannot be read, are
- * `ownWordsLost`: what hides none of them goes on (worfy-polish ticket 437).
+ * `ownWordsLost`: what hides none of them goes on (worfy-polish ticket 437). `listed`: whether the Project is in the
+ * list still, for what the person can do (saveAgain).
  */
-export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): ReadMaskingSettings {
+export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind, listed = true): ReadMaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
   const lost = masking === undefined ? lostMasking(projectDataDir) : null
-  if (lost !== null) throw new Error(`${lost}. Check Masking in Project settings and press Save`)
+  if (lost !== null) throw new Error(`${lost}. ${saveAgain('Masking', listed)}`)
   const chosen = masking ?? DEFAULT_MASKING
   try {
     return { ...chosen, ownWords: store.words(projectId) }
   } catch (error) {
+    if (error instanceof OwnWordsLost) return { ...chosen, ownWordsLost: `${error.reason}. ${saveAgain('Own words', listed)}` }
     // A file the system refuses for now is read again by the caller (readAgain).
-    if (!(error instanceof OwnWordsLost) && enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
+    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
     return { ...chosen, ownWordsLost: error instanceof Error ? error.message : String(error) }
   }
 }

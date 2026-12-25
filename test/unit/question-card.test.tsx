@@ -512,6 +512,15 @@ describe('the question card', () => {
       expect(within(card).queryByRole('alert')).toBeNull()
     })
 
+    it('sends no answer that is not whole', async () => {
+      const card = await typed(REFUSED)
+      fireEvent.change(within(card).getByTestId('question-other'), { target: { value: '' } })
+      const button = within(card).getByTestId<HTMLButtonElement>('question-send-as-is')
+      expect(button.disabled).toBe(true)
+      await click(button)
+      expect(answered()).toEqual([answer])
+    })
+
     it('has the button for no other refusal', async () => {
       const card = await typed('This Session is closed')
       expect(within(card).getByRole('alert').textContent).toBe('This Session is closed')

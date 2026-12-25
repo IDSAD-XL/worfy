@@ -9,7 +9,7 @@
 // changes with every build, so the Keychain would ask for access after each update of the stable
 // copy; tests and CI have no safeStorage at all. The choice sits behind SecretStore, so a store over
 // safeStorage (or DPAPI on Windows) replaces this one without touching the rest of the link.
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { removeFile } from '../storage/remove'
@@ -40,16 +40,15 @@ let temporaryCounter = 0
 
 /**
  * Reads the secrets file. Not through json-file.ts: its message on an unreadable file quotes the
- * parser's error, and V8's JSON errors quote the text, which here is a secret. A file that cannot
- * be read as secrets is set aside under `<name>.unreadable-<time>` with a message that names the
- * file only, and the store starts empty; `setAside` is the name of the file it was set aside as, `damaged` its text.
+ * parser's error, and V8's JSON errors quote the text, which here is a secret. Of a file that cannot
+ * be read as secrets it gives the text, `damaged`, and leaves it where it is.
  */
-function readSecrets(file: string, owner: string): { secrets: Record<string, string>; setAside: string | null; damaged?: string } {
+function readSecrets(file: string, owner: string): { secrets: Record<string, string> } | { damaged: string } {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { secrets: {}, setAside: null }
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { secrets: {} }
     throw new Error(`could not read the ${owner} secrets file ${file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'read failed'}`, { cause: error })
   }
   let parsed: z.output<typeof secretsSchema> | undefined
@@ -59,13 +58,15 @@ function readSecrets(file: string, owner: string): { secrets: Record<string, str
   } catch {
     parsed = undefined
   }
-  if (parsed !== undefined) return { secrets: { ...parsed.secrets }, setAside: null }
+  return parsed === undefined ? { damaged: text } : { secrets: { ...parsed.secrets } }
+}
+
+/** A name for `file` set aside, not taken yet: `<name>.unreadable-<time>`. */
+function asideName(file: string): string {
   const base = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`
   let target = base
   for (let n = 1; existsSync(target); n++) target = `${base}-${n}`
-  renameSync(file, target)
-  console.warn(`[${owner}] ${file} could not be read and was moved to ${basename(target)}; the ${owner} secrets start empty`)
-  return { secrets: {}, setAside: basename(target), damaged: text }
+  return target
 }
 
 /** What a store starts with in place of a file set aside: made of the damaged text and the name it is kept under. */
@@ -94,26 +95,32 @@ export class FileSecretStore implements ListedSecretStore {
   private load(): Record<string, string> {
     if (this.cache === undefined) {
       const read = readSecrets(this.file, this.owner)
-      if (read.setAside !== null && read.damaged !== undefined) this.startAfter(read.damaged, read.setAside, read.secrets)
-      this.cache = read.secrets
-      this.setAsideAs = read.setAside
+      this.cache = 'damaged' in read ? this.startAfter(read.damaged) : read.secrets
     }
     return this.cache
   }
 
   /**
-   * Puts what AfterSetAside makes into `secrets` and on the disk at once: a new start of worfy finds no damaged file at its
-   * place, and would not know. When it cannot be written the damaged file goes back there: the read throws, and the next one
-   * tries again.
+   * Sets the damaged file aside, and gives what the store starts with. What AfterSetAside makes is written over the file,
+   * once a copy of it lies beside: its place is never empty, where a new start of worfy would take it that nothing was
+   * lost. When that cannot be done the damaged file is still there: the read throws, and the next one tries again.
    */
-  private startAfter(damaged: string, setAside: string, secrets: Record<string, string>): void {
-    try {
-      Object.assign(secrets, this.afterSetAside(damaged, setAside))
-      if (Object.keys(secrets).length > 0) this.write(secrets)
-    } catch (error) {
-      renameSync(join(dirname(this.file), setAside), this.file)
-      throw error
+  private startAfter(damaged: string): Record<string, string> {
+    const target = asideName(this.file)
+    const secrets = this.afterSetAside(damaged, basename(target))
+    if (Object.keys(secrets).length === 0) renameSync(this.file, target)
+    else {
+      copyFileSync(this.file, target, constants.COPYFILE_EXCL)
+      try {
+        this.write(secrets)
+      } catch (error) {
+        removeFile(target)
+        throw error
+      }
     }
+    console.warn(`[${this.owner}] ${this.file} could not be read and was moved to ${basename(target)}; the ${this.owner} secrets start empty`)
+    this.setAsideAs = basename(target)
+    return secrets
   }
 
   get(key: string): string | undefined {
