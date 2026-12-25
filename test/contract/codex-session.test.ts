@@ -1219,6 +1219,27 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
     }
   })
 
+  it('the approval the turn itself asks holds the quiet off (worfy-polish ticket 413)', async () => {
+    const at = fake('approval')
+    let now = 1_790_000_000_000
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const session = new Session(at.root, at.part, () => undefined, () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Run the tests')
+      await eventually(() => session.state === 'needs_permission', 'the approval')
+      now += 40 * 60_000
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(session.controls().quietSince).toBeNull()
+      expect(session.openRequests()[0]).not.toHaveProperty('background')
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
   const proposal = { subject: 'Profile change', toolName: 'profile_propose', toolUseId: null, input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'accept', label: 'Accept', kind: 'allow' as const }] }
 
   // Codex's Subagents all work beside the turn, which waits for them with a `wait` call (worfy-polish ticket 413).

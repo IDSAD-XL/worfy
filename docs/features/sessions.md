@@ -176,11 +176,13 @@ line (Subagent, "Status line"): a tool is a verb with its main argument, a file 
 characters; between steps and before the first one it reads `Thinking…`, while the answer comes `Writing the answer`, and
 while a permission request or a question waits `Waiting for your permission` or `Waiting for your answer`, counted from the
 request. A request the turn does not wait for, one of a Subagent in the background, stands after the work instead, and the
-time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
+time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question.
+worfy tells the two apart when the request is asked: a Subagent moved to the background later keeps the line
+`Waiting for your permission` until the answer or the end of the turn. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
 calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
 cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
-the request: it reads `Waiting for your permission` with no time, for a question too, until the next event of the turn.
+the request: it reads `Waiting for your permission` with no time, for a question too, until the request is answered or the Session view, once opened, loads it.
 Once the turn ended there is no line. A Product Session's chat
 keeps its own status line and Live summary ([Product Session](product-session.md)) and has no second one; its Node gets the
 same line as any other. A Session started outside worfy has no line.

@@ -4277,8 +4277,9 @@ export class Autopilot {
    * quiet (quietSince), `turn-quiet` goes to the cycle once the quiet has lasted `quietHungMs`. Set again on every
    * `quiet` event of the Session and every cycle step; cleared when the turn is no longer quiet and in every other
    * phase. Only the Orchestrator's own turn counts: a quiet background task is `background-stalled` (tasksTimer).
-   * The quiet is the Session's own judgement (src/shared/agent/quiet.ts): an open permission request, a hook that
-   * runs, a growing output file of a live task or of the gate, and a held e2e lock are no quiet.
+   * The quiet is the Session's own judgement (src/shared/agent/quiet.ts): an open permission request the turn waits
+   * for, a hook that runs, a growing output file of a live task or of the gate, and a held e2e lock are no quiet; a
+   * request of a Subagent in the background, one parked for the owner too, does not put the limit off.
    */
   private hungTimer(run: Run): void {
     const clock = this.deps.tasksClock ?? realClock
