@@ -10,6 +10,7 @@ import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
+import { forgetAddProject } from '../projects/connect-progress'
 import { LibraryHost } from '../results/Library'
 import { useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
@@ -230,8 +231,9 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <ErrorBoundary scope="section" name="MachineDialogs">
         <MachineDialogs />
       </ErrorBoundary>
-      {/* Project settings and the steps of Add project: the Projects section opens them, and they outlive a hidden sidebar (worfy-polish ticket 400). */}
-      <ErrorBoundary scope="section" name="ProjectWindows">
+      {/* Project settings and the steps of Add project: the Projects section opens them, and they outlive a hidden sidebar (worfy-polish ticket 400).
+          An "Add project" that failed to render is not brought back: it would fail again at each Reload (ticket 467). */}
+      <ErrorBoundary scope="section" name="ProjectWindows" onError={forgetAddProject}>
         <ProjectWindows />
       </ErrorBoundary>
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}

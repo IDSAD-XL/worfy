@@ -18,6 +18,8 @@ interface ErrorBoundaryProps {
   name: string
   /** Drawn above the fallback only: what the failed part drew itself and the user still needs (the switch of the Runs view). */
   above?: ReactNode
+  /** The content failed to render: what must not come back with Reload is let go of here. */
+  onError?: () => void
   children?: ReactNode
 }
 
@@ -44,6 +46,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
     this.setState({ where: topComponent(info.componentStack) })
+    this.props.onError?.()
     console.error(`[worfy] ${this.props.name} failed to render:`, error, info.componentStack)
   }
 

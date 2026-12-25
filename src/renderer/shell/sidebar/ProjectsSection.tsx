@@ -11,6 +11,7 @@ import { REMOVED_TEXT } from '../../getting-started/DoneScreen'
 import { useGettingStartedStore } from '../../getting-started/store'
 import { invoke, invokeOn, readableReason, windowMachine } from '../../ipc'
 import { useMachines } from '../../machines/useMachines'
+import { forgetAddProject, keepAddProject, keptAddProject, type ConnectProgress } from '../../projects/connect-progress'
 import { ConnectProject } from '../../projects/ConnectProject'
 import { FolderBrowser } from '../../projects/FolderBrowser'
 import { RemoveProject } from '../../projects/RemoveProject'
@@ -476,8 +477,8 @@ interface ProjectWindowsState {
   settingsFor: { machine: string | null; project: ProjectView } | undefined
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   removing: ProjectView | undefined
-  /** `turn` — the step of "Add project" that opened the window. */
-  connecting: { turn: number; machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts } | undefined
+  /** `turn` — the step of "Add project" that opened the window; `saved` — where it stood when the window loaded again. */
+  connecting: { turn: number; machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts?: ChosenAccounts; saved?: ConnectProgress } | undefined
   /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
   picking:
     | { kind: 'machine' }
@@ -508,7 +509,11 @@ const setMessage = (message: Message | undefined): void => {
 }
 const setSettingsFor = (settingsFor: ProjectWindowsState['settingsFor']): void => useProjectWindows.setState({ settingsFor })
 const setRemoving = (removing: ProjectWindowsState['removing']): void => useProjectWindows.setState({ removing })
-const setConnecting = (connecting: ProjectWindowsState['connecting']): void => useProjectWindows.setState({ connecting })
+const setConnecting = (connecting: ProjectWindowsState['connecting']): void => {
+  // Closed, or its Project added: a load of the window brings it back no more (projects/connect-progress.ts).
+  if (connecting === undefined) forgetAddProject()
+  useProjectWindows.setState({ connecting })
+}
 const setPicking = (picking: ProjectWindowsState['picking']): void => useProjectWindows.setState({ picking })
 
 const fail = (error: string): void => {
@@ -629,14 +634,19 @@ export function ProjectWindows() {
   useFocusAfterWindow(open)
   const link = useMachines()
   useEffect(() => { return onAddProjectRequest(() => void addProject(link)) }, [link])
-  // Gone with the shell, or with a window that failed to render: Reload of the error boundary starts with none open.
-  useEffect(
-    () => () => {
+  // The window loaded again under "Add project", or an error took the shell away: the dialog goes on where it was
+  // (worfy-polish ticket 467). The others are gone with the shell, or with a window that failed to render (AppShell.tsx).
+  useEffect(() => {
+    const kept = keptAddProject(windowMachine())
+    if (kept !== null) {
+      const { machine, machineName, folder, harnessHome, vendorAccounts, progress } = kept
+      setConnecting({ turn, machine, machineName, folder, harnessHome, vendorAccounts, saved: progress })
+    }
+    return () => {
       turn += 1
       useProjectWindows.setState(CLOSED)
-    },
-    [],
-  )
+    }
+  }, [])
   return (
     <>
       {removing ? (
@@ -690,6 +700,11 @@ export function ProjectWindows() {
           harnessHome={connecting.harnessHome}
           onClose={closeAddProject}
           vendorAccounts={connecting.vendorAccounts}
+          saved={connecting.saved}
+          onProgress={(progress) => {
+            const { machine, machineName, folder, harnessHome, vendorAccounts } = connecting
+            keepAddProject({ window: windowMachine(), machine, machineName, folder, harnessHome, vendorAccounts, progress })
+          }}
           onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
           onFirstRun={() => {
             closeAddProject()

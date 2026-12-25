@@ -121,6 +121,8 @@ const option = (machine: string | null) =>
 
 afterEach(() => {
   cleanup()
+  // Each test is a window of its own: an "Add project" left open comes back only in the same one (worfy-polish ticket 467).
+  window.sessionStorage.clear()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   window.history.replaceState(null, '', '/')
 })
