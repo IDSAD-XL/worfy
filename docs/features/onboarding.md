@@ -23,8 +23,9 @@ this Machine, in any way.
 
 "worfy version" and the Harness plugin row of a Harness behind this build never count here: they fail, but their signal
 at the start is a toast, not this dialog. Nor do a row of a Project, a row a feature's failure made, or a row checked over
-the network: First run is for setting the Machine up. The rows checked over the network are not even in the report the
-start decides by; they are added after it, and the start does not wait for the network.
+the network: First run is for setting the Machine up. The rows checked over the network are added after the start decides:
+the start does not wait for the network. It decides by the rows the dialog would show: a row checked again while the checks of
+the start ran, such as the Harness installed meanwhile, counts by its newer answer.
 
 New and existing are defined under [Getting started](#getting-started).
 
@@ -66,7 +67,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 |---|---|---|---|
 | Claude Code | Sign-in | The account of a Claude Code process, within 60 s | Failed when not signed in, with `claude` to run and then /login, and when there is no answer. With two Claude Code accounts or more the title ends with the first account's label, and the row is critical only while a Project of the list uses that account |
 | Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
-| Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept |
+| Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept. When the top level of the file cannot be read (a string or an array without an end) or sets the key twice, nothing is written, and the error names the line to correct by hand |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
 | Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`; `unknown`, with nothing to install, when it gave no answer within 15 s |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |

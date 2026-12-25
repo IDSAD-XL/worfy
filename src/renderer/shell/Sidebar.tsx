@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { worstLevel, type HealthLevel } from '../../shared/health/severity'
-import type { Check, FirstRunReport } from '../../shared/ipc/first-run'
+import { uncheckedText, type Check, type FirstRunReport } from '../../shared/ipc/first-run'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { useFocusState } from '../focus/focus-state'
 import { hasPreloadBridge, invoke, showSubscribeError, subscribe } from '../ipc'
@@ -158,7 +158,7 @@ function healthReason(report: FirstRunReport | null, level: HealthLevel): string
   return [
     critical.length > 0 ? `critical: ${names(critical)}` : null,
     other.length > 0 ? `non-critical: ${names(other)}` : null,
-    ...unknown.map((check) => `Couldn't check: ${check.detail === '' ? 'no answer' : check.detail} (${rowName(check)})`),
+    ...unknown.map((check) => `${uncheckedText(check)} (${rowName(check)})`),
   ]
     .filter((part) => part !== null)
     .join(' · ')

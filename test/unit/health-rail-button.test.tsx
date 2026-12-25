@@ -108,6 +108,12 @@ describe('the Health check button: its dot', () => {
     expect(reason()).toBe("Couldn't check: GitHub answered 503 (GitHub access (alpha))")
   })
 
+  it('says "Couldn\'t check" once for a reason that starts with it, and "no answer" for none (worfy-polish 466)', async () => {
+    const unknown = (id: Check['id'], detail: string) => row(id, { title: id, status: 'unknown', detail })
+    await draw(reportOf(unknown('gh-auth', "Couldn't check: gh did not answer within 15 s"), unknown('codex-login', ''), unknown('jq', "Couldn't check: ")))
+    expect(reason()).toBe("Couldn't check: gh did not answer within 15 s (gh-auth) · Couldn't check: no answer (codex-login) · Couldn't check: no answer (jq)")
+  })
+
   it('follows every report main sends, with no check of its own; a late answer to the first call does not undo a newer report', async () => {
     let answer: (value: unknown) => void = () => undefined
     ;(globalThis as { worfy?: { invoke: (channel: string) => Promise<unknown> } }).worfy!.invoke = (channel: string) => {

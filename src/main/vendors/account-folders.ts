@@ -40,38 +40,87 @@ export function newAccountFolder(vendor: VendorId, label: string, home: string, 
 /** The line a Codex folder worfy makes starts with: its MCP sign-ins are kept in a file of that folder. */
 export const CODEX_MCP_OAUTH_FILE_STORE = 'mcp_oauth_credentials_store = "file"'
 
-/** The top level of a config.toml: its lines before the first table (`[name]`, `[[name]]`), where a key of its own is set. */
-function topLevelEnd(lines: readonly string[]): number {
-  const table = lines.findIndex((line) => /^\s*\[/u.test(line))
-  return table === -1 ? lines.length : table
-}
+/** The key of that line. */
+const MCP_STORE_KEY = 'mcp_oauth_credentials_store'
 
-const MCP_STORE_KEY = /^\s*mcp_oauth_credentials_store\s*=\s*(.*)$/u
+// The parts of TOML that tell where a value ends: no parser is among the dependencies, and an edit has to keep the text.
+const KEY_PART = String.raw`(?:[\w-]+|"(?:[^"\\\n]|\\[^\n])*"|'[^'\n]*')`
+/** White space, empty lines and comments before a key. */
+const GAP = /(?:\s|#[^\n]*)*/uy
+const KEY = new RegExp(String.raw`(${KEY_PART})(?:[ \t]*\.[ \t]*${KEY_PART})*[ \t]*=`, 'uy')
+/** A piece of a value: a string of several lines, a string of one line, a comment, a bracket or a line end, anything else. */
+const VALUE = /"""(?:[^"\\]|\\[^]|"{1,2}(?!"))*"{3,5}|'''(?:[^']|'{1,2}(?!'))*'{3,5}|"(?!"")(?:[^"\\\n]|\\[^\n])*"|'(?!'')[^'\n]*'|#[^\n]*|[[\]{}\n]|[^"'#[\]{}\n]+/uy
+
+/** Why the Fix leaves a config.toml alone: the line to correct, never what it holds. */
+const byHand = (text: string, at: number, what: string): Error =>
+  new Error(`line ${text.slice(0, at).split('\n').length} of config.toml ${what}: correct it by hand; worfy wrote nothing`)
+
+/**
+ * Where the top level of a config.toml (before the first `[table]`) sets MCP_STORE_KEY, from the key to the end of its
+ * last line, and its value; null when it does not. A `[` inside a string of several lines or an array starts no table.
+ * Throws when the key is set twice, which Codex does not start with, or when a value has no end.
+ */
+function mcpStoreSetting(text: string): { from: number; to: number; value: string } | null {
+  let at = 0
+  const next = (part: RegExp): RegExpExecArray | null => {
+    part.lastIndex = at
+    const found = part.exec(text)
+    if (found !== null) at = part.lastIndex
+    return found
+  }
+  let setting: { from: number; to: number; value: string } | null = null
+  for (;;) {
+    next(GAP)
+    if (at === text.length || text[at] === '[') return setting
+    const from = at
+    const key = next(KEY)
+    if (key === null) throw byHand(text, from, 'cannot be read')
+    const valueAt = at
+    /** The brackets that close the arrays and inline tables open here. */
+    const open: string[] = []
+    while (at < text.length) {
+      const pieceAt = at
+      const piece = next(VALUE)?.[0]
+      if (piece === '\n' && open.length === 0) break
+      if (piece === '[' || piece === '{') open.push(piece === '[' ? ']' : '}')
+      else if (piece === undefined || ((piece === ']' || piece === '}') && open.pop() !== piece)) throw byHand(text, pieceAt, 'cannot be read')
+    }
+    if (open.length > 0) throw byHand(text, from, 'cannot be read')
+    if (key[1]?.replace(/^["']|["']$/gu, '') !== MCP_STORE_KEY) continue
+    if (setting !== null) throw byHand(text, from, `sets ${MCP_STORE_KEY} once more`)
+    const value = text.slice(valueAt, at).trim()
+    setting = { from, to: at - (/\r?\n$/u.exec(text.slice(from, at))?.[0].length ?? 0), value }
+  }
+}
 
 /**
  * Whether the text of a Codex config.toml keeps the MCP sign-ins in a file of its folder: its top level sets
  * `mcp_oauth_credentials_store` to "file" (owner's decision 20). Without the key Codex keeps them in the system
- * keychain, shared by every CODEX_HOME of the Machine.
+ * keychain, shared by every CODEX_HOME of the Machine. A text mcpStoreSetting cannot read says no: the Fix names its line.
  */
 export function codexMcpStoreIsFile(text: string): boolean {
-  const lines = text.split(/\r?\n/u)
-  return lines.slice(0, topLevelEnd(lines)).some((line) => /^["']file["']\s*(#.*)?$/u.test(MCP_STORE_KEY.exec(line)?.[1]?.trim() ?? ''))
+  try {
+    return isFileStore(mcpStoreSetting(text)?.value)
+  } catch {
+    return false
+  }
 }
+
+const isFileStore = (value: string | undefined): boolean => value !== undefined && /^["']file["']\s*(#.*)?$/u.test(value)
 
 /** What some editors start a UTF-8 file with. TOML takes it only as the first character of the file. */
 const BOM = '\uFEFF'
 
 /**
- * The text of a Codex config.toml with CODEX_MCP_OAUTH_FILE_STORE at its top level: the line that sets the key to
- * another value is replaced, else the line goes first. Every other line stays as it was, and so do a BOM at the start and
- * the line endings, LF or CRLF.
+ * The text of a Codex config.toml with CODEX_MCP_OAUTH_FILE_STORE at its top level: the setting of the key to another
+ * value is replaced, else the line goes first. Every other line stays as it was, and so do a BOM at the start and the
+ * line endings, LF or CRLF. Throws where mcpStoreSetting does: such a text is not to be written.
  */
 export function withCodexMcpFileStore(text: string): string {
-  if (codexMcpStoreIsFile(text)) return text
   if (text.startsWith(BOM)) return `${BOM}${withCodexMcpFileStore(text.slice(BOM.length))}`
-  const lines = text.split('\n')
-  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line.replace(/\r$/u, '')))
-  if (at !== -1) return lines.map((line, index) => (index === at ? `${CODEX_MCP_OAUTH_FILE_STORE}${line.endsWith('\r') ? '\r' : ''}` : line)).join('\n')
+  const setting = mcpStoreSetting(text)
+  if (isFileStore(setting?.value)) return text
+  if (setting !== null) return `${text.slice(0, setting.from)}${CODEX_MCP_OAUTH_FILE_STORE}${text.slice(setting.to)}`
   return `${CODEX_MCP_OAUTH_FILE_STORE}${/\r?\n/u.exec(text)?.[0] ?? '\n'}${text}`
 }
 
@@ -94,6 +143,7 @@ async function writtenFile(file: string): Promise<string | null> {
  * CODEX_MCP_OAUTH_FILE_STORE in the config.toml of the Codex folder `folder`, which the person chose to fix. Only
  * that file is written, through a temporary file renamed over it, with the permissions it had; the folder must exist. A
  * config.toml that is a link — into a folder of dotfiles, say — stays one: the file it leads to is written.
+ * One whose top level cannot be read, or sets the key twice, is refused with the line to correct, and nothing is written.
  */
 export async function useCodexMcpFileStore(folder: string): Promise<void> {
   if (!existsSync(folder)) throw new Error('the Codex folder of the account is not there')

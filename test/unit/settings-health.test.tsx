@@ -348,6 +348,14 @@ describe('Settings → Health: the order, the level and Fix (worfy-auth-check ti
     expect(unknown.querySelector('.w-chip')?.classList.contains('w-chip--blocked')).toBe(false)
   })
 
+  it('a reason that says "Couldn\'t check" itself is not told it twice; a row without a reason says "no answer" (worfy-polish 466)', async () => {
+    const unknown = (id: Check['id'], detail: string): Check => ({ id, group: 'Command-line tools', title: id, status: 'unknown', severity: 'non-critical', detail, hint: '', command: null, actions: [] })
+    handlers['firstRun.checks'] = () => ({ ok: true, value: { checkedAt: '2026-12-25T00:00:00.000Z', checks: [unknown('gh', "Couldn't check: gh did not answer within 15 s"), unknown('jq', '')] } })
+    renderApp()
+    const health = await openHealth()
+    expect(rowsOf(health).map((each) => readRow(each).detail)).toEqual(["Couldn't check: gh did not answer within 15 s", "Couldn't check: no answer"])
+  })
+
   it('Fix is the button of a fixable row only: its safe button, named by what it does; the other buttons keep their labels', async () => {
     renderApp()
     const health = await openHealth()
