@@ -170,7 +170,8 @@ export function sessionAttention(
       case 'quiet':
         if (event.quietSince === null) core.review(projectId, subject, (item) => (item.kind === 'quiet' ? 'close' : 'keep'))
         else if (!toldQuiet.has(sessionId)) {
-          take('quiet', String(event.quietSince), 'The turn has gone quiet')
+          // By the time of the event: a quiet held off for a while (the e2e lock) comes back with the same `quietSince`.
+          take('quiet', String(at), 'The turn has gone quiet')
           toldQuiet.add(sessionId)
         }
         return

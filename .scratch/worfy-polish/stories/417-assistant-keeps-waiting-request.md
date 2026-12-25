@@ -40,7 +40,7 @@ Code: `src/main/assistant/core/attention-core.ts:209-210` · key lines: 210
 
 ## 4. Ответ, отзыв и сообщение человека
 
-Code: `src/main/assistant/core/sources.ts:185-187` · key lines: 186, 187
+Code: `src/main/assistant/core/sources.ts:186-188` · key lines: 187, 188
 
 ```ts
         // Withdrawn — its turn, its Subagent or the agent ended — nobody answered: the rest of what waits stands.
@@ -124,7 +124,7 @@ Code: `src/main/assistant/summary/sessions.ts:104-106` · key lines: 105
 ## 9. Что сознательно не меняли
 
 - Codex: ticket говорит, что у него запросы кончаются вместе с ходом. Это верно только для запроса главного агента; запрос Subagent-а Codex переживает ход, и пункт о нём остаётся, как у Claude Code. Поведение самого Codex не менялось.
-- Отклонённый (dismissed) пункт о запросе по-прежнему молча забирает события того же дня; новый запрос не уходит только в отклонённый или отложенный пункт о ходе.
+- Отклонённый (dismissed) пункт о запросе молча забирает новые запросы до конца хода. Конец хода делает его пунктом «Finished its turn», и следующий запрос того же дня получает свой.
 
 ## 10. Как проверено
 
@@ -136,7 +136,7 @@ Code: `src/main/assistant/summary/sessions.ts:104-106` · key lines: 105
 
 ### 1. Почему отзыв запроса не вызывает `core.resolve`, как ответ человека?
 Ответ: Отзыв приходит сразу после `result` или `error`. `resolve` закрыл бы только что заведённый пункт и снял бы условие ожидания, хотя человек ничего не сделал.
-Строки: `src/main/assistant/core/sources.ts:185-187`
+Строки: `src/main/assistant/core/sources.ts:186-188`
 
 ### 2. Зачем нужен `askedIn`, если открытые запросы и так известны от Session?
 Ответ: Session говорит, что открыто, но не в каком пункте это названо. Без этого отклонённый вчера запрос вернулся бы в сегодняшний пункт.

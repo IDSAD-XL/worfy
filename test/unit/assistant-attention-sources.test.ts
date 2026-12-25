@@ -664,6 +664,9 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     expect(items().map((item) => item.state)).toEqual(['dismissed'])
     s.settle('p1')
     expect(items().map((item) => item.state)).toEqual(['dismissed'])
+    // The turn ended in it, so it is no item of a request any more: a new one gets its own.
+    s.permission('p3')
+    expect(items().map((item) => item.state)).toEqual(['dismissed', 'new'])
     stop()
   })
 

@@ -39,6 +39,8 @@ let requests: QueryRequest[]
 /** The files of the core: they outlive the process of worfy. */
 let files: Map<string | null, string>
 let now: number
+/** Whether someone on the machine holds the e2e lock, which holds the quiet off (quiet-signs.ts). */
+let locked: boolean
 let core: AttentionCore
 let notes: SessionNotes
 
@@ -49,6 +51,7 @@ beforeEach(() => {
   requests = []
   files = new Map()
   now = START
+  locked = false
   releases = new FakeReleases()
 })
 
@@ -65,7 +68,7 @@ async function start(lines: unknown[], resume?: string): Promise<Session> {
     requests.push(request)
     return factory(request)
   }, { model: () => null, effort: () => null })
-  registry = new SessionRegistry(claude, undefined, undefined, { markMs: 10 * MIN, lookMs: 10, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
+  registry = new SessionRegistry(claude, undefined, undefined, { markMs: 10 * MIN, lookMs: 10, now: () => now, outside: () => Promise.resolve({ ...NO_OUTSIDE_SIGNS, e2eLockHeld: locked }) })
   core = new AttentionCore({ now: () => now, store: { read: (scope) => (files.has(scope) ? (JSON.parse(files.get(scope)!) as AttentionFile) : undefined), write: (scope, file) => void files.set(scope, JSON.stringify(file)) }, settings: () => ({ timeZone: 'UTC' }), projects: () => [PROJECT] })
   const attention = sessionAttention(core, () => PROJECT, () => now, () => registry.isDeparting(), undefined, undefined, (id) => registry.find(id))
   // By the test's clock, not by the time the agent wrote.
@@ -145,6 +148,21 @@ describe('the Assistant and a request of a background Subagent', () => {
     expect(open()).toEqual(['The turn has gone quiet'])
     await goOn(session, 'turn')
     expect(open()).toEqual(['Finished its turn'])
+  })
+
+  it('a quiet held off for a while comes back, though the turn has been quiet since the same time', async () => {
+    const session = await turn(release('turn'), result, release('rest'))
+    now += 11 * MIN
+    await vi.waitFor(() => expect(open()).toEqual(['The turn has gone quiet']))
+    const since = session.controls().quietSince
+    // The Session looks once a minute (QUIET_LOOK_MS), so the two events are never of one time.
+    now += MIN
+    locked = true
+    await vi.waitFor(() => expect(open()).toEqual([]))
+    now += MIN
+    locked = false
+    await vi.waitFor(() => expect(session.controls().quietSince).toBe(since))
+    expect(open()).toEqual(['The turn has gone quiet'])
   })
 
   it('the agent dies: the error stands, the request is gone', async () => {
