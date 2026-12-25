@@ -422,7 +422,7 @@ async function tool(name: 'git' | 'gh' | 'jq', deps: CheckDeps, machine: Machine
   // On Windows jq is not required (owner's decision of 2026-10-09): missing or broken, it warns.
   const optional = machine.windows && name === 'jq'
   if (run.missing) return row(optional ? 'warn' : 'fail', notFound(machine), optional ? JQ_WINDOWS_HINT : 'worfy does not install it: run the command in a terminal', install)
-  if (run.timedOut) return unanswered(run)
+  if (run.timedOut) return optional ? { ...unanswered(run), status: 'warn', hint: JQ_WINDOWS_HINT } : unanswered(run)
   if (run.code !== 0) return row(optional ? 'warn' : 'fail', `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : 'Reinstall it', install)
   return row('ok', firstLine(run.stdout))
 }

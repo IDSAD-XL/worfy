@@ -20,7 +20,7 @@ Code: `src/main/first-run/tools.ts:126-129` · key lines: 127
     }, timeoutMs)
 ```
 
-- Что делает: ответ по истечении времени несёт `timedOut`. По нему строки git, gh, jq, node становятся `unknown`; `gh auth status` — при любом `code: null`.
+- Что делает: ответ по истечении времени несёт `timedOut`. По нему строки git, gh, jq, node становятся `unknown`; `gh auth status` — при любом `code: null`. jq на Windows не обязателен, там он `warn`.
 - Почему здесь: ticket требует одно правило в `runTool`. Ошибка запуска и лишний вывод тоже дают `code: null`, поэтому для инструментов нужен отдельный признак.
 - Без него: строка говорит «Reinstall it», и First run открывается при старте из-за загруженной машины.
 - Требование: [Что происходит и что делаем](../issues/452-health-rows-results-and-second-run-wave.md#что-происходит-и-что-делаем)
@@ -28,7 +28,7 @@ Code: `src/main/first-run/tools.ts:126-129` · key lines: 127
 
 ## 3. GitHub accounts проверяется снова
 
-Code: `src/main/ipc/first-run.ts:313-314` · key lines: 314
+Code: `src/main/ipc/first-run.ts:320-321` · key lines: 321
 
 ```ts
 // GitHub accounts on the focus too: a sign-in in a terminal, or a gh that gave no answer in time (worfy-polish ticket 452).
@@ -61,27 +61,31 @@ Code: `src/main/first-run/checks.ts:553-557` · key lines: 554, 556
 
 ## 5. Одна Wave Epic-а за раз
 
-Code: `src/main/actions/sent-waves.ts:52-58` · key lines: 54, 55
+Code: `src/main/actions/sent-waves.ts:63-73` · key lines: 65, 67, 68
 
 ```ts
     if (session !== null) {
       // Looked at first: a message whose turn never began goes back into the queue when the process dies.
       if (session.queued().items.some((item) => item.text === wave.text)) return 'queued'
-      if (wave.began && (inTurn(session.state) || session.backgroundTasks().length > 0)) return 'running'
+      if (wave.before !== null) {
+        if (inTurn(session.state)) return 'running'
+        const tasks = tasksSince(session, wave.before)
+        if (tasks.length > 0) return { tasks }
+      }
     }
     this.forget(key)
     return null
 ```
 
-- Что делает: Wave ещё идёт, если её текст в очереди Orchestrator-а или её turn либо фоновые задачи живы. Иначе она забыта.
+- Что делает: Wave ещё идёт, если её текст в очереди Orchestrator-а, идёт turn или живы фоновые задачи, начатые после её начала. `before` — задачи, которые жили раньше: они не считаются. Иначе Wave забыта.
 - Почему здесь: ticket требует отказа, пока Wave в очереди или идёт, и чтобы законченная или убранная из очереди не мешала.
-- Без него: пока Orchestrator не взял Ticket-ы, второй клик отправляет тот же текст.
+- Без него: пока Orchestrator не взял Ticket-ы, второй клик отправляет тот же текст. Без `before` dev server, запущенный до Wave, держал бы отказ, пока работает.
 - Требование: [Что происходит и что делаем](../issues/452-health-rows-results-and-second-run-wave.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: «continue» для Wave без фоновых задач считается другим сообщением, и следующий клик пройдёт. Restart worfy память о Wave стирает.
+- Риски и пробелы test-ов: «continue» для Wave без фоновых задач считается другим сообщением, и следующий клик пройдёт. Задача, о которой человек попросил, пока живы задачи Wave, считается её задачей; отказ её называет. Restart worfy память о Wave стирает.
 
 ## 6. Отказ до отправки
 
-Code: `src/main/actions/launch.ts:500-510` · key lines: 501, 502, 504
+Code: `src/main/actions/launch.ts:513-523` · key lines: 514, 515, 517
 
 ```ts
     const key = JSON.stringify([projectId, epic])
@@ -97,7 +101,7 @@ Code: `src/main/actions/launch.ts:500-510` · key lines: 501, 502, 504
     }
 ```
 
-- Что делает: отказывает с причиной «отправляется», «в очереди» или «идёт»; из двух одновременных кликов проходит один.
+- Что делает: отказывает с причиной: отправляется, в очереди, идёт или остались такие-то фоновые задачи; из двух одновременных кликов проходит один.
 - Почему здесь: ticket называет `launch.ts`; кнопка и Command palette вызывают этот метод, Autopilot — другой.
 - Без него: два клика подряд успевают оба дойти до отправки.
 - Требование: [Что происходит и что делаем](../issues/452-health-rows-results-and-second-run-wave.md#что-происходит-и-что-делаем)
@@ -142,7 +146,7 @@ Code: `src/main/results/sources.ts:451-457` · key lines: 455
 
 ### 2. Wave стояла в очереди, и человек убрал её оттуда, пока Orchestrator занят другим. Почему следующий клик проходит?
 Ответ: текста в очереди нет, а turn этой Wave не начинался, поэтому занятый Orchestrator ей не засчитывается.
-Строки: `src/main/actions/sent-waves.ts:52-58`
+Строки: `src/main/actions/sent-waves.ts:63-73`
 
 ### 3. Почему в `savedOf` проверяется `null`, а не просто отсутствие записи?
 Ответ: отсутствие записи значит, что за Project-ом никто не следит; сохранённое тогда не сбросит ни одно событие.

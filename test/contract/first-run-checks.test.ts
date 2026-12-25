@@ -96,6 +96,9 @@ function putTool(name: string, dir: string): void {
   else symlinkSync(join(TOOLS, name), join(dir, name))
 }
 
+/** The hint of a jq row on Windows, where jq is not needed. */
+const JQ_OPTIONAL = 'Skill steps that call jq do not work without it; installing the Harness does not need it'
+
 /** Puts these stand-ins on the PATH. */
 function tools(...names: string[]): void {
   for (const name of names) putTool(name, bin)
@@ -287,7 +290,8 @@ describe('first-run checks', () => {
         probes: {
           run: (name, args, env, limit, cwd) =>
             (name === 'git' || name === 'node') && args[0] === '--version'
-              ? Promise.resolve({ code: name === 'git' ? 1 : null, stdout: '', stderr: 'the library is broken', missing: false })
+              ? // No exit code either: a tool a signal ended is not one that gave no answer in time.
+                Promise.resolve({ code: null, stdout: '', stderr: 'the library is broken', missing: false })
               : runTool(name, args, env, limit, { cwd }),
         },
       }),
@@ -1384,9 +1388,12 @@ describe('first-run actions', () => {
 describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
   const MOCKED = ['electron', '../../src/main/harness/status-line-app', '../../src/main/agent/env', '../../src/main/ipc/harness', '../../src/main/ipc/workflow', '../../src/main/first-run/checks']
   let data: string
+  /** What the app gave the last run of the checks. */
+  let asked: CheckDeps | null = null
 
   beforeEach(() => {
     vi.resetModules()
+    asked = null
     data = join(root, 'data')
     mkdirSync(data)
     vi.stubEnv('WORFY_DATA_DIR', data)
@@ -1424,11 +1431,13 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
     vi.doMock('../../src/main/ipc/workflow', () => ({ workflowHub: { retryFailedLayouts: () => Promise.resolve(0) } }))
     vi.doMock('../../src/main/first-run/checks', async (original) => ({
       ...(await original<object>()),
-      runChecks: (): Promise<FirstRunReport> =>
-        Promise.resolve({
+      runChecks: (given: CheckDeps): Promise<FirstRunReport> => {
+        asked = given
+        return Promise.resolve({
           checks: others?.() ?? [{ id: 'harness', group: 'Harness', title: 'Harness', status: harness(), severity: 'critical', detail: '', hint: '', command: null, actions: [] }],
           checkedAt: new Date(0).toISOString(),
-        }),
+        })
+      },
     }))
     const module = (await import('../../src/main/ipc/first-run')).default as unknown as { channel: unknown; handle: (input: unknown, context: unknown) => Promise<unknown> }[]
     // The channels of this module load: the modules were loaded again after vi.resetModules().
@@ -1498,6 +1507,37 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
     } finally {
       clock.mockRestore()
     }
+  })
+
+  it('a row the focus of a window made fail is one the closed screen showed: it does not open the screen at the next start (worfy-polish 452)', async () => {
+    writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
+    vi.stubEnv('WORFY_GH', '')
+    let status: CheckStatus = 'unknown'
+    const real = Date.now
+    let ahead = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+    try {
+      const app = await handlers(() => 'ok', () => [{ id: 'gh-auth', group: 'GitHub', title: 'GitHub accounts', status, severity: 'critical', detail: '', hint: '', command: null, actions: [] }])
+      expect(await app.startup()).toMatchObject({ show: false })
+      const { healthReports, RECHECK_ON_FOCUS_MS } = await import('../../src/main/first-run/health-reports')
+      ahead = RECHECK_ON_FOCUS_MS + 1
+      // No gh on the PATH of this test: the row fails.
+      await healthReports().focus()
+      expect(healthReports().current()?.checks.map((check) => [check.id, check.status])).toEqual([['gh-auth', 'fail']])
+      await app.close()
+      status = 'fail'
+      expect(await app.startup()).toMatchObject({ show: false })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('the checks get every Claude Code account and the label of the first (worfy-polish 452)', async () => {
+    const accounts = [{ settingsFile: join(root, 'work', 'settings.json'), account: 'work', label: 'Work' }]
+    vi.doMock('../../src/main/harness/status-line-app', () => ({ limitsBridgeDeps: () => ({ settingsFile: join(claudeHome, 'settings.json'), bridge: null, source: null, platform: 'win32', label: 'Personal', accounts }) }))
+    writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
+    await (await handlers(() => 'ok')).startup()
+    expect(asked).toMatchObject({ limitsLabel: 'Personal', limitsAccounts: accounts })
   })
 
   // worfy-polish 452: the list of accounts was read once, when the actions were first used.
@@ -1935,14 +1975,42 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     expect(unknown.at(-1)?.title).toBe('GitHub accounts')
     expect(unknown).toEqual(
       ['git', 'gh', 'node', 'jq', 'gh'].map((name, index) => ({
-        status: 'unknown',
+        status: WINDOWS && name === 'jq' ? 'warn' : 'unknown',
         title: unknown[index]?.title,
         detail: `Couldn't check: ${name} did not answer within 15 s`,
-        hint: '',
+        hint: WINDOWS && name === 'jq' ? JQ_OPTIONAL : '',
         command: null,
       })),
     )
     expect(run.status).toBe(1)
+  })
+
+  it('on Windows a jq that gave no answer only warns: the machine is ready, as without jq (worfy-polish 452)', () => {
+    // A Windows on any machine: its platform, the programs of C:\tools and their answers come from here.
+    const patch = join(root, 'windows.cjs')
+    writeFileSync(
+      patch,
+      [
+        "Object.defineProperty(process, 'platform', { value: 'win32' })",
+        "const fs = require('node:fs')",
+        'const real = fs.existsSync',
+        String.raw`fs.existsSync = (file) => String(file).startsWith('C:\\') || real(file)`,
+        "const answers = { claude: process.env.FAKE_CLAUDE_VERSION, git: 'git version 2.45.1', gh: 'gh version 2.60.0', node: 'v24.0.0' }",
+        "require('node:child_process').spawnSync = (file, args) => {",
+        String.raw`  const line = [file, ...args].join(' ')`,
+        String.raw`  const name = /(\w+)\.exe /.exec(line)?.[1]`,
+        "  if (name === 'jq') return { error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '', stderr: '' }",
+        String.raw`  if (line.endsWith('auth status')) return { status: 0, stdout: 'github.com\n  ✓ Logged in to github.com account alice (keyring)\n  - Active account: true\n', stderr: '' }`,
+        "  return { status: 0, stdout: answers[name] + '\\n', stderr: '' }",
+        '}',
+        '',
+      ].join('\n'),
+    )
+    const env = { ...loginEnv({ FAKE_CLAUDE_VERSION: OLDEST_CLAUDE }), PATH: 'C:\\tools', PATHEXT: '.EXE', CLAUDE_CODE_GIT_BASH_PATH: 'C:\\Git\\bin\\bash.exe' }
+    const run = spawnSync(NODE, ['--require', patch, MACHINE_CHECK], { cwd: root, env, encoding: 'utf8', timeout: ms(60_000) })
+    expect(run.stderr).toBe('')
+    expect(scriptRows(run.stdout).filter((row) => row.status !== 'ok')).toEqual([{ status: 'warn', title: 'jq', detail: "Couldn't check: jq did not answer within 15 s", hint: JQ_OPTIONAL, command: null }])
+    expect(run.status).toBe(0)
   })
 })
 

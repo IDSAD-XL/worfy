@@ -305,9 +305,16 @@ function writeMark(mark: Mark): void {
   renameSync(tmp, file)
 }
 
-/** The app's Health check report; every change of it goes to the windows. */
+/** The checks the screen showed last, for the mark; null until the first checks. */
+let lastReport: FirstRunReport | null = null
+
+/** The app's Health check report; every change of it goes to the windows, and the screen shows it. */
 const health = healthReports()
-health.subscribe((report) => toEveryWindow((client) => emit(client, firstRunReportChanged, report)))
+health.subscribe((report) => {
+  // A row checked again on the focus of a window too (worfy-polish ticket 452).
+  if (lastReport !== null) lastReport = report
+  toEveryWindow((client) => emit(client, firstRunReportChanged, report))
+})
 // A window that gets the focus checks again the rows not in `ok`, last checked over 5 minutes ago (Q8).
 app.on('browser-window-focus', () => void health.focus())
 // GitHub accounts on the focus too: a sign-in in a terminal, or a gh that gave no answer in time (worfy-polish ticket 452).
@@ -370,8 +377,6 @@ async function localReport(): Promise<{ local: FirstRunReport; merged: FirstRunR
   return { local, merged: health.setChecks(local, began) }
 }
 
-/** The checks the screen showed last, for the mark. */
-let lastReport: FirstRunReport | null = null
 const remember = (report: FirstRunReport): FirstRunReport => {
   lastReport = report
   // Step 1 of Getting started (worfy-onboarding ticket 06): every report is heard, from the start,

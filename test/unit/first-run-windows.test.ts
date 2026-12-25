@@ -248,6 +248,17 @@ describe('first-run checks on Windows', () => {
     expect(checkOf(report, 'jq')).toMatchObject({ status: 'warn', detail: 'jq --version failed: jq: error while loading shared libraries', command: 'winget install jqlang.jq' })
   })
 
+  // worfy-polish 452: jq is not needed there, so a slow one is no more than a Warning either.
+  it('jq gave no answer in time: a Warning, with nothing to reinstall; git in the same place could not be checked', async () => {
+    const base = probes(ALL, [`${GIT_CMD}\\git.exe`, GIT_BASH, PWSH])
+    const run: Probes['run'] = (name, args, env, ms) =>
+      (name === 'jq' || name === 'git') && args[0] === '--version' ? Promise.resolve({ code: null, stdout: '', stderr: `${name} did not answer within 15 s`, missing: false, timedOut: true }) : base.run(name, args, env, ms)
+    const report = await runChecks(deps(WIN11, ALL, undefined, { probes: { ...base, run } }))
+    expect(checkOf(report, 'jq')).toMatchObject({ status: 'warn', detail: "Couldn't check: jq did not answer within 15 s", command: null })
+    expect(checkOf(report, 'jq').hint).toMatch(/^Skill steps that call jq/)
+    expect(checkOf(report, 'git')).toMatchObject({ status: 'unknown', hint: '', command: null })
+  })
+
   it('the architecture is the machine\'s: PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE of the Session environment', async () => {
     expect(windowsNativeArch({ PROCESSOR_ARCHITECTURE: 'AMD64' })).toBe('x64')
     expect(windowsNativeArch({ PROCESSOR_ARCHITECTURE: 'ARM64' })).toBe('arm64')

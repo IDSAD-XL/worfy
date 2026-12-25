@@ -77,6 +77,7 @@ import type { LaunchesSnapshot } from '../../shared/ipc/actions'
 import { isLaunchBinding, type BindingAgent, type ManualBinding } from '../../shared/ipc/bindings'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
+import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import { SESSION_NODE_KIND, type SessionNodeView } from '../../shared/ipc/sessions'
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
 import { ticketOfRow } from '../../shared/pr-inbox/rows'
@@ -97,7 +98,7 @@ import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { Session } from '../agent/session'
 import { workflowIdentifiers } from '../agent/session/masking'
-import { SentWaves, type WaveDeps } from './sent-waves'
+import { SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
  * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy
@@ -254,12 +255,24 @@ export function waveBriefText(epic: string, text: string): string {
 /** Why "Run wave" by hand is refused while Autopilot runs in the Project. */
 export const AUTOPILOT_RUNNING_HINT = 'Autopilot is running in this Project: stop it to run a Wave by hand'
 
-/** Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue or runs. */
-export function waveUnderWayHint(epic: string, now: 'sending' | 'queued' | 'running'): string {
+/** The longest name of a background task in a refusal. */
+const TASK_NAME_MAX = 60
+
+/** A background task as the app names it elsewhere, in one short line; what Masking replaced in it stays replaced. */
+function taskName({ description, taskType, taskId }: BackgroundTask): string {
+  const name = (description ?? '').replace(/\s+/g, ' ').trim() || taskType || taskId
+  const chars = [...name]
+  return chars.length > TASK_NAME_MAX ? `${chars.slice(0, TASK_NAME_MAX - 1).join('')}…` : name
+}
+
+/** Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue, runs or left tasks at work. */
+export function waveUnderWayHint(epic: string, now: 'sending' | WaveNow): string {
   if (now === 'sending') return `A Wave of ${epic} is already being sent to the Orchestrator`
-  return now === 'queued'
-    ? `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
-    : `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
+  if (now === 'queued') return `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
+  if (now === 'running') return `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
+  const [first, ...more] = now.tasks
+  const named = first === undefined ? '' : `: "${taskName(first)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
+  return `The last Wave of ${epic} still has background tasks at work${named}. Wait for them to end, or ask the Orchestrator to stop them`
 }
 
 /** Why "Process gate queue" by hand is refused while Autopilot runs in the Project. */

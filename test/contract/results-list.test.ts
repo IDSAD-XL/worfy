@@ -527,6 +527,15 @@ describe('results.changed: the events of the sources', () => {
     expect(byId(await list(makeWindow(1)), 'saved-story:owner/name#41')).toBeDefined()
   })
 
+  it('the list was read and left, then a story made by the button: one Result asked for finds it', async () => {
+    const window = makeWindow(1)
+    await list(window)
+    expect(await call('results.close', window, { projectId: PROJECT })).toMatchObject({ ok: true })
+    expect(hub.followed).toEqual([])
+    saveStory(dataDir, 'owner/name#41', { story: prStory('The list, told'), colleague: false }, new Date())
+    expect(await hub.find(PROJECT, 'saved-story:owner/name#41')).toMatchObject({ title: 'The list, told' })
+  })
+
   it('sends an unchanged list no second time, and reads a Project at most once per gap however many events come', async () => {
     const first = makeWindow(1)
     const second = makeWindow(2)

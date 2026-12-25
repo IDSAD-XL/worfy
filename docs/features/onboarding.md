@@ -135,7 +135,7 @@ The list is the same, with these differences. The first line of the dialog says 
 on the PATH of the environment worfy builds for a Session, not of a login shell. A missing tool's command is `winget install`
 with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that does not answer has its whole process tree ended.
 
-- jq is not required: missing or broken, it is a Warning.
+- jq is not required: missing, broken or without an answer in time, it is a Warning.
 - **Git Bash** (Command-line tools): found as Sessions find it. Failed when it is not found, and when
   `CLAUDE_CODE_GIT_BASH_PATH` names a missing file or a file under the Windows folder, such as the WSL launcher.
 - **Windows version** (group Windows): build 19044, Windows 10 21H2, or newer, else Failed. An unreadable build is a Warning.
