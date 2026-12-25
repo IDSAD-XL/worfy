@@ -19,8 +19,10 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
 
 - [x] Test-ы на каждый пункт, красные без исправления; пункт 2 — на настоящей Session с fake agent, с перезапуском после `/clear`; пункт 3 — повреждённый файл для сообщения человека, очереди, хода Autopilot-а и Linked machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 11 test files with new cases exit 0; 17 mutants of the new rules red · mac - · b891e677efe3755b0eed51374f169f618b82615d
+  - evidence: test-run pass · node scripts/vitest-electron.mjs --repeats 9 over the 117 cases of this ticket in the 5 test files changed after the review exit 0; 16 more mutants red · mac - · 39afee6faae790e0eba1d75725c7258773671d97
 - [x] Прежние test-ы Masking, очереди и Session зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 71 test files of the touched modules exit 0; `pnpm lint` exit 0, the pages read against the code · mac - · b891e677efe3755b0eed51374f169f618b82615d
+  - evidence: test-run pass · node scripts/vitest-electron.mjs over 59 test files of the touched modules exit 0; pnpm lint and pnpm typecheck exit 0 · mac - · 39afee6faae790e0eba1d75725c7258773671d97
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -33,17 +35,19 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
 - **«Insert as is» и «Send as is».** В поле каждое написание значения получает свой placeholder, поэтому модель получает ровно тот текст, что показан: own word в трёх регистрах, email в двух, номер карты и телефона с другими разделителями. «Send as is» на одном написании открывает все написания значения в этом сообщении. Открыть текст «по местам» не вышло: в поле лежат placeholder-ы, мест исходного текста там уже нет.
 - **Одно значение — один placeholder для модели.** При отправке каждый закрытый placeholder заменяется первым placeholder-ом значения. Shield считает значение один раз.
 - **`/clear`.** Новая беседа получает строку о placeholder-ах с первым сообщением, где он есть, и после перезапуска тоже. Первая смена id новой Session второй строки не даёт. Если строка ушла вместе с началом новой беседы, прежней она не засчитана.
-- **Настройки не читаются.** Сообщение не уходит; текст возвращается в поле, под ним причина и кнопка «Send as is». Она отправляет без Masking только это сообщение, а закрытые placeholder-ы остаются закрытыми. Очередь держится, причина в chat. Autopilot останавливается с `send-failed` и причиной, продолжение после Limits не уходит, run Schedule-а завершается ошибкой, и его Session закрывается.
-- **Linked machine** читает «Not shown here: worfy could not mask this text» вместо текста, а о своём отказанном сообщении — только первые слова, без причины: в ней имя файла этой машины. Кнопки там нет, main отказал бы.
+- **Настройки не читаются.** Сообщение не уходит; текст возвращается в поле, под ним причина и кнопка «Send as is». Она отправляет без Masking только это сообщение, а закрытые placeholder-ы остаются закрытыми. Очередь держится, причина в chat. Autopilot останавливается с `send-failed` и причиной, продолжение после Limits не уходит, run Schedule-а завершается ошибкой: его Session закрывается, и worktree убирается только после конца её процесса.
+- **Файл занят на мгновение** (EBUSY, EPERM, EMFILE) — ещё не отказ: worfy читает его до пяти раз, в сумме не дольше 150 ms. Настройки, прочитанные раньше, не берутся: они могут быть слабее тех, что на диске. Текст Wave Autopilot берёт из самого `send`, второго чтения для него нет.
+- **Linked machine** читает «Not shown here: worfy could not mask this text» вместо текста, а о своём отказанном сообщении — только первые слова, без причины: в ней имя файла этой машины. Кнопки там нет, main отказал бы. События и открытые запросы доходят: ключи из schema остаются, а свободные (во `input` tool-а на любой глубине и в `answers`, где ключ — текст вопроса) заменены на `Not shown 1`, `Not shown 2`.
 
 Что стоит знать:
 
 - **Повреждённый файл вёл себя не так, как написано в ticket-е.** Повреждённый `settings.json` чтение откладывает как `settings.json.unreadable-<time>`, и Project молча переходил на «Secrets». Как есть сообщение уходило только при ошибке открытия файла. Теперь отказ в обоих случаях, и держится он, пока человек не нажмёт Save в Project settings.
-- Project, у которого такой отложенный файл лежит давно, а Masking ни разу не выбирали, тоже один раз попросит Save.
+- Отложенный файл останавливает сообщения, только если выбор мог пропасть с ним: в нём не JSON или есть поле `masking`, а в самом `settings.json` выбора нет. Файл, отложенный по другой причине, ничего не останавливает.
+- Пока файл занят, main стоит до 150 ms на одно чтение. Для событий Linked machine после неудачи 5 секунд ждать не будут: файл перечитывается сразу.
 - «No settings saved» — не отказ: Project без сохранённого выбора идёт по «Secrets», как раньше.
 - Ответ в «Other» вопроса тоже не уходит, причину показывает карточка вопроса; кнопки «Send as is» на ней нет.
 - Не менялось: поле `masking` с уровнем, которого эта версия не знает, читается как «Secrets»; повреждённый `masking/store.json` откладывается, и own words после этого пусты. Второе ближе всего к решению owner-а, но в ticket не входит.
 
-Проверено: 71 test-файл изменённых модулей, изменённые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0; 17 mutant-ов красные. gate fast не запускался: полный run делает CI.
+Проверено: 71 test-файл изменённых модулей, изменённые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0; 33 mutant-а красные. После правок по review: 59 test-файлов, exit 0; событие каждого типа проверено с настройками, которые не читаются. gate fast не запускался: полный run делает CI.
 
 Не проверено: e2e, окно приложения, настоящие Claude Code и Codex, Windows. У Codex id thread-а в живой Session не меняется, поэтому смена беседы проверена на Claude Code и на самом masker-е.
