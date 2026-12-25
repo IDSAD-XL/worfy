@@ -159,7 +159,9 @@ A change of the prompt, the Project, the Vendor or the model adds the line "Chan
 changed fields, and the Schedule stays in Needs Accept until Review and Accept there. A card of deletion
 has Delete in place of Accept, which asks the same question as the Schedules view ("Delete schedule "<name>"? Its
 history goes too; worktrees and branches stay."). After the click the card goes; the Accept is recorded as coming from
-the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits. The
+the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits; what the
+user changed on the card of a new Schedule shows on both, and stays while the proposal waits, until the window is closed
+or reloaded. The
 Schedule itself, its view and its runs are on [Schedules](schedules.md).
 
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many

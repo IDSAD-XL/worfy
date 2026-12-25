@@ -20,7 +20,7 @@
 //
 // Only these clicks change a Schedule, through the channels of the Schedules view; after one the proposal is done and
 // goes. Nothing here is sent to the Assistant.
-import { useId, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal, type ScheduleProposal } from '../../shared/assistant/schedule-proposal'
 import { scheduleRefusal } from '../../shared/schedules/acceptance'
 import type { ScheduleFields } from '../../shared/schedules/schedule'
@@ -33,7 +33,7 @@ import { editScheduleDraft, READING_PROJECTS, useNextRuns, useReadingPlace, useS
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
-import { dismissProposal } from './useAssistant'
+import { dismissProposal, keepFilled, useAssistant } from './useAssistant'
 
 /** Where a Schedule runs, as the Schedules view says it. */
 export const RUNS_ONLY_HERE = 'Runs only on this machine while worfy is open and the machine is awake.'
@@ -68,10 +68,15 @@ function Refused({ text }: { text: string | null }): ReactElement | null {
 function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; fields: ScheduleFields }): ReactElement {
   const { timeZone } = useSchedules()
   const zone = machineZone(timeZone)
-  // The fields as the Assistant left them when the card first drew: the person's changes are the card's from then on.
+  // The fields as the Assistant left them when the card first drew: the person's changes are the card's from then on, and
+  // the next card of the same proposal, on the other tab, opens with them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const draft = useMemo(() => ({ fields, proposalId: proposal.id }), [proposal.id])
+  const draft = useMemo(() => ({ fields, proposalId: proposal.id, filled: useAssistant.getState().filled[proposal.id] }), [proposal.id])
   const state = useScheduleForm({ draft, timeZone: zone })
+  const { form, ruleTouched } = state
+  useEffect(() => {
+    keepFilled(proposal.id, { form, ruleTouched })
+  }, [proposal.id, form, ruleTouched])
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const whyId = useId()
@@ -91,7 +96,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
     await dismissProposal(proposal.id)
   }
 
-  const edit = (): void => editScheduleDraft({ ...draft, filled: { form: state.form, ruleTouched: state.ruleTouched }, onAccepted: () => void dismissProposal(proposal.id) })
+  const edit = (): void => editScheduleDraft({ ...draft, filled: { form, ruleTouched }, onAccepted: () => void dismissProposal(proposal.id) })
 
   return (
     <article className="w-asst-change w-asst-schedule" data-testid="assistant-schedule" data-proposal-id={proposal.id} aria-label={proposal.title}>
