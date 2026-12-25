@@ -123,7 +123,7 @@ describe('an account picked and not changed (worfy-polish ticket 448)', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('the account in use picked again leaves nothing to say, and Save closes', async () => {
+  it('the account in use picked again leaves nothing to say, and Cancel closes', async () => {
     const onClose = await opened()
     pick('Personal')
     await press('Save')
@@ -131,6 +131,32 @@ describe('an account picked and not changed (worfy-polish ticket 448)', () => {
     expect(screen.queryByTestId('project-settings-account-left')).toBeNull()
     await press('Cancel')
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a Project that names no account uses the first one: picked again, it is no edit', async () => {
+    main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: TEMPLATES } }
+    const onClose = await opened()
+    pick('Work')
+    pick('Personal')
+    await press('Cancel')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('an account changed while Save goes on lets the window close', async () => {
+    LATE.add('projects.settings.set')
+    try {
+      const onClose = await opened()
+      pick('Personal')
+      await press('Save')
+      await press('Change account')
+      expect(onClose).not.toHaveBeenCalled()
+      main.held.get('projects.settings.set')!()
+      await flush()
+      expect(screen.queryByTestId('project-settings-account-left')).toBeNull()
+      expect(onClose).toHaveBeenCalledOnce()
+    } finally {
+      LATE.delete('projects.settings.set')
+    }
   })
 
   it('Esc and Cancel ask first, a press beside the window leaves it, and the choice stays through the Integrations tab', async () => {

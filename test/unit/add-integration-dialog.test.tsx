@@ -703,6 +703,17 @@ describe('a form with something typed is not dropped without a question', () => 
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it('the catalogue a dropped form went back to closes without a question, by Esc and by a press outside', () => {
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    fireEvent.click(button('← Catalogue'))
+    fireEvent.click(button('Discard edits'))
+    outside()
+    expect(onClose).toHaveBeenCalledOnce()
+    esc()
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
   it('«← Catalogue» asks: Keep editing stays in the form, Discard edits goes to the catalogue and the window stays', () => {
     const { onClose } = openLinear()
     fireEvent.change(token(), { target: { value: 'typed-value' } })
@@ -765,6 +776,16 @@ describe('a form with something typed is not dropped without a question', () => 
     esc()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole('alertdialog', { name: QUESTION })).toBeTruthy()
+  })
+
+  it('Esc while main adds the Integration closes without a question: it goes on without the window', async () => {
+    main.answers['integrations.add'] = () => new Promise<Answer>(() => undefined)
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    await save()
+    esc()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })
 

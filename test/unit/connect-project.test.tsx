@@ -421,6 +421,7 @@ describe('the GitHub account step', () => {
     await toForm([], { status: 'no-gh', reason: 'gh not found (gh): install it with brew install gh; the first-run screen checks it.' })
     await checked()
     expect(screen.getByTestId('connect-github-no-gh').textContent).toContain('gh not found')
+    expect(screen.getByTestId('connect-github').textContent).toContain('The Project can be connected without an account, with the local finish.')
     expect(screen.getByRole('button', { name: 'First-run checks…' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Sign in with gh' })).toBeNull()
     expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })

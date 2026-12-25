@@ -959,6 +959,11 @@ describe('a failed agent.controls', () => {
     other.unmount()
     await pass(3 * store.CONTROLS_RETRY_MAX_MS)
     expect(asks()).toBe(before + 3)
+    // Gone while its first ask is still on the way: the answer starts nothing.
+    const third = renderHook(() => store.useSessionControls('third'))
+    third.unmount()
+    await pass(3 * store.CONTROLS_RETRY_MAX_MS)
+    expect(asks()).toBe(before + 4)
   })
 })
 
