@@ -100,7 +100,7 @@ const runs = (): ScheduledRuns =>
     worktrees: gitWorktrees({ git: gitRun(gitEnv()), noHooks: join(scratch, 'data', 'no-hooks'), log: () => undefined }),
     baseBranch: () => named(),
     worktreeInUse: () => Promise.resolve(null),
-    approval: ({ projectId: _projectId, ...run }) =>
+    approval: (run) =>
       openScheduleApproval({
         ...run,
         dataDir: join(scratch, 'data'),

@@ -348,8 +348,9 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
    * cannot be reached, as this clone has it (`offline`). A fetch that fails, or that leaves no origin/<branch> (a clone of
    * another single branch), asks the server, once: a default branch it no longer has gives way to its default branch now, a
    * `named` one to none; one it has is fetched again. No answer from a server that is there, asked twice, or a second failure
-   * of the fetch rejects with the name of the branch, as a ServerFailed when the server failed. The person's origin/HEAD stays as it is. The talk with the server ends within
-   * START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
+   * of the fetch rejects with the name of the branch, as a ServerFailed when the server failed. The person's origin/HEAD
+   * stays as it is. The talk with the server ends within START_TIMEOUT_MS and, when that is used up, one command of
+   * START_LEAST_MS more.
    */
   const startOf = async (root: string, named: string | null = null): Promise<{ base: string; offline: boolean }> => {
     const branch = named ?? (await defaultBranch(root))
