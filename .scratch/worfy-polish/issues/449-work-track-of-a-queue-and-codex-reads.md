@@ -23,6 +23,7 @@ Source: глубокий review Codex и истории работы (Opus, Fabl
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed tests of Work track, the ledger and the pulse: exit 0; 10 of them red without the fix · mac - · bbbf4c06066d763175178ce271f3241aa4fc6bed
 - [x] Прежние test-ы Work track, Run history, ledger и pulse зелёные, mutant-ы красные. `docs/features/work-track.md` и `app-shell.md` говорят то же, что код.
   - evidence: test-run pass · 18 mutants red, `node scripts/check-feature-docs.mjs` exit 0, `pnpm typecheck` exit 0; 65 test files of the modules run, 2 of them red under load and green alone · mac - · bbbf4c06066d763175178ce271f3241aa4fc6bed
+  - evidence: test-run pass · after the review: 18 mutants red on the new code, `--repeats 9` on the three changed test files exit 0, 55 test files of the modules exit 0, `pnpm typecheck` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · d94de8ad41b528eda00d9ab2ac83d8e4c30a692d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -33,7 +34,7 @@ Source: глубокий review Codex и истории работы (Opus, Fabl
 
 Все четыре пункта подтвердились: пункты 1–3 — test-ами, красными до исправления; пункт 4 — тем, что источника Codex Session у счётчика не было, его test-ы красные, если убрать новое слагаемое.
 
-- **Очередь Epic-ов.** Правило «Run идёт» теперь одно, `runGoesOn` в `src/shared/flight-recorder/from-journal.ts`; его зовут Run history, Work track и Limits ledger. Wave получает Epic из ключей своих Ticket-ов, Wait `restart` — Epic последней начатой
+- **Очередь Epic-ов.** Правило «Run идёт» теперь одно, `runGoesOn` в `src/shared/flight-recorder/from-journal.ts`; его зовут Run history, Work track и Limits ledger. Wave получает Epic, который называет её строка в Journal, Wait `restart` — Epic последней начатой
   к тому времени Wave. Marker снова узнаёт свою Wave, и она нарисована один раз. Сам Run подписан первым Epic-ом очереди, как и раньше: в часы он не входит. Limits ledger берёт те же Wave, поэтому ответы вне Run-а, попавшие в Wave
   второго Epic-а, ложатся на его Ticket.
 - **Первый ход Wave.** `PROMPT_LEAD_MS` (5 с) переехал в `src/shared/flight-recorder/from-transcript.ts`, его берут и Run history, и `withWaveParents`. Из двух подходящих Wave выбирается более поздняя.
@@ -41,6 +42,15 @@ Source: глубокий review Codex и истории работы (Opus, Fabl
   до первой новой неудачи. Пока Codex молчит, повтор стоит одного `codex app-server`, а thread, который не читается никогда, не держит остальные.
 - **Run на Codex в Limits ledger.** То же правило между Run-ами: Run с непрочитанным thread-ом читается заново, когда этот thread ответил.
 - **«N busy».** К счёту добавлены Codex Session самого worfy, у которых сейчас идёт ход. Session на Claude Code считаются только по файлам Claude home, поэтому дважды не считается ни одна.
+
+После review закрыты четыре замечания `low`:
+
+- Test на Run с двумя непрочитанными thread-ами: первый не читается никогда, второй ответил и спрошен следующим.
+- Неудавшийся `spawnAgent` стоит в истории Codex под id вызова, а не thread-а. Такой id теперь не читается ни в Run history, ни в Limits ledger, и `codex app-server` ради него не стартует.
+- Пауза в минуту (`UNREAD_PAUSE_MS`) в Work track и в Limits ledger: неудавшийся thread не трогают минуту, даже если он изменился, а одна новая неудача на минуту останавливает повторы остальных. У Run-ов в ledger-е свой отсчёт этой минуты, отдельный от Work track.
+- Epic Wave берётся из её строки в Journal (`wave.epic` из `walkRun`), а не из Ticket-ов: Wave без Ticket-ов во втором Epic-е очереди подписана им.
+
+На эти правки 18 mutant-ов: 11 новых и 7 прежних, переписанных под новый код. Все красные; один сначала выжил (два чтения ledger-а сразу), test переписан.
 
 Что стоит знать:
 

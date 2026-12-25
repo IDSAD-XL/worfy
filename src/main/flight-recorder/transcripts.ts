@@ -441,8 +441,10 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
     const parse = new TranscriptParse().appendEntries(read.get(session)!)
     const inside = (at: Iso) => ms(at) >= window.start && ms(at) <= window.end
     const subagents = new Map<string, { meta: unknown; parse: SubagentParse }>()
+    // A spawn that failed names its Subagent by the call's id (codex/history.ts, subagentEvents): there is no such thread.
+    const calls = new Set(read.get(session)!.flatMap(({ event }) => (event.type === 'subagent' && event.taskId === event.toolUseId ? [event.taskId] : [])))
     for (const id of parse.agentIdsIn(inside)) {
-      const entries = await entriesOf(id)
+      const entries = calls.has(id) ? null : await entriesOf(id)
       if (entries !== null) subagents.set(id, { meta: null, parse: new SubagentParse().appendEntries(entries) })
     }
     const facts = parse.facts({ session, epic: run.epic, tickets, subagents, inside })

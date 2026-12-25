@@ -319,8 +319,11 @@ describe('the threads of Codex', () => {
           return THREADS['thr1-0001']!
         },
       }
-      const cache = new TranscriptCache()
-      const ask = async () => {
+      let now = 0
+      const cache = new TranscriptCache({ now: () => now })
+      /** Reads the week `later` ms after the last read: a minute, the pause between two tries of a thread, by default. */
+      const ask = async (later = 60_000) => {
+        now += later
         read.length = 0
         const part = await codexPart({ ...WEEK, canvas: [] }, history, cache)
         const missing = part.gaps.filter((gap) => gap.why === 'Codex did not give this thread').map((gap) => gap.session)
@@ -366,6 +369,30 @@ describe('the threads of Codex', () => {
       codex.failing.delete('t1')
       codex.touched.set('t1', Date.parse('2026-03-05T11:30:00.000Z'))
       expect(await codex.ask()).toEqual({ missing: ['t2'], given: ['t1', 't3'], read: ['t1', 't2'] })
+    })
+
+    // An open Day is computed again every few seconds, and a try may hang to the time limit of Codex.
+    it('is left alone for a minute, also when it changed, and one try in vain ends the tries of the others for a minute', async () => {
+      const codex = flakyCodex(['t1', 't2'])
+      codex.failing.add('t1')
+      codex.failing.add('t2')
+      await codex.ask()
+      codex.touched.set('t1', Date.parse('2026-03-05T11:00:00.000Z'))
+      expect(await codex.ask(59_999)).toEqual({ missing: ['t1', 't2'], given: [], read: [] })
+      // t1 as a changed thread, then t2 as the one failed before.
+      expect((await codex.ask(1)).read).toEqual(['t1', 't2'])
+      expect((await codex.ask()).read).toEqual(['t1'])
+      expect((await codex.ask(30_000)).read).toEqual([])
+      expect((await codex.ask(30_000)).read).toEqual(['t2'])
+    })
+
+    it('is tried once by two reads at a time', async () => {
+      const codex = flakyCodex(['t1', 't2'])
+      codex.failing.add('t1')
+      codex.failing.add('t2')
+      await codex.ask()
+      const [, both] = await Promise.all([codex.ask(), codex.ask(0)])
+      expect(both.read).toEqual(['t1'])
     })
   })
 
