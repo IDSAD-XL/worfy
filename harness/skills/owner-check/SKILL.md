@@ -1,7 +1,7 @@
 ---
 name: owner-check
 description: Use on "/worfy:owner-check" with "Owner's words:" (worfy's "Record owner check"), or when the owner says here that a manual item passed or failed. Records it as ticket evidence; Fail files a rework ticket.
-argument-hint: "<epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->"
+argument-hint: "<epic> <NN> <item> <pass|fail> <platform> <copy> <sha|-> [hash]"
 ---
 
 # Record the owner's check of a manual item
@@ -27,7 +27,7 @@ you think the item works.
 
 ## 1. The arguments and the owner's words
 
-Seven words, in this order:
+Seven words and an optional eighth, in this order:
 
 | Word | What | Values |
 |---|---|---|
@@ -38,8 +38,11 @@ Seven words, in this order:
 | `<platform>` | The machine kind the owner looked on | `mac`, `windows`, `linux` |
 | `<copy>` | The copy of the app the owner looked at | `stable`, `installed`, `dev` |
 | `<sha\|->` | The commit of that copy; `-` when it is not known, and then `ticket evidence` takes `HEAD` | 7 to 40 hex digits, or `-` |
+| `[hash]` | The short hash of the text of the item the owner decided on, as worfy's action adds it | 16 hex digits; absent in a command typed by hand |
 
-A word missing or out of its values: ask the owner; with no owner to answer, stop and say which word.
+One of the seven missing or out of its values: ask the owner; with no owner to answer, stop and say
+which word. No hash: give the block below `-`, and the number alone names the item. Never compute the
+hash yourself: it says what the owner saw, not what the file has now.
 
 The paragraph after the command, `Owner's words:`, is the owner's comment as a quote (`> …`). It may
 be empty. Write it, as it is, with the Write tool into a new file outside the repository — your
@@ -72,15 +75,15 @@ suggest `/worfy:connect-project`, and stop. Take `_resolved.mode`, `worktree.roo
 
 ## 3. Record the decision
 
-Fill in the seven words and the path of the words file, and run:
+Fill in the seven words, the path of the words file and the hash or `-`, and run:
 
 ```bash
 # owner-check: record the decision
-E='<epic>' N='<NN>' I='<item>' V='<verdict>' P='<platform>' C='<copy>' S='<sha>' W='<words file>' D="$(date +%F)"
+E='<epic>' N='<NN>' I='<item>' V='<verdict>' P='<platform>' C='<copy>' S='<sha>' W='<words file>' H='<hash>' D="$(date +%F)"
 node -e '
 const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process")
-const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, date] = process.argv.slice(1)
-const { parseDoneSection } = require(path.join(root, "lib", "evidence.cjs"))
+const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date] = process.argv.slice(1)
+const { parseDoneSection, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
 const stop = (why) => { console.log(`refused: ${why}`); process.exit(1) }
@@ -89,6 +92,7 @@ if (!["pass", "fail"].includes(verdict)) stop(`the verdict is pass or fail, got 
 if (!["mac", "windows", "linux"].includes(platform)) stop(`the platform is mac, windows or linux, got "${platform}"`)
 if (!["stable", "installed", "dev"].includes(copy)) stop(`the copy is stable, installed or dev, got "${copy}"`)
 if (sha !== "-" && !/^[0-9a-f]{7,40}$/i.test(sha)) stop(`the sha is 7 to 40 hex digits or -, got "${sha}"`)
+if (hash !== "-" && !/^[0-9a-f]{16}$/.test(hash)) stop(`the hash is 16 hex digits or -, got "${hash}"`)
 if (!/^[0-9]+$/.test(itemArg) || !/^[0-9]+$/.test(nn)) stop(`the ticket and the item are numbers, got "${nn}" and "${itemArg}"`)
 let prof = null
 try { prof = JSON.parse(script("profile", ["--json"])) } catch { prof = null }
@@ -112,6 +116,7 @@ const itemOf = (e, n, k) => {
 }
 const first = itemOf(epic, nn, Number(itemArg))
 if (first.why) stop(first.why)
+if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} of ${epic} ${nn} is not the item the owner decided on: its text has changed, or another item has this number now`)
 // The words: one line, no " · " (it splits the fields), personal data replaced by a stand-in.
 let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
 words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
@@ -192,7 +197,7 @@ if (verdict === "fail") {
     // Printed with "/" on every system: path.join would give "\" on Windows, and the owner reads the same form everywhere.
     console.log(`rework ticket: ${epic}/issues/${name}`)
 }
-' "${CLAUDE_PLUGIN_ROOT}" "$E" "$N" "$I" "$V" "$P" "$C" "$S" "$W" "$D"; echo "EXIT=$?"
+' "${CLAUDE_PLUGIN_ROOT}" "$E" "$N" "$I" "$V" "$P" "$C" "$S" "$W" "$H" "$D"; echo "EXIT=$?"
 ```
 
 What its output means:
@@ -200,6 +205,9 @@ What its output means:
 - `refused: <why>` and `EXIT=1` — nothing was written: the item is not a manual item of this ticket,
   there is no such ticket or item, a word is out of its values, or the words keep personal data the
   stand-ins could not cover. Tell the owner the reason; do not write the line some other way.
+  `… is not the item the owner decided on …` — the ticket was edited after the decision: ask the owner
+  to look at the item again and decide again; do not run the block with another number or without the
+  hash.
 - `already recorded: …` — the same decision is in the ticket already (a repeated "Send again"): no
   second line. A Pass still ticks the item when it was not ticked.
 - `+ - evidence: owner-check …` under the path of the ticket file — the line, written by `ticket evidence`.

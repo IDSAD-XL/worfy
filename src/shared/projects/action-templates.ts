@@ -112,7 +112,8 @@ export const LEGACY_HARNESS_TEMPLATES: Readonly<Record<Action, string>> = {
  * request at the head worfy read, `{sha}` (worfy-pr-follow ticket 01): the skill checks the head again itself.
  * "Record owner check" is harness/skills/owner-check/SKILL.md with its seven words (worfy-acceptance ticket 03); the
  * owner's words are not a placeholder: they follow the command as a quote (src/shared/actions/render-template.ts,
- * ownerCheckState), so no template puts free text inside the command.
+ * ownerCheckState), so no template puts free text inside the command. Nor is the skill's optional last word, the hash of
+ * the item's text: ownerCheckState adds it to this command.
  */
 export const PLUGIN_HARNESS_TEMPLATES: Readonly<Record<Action, string>> = {
   shipTicket: '/worfy:ship-ticket {epic} {NN}',

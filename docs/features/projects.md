@@ -465,6 +465,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   owner-check, which writes the `owner-check` Evidence line: `{item}` is the item's number in the done section,
   `{verdict}` `pass` or `fail`, `{platform}` `mac`, `windows` or `linux`, `{copy}` `stable`, `installed` or `dev`, and
   `{sha}` the commit of that copy, 7 to 40 hex characters, or `-` when it is not known. A value out of these is refused.
+  The default command gets one more word at its end, a short hash of the item's text, by which the skill refuses an item
+  that changed while the message waited ([Acceptance](acceptance.md)); a template of your own is sent without it.
   The owner's comment is no placeholder: it follows the command after a blank line as the paragraph `Owner's words:`,
   each of its lines a quote (`> …`), so no template puts it inside the command. The text goes to the Project's
   Orchestrator, into its queue while a turn runs, and once it has gone the decision shows as "Sent" until its line

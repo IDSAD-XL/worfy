@@ -5,7 +5,8 @@
 # Checked: Pass writes one owner-check line through `ticket evidence` and ticks the item; the same decision again
 # writes no second line; a sha of "-" leaves the sha to `ticket evidence` (HEAD); Fail writes owner-check fail, leaves
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
-# records the item it reworks too; an item that is not manual is refused and nothing is written; the owner's words
+# records the item it reworks too; an item that is not manual, or whose text has another hash than the one given, is
+# refused and nothing is written, and without a hash the number alone decides; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
 # Run: bash harness/bin/tests/owner-check.test.sh; exit code 0 — everything passed.
 # SKILL_FILE — check another copy of skills/owner-check/SKILL.md.
@@ -18,6 +19,7 @@ SKILL="${SKILL_FILE:-$SKILLS/owner-check/SKILL.md}"
 B="$(blockf 'owner-check: record the decision')"
 [ -n "$B" ] || bad "the record block (# owner-check: record the decision) not found in $SKILL"
 D="$(date +%F)"
+PANEL_HASH=7176bd09b5cdca1d # the first 16 hex digits of the SHA-256 of "(manual) The panel shows the list", the item of ticket02
 NAME="/somebody" AT="@acme.io" # a user name in a home folder path and an email domain, joined only in the words below
 
 # A Full project: registered in a temporary HARNESS_HOME, tickets in .scratch/ of its repository.
@@ -49,11 +51,13 @@ ticket02() {
         '- [ ] Contract test of the channel' '' '## Where in code' '' '- `src/list.ts`' >"$1/02-demo.md"
 }
 words() { printf '%s\n' "$@" >"$T/words.txt"; }
-# run <shell> <dir> <env array name> <epic> <NN> <item> <verdict> <sha> [words file]: the block, filled in; output in $out.
+# run <shell> <dir> <env array name> <epic> <NN> <item> <verdict> <sha> [words file] [hash]: the block, filled in; output
+# in $out. Without a hash the block gets "-", as a command typed by hand gives it.
 run() {
     local sh="$1" dir="$2" envname="$3[@]" c="$B"
     c="${c//<epic>/$4}"; c="${c//<NN>/$5}"; c="${c//<item>/$6}"; c="${c//<verdict>/$7}"
     c="${c//<platform>/mac}"; c="${c//<copy>/stable}"; c="${c//<sha>/$8}"; c="${c//<words file>/${9:-$T/words.txt}}"
+    c="${c//<hash>/${10:--}}"
     out="$(cd "$dir" && "${!envname}" $sh -c "$c" 2>&1)"
 }
 lines_of() { grep -c -- "$2" "$1" 2>/dev/null || true; } # <file> <text>: how many lines hold the text
@@ -86,6 +90,30 @@ for sh in "${SHELLS[@]}"; do
     run "$sh" "$FR" FENV "p-$sh" 02 2 maybe -
     [[ "$out" == *'refused: the verdict is pass or fail, got "maybe"'* && "$out" == *"EXIT=1"* ]] && cmp -s "$F" "$T/before" \
         && ok "$sh: a verdict other than pass or fail is refused" || bad "$sh: verdict maybe: [$out]"
+
+    # --- the hash of the item's text: another item has the number now ---------------------------------------------
+    I="$FR/.scratch/h-$sh/issues"; ticket02 "$I"; F="$I/02-demo.md"
+    words '> Works.'
+    # A manual item added above the decided one: number 2 is the new item, and nobody has checked it.
+    awk '{ if ($0 == "- [ ] (manual) The panel shows the list") print "- [ ] (manual) The panel opens"; print }' "$F" >"$T/shifted" && cp "$T/shifted" "$F"
+    for v in pass fail; do
+        run "$sh" "$FR" FENV "h-$sh" 02 2 $v - "$T/words.txt" "$PANEL_HASH"
+        [[ "$out" == *"refused: item 2 of h-$sh 02 is not the item the owner decided on"* && "$out" == *"EXIT=1"* ]] \
+            && cmp -s "$F" "$T/shifted" && [ "$(ls "$I")" = 02-demo.md ] \
+            && ok "$sh: $v with the hash of an item that moved is refused, the file is untouched and no ticket is filed" \
+            || bad "$sh: $v on a moved item: [$out]"$'\n'"$(cat "$F")"
+    done
+    run "$sh" "$FR" FENV "h-$sh" 02 2 pass - "$T/words.txt" 'x; rm'
+    [[ "$out" == *'refused: the hash is 16 hex digits or -, got "x; rm"'* && "$out" == *"EXIT=1"* ]] && cmp -s "$F" "$T/shifted" \
+        && ok "$sh: a hash that is not one is refused" || bad "$sh: a bad hash: [$out]"
+    # The right number with the hash, and a number without a hash, record as before.
+    run "$sh" "$FR" FENV "h-$sh" 02 3 pass - "$T/words.txt" "$PANEL_HASH"
+    [[ "$out" == *"[x] h-$sh 02 item 3"* && "$out" == *"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
+        && grep -qxF -- '- [ ] (manual) The panel opens' "$F" \
+        && ok "$sh: Pass with the hash of the item at that number is recorded" || bad "$sh: Pass with its hash: [$out]"$'\n'"$(cat "$F")"
+    run "$sh" "$FR" FENV "h-$sh" 02 2 pass -
+    [[ "$out" == *"[x] h-$sh 02 item 2"* && "$out" == *"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The panel opens' "$F" \
+        && ok "$sh: Pass without a hash is recorded by the number, as before" || bad "$sh: Pass without a hash: [$out]"$'\n'"$(cat "$F")"
 
     # --- Fail: owner-check fail, the item stays unticked, one rework ticket -------------------------------------
     I="$FR/.scratch/f-$sh/issues"; ticket02 "$I"; F="$I/02-demo.md"

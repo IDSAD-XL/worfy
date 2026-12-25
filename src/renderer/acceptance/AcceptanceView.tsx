@@ -188,7 +188,11 @@ function firstCopy(row: AcceptanceItemRow): OwnerCheckCopy {
 function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | undefined }) {
   const { sending, sentHere, refused, state } = useAcceptance()
   const key = rowKey(row)
-  const [words, setWords] = useState('')
+  // The words by the text of the item they were typed for: the row keeps its number while another item takes it, and
+  // the words do not go with that one (worfy-polish ticket 457).
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
+  const words = typed[row.item.text] ?? ''
+  const kept = Object.entries(typed).filter(([text, each]) => text !== row.item.text && each.trim() !== '')
   const machines = useBuildMachines()
   const shownOn = windowMachine()
   // The platform of the window's Machine: on a Linked machine, the one its `hello` names; one whose build names none
@@ -226,7 +230,13 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
   )
   return (
     <section className="w-acc-decision" aria-label="Decision" data-testid="acceptance-decision">
-      <textarea className="w-acc-decision__words" aria-label="Comment" placeholder="Comment (required for Fail)" value={words} onChange={(event) => setWords(event.target.value)} rows={3} data-testid="acceptance-words" />
+      <textarea className="w-acc-decision__words" aria-label="Comment" placeholder="Comment (required for Fail)" value={words} onChange={(event) => setTyped({ ...typed, [row.item.text]: event.target.value })} rows={3} data-testid="acceptance-words" />
+      {kept.map(([text, each]) => (
+        <div key={text} className="w-acc-muted w-acc-decision__kept" data-testid="acceptance-kept-words">
+          Item {row.item.index} changed. Your comment was for “{plainText({ ...row.item, text })}” and does not go with this item:
+          <blockquote>{each}</blockquote>
+        </div>
+      ))}
       {mode === 'full' ? <p className="w-acc-muted w-acc-decision__note">{WORDS_GO_PUBLIC}</p> : null}
       <div className="w-acc-decision__bar">
         <span className="w-acc-decision__where">Checked in:</span>
@@ -240,7 +250,8 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
       <p className="w-acc-decision__status" role="status" data-testid="acceptance-status">
         {autopilot ? OWNER_CHECK_AUTOPILOT_HINT : null}
         {!autopilot && sent?.state === 'sent' ? `Sent · waits for the line (${sent.verdict})` : null}
-        {!autopilot && sent?.state === 'not-recorded' ? (
+        {!autopilot && sent?.changed === true ? `This item changed or moved after you sent ${sent.verdict}, so that decision may not be recorded: look again and decide` : null}
+        {!autopilot && sent?.state === 'not-recorded' && sent.changed !== true ? (
           <>
             Not recorded yet ({sent.verdict}){' '}
             <Button variant="link" aria-disabled={reason(sent.verdict) !== null} title={reason(sent.verdict) ?? undefined} onClick={() => decide(sent.verdict)} data-testid="acceptance-send-again">

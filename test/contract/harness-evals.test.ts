@@ -3544,6 +3544,7 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       .replace("C='<copy>'", "C='stable'")
       .replace("S='<sha>'", "S='-'")
       .replace("W='<words file>'", `W='${words.split('\\').join('/')}'`)
+      .replace("H='<hash>'", "H='-'")
     const author = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
     const recordDecision = (dir: string): void => {
       const recorded = spawnSync('bash', ['-c', filled], { cwd: dir, env: harnessEnv(home, { CLAUDE_PLUGIN_ROOT: HARNESS, ...author }), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })

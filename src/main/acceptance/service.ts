@@ -76,11 +76,18 @@ const nn = (num: number): string => String(num).padStart(2, '0')
 /** The `owner-check` lines of an item with the verdict. */
 const ownerLines = (item: EvidenceItem, verdict: 'pass' | 'fail'): number => item.evidence.filter((line) => line.kind === 'owner-check' && line.verdict === verdict).length
 
-/** The item a decision was made on: the one at its number with its text, else the one with its text that has moved. */
-function itemOf(ticket: Ticket, decision: SentDecision): EvidenceItem | null {
+/**
+ * The item a decision shows on: the one at its number with its text, else the one with its text that has moved, else the
+ * one that has its number now. `changed`: not the first of the three, so the skill owner-check refuses the decision by
+ * the hash of the text it carries (worfy-polish ticket 457).
+ */
+function itemOf(ticket: Ticket, decision: SentDecision): { item: EvidenceItem; changed: boolean } | null {
   const items = ticket.evidence ?? []
   const same = (item: EvidenceItem) => itemTextHash(item.text) === decision.textHash
-  return items.find((item) => item.index === decision.item && same(item)) ?? items.find(same) ?? null
+  const numbered = items.find((item) => item.index === decision.item)
+  if (numbered !== undefined && same(numbered)) return { item: numbered, changed: false }
+  const item = items.find(same) ?? numbered
+  return item === undefined ? null : { item, changed: true }
 }
 
 /**
@@ -90,8 +97,8 @@ function itemOf(ticket: Ticket, decision: SentDecision): EvidenceItem | null {
 function settled(model: WorkflowModel, decision: SentDecision): boolean {
   const ticket = model.tickets.find((each) => each.epic === decision.epic && each.num === decision.num)
   if (ticket === undefined) return false
-  const item = itemOf(ticket, decision)
-  return item === null || !itemWaitsForOwner(item) || ownerLines(item, decision.verdict) > decision.lines
+  const item = itemOf(ticket, decision)?.item
+  return item === undefined || !itemWaitsForOwner(item) || ownerLines(item, decision.verdict) > decision.lines
 }
 
 interface Followed {
@@ -173,7 +180,7 @@ export class AcceptanceService {
    * Project is not read yet or the item is not such an item.
    */
   markSent(projectId: string, decision: OwnerDecision): void {
-    const item = this.waitingItem(projectId, decision)
+    const { ticket, item } = this.waitingItem(projectId, decision)
     const kept: SentDecision = {
       projectId,
       epic: decision.epic,
@@ -184,7 +191,8 @@ export class AcceptanceService {
       at: new Date(this.timing.now()).toISOString(),
       lines: ownerLines(item, decision.verdict),
     }
-    const others = (this.sent.get(projectId) ?? []).filter((each) => !(each.epic === kept.epic && each.num === kept.num && each.item === kept.item))
+    // By the item a decision shows on, not by its number then: one sent before the item moved is replaced too.
+    const others = (this.sent.get(projectId) ?? []).filter((each) => !(each.epic === kept.epic && each.num === kept.num && itemOf(ticket, each)?.item.index === kept.item))
     this.keep(projectId, [...others, kept])
     this.compute()
   }
@@ -201,8 +209,8 @@ export class AcceptanceService {
     this.waitingItem(projectId, decision)
   }
 
-  /** The item a decision is on, when it is a manual item that waits for the owner; throws, with the reason, otherwise. */
-  private waitingItem(projectId: string, decision: OwnerDecision): EvidenceItem {
+  /** The Ticket and the item a decision is on, when it is a manual item that waits for the owner; throws, with the reason, otherwise. */
+  private waitingItem(projectId: string, decision: OwnerDecision): { ticket: Ticket; item: EvidenceItem } {
     const model = this.followed.get(projectId)?.model
     if (!model) throw new Error(`acceptance: the Project ${projectId} is not read yet`)
     const ticket = model.tickets.find((each) => each.epic === decision.epic && each.num === decision.num)
@@ -211,7 +219,7 @@ export class AcceptanceService {
     if (item === undefined || !itemWaitsForOwner(item)) {
       throw new Error(`acceptance: item ${decision.item} of ${decision.epic} ${nn(decision.num)} is not a manual item that waits for the owner`)
     }
-    return item
+    return { ticket, item }
   }
 
   /** Writes a Project's decisions and keeps them. */
@@ -307,10 +315,12 @@ export class AcceptanceService {
       projects.push({ projectId: project.id, name: project.name, model })
     }
     const sentOf = (projectId: string, ticket: Ticket, item: EvidenceItem): AcceptanceSent | null => {
-      const decision = (this.sent.get(projectId) ?? []).find((each) => each.epic === ticket.epic && each.num === ticket.num && itemOf(ticket, each)?.index === item.index)
+      // The latest of several: an item that moved to the number of another one's decision may show both.
+      const decision = (this.sent.get(projectId) ?? []).findLast((each) => each.epic === ticket.epic && each.num === ticket.num && itemOf(ticket, each)?.item.index === item.index)
       if (decision === undefined) return null
-      const state = now - Date.parse(decision.at) >= NOT_RECORDED_AFTER_MS ? 'not-recorded' : 'sent'
-      return { verdict: decision.verdict, at: decision.at, state }
+      const { verdict, at } = decision
+      if (itemOf(ticket, decision)!.changed) return { verdict, at, state: 'not-recorded', changed: true }
+      return { verdict, at, state: now - Date.parse(at) >= NOT_RECORDED_AFTER_MS ? 'not-recorded' : 'sent' }
     }
     const line = this.stableLine
     const stableOf =
