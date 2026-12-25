@@ -156,6 +156,8 @@ async function app(options: Options = {}) {
     projects,
     openOrchestrator: options.open ? options.open(realOpen) : realOpen,
     state,
+    // What a creation cut short left is removed in test/contract/getting-started-remove.test.ts.
+    removeUnfinished: () => Promise.reject(new Error('nothing unfinished in this test')),
     registeredRepos: gateRegistryRepos(() => join(harnessHome, 'gate')),
     progress: (step) => progress.push(step),
   }))
@@ -267,7 +269,7 @@ describe('gettingStarted.createDemo', () => {
         ? real(args, stdin)
         : Promise.resolve({ code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', kind: 'write', message: 'the disk is full' }] }), stderr: 'the disk is full' })
     writeFileSync(join(home, 'keep.txt'), 'mine\n')
-    const { createDemo, projectsFile } = await app({ connect: failing })
+    const { createDemo, projectsFile, state } = await app({ connect: failing })
 
     const result = await createDemo()
 
@@ -278,7 +280,8 @@ describe('gettingStarted.createDemo', () => {
     expect(readFileSync(join(home, 'keep.txt'), 'utf8')).toBe('mine\n')
     expect(existsSync(profileDir())).toBe(false)
     expect(existsSync(join(data, 'projects.json')) ? projectsFile().projects : []).toEqual([])
-    expect(existsSync(join(data, GETTING_STARTED_FILE))).toBe(false)
+    expect(state.demo()).toBeNull()
+    expect(state.creatingDemo()).toBeNull()
   })
 
   it('rolls back what it did when the Orchestrator does not open: the Profile removed, the Project out of the list, no folder', async () => {

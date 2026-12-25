@@ -6,11 +6,16 @@
 //    temporary folder of the system (%TEMP% on Windows) is refused always: the system cleans it.
 // 2. A demo of ours already there (its record and its folder) is the answer; nothing is created.
 //    A record whose folder is gone is dropped, and its Profile removed only while the gate registry
-//    still ties it to that folder (forget).
+//    still ties it to that folder (forget). A demo whose Profile is gone, its removal cut short, gets
+//    it again (reopen); a folder that no longer holds the demo is not taken for it.
+//    What a creation that was cut short left (worfy closed in the middle) is removed first, when its
+//    record `creatingDemo` and the Profile both name the folder (clearUnfinished). A folder that holds
+//    more than step 3 wrote, or that a Session works in, goes only after the user confirms.
 // 3. The template's files, `git init -b main`, `git add -A`, one commit "Demo project" by the author
 //    git knows. Without an author the call is refused before anything is written, with the commands
 //    the first-run check `git-identity` gives.
-// 4. `bin/project-connect --no-qmd` with the template's draft. Exit 2 means the Harness is older than
+// 4. The folder goes into getting-started.json as `creatingDemo`, then
+//    `bin/project-connect --no-qmd` with the template's draft. Exit 2 means the Harness is older than
 //    `--no-qmd`: the user is asked to update it (spec, risk 2). A Profile `worfy-demo` the demo did
 //    not create is refused by project-connect itself and stays as it is.
 // 5. The Project is added to the list as local to this Machine (`localOnly`).
@@ -18,7 +23,7 @@
 //    (Sonnet, effort medium) saved for its Node; no message is sent. Only then does the Project
 //    become active: the app opens the active Project's Orchestrator by itself, and it would start
 //    on the default settings if it went first.
-// 7. The record `demo` in getting-started.json (state.ts).
+// 7. The record `demo` in getting-started.json (state.ts), in place of `creatingDemo`.
 // A failure from step 3 on undoes what this call did — `project-connect --remove`, the Project out
 // of the list, the folder — and the reason is the answer. A second call while one runs waits for it
 // and gets the same answer (DemoCreator).
@@ -34,10 +39,10 @@
 // that, with the reason for the switch's line. Calls run one after another, so the last one wins
 // everywhere, and one that rejected does not stop the next.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DEFAULT_SETTINGS, type SessionSettings, type SettingsChange } from '../../shared/agent/settings'
-import type { CreateDemoResult, DemoCost, GettingStartedSnapshot } from '../../shared/ipc/getting-started'
+import type { CreateDemoResult, DemoCost, GettingStartedSnapshot, RemoveDemoResult } from '../../shared/ipc/getting-started'
 import { isInsidePath } from '../claude-home/registry'
 import { GIT_IDENTITY_COMMANDS } from '../first-run/checks'
 import { readGateConfig } from '../gate/state'
@@ -46,7 +51,7 @@ import { realpathOrSelf } from '../projects/real-path'
 import type { ProjectStore } from '../projects/store'
 import { removeTree } from '../storage/remove'
 import { demoTemplate } from './demo-template'
-import type { DemoRecord, GettingStartedState } from './state'
+import type { CreatingDemo, DemoRecord, GettingStartedState } from './state'
 
 /** The name of the demo's Profile and of its folder (spec, decision 14). */
 export const DEMO_PROFILE = 'worfy-demo'
@@ -69,6 +74,17 @@ const FOLDER_TRIES = 100
 /** How long one git call of the creation may take. */
 const GIT_TIMEOUT_MS = 60_000
 
+/** The file of the demo's Ticket: with git's folder next to it, what tells the demo from another folder of that name. */
+const DEMO_TICKET_FILE = '.scratch/todo/issues/01-done-command.md'
+
+/** What a creation that was cut short left behind. */
+export interface UnfinishedDemo {
+  /** Its folder. */
+  path: string
+  /** Its Project, when it is in the list. */
+  projectId: string | null
+}
+
 /** Runs git with `args` in `cwd`; rejects only when git cannot be started. */
 export type DemoGit = (args: readonly string[], cwd: string) => Promise<ScriptRun>
 
@@ -83,7 +99,9 @@ export interface DemoDeps {
   projects: Pick<ProjectStore, 'add' | 'remove' | 'select' | 'find' | 'list' | 'active'>
   /** Opens the Project's Orchestrator as `orchestrator.open` does; a Node with no saved picks gets `firstSettings`. */
   openOrchestrator: (projectId: string, firstSettings: SessionSettings) => Promise<unknown>
-  state: Pick<GettingStartedState, 'demo' | 'setDemo'>
+  state: Pick<GettingStartedState, 'demo' | 'setDemo' | 'creatingDemo' | 'setCreatingDemo'>
+  /** removeUnfinished of remove.ts: `untouched` is true when the folder holds only what worfy put there. */
+  removeUnfinished: (left: UnfinishedDemo, untouched: boolean) => Promise<RemoveDemoResult>
   /** The `match` of every gate registry entry of the Profile `profile`; none when it has none or the registry cannot be read. */
   registeredRepos: (profile: string) => Promise<readonly string[]>
   /** Gets each step as it starts, one line. */
@@ -191,8 +209,38 @@ function claimFolder(home: string): string {
   throw new Refusal(`${join(home, DEMO_PROFILE)} and ${String(FOLDER_TRIES - 1)} folders after it are taken.`)
 }
 
-/** The demo of the record again: back in the list when it left it, and active. */
+/** Whether `folder` still holds the demo's repository. */
+export function holdsDemo(folder: string): boolean {
+  return existsSync(join(folder, '.git')) && existsSync(join(folder, ...DEMO_TICKET_FILE.split('/')))
+}
+
+/** Step 4 without its record: the template's Profile over `folder`. A refusal of the script is thrown. */
+async function connectDemo(deps: DemoDeps, folder: string): Promise<void> {
+  deps.progress?.('Connecting the project to the Harness')
+  const written = await harness(deps, ['--no-qmd'], JSON.stringify(demoTemplate({ root: folder, profileName: DEMO_PROFILE }).draft))
+  if (written.code === 0) return
+  const errors = connectErrors(written)
+  const taken = errors.find((each) => each.path === 'profile.name' && each.kind === 'conflict')
+  if (taken !== undefined) {
+    throw new Refusal(
+      `The Harness already has a Profile named ${DEMO_PROFILE} that this demo did not create (${taken.message}). worfy leaves it as it is: remove or rename it, then try again.`,
+    )
+  }
+  throw new Refusal(`The Harness refused the demo project: ${errors.map((each) => each.message).join('; ')}`)
+}
+
+/**
+ * The demo of the record again: back in the list when it left it, and active. One without its
+ * Profile (its removal was cut short after that step) is connected again first, and its Orchestrator
+ * opened as a new demo's is: its saved settings may be gone too.
+ */
 async function reopen(deps: DemoDeps, record: DemoRecord): Promise<CreateDemoResult> {
+  if (!(await profileIsOurs(deps, record))) {
+    await connectDemo(deps, record.path)
+    const added = await deps.projects.add(record.path, { keepActive: true, localOnly: true })
+    if (added.status === 'rejected') return { ok: false, reason: added.reason }
+    await deps.openOrchestrator(added.project.id, { ...CHEAPER_SETTINGS, ...COST_SETTINGS[record.cost] })
+  }
   if (deps.projects.find(record.projectId) !== undefined) {
     deps.projects.select(record.projectId)
     return { ok: true, projectId: record.projectId, path: record.path }
@@ -215,8 +263,8 @@ function namesFolder(match: string, folder: string): boolean {
  * registry entry of it names the demo's folder. A Profile of that name over another repository
  * (the user removed the demo's and connected their own) stays, and step 4 refuses on the name.
  */
-async function forget(deps: DemoDeps, record: DemoRecord): Promise<void> {
-  if (deps.projects.find(record.projectId) !== undefined) deps.projects.remove(record.projectId)
+async function forget(deps: DemoDeps, record: Pick<DemoRecord, 'path' | 'profile'> & { projectId: string | null }): Promise<void> {
+  if (record.projectId !== null && deps.projects.find(record.projectId) !== undefined) deps.projects.remove(record.projectId)
   if (!(await profileIsOurs(deps, record))) {
     deps.state.setDemo(null)
     return
@@ -250,8 +298,51 @@ export async function removeDemoProfile(deps: Pick<DemoDeps, 'connect'>, profile
   return errors.map((each) => each.message).join('; ')
 }
 
+/** Whether the demo's folder holds only what step 3 put there: the template's files as written, and git with the one commit. */
+async function untouched(deps: DemoDeps, folder: string): Promise<boolean> {
+  const { files } = demoTemplate({ root: folder, profileName: DEMO_PROFILE })
+  const ours = (dir: string, prefix: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).every((entry) => {
+      const name = prefix + entry.name
+      const path = join(dir, entry.name)
+      if (name === '.git') return entry.isDirectory()
+      if (entry.isDirectory()) return Object.keys(files).some((file) => file.startsWith(`${name}/`)) && ours(path, `${name}/`)
+      return entry.isFile() && readFileSync(path, 'utf8') === files[name]
+    })
+  try {
+    // A git worktree elsewhere would be left without its repository; `--all` counts a stash too.
+    if (!ours(folder, '') || existsSync(join(folder, '.git', 'worktrees'))) return false
+    const commits = await deps.git(['rev-list', '--count', '--all'], folder)
+    return commits.code === 0 && commits.stdout.trim() === '1'
+  } catch {
+    // Not readable: it is not known to be only worfy's.
+    return false
+  }
+}
+
+/**
+ * Removes what a creation that was cut short left, so that the name of its Profile and its folder are
+ * free again. Only what both the record and the Profile name: a folder the Profile does not name (cut
+ * before step 4, or a Profile of that name over another repository) stays, and the next name is taken.
+ */
+async function clearUnfinished(deps: DemoDeps): Promise<void> {
+  const creating = deps.state.creatingDemo()
+  if (creating === null || !(await profileIsOurs(deps, { profile: DEMO_PROFILE, path: creating.path }))) return
+  deps.progress?.('Removing what an unfinished creation left')
+  const left: UnfinishedDemo = { path: creating.path, projectId: deps.projects.list().find((project) => namesFolder(project.path, creating.path))?.id ?? null }
+  if (!existsSync(left.path)) return forget(deps, { ...left, profile: DEMO_PROFILE })
+  const result = await deps.removeUnfinished(left, await untouched(deps, left.path))
+  if (result.removed) return
+  throw new Refusal(
+    result.reason ??
+      `worfy was closed before it finished creating the demo in ${left.path}, and that folder holds more than worfy put there, or a Session or Terminal works in it. Nothing was removed: move what you need out of the folder and try again, or press Confirm to delete it.`,
+  )
+}
+
 /** What this call made, for the rollback. */
 interface Made {
+  /** `creatingDemo` as it was before this call wrote its own; undefined: not written yet. */
+  creatingBefore?: CreatingDemo | null
   folder: string | null
   profile: string | null
   projectId: string | null
@@ -285,6 +376,16 @@ async function undo(deps: DemoDeps, made: Made): Promise<string[]> {
       left.push(`the folder ${made.folder} stays (${messageOf(error)})`)
     }
   }
+  try {
+    // The Profile may still be there: it could not be removed, or the script was killed while it wrote
+    // it. Then the record stays, and the next creation removes the Profile (clearUnfinished).
+    if (made.creatingBefore !== undefined && made.folder !== null && !(await profileIsOurs(deps, { profile: DEMO_PROFILE, path: made.folder }))) {
+      deps.state.setCreatingDemo(made.creatingBefore)
+    }
+  } catch (error) {
+    // The record stays, and removes nothing without the Profile.
+    console.warn('[getting-started] the record of the unfinished creation stays', error)
+  }
   return left
 }
 
@@ -317,18 +418,9 @@ async function build(deps: DemoDeps, made: Made): Promise<CreateDemoResult> {
   // this one commit: a passphrase prompt would hold the creation with no one to answer it.
   await git(deps, folder, ['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-q', '-m', 'Demo project'])
 
-  step('Connecting the project to the Harness')
-  const written = await harness(deps, ['--no-qmd'], JSON.stringify(template.draft))
-  if (written.code !== 0) {
-    const errors = connectErrors(written)
-    const taken = errors.find((each) => each.path === 'profile.name' && each.kind === 'conflict')
-    if (taken !== undefined) {
-      throw new Refusal(
-        `The Harness already has a Profile named ${DEMO_PROFILE} that this demo did not create (${taken.message}). worfy leaves it as it is: remove or rename it, then try again.`,
-      )
-    }
-    throw new Refusal(`The Harness refused the demo project: ${errors.map((each) => each.message).join('; ')}`)
-  }
+  made.creatingBefore = deps.state.creatingDemo()
+  deps.state.setCreatingDemo({ path: folder })
+  await connectDemo(deps, folder)
   made.profile = DEMO_PROFILE
 
   step('Adding the project')
@@ -351,10 +443,14 @@ async function build(deps: DemoDeps, made: Made): Promise<CreateDemoResult> {
 export async function createDemo(deps: DemoDeps): Promise<CreateDemoResult> {
   try {
     const record = deps.state.demo()
-    if (record !== null && existsSync(record.path)) return await reopen(deps, record)
+    const there = record !== null && existsSync(record.path)
+    if (there && ((await profileIsOurs(deps, record)) || holdsDemo(record.path))) return await reopen(deps, record)
     refuseTemporary(deps)
     await requireAuthor(deps)
-    if (record !== null) await forget(deps, record)
+    // Another folder lies where the demo was, and the Harness does not call it the demo: only the record goes.
+    if (there) deps.state.setDemo(null)
+    else if (record !== null) await forget(deps, record)
+    await clearUnfinished(deps)
   } catch (error) {
     return { ok: false, reason: messageOf(error) }
   }
@@ -369,15 +465,19 @@ export async function createDemo(deps: DemoDeps): Promise<CreateDemoResult> {
   }
 }
 
+/** The native dialog about a folder; true only for "Confirm". */
+export type ConfirmFolder = (folder: string) => Promise<boolean>
+
 /** One creation at a time: a call while one runs gets that one's answer. */
 export class DemoCreator {
   private running: Promise<CreateDemoResult> | null = null
 
   /** `deps` is asked on each creation, so building the creator does no I/O. */
-  constructor(private readonly deps: () => DemoDeps) {}
+  constructor(private readonly deps: (confirm: ConfirmFolder) => DemoDeps) {}
 
-  create(): Promise<CreateDemoResult> {
-    this.running ??= createDemo(this.deps()).finally(() => {
+  /** `confirm` asks before the folder of an unfinished creation goes with what the user put there; nobody to ask is a no. */
+  create(confirm: ConfirmFolder = () => Promise.resolve(false)): Promise<CreateDemoResult> {
+    this.running ??= createDemo(this.deps(confirm)).finally(() => {
       this.running = null
     })
     return this.running

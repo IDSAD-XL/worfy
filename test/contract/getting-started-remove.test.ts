@@ -3,11 +3,12 @@
 // of this repository in a temporary Harness home, the real Project list, the Orchestrators and
 // Sessions on the fake agent, the Terminals of a real registry over a stand-in pty whose shell is a
 // node process waiting in its folder. The
-// confirmation is a parameter. The guards of the folder are also driven with stand-ins that call
+// confirmation is a parameter. A creation and a removal cut short (worfy closed in the middle, worfy-polish
+// ticket 454) are a step that never answers in one start of the app, then a second start over the same disk. The guards of the folder are also driven with stand-ins that call
 // every folder "ours", so a missing guard shows as a deletion asked for, never as one made.
 // Nothing here starts a real agent or writes to ~/.claude.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,8 +18,9 @@ import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
-import { DEMO_PROFILE, DemoCreator, demoGit, gateRegistryRepos } from '../../src/main/getting-started/demo'
-import { DemoRemover, FOLDER_TRIES, removeConfirmation, removeDemo, type RemoveDeps } from '../../src/main/getting-started/remove'
+import { DEMO_PROFILE, DemoCreator, demoGit, gateRegistryRepos, type DemoDeps, type DemoGit } from '../../src/main/getting-started/demo'
+import { demoTemplate } from '../../src/main/getting-started/demo-template'
+import { DemoRemover, FOLDER_TRIES, recreateConfirmation, removeConfirmation, removeDemo, removeUnfinished, type RemoveDeps } from '../../src/main/getting-started/remove'
 import { GettingStartedState } from '../../src/main/getting-started/state'
 import { LayoutStore } from '../../src/main/layout/store'
 import { connectScriptRunner, type ConnectScript } from '../../src/main/projects/connect'
@@ -27,7 +29,7 @@ import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { removeTree } from '../../src/main/storage/remove'
 import { TerminalRegistry, type PtyProcess, type TerminalSink } from '../../src/main/terminal/pty'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import type { RemoveDemoResult } from '../../src/shared/ipc/getting-started'
+import type { CreateDemoResult, RemoveDemoResult } from '../../src/shared/ipc/getting-started'
 import { APP_URL } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
 import { scriptNode } from '../script-node'
@@ -176,6 +178,14 @@ interface Options {
   removeTree?: (real: (path: string) => void) => (path: string) => void
   /** The roots of Projects outside the list, by id, for the Terminals keyed to them. */
   roots?: Record<string, string>
+  /** Wrap what the creation calls: git, the real bin/project-connect, the opening of the Orchestrator. */
+  creation?: {
+    git?: (real: DemoGit) => DemoGit
+    connect?: (real: ConnectScript) => ConnectScript
+    open?: (real: DemoDeps['openOrchestrator']) => DemoDeps['openOrchestrator']
+  }
+  /** The wait between two tries of a deletion; none by default. */
+  wait?: () => Promise<void>
 }
 
 /** One start of the app over the test's folders: the stores, the Orchestrators, the Terminals, the creator, the remover and their channels. */
@@ -207,14 +217,21 @@ async function app(options: Options = {}) {
   )
   const state = new GettingStartedState(data)
   const connect = options.connect ? options.connect(realConnect()) : realConnect()
-  const creator = new DemoCreator(() => ({
+  const same = <T,>(real: T): T => real
+  const opened: { projectId: string; firstSettings: unknown }[] = []
+  const open: DemoDeps['openOrchestrator'] = (projectId, firstSettings) => {
+    opened.push({ projectId, firstSettings })
+    return orchestrators.open(projectId, { firstSettings })
+  }
+  const creator = new DemoCreator((confirm) => ({
     home,
     tmpdir: temp,
-    git: demoGit(scriptEnvironment()),
-    connect: realConnect(),
+    git: (options.creation?.git ?? same)(demoGit(scriptEnvironment())),
+    connect: (options.creation?.connect ?? same)(realConnect()),
     projects,
-    openOrchestrator: (projectId, firstSettings) => orchestrators.open(projectId, { firstSettings }),
+    openOrchestrator: (options.creation?.open ?? same)(open),
     state,
+    removeUnfinished: (left, untouched) => removeUnfinished(removeDeps(confirm), left, untouched),
     registeredRepos: gateRegistryRepos(() => join(harnessHome, 'gate')),
   }))
   const confirms: string[] = []
@@ -223,7 +240,7 @@ async function app(options: Options = {}) {
     removeTree(path)
   }
   const { gettingStartedHandlers, sessionPlaces, stopAndHold, terminalPlaces } = await import('../../src/main/ipc/getting-started')
-  const remover = new DemoRemover((confirm) => ({
+  const removeDeps = (confirm: RemoveDeps['confirm']): RemoveDeps => ({
     home,
     dataRoot: data,
     confirm,
@@ -251,8 +268,9 @@ async function app(options: Options = {}) {
     terminals: terminalPlaces(terminals, (projectId) => projects.find(projectId)?.path ?? options.roots?.[projectId] ?? null),
     state,
     removeTree: options.removeTree ? options.removeTree(realRemove) : realRemove,
-    wait: () => Promise.resolve(),
-  }))
+    wait: options.wait ?? (() => Promise.resolve()),
+  })
+  const remover = new DemoRemover(removeDeps)
   const confirm = (folder: string): Promise<boolean> => {
     confirms.push(folder)
     log.push('confirmed')
@@ -268,7 +286,7 @@ async function app(options: Options = {}) {
         './getting-started.ts': () =>
           Promise.resolve(
             gettingStartedHandlers(
-              () => creator.create(),
+              () => creator.create(confirm),
               undefined,
               undefined,
               () => remover.remove(confirm),
@@ -321,6 +339,9 @@ async function app(options: Options = {}) {
     terminals,
     openTerminal,
     createDemo,
+    opened,
+    /** gettingStarted.createDemo with its answer, a refusal included. */
+    create: () => call<CreateDemoResult>('gettingStarted.createDemo'),
     projectsFile,
     removeDemo: () => call<RemoveDemoResult>('gettingStarted.removeDemo'),
   }
@@ -611,6 +632,316 @@ describe('gettingStarted.removeDemo', () => {
   })
 })
 
+/** A step at which worfy is closed: `cut` never answers, `reached` resolves once the step was asked for. */
+function cutPoint() {
+  let hit = (): void => undefined
+  const reached = new Promise<void>((resolve) => (hit = resolve))
+  const cut = <T,>(): Promise<T> => {
+    hit()
+    return new Promise<T>(() => undefined)
+  }
+  return { reached, cut }
+}
+
+const demoFolder = () => join(home, 'worfy-demo')
+
+/** The demo of the record is there and whole: its Profile, its one row of the list, its record, nothing unfinished. */
+async function expectDemo(h: Awaited<ReturnType<typeof app>>, result: CreateDemoResult, folder = demoFolder()): Promise<void> {
+  expect(result).toEqual({ ok: true, projectId: expect.any(String) as string, path: folder })
+  if (!result.ok) return
+  expect(await profileName(folder)).toMatchObject({ code: 0, stdout: DEMO_PROFILE })
+  expect(gateMatches()).toHaveLength(1)
+  expect(h.projectsFile().projects.map((project) => project.path)).toEqual([folder])
+  expect(h.projects.active()?.id).toBe(result.projectId)
+  expect(h.state.demo()).toMatchObject({ projectId: result.projectId, path: folder })
+  expect(h.state.creatingDemo()).toBeNull()
+}
+
+describe('a creation cut short (worfy closed in the middle)', () => {
+  type Creation = NonNullable<Options['creation']>
+  type Point = ReturnType<typeof cutPoint>
+
+  /** Starts a creation, closes worfy at the point `creation` makes, and leaves the disk as it is then. */
+  async function cutCreation(creation: (point: Point) => Creation): Promise<void> {
+    const point = cutPoint()
+    const h = await app({ creation: creation(point) })
+    void h.create()
+    await point.reached
+    await closeSessions(h.registry)
+  }
+
+  const afterProfile = (point: Point): Creation => ({ open: () => () => point.cut() })
+
+  it.each<[string, (point: Point) => Creation]>([
+    ['after its Profile was written', (point) => ({ connect: (real) => async (args, stdin) => (await real(args, stdin), point.cut()) })],
+    ['before the Orchestrator opened', afterProfile],
+    ['after the Orchestrator opened', (point) => ({ open: (real) => async (id, settings) => (await real(id, settings), point.cut()) })],
+  ])('%s: the next creation replaces what it left, asking nothing', async (_name, creation) => {
+    await cutCreation(creation)
+    expect(await profileName(demoFolder())).toMatchObject({ code: 0, stdout: DEMO_PROFILE })
+
+    const h = await app()
+    await expectDemo(h, await h.create())
+
+    expect(h.confirms).toEqual([])
+    expect(readdirSync(home)).toEqual(['worfy-demo'])
+    expect((await run('git', ['-C', demoFolder(), 'rev-list', '--count', '--all'])).stdout).toBe('1')
+  })
+
+  it.each<[string, (point: Point) => Creation]>([
+    ['before the first commit', (point) => ({ git: (real) => (args, cwd) => (args.includes('commit') ? point.cut() : real(args, cwd)) })],
+    ['before its Profile was written', (point) => ({ connect: () => () => point.cut() })],
+  ])('%s: no Profile proves the folder, so it stays, and the demo gets the next name', async (_name, creation) => {
+    await cutCreation(creation)
+
+    const h = await app()
+    await expectDemo(h, await h.create(), join(home, 'worfy-demo-2'))
+
+    expect(h.confirms).toEqual([])
+    expect(h.log.filter((line) => line.startsWith('deleted: '))).toEqual([])
+    expect(existsSync(join(demoFolder(), 'package.json'))).toBe(true)
+  })
+
+  it('never touches a Profile of the same name over another repository, nor the folder: it refuses on the name', async () => {
+    await cutCreation(afterProfile)
+    expect((await realConnect()(['--remove', DEMO_PROFILE, '--no-qmd'], '')).code).toBe(0)
+    const theirs = join(scratch, 'their-repo')
+    mkdirSync(theirs)
+    await run('git', ['init', '-q', theirs])
+    expect((await realConnect()(['--no-qmd'], JSON.stringify(demoTemplate({ root: theirs, profileName: DEMO_PROFILE }).draft))).code).toBe(0)
+
+    const h = await app()
+    const result = await h.create()
+
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/already has a Profile named worfy-demo/u) as string })
+    expect(await profileName(theirs)).toMatchObject({ code: 0, stdout: DEMO_PROFILE })
+    expect(existsSync(join(demoFolder(), 'package.json'))).toBe(true)
+    expect(h.projectsFile().projects).toHaveLength(1)
+    expect(h.log).toEqual([])
+    // The record outlives the refusal: it is what tells worfy's own folder later.
+    expect(h.state.creatingDemo()).toEqual({ path: demoFolder() })
+  })
+
+  const git = async (...args: string[]): Promise<void> => {
+    expect(await run('git', ['-C', demoFolder(), ...args])).toMatchObject({ code: 0 })
+  }
+  const theirWork: [string, () => Promise<void> | void][] = [
+    ['a file of the user', () => writeFileSync(join(demoFolder(), 'notes.txt'), 'mine\n')],
+    ['a file of the user in a folder of the demo', () => writeFileSync(join(demoFolder(), 'src', 'mine.js'), 'mine\n')],
+    ['a file git ignores', () => writeFileSync(join(demoFolder(), 'todo.json'), '[]\n')],
+    ['a folder of the user', () => mkdirSync(join(demoFolder(), 'mine'))],
+    ["a change to the demo's own file", () => writeFileSync(join(demoFolder(), 'README.md'), 'mine\n')],
+    ['a commit on another branch', async () => {
+      await git('checkout', '-q', '-b', 'mine')
+      await git('commit', '-q', '--allow-empty', '-m', 'mine')
+      await git('checkout', '-q', 'main')
+    }],
+    ['a git worktree elsewhere', () => git('worktree', 'add', '-q', '-b', 'mine', join(scratch, 'beside'))],
+  ]
+  it.each(theirWork)('asks before it deletes a folder that holds %s; Cancel leaves everything', async (_name, work) => {
+    await cutCreation(afterProfile)
+    await work()
+
+    const h = await app({ confirm: false })
+    const result = await h.create()
+
+    expect(h.confirms).toEqual([demoFolder()])
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/holds more than worfy put there.*Nothing was removed/u) as string })
+    expect(h.log).toEqual(['confirmed'])
+    expect(await profileName(demoFolder())).toMatchObject({ code: 0, stdout: DEMO_PROFILE })
+    expect(h.projectsFile().projects).toHaveLength(1)
+    expect(existsSync(join(demoFolder(), '.git'))).toBe(true)
+    expect(readdirSync(home)).toEqual(['worfy-demo'])
+  })
+
+  it('after Confirm deletes the folder with the file of the user and creates the demo again; the canvas of the Project stays', async () => {
+    await cutCreation(afterProfile)
+    writeFileSync(join(demoFolder(), 'notes.txt'), 'mine\n')
+    const before = await app()
+    const projectId = before.projectsFile().projects[0]?.id ?? ''
+    writeFileSync(join(data, projectId, 'note.txt'), 'on the canvas\n')
+
+    const h = await app()
+    await expectDemo(h, await h.create())
+
+    expect(h.confirms).toEqual([demoFolder()])
+    expect(existsSync(join(demoFolder(), 'notes.txt'))).toBe(false)
+    expect(readFileSync(join(data, projectId, 'note.txt'), 'utf8')).toBe('on the canvas\n')
+  })
+
+  it('asks before it closes a Session that works in the folder', async () => {
+    await cutCreation(afterProfile)
+    const h = await app({ confirm: false })
+    h.registry.start(demoFolder(), undefined, () => undefined)
+
+    expect((await h.create()).ok).toBe(false)
+
+    expect(h.confirms).toEqual([demoFolder()])
+    expect(h.registry.list().map((session) => session.cwd)).toEqual([demoFolder()])
+  })
+
+  it('asks before it closes a Terminal that works in the folder', async () => {
+    await cutCreation(afterProfile)
+    const h = await app({ confirm: false, roots: { visitor: demoFolder() } })
+    const terminal = await h.openTerminal('visitor', 'term-1', demoFolder())
+
+    expect((await h.create()).ok).toBe(false)
+
+    expect(h.confirms).toEqual([demoFolder()])
+    expect(h.terminals.has(terminal)).toBe(true)
+  })
+
+  it('takes the Project out of the list too: a next creation that fails leaves neither a row nor a folder', async () => {
+    await cutCreation(afterProfile)
+    const h = await app({ creation: { connect: (real) => (args, stdin) => (args[0] === '--remove' ? real(args, stdin) : Promise.resolve({ code: 1, stdout: '', stderr: 'the disk is full' })) } })
+
+    expect(await h.create()).toMatchObject({ ok: false, reason: expect.stringMatching(/the disk is full/u) as string })
+
+    expect(h.projectsFile().projects).toEqual([])
+    expect(gateMatches()).toEqual([])
+    expect(readdirSync(home)).toEqual([])
+  })
+
+  it('removes the Profile left by a project-connect killed after its write, whose folder was rolled back', async () => {
+    const killed = await app({ creation: { connect: (real) => async (args, stdin) => ({ ...(await real(args, stdin)), code: null }) } })
+    expect((await killed.create()).ok).toBe(false)
+    expect(existsSync(demoFolder())).toBe(false)
+    expect(killed.state.creatingDemo()).toEqual({ path: demoFolder() })
+
+    const h = await app()
+    await expectDemo(h, await h.create())
+    expect(h.confirms).toEqual([])
+  })
+
+  it('asks with the folder and what goes', () => {
+    expect(recreateConfirmation('/Users/someone/worfy-demo')).toEqual({
+      message: 'Create the demo project again?',
+      detail:
+        'worfy was closed before it finished creating the demo in /Users/someone/worfy-demo. That folder holds more than worfy put there, or a Session or Terminal works in it. worfy closes them, deletes the folder with everything in it, and creates the demo again. This cannot be undone.',
+    })
+  })
+})
+
+describe('a removal cut short (worfy closed in the middle)', () => {
+  type Point = ReturnType<typeof cutPoint>
+
+  /** Creates a demo, starts its removal and closes worfy at the point `options` makes. */
+  async function cutRemoval(options: (point: Point) => Options): Promise<{ projectId: string; path: string }> {
+    const point = cutPoint()
+    const h = await app(options(point))
+    const demo = await h.createDemo()
+    void h.removeDemo()
+    await point.reached
+    await closeSessions(h.registry)
+    return demo
+  }
+
+  /** The deletion of the folder `path` picks fails, and worfy is closed in the wait before the next try. */
+  const cutDeleting = (point: Point, path: (given: string) => boolean): Options => ({
+    removeTree: (real) => (given) => {
+      if (path(given)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY', path: given })
+      real(given)
+    },
+    wait: () => point.cut(),
+  })
+
+  const points: [string, (point: Point) => Options][] = [
+    ['before its Profile went', (point) => ({ connect: (real) => (args, stdin) => (args[0] === '--remove' ? point.cut() : real(args, stdin)) })],
+    ['after its Profile went', (point) => ({ connect: (real) => async (args, stdin) => (await real(args, stdin), point.cut()) })],
+    ['while its data folder was deleted', (point) => cutDeleting(point, (given) => dirname(given) === data)],
+  ]
+
+  it.each(points)('%s: "Remove the demo project" goes on to the end', async (_name, options) => {
+    const demo = await cutRemoval(options)
+
+    const h = await app()
+    expect(await h.removeDemo()).toEqual({ removed: true })
+
+    expect(h.confirms).toEqual([demo.path])
+    expect(existsSync(demo.path)).toBe(false)
+    expect(existsSync(join(data, demo.projectId))).toBe(false)
+    expect(h.projectsFile().projects).toEqual([])
+    expect(gateMatches()).toEqual([])
+    expect(h.state.demo()).toBeNull()
+  })
+
+  it.each(points)('%s: "Create demo project" answers with a demo that has its Profile', async (_name, options) => {
+    const demo = await cutRemoval(options)
+    writeFileSync(join(demo.path, 'notes.txt'), 'mine\n')
+
+    const h = await app()
+    await expectDemo(h, await h.create())
+
+    // The same folder, nothing deleted; an Orchestrator without saved settings starts on the cheaper ones.
+    expect(readFileSync(join(demo.path, 'notes.txt'), 'utf8')).toBe('mine\n')
+    expect(h.log).toEqual([])
+    expect(h.opened.map((each) => each.firstSettings)).toEqual(h.opened.map(() => ({ model: 'sonnet', effort: 'medium', permissionMode: 'bypassPermissions' })))
+    expect(await h.removeDemo()).toEqual({ removed: true })
+  })
+
+  it('after its record went: the folder stays, and the next demo gets the next name', async () => {
+    const demo = await cutRemoval((point) => cutDeleting(point, (given) => dirname(given) === home))
+
+    const h = await app()
+    expect(await h.removeDemo()).toEqual({ removed: false, reason: 'There is no demo project to remove.' })
+    await expectDemo(h, await h.create(), join(home, 'worfy-demo-2'))
+    expect(existsSync(demo.path)).toBe(true)
+  })
+
+  it('keeps the cost of the demo when its Profile is written again', async () => {
+    const demo = await cutRemoval(points[2]?.[1] ?? (() => ({})))
+    const h = await app()
+    const record = h.state.demo()
+    expect(record).not.toBeNull()
+    if (record === null) return
+    h.state.setDemo({ ...record, cost: 'more-expensive' })
+
+    expect((await h.create()).ok).toBe(true)
+
+    expect(h.opened).toEqual([{ projectId: demo.projectId, firstSettings: { model: 'opus', effort: null, permissionMode: 'bypassPermissions' } }])
+    expect(h.state.demo()?.cost).toBe('more-expensive')
+  })
+
+  it('without a Profile, never deletes a folder that does not hold the demo, and a creation leaves it alone', async () => {
+    const demo = await cutRemoval(points[1]?.[1] ?? (() => ({})))
+    // The user deletes the demo by hand and keeps something else under its name.
+    removeTree(demo.path)
+    mkdirSync(join(demo.path, '.git'), { recursive: true })
+    writeFileSync(join(demo.path, 'keep.txt'), 'keep\n')
+
+    const h = await app()
+    expect(await h.removeDemo()).toMatchObject({ removed: false, reason: expect.stringMatching(/^Nothing was removed: the Harness does not know/u) as string })
+    expect(h.confirms).toEqual([])
+    expect(await h.create()).toMatchObject({ ok: true, path: join(home, 'worfy-demo-2') })
+
+    expect(h.log).toEqual([])
+    expect(readdirSync(demo.path).sort()).toEqual(['.git', 'keep.txt'])
+    expect(h.projectsFile().projects.map((project) => project.path)).toEqual([demo.path, join(home, 'worfy-demo-2')])
+  })
+
+  it.each([
+    ['a gate registry that cannot be read', () => writeFileSync(join(harnessHome, 'gate', 'config.json'), '{')],
+    ['a Profile of that name over another repository', async () => {
+      const theirs = join(scratch, 'their-repo')
+      mkdirSync(theirs)
+      await run('git', ['init', '-q', theirs])
+      expect((await realConnect()(['--no-qmd'], JSON.stringify(demoTemplate({ root: theirs, profileName: DEMO_PROFILE }).draft))).code).toBe(0)
+    }],
+  ] as [string, () => Promise<void> | void][])('does not take %s for a Profile that is gone', async (_name, change) => {
+    const demo = await cutRemoval(points[1]?.[1] ?? (() => ({})))
+    await change()
+
+    const h = await app()
+    expect(await h.removeDemo()).toMatchObject({ removed: false, reason: expect.stringMatching(/^Nothing was removed: /u) as string })
+    expect((await h.create()).ok).toBe(false)
+
+    expect(h.confirms).toEqual([])
+    expect(h.log).toEqual([])
+    expect(existsSync(join(demo.path, 'package.json'))).toBe(true)
+    expect(h.state.demo()?.path).toBe(demo.path)
+  })
+})
+
 describe('the guards of the folder', () => {
   /** Stand-ins that call any folder the demo worfy made; the deletion is recorded, never made. */
   function guarded(folder: string, places: { home: string; dataRoot: string }) {
@@ -688,8 +1019,27 @@ describe('the guards of the folder', () => {
       expect(g.asked).toEqual([])
       expect(g.deleted).toEqual([])
       expect(g.forgot()).toBe(false)
+      // What an unfinished creation left has the same guards.
+      expect(await removeUnfinished(g.deps, { path: folder, projectId: null }, true)).toMatchObject({ removed: false, reason: expect.stringMatching(reason) as string })
+      expect(g.asked).toEqual([])
+      expect(g.deleted).toEqual([])
     })
   }
+
+  it('removes nothing of an unfinished creation when bin/profile does not answer worfy-demo for its folder', async () => {
+    const folder = join(home, 'worfy-demo')
+    mkdirSync(folder)
+    const g = guarded(folder, { home, dataRoot: data })
+    g.deps.profileName = () => Promise.resolve({ code: 0, stdout: 'my-app\n' })
+
+    expect(await removeUnfinished(g.deps, { path: folder, projectId: 'demo-id' }, true)).toMatchObject({
+      removed: false,
+      reason: expect.stringMatching(/bin\/profile answers "my-app", not worfy-demo/u) as string,
+    })
+
+    expect(g.deleted).toEqual([])
+    expect(g.released()).toBe(0)
+  })
 
   it('refuses when bin/profile does not answer worfy-demo, even with the registry tied to the folder', async () => {
     const folder = join(home, 'worfy-demo')
