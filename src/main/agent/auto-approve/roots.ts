@@ -36,6 +36,10 @@
 // Windows: `\` and `/` are one separator, `/c/x` (Git Bash) is `C:\x`, and case is ignored. Hard areas
 // ignore case on macOS too (its disks usually do); roots compare it exactly there, as a path that
 // differs in case only from a root may be another folder.
+//
+// macOS: a letter with a mark (é) written as one character or as two is one name, as for the guard
+// (keyOf in harness/lib/protected-areas.cjs): the disk may keep the one while a request names the other. On
+// Linux and Windows the two are two files.
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { isNewTempFolder } from './shell'
@@ -232,21 +236,22 @@ export function vendorAccountFoldersIn(dataDir: string | null): { vendor: 'claud
 }
 
 export function rootsOf(input: RootsInput): Roots {
-  const win = input.platform === 'win32'
+  const { platform } = input
+  const win = platform === 'win32'
   const fsys = input.fs ?? nodeFileSystem
   const allowed: Root[] = []
   const realAllowed: string[] = []
   const moved: boolean[] = []
-  const recorded = new Map(Object.entries(input.recorded).map(([path, real]) => [keyOf(normalizePath(path, win) ?? path, win), normalizePath(real, win)]))
+  const recorded = new Map(Object.entries(input.recorded).map(([path, real]) => [keyOf(normalizePath(path, win) ?? path, win, platform), normalizePath(real, win)]))
   const addRoot = (kind: RootKind, path: string | null | undefined): void => {
     const normal = path === null || path === undefined ? null : normalizePath(path, win)
-    const real = normal === null ? null : recorded.get(keyOf(normal, win)) ?? null
+    const real = normal === null ? null : recorded.get(keyOf(normal, win, platform)) ?? null
     if (normal === null || real === null) return
     allowed.push({ kind, path: normal })
     realAllowed.push(real)
     // A file system that resolves nothing (not even the top) cannot tell a move; the walk finds no way then.
     const now = realAbove(normal, fsys, win)
-    moved.push(now !== null && !same(now, real, win))
+    moved.push(now !== null && !same(now, real, win, platform))
   }
   for (const path of input.worktrees) addRoot('worktree', path)
   addRoot('scratch', input.scratch)
@@ -276,8 +281,8 @@ export function rootsOf(input: RootsInput): Roots {
   for (const path of input.otherWorktrees) addHard('other-worktree', path)
 
   const tolerated = new Set<string>()
-  for (const root of allowed) for (const prefix of prefixes(root.path, win)) tolerated.add(keyOf(prefix, win))
-  return { platform: input.platform, fs: fsys, allowed, hard, realAllowed, moved, realHard: hard.map((area) => realAbove(area.path, fsys, win)), tolerated }
+  for (const root of allowed) for (const prefix of prefixes(root.path, win)) tolerated.add(keyOf(prefix, win, platform))
+  return { platform, fs: fsys, allowed, hard, realAllowed, moved, realHard: hard.map((area) => realAbove(area.path, fsys, win)), tolerated }
 }
 
 /**
@@ -440,7 +445,7 @@ function walk(path: string, roots: Roots): Walked {
     }
     // A link on the configured path of a root is the machine's own (macOS /tmp, /var); only one
     // reached by the path as written, before any other link, may be taken as such.
-    if (!(links.length === 0 && candidate === lexical && roots.tolerated.has(keyOf(candidate, win)))) links.push(candidate)
+    if (!(links.length === 0 && candidate === lexical && roots.tolerated.has(keyOf(candidate, win, roots.platform)))) links.push(candidate)
     const resolved = roots.fs.realpath(candidate)
     const normal = resolved === null ? null : normalizePath(resolved, win)
     if (normal === null) return { real: candidate, links, error: true, unclear }
@@ -458,16 +463,17 @@ function matchOf(path: string, roots: Roots, use: TargetUse): Match {
   const caseless = win || roots.platform === 'darwin'
   const found: { best: Match; length: number } = { best: null, length: -1 }
   const consider = (area: string, ci: boolean, match: Exclude<Match, null>): void => {
-    if (!within(path, area, ci, win)) return
-    if (area.length > found.length || (area.length === found.length && match.kind === 'hard')) {
+    if (!within(path, area, ci, roots.platform)) return
+    const length = lengthOf(area, roots.platform)
+    if (length > found.length || (length === found.length && match.kind === 'hard')) {
       found.best = match
-      found.length = area.length
+      found.length = length
     }
   }
   roots.allowed.forEach((root, n) => {
     if (roots.moved[n] === true) return
     for (const area of [root.path, roots.realAllowed[n] ?? null]) {
-      if (area !== null) consider(area, win, { kind: 'root', root, exact: same(path, area, win) })
+      if (area !== null) consider(area, win, { kind: 'root', root, exact: same(path, area, win, roots.platform) })
     }
   })
   roots.hard.forEach((area, n) => {
@@ -483,13 +489,13 @@ function matchOf(path: string, roots: Roots, use: TargetUse): Match {
 function hardBelow(path: string, roots: Roots): HardArea | undefined {
   const win = roots.platform === 'win32'
   const caseless = win || roots.platform === 'darwin'
-  return roots.hard.find((area, n) => [area.path, roots.realHard[n] ?? null].some((each) => each !== null && within(each, path, caseless, win)))
+  return roots.hard.find((area, n) => [area.path, roots.realHard[n] ?? null].some((each) => each !== null && within(each, path, caseless, roots.platform)))
 }
 
 /** An allowed root strictly inside the folder `path`. */
 function rootBelow(path: string, roots: Roots): Root | undefined {
   const win = roots.platform === 'win32'
-  return roots.allowed.find((root, n) => [root.path, roots.realAllowed[n] ?? null].some((each) => each !== null && !same(each, path, win) && within(each, path, win, win)))
+  return roots.allowed.find((root, n) => [root.path, roots.realAllowed[n] ?? null].some((each) => each !== null && !same(each, path, win, roots.platform) && within(each, path, win, roots.platform)))
 }
 
 /** The root that holds the real path `real` by its real path recorded at the start of the Run; the longest. */
@@ -499,9 +505,9 @@ function rootOfReal(real: string, roots: Roots): { root: Root; exact: boolean } 
   let length = -1
   for (const [n, root] of roots.allowed.entries()) {
     const area = roots.realAllowed[n] ?? ''
-    if (roots.moved[n] === true || !within(real, area, win, win) || area.length <= length) continue
-    best = { root, exact: same(real, area, win) }
-    length = area.length
+    if (roots.moved[n] === true || !within(real, area, win, roots.platform) || lengthOf(area, roots.platform) <= length) continue
+    best = { root, exact: same(real, area, win, roots.platform) }
+    length = lengthOf(area, roots.platform)
   }
   return best
 }
@@ -522,7 +528,7 @@ function placeWalked(lexical: string, walked: Walked, roots: Roots, use: TargetU
     }
   }
   // A root moved away or replaced by a link since the Run started (`mv .scratch x; ln -s ~ .scratch`).
-  const moved = roots.allowed.find((root, n) => roots.moved[n] === true && within(lexical, root.path, win, win))
+  const moved = roots.allowed.find((root, n) => roots.moved[n] === true && within(lexical, root.path, win, roots.platform))
   if (moved !== undefined) return { kind: 'symlink-on-path', link: moved.path }
   const link = walked.links[0]
   if (link !== undefined) return { kind: 'symlink-on-path', link }
@@ -565,7 +571,7 @@ function placeGlob(path: string, pattern: string, roots: Roots, use: TargetUse):
   // A folder that cannot be read, or too big to look through: what the pattern matches is not known.
   const names = listed !== null && listed.length <= MAX_GLOB_ENTRIES ? listed : null
   let result: Placement = worst(folder, names === null ? { kind: 'outside' } : folder)
-  const matcher = globMatcher(pattern)
+  const matcher = globMatcher(pattern, roots.platform)
   const lexicalFolder = normalizePath(folderPath, win) ?? folderPath
   for (const name of names ?? []) {
     if (!matcher.test(name)) continue
@@ -615,7 +621,7 @@ export function copiedTree(path: string, roots: Roots, followsLinks = false): Co
     const folder = parentOf(walked.real, win)
     const names = folder === null ? null : roots.fs.readdir(folder)
     if (folder === null || names === null || names.length > budget) return 'unclear'
-    const matcher = globMatcher(last)
+    const matcher = globMatcher(last, roots.platform)
     for (const name of names) if (matcher.test(name)) queue.push(joinPath(folder, name, win))
   } else queue.push(walked.real)
   while (queue.length > 0) {
@@ -641,8 +647,14 @@ export function realPathOf(path: string, roots: Roots): string | null {
   return walked.error || walked.unclear ? null : walked.real
 }
 
-/** Matches every name the pattern may match under any shell option: dot files too, any case. */
-function globMatcher(pattern: string): RegExp {
+/** Matches every name the pattern may match under any shell option: dot files too, any case, on macOS in either spelling (keyOf). */
+function globMatcher(pattern: string, platform: NodeJS.Platform): { test(name: string): boolean } {
+  const written = globPattern(pattern)
+  const composed = globPattern(keyOf(pattern, false, platform))
+  return { test: (name) => written.test(name) || composed.test(keyOf(name, false, platform)) }
+}
+
+function globPattern(pattern: string): RegExp {
   const source = [...pattern].map((ch) => (ch === '*' ? '.*' : ch === '?' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')
   return new RegExp(`^${source}$`, 'isu')
 }
@@ -725,19 +737,26 @@ function prefixes(path: string, win: boolean): string[] {
   return out
 }
 
-function keyOf(path: string, ci: boolean): string {
-  return ci ? path.toLowerCase() : path
+/** `path` as it is compared on `platform`, never as it is opened: on macOS with its accents composed, with `ci` without case. */
+export function keyOf(path: string, ci: boolean, platform: NodeJS.Platform): string {
+  const one = platform === 'darwin' ? path.normalize('NFC') : path
+  return ci ? one.toLowerCase() : one
 }
 
-function same(a: string, b: string, ci: boolean): boolean {
-  return keyOf(a, ci) === keyOf(b, ci)
+/** How long `path` is as it is compared, to tell the deeper of two areas that hold one path: a name with its accents as characters of their own is no deeper. */
+function lengthOf(path: string, platform: NodeJS.Platform): number {
+  return keyOf(path, false, platform).length
+}
+
+function same(a: string, b: string, ci: boolean, platform: NodeJS.Platform): boolean {
+  return keyOf(a, ci, platform) === keyOf(b, ci, platform)
 }
 
 /** Whether `path` is `area` or lies below it. */
-function within(path: string, area: string, ci: boolean, win: boolean): boolean {
-  const p = keyOf(path, ci)
-  const a = keyOf(area, ci)
+export function within(path: string, area: string, ci: boolean, platform: NodeJS.Platform): boolean {
+  const p = keyOf(path, ci, platform)
+  const a = keyOf(area, ci, platform)
   if (p === a) return true
-  const sep = win ? '\\' : '/'
+  const sep = platform === 'win32' ? '\\' : '/'
   return p.startsWith(a.endsWith(sep) ? a : `${a}${sep}`)
 }

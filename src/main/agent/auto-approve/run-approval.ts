@@ -45,7 +45,7 @@ import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { removeTreeAsync } from '../../storage/remove'
 import type { SessionInfo } from '../session/types'
 import { gitNeeds, HINTS, includeHomes, judge, type ApprovalRequest, type CheckoutGitFacts, type Decision, type PolicyContext } from './policy'
-import { normalizePath, recordRoots } from './roots'
+import { keyOf, normalizePath, recordRoots } from './roots'
 
 /** The git config of the run's Session, in the form of GIT_CONFIG_PARAMETERS. */
 export const GIT_CONFIG_PARAMETERS = "'safe.bareRepository'='explicit' 'log.showSignature'='false' 'format.pretty'='medium'"
@@ -361,19 +361,20 @@ export async function readCheckouts(root: string, env: NodeJS.ProcessEnv): Promi
   return checkouts
 }
 
+/** The folder `path` as it is compared (keyOf); without case on macOS and Windows. */
+const folderKey = (path: string, platform: NodeJS.Platform): string => keyOf(resolve(path), platform === 'darwin' || platform === 'win32', platform)
+
 /** Whether `a` and `b` name one folder; without case on macOS and Windows. */
 export function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
-  const key = (path: string): string => (platform === 'darwin' || platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
-  return key(a) === key(b)
+  return folderKey(a, platform) === folderKey(b, platform)
 }
 
 /** The checkout `folder` lies in (the deepest one), or null when it lies in none. */
 function checkoutOf(folder: string, checkouts: readonly Checkout[], platform: NodeJS.Platform): string | null {
-  const caseless = platform === 'darwin' || platform === 'win32'
-  const key = (path: string): string => (caseless ? resolve(path).toLowerCase() : resolve(path))
+  const key = (path: string): string => folderKey(path, platform)
   const at = key(folder)
   const holding = checkouts.map((checkout) => checkout.path).filter((path) => at === key(path) || at.startsWith(key(path).endsWith(sep) ? key(path) : `${key(path)}${sep}`))
-  return holding.sort((a, b) => b.length - a.length)[0] ?? null
+  return holding.sort((a, b) => key(b).length - key(a).length)[0] ?? null
 }
 
 /** Where a request was made: the Session that asked and where its shell stands (null: not told). */
@@ -509,10 +510,11 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
   const gitEnv = readsEnv(source)
   const repositories = source.roots ?? [source.root]
   const recorded: Record<string, string> = recordRoots(start, platform)
-  /** Records a root the first time it is seen: its real path now is the one later requests are held to. */
+  const rootKey = (path: string): string => keyOf(path, win, platform)
+  /** Records a root the first time it is seen, in any spelling: its real path then is the one later requests are held to. */
   const record = (path: string | null | undefined): void => {
     const normal = path === null || path === undefined ? null : normalizePath(path, win)
-    if (normal !== null && !(normal in recorded)) Object.assign(recorded, recordRoots([normal], platform))
+    if (normal !== null && !Object.keys(recorded).some((known) => rootKey(known) === rootKey(normal))) Object.assign(recorded, recordRoots([normal], platform))
   }
   return async (request, at) => {
     if (at.cwd === null && COMMAND_TOOLS.has(request.tool)) return refusal('no-cwd')

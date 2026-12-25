@@ -230,6 +230,31 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
   })
 })
 
+// worfy-polish 463: an agent runs a shell block of a skill as one command, and bash on Windows cuts a command off after
+// about 8 000 characters (cmd.exe takes 8 191): the end of the block is lost without a word. A longer block goes into a
+// script file beside the SKILL.md, as record.cjs of owner-check.
+describe('a shell block of a skill fits one command on Windows', () => {
+  const LIMIT = 8000
+  /** The shell blocks of the Markdown `text`, those in a list or a quote too: the line each begins at and its length. */
+  const shellBlocks = (text: string): { line: number; length: number }[] =>
+    [...text.replaceAll('\r\n', '\n').matchAll(/^[ \t>]*```(?:bash|sh|shell|zsh)\b[^\n]*\n([\s\S]*?)^[ \t>]*```/gm)].map((found) => ({
+      line: found.input.slice(0, found.index).split('\n').length,
+      length: (found[1] ?? '').length,
+    }))
+  const blocks = listFiles(join(HARNESS, 'skills'))
+    .filter((file) => file.endsWith('.md'))
+    .flatMap((file) => shellBlocks(readFileSync(join(HARNESS, file), 'utf8')).map((block) => ({ file, ...block })))
+
+  it('finds the blocks, also those in a list', () => {
+    expect(shellBlocks('a\n```bash\necho 1\n```\n\n- b:\n\n  ```bash\r\n  echo 2\r\n  ```\n```text\nx\n```\n')).toEqual([{ line: 2, length: 7 }, { line: 8, length: 9 }])
+    expect(blocks.length).toBeGreaterThan(100)
+  })
+
+  it('has fewer than 8 000 characters in every block', () => {
+    expect(blocks.filter((block) => block.length >= LIMIT)).toEqual([])
+  })
+})
+
 // worfy-product-session ticket 10, the Epic spec's risk 1: the rule set of a Session is chosen by
 // WORFY_SESSION_KIND, which worfy puts into the `env` of a Product Session (sessionOptions). That works only
 // if the process of a SessionStart hook gets the environment the Agent SDK gave Claude Code. The real

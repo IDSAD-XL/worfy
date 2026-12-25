@@ -503,8 +503,11 @@ describe('a run a person took over while its background tasks live', () => {
       expect(processes()).toHaveLength(1)
     })
 
-    it('two tasks that ended in one turn give two reports: the message waits for both, and one written meanwhile goes behind it', async () => {
-      const { session, processes, texts, notices, results, releases } = await withHeld('given-back-two-reports')
+    it.each([
+      ['one after the other', 'given-back-two-reports'],
+      ['in one event', 'given-back-two-at-once'],
+    ])('two tasks that ended in one turn, %s, give two reports: the message waits for both, and one written meanwhile goes behind it', async (_how, script) => {
+      const { session, processes, texts, notices, results, releases } = await withHeld(script)
       session.send('Push it.')
       releases.release('report')
       await vi.waitFor(() => expect(session.state).toBe('busy'), UNTIL)
