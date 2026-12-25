@@ -17,10 +17,34 @@ Source: глубокий review Changes и Acceptance, 2026-12-25 (оба пун
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления: для 1 блок skill-а с пунктом, вставленным выше после решения (отказ, файл не изменён) и без hash (прежнее поведение); для 3 событие `sent`, ответ вызова, затем пункт в Failed с `sent: null`: Pass активен.
-- [ ] Прежние test-ы Acceptance и skill-а `owner-check` зелёные, mutant-ы красные. `docs/features/acceptance.md` говорит то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления: для 1 блок skill-а с пунктом, вставленным выше после решения (отказ, файл не изменён) и без hash (прежнее поведение); для 3 событие `sent`, ответ вызова, затем пункт в Failed с `sent: null`: Pass активен.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <6 changed test files>` exit 0 · mac - · 3fa2ff780f55307fe7a5804d1f6aa6eeb545095e
+  - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · 3fa2ff780f55307fe7a5804d1f6aa6eeb545095e
+- [x] Прежние test-ы Acceptance и skill-а `owner-check` зелёные, mutant-ы красные. `docs/features/acceptance.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <46 test files of the touched modules>` exit 0 · mac - · 3fa2ff780f55307fe7a5804d1f6aa6eeb545095e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/shared/projects/action-templates.ts`, `src/main/actions/launch.ts`, `src/main/acceptance/service.ts`, `src/renderer/acceptance/`, `harness/skills/owner-check/SKILL.md`
+
+## Итог
+
+Все три пункта подтверждены red test-ами на базе ee1f15a52.
+
+1. **Команда несёт hash.** Команда по умолчанию кончается восьмым словом: 16 hex-цифр SHA-256 текста пункта, который видел владелец. Skill сверяет его с текстом пункта под этим номером и при несовпадении отвечает `refused: item N of … is not the item the owner decided on …`, код выхода 1: ни строки Evidence, ни галочки, ни rework Ticket-а. Без hash всё по-прежнему решает номер. `itemTextHash` есть в приложении и в `harness/lib/evidence.cjs`; общий test держит их одинаковыми, в том числе для переносов строк и CRLF.
+2. **Строка говорит, что пункт изменился.** main видит это по файлу Ticket-а, а не по ответу skill-а: пункт переехал, либо под номером стоит другой текст. Вместо «Sent» строка пишет «This item changed or moved after you sent pass, so that decision may not be recorded: look again and decide», Pass и Fail активны, Send again нет. Раньше отметка переписанного пункта молча пропадала, а переехавшего оставалась «Sent» на сутки.
+3. **Слова держатся своего пункта.** Набранное хранится по тексту пункта. Сменился пункт под номером: поле пустеет, слова стоят под ним с текстом прежнего пункта, их можно прочитать и скопировать. Вернулся прежний пункт: слова снова в поле.
+4. **После Fail строка не застревает.** Окно ставит свою отметку, только если main своей не прислал, и снимает её, когда пришла строка `owner-check`, main отметил строку или номер занял другой пункт.
+
+Решения, принятые без владельца:
+
+- Hash не стал placeholder-ом шаблона, его дописывает приложение. worfy прежней сборки на Linked machine не читает настройки Project-а с незнакомым placeholder-ом: у него пропали бы и диалог, и кнопки действий.
+- К своему шаблону владельца hash не дописывается: лишнее слово знает только skill `owner-check`. С таким шаблоном сдвиг пункта skill не заметит, но строка в Acceptance о нём скажет.
+- Сдвиг, который main увидел уже после записи skill-а, но до merge PR-а документов, тоже даёт «may not be recorded»: main строки ещё не видит. Повторное решение до merge skill может отклонить по hash: в ветке документов пункт ещё под старым номером.
+
+Не исправлено: второй Fail в тот же день на другой пункт, занявший тот же номер, не создаёт rework Ticket (`rework ticket already there`): строка `Source:` различает пункты только по номеру и дате.
+
+Проверено: 46 test-файлов затронутых модулей, 6 изменённых файлов с `--repeats 9`, 10 shell test-ов Harness, `pnpm typecheck`, lint: exit 0. 19 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
+
+Не проверено: настоящие Claude Code и Codex, e2e, окно приложения, Windows.
