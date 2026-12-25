@@ -23,9 +23,9 @@ Red test: `scans/autopilot/zz-scan-sleep.test.ts` (папка Orchestrator-а) (
 
 ## Готово, когда
 
-- [ ] Test-ы, красные без исправления: сон в середине тишины, сон до первой проверки, два сна, зависший ход после сна, задержка в секунды.
+- [x] Test-ы, красные без исправления: сон в середине тишины, сон до первой проверки, два сна, зависший ход после сна, задержка в секунды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "sleep|no quiet of|sign of life that comes"` over the 4 test files with new cases exit 0; the red test of the scan on the base commit exit 1 · mac - · 07d1571bb748e4f17581562df8363d06cf70c989
-- [ ] Прежние test-ы тишины, Autopilot и Session зелёные, mutant-ы красные. `docs/features` о тихом ходе говорит то же, что код.
+- [x] Прежние test-ы тишины, Autopilot и Session зелёные, mutant-ы красные. `docs/features` о тихом ходе говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 397 test files of the touched modules exit 0; 16 mutants red, 2 equivalent; `pnpm lint` exit 0, the pages read against the code · mac - · 07d1571bb748e4f17581562df8363d06cf70c989
 - [ ] CI PR-а зелёный.
 

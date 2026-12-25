@@ -12,8 +12,8 @@
 // not stored: it is read from the transcripts each time (ADR 0002).
 //
 // A Binding names a conversation, by its session id, while the user binds the Node that shows it. So when another
-// conversation begins on a Session Node (`/clear`), the manual Binding is copied to its id (carryManual, called by
-// src/main/agent/node-sessions.ts; worfy-polish ticket 422). The launch one says what the conversation before it was
+// conversation begins on a Session or Orchestrator Node (`/clear`), the manual Binding is copied to its id (carryManual,
+// called by src/main/agent/node-sessions.ts and orchestrator.ts; worfy-polish tickets 422 and 423). The launch one says what the conversation before it was
 // started for, and stays with that one.
 import { join } from 'node:path'
 import { z } from 'zod'

@@ -23,9 +23,9 @@ Node Session, начатой вне worfy, хранит её имя (`data.name`
 
 ## Готово, когда
 
-- [ ] Test-ы, красные без исправления: `layout.get`, `layout.changed`, Undo с Linked machine, Project без Masking, имя без спрятанных значений.
+- [x] Test-ы, красные без исправления: `layout.get`, `layout.changed`, Undo с Linked machine, Project без Masking, имя без спрятанных значений.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 22 tests of layout-linked-names.test.ts: exit 0; 17 of them red without the fix · mac - · 8bd86b417d559bdcb4fa26b3cd628528a74f6feb
-- [ ] Прежние test-ы Layout и связи зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
+- [x] Прежние test-ы Layout и связи зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 190 test files of the Layout, the Trash, Masking and the link: exit 0; 29 mutants red, `pnpm lint` exit 0 · mac - · 8bd86b417d559bdcb4fa26b3cd628528a74f6feb
 - [ ] CI PR-а зелёный.
 

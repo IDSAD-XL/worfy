@@ -881,6 +881,9 @@ describe('the graceful Stop and the "⋯" menu (worfy-week ticket 18)', () => {
     expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: at, waitingFor: 'limits' }, utc)).toBe('waiting for limits · resumes 00:00')
     expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: at, waitingFor: 'daily-share' }, utc)).toBe("today's share used · resumes 00:00")
     expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: at + 2 * 3_600_000 + 12 * 60_000, waitingFor: 'five-hour' }, utc)).toBe('5-hour limits full · resumes 02:12')
+    // A passing 429 of the API is no wait for the Limits (worfy-polish ticket 419).
+    expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: at + 30 * 60_000, waitingFor: 'limits', rateLimited: true }, utc)).toBe('API error (rate limited) · next try 00:30')
+    expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: null, waitingFor: 'limits', rateLimited: true }, utc)).toBe('API error (rate limited)')
     // A state of an older build, without the field, is a wait for the Limits.
     expect(autopilotStatusLine({ status: 'waiting', wave: 2, reason: null, resumesAt: at }, utc)).toBe('waiting for limits · resumes 00:00')
   })

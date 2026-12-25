@@ -8,6 +8,7 @@ import { AUTOPILOT_STOP_REASONS } from '../autopilot/cycle'
 import { CONTINUED_AFTER } from '../autopilot/journal'
 import { MAX_QUEUE_EPICS, NO_TICKETS_WORDS } from '../autopilot/epic-queue'
 import { ESTIMATE_WAVES } from '../autopilot/limits-estimate'
+import { RATE_LIMITED_WORDS } from '../autopilot/resume-at'
 import { RUN_MODES, WINDOW_WAIT_REASONS } from '../autopilot/run-mode'
 import { DURATION_WAVES } from '../autopilot/wave-duration'
 import { epicNameSchema, ticketNumSchema } from '../binding/resolve'
@@ -99,6 +100,12 @@ export const autopilotStateSchema = z.object({
    * (worfy-retry ticket 05). Absent otherwise.
    */
   limitsWindow: z.string().nullable().optional(),
+  /**
+   * While `waitingFor` is `limits`: the Limits refused nothing, the API limited requests for a moment (a passing 429),
+   * and the run tries again at `resumesAt` (worfy-polish ticket 419). A field of its own, not a new `waitingFor`: a
+   * Linked machine of an older build reads the state without it. Absent otherwise.
+   */
+  rateLimited: z.literal(true).optional(),
   /** While `waitingFor` is `retry`: the retry the run waits to send, `attempt` of `of` at most in a row. Absent otherwise. */
   retry: z.object({ attempt: z.number().int().positive(), of: z.number().int().positive() }).optional(),
   /** While `waitingFor` is `start-window`: `outside` the window, or the next Wave `wave-too-long` for it. Absent otherwise. */
@@ -351,7 +358,8 @@ export interface StatusLineOptions {
 /**
  * The status line of the Epic's Autopilot action: `Wave 3 · running`, `Wave 3 · 4 background
  * tasks` (ADR-0029), `stopping · 2 tickets in work` and `stopping` (a graceful Stop, worfy-week
- * ticket 18), `waiting for limits · resumes 14:20`, `today's share used · resumes 00:00` and
+ * ticket 18), `waiting for limits · resumes 14:20`, `API error (rate limited) · next try 14:20` (a passing 429 of the
+ * API, worfy-polish ticket 419), `today's share used · resumes 00:00` and
  * `5-hour limits full · resumes 02:12` (the budget, worfy-throughput ticket 41), `outside start
  * window · resumes 23:00` and `wave too long for window · resumes 23:00` (the Start window,
  * worfy-resource-planner ticket 05), `Wave 4 · continuing 05 (1 of 2)` (a Wave that continues a stuck Ticket,
@@ -367,7 +375,7 @@ export interface StatusLineOptions {
  */
 export function autopilotStatusLine(
   state: Pick<AutopilotState, 'status' | 'wave' | 'reason'> &
-    Partial<Pick<AutopilotState, 'resumesAt' | 'waitingFor' | 'waitingSince' | 'retry' | 'windowReason' | 'backgroundTasks' | 'stopping' | 'ticketsInWork' | 'continuing' | 'epic' | 'queue' | 'index' | 'cutOff'>>,
+    Partial<Pick<AutopilotState, 'resumesAt' | 'waitingFor' | 'rateLimited' | 'waitingSince' | 'retry' | 'windowReason' | 'backgroundTasks' | 'stopping' | 'ticketsInWork' | 'continuing' | 'epic' | 'queue' | 'index' | 'cutOff'>>,
   options: StatusLineOptions = {},
 ): string | null {
   const line = runLine(state, options)
@@ -379,7 +387,7 @@ export function autopilotStatusLine(
 /** The status line without the place in the queue. */
 function runLine(
   state: Pick<AutopilotState, 'status' | 'wave' | 'reason'> &
-    Partial<Pick<AutopilotState, 'resumesAt' | 'waitingFor' | 'waitingSince' | 'retry' | 'windowReason' | 'backgroundTasks' | 'stopping' | 'ticketsInWork' | 'continuing' | 'cutOff'>>,
+    Partial<Pick<AutopilotState, 'resumesAt' | 'waitingFor' | 'rateLimited' | 'waitingSince' | 'retry' | 'windowReason' | 'backgroundTasks' | 'stopping' | 'ticketsInWork' | 'continuing' | 'cutOff'>>,
   options: StatusLineOptions,
 ): string | null {
   const at = (ms: number): string => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: options.timeZone }).format(ms)
@@ -406,6 +414,7 @@ function runLine(
       if (state.resumesAt !== null && state.resumesAt !== undefined) parts.push(at(state.resumesAt))
       return parts.join(' · ')
     }
+    if (state.rateLimited === true) return [RATE_LIMITED_WORDS, ...(state.resumesAt === null || state.resumesAt === undefined ? [] : [`next try ${at(state.resumesAt)}`])].join(' · ')
     const what =
       state.waitingFor === 'daily-share'
         ? "today's share used"

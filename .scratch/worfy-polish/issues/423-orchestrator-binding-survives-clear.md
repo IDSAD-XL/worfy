@@ -25,9 +25,9 @@ Source: отчёт агента и review тикета 422, 2026-12-25; проч
 
 ## Готово, когда
 
-- [ ] Test-ы, красные без исправления: `/clear`, дважды подряд, после Remove binding, New Orchestrator Session, новая Session Wave-а, смена Vendor-а, перезапуск worfy; меню, открытое до конца `/clear`.
+- [x] Test-ы, красные без исправления: `/clear`, дважды подряд, после Remove binding, New Orchestrator Session, новая Session Wave-а, смена Vendor-а, перезапуск worfy; меню, открытое до конца `/clear`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 2 new or changed test files exit 0; without the fix 8 of their tests red, exit 1; the cases of a Session started anew are held by 2 mutants · mac - · 73a371b15eea5fe6fe4c61e0e96b76d0f0e4ec3f
-- [ ] Прежние test-ы Orchestrator-а, Bindings и меню зелёные, mutant-ы красные. `docs/features/workflow.md` говорит то же, что код.
+- [x] Прежние test-ы Orchestrator-а, Bindings и меню зелёные, mutant-ы красные. `docs/features/workflow.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 148 test files that load the changed modules exit 0; 9 mutants red; `pnpm lint` exit 0, the page read against the code · mac - · 73a371b15eea5fe6fe4c61e0e96b76d0f0e4ec3f
 - [ ] CI PR-а зелёный.
 

@@ -1,7 +1,7 @@
 // What a person asked of an Autopilot Run outlives a restart of worfy (worfy-polish ticket 315): a Stop and a Force stop
 // a quit, an Update or a crash overtook, or the refusal of the Run's continuation did (ticket 323), the edits of the queue
 // made during a Wave, and the wait for the Limits, which goes on by the path it began on — the Mac may sleep during a far
-// one, and Auto-continue turned off ends it. On faultRun() (autopilot-faults-setup.ts), on the test's clock; the quit and the next start as in
+// one, and Auto-continue turned off ends it; a wait after a passing 429 stays one (ticket 419). On faultRun() (autopilot-faults-setup.ts), on the test's clock; the quit and the next start as in
 // autopilot-faults-restart.test.ts. A crash is the journal without the lines the quit wrote.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,7 @@ import { formatJournalLine, journalFileName, type JournalEvent, type SuspendCaus
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import { checkRecovery } from '../autopilot-invariants'
 import { removeTestTree } from '../remove'
-import { EPIC, EPIC_B, faultRun, PROJECT, until, type FaultRun, type FaultRunOptions, type FaultScript } from './autopilot-faults-setup'
+import { EPIC, EPIC_B, faultRun, LIMITS_RESET_MS, PROJECT, until, type FaultRun, type FaultRunOptions, type FaultScript } from './autopilot-faults-setup'
 
 const HOUR = 3_600_000
 
@@ -1250,6 +1250,43 @@ describe('a far wait for the Limits a restart overtook (worfy-polish ticket 315)
     await waveSent(h, 2)
     await autopilot.forceStop(PROJECT)
   })
+})
+
+describe('a wait after a passing 429 a restart overtook (worfy-polish ticket 419)', () => {
+  /** A turn refused with `text`, after a `rejected` of the 5-hour window with `event`. */
+  const refusedTurn = (text: string, event: boolean): Record<string, unknown>[] => [
+    { fake: 'wait_message' },
+    init,
+    ...(event ? [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: LIMITS_RESET_MS / 1000 }, uuid: '00000000-0000-4000-8000-000000000d06', session_id: '{{session}}' }] : []),
+    { ...success, is_error: true, result: text, terminal_reason: 'api_error' },
+  ]
+  const PASSING = 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'
+
+  for (const how of ['quit', 'crash'] as const) {
+    it(`${how}: after the start the Run waits on until the same time, still for the API and not for the window that refused before, and then goes on`, async () => {
+      // The Limits refuse the Wave first; the continuation meets the 429.
+      const h = faultRun({ scripts: [[...refusedTurn("You've hit your limit", true), ...refusedTurn(PASSING, false)], UNTIL_INTERRUPT], marks: 'claimed' })
+      expect(await h.start()).toEqual({ refusal: null })
+      await until(() => h.state().status === 'waiting', 'the wait for the Limits')
+      h.clock.advanceTo(h.state().resumesAt!)
+      await until(() => h.state().rateLimited === true, 'the wait after the 429')
+      const resumesAt = h.state().resumesAt!
+      await depart(h, how)
+
+      // A version before the ticket drops the keys it does not know: it waits until the same time, as for the Limits.
+      const older = h.journal(1).map((event) => (event.kind === 'waiting-until' ? { ...event, cause: undefined, message: undefined } : event))
+      expect(runCheckpoint(older)?.waiting).toMatchObject({ kind: 'limits', until: new Date(resumesAt).toISOString() })
+      expect(runCheckpoint(h.journal(1))?.waiting).toEqual({ kind: 'limits', until: new Date(resumesAt).toISOString(), rateLimited: true })
+
+      const { autopilot } = await startApp(h)
+      await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the start')
+      expect(autopilot.state(PROJECT)).toMatchObject({ waitingFor: 'limits', rateLimited: true, limitsWindow: null, resumesAt })
+      h.clock.advanceTo(resumesAt)
+      await waveSent(h, 2)
+      expect(h.kinds(1).slice(-2)).toEqual(['resumed', 'wave-started'])
+      await autopilot.forceStop(PROJECT)
+    })
+  }
 })
 
 it('the journal with an edit waiting reads the same in the version before: the line is skipped, every other one reads', async () => {

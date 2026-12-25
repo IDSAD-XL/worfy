@@ -22,9 +22,9 @@ Source: review 407 и 412, 2026-12-25; прочитано в коде
 
 ## Готово, когда
 
-- [ ] Test-ы: Session с именем и без, Terminal, прежняя запись, Linked machine; красные без исправления.
+- [x] Test-ы: Session с именем и без, Terminal, прежняя запись, Linked machine; красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on trash, trash-popover, history, screen-channel and linked-read-only tests: exit 0; 11 of them red without the fix · mac - · 5f6a0af8862d5a46f116f3e16dd9e9e116a8e84f
-- [ ] Прежние test-ы Trash зелёные, mutant-ы красные. `docs/features` о Trash говорит то же, что код.
+- [x] Прежние test-ы Trash зелёные, mutant-ы красные. `docs/features` о Trash говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 140 test files of the Canvas, the Layout, the Trash and the link: exit 0; 21 mutants red, `pnpm lint` exit 0 · mac - · 5f6a0af8862d5a46f116f3e16dd9e9e116a8e84f
 - [ ] CI PR-а зелёный.
 

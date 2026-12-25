@@ -115,6 +115,7 @@ The line above the button shows the state of the run:
 | `Wave 2 · 4 background tasks` | The same, with four live background tasks of the Orchestrator. |
 | `Wave 4 · continuing 05 (1 of 2)` | The Wave continues Ticket 05, which stayed in work after an earlier Wave: its first continuation of two ([a Ticket that stays in work](autopilot-faults.md#a-ticket-that-stays-in-work)). |
 | `waiting for limits · resumes 14:20` | The Limits refused a turn. The run continues at this time. |
+| `API error (rate limited) · next try 14:20` | The API limited requests for a moment and said that it is not your usage limit. The run tries again at this time. |
 | `API error · retry 2/5 · 14:20` | A turn ended with a temporary API error and Auto-continue is on: the second retry of five goes at this time. |
 | `today's share used · resumes 00:00` | The budget stopped the next Wave. |
 | `5-hour limits full · resumes 02:12` | The budget stopped the next Wave: today's share is left, the 5-hour window is full. |
@@ -167,7 +168,9 @@ Wave`, and until then the frame has the chip `Joins after this Wave` or `Leaves 
 an Epic that waits to join takes it back. A change made writes `queue-changed` to the journal, and each Epic removed
 `epic-finished` with `removed`; it never starts. A change not yet made when the run stops is dropped. A change that
 still waits when worfy quits or crashes is not: the journal has it from the click on (`queue-edited`), and it is made as
-the run [goes on after the restart](autopilot-faults.md#after-a-restart-of-the-app). The items are not
+the run [goes on after the restart](autopilot-faults.md#after-a-restart-of-the-app). During the turn of "Process gate
+queue", the last one of a run, once it has no Wave left, both are refused: the run ends with that turn, and the toast says to
+start Autopilot again once it has stopped. The items are not
 there after a Stop was asked, and they are inactive on a read-only screen. A refusal (the queue already holds 10 Epics,
 the Epic is not the Project's, a run over named Tickets) is an error toast and the tooltip of "⋯". Only the person
 changes a running queue: the chat command and the `autopilot_start` tool are refused while a run goes on.
@@ -468,7 +471,7 @@ it cannot read.
 | `start-window` | The Start window held the next Wave back: `reason` is `outside` or `wave-too-long`. `waiting-until` follows. |
 | `budget-stop` | The budget stopped the next Wave. `waiting-until` follows. |
 | `limits-hit` | The Limits refused a turn. A Codex refusal with no window used up has `reason: "quota"` and `message`, and `run-stopped` with `vendor-quota` follows. |
-| `waiting-until`, `resumed` | A wait began or ended. `waiting-until` has `window` for a wait for the Limits, the window it waits for, and `far` when that wait is longer than 24 hours, which only Auto-continue keeps. `resumed` also follows a `turn-retry` when the continuation has gone, or when a turn ends the wait. |
+| `waiting-until`, `resumed` | A wait began or ended. `waiting-until` has `window` for a wait for the Limits, the window it waits for, and `far` when that wait is longer than 24 hours, which only Auto-continue keeps. After a passing 429 of the API it has `cause: "rate-limited"` and `message`, the first 300 characters of the error text, and no `limits-hit` stands before it; a build older than the field reads it as a wait for the Limits until the same time. `resumed` also follows a `turn-retry` when the continuation has gone, or when a turn ends the wait. |
 | `turn-retry` | A turn ended with a temporary API error and Auto-continue is on. Has `attempt` and `of` (1 of 5 …), `error` (`api-500`, `overloaded`, `connection`, …), `message` (the first 300 characters of the error text) and `until`, when the continuation goes. |
 | `retry-refused` | Auto-continue is on and the failed turn is not retried. `reason` is `not-transient`, `in-flight` or `cap`; with `in-flight`, `actions` has each call without a result (`git push origin main`): a shell call's command as the model wrote it, another tool's worfy summary, secrets replaced by `***` as in `auto-approval` (`--token ***`). `session-error` and `run-stopped` with `turn-error` follow. |
 | `session-error` | A Session failed. |
@@ -530,7 +533,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/e2e/autopilot-wait.spec.ts` | The built app: the waiting line, Start now through its window, and Cancel. |
 | `test/unit/epic-queue.test.ts` | The rule of the queue: every case of next Epic, Epic passed for the owner or without Tickets, and stop; a Ticket counts as done exactly when it does for the ready Wave and a run over named Tickets. |
 | `test/unit/accepted-epics.test.ts` | Which Epics are accepted, and in what order. |
-| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), the whole tickets folder gone (the run stops), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. |
+| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), the whole tickets folder gone (the run stops), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. An add and a remove during the gate queue's turn are refused. |
 | `test/unit/autopilot-queue-line.test.ts` | The line of a run over a queue (`Epic 2/3: …`), the chip of each status of an Epic of the queue, the queue in the tooltip, and which of Add to queue and Remove from queue "⋯" offers. |
 | `test/e2e/autopilot-queue.spec.ts` | The built app: Run all accepted from "⋯", a run over two Epics (`Epic 1/2`), Add to queue during a Wave made at its end (`Epic 1/3`), Remove from queue leaving the Epic unstarted with `queue-changed` in the journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Two linked apps: the refusal, Start anyway, Stop pressed on two screens. |

@@ -22,9 +22,9 @@ Red test-ы: `scans/chatstart/zz-scan-held-old-subagent.test.ts`, `zz-scan-ask-r
 
 ## Готово, когда
 
-- [ ] Test-ы на оба пункта, красные без исправления; также: Subagent этой Wave по-прежнему держит свой Ticket, Subagent без Ticket-а из этой Wave держит все, старый файл дописан во время Wave, после reload вторая просьба открывает окно.
+- [x] Test-ы на оба пункта, красные без исправления; также: Subagent этой Wave по-прежнему держит свой Ticket, Subagent без Ticket-а из этой Wave держит все, старый файл дописан во время Wave, после reload вторая просьба открывает окно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "worfy-polish ticket 421"` over the 3 changed test files exit 0; the cases of the scan red without the change, exit 1 · mac - · c7a643a1dff23c26df5d1851a42041222895868e
-- [ ] Прежние test-ы Autopilot и quit зелёные, mutant-ы красные. `docs/features/autopilot.md` и `autopilot-chat.md` говорят то же, что код.
+- [x] Прежние test-ы Autopilot и quit зелёные, mutant-ы красные. `docs/features/autopilot.md` и `autopilot-chat.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 67 test files of Autopilot, quit and their neighbours exit 0; 10 mutants red; `pnpm lint` exit 0 · mac - · c7a643a1dff23c26df5d1851a42041222895868e
 - [ ] CI PR-а зелёный.
 

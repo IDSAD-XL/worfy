@@ -491,6 +491,20 @@ describe('trash: the name of a Session (worfy-polish ticket 418)', () => {
     const { entries } = await value<{ entries: TrashEntry[] }>('trash.list', { projectId: PROJECT }, LINKED)
     expect(entries[0]?.title).toBe(`${'word '.repeat(39)}…`)
   })
+
+  it('also when the list cut the name before an emoji, one character shorter; a whole name of that length keeps its last word', async () => {
+    session('session:s1', 's1')
+    session('session:s2', 's2')
+    const before = `${'word '.repeat(37)}abcd `
+    const cut = `${before}${HIDDEN}…`
+    expect(cut).toHaveLength(199)
+    await putNamed('session:s1', cut)
+    const whole = `${'word '.repeat(39)}${'x'.repeat(4)}`
+    expect(whole).toHaveLength(199)
+    await putNamed('session:s2', whole)
+    const { entries } = await value<{ entries: TrashEntry[] }>('trash.list', { projectId: PROJECT }, LINKED)
+    expect(entries.map(({ title }) => title).sort()).toEqual([`${before}…`, whole].sort())
+  })
 })
 
 describe('trash: what a refusal says', () => {

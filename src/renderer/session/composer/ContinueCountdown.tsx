@@ -17,6 +17,7 @@ import type { ComposerItemProps } from './index'
 //   API error 529 (overloaded) · retry 2 of 5 in 4:12           Retry now  Cancel
 //   Limits: 7-day window · resumes 14:20 (in 2:13:05)                      Cancel
 //   Limits: no reset time reported · next try in 27:40                     Cancel
+//   API error (rate limited) · next try in 27:40                           Cancel
 //   Limits: 7-day window · held while the Project is paused                Cancel
 //
 // The wait is main's (`autoContinue.wait`, src/main/ipc/auto-continue.ts): the Project's Autopilot run

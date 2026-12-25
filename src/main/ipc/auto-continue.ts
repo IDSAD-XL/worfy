@@ -103,7 +103,7 @@ export function autoContinueHandlers(options: AutoContinueHandlersOptions = {}):
   const viewOf = async (wait: ContinueWait | null, source: 'run' | 'manual'): Promise<ContinueWaitView> => {
     if (wait === null) return null
     if (wait.kind === 'retry') return { kind: 'retry', attempt: wait.attempt, of: wait.of, error: wait.error, at: wait.until, source }
-    return { kind: 'limits', window: wait.window === null ? null : windowLabel(wait.window, await windows()), at: wait.until, source }
+    return { kind: 'limits', window: wait.window === null ? null : windowLabel(wait.window, await windows()), ...(wait.rateLimited === true ? { rateLimited: true as const } : {}), at: wait.until, source }
   }
   /** The Project's wait: the run's when it waits, else the manual turn's. */
   const waitOf = async (projectId: string): Promise<ContinueWaitView> => {

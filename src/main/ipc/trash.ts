@@ -35,8 +35,12 @@ const store = new TrashStore({
   },
 })
 
-/** A name of the full length was cut, maybe inside a value, which no Masking finds in part: its last word goes. */
-const withoutCutWord = (title: string): string => (title.length < TITLE_LENGTH_LIMIT ? title : title.replace(/\S*$/u, '…'))
+/**
+ * A name of the full length was cut, maybe inside a value, which no Masking finds in part: its last word goes. So does
+ * that of a name one shorter that ends in «…»: the lists cut it before an emoji (as in src/main/layout/linked.ts).
+ */
+const withoutCutWord = (title: string): string =>
+  title.length >= TITLE_LENGTH_LIMIT || (title.length === TITLE_LENGTH_LIMIT - 1 && title.endsWith('…')) ? title.replace(/\S*$/u, '…') : title
 
 /**
  * `entries` as the caller reads them: for a Linked machine the name of a Session masked by its table and the Project's

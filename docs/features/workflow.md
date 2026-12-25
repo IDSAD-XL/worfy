@@ -646,8 +646,8 @@ rail. The automatic Binding applies again. A launch Binding is not removed by th
 **After `/clear`.** `/clear` begins another conversation on the same Session or Orchestrator Node. The Binding made by hand
 stays with the Node, as the user bound the Node; "Remove binding" then removes it, also from a menu opened before `/clear`
 ended, and the next `/clear` does not bring it back. A launch Binding stays with the conversation it was made for, and so do
-the Bindings of that conversation's Subagents: the new one is bound by its own work. The conversation before keeps its
-Bindings in the history. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
+the Bindings of that conversation's Subagents: the new one is bound by its own work, and the manual Binding is stronger than
+a claim of the new conversation too. The conversation before keeps its Bindings in the history. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
 Session", Autopilot's next Wave, another Vendor or account of the Project.
 
 **The Session rail** has a Binding block: the target with its title, and the reason. "Show on Canvas" centres the Epic's frame.

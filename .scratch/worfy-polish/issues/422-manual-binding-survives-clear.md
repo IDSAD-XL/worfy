@@ -30,9 +30,9 @@ Red test: `scans/chatstart/zz-scan-binding-clear.test.ts` в папке Orchestr
 
 ## Готово, когда
 
-- [ ] Test-ы, красные без исправления: `/clear` с ручным Binding, с launch, с обоими, дважды подряд, после Remove binding, перезапуск worfy после `/clear`, Codex.
+- [x] Test-ы, красные без исправления: `/clear` с ручным Binding, с launch, с обоими, дважды подряд, после Remove binding, перезапуск worfy после `/clear`, Codex.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the new tests of the 4 changed test files exit 0; without the carry 7 of them red, exit 1; the launch-only case is held by a mutant · mac - · 9b3a2d98fcaa28f60e398859356762d7dcc9a5d7
-- [ ] Прежние test-ы Bindings, архива и Session Node зелёные, mutant-ы красные. `docs/features` о привязке говорит то же, что код.
+- [x] Прежние test-ы Bindings, архива и Session Node зелёные, mutant-ы красные. `docs/features` о привязке говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 78 test files of the touched modules exit 0; 7 mutants red; `pnpm lint` exit 0, the page read against the code · mac - · 9b3a2d98fcaa28f60e398859356762d7dcc9a5d7
 - [ ] CI PR-а зелёный.
 
