@@ -2,7 +2,7 @@
 // ticket 02): the permission mode Claude Code starts in, the flag that lets it skip permissions, and
 // the canUseTool the Session hands over. And the MCP servers of a Session (worfy-daily ticket 06,
 // ADR-0021): in a Project only those on the Profile's list, outside a Project the user's own set.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -733,6 +733,22 @@ describe('sessionOptions of a Product Session', () => {
 
     it('outside a Project offers no «Always allow»', async () => {
       await writeIn(hookWith(answering('once'), { list: null }), join(strong, 'brief.md'))
+      expect(questions.map((question) => question.alwaysOffered)).toEqual([false])
+    })
+
+    it('a file in the Project\'s folder itself: only this write may be allowed, from whatever folder the shell stands in', async () => {
+      const hook = hookWith(answering('once'))
+      expect(await writeIn(hook, join(root, 'README.md'))).toEqual(allow)
+      expect(await call(hook, 'Write', { file_path: join(root, 'README.md'), content: 'x' }, strong)).toEqual(allow)
+      expect(await call(hook, 'Write', { file_path: join(root, '..', 'notes.md'), content: 'x' }, strong)).toEqual(allow)
+      expect(questions.map((question) => question.alwaysOffered)).toEqual([false, false, false])
+      expect(await writeIn(hook, join(strong, 'brief.md'))).toEqual(allow)
+      expect(questions.at(-1)?.alwaysOffered).toBe(true)
+    })
+
+    it('a Project that is no repository: its folder is known wherever the shell stands, outside the Project too', async () => {
+      rmdirSync(join(root, '.git'))
+      expect(await call(hookWith(answering('once')), 'Write', { file_path: join(root, 'README.md'), content: 'x' }, join(root, '..'))).toEqual(allow)
       expect(questions.map((question) => question.alwaysOffered)).toEqual([false])
     })
 

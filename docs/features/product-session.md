@@ -150,7 +150,10 @@ Three layers hold this, all for Claude Code:
   `bypassPermissions` too. Allow once lets this write through; Deny refuses it, and the agent reads that the owner
   denied it. Always allow in <folder> lets it through and adds the file's folder (not the whole repository) to the
   Project's list "Product Session may also write here"; a later write anywhere below that folder goes without a
-  question, a write next to it is asked about again. The list lives in worfy's own settings of the Project
+  question, a write next to it is asked about again. For a file right in the Project's folder, in a folder above it or
+  at the top of any repository or worktree the card has only Allow once and Deny: that folder would open the whole
+  repository. Such a folder already on the list from before stays there until Remove.
+  The list lives in worfy's own settings of the Project
   (`<Project data folder>/settings.json`), not in the Profile; Project settings shows it, one row per folder with
   Remove, and a removal takes effect on Save. A path is judged by where it really leads: `..` or a link out of a listed
   folder is asked about where it lands.

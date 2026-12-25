@@ -466,8 +466,11 @@ Who is stopped how: a Session no person is at (worfy sets `WORFY_UNATTENDED=1` f
 refusal, since Codex takes no `ask` from a hook; a manual Claude Code Session gets `ask`, which Claude Code puts to the
 person even in `bypassPermissions`. An `ask` writes no line to the refusal log, and a refusal of the trace check wins over
 it. Open inside the areas: reads, Claude Code's memory (`~/.claude/projects/*/memory/`) and plans (`~/.claude/plans/`),
-the Card folders of each Project in worfy's data folder, and the Session's own `TMPDIR` when it lies in an area. The
-check is lexical: a script that writes a file itself, or a path behind a variable the
+the Card folders of each Project in worfy's data folder, and the Session's own `TMPDIR` when it lies in an area. A
+Project kept in a cloud folder of `~/Library` (`~/Library/CloudStorage/<provider>/…`,
+`~/Library/Mobile Documents/<app>/…`) is open too: the repository of the folder the Session was started in, with its
+worktrees. The rest of `~/Library` stays closed, the folders beside the Project and the provider's own folder among it,
+and so do `.git/hooks/` and `.git/config` inside the Project. The check is lexical: a script that writes a file itself, or a path behind a variable the
 guard does not read, passes. A failure inside the check lets the call through.
 
 **Merge only through `land`.** In a Project with a Profile, in any permission mode and for every Session (the main one,
@@ -517,7 +520,9 @@ module built from the app's source, before any other rule. A command the rule ca
 module cannot be loaded, is refused as `scheduled-write`. On Claude Code worfy's hook holds a write until the owner
 answers, so the guard leaves it alone there. Codex runs a scheduled run in Full access with no such hook: without the
 Harness nothing holds its writes. Autopilot (`WORFY_UNATTENDED` alone) and a person's Session write as before, on Codex and
-on Claude Code.
+on Claude Code. A run a person took over is a person's Session: their first message after the hand-over goes to a new
+process without `WORFY_SCHEDULED_RUN` and `WORFY_UNATTENDED`, or, while background tasks of the run live, the first one
+after them ([Schedules](schedules.md), "After the run").
 
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the

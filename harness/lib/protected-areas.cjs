@@ -35,11 +35,17 @@
 //                                   (<worfy data>/*/cards), and TMPDIR, as named and by realOf, when it lies below
 //                                   an area (the Run's temporary folder worfy gives an unattended Session is in its
 //                                   data folder)
-//   areaOf(file, areas, open, { platform, folder })
+//   projectFolders(start, areas, { platform, realOf })
+//                                   the folders of the repository the folder `start` is in — its main checkout and its
+//                                   worktrees; and `start` itself — that lie in a cloud folder of
+//                                   ~/Library: ~/Library/CloudStorage/<provider>/… and ~/Library/Mobile Documents/<app>/…
+//                                   (iCloud Drive), never such a folder of a provider or an app itself
+//   areaOf(file, areas, open, { platform, folder, project })
 //                                   the area ({ id, path }) an absolute path writes into, or null: inside an area and
 //                                   not inside an open place, the most specific area (worfy-harness inside .claude);
 //                                   with folder, a path above an area too, the first area of the list there (`rm -r ~`
-//                                   removes them all)
+//                                   removes them all). Inside a folder of `project` (projectFolders) ~/Library is no
+//                                   area; every other one stays
 //   gitFileOf(file, { platform })   whether the path is a direct write into .git/hooks/ or .git/config
 //
 // Paths are compared with "\" read as "/" and without letter case on Windows and macOS, whose file systems ignore it
@@ -78,7 +84,8 @@ const DEFAULTS_READS = ["read", "read-type", "domains", "find", "help"]
 const foldsCase = (platform) => platform === "win32" || platform === "darwin"
 
 // A path as it is compared: "/"-separated, a Git Bash drive (/c/…) read as C:/… on Windows, no doubled or trailing
-// "/", the letter case folded where the file system ignores it. Null for a path that is not absolute.
+// "/", the letter case folded where the file system ignores it. macOS also takes a letter with a mark (é) for the same
+// written as one character or as two, and the disk may keep the one while a call names the other. Null for a path that is not absolute.
 function keyOf(file, platform) {
     if (typeof file !== "string" || file === "") return null
     let p = file.replace(/\\/g, "/")
@@ -87,6 +94,7 @@ function keyOf(file, platform) {
     if (p.length > 1) p = p.replace(/\/+$/, "")
     if (/^[A-Za-z]:$/.test(p)) p += "/"
     if (!(p.startsWith("/") || /^[A-Za-z]:\//.test(p))) return null
+    if (platform === "darwin") p = p.normalize("NFC")
     return foldsCase(platform) ? p.toLowerCase() : p
 }
 
@@ -187,6 +195,61 @@ function openPlaces(areas, { env = process.env, platform = process.platform, rea
     return out.map((p) => keyOf(p, platform)).filter(Boolean)
 }
 
+const CLOUD_PLACE = /^(CloudStorage|Mobile Documents)\/[^/]+\/[^/]/i
+
+function projectFolders(start, areas, { platform = process.platform, realOf = (p) => p } = {}) {
+    const fs = require("node:fs")
+    const path = require("node:path")
+    const read = (file) => {
+        try {
+            return fs.readFileSync(file, "utf8").trim()
+        } catch {
+            return ""
+        }
+    }
+    const stat = (file) => {
+        try {
+            return fs.statSync(file)
+        } catch {
+            return null
+        }
+    }
+    const key = (p) => keyOf(realOf(p), platform)
+    // The worktrees of the main checkout `main`, as git keeps them: .git/worktrees/<name>/gitdir names each one's .git file.
+    const worktreesOf = (main) => {
+        const kept = path.join(main, ".git", "worktrees")
+        let names = []
+        try {
+            names = fs.readdirSync(kept)
+        } catch {
+            // no worktree besides the main checkout
+        }
+        return names
+            .map((name) => ({ at: path.join(kept, name), file: read(path.join(kept, name, "gitdir")) }))
+            .filter(({ file }) => file !== "")
+            .map(({ at, file }) => path.resolve(at, file))
+            .filter((file) => path.basename(file) === ".git" && stat(file)?.isFile())
+            .map((file) => path.dirname(file))
+    }
+    const from = realOf(start)
+    let top = from
+    while (stat(path.join(top, ".git")) === null && path.dirname(top) !== top) top = path.dirname(top)
+    const git = stat(path.join(top, ".git"))
+    // The folder itself stays one: its repository may be the home folder's, which is no cloud folder.
+    const folders = [from]
+    if (git) folders.push(top)
+    if (git?.isDirectory()) folders.push(...worktreesOf(top))
+    else if (git) {
+        const named = /^gitdir: *(.+)$/m.exec(read(path.join(top, ".git")))?.[1]
+        const main = named === undefined ? undefined : /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(top, named))?.[1]
+        const all = main === undefined ? [] : worktreesOf(main)
+        // A repository counts as the Session's only when it knows this worktree too.
+        if (all.some((each) => key(each) === key(top))) folders.push(main, ...all)
+    }
+    const libraries = areas.filter((a) => a.id === "library").map((a) => keyOf(a.path, platform))
+    return folders.map(key).filter((k) => k !== null && libraries.some((l) => l !== null && k.startsWith(`${l}/`) && CLOUD_PLACE.test(k.slice(l.length + 1))))
+}
+
 // Whether `key` is the pattern `open` or below it; `*` is one folder of any name.
 function inOpen(key, open) {
     const k = key.split("/")
@@ -195,15 +258,16 @@ function inOpen(key, open) {
     return o.every((part, i) => part === "*" ? k[i] !== "" : part === k[i])
 }
 
-function areaOf(file, areas, open, { platform = process.platform, folder = false } = {}) {
+function areaOf(file, areas, open, { platform = process.platform, folder = false, project = [] } = {}) {
     const key = keyOf(file, platform)
     if (key === null) return null
     if (open.some((o) => inOpen(key, o))) return null
+    const ofProject = project.some((p) => within(key, p))
     let best = null
     let above = null
     for (const a of areas) {
         const ak = keyOf(a.path, platform)
-        if (ak === null) continue
+        if (ak === null || (ofProject && a.id === "library")) continue
         if (within(key, ak)) {
             if (best === null || ak.length > best.len) best = { id: a.id, path: a.path, len: ak.length }
         } else if (folder && above === null && within(ak, key)) above = { id: a.id, path: a.path }
@@ -236,6 +300,7 @@ module.exports = {
     protectedAreas,
     withRealPaths,
     openPlaces,
+    projectFolders,
     areaOf,
     gitFileOf,
 }
