@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react'
 import type { AutoApprovalState } from '../../../shared/ipc/auto-approve'
 import { failureReason } from '../../../shared/ipc/channels'
 import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
-import { invoke, readableReason, subscribe } from '../../ipc'
+import { invoke, readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
-import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
-import { reasonFrom, useProjectMachine } from './project-machine'
+import { reasonFrom, useModesPlace } from './project-machine'
 
 // Auto-approval of the Orchestrator's Project (worfy-auto-approve ticket 06), the group of three
 // positions — Off, Shadow, On — in the Modes menu (composer/Modes.tsx, worfy-retry ticket 12). It shows
@@ -98,11 +97,11 @@ export interface AutoApproval {
 /** What the group knows of the mode of `projectId`: undefined while it is read. */
 type Shown = { projectId: string; state: AutoApprovalState } | { projectId: string; error: string } | undefined
 
-/** Auto-approval of Project `projectId`. */
-export function useAutoApproval(projectId: string): AutoApproval {
-  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
-  const readOnly = useReadOnly()
-  const machine = useProjectMachine()
+/** Auto-approval of Project `projectId`. `onThisMachine`: ModesPlace. */
+export function useAutoApproval(projectId: string, onThisMachine = false): AutoApproval {
+  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts); for a
+  // Project `onThisMachine` it asks this one.
+  const { ipc, readOnly, machine } = useModesPlace(onThisMachine)
   const elsewhere = machine !== null
   const [shown, setShown] = useState<Shown>(undefined)
   /** Why this Machine lets no Shadow or On out to a Linked machine; null — nothing, or a window on this Machine. */
@@ -114,14 +113,14 @@ export function useAutoApproval(projectId: string): AutoApproval {
 
   useEffect(() => {
     let active = true
-    void invoke('autoApproval.read', { projectId }).then((result) => {
+    void ipc.invoke('autoApproval.read', { projectId }).then((result) => {
       if (!active) return
       setShown(result.ok ? { projectId, state: result.value } : { projectId, error: readableReason(failureReason('autoApproval.read', result.error)) })
     })
     return () => {
       active = false
     }
-  }, [projectId, generation])
+  }, [ipc, projectId, generation])
 
   // A window on this Machine learns its debugging port from the read; one on a Linked machine asks here.
   // Not known — nothing shown: `linked.invoke` refuses on its own.
@@ -139,11 +138,11 @@ export function useAutoApproval(projectId: string): AutoApproval {
   // A change made in another window or on another Machine (or by this one: the same mode again).
   useEffect(
     () => {
-      return subscribe('autoApproval.changed', (change) => {
+      return ipc.subscribe('autoApproval.changed', (change) => {
         if (change.projectId === projectId) setShown({ projectId, state: change.state })
       })
     },
-    [projectId],
+    [ipc, projectId],
   )
 
   const current = shown !== undefined && shown.projectId === projectId ? shown : undefined
@@ -171,7 +170,7 @@ export function useAutoApproval(projectId: string): AutoApproval {
 
   const write = async (mode: AutoApprovalMode): Promise<void> => {
     setWriting(mode)
-    const result = await invoke('autoApproval.set', { projectId, mode })
+    const result = await ipc.invoke('autoApproval.set', { projectId, mode })
     setWriting(null)
     if (result.ok) {
       setShown({ projectId, state: result.value })

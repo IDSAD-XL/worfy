@@ -185,6 +185,8 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
   let visible = state.visible ?? true
   let minimized = state.minimized ?? false
   let destroyed = false
+  /** What its page is: 'loaded' hears an ask; 'loading' (its main frame) and 'crashed' do not. */
+  const its: { now: 'loaded' | 'loading' | 'crashed' } = { now: 'loaded' }
   windowsMade += 1
   const window = {
     name,
@@ -193,11 +195,14 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
     webContents: {
       id: windowsMade,
       isDestroyed: () => destroyed,
+      isCrashed: () => its.now === 'crashed',
+      isLoadingMainFrame: () => its.now === 'loading',
       send: (channel: string, payload: unknown) => sent.push({ channel, payload }),
       on: (event: string, listener: (...args: unknown[]) => void) => page.on(event, listener),
     },
     /** The events of its page: 'did-navigate', 'render-process-gone' and the like. */
     page,
+    its,
     isDestroyed: () => destroyed,
     isVisible: () => visible,
     isMinimized: () => minimized,
@@ -224,7 +229,7 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
     /** How many listeners of its close the asks left on it. */
     closedListeners: () => closedListeners.size,
   }
-  return window as unknown as BrowserWindow & { calls: string[]; sent: typeof sent; page: EventEmitter; close(): void; closedListeners(): number }
+  return window as unknown as BrowserWindow & { calls: string[]; sent: typeof sent; page: EventEmitter; its: typeof its; close(): void; closedListeners(): number }
 }
 
 type LocalWindow = ReturnType<typeof localWindow>
@@ -579,6 +584,26 @@ describe('autopilot_start: the ask in the window of worfy and its start', () => 
       expect(w.out.starts).toHaveLength(1)
     })
 
+    it.each(['crashed', 'loading'] as const)('a page that is %s already when the Session asks: refused at once, and the window asks once it is loaded (worfy-polish ticket 425)', async (state) => {
+      const w = world()
+      const ask = windowAsk()
+      const rpc = await connect(NODE_SESSION, tool(w, ask).starter)
+      ask.owner.its.now = state
+      const refused = await rpc.call('autopilot_start', { epic: EPIC })
+      expect(refused.isError).toBe(true)
+      expect(textOf(refused)).toBe(confirm.NO_WINDOW_MESSAGE)
+      expect(textOf(refused)).toMatch(/still loading.*crashed/u)
+      expect(ask.shown).toEqual([])
+      expect(ask.owner.closedListeners()).toBe(0)
+      expect(w.startFromChat).not.toHaveBeenCalled()
+
+      ask.owner.its.now = 'loaded'
+      const again = rpc.call('autopilot_start', { epic: EPIC })
+      await vi.waitFor(() => expect(ask.shown).toHaveLength(1))
+      ask.answer('fastest')
+      expect((await again).isError).not.toBe(true)
+    })
+
     it('a navigation inside the page, or a load that was stopped, leaves the ask waiting', async () => {
       const { w, ask, call } = await asked()
       ask.owner.page.emit('did-navigate-in-page')
@@ -624,8 +649,23 @@ describe('autopilot_start: the ask in the window of worfy and its start', () => 
 })
 
 describe('autopilot_start: no answer in 10 minutes', () => {
+  it('the computer slept past the 10 minutes: main says so on waking, as the clock of the window does (worfy-polish ticket 425)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const asks = new confirm.WindowAsks()
+    const owner = localWindow('project machine')
+    const answers: unknown[] = []
+    void asks.ask(owner, { projectId: 'p', project: 'P', epic: EPIC, session: NODE_SESSION, mode: 'fastest', forecast: [] }).then((answer) => answers.push(answer))
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(answers).toEqual([])
+    // Asleep the clock moves and no timer does; the next check comes within WALL_TICK_MS of the wake.
+    vi.setSystemTime(Date.now() + 8 * 60 * 60_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(answers).toEqual(['timeout'])
+    expect(closesOf(owner)).toEqual([asksOf(owner)[0]!.id])
+  })
+
   it('closes the window and refuses with "No one confirmed"; no run starts, and a late answer changes nothing', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const w = world()
     const ask = windowAsk()
     const rpc = await connect(NODE_SESSION, tool(w, ask).starter)

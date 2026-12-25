@@ -158,7 +158,7 @@ import { MessageQueue, type QueueEntry } from './queue'
 import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
-import { defaultQuietWatch, NO_OUTSIDE_SIGNS, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
+import { defaultQuietWatch, NO_OUTSIDE_SIGNS, sleptBetween, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
 import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
@@ -1695,10 +1695,9 @@ export class Session {
     this.sleeps = []
   }
 
-  /** How long the computer slept since the last look, at `now`: all the time since then, once a look is far overdue; else 0. */
+  /** How long the computer slept since the last look, at `now` (sleptBetween). */
   private sleptSince(now: number): number {
-    const gap = now - this.awakeAt
-    return gap > this.quietWatch.sleepMs ? gap : 0
+    return sleptBetween(this.awakeAt, now, this.quietWatch.sleepMs)
   }
 
   /** Takes the sleep since the last look out of the quiet; a turn marked quiet says the time moved on by it. */

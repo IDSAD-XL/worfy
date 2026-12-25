@@ -797,6 +797,20 @@ describe('Autopilot and a passing 429 of the API (worfy-polish ticket 419)', () 
     expect(h.continuations()[1]).toBe(continueText(START_MS, first + RECHECK_MS))
   })
 
+  it.each([
+    { name: 'the Limits, then a 429', refused: (): Line[] => [...refusedOnly(NO_WINDOW), ...refusedTurn(PASSING)] },
+    { name: 'a 429, then the Limits', refused: (): Line[] => [...refusedTurn(PASSING), ...refusedOnly(NO_WINDOW)] },
+  ])('$name, past 24 h: the reason of the stop names both, not one of them from the refusal of the other (worfy-polish ticket 425)', async ({ refused }) => {
+    // No window is known to be used up: each refusal is tried again in 30 minutes.
+    const h = harness({ script: NO_WINDOW, lines: refused(), on: true })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.state().status === 'waiting', 'the first wait')
+    clock = START_MS + MAX_WAIT_MS
+    h.live()[0]!.fire()
+    await until(() => h.state().status === 'stopped', 'the run to give up')
+    expect(h.state()).toMatchObject({ reason: 'limits-timeout', message: `Waited since ${iso(START_MS)} for the Limits and for the API, which limited requests, longer than 24 h` })
+  })
+
   it('Cancel in the chat ends the wait, and the run says what it waited for', async () => {
     const h = await run([...refusedTurn(PASSING), ...goodTurn()], true)
     expect(await h.autopilot.cancelContinue(PROJECT)).toBe(true)

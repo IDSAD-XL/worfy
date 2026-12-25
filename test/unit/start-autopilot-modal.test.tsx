@@ -8,7 +8,7 @@
 //
 // An agent's `autopilot_start` (worfy-autopilot-queue ticket 11): main's `autopilot.confirm.ask` opens the
 // same window in its "Agent asks" view — the Session that asks and a countdown of main's 10 minutes, the
-// last minute in the blocked colours, "time is up" at 0:00 or on main's `autopilot.confirm.close`. The
+// last minute in the blocked colours, "time is up" on main's `autopilot.confirm.close` alone. The
 // choice goes back as `autopilot.confirm.answer`. The countdown runs on the test's clock (fake timers).
 // What main does with the answer is checked in test/contract/autopilot-start-tool.test.ts.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -79,6 +79,10 @@ let fake: Fake
 
 const idle = (): AutopilotState => ({ projectId: PROJECT, epic: null, status: 'stopped', wave: 0, backgroundTasks: 0, resumesAt: null, reason: null, message: null, resumable: [], stopping: false, ticketsInWork: 0, harnessBehind: null, revision: 1 })
 
+/** What a Linked machine answers: it has another Project, and does not know the one asked about. */
+const linkedAnswer = (channel: string): unknown =>
+  channel === 'projects.list' ? { ok: true, value: { projects: [{ id: 'other-0000000e', name: 'other', path: '/there/other', branch: 'main' }], activeId: 'other-0000000e', revision: 1 } } : { ok: false, error: `${channel}: no such Project` }
+
 beforeEach(() => {
   vi.resetModules()
   fake = { calls: [], prepared: PREPARED, started: undefined, listeners: new Map(), answered: Promise.resolve({ ok: true, value: { refused: null } }) }
@@ -111,6 +115,8 @@ beforeEach(() => {
           return Promise.resolve({ ok: true, value: { on: true } })
         case 'autopilot.confirm.answer':
           return fake.answered
+        case 'linked.invoke':
+          return Promise.resolve({ ok: true, value: linkedAnswer((input as { channel: string }).channel) })
         default:
           return Promise.resolve({ ok: false, error: `no ${channel} here` })
       }
@@ -127,6 +133,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  window.history.replaceState(null, '', '/')
   vi.useRealTimers()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
@@ -468,6 +475,21 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
     expect(answers()).toEqual([])
   })
 
+  it('in a window on a Linked machine the Modes are those of this Machine, whose Project the Session asks about (worfy-polish ticket 425)', async () => {
+    window.history.replaceState(null, '', '/?machine=studio')
+    const dialog = await agentWindow()
+    const chips = [...within(dialog).getByTestId('start-autopilot-modes').querySelectorAll('.w-chip')]
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Eco off', 'Auto-approval On', 'Auto-continue on'])
+    expect(fake.calls.filter((call) => call.channel === 'ecoMode.read').map((call) => call.input)).toEqual([{ root: ROOT }])
+    // A change of a Mode on this Machine shows at once, as in its own windows.
+    emit('ecoMode.changed', { root: ROOT, on: true, fingerprint: `sha256:${'2'.repeat(64)}` })
+    emit('autoContinue.changed', { projectId: PROJECT, on: false })
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Eco on', 'Auto-approval On', 'Auto-continue off'])
+    // The other Machine is asked about none of them.
+    const linked = fake.calls.filter((call) => call.channel === 'linked.invoke').map((call) => (call.input as { channel: string }).channel)
+    expect(linked.filter((channel) => /^(ecoMode|autoApproval|autoContinue)\./u.test(channel))).toEqual([])
+  })
+
   it('the last minute is in the blocked colours', async () => {
     const dialog = await agentWindow()
     await pass(9 * 60_000 - 1000)
@@ -481,10 +503,23 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
     expect(countdown(dialog).textContent).toBe('0:01')
   })
 
-  it('at 0:00 the time is up: "the Session got declined", every control off, no answer, and the window closes', async () => {
+  it('at 0:00 main decides, also after a sleep of the computer: until its close the window says no "time is up" and answers (worfy-polish ticket 425)', async () => {
+    const { TIME_UP_CLOSE_MS } = await import('../../src/renderer/autopilot/StartAutopilotModal')
+    const dialog = await agentWindow()
+    vi.setSystemTime(Date.now() + 8 * 60 * 60_000)
+    await pass(1000 + TIME_UP_CLOSE_MS)
+    expect(asked(dialog).textContent).toBe('Asked by Session "c0ffee12" in a chat · answer within 0:00')
+    expect(dialog.hasAttribute('data-time-up')).toBe(false)
+    fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    await flush()
+    expect(answers()).toEqual([{ id: ASK.id, answer: 'budget-aware' }])
+  })
+
+  it('main closes the ask at 0:00: "the Session got declined", every control off, no answer, and the window closes', async () => {
     const { TIME_UP_CLOSE_MS } = await import('../../src/renderer/autopilot/StartAutopilotModal')
     const dialog = await agentWindow()
     await pass(10 * 60_000)
+    emit('autopilot.confirm.close', { id: ASK.id })
     expect(asked(dialog).textContent).toBe('Asked by Session "c0ffee12" · time is up — the Session got "declined"')
     expect(dialog.hasAttribute('data-time-up')).toBe(true)
     const controls = [...dialog.querySelectorAll('button')]
@@ -557,7 +592,7 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
   it('an ask of the Assistant names it, not the id of its Session (worfy-polish 350)', async () => {
     const dialog = await agentWindow({ ...ASK, assistant: true })
     expect(asked(dialog).textContent).toBe('Asked by the Assistant · answer within 10:00')
-    await pass(10 * 60_000)
+    emit('autopilot.confirm.close', { id: ASK.id })
     expect(asked(dialog).textContent).toBe('Asked by the Assistant · time is up — nothing started')
   })
 

@@ -490,4 +490,33 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     expect(h.state()).toMatchObject({ status: 'stopped', reason: 'background-stalled' })
     expect(checkRecovery(h.recovery({ stop: 'background-stalled', waves: 1 }))).toEqual([])
   })
+
+  it('the computer’s sleep is no part of the hour of the background tasks: the run stops only after the rest of the hour awake (worfy-polish ticket 425)', async () => {
+    const minute = 60_000
+    const stallMs = 60 * minute
+    const h = faultRun({ scripts: ['autopilot-background'], marks: 'claimed', prs: false, backgroundStallMs: stallMs })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.clock.pending().some((timer) => timer.ms === stallMs), 'the limit of the background tasks')
+
+    h.clock.advance(20 * minute)
+    // The run looks before the clock moves again: until then all that passes is part of the sleep.
+    await pause()
+    // The limit came due during the sleep: its timer fires at once on waking.
+    h.clock.advance(8 * 60 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    // A second sleep, seen by a look while the limit still runs: neither is counted.
+    h.clock.advance(20 * minute)
+    await pause()
+    h.clock.advance(8 * 60 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    h.clock.advance(19 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    h.clock.advance(minute)
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ status: 'stopped', reason: 'background-stalled' })
+    expect(checkRecovery(h.recovery({ stop: 'background-stalled', waves: 1 }))).toEqual([])
+  })
 })

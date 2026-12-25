@@ -12,7 +12,7 @@
 //   (still open IGNORED_AFTER_MS after it was first shown). Ignored proposals and dislikes in a row pause the duty after
 //   `pauseAfter` (DEFAULT_PAUSE_AFTER); a paused duty shows nothing until resume().
 import { randomUUID } from 'node:crypto'
-import { CONTINUE_SESSION_TEXT, WAKE_ORCHESTRATOR_TEXT } from '../../../shared/assistant/actions'
+import { CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, WAKE_ORCHESTRATOR_TEXT } from '../../../shared/assistant/actions'
 import type { AttentionEvent, AttentionItem } from '../../../shared/assistant/attention'
 import {
   BUILTIN_DUTIES,
@@ -34,6 +34,7 @@ import {
   type ProjectRule,
   type ShownItem,
 } from '../../../shared/assistant/duties'
+import { isPassingRateLimit } from '../../../shared/autopilot/resume-at'
 import { ATTENTION_KEEP_DAYS } from '../core/attention-core'
 import { assistantMemorySchema, type AssistantMemory, type DutyState, type MemoryStore } from './memory'
 
@@ -101,7 +102,8 @@ function proposalText(action: DutyAction, item: AttentionItem): string | null {
     case 'wake-orchestrator':
       return item.subject.kind === 'session' ? WAKE_ORCHESTRATOR_TEXT : null
     case 'continue-session':
-      return item.subject.kind === 'session' ? CONTINUE_SESSION_TEXT : null
+      // The item of a turn that failed carries the text of its error (core/sources.ts): a passing 429 is told by it.
+      return item.subject.kind === 'session' ? (isPassingRateLimit(item.text) ? CONTINUE_SESSION_RATE_LIMITED_TEXT : CONTINUE_SESSION_TEXT) : null
     case 'fix-session':
       return item.source === 'ci' ? fixText(item) : null
     case 'pr-follow':

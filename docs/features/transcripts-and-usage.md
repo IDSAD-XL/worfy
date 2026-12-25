@@ -53,7 +53,7 @@ its own, so a `git push` that waited 25 minutes for a permission answers in its 
 you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
 (the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
 has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
-10 minutes) is a mark `quiet N min` on the Agent's lifeline. In a turn read from the files that is 10 minutes or more
+10 minutes) is a mark `quiet N min` on the Agent's lifeline; in a live turn the time the computer slept is no part of it. In a turn read from the files that is 10 minutes or more
 inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
 the journal covers.
 

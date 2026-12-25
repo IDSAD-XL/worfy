@@ -2,12 +2,12 @@
 // Limits on a Vendor other than Claude, the windows are read anew (usage.refresh with the Vendor and age 0),
 // then judged. A run's Force stop or the quit (`cutShort`) does not wait for the read; a read that fails
 // leaves the windows known to decide. Claude reads nothing. Shared by a run (run.ts) and Auto-continue of a
-// manual turn (orchestrator-continue.ts).
+// manual turn (orchestrator-continue.ts). Also what the wait says refused it (resume).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LimitsWait, type VendorUsage } from '../../src/main/autopilot/limits-wait'
+import { continueText, LimitsWait, type VendorUsage } from '../../src/main/autopilot/limits-wait'
 import { codexLimitWindows } from '../../src/main/vendors/codex/limits'
 import type { LimitWindow } from '../../src/shared/agent/limits'
-import { RECHECK_MS } from '../../src/shared/autopilot/resume-at'
+import { RATE_LIMITED, RECHECK_MS } from '../../src/shared/autopilot/resume-at'
 
 const NOW = 1_793_000_000_000
 
@@ -52,6 +52,18 @@ const answerOrHeld = <T>(promise: Promise<T>): Promise<T | 'held'> => Promise.ra
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe('LimitsWait: what refused since the wait began (worfy-polish ticket 425)', () => {
+  it('a turn that went through ends the wait: the next one, of a passing 429 alone, does not speak of the Limits', () => {
+    const wait = limitsWait({ windows: [] })
+    wait.plan({ window: null, resetsAt: null })
+    wait.plan(RATE_LIMITED)
+    expect(wait.resume()).toBe(continueText(NOW, NOW))
+    wait.passed()
+    wait.plan(RATE_LIMITED)
+    expect(wait.resume()).toBe(continueText(NOW, NOW, true))
+  })
 })
 
 describe('LimitsWait.stillRefused (worfy-retry ticket 08)', () => {
