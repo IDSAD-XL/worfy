@@ -209,6 +209,24 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     expect(queue(session)).toEqual({ items: [], paused: false })
   })
 
+  it.each(['interrupt', 'stopWork', 'halt'] as const)('a second message in the same start, taken back by %s: the queue keeps the order they were sent in', async (press) => {
+    const { received, start, up } = vendorOf(vendor, [scripts.turn], 1)
+    const { session } = start()
+    expect(session.send('first')).toBe('sent')
+    expect(session.send('second')).toBe('queued')
+    expect(await session.interrupt()).toBe(true)
+    // Past the held ones, to the process that starts; what follows it waits behind it.
+    expect(session.send('third')).toBe('sent')
+    expect(session.send('fourth')).toBe('queued')
+    await session[press]()
+    expect(queue(session)).toEqual({ items: ['first', 'second', 'third', 'fourth'], paused: true })
+    up()
+    // A halted Session stays as it was: whoever halted it closes it.
+    if (press !== 'halt') await idle(session)
+    await settle()
+    expect(received().flat()).toEqual([])
+  })
+
   /** A Session whose Restart waits for the end of the turn it interrupted; the new process starts once up() is called. */
   async function restarting() {
     const { received, start, up } = vendorOf(vendor, [scripts.long, scripts.resumed], 2)
@@ -276,8 +294,8 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     expect(queue(session)).toEqual({ items: [], paused: false })
   })
 
-  it('Start now, then Force stop, with a message the process began no turn on: the person gets it back held, and it goes once', async () => {
-    const { registry, received } = vendorOf(vendor, [scripts.silent, scripts.silent, scripts.turn])
+  /** The Orchestrator of a Project, open and idle; `current` is its Session now. */
+  async function orchestrator(registry: SessionRegistry) {
     const orchestrators = new Orchestrators({
       layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
       projectPath: () => repo,
@@ -292,6 +310,30 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     const current = (): Session => orchestrators.liveSession(PROJECT)!
     await orchestrators.open(PROJECT)
     await idle(current())
+    return { orchestrators, current }
+  }
+
+  it('Force stop with a message the process began no turn on, when Start now kept nothing aside: held, and it goes at Send queued alone', async () => {
+    const { registry, received } = vendorOf(vendor, [scripts.turn, scripts.silent, scripts.turn])
+    const { orchestrators, current } = await orchestrator(registry)
+    await orchestrators.takeNow(PROJECT, undefined, 50)
+    await idle(current())
+    current().send('stop at Wave 2')
+    await vi.waitFor(() => expect(received()).toEqual([[], ['stop at Wave 2']]), UNTIL)
+    await current().halt(50)
+    await orchestrators.giveBackNow(PROJECT)
+    await idle(current())
+    await settle()
+    expect(queue(current())).toEqual({ items: ['stop at Wave 2'], paused: true })
+    expect(received()).toEqual([[], ['stop at Wave 2'], []])
+
+    current().sendQueued()
+    await vi.waitFor(() => expect(received()).toEqual([[], ['stop at Wave 2'], ['stop at Wave 2']]), UNTIL)
+  })
+
+  it('Start now, then Force stop, with a message the process began no turn on: the person gets it back held, and it goes once', async () => {
+    const { registry, received } = vendorOf(vendor, [scripts.silent, scripts.silent, scripts.turn])
+    const { orchestrators, current } = await orchestrator(registry)
     current().send('look at the red test')
     await vi.waitFor(() => expect(received()).toEqual([['look at the red test']]), UNTIL)
     // Start now: the run takes the Orchestrator; the message waits aside for the person's Session.

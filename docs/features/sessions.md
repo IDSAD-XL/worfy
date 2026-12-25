@@ -296,10 +296,10 @@ Interrupt: on a read-only screen it shows inactive and says why.
 **Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
 closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, only closes the popup and
 leaves the turn running; the next Esc in the field interrupts. Interrupt holds
-the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While the agent's
-process still starts, no agent has the message yet: it goes back to the queue, held, and the chat says that the turn was
-interrupted. A press that finds no turn to stop, because it ended at that moment, says `Nothing to interrupt: no turn
-runs any more`.
+the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
+has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
+agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
+stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,

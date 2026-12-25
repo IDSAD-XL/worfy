@@ -286,6 +286,8 @@ export class Session {
   private stopUnderWay: Promise<void> | null = null
   /** Set by hold() while worfy quits: nothing more goes into the process; the queue stays as it is. */
   private holding = false
+  /** The queue entries, held, that stood there when the last message went past them: takeBackWaiting() puts it behind them. */
+  private sentAfter: ReadonlySet<string> = new Set()
   /** Told when the running turn ends: the Session leaves `busy` and `needs_permission`. */
   private turnEndWaiters: (() => void)[] = []
   private settingsValue: SessionSettings
@@ -579,7 +581,7 @@ export class Session {
       this.queue.add(text, attachments, masking, own, run)
       return 'queued'
     }
-    this.deliver({ text, attachments, masking, own, run })
+    this.deliver({ text, attachments, masking, own, run }, this.queue.ids())
     return 'sent'
   }
 
@@ -713,7 +715,7 @@ export class Session {
    * turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
    */
   private interruptStart(): void {
-    this.takeBack(this.run?.waiting.splice(0) ?? [], true)
+    this.takeBackWaiting()
     this.queue.pause()
     this.permissions.cancelAll()
     this.emit({
@@ -756,13 +758,13 @@ export class Session {
    * for — its `result`, an error or the close — `timeoutMs` at most; the caller then closes the
    * process, which ends whatever is still running in it, background tasks included. Answers whether
    * a turn was interrupted. A message that waits for a process still being started has reached
-   * none: it goes back to the front of the queue, held with the rest (ADR-0050), rather than into
+   * none: it goes back to its place in the queue, held with the rest (ADR-0050), rather than into
    * that process or, unheld, to the Session the relaunch gives the queue to (handOverQueue).
    */
   async halt(timeoutMs = HALT_TURN_MS): Promise<boolean> {
     if (this.closing) return false
     this.halted = true
-    this.takeBack(this.run?.waiting.splice(0) ?? [], true)
+    this.takeBackWaiting()
     this.queue.pause()
     this.permissions.cancelAll()
     const handle = this.run?.handle
@@ -786,7 +788,7 @@ export class Session {
 
   private async stopNow(timeoutMs: number): Promise<void> {
     if (this.closing || this.halted) return
-    this.takeBack(this.run?.waiting.splice(0) ?? [], true)
+    this.takeBackWaiting()
     this.queue.pause()
     this.permissions.cancelAll()
     const run = this.run
@@ -1259,8 +1261,9 @@ export class Session {
   }
 
   /** Gives the agent one user message, masked, and starts its turn. */
-  private deliver(message: MaskedOutgoing): void {
+  private deliver(message: MaskedOutgoing, after: ReadonlySet<string> = new Set()): void {
     const { text, attachments } = message
+    this.sentAfter = after
     if (this.stateValue === 'error' || this.run === null) void this.begin()
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
     this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
@@ -1289,9 +1292,17 @@ export class Session {
     if (persons.length < unbegun.length) this.notice('worfy: the agent stopped before it began a turn on the last message; it was not sent again')
   }
 
-  /** Puts messages shown as sent back at the front of the queue; `held`: nothing of the queue goes until "Send queued". */
-  private takeBack(messages: readonly MaskedOutgoing[], held: boolean): void {
-    this.queue.adopt({ items: messages.map((message) => ({ id: randomUUID(), ...message })), paused: held })
+  /**
+   * Puts messages shown as sent back into the queue, behind the entries of `after` and before the rest; `held`: nothing of
+   * the queue goes until "Send queued".
+   */
+  private takeBack(messages: readonly MaskedOutgoing[], held: boolean, after?: ReadonlySet<string>): void {
+    this.queue.adopt({ items: messages.map((message) => ({ id: randomUUID(), ...message })), paused: held }, after)
+  }
+
+  /** Puts what waits for a process still being started back into the queue, held, in the order it was sent (worfy-polish ticket 443). */
+  private takeBackWaiting(): void {
+    this.takeBack(this.run?.waiting.splice(0) ?? [], true, this.sentAfter)
   }
 
   /**
