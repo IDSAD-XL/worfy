@@ -186,15 +186,18 @@ export function cachedPrCommits(prCommits: PrCommits, now: () => number = Date.n
   return (root, pr) => recent.get(`${root}\0${String(pr)}`, () => prCommits(root, pr))
 }
 
-/** The PR of Ticket `ticket` of Epic `epic` of the Project at `root`, with its repository (ticketPrsOf); null without a `PR:` line. */
-export type TicketPr = (root: string, epic: string, ticket: number) => Promise<PrOfTicket | null>
-
 /**
- * The folder gh and git read a PR of repository `repo` in: the Project's root for a bare one and in a Project of one
- * repository, else the clone of that name; null for a name the Project does not have.
+ * The PR of Ticket `ticket` of Epic `epic` of the Project at `root`, with its repository (ticketPrsOf; `single`: the
+ * Project has one repository); null without a `PR:` line.
  */
+export type TicketPr = (root: string, epic: string, ticket: number, single: boolean) => Promise<PrOfTicket | null>
+
+/** Whether the Project has one repository: a bare `PR: #N` is then its, whatever the `Repo:` line says. */
+export const isSingleRepo = (layout: Pick<ProjectLayout, 'repos'>): boolean => layout.repos.length < 2
+
+/** The folder gh and git read a PR of repository `repo` in: the Project's root for null, else the clone of that name; null for a name the Project does not have. */
 export function repoFolderOf(layout: Pick<ProjectLayout, 'root' | 'repos'>, repo: string | null): string | null {
-  if (repo === null || layout.repos.length < 2) return layout.root
+  if (repo === null) return layout.root
   return layout.repos.find((one) => one.name.toLowerCase() === repo.toLowerCase())?.path ?? null
 }
 
@@ -210,11 +213,11 @@ export function ticketPrFromModel(
   now: () => number = Date.now,
 ): TicketPr {
   const recent = new Recent<PrOfTicket | null>(() => TICKET_PR_TTL_MS, now)
-  return (root, epic, ticket) =>
-    recent.get(`${root}\0${epic}\0${String(ticket)}`, async () => {
+  return (root, epic, ticket, single) =>
+    recent.get(`${root}\0${epic}\0${String(ticket)}\0${String(single)}`, async () => {
       const found = (await read(root)).tickets.find((one) => one.epic === epic && one.num === ticket)
       if (found === undefined) return null
-      const prs = ticketPrsOf(found)
+      const prs = ticketPrsOf(found, single)
       return prs.find((one) => one.number === found.pr) ?? prs[0] ?? null
     })
 }
@@ -241,7 +244,7 @@ async function storyPr(layout: ProjectLayout, at: { path: string; pr?: number | 
   const where = storyPathParts(at.path)
   const ticket = where === null ? null : storyTicketNumber(where.parts)
   if (where === null || ticket === null || options.ticketPr === undefined) return null
-  return options.ticketPr(layout.root, where.epic, ticket)
+  return options.ticketPr(layout.root, where.epic, ticket, isSingleRepo(layout))
 }
 
 /** Where the fragments of the story `at` are read: the repository's top and the commit; null — there is no anchor. */

@@ -212,8 +212,9 @@ read-only Node by itself, with its transcript read from Codex, and Resume contin
 Profile's `github.account` into the environment of the Codex process. When that token cannot be had, for example because
 gh has no login for that account, the Session still starts. Its transcript opens with a notice that GitHub is not
 available to the Session and why, followed by an "Open Health check" link; in a window on a Linked machine, "Open Health
-check on <name>", a line that names that Machine, stands in its place. The GitHub access row of its Project fails in
-Health check at once and is checked again there. Neither the notice, the row nor the log holds a token.
+check on <name>", a line that names that Machine, stands in its place. When gh has no login for the account, or GitHub
+refused it, the GitHub access row of its Project fails in Health check at once and is checked again there; a gh that is
+not installed or gave no answer in time leaves the row as it was. Neither the notice, the row nor the log holds a token.
 
 **Codex sign-in in Health check.** Health check has a "Codex sign-in" row in its group Codex, always non-critical,
 because Claude Code is the default Vendor and a Codex Session says itself what it lacks. Signed in, the row shows

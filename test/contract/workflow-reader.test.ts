@@ -1256,6 +1256,9 @@ describe('workflow reader: a Ticket over several repositories (worfy-multi-repo-
     expect(ticketPrsOf({ pr: 12 })).toEqual([{ repo: null, number: 12 }])
     expect(ticketPrsOf({ repos: ['lib', 'app'], prs: [{ repo: null, number: 12 }] })).toEqual([{ repo: null, number: 12 }])
     expect(ticketPrsOf({ repo: 'lib' })).toEqual([])
+    // A Project of one repository: a bare PR is its own whatever `Repo:` says, a named one keeps its name.
+    expect(ticketPrsOf({ repo: 'lib', pr: 12 }, true)).toEqual([{ repo: null, number: 12 }])
+    expect(ticketPrsOf({ repo: 'lib', prs: [{ repo: 'app', number: 7 }] }, true)).toEqual([{ repo: 'app', number: 7 }])
   })
 
   it('a release of a kind this worfy does not know is read, not refused', () => {

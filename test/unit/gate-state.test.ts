@@ -23,7 +23,7 @@ import {
   verdictFileName,
   type Worktree,
 } from '../../src/main/gate/state'
-import { worktreeOfCwd, worktreeOfTicket, type ChecksSnapshot } from '../../src/shared/ipc/checks'
+import { sameFolder, worktreeOfCwd, worktreeOfTicket, type ChecksSnapshot } from '../../src/shared/ipc/checks'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -445,6 +445,13 @@ describe('worktreeOfTicket', () => {
     // A branch that names the Ticket still says whose it is.
     expect(worktreeOfTicket(at07('other/07'), { epic: 'other', num: 7 }, tickets)?.path).toBe('/r/.claude/worktrees/07')
   })
+})
+
+it('sameFolder: the spellings Windows does not tell apart are one folder, two of another system are not', () => {
+  expect(sameFolder('C:\\Users\\Someone\\worfy', 'c:/users/someone/worfy')).toBe(true)
+  expect(sameFolder('/projects/worfy', '/projects/worfy')).toBe(true)
+  expect(sameFolder('/projects/worfy', '/projects/Worfy')).toBe(false)
+  expect(sameFolder('/projects/worfy', '/projects/worfy-2')).toBe(false)
 })
 
 describe('worktreeOfCwd', () => {

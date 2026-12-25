@@ -135,7 +135,8 @@ export function ghRunner(options: GhRunnerOptions = {}): GhRunner {
         (error, stdout, stderr) => {
           if (!error) return resolve(output === 'all' ? `${stdout}\n${stderr}` : stdout)
           const code = (error as NodeJS.ErrnoException).code
-          if (code === 'ENOENT') return reject(new Error(`gh not found (${command})`))
+          // The system says ENOENT of a program that is not there and of a folder that is not there alike.
+          if (code === 'ENOENT') return reject(new Error(existsSync(cwd) ? `gh not found (${command})` : `the folder ${cwd} does not exist: gh cannot run there`))
           // Ended by the time limit: Node's own message names only the command.
           const reason = firstLine(stderr) || (error.killed === true && code == null ? `gh gave no answer in ${timeout / 1000} s` : error.message)
           // An exit code is a number; a timeout, a signal or a too long output leave none.

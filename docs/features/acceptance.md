@@ -67,7 +67,8 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
 - **Open Ticket** (the Ticket's card on the Canvas of its Project, which the view selects first) and **Open PR #N**
   when the Ticket has a `PR:` line and the page of the PR's repository is known. In a Project over several repositories
   a bare `PR: #N` is of the repository of the Ticket's one `Repo:` line, and only the page of the Project root's own
-  repository is known: for a PR of another one there is no **Open PR**.
+  repository is known: for a PR of another one there is no **Open PR**. **Open Ticket**, then **Open PR** on the card
+  (while the Ticket's branch has a pull request there), leads to it.
 
 **The decision row**, under the item:
 

@@ -58,6 +58,8 @@ let epic: Epic
 let tickets: Ticket[]
 let calls: { channel: string; input: unknown }[]
 let readAnswer: IpcResult<unknown>
+/** main's answer to checks.repos: the Project's repositories; a failure counts as one repository. */
+let repos: string[] | null
 /** main's answer to stories.make; pending until a test answers it. */
 let makeAnswer: (input: unknown) => Promise<IpcResult<unknown>>
 
@@ -65,6 +67,7 @@ beforeEach(() => {
   vi.resetModules()
   calls = []
   epic = WITH_STORIES
+  repos = null
   tickets = [ticket(4, 'done', { pr: 212 }), ticket(5, 'done', { pr: 213 }), ticket(6, 'open'), ticket(7, 'done')]
   readAnswer = { ok: true, value: { ok: true, story: storyOf('pr-en'), path: 'demo-cart/stories/04-cart-total.md', dir: '.scratch/demo-cart/stories' } }
   makeAnswer = () => new Promise(() => undefined)
@@ -77,6 +80,8 @@ beforeEach(() => {
           return Promise.resolve({ ok: true, value: model })
         case 'projects.list':
           return Promise.resolve({ ok: true, value: { projects: [{ id: PROJECT, name: 'demo-cart', path: ROOT, branch: 'main' }], activeId: PROJECT, revision: 1 } })
+        case 'checks.repos':
+          return repos === null ? new Promise(() => undefined) : Promise.resolve({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: `${ROOT}/${name}` })) } })
         case 'stories.read':
           return Promise.resolve(readAnswer)
         case 'stories.make':
@@ -238,6 +243,7 @@ describe('"Code story" on a Ticket card', () => {
   })
 
   it("a Ticket over several repositories: its PR is built in the repository its `PR: <repo>#N` line names", async () => {
+    repos = ['lib', 'app']
     tickets = [ticket(5, 'done', { pr: 7, repos: ['lib', 'app'], prs: [{ repo: 'lib', number: 31 }, { repo: 'app', number: 7 }] } as Partial<Ticket>)]
     const button = await ticketButton(5)
     expect(button?.getAttribute('title')).toBe('Build the Code story of PR app#7 of demo-cart/05: it has no story file')
@@ -246,11 +252,31 @@ describe('"Code story" on a Ticket card', () => {
   })
 
   it('a Ticket of one repository of several: its bare `PR: #N` is built in the repository of its `Repo:` line (worfy-polish 436)', async () => {
+    repos = ['app', 'lib']
     tickets = [ticket(5, 'done', { repo: 'lib', pr: 12 } as Partial<Ticket>)]
     const button = await ticketButton(5)
     expect(button?.getAttribute('title')).toBe('Build the Code story of PR lib#12 of demo-cart/05: it has no story file')
     fireEvent.click(button!)
     expect(calls.filter((call) => call.channel === 'stories.make').map((call) => (call.input as { target: unknown }).target)).toEqual([{ kind: 'pr', repo: 'lib', number: 12 }])
+  })
+
+  it('a Project of one repository: a bare `PR: #N` is its PR whatever `Repo:` says, and `PR: lib#N` keeps its name (worfy-polish 436)', async () => {
+    repos = ['checkout-3']
+    tickets = [ticket(5, 'done', { repo: 'demo-cart', pr: 212 } as Partial<Ticket>), ticket(6, 'done', { pr: 212, prs: [{ repo: 'lib', number: 212 }] } as Partial<Ticket>)]
+    const bare = await ticketButton(5)
+    expect(bare?.getAttribute('title')).toBe('Build the Code story of PR #212 of demo-cart/05: it has no story file')
+    fireEvent.click(bare!)
+    cleanup()
+    fireEvent.click((await ticketButton(6))!)
+    expect(calls.filter((call) => call.channel === 'stories.make').map((call) => (call.input as { target: unknown }).target)).toEqual([
+      { kind: 'pr', repo: null, number: 212 },
+      { kind: 'pr', repo: 'lib', number: 212 },
+    ])
+  })
+
+  it('until main says how many repositories the Project has, a PR with a repository has no button: whose number it is, is not known', async () => {
+    tickets = [ticket(5, 'done', { repo: 'lib', pr: 12 } as Partial<Ticket>)]
+    expect(await ticketButton(5)).toBeNull()
   })
 
   it('a done Ticket with no PR line and no story is inactive, with the reason', async () => {

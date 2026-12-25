@@ -129,10 +129,12 @@ export function repoFactsOf(ticket: Pick<z.infer<typeof epicStatusTicketSchema>,
 /**
  * The PRs of a Ticket, each in its repository: a bare `PR: #N` of a Ticket with one `Repo:` line is that repository's.
  * Its `repo` stays null where the header does not say: no `Repo:` line (the Project's one repository), or several.
+ * In a Project of one repository (`single`) a bare PR is of that one whatever `Repo:` calls it, so its `repo` is null
+ * too: a name there is always the one a `PR: <repo>#N` line gives, and may be another repository's.
  */
-export function ticketPrsOf(ticket: Parameters<typeof repoFactsOf>[0]): TicketPr[] {
+export function ticketPrsOf(ticket: Parameters<typeof repoFactsOf>[0], single = false): TicketPr[] {
   const { repos, prs } = repoFactsOf(ticket)
-  return repos.length === 1 ? prs.map((pr) => (pr.repo === null ? { ...pr, repo: repos[0]! } : pr)) : prs
+  return repos.length === 1 && !single ? prs.map((pr) => (pr.repo === null ? { ...pr, repo: repos[0]! } : pr)) : prs
 }
 
 /** The whole answer of `epic-status --json [--ref <branch>]`. Unknown keys are dropped. */
