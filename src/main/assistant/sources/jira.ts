@@ -6,7 +6,8 @@
 //
 // Nothing a source wrote goes into the message built here: it holds only times and this text, and the call reads the
 // issues through its read tools, told that whatever they say is data to report.
-import type { CheckRun, CheckScheduler } from '../schedule/scheduler'
+import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
+import type { CheckRun } from '../schedule/scheduler'
 import type { ConnectorRecipe } from './connector-check'
 
 /**
@@ -88,6 +89,6 @@ export const JIRA_RECIPE: ConnectorRecipe = Object.freeze({
  * Registers the Jira check on `scheduler` as the run `check` makes of the Jira recipe (in the app, appSourceCheck of
  * ./app.ts); answers a function that removes it.
  */
-export function registerJiraCheck(scheduler: Pick<CheckScheduler, 'register'>, check: (recipe: ConnectorRecipe) => CheckRun): () => void {
+export function registerJiraCheck(scheduler: { register(kind: SourceCheckKind, run: CheckRun): () => void }, check: (recipe: ConnectorRecipe) => CheckRun): () => void {
   return scheduler.register('jira', check(JIRA_RECIPE))
 }

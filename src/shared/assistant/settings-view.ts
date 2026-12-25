@@ -48,14 +48,17 @@ export const settingsCheckSchema = z.object({
   /** When it goes next, in ms; null while it is off, or the Assistant is. */
   nextAt: z.number().nullable(),
   running: z.boolean(),
+  /** Whether the next time is that late because the Limits hold a paid check (worfy-polish ticket 446). */
+  waitsForLimits: z.boolean(),
 })
 export type SettingsCheck = z.output<typeof settingsCheckSchema>
 
 /**
  * Why a Check now started nothing (CheckScheduler.whyNotNow): the check does not run on this Mac (its duty or source is
- * not there), the checks are stopped or the Mac sleeps, the Assistant or the check is turned off, or it runs already.
+ * not there), the checks are stopped or the Mac sleeps, the Assistant or the check is turned off, it runs already, or the
+ * Limits refuse the paid call of a check of Slack or Jira.
  */
-export const CHECK_NOW_REFUSALS = ['not-registered', 'stopped', 'asleep', 'assistant-off', 'check-off', 'running'] as const
+export const CHECK_NOW_REFUSALS = ['not-registered', 'stopped', 'asleep', 'assistant-off', 'check-off', 'running', 'limits'] as const
 export const checkNowRefusalSchema = z.enum(CHECK_NOW_REFUSALS)
 export type CheckNowRefusal = z.output<typeof checkNowRefusalSchema>
 

@@ -261,8 +261,12 @@ scheduled runs of Schedules (the source `schedule`, shown by Waits for you, see 
 event does not add an item, and the events of one subject on one day are glued into one item; each scheduled run that
 needs you is a subject of its own. "Nothing happened" is an
 item too: a Session that ended its turn and stays silent 15 minutes. An item closes when its cause is gone (the user
-answered the Session, the Ticket no longer waits, the PR left the groups that need the user). worfy checks that again on
-reads it makes anyway, with no timer and no call of its own:
+answered the Session, the Ticket no longer waits, the PR left the groups that need the user, the Health check row passes,
+the Limits window allows work). A cause that was gone and comes back opens the item again, also when it reads the same as
+before: a PR whose checks ran again and failed again, a Health check row that fails once more. An item the user dismissed
+that day stays dismissed. While GitHub answers `UNKNOWN` for whether a PR can be merged, worfy waits for its answer: a PR
+that needed a fix neither closes nor returns. worfy checks whether a cause is gone on reads it makes anyway, with no timer
+and no call of its own:
 
 - a PR merged or closed: after a read of the PR inbox that went well and whose search was whole (each of its two
   searches found fewer than 100 PRs), the item of a PR the search no longer found closes. A failed read, a search that
@@ -388,7 +392,8 @@ when every Project it named is gone from worfy, it covers all Projects again. Un
 
 **The pause.** After 5 ignored proposals or dislikes in a row a duty pauses ("Pause a duty after": the screen offers 3,
 5, 10 or 20 in a row), and its items are not shown: "Paused at 14:20: its suggestions were ignored too many times in a
-row. Its items are not shown.", with Resume. Only the user resumes it. A proposal is ignored when its item is still open
+row. Its items are not shown.", with Resume. Only the user resumes it. An item no duty shows now — its duty is off, paused or
+narrowed to other Projects, or a dislike hides its kind — does not wake the Assistant either ([Wakes](#wakes-the-daily-limit-and-usage)). A proposal is ignored when its item is still open
 a day after it was first shown, with no reaction. A like, an Open, a Start or a Dismiss breaks the run. Dismiss counts
 as declined.
 
@@ -443,6 +448,9 @@ is off checks nothing.
   change: a new issue, a comment, a change of status, assignee, priority, due date or another field. The user's own
   changes are not reported. Urgent: the issue blocks others or has the highest priority, or the change asks the user for
   something today. Open goes to the issue.
+
+  The checks of Slack and Jira cost tokens, so each runs only while its switch and its duty ("Slack", "Jira") are both
+  on.
 - **CI of the main branch**, of every repository of each Project on github.com, read with the GitHub account the Project
   reads its PRs with. It runs only while its switch and the duty "CI of the main branch is red" are both on. The branch
   is red from the commit where a check failed until every check that failed has passed in a later commit. A commit that
@@ -476,9 +484,14 @@ connectors, starting Claude Code, reading the context of the call, recording the
 "starting Claude Code failed (exit code 1)", never by its text. After 3 failures in a row the check waits longer: twice
 its interval, then four times, and so on up to a day (Slack: 20 minutes, 40, 80…; Jira: 2 hours, 4…). A success ends the count, and so does
 turning the check off and on or changing its interval; a restart of worfy keeps it. Check now does not start a check
-while the Assistant is off, the check is off (the button is disabled), or it is running already; a toast names the
-reason. The CI of the main branch has no backoff: its read is a free GitHub query, and a red main branch must be seen
-soon after the network is back.
+while the Assistant is off, the check or its duty is off (with the check off the button is disabled), the Limits refuse the
+call, or it is running already, also when its duty was turned off and on meanwhile; a toast names the reason.
+
+**The Limits.** A check of Slack or Jira asks the Limits before it starts, as an automatic wake does: it waits while they
+refuse work, the 5-hour window is used above 80 % or a window warns. A check that waits is no failure: it goes when the hold
+ends, and the row in Settings says "Slack waits for the Limits, next check at 13:00", with the date when that is another day.
+A check the Limits refused on the way is no failure either, once worfy knows of the refusal. Check now stops only while the Limits refuse. The CI of the main branch has no backoff: its read is a free GitHub query, and a red main branch must be seen
+soon after the network is back; it does not wait for the Limits.
 
 ### How it works
 
@@ -507,6 +520,7 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 | A check through a connector, the form of its answer | `src/main/vendors/claude/connector-check.ts`, `src/main/assistant/sources/connector-check.ts`, `src/shared/assistant/source-items.ts` |
 | The Slack and Jira recipes | `src/main/assistant/sources/slack.ts`, `src/main/assistant/sources/jira.ts` |
 | The CI of the main branch | `src/main/github/main-ci.ts`, `src/main/assistant/duties/main-ci-check.ts`, `src/main/assistant/duties/main-ci.ts` |
+| A check that runs only while its duty is on | `src/main/assistant/duties/while-enabled.ts` |
 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
 `test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
@@ -527,7 +541,9 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 | The user's message | At once, at any hour |
 
 An item goes to the Assistant once; a new event in it makes it wait again. Items the user has seen, snoozed or dismissed
-do not wake it. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
+do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
+Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the settings of a
+Project cannot be read, the items of its own rules wait; they go within an hour after worfy can read them. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
 for the batch.
 
 **The checks before a wake.** Before each wake that is not the user's message, worfy asks the Limits and the daily
@@ -651,7 +667,7 @@ Claude Code restored only part of its total.
 | The Sessions no Project shows | `src/main/storage/own-sessions.ts` |
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
 
-Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`,
+Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`, `test/unit/assistant-wake-app.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
@@ -688,8 +704,8 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   never folded into the line: the card tells of the first urgent one, with "N more in Assistant" under it.
 - **System notifications**, while worfy is not in front: only of an urgent item, only in work hours, titled "worfy
   Assistant", the text "<Project>: <item>". A click raises worfy's window and opens the section. One notification per
-  item; an item seen while worfy was in front never comes later, and one that came outside the work hours waits for
-  them. The switch "System notifications" (on by default) turns them off; an item that came while they were off is not
+  item, also after a restart or an update of worfy; an item seen while worfy was in front never comes later, and one that
+  came outside the work hours waits for them. The switch "System notifications" (on by default) turns them off; an item that came while they were off is not
   told of once they are on again.
 
 Items of a Linked machine never notify.
@@ -752,7 +768,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/journal.json` | The journal of actions, 14 days |
 | `assistant/wake.json` | What the decision to wake has handed to the Assistant |
 | `assistant/usage.json` | The usage ledger, 8 days |
-| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, and the last text of Summary with its hidden values as placeholders |
+| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries it was told, and the texts of wakes it was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/session` | The empty folder its Sessions run in |

@@ -155,6 +155,49 @@ describe('runWakeLoop', () => {
     expect(logged).toEqual(['[assistant] the decision to wake failed', '[assistant] the decision to wake failed'])
   })
 
+  it('a look that cannot tell which items are in sight leaves a timer: readable again, the item wakes (worfy-polish 446)', async () => {
+    vi.setSystemTime(wed(8))
+    arrive()
+    vi.setSystemTime(wed(10))
+    let unreadable = true
+    const wakes: AssistantWake[] = []
+    const logged: string[] = []
+    const planner = new WakePlanner({
+      now: () => Date.now(),
+      items: () => items,
+      visible: (all) => {
+        if (unreadable) throw new Error('EACCES')
+        return all
+      },
+      workHours: () => OFFICE,
+      limits: () => ({ windows: {} }),
+      ledger: { automaticWakesToday: () => 0, noteWake: () => undefined },
+      store: fileWakeStore(join(dir, 'wake.json')),
+    })
+    loops.push(runWakeLoop({ planner, now: () => Date.now(), onWake: (wake) => void wakes.push(wake), changes: [], log: (message) => logged.push(message) }))
+    await vi.advanceTimersByTimeAsync(3 * LOOK_AFTER_ERROR_MS)
+    expect(wakes).toEqual([])
+    // One line for each look, though both its parts failed.
+    expect(logged).toEqual(Array(4).fill('[assistant] the decision to wake failed'))
+    unreadable = false
+    await vi.advanceTimersByTimeAsync(LOOK_AFTER_ERROR_MS)
+    expect(wakes.map((wake) => wake.reason)).toEqual(['morning'])
+  })
+
+  it('so does a look whose next time alone cannot be told', async () => {
+    vi.setSystemTime(wed(10))
+    const logged: string[] = []
+    const planner = new WakePlanner({ now: () => Date.now(), items: () => items, workHours: () => OFFICE, limits: () => ({ windows: {} }), ledger: { automaticWakesToday: () => 0, noteWake: () => undefined }, store: fileWakeStore(join(dir, 'wake.json')) })
+    const evaluate = vi.spyOn(planner, 'evaluate')
+    vi.spyOn(planner, 'nextCheckAt').mockImplementationOnce(() => {
+      throw new Error('EBUSY')
+    })
+    loops.push(runWakeLoop({ planner, now: () => Date.now(), onWake: () => undefined, changes: [], log: (message) => logged.push(message) }))
+    expect(logged).toEqual(['[assistant] when the next wake may be due could not be told'])
+    await vi.advanceTimersByTimeAsync(LOOK_AFTER_ERROR_MS)
+    expect(evaluate).toHaveBeenCalledTimes(2)
+  })
+
   it('a message of the user and an escalation reach the Session starter', () => {
     vi.setSystemTime(wed(8))
     arrive()

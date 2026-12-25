@@ -21,6 +21,7 @@ import { startClosedList } from '../actions/app'
 import { appAssistantUsage } from '../budget/ledger'
 import { assistantWakeGate } from '../budget/wake-gate'
 import { appAttentionCore } from '../core/app'
+import { appDuties } from '../duties/app'
 import { assistantMemoryPath, sessionMemoryStore } from '../duties/memory'
 import type { PowerEvents } from '../schedule/scheduler'
 import { startAssistantWake } from '../wake/app'
@@ -85,10 +86,11 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       },
     },
     itemRecord: wakeItemRecord,
-    // Every item of this Machine, read at an automatic wake: the open ones worfy cannot check again go in its first message (worfy-polish 172).
+    // Every item of this Machine the user did not put out of sight (worfy-polish 446), read at an automatic wake: the open
+    // ones worfy cannot check again go in its first message (worfy-polish 172).
     openItems: () => {
       const core = appAttentionCore()
-      return core === null ? [] : [null, ...projectStore().list().map((project) => project.id)].flatMap((scope) => core.items(scope))
+      return core === null ? [] : appDuties().visible([null, ...projectStore().list().map((project) => project.id)].flatMap((scope) => core.items(scope)))
     },
   })
   const assistant = composeAssistant({

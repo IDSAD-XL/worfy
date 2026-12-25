@@ -225,6 +225,8 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       removeIfClean: () => Promise.resolve(true),
     },
     worktreeInUse: over.worktreeInUse ?? (() => Promise.resolve(null)),
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () =>
       Promise.resolve({
         runTemp: root,

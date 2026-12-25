@@ -96,6 +96,8 @@ class FakeSession implements RunSession {
   givenBack = false
   interrupted = false
   id = 'session-1'
+  /** What close() waits for: the exit of the process. */
+  exit: Promise<void> = Promise.resolve()
   sessionId(): string {
     return this.id
   }
@@ -117,7 +119,7 @@ class FakeSession implements RunSession {
   }
   close(): Promise<void> {
     this.closed = true
-    return Promise.resolve()
+    return this.exit
   }
   interrupt(): Promise<void> {
     this.interrupted = true
@@ -125,9 +127,11 @@ class FakeSession implements RunSession {
   }
 }
 
-const approvalStub = (mode: AutoApprovalMode = 'on', push: Awaited<ReturnType<ScheduleApproval['judgePush']>>['answer'] = 'ask'): ScheduleApproval & { closed: boolean } => {
+const approvalStub = (mode: AutoApprovalMode = 'on', push: Awaited<ReturnType<ScheduleApproval['judgePush']>>['answer'] = 'ask'): ScheduleApproval & { closed: boolean; tempGone: boolean } => {
   const stub = {
     closed: false,
+    /** Whether the run's folder for temporary files is removed. */
+    tempGone: false,
     runTemp: '/data/schedule-tmp/run',
     launch: {
       mode: () => mode,
@@ -136,9 +140,11 @@ const approvalStub = (mode: AutoApprovalMode = 'on', push: Awaited<ReturnType<Sc
       parks: () => !stub.closed,
     },
     judgePush: () => Promise.resolve({ answer: push, decision: { outcome: push === 'refuse' ? 'hard-deny' : 'park', rule: push === 'refuse' ? 'git-force-push' : 'git-push', hint: push === 'refuse' ? 'Never force-push.' : null, targets: [] } as Decision }),
-    close: () => {
+    close: async (temp: 'keep' | Promise<unknown> | undefined = undefined) => {
       stub.closed = true
-      return Promise.resolve()
+      if (temp === 'keep') return
+      await temp
+      stub.tempGone = true
     },
   }
   return stub
@@ -202,6 +208,8 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
       },
     },
     worktreeInUse: () => Promise.resolve(null),
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () => Promise.resolve(approval),
     startSession: (start) => {
       starts.push(start)
@@ -704,6 +712,115 @@ describe('ScheduledRuns: one run', () => {
     expect(h.notes.map((note) => note.body).join('\n')).not.toContain('Audit the dependencies')
   })
 
+  describe('the folder for temporary files of the run, the TMPDIR of its Session (worfy-polish 446)', () => {
+    const settled = async (): Promise<void> => {
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    }
+
+    it('stays while a person goes on in a Session that needs them, and goes once that Session closed and its process exited', async () => {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(result({ interrupted: true }))
+      expect(await ended).toMatchObject({ outcome: { kind: 'needs-you' } })
+      expect(h.approval).toMatchObject({ closed: true, tempGone: false })
+      // The person's own turns, and one that failed: the Session takes a message after it.
+      for (const event of [state('busy'), result(), state('idle'), state('error')]) h.session.emit(event)
+      await settled()
+      expect(h.approval.tempGone).toBe(false)
+      expect(h.session.closed).toBe(false)
+
+      let exits = (): void => undefined
+      h.session.exit = new Promise((resolve) => (exits = resolve))
+      h.session.emit(state('closed'))
+      await settled()
+      expect(h.approval.tempGone).toBe(false)
+      exits()
+      await settled()
+      expect(h.approval.tempGone).toBe(true)
+    })
+
+    it('stays when the Session could not be given back: it lives on', async () => {
+      const h = harness()
+      h.session.giveBack = () => Promise.reject(new Error('no'))
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(result({ interrupted: true }))
+      await ended
+      await settled()
+      expect(h.approval).toMatchObject({ closed: true, tempGone: false })
+    })
+
+    it('goes at the end of a run that needs a person only as its Session closed', async () => {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(at({ type: 'account', loggedIn: false, subscriptionType: null, apiProvider: null, tokenSource: null }))
+      h.session.emit(state('closed'))
+      expect(await ended).toMatchObject({ outcome: { kind: 'needs-you', reason: 'Claude Code is signed out' } })
+      await settled()
+      expect(h.approval).toMatchObject({ closed: true, tempGone: true })
+    })
+
+    it.each([
+      ['Done', result()],
+      ['an Error', result({ isError: true, error: 'API Error: 500' })],
+    ])('goes at the end of the run: %s', async (_name, end) => {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(end)
+      await ended
+      expect(h.approval).toMatchObject({ closed: true, tempGone: true })
+    })
+
+    it('stays when worfy quits under the run, which goes on after the start with it; the end of the run removes it', async () => {
+      let departing = false
+      const h = harness({ departing: () => departing })
+      await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      departing = true
+      h.session.emit(state('closed'))
+      await settled()
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+      expect(h.approval).toMatchObject({ closed: true, tempGone: false })
+
+      const after = harness()
+      const { ended } = await after.runs.afterRestart(SCHEDULE_ID, structuredClone(h.lines[0]!), () => Promise.resolve(after.session))
+      expect(after.approval.tempGone).toBe(false)
+      after.session.emit(result())
+      await ended
+      expect(after.approval.tempGone).toBe(true)
+    })
+
+    it('goes when the start after the quit ends the run as Interrupted', async () => {
+      const cut = (): ScheduledRun => ({ id: 'c0ffee00-0000-4000-8000-000000000003', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null })
+      const resumed = (): Promise<RunSession> => Promise.reject(new Error('no'))
+      for (const [resume, over] of [[null, {}], [resumed, {}], [resumed, { approval: () => Promise.reject(new Error('no policy')) }]] as const) {
+        const gone: string[] = []
+        const h = harness({ ...over, removeTemp: (run) => (gone.push(run), Promise.reject(new Error('busy'))) })
+        // A folder that could not be removed changes nothing else.
+        expect((await h.runs.afterRestart(SCHEDULE_ID, cut(), resume)).line.outcome).toEqual({ kind: 'interrupted' })
+        expect(gone).toEqual([cut().id])
+      }
+    })
+  })
+
+  describe('a clean worktree at the end of the run (worfy-polish 446)', () => {
+    it('stays while another Session works in it, as one a person forked from the run: «worktree kept»', async () => {
+      const asked: string[] = []
+      const h = harness({ sessionLiveIn: (path) => (asked.push(path), true) })
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(result())
+      expect(await ended).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE, branch: BRANCH })
+      expect(asked).toEqual([WORKTREE])
+      expect(h.removed).toEqual([])
+    })
+
+    it('goes when only the Session of the run was in it: worfy looks once that closed', async () => {
+      const h: Harness = harness({ sessionLiveIn: () => !h.session.closed })
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(result())
+      expect(await ended).toMatchObject({ outcome: { kind: 'done' }, worktree: null })
+      expect(h.removed).toEqual([WORKTREE])
+    })
+  })
+
   it('a park the owner answered closes the item, and the run goes on to Done', async () => {
     const h = harness()
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
@@ -1010,6 +1127,8 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       expect(h.runs.running(SCHEDULE_ID)).toBe(false)
       expect(h.lines).toHaveLength(1)
       expect(h.notes).toEqual([])
+      // Only a run that was over leaves no temporary files: a run cut off goes on with them (worfy-polish 446).
+      expect(h.approval).toMatchObject({ closed: true, tempGone: h.lines[0]?.closing !== undefined })
       return structuredClone(h.lines[0]!)
     }
 

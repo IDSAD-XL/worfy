@@ -115,6 +115,8 @@ function proposalText(action: DutyAction, item: AttentionItem, wait: SessionLimi
 export class Duties {
   private memory: AssistantMemory | undefined
   private readonly listeners = new Set<() => void>()
+  /** The Projects whose rules could not be read at the last call of visible(). */
+  private readonly unread = new Set<string>()
 
   /** The Limits wait of a Session now; null while the closed list, which keeps the waits, is not running. */
   private waitOf: ((sessionId: string) => SessionLimitsWait | null) | null = null
@@ -185,7 +187,7 @@ export class Duties {
     return this.load().duties[id]?.enabled ?? true
   }
 
-  /** Follows the user's choices of the duties (configure, setPauseAfter, resume); answers the function that stops it. */
+  /** Follows what the user chose of the duties: configure, setPauseAfter, resume, and what puts items back in sight (deleteRule, unrate); answers the function that stops it. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
@@ -244,6 +246,10 @@ export class Duties {
     edit(next)
     this.options.store.write(assistantMemorySchema.parse(next))
     this.memory = next
+    this.tell()
+  }
+
+  private tell(): void {
     for (const listener of [...this.listeners]) listener()
   }
 
@@ -256,6 +262,7 @@ export class Duties {
     const memory = this.load()
     memory.rules = memory.rules.filter((rule) => rule.id !== id)
     this.save()
+    this.tell()
   }
 
   /** The user acted on an item's proposal or turned it down: counted once per item, and the run of ignored ones ends. */
@@ -317,6 +324,7 @@ export class Duties {
     }
     if (ruleId !== null) memory.rules = memory.rules.filter((rule) => rule.id !== ruleId || rule.from !== itemId)
     this.save()
+    this.tell()
   }
 
   /** The number of the duty's current run of ignored proposals and dislikes (unrate). */
@@ -348,6 +356,49 @@ export class Duties {
     if (state.paused === undefined && state.streak >= (this.load().pauseAfter ?? DEFAULT_PAUSE_AFTER)) state.paused = { at: this.options.now(), by }
   }
 
+  /** Whether the user put `item` of the duty `id` out of sight: the duty is off, paused or of other Projects, or a rule of a dislike hides it. */
+  private hides(id: string, item: AttentionItem): boolean {
+    const { duties, rules } = this.load()
+    const state = duties[id]
+    if (state?.enabled === false || state?.paused !== undefined) return true
+    const scope = this.scopeOf(state)
+    if (scope !== 'all' && (item.projectId === null || !scope.includes(item.projectId))) return true
+    return rules.some((rule) => rule.duty === id && rule.projectId === item.projectId && rule.source === item.source && rule.kind === item.kind)
+  }
+
+  /**
+   * `items` without those the user put out of sight (hides), and those of a duty that is no more (a rule taken out of its
+   * Project's settings): the Assistant is not woken for them and gets none of them (worfy-polish 446). An item of no duty
+   * stays, though look() does not show it: it goes to the Assistant (worfy-assistant ticket 06). Counts nothing.
+   * Reads the settings of the Projects whose rules the items name, and of no other. Rules that cannot be read hold back the
+   * items of that Project's rules alone, until they can be: whether the rule still stands is not known.
+   */
+  visible(items: readonly AttentionItem[]): AttentionItem[] {
+    const standing = new Map<string, ReadonlySet<string>>()
+    const stands = (duty: string, projectId: string | null): boolean => {
+      if (BUILTIN_DUTIES.some((definition) => definition.id === duty)) return true
+      if (projectId === null) return false
+      let rules = standing.get(projectId)
+      if (rules === undefined) standing.set(projectId, (rules = this.standingRules(projectId)))
+      return rules.has(duty)
+    }
+    return items.filter((item) => item.duty === null || (stands(item.duty, item.projectId) && !this.hides(item.duty, item)))
+  }
+
+  /** The duties of the rules that act in the Project; none when it is no Project any more, or its settings cannot be read. */
+  private standingRules(projectId: string): ReadonlySet<string> {
+    if (this.options.projects?.().includes(projectId) !== true) return new Set()
+    try {
+      const rules = new Set(this.projectRules(projectId).map((rule) => projectRuleDutyId(projectId, rule.id)))
+      this.unread.delete(projectId)
+      return rules
+    } catch (error) {
+      if (!this.unread.has(projectId)) console.warn(`[assistant] the rules of the Project ${projectId} could not be read: their items wait`, error)
+      this.unread.add(projectId)
+      return new Set()
+    }
+  }
+
   /**
    * What the duties show of `items` now (and the state of each duty); counts what is shown and what was ignored.
    * `countShown: false` counts no item as shown: the section's view, the Assistant's reads (`worfy-app` items_list and
@@ -365,7 +416,6 @@ export class Duties {
       const duty = item.duty === null ? undefined : known.get(item.duty)
       if (duty === undefined) continue
       const id = duty.definition.id
-      const state = memory.duties[id]
       if (item.state === 'dismissed') {
         // Dismiss is a reaction: it turns down the proposal of the duty that showed it.
         const shownBy = memory.items[item.id]?.duty
@@ -373,12 +423,9 @@ export class Duties {
         continue
       }
       if (item.state !== 'new' && item.state !== 'seen') continue
-      if (state?.enabled === false || state?.paused !== undefined) continue
-      const scope = this.scopeOf(state)
-      if (scope !== 'all' && (item.projectId === null || !scope.includes(item.projectId))) continue
+      if (this.hides(id, item)) continue
       // From the latest event glued into the item: a question at noon after a turn-end at ten waits from noon.
       if (item.source === 'session' && WAITED_KINDS.has(item.kind) && now - (item.lastAt ?? item.startedAt) < this.thresholdMs(id)) continue
-      if (memory.rules.some((rule) => rule.duty === id && rule.projectId === item.projectId && rule.source === item.source && rule.kind === item.kind)) continue
       const counted = memory.items[item.id]
       if (counted === undefined || counted.duty !== id) {
         if (!countShown) {

@@ -334,9 +334,14 @@ says the message was not sent again.
 
 **After the run.** Needs you hands the Session to a person as it is, in its worktree, with its background tasks and its
 queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
-Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
+Session, not a scheduled run. Its folder of temporary files (`TMPDIR`) stays until that Session closes and its process
+exits. Any other end closes the Session's process and removes that folder; its Node stays. What a quit or a crash left of
+such folders goes at the next start of worfy, except for a run that goes on ([A restart of worfy](#a-restart-of-worfy));
+worfy removes only folders it made for a run. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
-says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A branch with
+says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A clean worktree
+stays too while another Session works in it, such as one you opened with "Fork from here" in the Session of the run: worfy
+does not come back for it, so remove it with Remove worktree once you closed that Session. A branch with
 commits is never deleted, not even when its line leaves the 50.
 
 **Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
@@ -372,7 +377,8 @@ run takes again at its start: a repository that is gone by then makes the run an
   `AGENTS.md` (of `CLAUDE.md` when there is no `AGENTS.md`). What Claude Code ties to the Project's folder itself does not
   reach a run: its `.claude/settings.json`, the Project's Claude memory and the servers added with `claude mcp add` there.
 - **After the run** each worktree is looked at on its own: the clean ones go with their branches, the others stay, and the
-  plain folder goes once nothing is left in it. Remove worktree takes every worktree that is left, and then the files beside
+  plain folder goes once nothing is left in it. While another Session works in the plain folder or in one of the worktrees,
+  all of them stay. Remove worktree takes every worktree that is left, and then the files beside
   them; one that is refused stays and is named with its reason, and the others go. A git repository made in the plain folder
   during the run is never removed, nor a link put in the place of one of its folders, nor anything behind it.
 - **The dialog of Remove worktree** names the plain folder, each worktree left in it and any other file the run left there,
@@ -497,7 +503,8 @@ within the hour, its 2 hours not over, its Project not paused. It goes on under 
 run whose Project uses another account by then is not continued
 ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
-there. When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
+there. Its folder of temporary files is there as the quit left it; a run that ends Interrupted loses it.
+When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
 over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
 
 A run that is over is never Interrupted, however worfy goes: a quit, an Update or a crash. How it ended is written on its

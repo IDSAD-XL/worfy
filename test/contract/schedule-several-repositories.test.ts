@@ -9,14 +9,15 @@
 //   and one that refuses does not hide the rest.
 // - What an Accept asks (schedulePlace, worfy-polish ticket 343) is what a run then finds: the same repositories, or a
 //   reason that names the one that is missing.
-// - A restart continues the run only with every worktree in place.
+// - A restart continues the run only with every worktree in place, and with its temporary files (worfy-polish 446).
+// - A Session of a person in any of the run's folders keeps them all at its end (worfy-polish 446).
 // - The Project's instructions reach the run's folder for Codex, which looks no further up without a `.git`.
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { openScheduleApproval } from '../../src/main/schedules/approval'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openScheduleApproval, removeScheduleTemp, scheduleTempsDir, sweepScheduleTemps } from '../../src/main/schedules/approval'
 import { ServerFailed } from '../../src/main/schedules/reach'
 import { schedulePlace, severalWorktrees, type ListedRepositories } from '../../src/main/schedules/repositories'
 import { gitRun, gitWorktrees, removeKeptWorktree, ScheduledRuns, type RunSession, type RunSessionStart, type RunStarted } from '../../src/main/schedules/run'
@@ -46,6 +47,10 @@ let session: FakeSession
 let gitCalls: string[][]
 /** The repositories whose fetch fails, and with what. */
 let failing: Map<string, Error>
+/** Whether worfy quits. */
+let departing: boolean
+/** The folders a live Session works in besides the run's own. */
+let liveIn: string[]
 
 class FakeSession implements RunSession {
   readonly nodeId = 'node-1'
@@ -58,6 +63,10 @@ class FakeSession implements RunSession {
   giveBack = (): Promise<void> => Promise.resolve()
   close = (): Promise<void> => Promise.resolve()
   interrupt = (): Promise<void> => Promise.resolve()
+  /** The Session closes under the run, as worfy quits. */
+  quit(): void {
+    this.listener?.('session-1', { type: 'state', at: PLANNED, state: 'closed', error: null } as AgentEvent)
+  }
   /** The turn ends, and the run with it. */
   end(): void {
     this.listener?.('session-1', { type: 'result', at: PLANNED, isError: false, error: null, interrupted: false } as AgentEvent)
@@ -101,6 +110,8 @@ beforeEach(() => {
   session = new FakeSession()
   gitCalls = []
   failing = new Map()
+  departing = false
+  liveIn = []
 })
 
 afterEach(() => {
@@ -177,6 +188,9 @@ function runs(vendor: VendorId = 'claude'): ScheduledRuns {
     attention: { raise: () => undefined, resolve: () => undefined },
     notify: () => undefined,
     now: () => PLANNED,
+    departing: () => departing,
+    sessionLiveIn: (path) => liveIn.includes(path),
+    removeTemp: (run) => removeScheduleTemp(join(scratch, 'data'), run),
     log: () => undefined,
   })
 }
@@ -202,6 +216,50 @@ async function ran(work: (folder: string) => void = () => undefined, vendor?: Ve
   session.end()
   return ended
 }
+
+describe('what a quit and a person leave of a run (worfy-polish 446)', () => {
+  /** A run worfy quits under, with a file in its folder for temporary files; that file. */
+  async function quitWithDraft(): Promise<{ id: string; draft: string }> {
+    const first = runs()
+    const { line } = await first.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    const draft = join(scheduleTempsDir(join(scratch, 'data')), line.id, 'draft.json')
+    writeFileSync(draft, '{"comments":[]}')
+    departing = true
+    session.quit()
+    await vi.waitFor(() => expect(first.running(SCHEDULE_ID)).toBe(false))
+    departing = false
+    session = new FakeSession()
+    // The next start of worfy, in its order: the sweep, then the run.
+    await sweepScheduleTemps(join(scratch, 'data'), { list: () => [schedule()], history: store.history })
+    return { id: line.id, draft }
+  }
+
+  it('the temporary files of a run that goes on after a quit are there, and go at its end', async () => {
+    const { id, draft } = await quitWithDraft()
+    const { line, ended } = await runs().afterRestart(SCHEDULE_ID, lines.get(id)!, () => Promise.resolve(session))
+    expect(line.outcome).toBeNull()
+    expect(readFileSync(draft, 'utf8')).toBe('{"comments":[]}')
+    session.end()
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' } })
+    expect(existsSync(dirname(draft))).toBe(false)
+  })
+
+  it('a run the start after ends as Interrupted leaves no temporary files', async () => {
+    const { id, draft } = await quitWithDraft()
+    expect((await runs().afterRestart(SCHEDULE_ID, lines.get(id)!, null)).line.outcome).toEqual({ kind: 'interrupted' })
+    expect(existsSync(dirname(draft))).toBe(false)
+  })
+
+  it('a live Session of a person in one folder of the run keeps every clean worktree and branch', async () => {
+    const { line, ended } = await start()
+    liveIn = [join(runFolder(), 'api')]
+    session.end()
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, worktree: runFolder(), branch: NAMED, repositories: line.repositories })
+    for (const { worktree } of line.repositories!) expect(existsSync(join(worktree!, 'a.txt'))).toBe(true)
+    expect(branchesOf(api)).toContain(NAMED)
+    expect(branchesOf(web)).toContain(NAMED)
+  })
+})
 
 describe('the worktrees of a run over several repositories', () => {
   it('one in each repository, under the same place in the run\'s folder, on one branch name, from each one\'s own default branch just fetched', async () => {

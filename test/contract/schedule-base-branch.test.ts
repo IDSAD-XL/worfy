@@ -105,6 +105,8 @@ const runs = (): ScheduledRuns =>
     worktrees: worktrees(),
     baseBranch: () => named(),
     worktreeInUse: () => Promise.resolve(null),
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: (run) =>
       openScheduleApproval({
         ...run,

@@ -264,9 +264,11 @@ export class AttentionCore {
   }
 
   /**
-   * The subject left its source, which cannot say why (a PR no whole search of the PR inbox finds: merged, closed, or
-   * missed by that one search; worfy-polish 172): its open items close as in resolve(), and the source's keys of it —
-   * those whose event id starts with `idPrefix` — are dropped, so the same event, seen again, opens the item again.
+   * What the subject waited for is over in its source — a PR no whole search of the PR inbox finds (merged, closed, or
+   * missed by that one search; worfy-polish 172), a PR that left the groups that need the user, a check that passes, a
+   * Limits window that allows work (worfy-polish 446): its open items close as in resolve(), and the source's keys of it —
+   * those whose event id starts with `idPrefix` — are dropped, so the same event, seen again, opens the item again. An
+   * item the person dismissed takes that event and stays so, as after any event of its day (ingest).
    */
   resolveGone(scope: string | null, subject: AttentionSubject, source: AttentionSource, idPrefix: string): void {
     const file = this.load(scope)

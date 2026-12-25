@@ -16,8 +16,8 @@ import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger
 import { startAttentionCore } from './assistant/core/app'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
-import { checkScheduler, startCheckScheduler } from './assistant/schedule/app'
-import { appSourceCheck } from './assistant/sources/app'
+import { startCheckScheduler } from './assistant/schedule/app'
+import { appSourceCheck, sourceChecks } from './assistant/sources/app'
 import { registerSlackCheck } from './assistant/sources/slack'
 import { registerJiraCheck } from './assistant/sources/jira'
 import { toEveryWindow } from './broadcast'
@@ -298,16 +298,17 @@ function start(): void {
       } catch (error) {
         console.error('[assistant] the scheduler of the checks did not start', error)
       }
-      // The Slack check (worfy-assistant ticket 12): on the scheduler, about every 10 minutes once the user turns it on.
+      // The Slack check (worfy-assistant ticket 12): on the scheduler, about every 10 minutes once the user turns it on,
+      // and only while its duty is enabled, as the Jira check below (worfy-polish 446).
       try {
-        registerSlackCheck(checkScheduler(), appSourceCheck)
+        registerSlackCheck(sourceChecks(), appSourceCheck)
       } catch (error) {
         console.error('[assistant] the Slack check was not registered', error)
       }
       // The Jira check (worfy-assistant ticket 13): changes in the user's issues through their claude.ai connector, once
       // an hour by default and only once the person turns it on. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', registerJiraCheck(checkScheduler(), (recipe) => appSourceCheck(recipe)))
+        app.on('will-quit', registerJiraCheck(sourceChecks(), (recipe) => appSourceCheck(recipe)))
       } catch (error) {
         console.error('[assistant] the Jira check was not registered', error)
       }

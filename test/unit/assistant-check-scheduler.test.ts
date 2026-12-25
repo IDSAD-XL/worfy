@@ -5,7 +5,7 @@
 // (UTC+2 in winter, UTC+3 in summer).
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_REASON_MAX, CHECK_RUN_TIMEOUT_MS, CheckFailure, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
+import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_REASON_MAX, CHECK_RUN_TIMEOUT_MS, CheckFailure, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext, type CheckSchedulerOptions } from '../../src/main/assistant/schedule/scheduler'
 import type { AssistantScheduleChoice, AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 
@@ -34,8 +34,8 @@ let settings: AssistantScheduleSettings
 let marks: CheckMarksStore
 const made: CheckScheduler[] = []
 
-function scheduler(options: { random?: () => number; marks?: CheckMarksStore } = {}): CheckScheduler {
-  const made1 = new CheckScheduler({ now: () => Date.now(), settings: () => settings, marks: options.marks ?? marks, random: options.random ?? (() => 0.5) })
+function scheduler(options: { random?: () => number; marks?: CheckMarksStore; limits?: CheckSchedulerOptions['limits'] } = {}): CheckScheduler {
+  const made1 = new CheckScheduler({ now: () => Date.now(), settings: () => settings, marks: options.marks ?? marks, random: options.random ?? (() => 0.5), ...(options.limits === undefined ? {} : { limits: options.limits }) })
   made.push(made1)
   return made1
 }
@@ -810,5 +810,149 @@ describe('the failures in a row as Settings read them (worfy-assistant ticket 15
     expect(checks.runNow('slack')).toBe(true)
     await vi.advanceTimersByTimeAsync(0)
     expect(checks.failures('slack')).toBe(0)
+  })
+})
+
+it('a check taken off and put back while its run goes on (its duty turned off and on) waits for that run: no second one beside it (worfy-polish 446)', async () => {
+  vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+  choose({ checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } })
+  const checks = scheduler()
+  const ends: (() => void)[] = []
+  const run = (): Promise<void> => new Promise((resolve) => void ends.push(resolve))
+  const remove = checks.register('slack', run)
+  checks.start()
+  expect(ends).toHaveLength(1)
+  remove()
+  checks.register('slack', run)
+  expect(checks.running('slack')).toBe(true)
+  expect(checks.whyNotNow('slack')).toBe('running')
+  expect(checks.runNow('slack')).toBe(false)
+  // Not by its time either.
+  await vi.advanceTimersByTimeAsync(9 * MINUTE)
+  expect(ends).toHaveLength(1)
+  ends[0]?.()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(checks.running('slack')).toBe(false)
+  expect(checks.runNow('slack')).toBe(true)
+  expect(ends).toHaveLength(2)
+})
+
+describe('a paid check asks the Limits first (worfy-polish 446)', () => {
+  const START = utc(2026, 11, 25, 8, 0)
+  const ALWAYS = { enabled: true, sleepOutsideWorkHours: false }
+  /** The Limits hold both kinds of call, or the automatic one alone, up to `until`. */
+  let until: number
+  let holds: 'both' | 'automatic'
+  const limits: CheckSchedulerOptions['limits'] = (call) => (Date.now() < until && (holds === 'both' || call === 'automatic') ? until : null)
+
+  beforeEach(() => {
+    vi.setSystemTime(START)
+    holds = 'both'
+  })
+
+  it('held, it does not go and no failure is counted: it goes once at the reset, and then by its interval', async () => {
+    until = START + 3 * HOUR
+    choose({ checks: { slack: ALWAYS, jira: ALWAYS, 'main-ci': ALWAYS } })
+    const checks = scheduler({ limits })
+    const slack = recorder()
+    const jira = recorder()
+    const mainCi = recorder()
+    checks.register('slack', slack.run)
+    checks.register('jira', jira.run)
+    checks.register('main-ci', mainCi.run)
+    checks.start()
+    await vi.advanceTimersByTimeAsync(3 * HOUR - 1)
+    expect([slack.runs, jira.runs]).toEqual([[], []])
+    // Free: its read is a query of GitHub.
+    expect(mainCi.runs.length).toBeGreaterThan(10)
+    expect(checks.nextRun('slack')).toBe(until)
+    expect([checks.waitsForLimits('slack'), checks.waitsForLimits('main-ci')]).toEqual([true, false])
+    expect(checks.failures('slack')).toBe(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect([slack.runs.length, jira.runs.length]).toEqual([1, 1])
+    expect(checks.waitsForLimits('slack')).toBe(false)
+    expect(checks.nextRun('slack')).toBe(until + 10 * MINUTE)
+  })
+
+  it('a hold that ends before the check is due anyway is none; one that ends early lets it go at the next plan', async () => {
+    until = 0
+    choose({ checks: { jira: ALWAYS } })
+    const checks = scheduler({ limits })
+    const jira = recorder()
+    checks.register('jira', jira.run)
+    checks.start()
+    await vi.advanceTimersByTimeAsync(0)
+    until = START + 30 * MINUTE
+    expect(checks.waitsForLimits('jira')).toBe(false)
+    expect(checks.nextRun('jira')).toBe(START + HOUR)
+    until = START + 5 * HOUR
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(jira.runs).toHaveLength(1)
+    until = 0
+    checks.reschedule()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(jira.runs).toHaveLength(2)
+  })
+
+  it('held outside its work hours, it goes in them', () => {
+    until = utc(2026, 11, 25, 18, 0)
+    settings = { assistantSchedule: { workHours: OFFICE, checks: { slack: { enabled: true, sleepOutsideWorkHours: true } } } }
+    const checks = scheduler({ limits })
+    checks.register('slack', recorder().run)
+    // 20:00 in Kyiv is past the work hours: Thursday, 09:00.
+    expect(checks.nextRun('slack')).toBe(utc(2026, 11, 26, 7, 0) + startDelay(10))
+    expect(checks.waitsForLimits('slack')).toBe(true)
+  })
+
+  it('a run that fails once the Limits refuse is no failure of the connector; a failure while they allow is one', async () => {
+    until = 0
+    choose({ checks: { slack: ALWAYS } })
+    const checks = scheduler({ limits })
+    let ends: 'limits' | 'broken' = 'limits'
+    checks.register('slack', async () => {
+      if (ends === 'limits') until = START + 2 * HOUR
+      throw new CheckFailure('no answer', 'the call gave no answer')
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    checks.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checks.failures('slack')).toBe(0)
+    expect(checks.failureReason('slack')).toBeNull()
+    expect(checks.nextRun('slack')).toBe(START + 2 * HOUR)
+    ends = 'broken'
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(checks.failures('slack')).toBe(1)
+    vi.restoreAllMocks()
+  })
+
+  it('a broken connector is a failure while the Limits hold only the automatic calls: the person asked for that one', async () => {
+    until = START + 5 * HOUR
+    holds = 'automatic'
+    choose({ checks: { slack: ALWAYS } })
+    const checks = scheduler({ limits })
+    checks.register('slack', () => Promise.reject(new CheckFailure('no answer', 'the call gave no answer')))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    checks.start()
+    expect(checks.runNow('slack')).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checks.failures('slack')).toBe(1)
+    expect(checks.failureReason('slack')).toBe('the call gave no answer')
+    vi.restoreAllMocks()
+  })
+
+  it('Check now goes while only the automatic calls wait, and is refused with the reason while the Limits refuse', async () => {
+    until = START + 3 * HOUR
+    choose({ checks: { slack: ALWAYS } })
+    const checks = scheduler({ limits })
+    const slack = recorder()
+    checks.register('slack', slack.run)
+    checks.start()
+    expect(checks.whyNotNow('slack')).toBe('limits')
+    expect(checks.runNow('slack')).toBe(false)
+    holds = 'automatic'
+    expect(checks.whyNotNow('slack')).toBeNull()
+    expect(checks.runNow('slack')).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(slack.runs).toHaveLength(1)
   })
 })

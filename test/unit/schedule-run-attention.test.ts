@@ -92,6 +92,8 @@ function startWorfy(): void {
       removeIfClean: () => Promise.resolve(false),
     },
     worktreeInUse: () => Promise.resolve(null),
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () => Promise.resolve(approval),
     startSession: () => Promise.resolve((session = new FakeSession())),
     attention: { raise: (item) => scheduleAttention(core, item), resolve: (...of) => scheduleAttentionResolved(core, ...of) },
