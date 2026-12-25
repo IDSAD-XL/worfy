@@ -161,7 +161,7 @@ Ticket, который Orchestrator по просьбе Run-а перевёл в
 _Avoid_: пропущенный Ticket, skipped, отложенный (без `Waits: owner`)
 
 **Quiet turn**:
-Ход Session, от агента которой дольше порога нет признаков жизни — ни одного события, в том числе скрытого (hook, thinking); открытый запрос разрешения, идущий hook и меняющийся файл вывода живой background task тишиной не считаются. Порог — 10 минут для чипа `busy · quiet N min` и строки с Interrupt и Restart; ход Orchestrator-а в Run-е, тихий 30 минут, останавливает Run с причиной `turn-hung`. Тишина — пометка, а не статус: Session остаётся `busy`.
+Ход Session, от агента которой дольше порога нет признаков жизни — ни одного события, в том числе скрытого (hook, thinking); открытый запрос разрешения, которого ждёт сам ход, идущий hook и меняющийся файл вывода живой background task тишиной не считаются. Запрос Subagent-а в фоне ход не держит: счёт тишины идёт дальше. Порог — 10 минут для чипа `busy · quiet N min` и строки с Interrupt и Restart; ход Orchestrator-а в Run-е, тихий 30 минут, останавливает Run с причиной `turn-hung`. Тишина — пометка, а не статус: Session остаётся `busy`, а при ждущем запросе фонового Subagent-а — `needs_permission`.
 _Avoid_: silent (Silent mode — режим Project-а), hung (так зовётся только причина остановки `turn-hung`), idle
 
 **PR inbox**:

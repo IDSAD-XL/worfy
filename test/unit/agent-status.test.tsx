@@ -333,6 +333,43 @@ describe('the end of a turn without a `result`', () => {
   })
 })
 
+describe('a request beside which the turn goes on (worfy-polish ticket 413)', () => {
+  const beside = (requestId: string, at = AT + 1500): AgentEvent => ({ ...(permission(requestId, 'inner', at) as Extract<AgentEvent, { type: 'permission_request' }>), background: true })
+  const question = (requestId: string, background: boolean): AgentEvent => ({
+    type: 'question_request',
+    requestId,
+    toolUseId: 'inner-q',
+    questions: [{ question: 'Which cache?', header: 'Cache', multiSelect: false, options: [{ label: 'Memory', description: '', preview: null }, { label: 'Disk', description: '', preview: null }] }],
+    ...(background ? { background } : {}),
+    at: AT + 1600,
+  })
+  const working = [prompt(), call('build', 'Bash', { description: 'Build the app' })]
+
+  it('the line names the work, with its own time, and the request after it', () => {
+    expect(main([...working, beside('r1')])).toEqual({ key: 'tool:build', text: 'Build the app · Subagent needs permission', since: AT + 1000 })
+    expect(main([...working, question('q1', true)])?.text).toBe('Build the app · Subagent waits for answer')
+    expect(main([...working, beside('r1'), done('build')])?.text).toBe('Thinking… · Subagent needs permission')
+    expect(main([...working, beside('r1'), resolved('r1')])?.text).toBe('Build the app')
+  })
+
+  it('a request the turn waits for wins, as before', () => {
+    expect(main([...working, beside('r1'), permission('r2', 'build')])).toEqual({ key: 'wait:r2', text: 'Waiting for your permission', since: AT + 1500 })
+    expect(main([...working, permission('r2', 'build'), beside('r1')])?.text).toBe('Waiting for your permission')
+    expect(main([...working, question('q1', false)])?.text).toBe('Waiting for your answer')
+  })
+
+  it('with no work to name the line is the request alone; the next turn names both, whoever asked', () => {
+    // An older worfy on a Linked machine says nothing of the background: the end of the turn tells.
+    for (const request of [beside('r1'), permission('r1', 'unseen'), permission('r1', null)]) {
+      const over = [...working, request, result()]
+      expect(main(over)?.text).toBe('Waiting for your permission')
+      expect(main([...over, prompt(AT + 20_000)])).toEqual({ key: `thinking@${AT + 20_000}`, text: 'Thinking… · Subagent needs permission', since: AT + 20_000 })
+    }
+    // Asked between two turns.
+    expect(main([...working, result(), permission('r1', null, AT + 12_000), prompt(AT + 20_000)])?.text).toBe('Thinking… · Subagent needs permission')
+  })
+})
+
 describe('without the model', () => {
   it('the module reads only the Session’s events: it imports nothing that could ask a model or the main process', () => {
     const source = readFileSync(join(__dirname, '../../src/renderer/session/agent-status.ts'), 'utf8')

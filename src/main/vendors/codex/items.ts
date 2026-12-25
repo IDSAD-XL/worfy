@@ -261,6 +261,15 @@ export class CodexItems {
   }
 
   /**
+   * Whether the thread `threadId` waits for its Subagents: a `wait` of its own runs. Codex names no thread it waits for.
+   * shortcut: a `wait` whose end Codex never sent (an interrupted turn) counts on; the turns after it then mark no
+   * quiet beside a Subagent's request, as before worfy-polish ticket 413.
+   */
+  waits(threadId: string): boolean {
+    return [...this.started.values()].some((item) => item.type === 'collabAgentToolCall' && item.tool === 'wait' && item.senderThreadId === threadId)
+  }
+
+  /**
    * A notification of another thread of the same process (a Subagent's): keeps its tool items while they
    * run, as take() does — that thread's approvals name their item only by id — and gives onUsage the
    * records of that Subagent's model responses. Its steps are its only events (worfy-agent-activity ticket
