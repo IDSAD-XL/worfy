@@ -25,12 +25,14 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
 - [x] Test-ы на каждый пункт, красные без исправления; сообщение и «continue» уходят не больше одного раза.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <changed test files>` 275 tests green, `update-wiring.test.ts` without repeats exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <changed test files>` 130 tests, green but the old first-run-only test of `update-wiring.test.ts`, which is green without repeats · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/contract/app-orchestrators-pause.test.ts --repeats 9` exit 0 · mac - · 2d67d7c63be7fb79e0000a7ff88453dee0e7e8fc
 - [x] Сборка, вытеснившая объявленный Update, упала: сообщение для X, затем `building` и `failed` для Y дают ровно одно сообщение каждому Project-у, которому сказали, и с перезапуском worfy между ними тоже.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/contract/app-orchestrators-pause.test.ts test/contract/continuity.test.ts` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
 - [x] Прежние test-ы continuity, Orchestrator-а, Update и Limits зелёные, mutant-ы красные. `docs/features/sessions.md`, `updates.md`, `orchestrator-modes.md`, `projects.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 31 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 55 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <111 test files of the touched modules>` exit 0, 63 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 2d67d7c63be7fb79e0000a7ff88453dee0e7e8fc
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
