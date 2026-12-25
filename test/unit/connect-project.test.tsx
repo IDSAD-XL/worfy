@@ -6,10 +6,11 @@
 // Attribution: the form shows the value of the draft main gave it — for a Silent draft main sets
 // off whatever the Session proposed (test/contract/projects-connect.test.ts), a Full draft carries
 // the Session's value — the value the person picks is written as picked, and the mode cannot change
-// under a draft.
+// under a draft. After a load of the window it goes on from what it told of itself (worfy-polish ticket 467).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ConnectProgress } from '../../src/renderer/projects/connect-progress'
 import type { ConnectFolder, GithubAccountsStep, ProfileDraft } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
@@ -35,11 +36,28 @@ const draft: ProfileDraft = {
 /** The draft of the same folder in Full mode, with the value the Session proposed. */
 const fullDraft: ProfileDraft = { ...draft, profile: { ...draft.profile, mode: 'full', attribution: 'on' } }
 
-const open = () =>
-  render(<ConnectProject folder={folder} harnessHome="/h" onClose={() => undefined} onConnected={() => undefined} onPickAnother={() => undefined} onFirstRun={() => undefined} />)
+/** Where the dialog last said it stands. */
+let progress: ConnectProgress | undefined
+const connected = vi.fn()
+const open = (saved?: ConnectProgress, vendorAccounts?: { claude: string }) =>
+  render(
+    <ConnectProject
+      folder={folder}
+      harnessHome="/h"
+      vendorAccounts={vendorAccounts}
+      saved={saved}
+      onProgress={(next) => (progress = next)}
+      onClose={() => undefined}
+      onConnected={connected}
+      onPickAnother={() => undefined}
+      onFirstRun={() => undefined}
+    />,
+  )
 
 beforeEach(() => {
   ipc.invoke.mockReset()
+  connected.mockReset()
+  progress = undefined
 })
 
 afterEach(cleanup)
@@ -911,5 +929,252 @@ describe('closing Add project with edits (worfy-polish 400)', () => {
     await browse()
     expect(question()).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('the dialog after a load of the window (worfy-polish 467)', () => {
+  onFakeClock()
+  const ACCOUNTS: GithubAccountsStep = {
+    status: 'accounts',
+    repos: [{ name: 'shop', host: 'github.com', slug: 'acme/shop' }],
+    skipped: [],
+    accounts: [
+      { login: 'alice', host: 'github.com', active: true, state: 'success', push: true, finish: 'pr-green-ci', reason: null },
+      { login: 'bob', host: 'github.com', active: false, state: 'success', push: true, finish: 'pr-green-ci', reason: null },
+    ],
+    selected: 'alice',
+  }
+  /** The window loads: the dialog opens over what it told last, as session storage gives it back. */
+  const reload = (over: Partial<ConnectProgress> = {}, vendorAccounts?: { claude: string }): void => {
+    const saved = JSON.parse(JSON.stringify({ ...progress, ...over })) as ConnectProgress
+    cleanup()
+    ipc.invoke.mockClear()
+    open(saved, vendorAccounts)
+  }
+  /** What the next reads of the accounts answer; every check finds nothing. */
+  const accountsAnswer = (answer: unknown): void => {
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'projects.connect.accounts' ? answer : { ok: true, value: { issues: [] } }))
+  }
+  const LOST = { ok: false, error: 'projects.connect.accounts: beta is unreachable' }
+  const last = () => checkedDrafts().at(-1)?.profile
+  const pick = (login: string): void => void fireEvent.click(within(screen.getAllByTestId('connect-github-account').find((row) => row.dataset.login === login)!).getByRole('radio'))
+  const finish = async (value: string): Promise<void> => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Finish' }))
+    await vi.waitFor(() => screen.getByRole('option', { name: value }))
+    fireEvent.click(screen.getByRole('option', { name: value }))
+  }
+  const calls = (channel: string): unknown[] => ipc.invoke.mock.calls.filter(([name]) => name === channel).map(([, input]) => input as unknown)
+
+  it('the account and the finish the person chose stay, and the first read of the accounts only checks the draft', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    pick('bob')
+    await finish('local-green')
+    await checked()
+    reload()
+    await checked()
+    expect(checkedDrafts()).toHaveLength(1)
+    expect(checkedDrafts()[0]?.profile).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'local-green' } })
+    // A read of the accounts keeps the finish chosen for bob; another account brings its own.
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'local-green' } })
+    pick('alice')
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'alice' }, workflow: { finish: 'pr-green-ci' } })
+    pick('bob')
+    await checked()
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'pr-green-ci' } })
+  })
+
+  it('gh gives no answer after one load and answers after the next: the account and the finish of the person are back', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    pick('bob')
+    await finish('local-green')
+    await checked()
+    accountsAnswer(LOST)
+    reload()
+    await checked()
+    expect(screen.getByTestId('connect-github-error').textContent).toContain('beta is unreachable')
+    expect(last()).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
+    accountsAnswer({ ok: true, value: ACCOUNTS })
+    reload()
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'local-green' } })
+    expect(isTicked(within(screen.getAllByTestId('connect-github-account')[1]!).getByRole('radio'))).toBe(true)
+  })
+
+  it('«Check again» that got no answer, then a load: the account of the person is back with the finish it allows', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    pick('bob')
+    await checked()
+    accountsAnswer(LOST)
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await checked()
+    expect(last()).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
+    accountsAnswer({ ok: true, value: ACCOUNTS })
+    reload()
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'bob' }, workflow: { finish: 'pr-green-ci' } })
+    expect(isTicked(within(screen.getAllByTestId('connect-github-account')[1]!).getByRole('radio'))).toBe(true)
+  })
+
+  it('a finish chosen for the account the step chose is back too after a read without an answer', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    await finish('local-green')
+    await checked()
+    accountsAnswer(LOST)
+    reload()
+    await checked()
+    accountsAnswer({ ok: true, value: ACCOUNTS })
+    reload()
+    await checked()
+    expect(last()).toMatchObject({ github: { account: 'alice' }, workflow: { finish: 'local-green' } })
+  })
+
+  it('«No account» picked by the person stays', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    fireEvent.click(within(screen.getByTestId('connect-github-none')).getByRole('radio'))
+    await checked()
+    reload()
+    await checked()
+    expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
+    expect(isTicked(within(screen.getByTestId('connect-github-none')).getByRole('radio'))).toBe(true)
+  })
+
+  it('an account gh does not list any more gives way to the default one', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    pick('bob')
+    await checked()
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'projects.connect.accounts' ? { ...ACCOUNTS, accounts: [ACCOUNTS.accounts[0]] } : { issues: [] } }))
+    reload()
+    await checked()
+    expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: 'alice' }, workflow: { finish: 'pr-green-ci' } })
+  })
+
+  it('a load before the accounts came: they choose as on the first opening', async () => {
+    await toForm([], new Promise<GithubAccountsStep>(() => undefined))
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'projects.connect.accounts' ? { status: 'no-gh', reason: 'gh not found' } : { issues: [] } }))
+    // The draft names no account, as the step then does: its finish still follows.
+    reload({ draft: { ...draft, profile: { ...draft.profile, workflow: { finish: 'pr-green-ci' } } } })
+    await checked()
+    expect(checkedDrafts().at(-1)?.profile).toMatchObject({ github: { account: null }, workflow: { finish: 'local-green' } })
+  })
+
+  it('a draft nobody changed is no edit after the load either', async () => {
+    await toForm([], ACCOUNTS)
+    await checked()
+    reload()
+    await checked()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: 'Discard edits' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Discard draft' })).toBeTruthy()
+  })
+
+  it('a Stop pressed before the load is asked for again', async () => {
+    ipc.invoke.mockImplementation(() => new Promise(() => undefined))
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Write draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    reload()
+    await advance(0)
+    const [followed] = calls('projects.connect.draft') as { draftId: string }[]
+    expect(followed).toMatchObject({ follow: true })
+    expect(calls('projects.connect.stop')).toEqual([{ draftId: followed?.draftId }])
+  })
+
+  it('a load in the middle of a write, with no connection lost: the same write is waited for, and its Project opened', async () => {
+    await toForm([])
+    await checked()
+    const answers = ipc.invoke.getMockImplementation()!
+    let end: (answer: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation((channel: string, input?: unknown) => (channel === 'projects.connect.write' ? new Promise((resolve) => (end = resolve)) : (answers(channel, input) as unknown)))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await advance(0)
+    const [written] = calls('projects.connect.write') as { writeId: string }[]
+    reload()
+    await checked()
+    expect(calls('projects.connect.write')).toEqual([{ writeId: written?.writeId, follow: true }])
+    expect((screen.getByRole('button', { name: 'Connecting…' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => end({ ok: true, value: { status: 'added', project: { id: 'shop-1', name: 'shop' }, notice: 'qmd was skipped.', state: {} } }))
+    expect(connected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notice: 'shop was connected while this window loaded again. qmd was skipped.' }))
+  })
+
+  /** worfy there does not know the write, and its Harness knows the folder; the accounts answer `accounts`. */
+  const writtenThere = (inspected: unknown, accounts: unknown = { ok: true, value: NO_ORIGIN }): void => {
+    ipc.invoke.mockImplementation((channel: string) =>
+      Promise.resolve(
+        channel === 'projects.connect.write' ? { ok: true, value: { status: 'unknown' } } : channel === 'projects.connect.inspect' ? { ok: true, value: inspected } : channel === 'projects.connect.accounts' ? accounts : { ok: true, value: { issues: [] } },
+      ),
+    )
+  }
+  const ADDED = { status: 'added', project: { id: 'shop-1', name: 'shop' }, notice: null, state: {} }
+
+  it('Connect after a connection lost without a load asks the Harness for a write worfy does not know, and writes nothing twice', async () => {
+    await toForm([])
+    await checked()
+    const answers = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation((channel: string, input?: unknown) => (channel === 'projects.connect.write' ? Promise.resolve({ ok: false, error: 'projects.connect.write: beta is unreachable' }) : (answers(channel, input) as unknown)))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toContain('"Connect" asks how it ended.'))
+    const [written] = calls('projects.connect.write') as { writeId: string }[]
+    writtenThere(ADDED)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(calls('projects.connect.inspect')).toEqual([{ path: '/repos/shop' }])
+    expect(calls('projects.connect.write').slice(1)).toEqual([{ writeId: written?.writeId, follow: true }])
+  })
+
+  it('the accounts chosen for the Project go with that question to the Harness', async () => {
+    await toForm([])
+    await checked()
+    writtenThere(ADDED)
+    reload({ writeId: 'w-1' }, { claude: 'claude-2' })
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(calls('projects.connect.inspect')).toEqual([{ path: '/repos/shop', vendorAccounts: { claude: 'claude-2' } }])
+  })
+
+  it.each<[string, GithubAccountsStep, unknown]>([
+    ['gives no answer', ACCOUNTS, LOST],
+    ['gives another account', NO_ORIGIN, { ok: true, value: ACCOUNTS }],
+  ])('«Nothing was written» stays when gh %s after it, and goes with «Check again»', async (_name, before, accounts) => {
+    await toForm([], before)
+    await checked()
+    let answer: (accounts: unknown) => void = () => undefined
+    writtenThere({ status: 'new', folder, harnessHome: '/h' }, new Promise((resolve) => (answer = resolve)))
+    reload({ writeId: 'w-1' })
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toContain('Nothing was written'))
+    await act(async () => answer(accounts))
+    await checked()
+    expect(screen.getByTestId('connect-message').textContent).toContain('Nothing was written')
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await checked()
+    expect(screen.queryByTestId('connect-message')).toBeNull()
+  })
+
+  it.each<[string, unknown, string, boolean]>([
+    ['cannot be asked', { ok: false, error: 'projects.connect.inspect: beta is unreachable' }, 'The connection to beta was lost: the Project may have been connected there all the same.', true],
+    ['gives no answer', { ok: false, error: 'projects.connect.inspect: beta did not answer in time' }, 'whether the Project was connected is not known', false],
+    ['cannot tell', { ok: true, value: { status: 'rejected', reason: 'The Harness could not tell.' } }, 'The Harness could not tell.', false],
+  ])('a write worfy does not know any more, and the Harness %s: the dialog says so and writes nothing by itself', async (_name, inspected, said, asksAgain) => {
+    await toForm([])
+    await checked()
+    ipc.invoke.mockImplementation((channel: string) =>
+      Promise.resolve(channel === 'projects.connect.write' ? { ok: true, value: { status: 'unknown' } } : channel === 'projects.connect.inspect' ? inspected : { ok: true, value: channel === 'projects.connect.accounts' ? NO_ORIGIN : { issues: [] } }),
+    )
+    reload({ writeId: 'w-1' })
+    await checked()
+    expect(screen.getByTestId('connect-message').textContent).toContain(said)
+    expect(calls('projects.connect.write')).toEqual([{ writeId: 'w-1', follow: true }])
+    // Connect asks for the same write again only while its end may still be told.
+    expect(progress?.writeId).toBe(asksAgain ? 'w-1' : null)
+    expect(connected).not.toHaveBeenCalled()
   })
 })

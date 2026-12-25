@@ -3,14 +3,24 @@
 // was typed in them. The shell is the real one (src/renderer/shell/AppShell.tsx), over a fake preload of this Machine.
 // "Link a machine…" of the Machines section stays the same way, and an answer that comes after its "Add project" was
 // closed or started anew changes nothing on screen (worfy-polish ticket 402). "Connect…" of Getting started opens "Add
-// project" with the Sidebar hidden too (worfy-polish ticket 406).
+// project" with the Sidebar hidden too (worfy-polish ticket 406). "Add project" comes back after a load of the window
+// (worfy-polish ticket 467; over a real link to another machine: test/contract/connect-over-link.test.tsx).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { isTicked } from './own-fields'
 
-/** A throw in the render of "Remove project…" or "Link a machine…", when a test asks for one. */
-const broken = vi.hoisted(() => ({ remove: false, link: false }))
+/** A throw in the render of "Remove project…", "Link a machine…" or "Add project", when a test asks for one. */
+const broken = vi.hoisted(() => ({ remove: false, link: false, connect: false }))
+vi.mock('../../src/renderer/projects/ConnectProject', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/renderer/projects/ConnectProject')>()
+  return {
+    ConnectProject: (props: Parameters<typeof real.ConnectProject>[0]) => {
+      if (broken.connect) throw new Error('Add project broke')
+      return <real.ConnectProject {...props} />
+    },
+  }
+})
 vi.mock('../../src/renderer/machines/LinkMachineDialog', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/renderer/machines/LinkMachineDialog')>()
   return {
@@ -45,6 +55,8 @@ beforeEach(async () => {
   vi.resetModules()
   broken.remove = false
   broken.link = false
+  broken.connect = false
+  window.sessionStorage.clear()
   answers = {
     'projects.list': LIST,
     'projects.settings.get': { actionTemplates: TEMPLATES },
@@ -64,14 +76,22 @@ beforeEach(async () => {
     on: (channel, handler) => handlers.push([channel, handler as (payload: unknown) => void]),
     off: () => undefined,
   }
+  await load()
+})
+
+/** The window loads: its modules are fresh, session storage is what it was. */
+async function load(): Promise<void> {
+  cleanup()
+  vi.resetModules()
   const { AppShell } = await import('../../src/renderer/shell/AppShell')
   render(<AppShell />)
   await waitFor(() => expect(screen.getByTestId('project-row')).toBeTruthy())
-})
+}
 
 afterEach(() => {
   cleanup()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
+  window.history.replaceState(null, '', '/')
   vi.restoreAllMocks()
 })
 
@@ -431,4 +451,90 @@ it('"Link a machine…" that fails to render leaves the rest of the shell; Reloa
   fireEvent.click(button('Reload'))
   await settle()
   expect(screen.queryByText(/Link a machine broke/)).toBeNull()
+})
+
+describe('"Add project" after a load of the window (worfy-polish 467)', () => {
+  const ACCOUNTS = { vendors: [{ vendor: 'claude', accounts: [{ id: 'claude', label: 'Work' }, { id: 'claude-2', label: 'Home' }] }] }
+
+  it('Reload on this Machine brings it back at its step with its answers, and the draft is asked for with them', async () => {
+    await openAddProject()
+    fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
+    await settle()
+    await load()
+    expect(screen.getByTestId('connect-folder').textContent).toBe('/repos/new')
+    expect(isTicked(screen.getByRole('radio', { name: /Full mode/ }))).toBe(true)
+    const invoke = vi.spyOn((globalThis as { worfy?: WorfyBridge }).worfy!, 'invoke')
+    await act(async () => void fireEvent.click(button('Write draft')))
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'projects.connect.draft').map(([, input]) => input)).toEqual([expect.objectContaining({ root: '/repos/new', mode: 'full' })])
+  })
+
+  it('the Workflow folder chosen for Silent mode stays', async () => {
+    await openAddProject()
+    answers['projects.pickFolder'] = { path: '/work/notes' }
+    await act(async () => void fireEvent.click(button('Choose…')))
+    await load()
+    expect(screen.getByTestId('connect-workflow-folder').textContent).toBe('/work/notes')
+  })
+
+  it('the accounts chosen for the Project go with the write after the load', async () => {
+    const draft = { profile: { name: 'new', mode: 'silent' }, rules: '', gate: [] }
+    answers['projects.accounts.choices'] = ACCOUNTS
+    await pressAddProject()
+    fireEvent.click(screen.getByRole('radio', { name: /Home/ }))
+    await act(async () => void fireEvent.click(button('Continue')))
+    await waitFor(() => expect(screen.getByTestId('connect-project')).toBeTruthy())
+    answers['projects.connect.draft'] = { status: 'draft', draft, issues: [] }
+    answers['projects.connect.accounts'] = { status: 'no-origin', reason: 'No repository has a GitHub origin.' }
+    answers['projects.connect.check'] = { issues: [] }
+    await act(async () => void fireEvent.click(button('Write draft')))
+    await load()
+    await waitFor(() => expect(button('Connect').hasAttribute('disabled')).toBe(false))
+    const invoke = vi.spyOn((globalThis as { worfy?: WorfyBridge }).worfy!, 'invoke')
+    await act(async () => void fireEvent.click(button('Connect')))
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'projects.connect.write').map(([, input]) => input)).toEqual([expect.objectContaining({ vendorAccounts: { claude: 'claude-2' } })])
+  })
+
+  it('a window that shows another Machine opens none; back on this Machine it is there', async () => {
+    await openAddProject()
+    window.history.replaceState(null, '', '/?machine=22222222-2222-4222-8222-222222222222')
+    cleanup()
+    vi.resetModules()
+    const { ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectWindows />)
+    await settle()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+    window.history.replaceState(null, '', '/')
+    await load()
+    expect(screen.getByTestId('connect-project')).toBeTruthy()
+  })
+
+  it('closed with Cancel, or left for another folder, it does not come back', async () => {
+    await openAddProject()
+    await act(async () => void fireEvent.click(button('Cancel')))
+    await load()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+    await openAddProject()
+    answers['projects.pickFolder'] = { path: null }
+    await act(async () => void fireEvent.click(button('Choose another folder…')))
+    await load()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+  })
+
+  it('what is not a dialog of this build is left out', async () => {
+    window.sessionStorage.setItem('worfy.addProject', '{"window":null,"progress":{"step":{"kind":"gone"}}}')
+    await load()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+  })
+
+  it('one that fails to render does not come back with Reload', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await openAddProject()
+    broken.connect = true
+    await load()
+    expect(screen.getByRole('alert').textContent).toContain('Add project broke')
+    fireEvent.click(button('Reload'))
+    await settle()
+    expect(screen.queryByText(/Add project broke/)).toBeNull()
+    expect(screen.queryByTestId('connect-project')).toBeNull()
+  })
 })
