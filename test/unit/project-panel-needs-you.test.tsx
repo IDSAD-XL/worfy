@@ -683,6 +683,52 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
     expect(field()!.value).toBe(WORDS)
   })
 
+  it('a list that comes late, older than the one shown, drops neither the words nor the choice', async () => {
+    await mount([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    emit('asks.changed', { ...listOf([permission('s-2', 'req-1')]), revision: 1 })
+    await settle()
+    expect(openOne()).toBe(TICKET)
+    expect(field()!.value).toBe(WORDS)
+  })
+
+  it('an answer on its way when another Ask is opened: back at it, Send and the options wait, and one message goes; a refusal frees the field with the words', async () => {
+    let finish: (() => void)[] = []
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    let result: unknown = { ok: false, error: 'The Session is closed' }
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : (asked.push({ channel, input }), new Promise((resolve) => finish.push(() => resolve(result)))))
+    await mount([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    const away = async () => {
+      await click(screen.getByTestId('ticket-answer-send'))
+      await click(lineButton('session:s-2:request:req-1'))
+      await click(lineButton(TICKET))
+    }
+    const ends = async () => {
+      for (const each of finish) each()
+      finish = []
+      await settle()
+    }
+    await away()
+    expect((screen.getByTestId('ticket-answer-send') as HTMLButtonElement).disabled).toBe(true)
+    expect(field()!.disabled).toBe(true)
+    await click(screen.getByTestId('ticket-answer-send'))
+    expect(sent('agent.send')).toHaveLength(1)
+    await ends()
+    expect(field()!.disabled).toBe(false)
+    expect(field()!.value).toBe(WORDS)
+
+    result = { ok: true, value: undefined }
+    await away()
+    await ends()
+    expect(sent('agent.send')).toHaveLength(2)
+    expect(field()!.value).toBe('')
+    expect(field()!.disabled).toBe(false)
+  })
+
   it('an answer that went is kept no more, and once the hub says «Sent» the next Ask opens, without the focus', async () => {
     questions('q-s-1')
     await mount([ticketAsk()])

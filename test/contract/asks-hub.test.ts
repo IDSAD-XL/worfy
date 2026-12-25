@@ -501,6 +501,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     const nodeListeners = new Set<(projectId: string) => void>()
     const workflow = new Map<string, WorkflowSubscriber>()
     const tickets = new Map<string, Ticket[]>()
+    const modelErrors = new Map<string, { code: string; message: string }>()
     const store = Object.assign(new EventEmitter<{ changed: [projectId: string] }>(), {
       list: () => {
         h.scheduleReads += 1
@@ -547,6 +548,13 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       /** A Ticket file of the Project changed: the workflow hub tells its subscribers. */
       ticketsChanged: (root: string, next: Ticket[]) => {
         tickets.set(root, next)
+        modelErrors.delete(root)
+        workflow.get(root)?.send({} as never)
+      },
+      /** `epic-status` failed on the Project: the model has the reason and no Tickets (src/main/workflow/reader.ts, readCheckout). */
+      ticketsUnread: (root: string) => {
+        tickets.set(root, [])
+        modelErrors.set(root, { code: 'timeout', message: 'epic-status did not answer in time' })
         workflow.get(root)?.send({} as never)
       },
       scheduleChanged: (projectId: string) => store.emit('changed', projectId),
@@ -574,7 +582,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
           return Promise.resolve({ tickets: tickets.get(root) ?? [] } as never)
         },
         close: (root: string) => Promise.resolve(workflow.delete(root)),
-        model: (root: string) => Promise.resolve({ tickets: tickets.get(root) ?? [] } as never),
+        model: (root: string) => Promise.resolve({ tickets: tickets.get(root) ?? [], error: modelErrors.get(root) ?? null } as never),
       } as unknown as Parts['workflow'],
       prInbox: { snapshot: (projectId) => ({ projectId, enabled: true, viewer: 'me', groups: h.prGroups }) as never, onChange: listen(prListeners) },
       acceptance: () =>
@@ -773,6 +781,36 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.ticketsChanged(projects[0]!.path, [ticket(4)])
     await pass(0)
     expect(window.sent.at(-1)?.asks.map((ask) => [ask.verb, ask.kind, ask.text])).toEqual([['Answer', 'ticket', 'Which database?']])
+  })
+
+  it('while the Tickets cannot be read the Ticket Asks stay as they were, and the first good read replaces them; before any good read there are none (worfy-polish ticket 428)', async () => {
+    const h = standIns()
+    const root = projects[0]!.path
+    const { window } = await start(h)
+    h.ticketsUnread(root)
+    await pass(SECOND)
+    expect((await asks(window, ALPHA)).asks).toEqual([])
+
+    h.ticketsChanged(root, [ticket(4)])
+    await pass(SECOND)
+    const before = (await asks(window, ALPHA)).asks
+    expect(before.map((ask) => ask.id)).toEqual(['ticket:worfy-memory/04:answer'])
+    const count = window.sent.length
+    h.ticketsUnread(root)
+    await pass(SECOND)
+    // The same Asks: nothing is sent, and a list for another reason has them too.
+    expect(window.sent).toHaveLength(count)
+    h.open = [PERMISSION]
+    h.session('s1', { type: 'permission_request' })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['permission', 'ticket'])
+
+    h.ticketsChanged(root, [ticket(5)])
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.id)).toEqual(['session:s1:request:p1', 'ticket:worfy-memory/05:answer'])
+    h.ticketsChanged(root, [])
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['permission'])
   })
 
   it('a Ticket with a Question, one with an Action and an old one each give their form; a Ticket blocked without Waits: gives no Ask (worfy-polish ticket 220)', async () => {
@@ -1000,17 +1038,20 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect([viewListeners.size, layoutListeners.size]).toEqual([0, 0])
   })
 
-  it('a read with no listener keeps nothing: the next one reads the Schedules again and dates a Session error anew', async () => {
+  it('a read with no listener keeps nothing: the next one reads the Schedules again, dates a Session error anew and has no Tickets it cannot read', async () => {
     const { askSources } = await import('../../src/main/asks/sources')
     const h = standIns()
     h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }]
     h.sessions[0] = { ...h.sessions[0]!, state: 'error' }
+    h.ticketsChanged(projects[0]!.path, [ticket(4)])
     const sources = askSources(h.parts)
     const first = await sources.read(projects[0]!)
+    h.ticketsUnread(projects[0]!.path)
     await pass(5 * SECOND)
     const second = await sources.read(projects[0]!)
     expect([first.sessions[0]?.error?.at, second.sessions[0]?.error?.at]).toEqual([T0, T0 + 5 * SECOND])
     expect([h.scheduleReads, h.historyReads]).toEqual([2, 2])
+    expect([first.tickets.length, second.tickets.length]).toEqual([1, 0])
   })
 })
 

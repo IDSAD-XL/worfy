@@ -26,16 +26,16 @@ import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
-import { useAskWords } from './ask-drafts'
+import { useAskSending, useAskWords } from './ask-drafts'
 import { sessionNodeOf } from './in-work-sources'
 import type { NeedsYouActions } from './needs-you-actions'
 
 /** `14:05`, as the Autopilot line of the Canvas writes the time of a cut-off Run. */
 const clock = (at: number): string => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)
 
-/** One answer at a time, and the refusal of the last one; `run` answers main's words, or null when it went. */
-function useAnswer(): { busy: boolean; problem: string | null; answer: (run: () => Promise<string | null>) => void } {
-  const [busy, setBusy] = useState(false)
+/** One answer of an Ask at a time, and the refusal of the last one; `run` answers main's words, or null when it went. */
+function useAnswer(projectId: string, ask: Ask): { busy: boolean; problem: string | null; answer: (run: () => Promise<string | null>) => void } {
+  const [busy, setBusy] = useAskSending(projectId, ask.id)
   const [problem, setProblem] = useState<string | null>(null)
   const answer = (run: () => Promise<string | null>): void => {
     if (busy) return
@@ -88,7 +88,7 @@ async function decideCutOff(projectId: string, how: 'resume' | 'discard'): Promi
 }
 
 function RunCutOff({ projectId, ask }: { projectId: string; ask: Ask }) {
-  const { busy, problem, answer } = useAnswer()
+  const { busy, problem, answer } = useAnswer(projectId, ask)
   return (
     <>
       <p className="w-needs-you__text">
@@ -105,7 +105,7 @@ function RunCutOff({ projectId, ask }: { projectId: string; ask: Ask }) {
 }
 
 function RunFailed({ projectId, ask, actions }: { projectId: string; ask: Ask; actions: NeedsYouActions }) {
-  const { busy, problem, answer } = useAnswer()
+  const { busy, problem, answer } = useAnswer(projectId, ask)
   if (ask.target.kind !== 'run') return null
   const { runId, epic } = ask.target
   const dismiss = async (): Promise<string | null> => {
@@ -125,7 +125,7 @@ function RunFailed({ projectId, ask, actions }: { projectId: string; ask: Ask; a
 }
 
 function SessionError({ projectId, ask, actions }: { projectId: string; ask: Ask; actions: NeedsYouActions }) {
-  const { busy, problem, answer } = useAnswer()
+  const { busy, problem, answer } = useAnswer(projectId, ask)
   const readOnly = useReadOnly()
   const [words, setWords] = useAskWords(projectId, ask.id)
   const field = useId()
@@ -175,7 +175,7 @@ function SessionError({ projectId, ask, actions }: { projectId: string; ask: Ask
 }
 
 function SessionCutOff({ projectId, ask, actions }: { projectId: string; ask: Ask; actions: NeedsYouActions }) {
-  const { busy, problem, answer } = useAnswer()
+  const { busy, problem, answer } = useAnswer(projectId, ask)
   const nodes = useLayout(projectId).state?.layout.nodes
   if (ask.target.kind !== 'session') return null
   const { sessionId } = ask.target
@@ -198,7 +198,7 @@ function SessionCutOff({ projectId, ask, actions }: { projectId: string; ask: As
 }
 
 function SideEffects({ projectId, ask, actions }: { projectId: string; ask: Ask; actions: NeedsYouActions }) {
-  const { busy, problem, answer } = useAnswer()
+  const { busy, problem, answer } = useAnswer(projectId, ask)
   if (ask.target.kind !== 'ticket') return null
   const target = ask.target
   const include = async (): Promise<string | null> => {

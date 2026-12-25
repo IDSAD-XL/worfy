@@ -416,6 +416,29 @@ describe('the question card', () => {
     expect(useAskDrafts.getState().picks).toEqual({})
   })
 
+  it.each([
+    ['one choice', [DATABASE], 'SQLite'],
+    ['switches', [CHECKS], 'Typecheck'],
+  ])('a card that comes back with nothing focused puts the focus on what is picked, so Enter sends what it stands on: %s', async (_name, questions, label) => {
+    const card = await renderCard([request(questions)])
+    // The first time, nothing is picked: the first option.
+    expect(document.activeElement).toBe(options(card)[0])
+    await click(options(card)[1]!)
+    cleanup()
+    await renderLive()
+    expect(document.activeElement).toBe(options(screen.getByTestId('question-card'))[1])
+    await key(document.activeElement as HTMLElement, 'Enter')
+    expect(answered()).toEqual([{ sessionId: 's1', requestId: 'q-1', answers: [{ selected: [label], other: null }] }])
+  })
+
+  it('a card that comes back with "Other" filled in and no option picked puts the focus there', async () => {
+    const card = await renderCard([request()])
+    fireEvent.change(within(card).getByTestId('question-other'), { target: { value: 'Redis' } })
+    cleanup()
+    await renderLive()
+    expect(document.activeElement).toBe(screen.getByTestId('question-other'))
+  })
+
   it('two cards of one request — the chat and Needs you — show the same; a card of another request shows its own', async () => {
     const { QuestionCard } = await import('../../src/renderer/session/QuestionCard')
     render(

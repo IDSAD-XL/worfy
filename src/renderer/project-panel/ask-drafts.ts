@@ -4,6 +4,8 @@
 //
 // - The choice and the words of a field, by Project and the Ask's id. Both go with the Ask, when the hub's list has it no
 //   more (asks-store.ts): an Ask of the same id that comes later is a new one.
+// - Whether an answer of an Ask is on its way, by the same: until it ended, the Ask opened again sends no second one. It
+//   ends with the call alone, not with the list.
 // - The options picked and the «Other» texts of a question, by the id of its request, for every card of it: the chat's
 //   and the one of Needs you (session/QuestionCard.tsx). They go when the request is resolved, answered or cancelled
 //   (session/store.ts), and not by the hub's list, which can be older than the question.
@@ -16,6 +18,8 @@ interface ProjectDrafts {
   chosen: string | null
   /** The field of a Ticket's answer, or of the message to a Session in error, by the Ask's id. */
   words: Readonly<Record<string, string>>
+  /** The Asks whose answer is on its way. */
+  sending: Readonly<Record<string, true>>
 }
 
 interface AskDrafts {
@@ -26,7 +30,7 @@ interface AskDrafts {
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([each]) => each !== id))
 
-const NONE: ProjectDrafts = { chosen: null, words: {} }
+const NONE: ProjectDrafts = { chosen: null, words: {}, sending: {} }
 
 export const useAskDrafts = create<AskDrafts>(() => ({ byProject: {}, picks: {} }))
 
@@ -53,7 +57,7 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
     const kept = Object.entries(held.words).filter(([id]) => here.has(id))
     if (chosen === held.chosen && kept.length === Object.keys(held.words).length) return held
-    return { chosen, words: Object.fromEntries(kept) }
+    return { ...held, chosen, words: Object.fromEntries(kept) }
   })
 }
 
@@ -61,6 +65,12 @@ export function followList(list: AskList, before: AskList | undefined): void {
 export function useAskWords(projectId: string, askId: string): [string, (words: string) => void] {
   const words = useAskDrafts((state) => state.byProject[projectId]?.words[askId] ?? '')
   return [words, (next) => change(projectId, (held) => ({ ...held, words: next === '' ? without(held.words, askId) : { ...held.words, [askId]: next } }))]
+}
+
+/** Whether an answer of an Ask is on its way, and what says so. */
+export function useAskSending(projectId: string, askId: string): [boolean, (sending: boolean) => void] {
+  const sending = useAskDrafts((state) => state.byProject[projectId]?.sending[askId] === true)
+  return [sending, (next) => change(projectId, (held) => ({ ...held, sending: next ? { ...held.sending, [askId]: true } : without(held.sending, askId) }))]
 }
 
 /** What is picked in the question of `requestId`, the same for every card of it; undefined: nothing yet. */

@@ -322,6 +322,25 @@ describe('a Session in error and one a restart cut off', () => {
     expect(words()).toBe('')
   })
 
+  it('a message on its way when the tab is changed: back at it, Send waits and one message goes', async () => {
+    let finish = () => {}
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : (asked.push({ channel, input }), new Promise((resolve) => (finish = () => resolve({ ok: true, value: undefined })))))
+    await mount(asksFrom({ sessions: [session('s-2', { error: { text: 'exited', at: NOW - HOUR } })] }))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await click(body().getByRole('button', { name: 'Send' }))
+    await click(screen.getByRole('tab', { name: 'Context' }))
+    await click(screen.getByRole('tab', { name: 'Work, 1 need you' }))
+    expect((body().getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    await click(body().getByRole('button', { name: 'Send' }))
+    expect(sent('agent.send')).toHaveLength(1)
+    finish()
+    await settle()
+    const area = body().getByLabelText('Continue the conversation') as HTMLTextAreaElement
+    expect([area.value, area.disabled]).toEqual(['', false])
+  })
+
   it('a Session a restart cut off: why worfy did not continue it, and Continue starts its Node', async () => {
     await mount(asksFrom({ sessions: [session('s-2', { restart: { reason: 'Cut off more than an hour before the start', at: NOW - HOUR } })] }))
     expect(lines().map((each) => each.getAttribute('data-kind'))).toEqual(['session-cut-off'])
