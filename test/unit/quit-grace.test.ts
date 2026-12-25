@@ -256,6 +256,19 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     expect(log).toEqual(['depart', 'halt', 'halted', 'record update', 'quit'])
   })
 
+  it('a quit during the steps of the restart the person agreed to asks nothing', async () => {
+    const { grace, calls, clock, log } = coordinator({ unsaved: () => FULL })
+    calls.sink('s1', use('t1', 'git push origin demo/01'))
+    void grace.leave('update')
+    await flush()
+    grace.beforeQuit(quitEvent())
+    expect(grace.asking).toBe(false)
+    expect(grace.view?.stage).toBe('waiting')
+    clock.advance(GRACE_MS)
+    await flush()
+    expect(log).toEqual(['depart', 'halt', 'halted', 'record update', 'quit'])
+  })
+
   it('a shutdown of the system does not wait for the answer; an answer after it changes nothing', async () => {
     const { grace, log, views } = coordinator({ unsaved: () => FULL })
     const restart = grace.mayLeave()
