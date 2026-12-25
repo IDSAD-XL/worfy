@@ -4,7 +4,7 @@
 // records and is refused for a running one or a gone folder, the Node's data keeps identifiers only
 // (ADR-0010), a busy Session is not closed, "New Orchestrator Session", and the
 // `sessions.*` channels at the IPC boundary.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -17,6 +17,7 @@ import { NodeSessions, type NodeSessionsDeps } from '../../src/main/agent/node-s
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { PRODUCT_MODEL_MESSAGE, SessionSettingsStore } from '../../src/main/agent/session-settings'
+import { BindingStore } from '../../src/main/layout/bindings'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
 import { familyLinksOf, familyOf } from '../../src/renderer/canvas/family'
 import type { AgentEventEnvelope } from '../../src/shared/agent/events'
@@ -83,8 +84,10 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
   /** Events and views in the order main sent them: `event:<type>` (`event:state:<state>`), `view:<state>`. */
   const order: string[] = []
   const settings = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
+  const bindings = new BindingStore((projectId) => join(scratch, 'data', projectId))
   const sessions = new NodeSessions({
     layout,
+    bindings,
     projectPath: () => repo,
     registry,
     settings,
@@ -112,7 +115,7 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
     return found
   }
   const until = (nodeId: string, state: SessionNodeView['state']) => vi.waitFor(() => expect(view(nodeId).state).toBe(state), { timeout: ms(2000) })
-  return { layout, registry, requests, claude, broadcast, published, order, settings, sessions, nodes, node, view, until }
+  return { layout, bindings, registry, requests, claude, broadcast, published, order, settings, sessions, nodes, node, view, until }
 }
 
 /** A read-only Node of ticket 14 for a Session started in a terminal. */
@@ -318,6 +321,114 @@ describe('Resume', () => {
       'running-1': { resumable: false, reason: 'desktop', label: 'Still running in Claude desktop' },
       nowhere: { resumable: false, reason: 'unknown', label: 'No transcript of this Session' },
     })
+  })
+})
+
+describe('the Binding of a Session Node over /clear (worfy-polish ticket 422)', () => {
+  const ticket = (num: number) => ({ kind: 'ticket' as const, epic: 'demo', num })
+  const of = (sessionId: string) => ({ sessionId, agentId: null })
+  type Harness = ReturnType<typeof harness>
+
+  /** The Session of a new Node after its first turn: its conversation has an id. */
+  async function begun(script: string) {
+    const h = harness({ script })
+    const { nodeId } = h.sessions.create(PROJECT)
+    await h.until(nodeId, 'idle')
+    h.registry.get(h.view(nodeId).sessionId).send('hello')
+    await vi.waitFor(() => expect(h.view(nodeId)).toMatchObject({ state: 'idle', sdkSessionId: expect.any(String) }), { timeout: ms(2000) })
+    return { h, nodeId, first: h.view(nodeId).sdkSessionId! }
+  }
+
+  /** Sends `/clear` and waits for the conversation `next` on the Node. */
+  async function clear(h: Harness, nodeId: string, next: string): Promise<void> {
+    h.registry.get(h.view(nodeId).sessionId).send('/clear')
+    await vi.waitFor(() => expect(h.node(nodeId).data.sessionId).toBe(next), { timeout: ms(2000) })
+    await h.until(nodeId, 'idle')
+  }
+
+  it('the manual Binding goes to the new conversation and stays with the old one; a Subagent keeps its own', async () => {
+    const { h, nodeId, first } = await begun('clear')
+    h.bindings.set(PROJECT, of(first), ticket(5))
+    h.bindings.set(PROJECT, { sessionId: first, agentId: 'a1' }, ticket(6))
+    const before = h.bindings.get(PROJECT).bindings
+    // Bound before the Node names the new conversation: no reader of the Layout finds it without its Binding.
+    const seen: unknown[] = []
+    h.layout.onChange(() => {
+      if (h.node(nodeId).data.sessionId === 'cleared-1') seen.push(h.bindings.get(PROJECT).bindings.length)
+    })
+    await clear(h, nodeId, 'cleared-1')
+    expect(h.bindings.get(PROJECT).bindings).toEqual([...before, { ...of('cleared-1'), target: ticket(5) }])
+    expect(seen).toEqual([3])
+  })
+
+  it('a launch Binding stays with the conversation it started, alone or next to a manual one', async () => {
+    const launched = await begun('clear')
+    launched.h.bindings.setLaunch(PROJECT, of(launched.first), ticket(5))
+    const launch = { ...of(launched.first), target: ticket(5), source: 'launch' }
+    await clear(launched.h, launched.nodeId, 'cleared-1')
+    expect(launched.h.bindings.get(PROJECT).bindings).toEqual([launch])
+
+    const both = await begun('clear')
+    both.h.bindings.setLaunch(PROJECT, of(both.first), ticket(5))
+    both.h.bindings.set(PROJECT, of(both.first), ticket(8))
+    await clear(both.h, both.nodeId, 'cleared-1')
+    expect(both.h.bindings.get(PROJECT).bindings.filter((each) => each.sessionId === 'cleared-1')).toEqual([{ ...of('cleared-1'), target: ticket(8) }])
+  })
+
+  it('a second /clear carries what the Node is bound to by then', async () => {
+    const { h, nodeId, first } = await begun('clear-twice')
+    h.bindings.set(PROJECT, of(first), ticket(5))
+    await clear(h, nodeId, 'cleared-1')
+    h.bindings.set(PROJECT, of('cleared-1'), ticket(8))
+    await clear(h, nodeId, 'cleared-2')
+    expect(h.bindings.get(PROJECT).bindings).toEqual([
+      { ...of(first), target: ticket(5) },
+      { ...of('cleared-1'), target: ticket(8) },
+      { ...of('cleared-2'), target: ticket(8) },
+    ])
+  })
+
+  it('"Remove binding" after /clear is not undone by the next /clear', async () => {
+    const { h, nodeId, first } = await begun('clear-twice')
+    h.bindings.set(PROJECT, of(first), ticket(5))
+    await clear(h, nodeId, 'cleared-1')
+    h.bindings.remove(PROJECT, of('cleared-1'))
+    await clear(h, nodeId, 'cleared-2')
+    expect(h.bindings.get(PROJECT).bindings).toEqual([{ ...of(first), target: ticket(5) }])
+  })
+
+  it.each([
+    ['a resumed conversation keeps both its Bindings', 'turn', [FINISHED]],
+    ['/clear as the first message carries the manual one', 'clear-first', [FINISHED, 'cleared-1']],
+  ])('after a restart of worfy %s', async (_name, script, bound) => {
+    savedLayout([{ id: 'live-1', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', sessionId: FINISHED } }])
+    const h = harness({ script, claude: { live: [], history: [{ sessionId: FINISHED, cwd: worktree }] } })
+    h.bindings.setLaunch(PROJECT, of(FINISHED), ticket(7))
+    h.bindings.set(PROJECT, of(FINISHED), ticket(5))
+    await h.sessions.start(PROJECT, 'live-1')
+    h.registry.get(h.view('live-1').sessionId).send('/clear')
+    await vi.waitFor(() => expect(h.view('live-1').sessionId).toBe(bound.at(-1)), { timeout: ms(2000) })
+    await h.until('live-1', 'idle')
+    // Read again from the disk, as the next start of worfy does.
+    const stored = harness().bindings.get(PROJECT).bindings
+    expect(stored).toEqual([{ ...of(FINISHED), target: ticket(7), source: 'launch' }, ...bound.map((id) => ({ ...of(id), target: ticket(5) }))])
+  })
+
+  it('a Binding that cannot be written leaves the Session working, and the log says so without the Ticket', async () => {
+    const { h, nodeId, first } = await begun('clear')
+    h.bindings.set(PROJECT, of(first), { kind: 'epic', epic: 'secret-epic' })
+    const file = h.bindings.file(PROJECT)
+    // A folder with a file in it where bindings.json should be: the rename over it fails on every system.
+    rmSync(file)
+    mkdirSync(file)
+    writeFileSync(join(file, 'in-the-way'), '')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await clear(h, nodeId, 'cleared-1')
+    expect(h.view(nodeId)).toMatchObject({ state: 'idle', error: null, sdkSessionId: 'cleared-1' })
+    const said = warn.mock.calls.filter(([message]) => String(message).includes('could not keep the manual Binding'))
+    warn.mockRestore()
+    expect(said).toHaveLength(1)
+    expect(said[0]!.map(String).join(' ')).not.toContain('secret-epic')
   })
 })
 

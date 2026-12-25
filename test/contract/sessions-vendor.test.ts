@@ -20,6 +20,7 @@ import { NodeSessions, signInRefusal, type KnownSessions } from '../../src/main/
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
+import { BindingStore } from '../../src/main/layout/bindings'
 import { LayoutStore } from '../../src/main/layout/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import type { AccountConnection } from '../../src/main/vendors/account'
@@ -122,8 +123,10 @@ function harness(options: Options = {}) {
     },
   })
   registries.push(registry)
+  const bindings = new BindingStore((projectId) => join(scratch, 'data', projectId))
   const sessions = new NodeSessions({
     layout,
+    bindings,
     projectPath: () => repo,
     // As the app reads it (app-node-sessions.ts): the Project's settings.json.
     defaultVendor: () => readProjectSettings(dataDir, 'plugin').defaultVendor,
@@ -154,7 +157,7 @@ function harness(options: Options = {}) {
       return []
     }
   }
-  return { layout, registry, sessions, dataDir, asked, claudeRequests, codexLog, node, view, until, nodes: () => layout.get(PROJECT).layout.nodes }
+  return { layout, bindings, registry, sessions, dataDir, asked, claudeRequests, codexLog, node, view, until, nodes: () => layout.get(PROJECT).layout.nodes }
 }
 
 function savedLayout(nodes: Record<string, unknown>[]): void {
@@ -202,6 +205,23 @@ describe('the Vendor of a Session Node', () => {
     expect(h.codexLog().filter((each) => each.method === 'thread/resume').map((each) => each.params?.threadId)).toEqual([THREAD])
     expect(h.claudeRequests).toEqual([])
     expect(h.node('codex-1').data).toStrictEqual({ origin: 'worfy', vendor: 'codex', sessionId: THREAD })
+  })
+
+  it('a Codex Node that goes on with another thread keeps its manual Binding, not the launch one (worfy-polish ticket 422)', async () => {
+    const before = '019a4b2c-0421-7000-8000-000000000421'
+    // The thread test/fixtures/codex-scripts/resume-other-thread.jsonl answers with.
+    const after = '019a4b2c-0422-7000-8000-000000000422'
+    savedLayout([{ id: 'codex-1', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'codex', sessionId: before } }])
+    const h = harness({ codexScript: 'resume-other-thread', codexThreads: [{ sessionId: before, cwd: repo }] })
+    const manual = { sessionId: before, agentId: null, target: { kind: 'ticket' as const, epic: 'demo', num: 5 } }
+    const launch = { sessionId: before, agentId: null, target: { kind: 'epic' as const, epic: 'demo' }, source: 'launch' }
+    h.bindings.set(PROJECT, manual, manual.target)
+    h.bindings.setLaunch(PROJECT, launch, launch.target)
+    await h.sessions.start(PROJECT, 'codex-1')
+    await h.until('codex-1', 'idle')
+    h.registry.get(h.view('codex-1').sessionId).send('go on')
+    await vi.waitFor(() => expect(h.node('codex-1').data.sessionId).toBe(after), { timeout: ANSWER_MS })
+    expect(h.bindings.get(PROJECT).bindings).toEqual([manual, launch, { ...manual, sessionId: after }])
   })
 
   it('a Codex thread its Vendor does not know is refused by the rule of Resume, and nothing starts', async () => {

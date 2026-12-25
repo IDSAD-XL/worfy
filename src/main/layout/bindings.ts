@@ -10,6 +10,11 @@
 // with `source: 'launch'` (setLaunch). Such a Binding is weaker than the manual one only, and
 // "Remove binding" does not touch it. The rest of a Binding — the signals of the agent's work — is
 // not stored: it is read from the transcripts each time (ADR 0002).
+//
+// A Binding names a conversation, by its session id, while the user binds the Node that shows it. So when another
+// conversation begins on a Session Node (`/clear`), the manual Binding is copied to its id (carryManual, called by
+// src/main/agent/node-sessions.ts; worfy-polish ticket 422). The launch one says what the conversation before it was
+// started for, and stays with that one.
 import { join } from 'node:path'
 import { z } from 'zod'
 import { sameTarget, type BindingTarget } from '../../shared/binding/resolve'
@@ -69,6 +74,18 @@ export class BindingStore {
       projectId,
       current.filter((binding) => !mine(binding)),
     )
+  }
+
+  /**
+   * The Node of Session `from` shows the conversation `to` from now on: `from`'s manual Binding is copied to `to`, and
+   * stays under `from` too, where the history names the Ticket of the conversation before. The launch Binding of `from`
+   * and the Bindings of its Subagents are not copied, and a manual Binding `to` already has is kept.
+   */
+  carryManual(projectId: string, from: string, to: string): ManualBindings {
+    const manualOf = (sessionId: string) => this.bindings(projectId).find((binding) => sameAgent(binding, { sessionId, agentId: null }) && !isLaunchBinding(binding))
+    const manual = manualOf(from)
+    if (manual === undefined || manualOf(to) !== undefined) return this.get(projectId)
+    return this.set(projectId, { sessionId: to, agentId: null }, manual.target)
   }
 
   private put(projectId: string, agent: BindingAgent, target: BindingTarget, launch: boolean): ManualBindings {
