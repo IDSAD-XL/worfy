@@ -61,7 +61,7 @@ Code: `src/main/first-run/checks.ts:553-557` · key lines: 554, 556
 
 ## 5. Одна Wave Epic-а за раз
 
-Code: `src/main/actions/sent-waves.ts:63-73` · key lines: 65, 67, 68
+Code: `src/main/actions/sent-waves.ts:65-75` · key lines: 67, 69, 70
 
 ```ts
     if (session !== null) {
@@ -81,16 +81,16 @@ Code: `src/main/actions/sent-waves.ts:63-73` · key lines: 65, 67, 68
 - Почему здесь: ticket требует отказа, пока Wave в очереди или идёт, и чтобы законченная или убранная из очереди не мешала.
 - Без него: пока Orchestrator не взял Ticket-ы, второй клик отправляет тот же текст. Без `before` dev server, запущенный до Wave, держал бы отказ, пока работает.
 - Требование: [Что происходит и что делаем](../issues/452-health-rows-results-and-second-run-wave.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: «continue» для Wave без фоновых задач считается другим сообщением, и следующий клик пройдёт. Задача, о которой человек попросил, пока живы задачи Wave, считается её задачей; отказ её называет. Restart worfy память о Wave стирает.
+- Риски и пробелы test-ов: «continue» для Wave без фоновых задач считается другим сообщением, и следующий клик пройдёт. Задача, о которой человек попросил, пока живы задачи Wave, считается её задачей; отказ её называет. Драйвер Codex о фоновых задачах не сообщает: там Wave кончается со своим turn-ом. Restart worfy память о Wave стирает.
 
 ## 6. Отказ до отправки
 
-Code: `src/main/actions/launch.ts:513-523` · key lines: 514, 515, 517
+Code: `src/main/actions/launch.ts:523-533` · key lines: 524, 525, 527
 
 ```ts
     const key = JSON.stringify([projectId, epic])
     const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
-    if (now !== null) throw new Error(waveUnderWayHint(epic, now))
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
     // Taken before the first await: of two clicks that arrive together one sends.
     this.sendingWaves.add(key)
     try {
@@ -101,7 +101,7 @@ Code: `src/main/actions/launch.ts:513-523` · key lines: 514, 515, 517
     }
 ```
 
-- Что делает: отказывает с причиной: отправляется, в очереди, идёт или остались такие-то фоновые задачи; из двух одновременных кликов проходит один.
+- Что делает: отказывает с причиной: отправляется, в очереди, идёт или остались такие-то фоновые задачи; из двух одновременных кликов проходит один. Длинное имя задачи сначала маскируется, потом обрезается: обрезанный token на связанной машине остался бы виден.
 - Почему здесь: ticket называет `launch.ts`; кнопка и Command palette вызывают этот метод, Autopilot — другой.
 - Без него: два клика подряд успевают оба дойти до отправки.
 - Требование: [Что происходит и что делаем](../issues/452-health-rows-results-and-second-run-wave.md#что-происходит-и-что-делаем)
@@ -146,7 +146,7 @@ Code: `src/main/results/sources.ts:451-457` · key lines: 455
 
 ### 2. Wave стояла в очереди, и человек убрал её оттуда, пока Orchestrator занят другим. Почему следующий клик проходит?
 Ответ: текста в очереди нет, а turn этой Wave не начинался, поэтому занятый Orchestrator ей не засчитывается.
-Строки: `src/main/actions/sent-waves.ts:63-73`
+Строки: `src/main/actions/sent-waves.ts:65-75`
 
 ### 3. Почему в `savedOf` проверяется `null`, а не просто отсутствие записи?
 Ответ: отсутствие записи значит, что за Project-ом никто не следит; сохранённое тогда не сбросит ни одно событие.

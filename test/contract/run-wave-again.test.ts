@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActionLauncher, waveUnderWayHint, type LaunchDeps } from '../../src/main/actions/launch'
+import { errorTextForLinked } from '../../src/main/agent/client-events'
 import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { errorForLinked, setErrorMasking } from '../../src/main/link/caller'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { MaskingStore } from '../../src/main/masking/store'
@@ -60,6 +62,7 @@ const live = (tasks: Record<string, string>): object => ({
 })
 
 afterEach(() => {
+  setErrorMasking((_input, error) => error)
   registry?.closeAll()
   registry = undefined
   removeTestTree(scratch)
@@ -101,6 +104,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
   const launcher = new ActionLauncher(deps)
   return {
     launcher,
+    sessions,
     another: start,
     run: (epic = 'alpha') => launcher.runWave(PROJECT, epic),
     session: () => session,
@@ -234,6 +238,55 @@ describe('Run wave again while its Wave is under way', () => {
     w.endTask()
     await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
     expect(await w.run()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('a task from before the Wave that ended and works again under its id holds the Wave', async () => {
+    const [wait, init, ...end] = turn()
+    const w = await world(script('again', [...turn({ helper: 'Look into the flaky test' }), wait!, init!, live({}), live({ helper: 'Fix the flaky test' }), ...end, ...turn()]))
+    w.session().send('Look into the flaky test')
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await w.run()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ description: 'Fix the flaky test' }]), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await expect(w.run()).rejects.toThrow(tasksHold('"Fix the flaky test"'))
+  })
+
+  it('the text of the Wave typed by hand while its tasks live: they still hold it', async () => {
+    const w = await world(script('typed', [...turn({ watch: 'Watch the CI' }), ...turn(), ...turn()]))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    w.session().send(ALPHA)
+    w.endTurn()
+    await w.idle()
+    await expect(w.run()).rejects.toThrow(tasksHold('"Watch the CI"'))
+  })
+
+  // An invented token of the right shape: cut in two, it is one no longer, and what masks a Linked machine's error misses it.
+  it.each([
+    ['across the 60th character of a name', 'Push the release branch with the token ', ''],
+    ['after a hidden character of a short name', '\u001b', ''],
+    ['beside characters that reorder or ring', 'Use ', ' \u202e\u0007'],
+  ])('a token %s: a Linked machine gets none of it, and no hidden character is left', async (_where, before, after) => {
+    const token = `gh${'p'}_${'a1B2c3D4'.repeat(5).slice(0, 36)}`
+    const w = await world(script('token', turn({ push: `${before}${token}${after}` })), 'Zorblax')
+    setErrorMasking((input, error) => errorTextForLinked(w.sessions, [{ id: PROJECT, path: scratch }], input, error))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    const refused = await w.run().then(
+      () => '',
+      (error: unknown) => (error as Error).message,
+    )
+    expect(refused).toMatch(/still has background tasks at work: ".+"\. Wait/)
+    // The adapter masks it once more, by the input of the call.
+    const there = errorForLinked({ projectId: PROJECT, epic: 'alpha' }, refused)
+    expect(there).toContain('‹API_KEY_1›')
+    expect(there).not.toContain(token.slice(0, 8))
+    expect(there).not.toMatch(/[\p{Cc}\p{Cf}]/u)
   })
 
   it('clicks on two Epics at once: both go', async () => {

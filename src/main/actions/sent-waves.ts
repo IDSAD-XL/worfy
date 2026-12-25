@@ -8,7 +8,8 @@
 // never began, so it holds nothing. Autopilot's Waves are not here: a click is refused while it runs.
 // shortcut: a "continue" (Auto-continue, or typed by the person) of a Wave with no background tasks counts as another
 // message, so the next click is not refused; tell the two apart when such a Wave is sent twice. And a task the person
-// asks for while tasks of the Wave live counts as the Wave's: the refusal names it.
+// asks for while tasks of the Wave live counts as the Wave's: the refusal names it. The driver of Codex tells of no
+// background tasks, so there a Wave ends with its turn.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { SessionState, AgentEvent } from '../../shared/agent/events'
 import type { Session } from '../agent/session'
@@ -29,7 +30,7 @@ interface SentWave {
   epic: string
   /** The text as the queue and the `prompt` event have it, masked. */
   text: string
-  /** The ids of the background tasks that lived when its turn began; null — it waits in the queue. */
+  /** The ids of the background tasks that lived when its turn began and have not ended since; null — it waits in the queue. */
   before: ReadonlySet<string> | null
 }
 
@@ -51,6 +52,7 @@ export class SentWaves {
     this.waves.set(JSON.stringify([projectId, epic]), { projectId, epic, text, before: delivery === 'sent' ? idsNow(this.deps.session(projectId)) : null })
     this.stop ??= this.deps.observe((sessionId, event) => {
       if (event.type === 'prompt') this.prompted(sessionId, event.text)
+      else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
     })
   }
 
@@ -78,8 +80,19 @@ export class SentWaves {
     for (const [key, wave] of this.waves) {
       const session = this.deps.session(wave.projectId)
       if (session?.id !== sessionId) continue
+      // The same text typed by hand while tasks of the Wave live does not make them old.
+      if (wave.before !== null && tasksSince(session, wave.before).length > 0) continue
       if (wave.text === text) wave.before = idsNow(session)
-      else if (wave.before !== null && tasksSince(session, wave.before).length === 0) this.forget(key)
+      else if (wave.before !== null) this.forget(key)
+    }
+  }
+
+  /** A task from before the Wave that ended and works again, under the same id, works for the Wave. */
+  private tasksChanged(sessionId: string, tasks: readonly BackgroundTask[]): void {
+    const live = new Set(tasks.map((task) => task.taskId))
+    for (const wave of this.waves.values()) {
+      if (wave.before === null || this.deps.session(wave.projectId)?.id !== sessionId) continue
+      wave.before = new Set([...wave.before].filter((id) => live.has(id)))
     }
   }
 

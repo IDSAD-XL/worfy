@@ -95,9 +95,11 @@ import {
   type ProjectSettings,
 } from '../../shared/projects/action-templates'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
+import { visible } from '../../shared/visible'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { Session } from '../agent/session'
-import { workflowIdentifiers } from '../agent/session/masking'
+import { cutMasked, workflowIdentifiers } from '../agent/session/masking'
+import { errorForLinked } from '../link/caller'
 import { SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
@@ -258,20 +260,28 @@ export const AUTOPILOT_RUNNING_HINT = 'Autopilot is running in this Project: sto
 /** The longest name of a background task in a refusal. */
 const TASK_NAME_MAX = 60
 
-/** A background task as the app names it elsewhere, in one short line; what Masking replaced in it stays replaced. */
-function taskName({ description, taskType, taskId }: BackgroundTask): string {
+/**
+ * A background task as the app names it elsewhere, in one short line with its hidden characters spelled out. A name this
+ * changes is masked whole first: the masking of the error for a Linked machine would miss a value cut in two, or one with
+ * a spelled out character before it.
+ */
+function taskName({ description, taskType, taskId }: BackgroundTask, mask: (text: string) => string): string {
   const name = (description ?? '').replace(/\s+/g, ' ').trim() || taskType || taskId
-  const chars = [...name]
-  return chars.length > TASK_NAME_MAX ? `${chars.slice(0, TASK_NAME_MAX - 1).join('')}…` : name
+  if (name.length <= TASK_NAME_MAX && visible(name) === name) return name
+  const shown = visible(mask(name))
+  return shown.length > TASK_NAME_MAX ? `${cutMasked(shown, TASK_NAME_MAX - 1)}…` : shown
 }
 
-/** Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue, runs or left tasks at work. */
-export function waveUnderWayHint(epic: string, now: 'sending' | WaveNow): string {
+/**
+ * Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue, runs or left
+ * tasks at work. `mask` — what masks the error of a Linked machine's call.
+ */
+export function waveUnderWayHint(epic: string, now: 'sending' | WaveNow, mask: (text: string) => string = (text) => text): string {
   if (now === 'sending') return `A Wave of ${epic} is already being sent to the Orchestrator`
   if (now === 'queued') return `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
   if (now === 'running') return `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
   const [first, ...more] = now.tasks
-  const named = first === undefined ? '' : `: "${taskName(first)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
+  const named = first === undefined ? '' : `: "${taskName(first, mask)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
   return `The last Wave of ${epic} still has background tasks at work${named}. Wait for them to end, or ask the Orchestrator to stop them`
 }
 
@@ -512,7 +522,7 @@ export class ActionLauncher {
     if (this.autopilot?.running(projectId) === true) throw new Error(AUTOPILOT_RUNNING_HINT)
     const key = JSON.stringify([projectId, epic])
     const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
-    if (now !== null) throw new Error(waveUnderWayHint(epic, now))
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
     // Taken before the first await: of two clicks that arrive together one sends.
     this.sendingWaves.add(key)
     try {
