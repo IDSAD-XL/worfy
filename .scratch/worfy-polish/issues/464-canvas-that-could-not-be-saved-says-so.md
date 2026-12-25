@@ -21,9 +21,12 @@ Source: остаток scan-а Canvas от 2026-12-24, перечитан в к�
 
 ## Готово, когда
 
-- [ ] Test-ы на пункты 1–4, красные без исправления: запись, которая отказывает и потом проходит; два Project-а, отказ у одного; удаление Project-а с незаписанным Layout.
-- [ ] Окно Linked machine не получает чужой toast, а в тексте нет пути. Прежние test-ы Layout зелёные, mutant-ы красные.
-- [ ] `docs/features/canvas.md` и `docs/features/storage-and-diagnostics.md` говорят то же, что код.
+- [x] Test-ы на пункты 1–4, красные без исправления: запись, которая отказывает и потом проходит; два Project-а, отказ у одного; удаление Project-а с незаписанным Layout.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 7 changed test files exit 0; without the change of src all 12 new tests of the Layout store are red · mac - · 778dc6ff21494dc32759b3dc787e11c192a595a1
+- [x] Окно Linked machine не получает чужой toast, а в тексте нет пути. Прежние test-ы Layout зелёные, mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 151 test files of the touched modules exit 0; 20 mutants red, one of them a channel open to a Linked machine; `pnpm typecheck` exit 0 · mac - · 778dc6ff21494dc32759b3dc787e11c192a595a1
+- [x] `docs/features/canvas.md` и `docs/features/storage-and-diagnostics.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/feature-docs-lag.test.ts` exit 0; canvas.md, storage-and-diagnostics.md and projects.md read against the code · mac - · 778dc6ff21494dc32759b3dc787e11c192a595a1
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -31,3 +34,22 @@ Source: остаток scan-а Canvas от 2026-12-24, перечитан в к�
 - `src/main/layout/store.ts`, `src/main/layout/viewports.ts`, `src/main/ipc/layout.ts`, `src/main/ipc/projects.ts`
 - `src/shared/ipc/layout.ts` (событие для окна), `src/renderer/canvas/`
 - `test/contract/layout-store.test.ts`
+
+## Итог
+
+- **Все четыре пункта подтверждены красными test-ами**: на коде до исправления 12 новых test-ов `layout-store.test.ts` красные. Часть из них краснеет уже на отсутствующем методе; сами правила держат mutant-ы.
+- **Отказ виден.** `LayoutStore` сообщает об отказе записи один раз (`onSaving`), и снова, только если сменилась причина. Каждое окно этой Machine получает `layout.saving` и показывает error toast «The Canvas of … could not be saved: the disk is full. …» с именем Project-а, какой бы Project ни был открыт. Причина — слова по коду ошибки (`saveFailure`), а не текст ошибки: в нём путь. Окно, открытое позже, спрашивает `layout.unsaved`. Оба channel-а `local`: Linked machine их не получает.
+- **Повтор.** `SaveRetry` (`src/main/layout/save-retry.ts`): 5 секунд, дальше пауза удваивается до 10 минут, как у конца run-а в Schedules. Правка по-прежнему пробует записать сразу и паузу не сдвигает. Запись прошла — тот же toast говорит «The Canvas of … is saved.» и уходит сам. Камеры повторяются тем же классом, без toast-а.
+- **Удаление Project-а.** «Remove from list» и «Remove project…» отказывают с причиной, Project остаётся в списке. «Remove project…» проверяет запись до закрытия Session и ещё раз перед `project-connect --remove`. Выход есть и при полном диске: окно предлагает «Remove and lose the changes» и называет потерю (текст заметок, новые Node-ы, их места). Повторная попытка — «Try again» в окне «Remove project…».
+- **Выход.** `flushAll` ждёт занятый файл на Windows через `moveWhenFree`, не дольше секунды на все Project-ы вместе (`QUIT_WAIT_MS`), и пробует каждый.
+
+Что стоит знать:
+
+- На Windows обычная запись, впервые встретившая занятый файл, тоже ждёт до полсекунды: иначе antivirus, который держит файл мгновение, давал бы ложный toast. Следующие попытки не ждут, main не стоит на каждой правке.
+- Правка, сделанная, пока идёт `project-connect --remove`, и не записанная, оставляет Project в списке уже без Profile-а; отказ это говорит и отсылает к «Remove from list».
+- Удаление Demo project не изменилось: его папка данных удаляется вместе с Canvas.
+- Linked machine со старым worfy не знает `loseCanvas` и удаляет Project по-старому, без вопроса.
+
+Проверено: 151 test-файл затронутых модулей; изменённые test-файлы с `--repeats 9`; `pnpm typecheck`; eslint изменённых файлов — всё exit 0. 20 mutant-ов красные; один сначала выжил (повтор после удаления Project-а), test дополнен.
+
+Не проверено: окно приложения и вид окон на экране, e2e, настоящий полный диск, Windows (её проверит CI). Весь набор и gate fast по брифу не запускались.
