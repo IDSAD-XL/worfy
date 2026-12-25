@@ -838,7 +838,7 @@ describe('Limits from terminal (Windows)', () => {
       installHarness: () => Promise.reject(new Error('not in this test')),
       projects: () => Promise.resolve([]),
       binDir: join(root, 'bin'),
-      limits: { settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] },
+      limits: () => ({ settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] }),
     }).run('limits-bridge')
     return { result, asked }
   }

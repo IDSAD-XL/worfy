@@ -231,7 +231,7 @@ export class LimitsWait {
     this.rateLimitedValue = rateLimited
     if (since === null) return
     this.since = since
-    this.onlyRateLimited = rateLimited
+    this.refusedBy = { limits: !rateLimited, api: rateLimited }
   }
 
   /** When the current wait began: its first refusal, in ms; null when none goes on. */
