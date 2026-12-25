@@ -10,28 +10,52 @@ Kind: pr · Epic: worfy-polish · Ticket: 429 · PR: - · Language: ru
 
 ## 2. Поле ушло с экрана — текст записывается
 
-Code: `src/renderer/pr-inbox/DraftThread.tsx:190-199` · key lines: 193, 195, 196
+Code: `src/renderer/pr-inbox/DraftThread.tsx:201-212` · key lines: 204, 206, 209
 
 ```tsx
     keepTyped.current = () => {
       for (const each of typed) {
         const item = holder(typedNote(each), items)
-        if (item === undefined || item.body === each.text) continue
-        // A blur, a Send or a Discard has taken this very text to main already.
-        const taken = [...calls.current].flat().some((call) => call.text === each.text && call.item.kind === item.kind && call.item.threadId === item.threadId)
-        if (!taken) void keepLeft(pull, refOf(item), each.text)
+        if (each.text === (item?.body ?? each.base)) continue
+        // A blur, a Send or a Discard has taken this very text to main already: its answer decides (settle).
+        if ([...calls.current].flat().some((call) => carries(call, each))) left.current = [...left.current, each]
+        // A draft the last read does not have (the read failed, or the Session wrote another one): main looks in the
+        // file as it is now, and refuses when the draft is not there.
+        else void keepLeft(pull, item === undefined ? { index: each.index, kind: each.kind, threadId: each.threadId, base: each.base } : refOf(item), each.text)
       }
     }
   })
 ```
 
-- Что делает: при уходе панели или смене PR проходит по набранным текстам. Те, что отличаются от черновика и ещё не отданы в main, записывает через `prInbox.saveDraft`; toast говорит, сохранён ли текст.
+- Что делает: при уходе панели или смене PR проходит по набранным текстам. Те, что отличаются от черновика, записывает через `prInbox.saveDraft`, и toast говорит, сохранён ли текст. Те, что уже везёт идущий вызов, запоминает: решит его ответ. Если черновика в последнем чтении нет, main ищет его в файле сам.
 - Почему здесь: файл назван в ticket-е. Панель не удерживается на ушедшем PR: прежний test требует перехода к следующему.
 - Без него: слитый или закрытый PR уносил бы набранный ответ без следа.
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: закрытие самого окна не проверялось; проверено в test-ах компонентов, не в окне Electron.
 
-## 3. Profile не прочитался — это не «аккаунта нет»
+## 3. Отказ, который пришёл после ухода панели
+
+Code: `src/renderer/pr-inbox/DraftThread.tsx:256-264` · key lines: 260, 261, 263
+
+```tsx
+  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): void =>
+    about.forEach((call, at) => {
+      const mine = left.current.filter((each) => carries(call, each))
+      if (mine.length === 0) return
+      const reason = whyNot(at)
+      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return
+      left.current = left.current.filter((each) => !mine.includes(each))
+      if (reason !== null) sayNotKept(pull, call.text, reason)
+    })
+```
+
+- Что делает: когда вызов закончился, проверяет тексты, которые он вёз при уходе панели. Сохранённый забывает; о том, которого не сохранил ни один вызов, говорит toast с «Copy the reply».
+- Почему здесь: review нашёл, что такой отказ пропадал: ответ вызова после ухода панели не смотрели.
+- Без него: Session переписала черновик, человек правит ответ и открывает другой PR — текст пропадал бы молча.
+- Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: main в test-ах — fake; Send, который не дошёл до GitHub, но сохранил текст в файле, после ухода панели не сообщается.
+
+## 4. Profile не прочитался — это не «аккаунта нет»
 
 Code: `src/main/workflow/profile.ts:708-710` · key lines: 710
 
@@ -47,7 +71,7 @@ Code: `src/main/workflow/profile.ts:708-710` · key lines: 710
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: registry, который есть, но сломан, считается сбоем чтения, и PR не читаются, пока его не исправят.
 
-## 4. Одно чтение аккаунта на всех
+## 5. Одно чтение аккаунта на всех
 
 Code: `src/main/workflow/profile.ts:741-744` · key lines: 742
 
@@ -62,9 +86,9 @@ export function accountForGh({ account, reason, unread }: GithubAccount): string
 - Почему здесь: рядом с `readGithubAccount`; им пользуются inbox и пять мест, названных в дополнении к ticket-у.
 - Без него: каждое место решало бы само, и сбой снова выглядел бы как «читай своим аккаунтом gh».
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: четыре других места берут `account` без этой проверки, они перечислены в «Итоге» ticket-а.
+- Риски и пробелы test-ов: другие места берут `account` без этой проверки, они перечислены в «Итоге» ticket-а.
 
-## 5. После Send PR перечитывается один раз
+## 6. После Send PR перечитывается один раз
 
 Code: `src/main/ipc/pr-inbox.ts:57-67` · key lines: 61, 63
 
@@ -88,7 +112,7 @@ Code: `src/main/ipc/pr-inbox.ts:57-67` · key lines: 61, 63
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: настоящий GitHub не проверялся, он мог бы отдать ещё старое состояние треда.
 
-## 6. Удалённый Project не помнит уведомлений
+## 7. Удалённый Project не помнит уведомлений
 
 Code: `src/main/notify.ts:763-765` · key lines: 764
 
@@ -104,17 +128,18 @@ Code: `src/main/notify.ts:763-765` · key lines: 764
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: чистка идёт при следующем изменении inbox, а не в момент удаления Project-а.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 PR badges после неудачного чтения пусты до следующего удачного: так tracker вёл себя и раньше при ошибке gh. Правило «значение поля — не login, читаем аккаунтом gh» осталось.
 
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 111 файлах test-ов затронутых модулей: exit 0, 4608 test-ов.
 - Изменённые файлы test-ов с `--repeats 9`: exit 0. `test/unit/pr-inbox-view.test.tsx` — с `--repeats 3`: при девяти ему не хватает памяти и на базе.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 23 mutant-а красные.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 33 mutant-а красные.
+- После review: `test/unit/draft-thread.test.tsx` с `--repeats 9` — exit 0; на коде первого круга 7 из 48 красные.
 - Enter, который подтверждает IME-набор в поиске PR (пункт 5): два test-а красные без исправления, зелёные с ним.
 
 - Требование: [Готово, когда](../issues/429-pr-inbox-draft-and-account.md#готово-когда)

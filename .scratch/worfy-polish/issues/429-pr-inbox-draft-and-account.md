@@ -23,6 +23,7 @@ Test не даёт gh и git дойти до github.com.
 
 - [ ] Test-ы на каждый пункт, красные без исправления; для 2 также: timeout дважды подряд, Profile без поля, Project без Profile, смена аккаунта человеком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs pr-inbox.test pr-inbox-send github-prs gate-queue github-account-unread pr-inbox-notices draft-thread pr-search-view --repeats 9` exit 0; red without the fix · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/draft-thread.test.tsx --repeats 9` exit 0; 7 of 48 red on the code of round 1, 10 mutants red · mac - · 0d9563d5a1f3811f52d5ae9ae38156208ecb63e3
 - [ ] Прежние test-ы PR inbox, уведомлений и ответов зелёные, mutant-ы красные. `docs/features` о PR inbox говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 111 test files of the touched modules exit 0; 23 mutants red · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
 - [ ] CI PR-а зелёный.
@@ -35,7 +36,8 @@ Test не даёт gh и git дойти до github.com.
 ## Итог
 
 - **Правка ответа.** Поле «Draft replies» ушло с экрана с несохранённым текстом — текст записывается в черновик тем же `prInbox.saveDraft`, что и по blur, и toast это говорит. Если запись не удалась,
-  toast называет причину и даёт «Copy the reply».
+  toast называет причину и даёт «Copy the reply». То же, когда main отказал сохранению, Send или Discard уже после ухода панели и текста нет в файле, и когда черновика, поверх которого печатали,
+  в файле больше нет. Об одном тексте говорится один раз.
 - **Аккаунт GitHub.** Profile, который не прочитался, — неудачное чтение: прежние строки остаются, причина показана, GitHub чужим аккаунтом не спрашивается. Одно чтение на всех — `accountForGh`
   в `src/main/workflow/profile.ts`. Им же пользуются PR badges, поиск PR, отметки Viewed, Changes и gate queue: дефект был во всех пяти местах дополнения.
 - **Уведомления.** Удалённый Project больше не глушит уведомление другого Project-а того же репозитория.
@@ -48,7 +50,7 @@ Test не даёт gh и git дойти до github.com.
 - Harness без registry (ни один Project не подключён) отвечает exit code 1. Это «Project без Profile», gh читает своим аккаунтом, как раньше.
 - После Profile, который не прочитался, интервал поиска не удваивается: GitHub не спрашивали.
 - PR badges после неудачного чтения пусты до следующего удачного. Так tracker вёл себя и раньше при любой ошибке gh.
-- Не исправлено: `account` без этой проверки берут ещё `src/main/ipc/runs.ts:79`, `src/main/ipc/integrations.ts:298`, `src/main/ipc/projects.ts:197` и `src/main/vendors/codex/session.ts:1254`.
+- Не исправлено: `account` без этой проверки берут ещё `src/main/ipc/runs.ts:79`, `src/main/ipc/integrations.ts:298`, `src/main/ipc/projects.ts:197`, `src/main/ipc/stories.ts:236` и `:308`, `src/main/vendors/codex/session.ts:1254`.
 
 `test/unit/pr-inbox-view.test.tsx` с `--repeats 9` падает с «heap out of memory» и на базе: файлу не хватает памяти на десять повторов. С `--repeats 3` он зелёный.
 
