@@ -15,6 +15,8 @@ export interface MaskedOutgoing extends SessionMessage {
   run?: string | undefined
   /** A person let it go with "Send queued" (QueueEntry.asked). */
   asked?: boolean | undefined
+  /** Given back after a restart (QueueEntry.restored). */
+  restored?: boolean | undefined
 }
 
 /** What Session.send takes beside the message: the Masking choice, and whose message it is. */

@@ -1295,8 +1295,9 @@ export class Session {
     const { text, attachments } = message
     this.sentAfter = after
     if (this.stateValue === 'error' || this.run === null || this.renewed(this.run, message)) void this.begin()
+    const own = (message.own === true || message.restored === true) && message.run === undefined && message.asked !== true
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
-    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
+    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...(own ? { own } : {}) })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)

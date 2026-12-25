@@ -174,9 +174,11 @@ export const agentEvent = z.discriminatedUnion('type', [
   /**
    * worfy gave Claude Code a message of the user: sent at once, or taken from the queue when the
    * turn before it ended. Not sent for a message that only went into the queue. `text` is what the
-   * user typed; `attachments`, what went with it, shown without paths or bytes (worfy-ui ticket 28).
+   * user typed; `attachments`, what went with it, shown without paths or bytes (worfy-ui ticket 28). `own`: worfy goes on
+   * with the work the Session has already (its "continue", a message of before a restart given back), so no person and no
+   * Autopilot run sent it now; not for one a person let go with "Send queued" (worfy-polish ticket 462).
    */
-  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional() }),
+  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional() }),
   /** The Session's message queue (src/main/agent/queue.ts) changed; the whole queue, oldest first. */
   timed({ type: z.literal('queue'), items: z.array(queuedMessageSchema), paused: z.boolean() }),
   /** The model, effort and permission mode the Session now runs with, as worfy set them. */

@@ -162,6 +162,25 @@ describe('Session queue', () => {
     next.registry.closeAll()
   })
 
+  it("the prompt says it is worfy's own word when no person and no Autopilot run sends it now (worfy-polish ticket 462)", async () => {
+    const h = harness('turn')
+    await idle(h.session)
+    const own = () => h.events().flatMap((event) => (event.type === 'prompt' ? [`${event.text}: ${String(event.own)}`] : []))
+    h.session.send('continue', [], { own: true })
+    h.session.send('continue, queued', [], { own: true })
+    h.session.send('next Wave', [], { own: true, run: 'run-1' })
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'then the docs', attachments: [], restored: true }], paused: false })
+    h.session.send('then the docs')
+    await vi.waitFor(() => expect(h.results()).toHaveLength(5))
+    await idle(h.session)
+    expect(own()).toEqual(['continue: true', 'then the docs: true', 'continue, queued: true', 'next Wave: undefined', 'then the docs: undefined'])
+
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], restored: true }], paused: true })
+    h.session.sendQueued()
+    await vi.waitFor(() => expect(own().at(-1)).toBe('and the tests: undefined'))
+    h.registry.closeAll()
+  })
+
   it('Interrupt stops the turn and the queue: nothing goes by itself until Send queued', async () => {
     const h = harness('interrupt')
     await idle(h.session)

@@ -199,3 +199,13 @@
   не считается. Если до снятия паузы готов следующий Update, сообщение не уходит, и Project ждёт перезапуска вместе с ним.
   Код: `src/main/update/limits-waits.ts`, `src/main/update/wave-boundary.ts` (`letGo`), `src/main/update/restart.ts`
   (`settleLastRestart`), `src/main/agent/continuity.ts` (`goOn`), `src/main/agent/app-orchestrators.ts`.
+- **2026-12-25 — что занимает место Wave, которая ждёт** (`worfy-polish` 462). Уточнение к записи о 447. Продолжение
+  Epic-а, которое держит пауза, снимает только чужая работа в Orchestrator-е: сообщение человека, в том числе очередь,
+  отпущенная кнопкой «Send queued», и Autopilot Run. Своё слово worfy места Wave не занимает: сообщение об оборванном
+  ходе, очередь, возвращённая вслед за ним, «continue» от Auto-continue. Поэтому «continue <epic>» переживает паузу,
+  нажатую сразу после них, и падение worfy до отправки: его шлёт следующее снятие паузы или следующий старт. Исключение —
+  сообщение о границе Wave от более нового Update: после него Orchestrator новую Wave не начинает, и Epic продолжит
+  перезапуск в этот Update. Чьё сообщение, говорит сама Session (`own` в событии `prompt`), а не его текст: Masking текст
+  меняет, а человек может набрать те же слова. Ожидание Limits после Update начинается снова и тогда, когда
+  Orchestrator-у вернули удержанную очередь: она ничего не отправляет. Код: `src/main/agent/session.ts` (`deliver`),
+  `src/main/agent/continuity.ts` (`deliverRestart`), `src/main/agent/app-orchestrators.ts` (`carriesOn`).

@@ -143,7 +143,11 @@ After the continue the Orchestrator goes on by "How to resume a wave" of the ski
 continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
 continuations come within the hour (see [Sessions](sessions.md)). In a [paused
 Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user
-works in that Orchestrator meanwhile, it is not sent at all.
+works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. What worfy sends
+there by itself is no such work: the message about the turn cut off, the queue behind it, and the "continue" of Auto-continue.
+So a pause pressed again right after them only holds the continue until the next lift, and when worfy goes down before the
+continue went, the next start sends it. The word of a newer Update, "Update <version> is ready", does take its place: the
+restart into that Update brings the continue.
 
 **The build.** worfy builds in its own clone in its data folder (see [Storage and
 diagnostics](storage-and-diagnostics.md)): `~/Library/Application Support/worfy/update/repo` on macOS,

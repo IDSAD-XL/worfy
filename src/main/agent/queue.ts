@@ -30,6 +30,8 @@ export interface QueueEntry {
   run?: string | undefined
   /** A person let it go with "Send queued": it goes as their message, whoever wrote it. */
   asked?: boolean | undefined
+  /** It waited in the queue of before a restart, and worfy gives it back (deliverRestart, continuity.ts): a person's message, but not sent by them now. */
+  restored?: boolean | undefined
   /** Not held with the messages before it: written after them, when a message goes at once, it waits only for a report (Session.awaitsReport). */
   goes?: boolean | undefined
 }
