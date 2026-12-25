@@ -119,6 +119,7 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
   const script = (n: number): string => scripts[Math.min(n, scripts.length - 1)] ?? ''
 
   const claudeProcesses: Process[] = []
+  const requests: QueryRequest[] = []
   const closed = new Set<number>()
   const fake = fakeQueryFactory({
     scriptsDir: join(REPO_ROOT, 'test', 'fixtures', 'agent-scripts'),
@@ -130,6 +131,7 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
   })
   const claude = claudeSessions(async (request: QueryRequest) => {
     await gate
+    requests.push(request)
     const query = await fake(request)
     const n = claudeProcesses.length
     claudeProcesses.push({
@@ -178,7 +180,7 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
       : codexProcesses.map(({ env, log, alone }) => ({ unattended: env[UNATTENDED_VARIABLE] === '1', scheduled: env[SCHEDULED_RUN_VARIABLE] === '1', alone, ...codexLog(log) }))
   const texts = (): string[][] => processes().map((each) => each.texts)
   const notices = (): string[] => events.flatMap((event) => (event.type === 'notice' ? [event.text] : []))
-  return { session, processes, texts, notices, releases, up: () => up() }
+  return { session, processes, texts, notices, releases, requests, up: () => up() }
 }
 
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
@@ -283,5 +285,27 @@ describe('a run a person took over while its background tasks live', () => {
     await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.']), UNTIL)
     expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
     expect(notices()).toHaveLength(1)
+  })
+
+  it('a Subagent whose request the person has not answered keeps the process too; the message after the answer goes to a new one', async () => {
+    const { session, processes, texts, notices, requests } = runOf('claude')
+    await idle(session)
+    session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.']]), UNTIL)
+    await idle(session)
+    await session.becomeAttended({ ...NODE, permissionMode: 'default' })
+    const answer = requests[0]?.canUseTool('Bash', { command: 'ls build' }, { signal: new AbortController().signal, toolUseID: 'toolu_sub_1', agentID: 'agent_sub_1' })
+    await vi.waitFor(() => expect(session.openRequests()).toHaveLength(1), UNTIL)
+
+    session.send('How is it going?')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'How is it going?']]), UNTIL)
+    await idle(session)
+    expect(notices()).toEqual([LIMITS_STAY])
+    expect(session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'allow')).toBe(true)
+    expect(await answer).toMatchObject({ behavior: 'allow' })
+
+    session.send('Push it.')
+    await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.']), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, alone: true })
   })
 })

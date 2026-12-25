@@ -337,7 +337,7 @@ queue: its approval policy closes, the permission mode is the one of its Node, a
 Session, not a scheduled run. The agent's process still has the variables of a run without a person
 (`WORFY_SCHEDULED_RUN`, `WORFY_UNATTENDED`), by which the Harness's guard refuses a push on Codex and asks nobody on
 Claude Code. So your first message in the Session goes to a new process without them, which resumes the same
-conversation; that takes as long as the old process needs to exit, a few seconds at most. While background tasks of the
+conversation; the message waits until the old process has exited, at most some 8 seconds. While background tasks of the
 run still live, the old process answers with its limits, and a line in the chat says so; your first message after they
 end starts the new one. Nothing changes before the Session is yours. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
