@@ -5,13 +5,13 @@ Kind: pr · Epic: worfy-polish · Ticket: 447 · PR: - · Language: ru
 ## 1. Что было не так
 
 После перезапуска, смены аккаунта или Update Orchestrator мог продолжить чужое или встать: «продолжай» уходило в новую пустую беседу, закрытый Orchestrator сам
-открывался под прежним аккаунтом, старое слово об Update останавливало Epic, неудачная установка или упавшая следующая сборка оставляла его ждать, Limits писались чужому аккаунту, а ожидание сброса Limits терялось.
+открывался под прежним аккаунтом, старое слово об Update останавливало Epic, без перезапуска он ждал дальше, Limits писались чужому аккаунту, а ожидание сброса Limits терялось.
 
 - Требование: [Что происходит и что делаем](../issues/447-orchestrator-restart-account-and-update.md#что-происходит-и-что-делаем)
 
 ## 2. После открытия беседа сверяется с записью
 
-Code: `src/main/agent/continuity.ts:1046-1054` · key lines: 1048, 1053, 1054
+Code: `src/main/agent/continuity.ts:1070-1078` · key lines: 1072, 1077, 1078
 
 ```ts
     // Asked of the open one too: a closed Orchestrator starts a new session when its Project names another Vendor or
@@ -52,7 +52,7 @@ Code: `src/main/agent/orchestrator.ts:1026-1031` · key lines: 1030, 1031
 
 ## 4. Слово об Update, чей перезапуск уже был, выбрасывается
 
-Code: `src/main/update/wave-boundary.ts:364-371` · key lines: 367, 368, 371
+Code: `src/main/update/wave-boundary.ts:394-401` · key lines: 397, 398, 401
 
 ```ts
 export function boundaryMessageOver(dir: string, stateFile: string): (text: string) => boolean {
@@ -73,7 +73,7 @@ export function boundaryMessageOver(dir: string, stateFile: string): (text: stri
 
 ## 5. Неудачная установка тоже отвечает Orchestrator-у
 
-Code: `src/main/update/wave-boundary.ts:351-356` · key lines: 353, 356
+Code: `src/main/update/wave-boundary.ts:381-386` · key lines: 383, 386
 
 ```ts
 export function waveRestart(dir: string, running: string): WaveRestart | null {
@@ -90,32 +90,33 @@ export function waveRestart(dir: string, running: string): WaveRestart | null {
 - Требование: [Что происходит и что делаем](../issues/447-orchestrator-restart-account-and-update.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: неизвестный commit запущенной копии по-прежнему не даёт сообщения. Настоящая неудачная установка не запускалась.
 
-## 6. Сборка, вытеснившая объявленный Update, упала
+## 6. Перезапуска не будет: Orchestrator-ы идут дальше
 
-Code: `src/main/update/wave-boundary.ts:234-247` · key lines: 240, 241, 247
+Code: `src/main/update/wave-boundary.ts:257-271` · key lines: 264, 265, 271
 
 ```ts
-  private letGo({ version, projects }: NonNullable<UpdateState['waveBoundary']>): void {
+  private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, within: number, installed = false): void {
     const at = this.now().getTime()
+    const projects = at - Date.parse(since) < within ? told : []
     const ids = projects.map((project) => project.projectId)
     changeUpdateState(
       (state) => ({
         ...state,
         waveBoundary: null,
-        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, failed: true as const }))],
+        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, ...(installed ? {} : { failed: true as const }) }))],
       }),
       this.options.stateFile(),
     )
-    this.log(`the build that replaced ${version} failed: no restart at a Wave boundary comes, ${ids.length} Orchestrator(s) told of it go on`)
+    this.log(`no restart at a Wave boundary comes for ${version}: ${ids.length} of ${told.length} Orchestrator(s) told of it go on`)
     this.options.onChange?.()
     if (ids.length > 0) this.options.goOn?.(ids)
 ```
 
-- Что делает: если вместо готового X собирали Y и Y упал, запись о X очищается, а Wave каждого Project-а, которому сказали, переходит в `waveHeld` с `failed` и уходит сразу.
+- Что делает: запись о X очищается, а Wave каждого Project-а, которому сказали, переходит в `waveHeld` и уходит сразу. Так после падения сборки, вытеснившей X, после отложенной сборки и после выключенной настройки. Сообщение старше `within` не поднимает никого.
 - Почему здесь: дополнение к пункту 4 ticket-а: одно сообщение каждому Project-у, и с перезапуском worfy между `building` и `failed` тоже.
 - Без него: перезапуска не было бы, 3 часа уже никто не считал бы, и Epic-и стояли бы молча.
 - Требование: [Что происходит и что делаем](../issues/447-orchestrator-restart-account-and-update.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: запись и `waveHeld` меняются одной записью файла: worfy, упавший сразу после неё, пошлёт сообщение при старте. Сборка в test-ах — подставленное состояние, настоящего `pnpm package` не было.
+- Риски и пробелы test-ов: запись и `waveHeld` меняются одной записью файла: worfy, упавший сразу после неё, пошлёт сообщение при старте. Сборка в test-ах — подставленное состояние, настоящего `pnpm package` не было. Если следующая сборка падает позже часа после сообщения, Orchestrator-ы стоят.
 
 ## 7. Limits идут аккаунту запуска
 
@@ -138,7 +139,7 @@ Code: `src/main/agent/limits.ts:487-492` · key lines: 489
 
 ## 8. Перезапуск ради Update записывает ожидания Limits
 
-Code: `src/main/ipc/update.ts:495-499` · key lines: 496
+Code: `src/main/ipc/update.ts:496-500` · key lines: 497
 
 ```ts
 export function quitForUpdate(): void {
@@ -156,24 +157,30 @@ export function quitForUpdate(): void {
 
 ## 9. Старт взводит ожидание снова
 
-Code: `src/main/agent/app-orchestrators.ts:732-743` · key lines: 734, 739, 743
+Code: `src/main/agent/app-orchestrators.ts:752-769` · key lines: 759, 760, 769
 
 ```ts
-async function waitOnForLimits(worked: (projectId: string) => boolean): Promise<void> {
+async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projectId: string) => boolean): Promise<void> {
   const projects = projectStore()
-  for (const wait of takeLimitsWaits(updateStateFile(), appNow() - CONTINUE_WITHIN_MS)) {
+  for (const wait of waits) {
     const { projectId, sessionId, vendor } = wait
     try {
       const project = projects.find(projectId)
       if (project === undefined || worked(projectId) || !autoContinueOn(projectId)) continue
       if (heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.settled !== true)) continue
+      if (projects.paused(projectId)) {
+        pausedLimitsWaits = [...pausedLimitsWaits, wait]
+        // Made by now, so that a quit for an Update asks for them (keepsLimitsWaits).
+        sharedOrchestratorContinue()
+        continue
+      }
       const record: LiveSession = { nodeId: ORCHESTRATOR_KIND, kind: 'orchestrator', vendor, vendorSessionId: sessionId, state: 'idle', queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }
       const reason = await allPreviousGone(restartCheckParts(), record, { id: projectId, root: project.path, dataDir: projects.dataDir(projectId) })
       const session = reason === null ? await sharedOrchestrators().openSession(projectId) : null
       if (session?.sdkId === sessionId && !worked(projectId) && sharedOrchestratorContinue().restoreLimitsWait(wait)) continue
 ```
 
-- Что делает: берёт записанное один раз, открывает Orchestrator и взводит ожидание, если беседа та же, никто в ней не работал и Auto-continue включён.
+- Что делает: открывает Orchestrator и взводит ожидание, если беседа та же, никто в ней не работал и Auto-continue включён. На паузе откладывает его до её снятия и прежний процесс не трогает.
 - Почему здесь: ticket требует взвести ожидание при старте без второго запроса подтверждения; правило часа взято у оборванного хода.
 - Без него: записанное ожидание никто бы не прочитал.
 - Требование: [Что происходит и что делаем](../issues/447-orchestrator-restart-account-and-update.md#что-происходит-и-что-делаем)
@@ -183,28 +190,27 @@ async function waitOnForLimits(worked: (projectId: string) => boolean): Promise<
 
 - Правила Harness о границе Wave: файла нет в ticket-е. Нового текста «worfy was not updated to…» они не называют.
 - Окна Limits у Codex: Session любого аккаунта пишет их первому аккаунту. Это вынесено в отчёт.
-- ADR-0108: нужен ли ему Amendment о пунктах 4 и 6, решает Orchestrator.
 
 ## 11. Как проверено
 
-- До исправления новые test-ы всех шести пунктов и дополнения к пункту 4 красные: exit 1.
-- Изменённые test-файлы с `--repeats 9`: 275 test-ов зелёные. Красным остался прежний «takes Autopilot as at work until its module is loaded» из `update-wiring.test.ts`: он верен только при первом прогоне в процессе, и без повторов зелёный. Новый test того же файла после правки прогнан с повторами отдельно: exit 0.
+- До исправления новые test-ы всех шести пунктов, дополнения к пункту 4 и правок после review красные: exit 1.
+- Изменённые test-файлы с `--repeats 9` зелёные, кроме прежнего «takes Autopilot as at work until its module is loaded» из `update-wiring.test.ts`: он верен только при первом прогоне в процессе, и без повторов зелёный.
 - 113 test-файлов continuity, Orchestrator-а, Update, Limits и соседних модулей и test-ы страниц документации: exit 0. `pnpm typecheck`, eslint изменённых файлов: exit 0.
-- 31 mutant нового кода, все красные.
+- 55 mutant-ов нового кода, все красные.
 
 ## Проверить себя
 
 ### 1. Почему `replaced` спрашивают второй раз, если его уже спросили до открытия?
 
 Ответ: закрытый Orchestrator ещё не имеет беседы и отвечает «нет»; какая она, видно только после открытия.
-Строки: `src/main/agent/continuity.ts:1046-1054`
+Строки: `src/main/agent/continuity.ts:1070-1078`
 
 ### 2. Человек нажал «Restart now», сборка установилась, а слово о ней стояло в очереди. Почему оно не уйдёт?
 
 Ответ: установка этой сборки не раньше начала ожидания делает `installed` истиной, `holds` становится `null`, и сообщение выбрасывается.
-Строки: `src/main/update/wave-boundary.ts:364-371`
+Строки: `src/main/update/wave-boundary.ts:394-401`
 
 ### 3. Что отличает выход человеком от перезапуска ради Update для ожидания Limits?
 
 Ответ: ожидания пишет только `quitForUpdate`; после другого выхода старт ничего не находит.
-Строки: `src/main/ipc/update.ts:495-499`
+Строки: `src/main/ipc/update.ts:496-500`

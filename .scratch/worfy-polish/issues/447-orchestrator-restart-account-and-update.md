@@ -24,10 +24,13 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
 
 - [x] Test-ы на каждый пункт, красные без исправления; сообщение и «continue» уходят не больше одного раза.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <changed test files>` 275 tests green, `update-wiring.test.ts` without repeats exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <changed test files>` 130 tests, green but the old first-run-only test of `update-wiring.test.ts`, which is green without repeats · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
 - [x] Сборка, вытеснившая объявленный Update, упала: сообщение для X, затем `building` и `failed` для Y дают ровно одно сообщение каждому Project-у, которому сказали, и с перезапуском worfy между ними тоже.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/contract/app-orchestrators-pause.test.ts test/contract/continuity.test.ts` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
 - [x] Прежние test-ы continuity, Orchestrator-а, Update и Limits зелёные, mutant-ы красные. `docs/features/sessions.md`, `updates.md`, `orchestrator-modes.md`, `projects.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 31 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 55 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -43,6 +46,7 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
 - **3. Старое слово об Update.** Сообщение «Update X is ready…» из очереди до старта выбрасывается, если worfy больше не ждёт перезапуска именно в X (`boundaryMessageOver`). Остальные сообщения остаются. «continue <epic>» теперь получает и Orchestrator, оборванный «Restart now» посреди хода: после сообщения об этом ходе, и только если сам ход продолжается.
 - **4. Неудачная установка.** `waveRestart` отвечает `failed`, и Orchestrator получает «worfy was not updated to X; continue <epic>.» с wave-brief. Сообщение об оборванном ходе тоже больше не говорит, что worfy обновлён.
 - **4, дополнение. Упала сборка, вытеснившая X.** Запись о X очищается, Wave каждого Project-а, которому сказали, той же записью файла переходит в `waveHeld` и уходит сразу (`WaveBoundary.letGo`, `Continuity.goOn`, `wavesGoOn`). Если worfy упал до отправки, сообщение шлёт следующий старт. В Project-е на паузе оно ждёт её снятия.
+- **После review.** Час от сообщения о границе Wave: если сборка, вытеснившая X, упала позже, не уходит ничего, а запись снимается, иначе worfy, закрытый на несколько дней, сам начал бы Wave. То же сообщение получают Orchestrator-ы, когда настройку выключили или сборку отложили перед установкой; здесь предел — 3 часа самого ожидания. Запись об X кончается вместе с её установкой, а перезапуск без `result.json` кончает ожидание с toast-ом о причине. Если следующий Update готов до снятия паузы, Project переходит в его ожидание и сообщения о старом не получает. Сообщение, которое не ушло, потому что Orchestrator не открылся, шлёт следующий старт. В Project-е на паузе ожидание Limits не открывает Orchestrator и не трогает прежний процесс до её снятия.
 - **5. Limits.** Аккаунт запуска едет в `QueryRequest.account`, `LimitsByAccount.observe` берёт его, а Project спрашивает только у Session без аккаунта.
 - **6. Ожидание Limits.** `quitForUpdate` записывает ожидания в состояние Update (`src/main/update/limits-waits.ts`), старт берёт их один раз и взводит снова. Любой другой выход ничего не пишет.
 
@@ -52,7 +56,8 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
 - Ожидание не взводится, если старт пришёл больше чем через час, Auto-continue выключен, в Orchestrator-е уже работали или открылась другая беседа.
 - Сообщение пункта 4 подчиняется прежним правилам continuity: не больше двух продолжений Wave за час, Orchestrator у Autopilot run-а его не получает.
 - Прежний test «a restart into a commit that does not run now … continues nothing» изменён: он закреплял поведение, которое пункт 4 отменяет.
-- ADR-0108 не тронут. Пункты 4 и 6 добавляют к нему новое поведение; нужен ли Amendment, решает Orchestrator.
+- К ADR-0108 дописан Amendment от 2026-12-25.
+- Wave часто идёт дольше часа. Если следующая сборка упала позже часа после сообщения, Orchestrator-ы стоят, как до ticket-а: это цена предела, заданного в review.
 - Limits у Codex пишутся первому аккаунту, какой бы аккаунт ни был у Session (`src/main/vendors/codex/session.ts`); ticket говорит о `rate_limit_event`, поэтому не исправлено.
 
 Не проверено: настоящий Update с перезапуском приложения, настоящий Claude Code, e2e, Windows. gate fast не запускался: полный run делает CI.
