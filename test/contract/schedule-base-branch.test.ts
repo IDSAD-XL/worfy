@@ -4,11 +4,14 @@
 // - The run starts from the branch as origin has it now; without the network from the one of the clone. Nothing named: the
 //   default branch, as before. A Schedule accepted before the ticket needs nothing new.
 // - A branch the server does not have, and a Profile that cannot be read, are an Error: no run on another branch.
+// - A clone that keeps one other branch, or whose origin/develop another fetch holds, gets what the server has now too.
+// - `upstream/dev` is a branch of origin with that name, or else `dev` of the remote `upstream`.
 // - A push to that branch is refused at once, as one to the default branch is, after a restart of worfy too.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openScheduleApproval } from '../../src/main/schedules/approval'
 import { gitRun, gitWorktrees, ScheduledRuns, type RunSession, type RunSessionStart, type RunStarted } from '../../src/main/schedules/run'
@@ -90,6 +93,8 @@ afterEach(() => {
   removeTestTree(scratch)
 })
 
+const worktrees = (): ReturnType<typeof gitWorktrees> => gitWorktrees({ git: gitRun(gitEnv()), noHooks: join(scratch, 'data', 'no-hooks'), log: () => undefined })
+
 const runs = (): ScheduledRuns =>
   new ScheduledRuns({
     store,
@@ -97,7 +102,7 @@ const runs = (): ScheduledRuns =>
     model: (each) => Promise.resolve(each.model),
     consentHolds: (each, model) => consentHolds(each, model),
     mayStart: () => ({ ok: true }),
-    worktrees: gitWorktrees({ git: gitRun(gitEnv()), noHooks: join(scratch, 'data', 'no-hooks'), log: () => undefined }),
+    worktrees: worktrees(),
     baseBranch: () => named(),
     worktreeInUse: () => Promise.resolve(null),
     approval: (run) =>
@@ -122,10 +127,10 @@ const runs = (): ScheduledRuns =>
 
 const start = (): Promise<RunStarted> => runs().start(schedule.id, 'scheduled', PLANNED)
 const tip = (branch: string): string => git(origin, 'rev-parse', `refs/heads/${branch}`)
-/** What the hook on a push is told of a push of the run to `branch`. */
-const push = async (launch: SessionLaunch | undefined, cwd: string, branch: string): Promise<string | undefined> => {
+/** What the hook on a push is told of a push of the run to `branch` of `remote`. */
+const push = async (launch: SessionLaunch | undefined, cwd: string, branch: string, remote = 'origin'): Promise<string | undefined> => {
   const approval = launch?.approval
-  return (await approval?.judgePush?.({ tool: 'Bash', input: { command: `git push origin HEAD:${branch}` } }, { cwd, scratchpad: null, sessionId: 'session-1', started: approval.environment() }))?.answer
+  return (await approval?.judgePush?.({ tool: 'Bash', input: { command: `git push ${remote} HEAD:${branch}` } }, { cwd, scratchpad: null, sessionId: 'session-1', started: approval.environment() }))?.answer
 }
 
 describe('a run in a Project whose Profile names worktree.base', () => {
@@ -190,6 +195,99 @@ describe('a run in a Project whose Profile names worktree.base', () => {
     git(project, 'branch', 'develop', 'main')
     expect((await start()).line).toMatchObject({ outcome: null, base: tip('develop') })
     expect(git(project, 'rev-parse', 'develop')).toBe(git(project, 'rev-parse', 'main'))
+  })
+
+  it.each([['--depth=1'], ['--single-branch']])('a clone made with %s, where the branch was fetched once by hand, starts from what the server has now', async (option) => {
+    project = join(scratch, 'narrow')
+    git(scratch, 'clone', '-q', option, pathToFileURL(origin).href, project)
+    git(project, 'fetch', '-q', 'origin', '+refs/heads/develop:refs/remotes/origin/develop')
+    const old = git(project, 'rev-parse', 'refs/remotes/origin/develop')
+    git(origin, 'checkout', '-q', 'develop')
+    const newest = commit(origin, 'later.txt')
+    const { line } = await start()
+    expect(line).toMatchObject({ outcome: null, base: newest, baseBranch: 'develop' })
+    expect(line.base).not.toBe(old)
+    expect(line.offline).toBeUndefined()
+  })
+
+  it('a fetch that finds origin/develop held by another one takes the commit the server names', async () => {
+    const old = git(project, 'rev-parse', 'refs/remotes/origin/develop')
+    mkdirSync(join(project, '.git', 'refs', 'remotes', 'origin'), { recursive: true })
+    writeFileSync(join(project, '.git', 'refs', 'remotes', 'origin', 'develop.lock'), '')
+    const { line } = await start()
+    expect(line).toMatchObject({ outcome: null, base: tip('develop') })
+    expect(line.offline).toBeUndefined()
+    // The other fetch still holds it: worfy neither moved the ref nor took the old one.
+    expect(git(project, 'rev-parse', 'refs/remotes/origin/develop')).toBe(old)
+  })
+
+  it('runs that start at once in one clone all start from what the server has', async () => {
+    const made = await Promise.all(['one', 'two', 'three', 'four'].map((slug) => worktrees().make(project, slug, PLANNED, 'Europe/Berlin', 'develop')))
+    expect(made.map(({ base, offline }) => [base, offline])).toEqual(made.map(() => [tip('develop'), false]))
+  })
+
+  describe('that reads as a branch of another remote', () => {
+    let upstream: string
+    /** `dev` of the server of upstream now. */
+    let dev: string
+
+    beforeEach(() => {
+      upstream = join(scratch, 'upstream')
+      git(scratch, 'clone', '-q', origin, upstream)
+      git(upstream, 'checkout', '-q', '-b', 'dev')
+      git(project, 'remote', 'add', 'upstream', upstream)
+      git(project, 'fetch', '-q', 'upstream')
+      dev = commit(upstream, 'on-dev.txt')
+      // A fork's own branch of that name is another one.
+      git(project, 'branch', 'dev', 'origin/main')
+      named = () => Promise.resolve('upstream/dev')
+    })
+
+    it('starts from that branch of that remote, and refuses a push to it on either, after a restart too', async () => {
+      const { line } = await start()
+      expect(line).toMatchObject({ outcome: null, base: dev, baseBranch: 'dev' })
+      expect(line.offline).toBeUndefined()
+      const cwd = line.worktree ?? ''
+      const answers = (launch: SessionLaunch | undefined): Promise<(string | undefined)[]> => Promise.all([push(launch, cwd, 'dev', 'upstream'), push(launch, cwd, 'dev'), push(launch, cwd, 'other', 'upstream')])
+      expect(await answers(starts[0]?.launch)).toEqual(['refuse', 'refuse', 'ask'])
+      let launch: SessionLaunch | undefined
+      await runs().afterRestart(schedule.id, store.history(schedule.id)[0]!, (given) => {
+        launch = given
+        return Promise.resolve(new FakeSession())
+      })
+      expect(await answers(launch)).toEqual(['refuse', 'refuse', 'ask'])
+    })
+
+    it('a branch of origin with that whole name goes first', async () => {
+      git(origin, 'branch', 'upstream/dev', 'develop')
+      const { line } = await start()
+      expect(line).toMatchObject({ outcome: null, base: tip('develop'), baseBranch: 'upstream/dev' })
+      expect(await push(starts[0]?.launch, line.worktree ?? '', 'upstream/dev')).toBe('refuse')
+    })
+
+    it('without an answer of origin it is that of origin only where the clone has one', async () => {
+      git(project, 'remote', 'set-url', 'origin', join(scratch, 'nowhere'))
+      expect((await start()).line).toMatchObject({ outcome: null, base: dev, baseBranch: 'dev' })
+      git(project, 'update-ref', 'refs/remotes/origin/upstream/dev', 'origin/main')
+      expect((await start()).line).toMatchObject({ outcome: null, offline: true, base: git(project, 'rev-parse', 'origin/main'), baseBranch: 'upstream/dev' })
+    })
+
+    it('without the network starts from the last one fetched, never from the local branch of its name', async () => {
+      git(project, 'remote', 'set-url', 'upstream', join(scratch, 'nowhere'))
+      git(project, 'checkout', '-q', 'dev')
+      commit(project, 'local.txt')
+      const fetched = git(project, 'rev-parse', 'refs/remotes/upstream/dev')
+      expect((await start()).line).toMatchObject({ outcome: null, offline: true, base: fetched, baseBranch: 'dev' })
+      git(project, 'update-ref', '-d', 'refs/remotes/upstream/dev')
+      expect((await start()).line.outcome).toEqual({ kind: 'error', reason: 'The worktree could not be made: no branch upstream/dev to start from' })
+    })
+
+    it('a branch that remote does not have, and a remote the clone does not have, are an Error with the name', async () => {
+      named = () => Promise.resolve('upstream/gone')
+      expect((await start()).line.outcome).toEqual({ kind: 'error', reason: 'The worktree could not be made: upstream has no branch gone, which worktree.base of the Profile names' })
+      named = () => Promise.resolve('nobody/dev')
+      expect((await start()).line.outcome).toEqual({ kind: 'error', reason: 'The worktree could not be made: origin has no branch nobody/dev, which worktree.base of the Profile names' })
+    })
   })
 
   it('refuses a push to that branch at once, as one to the default branch, after a restart too; any other waits for the owner', async () => {
