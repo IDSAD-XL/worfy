@@ -60,19 +60,23 @@ Code: `src/main/followed-calls.ts:16-31` · key lines: 18, 23, 31
 
 ## 4. Черновик записан до первого ожидания
 
-Code: `src/main/projects/connect.ts:515-521` · key lines: 517, 519, 521
+Code: `src/main/projects/connect.ts:515-525` · key lines: 517, 519, 525
 
 ```ts
     // Registered before the first wait: a Stop ends the draft at whatever step it is.
     const stop = new AbortController()
     this.running.set(input.draftId, { stop })
     try {
-      return await this.drafts.run(input.draftId, () => this.writeDraft(input, stop.signal, onActivity))
+      return await this.drafts.run(input.draftId, async () => {
+        const outcome = await this.writeDraft(input, stop.signal, onActivity)
+        // Whatever failed after a Stop, a script or the Session: the person ended the draft.
+        return outcome.status === 'failed' && stop.signal.aborted ? { status: 'stopped' } : outcome
+      })
     } finally {
       this.running.delete(input.draftId)
 ```
 
-- Что делает: Stop находит черновик на любом шаге: пока отвечают git и Harness, пока идёт Session, пока Harness проверяет результат.
+- Что делает: Stop находит черновик на любом шаге: пока отвечают git и Harness, пока идёт Session, пока Harness проверяет результат. Если после Stop script или Session кончились ошибкой, черновик остановлен, а не «Failed».
 - Почему здесь: пункт 5 ticket-а называет это место.
 - Без него: Stop в первые секунды отвечал `false`, и платная Session работала до конца невидимо.
 - Требование: [Что происходит и что делаем](../issues/435-link-long-calls-and-typed-epic-text.md#что-происходит-и-что-делаем)
@@ -166,9 +170,9 @@ function store(path: string, typed = false): void {
 
 ## 9. Как проверено
 
-- Три файла test-ов поверх настоящего соединения и файлы test-ов диалога, chip и черновика с `--repeats 9`: зелёные, кроме одного test-а в `test/unit/mcp-chip.test.tsx`, который с повторами красный и без этой правки. Без исправления красные 21 из 22 test-ов поверх соединения.
-- `node scripts/vitest-electron.mjs` на 141 файле test-ов затронутых модулей: 137 зелёных. Четыре файла превысили срок на загруженной машине и прошли отдельно: exit 0.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 41 mutant красный.
+- Файлы test-ов поверх настоящего соединения, диалога, chip, черновика и правки раздела с `--repeats 9`: зелёные, кроме одного test-а в `test/unit/mcp-chip.test.tsx`, который с повторами красный и без этой правки. Без исправления красные 21 из первых 22 test-ов поверх соединения.
+- `node scripts/vitest-electron.mjs` на 141 файле test-ов затронутых модулей: 137 зелёных. Четыре файла превысили срок на загруженной машине и прошли отдельно: exit 0. После замечаний review 24 соседних файла: exit 0.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0, после замечаний review eslint на изменённых файлах: exit 0. 58 mutant-ов красные, один уцелевший равносилен исходному коду.
 
 - Требование: [Готово, когда](../issues/435-link-long-calls-and-typed-epic-text.md#готово-когда)
 

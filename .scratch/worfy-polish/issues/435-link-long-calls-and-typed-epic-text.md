@@ -19,8 +19,10 @@ Source: scan linked, 2026-12-25; пункты 1–3 показаны красн�
 
 - [x] Test-ы на каждый пункт поверх настоящего соединения, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on connect-over-link, mcp-over-link and epic-edit-over-link: exit 0; 21 of the 22 tests before point 5 red without the fix, Stop in the first seconds red on the old connect.ts · mac - · 6a951b5626b3b1905fb1d0ef6b85cd7bc7a8195b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the six test files of the rework after the review: 288 of 289 green; the one red, "asks main once" in mcp-chip.test.tsx, is red with repeats without the change too · mac - · 4acf87f1f414de8ada3cf82e5bd38588c8970a67
 - [x] Прежние test-ы link, Add project, Epic overview и MCP chip зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 141 test files of the touched modules: 137 green, 4 past their time under load and green when run again (exit 0); 41 mutants red, `pnpm lint` exit 0 · mac - · 6a951b5626b3b1905fb1d0ef6b85cd7bc7a8195b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 24 neighbour test files after the rework: exit 0; 17 more mutants red, `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4acf87f1f414de8ada3cf82e5bd38588c8970a67
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -47,6 +49,11 @@ Source: scan linked, 2026-12-25; пункты 1–3 показаны красн�
 
 - Два окна с одним файлом делят одну запись текста: остаётся набранный последним. Запись файла, которого больше нет, остаётся в localStorage.
 - Если link не вернулся до «Back» или закрытия диалога, Stop до той Machine не дойдёт, и черновик там допишется.
+- «Add project» в окне самой Linked machine не переживает обрыв дольше 10 s: окно загружается заново без диалога, черновик там допишется невидимо. Это сказано в `docs/features/link.md` и `projects.md`; исправление — отдельный ticket.
+
+После review закрыты пять замечаний. У открытого раздела рядом с «Done» есть «Discard your text», тоже с доступом только на чтение. Если «Done» записал, а ответ пропал вместе с link, повторный «Done» закрывает раздел как записанный.
+Stop, после которого script черновика кончился ошибкой, даёт «Stopped», а не «Failed». Добавлены test-ы на masking ответа `follow`, на отказ входа при другом подключённом сервере и на закрытый диалог черновика. Ещё 17 mutant-ов красные;
+один уцелевший равносилен исходному коду.
 
 Проверено: 21 из 22 test-ов поверх настоящего соединения красные без исправления (оставшийся — короткий обрыв, где окно и раньше не теряло текст); Stop в первые секунды красен на прежнем `connect.ts`. `--repeats 9`: зелёные, кроме одного
 test-а `test/unit/mcp-chip.test.tsx` («asks main once»), который с повторами красный и без правки. 141 файл test-ов затронутых модулей: 137 зелёных, четыре превысили срок при высокой загрузке машины и прошли отдельно. `pnpm typecheck`,
