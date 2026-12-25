@@ -3,7 +3,9 @@
 // kit it closes when the focus goes elsewhere and leaves the focus there. With the menu open, "?"
 // opens Keyboard shortcuts (⌘, opens Settings): the window takes the focus, so the menu closes and
 // does not pull the focus back; an Escape pressed in the window is the window's — one press closes
-// it. Outside a window the menu still closes on Escape, marked handled.
+// it. Outside a window the menu still closes on Escape, marked handled. "Remove binding" removes the Binding of the
+// conversation the Node shows at the click, also when `/clear` began another one while the menu was open
+// (worfy-polish ticket 423).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { useState } from 'react'
@@ -19,19 +21,23 @@ vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   useReadOnly: () => null,
 }))
 
+const { removed } = vi.hoisted(() => ({ removed: vi.fn(() => Promise.resolve(undefined)) }))
+
 // Every Session is bound by hand: its Node opens the menu on a right click.
 vi.mock('../../src/renderer/binding/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/binding/store')>()),
   useManualBindings: () => [],
   manualOf: () => ({ agent: { sessionId: 's1', agentId: null }, target: { kind: 'ticket', epic: 'demo', num: 1 } }),
+  removeManualBinding: removed,
 }))
 
 const layoutNode: LayoutNode = { id: 'n1', kind: 'session', x: 0, y: 0, w: 100, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 's1' } }
-const nodes: Node[] = [{ id: 'n1', type: 'session', position: { x: 0, y: 0 }, data: { node: layoutNode } }]
+/** The Nodes of the Canvas: the Session's Node, showing the conversation `sessionId`. */
+const showing = (sessionId: string | null): Node[] => [{ id: 'n1', type: 'session', position: { x: 0, y: 0 }, data: { node: { ...layoutNode, data: { sessionId } } } }]
 const nodeTypes = { session: () => <div>Session</div> }
 
 /** The Canvas with the overlay, and a window of the kit the test opens over it as "?" would. */
-function Page({ BindingDrop }: { BindingDrop: () => React.JSX.Element | null }) {
+function Page({ BindingDrop, nodes }: { BindingDrop: () => React.JSX.Element | null; nodes: Node[] }) {
   const [open, setOpen] = useState(false)
   return (
     <div style={{ width: 800, height: 600 }}>
@@ -50,14 +56,15 @@ function Page({ BindingDrop }: { BindingDrop: () => React.JSX.Element | null }) 
   )
 }
 
-/** Opens the menu with a right click on the Session's Node. */
-async function openMenu(): Promise<void> {
+/** Opens the menu with a right click on the Session's Node; answers what draws the Canvas again with other Nodes. */
+async function openMenu(): Promise<(nodes: Node[]) => void> {
   const { default: BindingDrop } = await import('../../src/renderer/canvas/overlays/BindingDrop')
-  const { container } = render(<Page BindingDrop={BindingDrop} />)
+  const { container, rerender } = render(<Page BindingDrop={BindingDrop} nodes={showing('s1')} />)
   const node = container.querySelector('.react-flow__node[data-id="n1"]')
   if (node === null) throw new Error('no Node n1')
   fireEvent.contextMenu(node)
   expect(screen.getByTestId('binding-menu')).toBeTruthy()
+  return (nodes) => rerender(<Page BindingDrop={BindingDrop} nodes={nodes} />)
 }
 
 describe('the menu of a Binding made by hand', () => {
@@ -74,6 +81,7 @@ describe('the menu of a Binding made by hand', () => {
   afterEach(async () => {
     cleanup()
     await flush()
+    removed.mockClear()
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
   })
 
@@ -96,6 +104,21 @@ describe('the menu of a Binding made by hand', () => {
     await openMenu()
     const item = screen.getByRole('menuitem', { name: 'Remove binding' })
     expect([item.getAttribute('class'), item.getAttribute('style')]).toEqual([null, null])
+  })
+
+  it.each([
+    ['removes the Binding of the conversation the menu was opened for', showing('s1'), [['p1', { sessionId: 's1', agentId: null }]]],
+    ['removes the Binding of the conversation /clear began while the menu was open', showing('s2'), [['p1', { sessionId: 's2', agentId: null }]]],
+    ['removes nothing when the Node shows no conversation by then', showing(null), []],
+    ['removes the Binding the menu was opened for when the Node has left the Canvas', [], [['p1', { sessionId: 's1', agentId: null }]]],
+  ])('"Remove binding" %s (worfy-polish 423)', async (_what, nodes, calls) => {
+    const draw = await openMenu()
+    draw(nodes)
+    await flush()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove binding' }))
+    await flush()
+    expect(removed.mock.calls).toEqual(calls)
+    expect(screen.queryByTestId('binding-menu')).toBeNull()
   })
 
   it('with no window over it, Escape closes the menu', async () => {
