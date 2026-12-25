@@ -21,6 +21,7 @@ Source: scan harness, 2026-12-25; все пункты показаны крас�
 
 - [x] Test-ы на каждый пункт в `harness/test`, красные без исправления; прежние test-ы guard, ticket, gate и verify зелёные; mutant-ы красные.
   - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` on 40 files of gate, guard, ticket, epic-status and verify exit 0, the 4 changed ones 9 times, 37 mutants red · mac - · 1a55f97be
+  - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` after the review on the 12 gate files, verify and plugin-neutral exit 0, gate-scope 9 times, 4 more mutants red · mac - · 8ae8e428e
 - [ ] Test-ы проходят на bash 5.2 и на Windows (Git Bash) в CI.
 - [ ] Страницы `docs/features`, `harness/bin/TICKETS.md` говорят то же, что код. CI PR-а зелёный.
 

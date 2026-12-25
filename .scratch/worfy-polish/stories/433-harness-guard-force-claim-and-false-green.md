@@ -94,7 +94,7 @@ Code: `harness/hooks/gate.mjs:1206-1208` · key lines: 1207, 1208
 ## 7. Как проверено
 
 - `bash harness/hooks/tests/gate-scope.test.sh`, `gate-verdict.test.sh`, `guard-silent.test.sh`, `bash harness/bin/tests/ticket-header.test.sh`: exit 0; на базовом commit-е новые случаи каждого пункта красные.
-- 40 shell test-ов Harness-а (gate, guard, stop, ticket, epic-status, verify и другие): exit 0. После правок по review повторены 14 из них, среди них все про gate и verify: exit 0.
+- 40 shell test-ов Harness-а (gate, guard, stop, ticket, epic-status, verify и другие): exit 0. После правок по review повторены 14 из них (`gate-*`, `verify`, `plugin-neutral`): exit 0.
 - `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 41 mutant красный.
 
 - Требование: [Готово, когда](../issues/433-harness-guard-force-claim-and-false-green.md#готово-когда)
