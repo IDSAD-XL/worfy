@@ -225,7 +225,8 @@ describe('the chat of a Product Session', () => {
   })
 
   it('the store keeps the live summary beside the transcript, not in it, and drops it at a new message and at the result', () => {
-    const id = 'narrated'
+    // A Session of its own for each run: the store outlives a repeat of the test.
+    const id = `narrated-${crypto.randomUUID()}`
     acceptAgentEvent({ sessionId: id, event: { type: 'prompt', text: 'What could we sell?' } })
     acceptAgentEvent({ sessionId: id, event: { type: 'narration', lines: ['Reads the roadmap'], first: 0 } })
     acceptAgentEvent({ sessionId: id, event: { type: 'narration', lines: ['Reads the roadmap', 'Compares prices'], first: 0 } })
