@@ -171,7 +171,7 @@ describe('a Session with a transcript in two Claude Code folders', () => {
   it('opens though a project folder after the one that has it cannot be read; before it the error is given', async () => {
     const root = { path: repo, local: true } as const
     const other = dirname(secondFolderIn(first, 'Ended with the numbat.', OLD_AT))
-    rmSync(join(second, 'projects'), { recursive: true })
+    removeTestTree(join(second, 'projects'))
     await refuseList((path) => path === other)
     expect(await registryOver(first, second).transcriptPath(root, SESSION)).toBe(fileIn(first))
     await refuseList((path) => path === dirname(fileIn(first)))
