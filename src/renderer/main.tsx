@@ -19,6 +19,7 @@ import { installLongFrameLog } from './perf/long-frames'
 import { markPlatform } from './platform'
 import { PipelineBoard } from './pipeline/PipelineBoard'
 import { QuittingDialog } from './shell/QuittingDialog'
+import { installNotSavedToasts } from './product/not-saved-toast'
 import { installReviewOffers } from './projects/review-offer'
 import { activeProject, followActiveProject, useProjects } from './projects/useProjects'
 import { followStartView, setView, useCanvasLaidOut, useNavigation } from './session/navigation'
@@ -87,6 +88,8 @@ if (container) {
   // The toasts of the automatic archive: subscribed before the first render, so no batch is missed
   // while the Canvas loads (canvas/archive-toast.ts).
   installArchiveToasts()
+  // A Product Session closed or archived whose files the Orchestrator was not asked to save (worfy-polish ticket 453).
+  installNotSavedToasts()
   // A question of a Session that is not on screen comes as a toast (worfy-ui ticket 17).
   installQuestionToasts()
   // The toast of an Autopilot Run that stops, with "Open history" (worfy-flight-recorder ticket 20).

@@ -40,7 +40,7 @@ import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** Finds a Session's transcript among a Project's folders; the app's registry, or a fake in tests. */
-export type TranscriptFinder = Pick<ClaudeHomeRegistry, 'transcriptPath'>
+export type TranscriptFinder = Pick<ClaudeHomeRegistry, 'transcriptPath' | 'severalFolders'>
 
 /**
  * The Binding signals of the Sessions of a Vendor that keeps no Claude transcript: those of its
@@ -120,7 +120,7 @@ export function bindingsHandlers(
   const signals = pushHandlers<{ projectRoot: string; sessionId: string }, SessionBindingSignals>(push, {
     channel: bindingsWatchSignals.name,
     source: ({ projectRoot, sessionId }, caller: PushCaller) => {
-      const transcript = pushedTranscript((at) => transcripts().transcriptPath(at, sessionId))
+      const transcript = pushedTranscript((at) => transcripts().transcriptPath(at, sessionId), () => transcripts().severalFolders())
       let path: string | null = null
       return {
         topics: transcriptTopics(sessionId),

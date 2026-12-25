@@ -207,8 +207,12 @@ Flight Recorder and the Limits ledger.
 
 The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once — through a link, or
 in another letter case on macOS and Windows. A Session whose transcript lies in two folders (one copied into the other)
-is read once, from its newest file. When the login shell did not answer and the Sessions got the minimal environment,
-the list may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
+is read once, from its newest file: the list, the conversation, its Subagents and turns, the search, Work track, the
+Flight Recorder and the Limits ledger alike. An open view goes over to the other file, read from its start, once that one
+becomes the newest. A folder that cannot be read does not keep a conversation from opening from another. With one folder
+in the list nothing more is looked for: of a Session with files in two project folders of it, the conversation and the
+search read the first by name. When the login shell did not answer and the Sessions got the minimal environment, the list
+may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
 take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
 shell's folder never reaches a test.
 
@@ -293,6 +297,7 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
 `test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
+`test/contract/claude-home-two-copies.test.ts`,
 `test/contract/vendor-account-homes.test.ts`, `test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory

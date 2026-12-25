@@ -258,6 +258,12 @@ test('«Never» archives nothing on a fast timer; Settings → Canvas offers the
     await archiveAction.click()
     await expect.poll(() => archivedIds(window)).toEqual([`session:${LIVE}`, `session:${PRODUCT}`])
     await expect(nodeOf(window, PRODUCT)).toHaveCount(0)
+    // The Project's folder is no git repository: what the Product Session changed cannot be told, and the person hears it
+    // (worfy-polish ticket 453).
+    const notSaved = window.getByTestId('product-not-saved-toast')
+    await expect(notSaved).toContainText('its files may not be saved', { timeout: ms(15_000) })
+    await notSaved.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(notSaved).toHaveCount(0)
     await window.getByTestId('archive-button').click()
     const popover = window.getByRole('dialog', { name: 'Archive' })
     await expect(popover.getByTestId('archive-row')).toHaveCount(2)
