@@ -10,6 +10,7 @@ import { rankItems } from '../../src/renderer/find/search-index'
 import { PaletteBody } from '../../src/renderer/palette/CommandPalette'
 import { buildCommands, type CommandContext, type CommandGroup, type PaletteCommand } from '../../src/renderer/palette/commands'
 import { groupRows } from '../../src/renderer/palette/groups'
+import { useRunningCommands } from '../../src/renderer/palette/running'
 
 interface Row {
   id: string
@@ -138,6 +139,8 @@ const active = () => options().find((option) => option.getAttribute('aria-select
 const scrolled: string[] = []
 
 beforeEach(() => {
+  // A command a test left running outlives its palette (running.ts).
+  useRunningCommands.setState({ keys: new Set() })
   // jsdom lays nothing out and has no scrollIntoView; the palette calls it for the active row.
   scrolled.length = 0
   Element.prototype.scrollIntoView = function (this: Element) {

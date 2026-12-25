@@ -7,7 +7,7 @@ import { Popover } from '@base-ui/react/popover'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { escapeBelongsToPopup, isOpenLayer, KIT_POPUP_ATTRIBUTE, layerOf, openLayers } from '../../src/renderer/theme/open-layers'
+import { escapeBelongsToPopup, isOpenLayer, KIT_POPUP_ATTRIBUTE, layerOf, openLayers, WINDOW_ESCAPE_ATTRIBUTE } from '../../src/renderer/theme/open-layers'
 
 const added: Element[] = []
 
@@ -135,6 +135,15 @@ describe('whether Esc in a field belongs to an open kit popup (ticket 03)', () =
     tooltip.setAttribute(KIT_POPUP_ATTRIBUTE, '')
     added.push(tooltip)
     expect(escapeBelongsToPopup(input)).toBe(true)
+  })
+
+  it('a shown surface that closes on an Esc anywhere in the window takes it too, a hidden one does not', () => {
+    const input = field()
+    const panel = put('dialog')
+    panel.setAttribute(WINDOW_ESCAPE_ATTRIBUTE, '')
+    expect(escapeBelongsToPopup(input)).toBe(true)
+    panel.hidden = true
+    expect(escapeBelongsToPopup(input)).toBe(false)
   })
 
   it('a closing, hidden or removed kit popup does not', () => {
