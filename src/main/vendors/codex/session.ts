@@ -454,6 +454,10 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     return this.sending
   }
 
+  waitsForSubagents(): boolean {
+    return this.items.waits(this.threadId)
+  }
+
   async interrupt(): Promise<void> {
     this.cancelApprovals()
     await this.sending

@@ -66,7 +66,8 @@ While a run goes on:
   Allow and Deny but no Always allow, so one answer covers that one request. During the Orchestrator's own turn the
   Session shows that it needs permission; a background task's parked request leaves an idle Session idle. The end of the
   turn does not end the park of a Subagent in the background: it waits on for its 60 minutes, through the next turns too,
-  unless that Subagent ends first ([Sessions](sessions.md), "A request of a Subagent in the background"). A
+  unless that Subagent ends first ([Sessions](sessions.md), "A request of a Subagent in the background"). It does not hold
+  off the stop of a hung turn (`turn-hung`, [Autopilot faults](autopilot-faults.md)), and that stop ends the park. A
   notification "Parked: `<tool>` in `<folder name>`" goes out, and the other Subagents go on. The owner's answer is
   the answer to the agent; with no answer in 60 minutes, or when the run stops, the request is refused with a hint, and
   while the run is stopping a request is not parked but refused at once. A parked request keeps its background task

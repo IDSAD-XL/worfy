@@ -21,7 +21,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
-import { PermissionGate } from '../../src/main/agent/permissions'
+import { PermissionGate, UNKNOWN_AGENT } from '../../src/main/agent/permissions'
 import { Session, type SessionVendorParts } from '../../src/main/agent/session'
 import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { ATTENDED } from '../../src/main/agent/session-settings'
@@ -1213,6 +1213,54 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
       const types = events.map((event) => event.type)
       expect(types.lastIndexOf('quiet')).toBeLessThan(types.indexOf('result'))
       expect(session.controls().quietSince).toBeNull()
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  const proposal = { subject: 'Profile change', toolName: 'profile_propose', toolUseId: null, input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'accept', label: 'Accept', kind: 'allow' as const }] }
+
+  // Codex's Subagents all work beside the turn, which waits for them with a `wait` call (worfy-polish ticket 413).
+  const collab = (senderThreadId: string, tool = 'wait') =>
+    `${JSON.stringify({ method: 'item/started', params: { threadId: senderThreadId, turnId: 'turn_1', startedAtMs: 1793000002000, item: { type: 'collabAgentToolCall', id: 'call_collab_1', tool, status: 'inProgress', senderThreadId, receiverThreadIds: [], prompt: null, model: null, reasoningEffort: null, agentsStates: {} } } })}\n`
+
+  it.each([
+    ['nobody waits for the Subagent', '', true],
+    ['another thread waits for its own Subagents', collab('thr_sub_2'), true],
+    ['the turn starts another one', collab('thr_fake_1', 'spawnAgent'), true],
+    ['the turn waits for its Subagents', collab('thr_fake_1'), false],
+  ])("while a Subagent's approval is open and %s", async (_case, inject, marked) => {
+    const at = fake('subagent-approval', inject === '' ? {} : { WORFY_TEST_INJECT_AFTER: 'item/fileChange/requestApproval', WORFY_TEST_INJECT: inject })
+    const start = 1_790_000_000_000
+    let now = start
+    const events: AgentEvent[] = []
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const session = new Session(at.root, at.part, (_id, event) => events.push(event), () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Delegate the docs')
+      await eventually(() => session.state === 'needs_permission', 'the approval')
+      expect(session.openRequests()[0]).toMatchObject({ background: true })
+      if (!marked) await eventually(() => events.some((event) => event.type === 'tool_use' && event.name === 'collabAgentToolCall'), 'the wait')
+      now = start + 11 * 60_000
+      if (marked) await eventually(() => session.controls().quietSince === start, 'the quiet')
+      else await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(session.controls().quietSince).toBe(marked ? start : null)
+      expect(session.state).toBe('needs_permission')
+      if (marked) {
+        // A proposed Profile change does not say which thread asks: it may be the turn's own.
+        void session['permissions'].ask({ ...proposal, agent: UNKNOWN_AGENT, signal: new AbortController().signal })
+        expect(session.controls().quietSince).toBeNull()
+        expect(session.openRequests()[1]).not.toHaveProperty('background')
+      } else {
+        // The next approval of the script comes while the turn still waits.
+        session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'accept')
+        await eventually(() => session.openRequests()[0]?.toolUseId === 'patch_unseen_1', 'the next approval')
+        expect(session.openRequests()[0]).not.toHaveProperty('background')
+      }
     } finally {
       session.close()
       await session.exited()

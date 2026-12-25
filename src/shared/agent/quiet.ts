@@ -2,8 +2,9 @@
 //
 // A sign of life is any event of the Session's agent, hidden ones included: a hook that starts, runs or
 // ends, and thinking tokens (the `alive` event of src/shared/agent/events.ts), besides every event the
-// transcript shows. Some work sends no events and is still no quiet: an open permission request (the
-// turn waits for a person), a hook between its start and its end (the gate in TaskCompleted runs up to
+// transcript shows. Some work sends no events and is still no quiet: an open permission request the turn
+// waits for (one of a Subagent in the background is none of these: the main agent goes on beside it,
+// worfy-polish ticket 413), a hook between its start and its end (the gate in TaskCompleted runs up to
 // 900 s), the output file of a live background task that keeps growing (src/main/autopilot/task-output.ts),
 // the output of the gate of the Session's worktree (`.run-<tag>-<pid>.out`, harness/hooks/gate.mjs), and
 // an e2e lock whose holder runs. Main reads those (src/main/agent/session/quiet-signs.ts); this module only
@@ -20,6 +21,7 @@ export const QUIET_MARK_MS = 10 * 60_000
 
 /** What tells a quiet turn from a working one. Times are in ms since the epoch. */
 export interface QuietFacts {
+  /** The Session's state; `busy` also at `needs_permission` when only Subagents in the background wait for a person. */
   state: SessionState
   /** The last sign of life of the Session's agent, or the start of the turn when it gave none since. */
   lastSignAt: number
