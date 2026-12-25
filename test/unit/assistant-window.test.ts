@@ -24,7 +24,7 @@ import { ProposalBook } from '../../src/main/assistant/proposals/book'
 import { applySettingsChange } from '../../src/main/assistant/settings/panel'
 import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { AssistantReveal, type RevealClient } from '../../src/main/assistant/window/reveal'
-import { memoryWindowState, windowStateFile, windowStatePath } from '../../src/main/assistant/window/store'
+import { memoryWindowState, windowStateFile, windowStatePath, type WindowStateStore } from '../../src/main/assistant/window/store'
 import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { removeTree } from '../../src/main/storage/remove'
@@ -970,6 +970,66 @@ describe('the system notifications of the Assistant', () => {
     expect(shown).toEqual([])
     notes.look(view([{ id: 'later' }]))
     expect(shown).toEqual([{ title: ASSISTANT_NOTE_TITLE, body: 'shop-api: Item 0' }])
+  })
+
+  describe('after a restart of worfy (worfy-polish 446)', () => {
+    /** One run of worfy over `store`: its section and the notifications it showed. */
+    const run = (store: WindowStateStore, over: { focused?: boolean; allowed?: boolean } = {}, core?: AttentionCore) => {
+      const w = world({}, { store, ...(core === undefined ? {} : { core: () => core }) })
+      w.assistant = { said: [], answer: () => null }
+      const shown: string[] = []
+      const notes = new AssistantNotices({
+        focused: () => over.focused ?? false,
+        show: (note) => void shown.push(note.body),
+        reveal: () => undefined,
+        allowed: () => over.allowed ?? true,
+        told: { read: () => w.window.noticed(), write: (ids) => w.window.keepNoticed(ids) },
+      })
+      return { w, shown, look: () => notes.look(w.window.view()) }
+    }
+
+    it.each([
+      ['told of', {}, 1],
+      ['seen while worfy was in front', { focused: true }, 0],
+      ['that came while they were turned off', { allowed: false }, 0],
+    ])('an urgent item %s is not told of again; one that comes later is', (_, over, first) => {
+      const store = memoryWindowState()
+      const before = run(store, over)
+      before.w.core.ingest(runStopped())
+      before.look()
+      expect(before.shown).toHaveLength(first)
+      const after = run(store, {}, before.w.core)
+      after.look()
+      expect(after.shown).toEqual([])
+      before.w.core.ingest({ ...runStopped(), id: 'run-8:stopped', subject: { kind: 'run', id: 'run-8', label: 'Autopilot · invoice-export' } })
+      after.look()
+      after.look()
+      expect(after.shown).toEqual(['shop-api: The Run of invoice-export stopped on a red gate'])
+    })
+
+    it('what it keeps leaves with the items: no more ids than items the core has', () => {
+      const store = memoryWindowState()
+      const before = run(store)
+      before.w.core.ingest(runStopped())
+      before.look()
+      expect(store.read().notices?.told).toEqual(before.w.core.items(SHOP).map((item) => item.id))
+      const after = run(store)
+      after.w.core.ingest({ ...runStopped(), id: 'run-8:stopped', subject: { kind: 'run', id: 'run-8', label: 'Autopilot · invoice-export' } })
+      after.look()
+      expect(store.read().notices?.told).toEqual(after.w.core.items(SHOP).map((item) => item.id))
+    })
+
+    it('a file that cannot be written costs the memory of a restart, not the notification, which still comes once', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const kept = memoryWindowState()
+      const { w, shown, look } = run({ read: () => kept.read(), write: () => { throw new Error('ENOSPC') } })
+      w.core.ingest(runStopped())
+      look()
+      look()
+      expect(shown).toHaveLength(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      warn.mockRestore()
+    })
   })
 
   it('stays silent while worfy is in front, outside work hours, and while the Assistant is off', () => {

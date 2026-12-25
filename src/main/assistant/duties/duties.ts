@@ -339,6 +339,26 @@ export class Duties {
     if (state.paused === undefined && state.streak >= (this.load().pauseAfter ?? DEFAULT_PAUSE_AFTER)) state.paused = { at: this.options.now(), by }
   }
 
+  /** Whether the user put `item` of the duty `id` out of sight: the duty is off, paused or of other Projects, or a rule of a dislike hides it. */
+  private hides(id: string, item: AttentionItem): boolean {
+    const { duties, rules } = this.load()
+    const state = duties[id]
+    if (state?.enabled === false || state?.paused !== undefined) return true
+    const scope = this.scopeOf(state)
+    if (scope !== 'all' && (item.projectId === null || !scope.includes(item.projectId))) return true
+    return rules.some((rule) => rule.duty === id && rule.projectId === item.projectId && rule.source === item.source && rule.kind === item.kind)
+  }
+
+  /**
+   * `items` without those the user put out of sight (hides), and those of a duty that is no more (a rule taken out of its
+   * Project's settings): the Assistant is not woken for them and gets none of them (worfy-polish 446). An item of no duty
+   * stays, though look() does not show it: it goes to the Assistant (worfy-assistant ticket 06). Counts nothing.
+   */
+  visible(items: readonly AttentionItem[]): AttentionItem[] {
+    const known = this.known()
+    return items.filter((item) => item.duty === null || (known.has(item.duty) && !this.hides(item.duty, item)))
+  }
+
   /**
    * What the duties show of `items` now (and the state of each duty); counts what is shown and what was ignored.
    * `countShown: false` counts no item as shown: the section's view, the Assistant's reads (`worfy-app` items_list and
@@ -356,7 +376,6 @@ export class Duties {
       const duty = item.duty === null ? undefined : known.get(item.duty)
       if (duty === undefined) continue
       const id = duty.definition.id
-      const state = memory.duties[id]
       if (item.state === 'dismissed') {
         // Dismiss is a reaction: it turns down the proposal of the duty that showed it.
         const shownBy = memory.items[item.id]?.duty
@@ -364,12 +383,9 @@ export class Duties {
         continue
       }
       if (item.state !== 'new' && item.state !== 'seen') continue
-      if (state?.enabled === false || state?.paused !== undefined) continue
-      const scope = this.scopeOf(state)
-      if (scope !== 'all' && (item.projectId === null || !scope.includes(item.projectId))) continue
+      if (this.hides(id, item)) continue
       // From the latest event glued into the item: a question at noon after a turn-end at ten waits from noon.
       if (item.source === 'session' && WAITED_KINDS.has(item.kind) && now - (item.lastAt ?? item.startedAt) < this.thresholdMs(id)) continue
-      if (memory.rules.some((rule) => rule.duty === id && rule.projectId === item.projectId && rule.source === item.source && rule.kind === item.kind)) continue
       const counted = memory.items[item.id]
       if (counted === undefined || counted.duty !== id) {
         if (!countShown) {

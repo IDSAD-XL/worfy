@@ -22,13 +22,14 @@ import type { AssistantSettingsView, SettingsCheck, SettingsDuty, UsagePeriodVie
 import { assistantOn, assistantOnSince, DAILY_WAKE_LIMIT_BOUNDS, dailyWakeLimitOf, inWindowOf, systemNoticesOf, type InWindowNotices } from '../../shared/assistant/settings'
 import type { AppSettingsPatch } from '../../shared/settings/app-settings'
 import { forgetRule } from '../assistant/useAssistant'
+import { useNow } from '../limits/useLimits'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select, type SelectOption } from '../theme/Select'
 import './assistant-settings.css'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
-import { failureLine, onSinceText, timeText, tokensText } from './assistant-settings-format'
+import { failureLine, limitsWaitLine, onSinceText, timeText, tokensText } from './assistant-settings-format'
 import { checkNow, configureDuty, resumeDuty, setPauseAfter, useAssistantSettings } from './useAssistantSettings'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
@@ -137,6 +138,8 @@ function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsChe
     sleepOutsideWorkHours: useAppSettings((all) => checkSettingsOf(all, kind).sleepOutsideWorkHours),
   }
   const name = CHECK_LABELS[kind]
+  const now = useNow()
+  const heldUntil = check?.waitsForLimits === true ? check.nextAt : null
   const change = (field: Partial<CheckSettings>): void => choose({ assistantSchedule: { checks: { [kind]: field } } })
   return (
     <div className="w-asst-set__check" data-testid={`settings-assistant-check-${kind}`}>
@@ -149,6 +152,11 @@ function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsChe
         </label>
         <SettingSwitch label={`${name} check`} checked={settings.enabled} onChange={(next) => change({ enabled: next })} />
       </div>
+      {heldUntil !== null ? (
+        <div className="w-asst-set__muted" role="status" data-testid={`settings-assistant-limits-${kind}`}>
+          {limitsWaitLine({ kind, nextAt: heldUntil }, now)}
+        </div>
+      ) : null}
       {check !== undefined && check.failures > 0 ? (
         <div className="w-asst-set__failures" role="status" data-testid={`settings-assistant-failures-${kind}`}>
           <span>

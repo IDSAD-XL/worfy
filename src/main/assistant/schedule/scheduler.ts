@@ -25,6 +25,11 @@
 // interval (reschedule): they ask for the check, so it is no longer held back. The count is kept in the marks, so it
 // outlives a restart.
 //
+// The Limits (worfy-polish ticket 446; ADR-0114): a check whose every call is paid (BACKOFF_KINDS) asks them first, as an
+// automatic wake does (the option `limits`). Held, it does not go and is no failure: it falls due when the hold ends.
+// A run that failed while the Limits refuse work is none either: they ended under it, the connector is not broken.
+// The person's Check now is refused only while the Limits refuse.
+//
 // The Assistant turned off (worfy-assistant ticket 15; the option `active`): no kind goes while it is off, so
 // turning it off in Settings stops every check of a source, whatever each check's own switch says.
 //
@@ -39,6 +44,7 @@ import { z } from 'zod'
 import { CHECK_INTERVAL_BOUNDS, checkKindSchema, checkSettingsOf, SOURCE_CHECK_KINDS, workHoursOf, type AssistantScheduleSettings, type CheckKind } from '../../../shared/assistant/schedule/settings'
 import { inWorkHours, nextWorkHoursStart, workWindowStartOf } from '../../../shared/assistant/schedule/work-hours'
 import type { CheckNowRefusal } from '../../../shared/assistant/settings-view'
+import type { LimitsCallKind } from '../../agent/limits-gate'
 import { errorKind } from './error-kind'
 
 /** The spread of a check's interval, as a share of it: ±10 %. */
@@ -166,6 +172,11 @@ export interface CheckSchedulerOptions {
    * Read at each plan; a change comes through reschedule(). Absent: always on.
    */
   active?: () => boolean
+  /**
+   * Until when the Limits hold a paid call of this kind, in ms; null: it may go (limitsCheck of src/main/agent/limits-gate.ts).
+   * Read at each plan; a change comes through reschedule(). Absent: nothing holds one.
+   */
+  limits?: (call: LimitsCallKind) => number | null
   /** A number in [0, 1]; picks where in the spread the next run lands. */
   random?: () => number
   setTimer?: (callback: () => void, ms: number) => unknown
@@ -264,13 +275,14 @@ export class CheckScheduler {
     if (!this.active()) return 'assistant-off'
     if (!checkSettingsOf(this.options.settings(), kind).enabled) return 'check-off'
     if (entry.running) return 'running'
+    if (this.heldUntil(kind, 'on-demand') !== null) return 'limits'
     return null
   }
 
   /**
    * Starts a run of `kind` now, whatever its time; answers false and starts nothing when it is not
-   * registered, already running, the scheduler is stopped or asleep, the Assistant is off, or the person turned the
-   * check off (whyNotNow says which).
+   * registered, already running, the scheduler is stopped or asleep, the Assistant is off, the person turned the
+   * check off, or the Limits refuse a paid one (whyNotNow says which).
    */
   runNow(kind: CheckKind): boolean {
     const entry = this.entries.get(kind)
@@ -301,6 +313,19 @@ export class CheckScheduler {
     return this.dueOf(kind, entry, this.options.now())
   }
 
+  /** Whether the next run of `kind` waits for the Limits: without them it would go sooner. Settings show it (worfy-polish ticket 446). */
+  waitsForLimits(kind: CheckKind): boolean {
+    const entry = this.entries.get(kind)
+    const now = this.options.now()
+    if (entry === undefined || this.dueOf(kind, entry, now) === null) return false
+    return (this.heldUntil(kind, 'automatic') ?? 0) > Math.max(this.dueByInterval(kind, entry) ?? now, now)
+  }
+
+  /** Until when the Limits hold a run of `kind`; null when they do not, and for a kind whose read costs nothing. */
+  private heldUntil(kind: CheckKind, call: LimitsCallKind): number | null {
+    return BACKOFF_KINDS.includes(kind) ? (this.options.limits?.(call) ?? null) : null
+  }
+
   private draw(): number {
     const random = Math.min(1, Math.max(0, (this.options.random ?? Math.random)()))
     return (random * 2 - 1) * SCHEDULE_JITTER
@@ -321,18 +346,23 @@ export class CheckScheduler {
     }
   }
 
-  /** The moment `kind` goes next, not before `now`; null when it is off. */
+  /** The last start of `kind` plus its interval, spread and backed off; null when it never ran. */
+  private dueByInterval(kind: CheckKind, entry: Entry): number | null {
+    const mark = this.readMarks()[kind]
+    if (mark?.startedAt === undefined) return null
+    const interval = checkSettingsOf(this.options.settings(), kind).intervalMinutes * MINUTE_MS
+    // A start in the future (the clock was moved back) plan() has already brought to now.
+    return mark.startedAt + Math.round(backedOffInterval(kind, interval, mark.failures ?? 0) * (1 + entry.spread))
+  }
+
+  /** The moment `kind` goes next, not before `now` nor while the Limits hold it; null when it is off. */
   private dueOf(kind: CheckKind, entry: Entry, now: number): number | null {
     const settings = this.options.settings()
     const check = checkSettingsOf(settings, kind)
     if (!check.enabled || !this.active()) return null
-    const mark = this.readMarks()[kind]
-    const startedAt = mark?.startedAt
     const interval = check.intervalMinutes * MINUTE_MS
-    const wait = backedOffInterval(kind, interval, mark?.failures ?? 0)
-    // A start in the future (the clock was moved back) plan() has already brought to now.
-    const due = startedAt === undefined ? null : startedAt + Math.round(wait * (1 + entry.spread))
-    const moment = Math.max(due ?? now, now)
+    const due = this.dueByInterval(kind, entry)
+    const moment = Math.max(due ?? now, now, this.heldUntil(kind, 'automatic') ?? now)
     if (!check.sleepOutsideWorkHours) return moment
     // A check that had to wait for work hours — it fell due outside them, or never ran — goes after their
     // start by its share of the spread, so the sleeping checks do not all go at the first millisecond. The
@@ -359,12 +389,13 @@ export class CheckScheduler {
       ended = true
       this.clearTimer(limit)
       const failures = this.readMarks()[kind]?.failures ?? 0
+      const refused = !succeeded && this.heldUntil(kind, 'on-demand') !== null
       // A run that covered only part of its time moves `since` that far, never past its own start.
       if (succeeded) this.mark(kind, { succeededAt: coveredUntil === undefined ? now : Math.min(now, coveredUntil), failures: undefined, reason: undefined })
-      else if (BACKOFF_KINDS.includes(kind)) this.mark(kind, { failures: failures + 1, reason: reason?.slice(0, CHECK_REASON_MAX) })
+      else if (BACKOFF_KINDS.includes(kind) && !refused) this.mark(kind, { failures: failures + 1, reason: reason?.slice(0, CHECK_REASON_MAX) })
       entry.running = false
       entry.spread = this.draw()
-      this.noteBackoff(kind, entry, succeeded ? 0 : failures + 1, failures)
+      if (!refused) this.noteBackoff(kind, entry, succeeded ? 0 : failures + 1, failures)
       this.plan()
     }
     const limit = this.setTimer(() => {

@@ -15,6 +15,9 @@
 // - Before each automatic wake: the Limits and the daily limit (assistantWakeGate, ticket 05). A held wake stays
 //   due and is looked at again when the gate says it may go (`until`); it is counted only when it goes.
 //
+// An item the user put out of sight — its duty is off, paused or narrowed to other Projects, or a rule of a dislike hides
+// it — wakes nothing and is not handed over (worfy-polish 446; `visible`). Back in sight, it waits as any other.
+//
 // Each item is handed over once: the number of its events goes into the planner's file, so a restart, a repeat look
 // or a later wake does not carry it again; a new event glued into it makes it pending again.
 import { z } from 'zod'
@@ -87,6 +90,8 @@ export interface WakePlannerOptions {
   now: () => number
   /** Every item of the attention core: the Machine's and each Project's. */
   items: () => readonly AttentionItem[]
+  /** `items` without those the user put out of sight (Duties.visible); all of them when absent. */
+  visible?: (items: readonly AttentionItem[]) => readonly AttentionItem[]
   workHours: () => WorkHours
   limits: () => LimitsState
   /** The usage ledger of ticket 05: it counts the automatic wakes of the day. */
@@ -120,7 +125,7 @@ export class WakePlanner {
     const items = this.options.items()
     const pending = this.pending(items)
     this.track(pending, now)
-    const escalated = items.filter((item) => isOpen(item) && this.state.escalated.includes(item.id))
+    const escalated = this.visible(items.filter((item) => isOpen(item) && this.state.escalated.includes(item.id)))
     const urgent = escalated.length > 0 || pending.some((item) => isUrgentStop(item) && item.updatedAt >= this.state.since)
     let reason: Exclude<WakeReason, 'user'> | null = null
     if (urgent) reason = 'urgent'
@@ -174,9 +179,14 @@ export class WakePlanner {
     return pending.length > 0 ? this.batchDueAt(pending, now) : null
   }
 
-  /** The open items with events not yet handed over, oldest first; seen, snoozed and dismissed ones wait for the user. */
+  /** The open items in sight with events not yet handed over, oldest first; seen, snoozed and dismissed ones wait for the user. */
   private pending(items: readonly AttentionItem[]): AttentionItem[] {
-    return items.filter((item) => item.state === 'new' && (this.state.delivered[item.id] ?? 0) < item.events).sort((a, b) => a.updatedAt - b.updatedAt)
+    return this.visible(items.filter((item) => item.state === 'new' && (this.state.delivered[item.id] ?? 0) < item.events)).sort((a, b) => a.updatedAt - b.updatedAt)
+  }
+
+  /** Asked only of the items that would wake or go along: `delivered` is kept by every item of the core, in sight or not. */
+  private visible(items: AttentionItem[]): AttentionItem[] {
+    return items.length === 0 || this.options.visible === undefined ? items : [...this.options.visible(items)]
   }
 
   /** Notes when each pending item became pending and forgets the ones that no longer are; the first look writes the file. */

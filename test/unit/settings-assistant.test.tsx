@@ -58,9 +58,9 @@ const panel = (over: Partial<AssistantSettingsView> = {}): AssistantSettingsView
   pauseAfter: 5,
   rules: [{ id: 'rule-1', text: 'Do not show Slack mention items in shop', duty: 'source:slack', createdAt: NOW - MIN }],
   checks: [
-    { kind: 'slack', failures: 3, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: new Date(NOW).setHours(14, 20, 0, 0), running: false },
-    { kind: 'jira', failures: 0, reason: null, nextAt: null, running: false },
-    { kind: 'main-ci', failures: 0, reason: null, nextAt: null, running: false },
+    { kind: 'slack', failures: 3, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: new Date(NOW).setHours(14, 20, 0, 0), running: false, waitsForLimits: false },
+    { kind: 'jira', failures: 0, reason: null, nextAt: null, running: false, waitsForLimits: false },
+    { kind: 'main-ci', failures: 0, reason: null, nextAt: null, running: false, waitsForLimits: false },
   ],
   wakesToday: 3,
   usage: {
@@ -144,7 +144,7 @@ describe('Settings → Assistant: General', () => {
 
   // worfy-polish ticket 189.
   it('under the failures is the reason of the last one; a check whose reason is not known has no such line', async () => {
-    await mount(slackOn, panel({ checks: [{ kind: 'slack', failures: 2, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: null, running: false }, { kind: 'jira', failures: 1, reason: null, nextAt: null, running: false }] }))
+    await mount(slackOn, panel({ checks: [{ kind: 'slack', failures: 2, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: null, running: false, waitsForLimits: false }, { kind: 'jira', failures: 1, reason: null, nextAt: null, running: false, waitsForLimits: false }] }))
     expect(screen.getByTestId('settings-assistant-failure-reason-slack').textContent).toBe('Last failure: its connector is needs-auth: it waits in claude.ai')
     expect(screen.getByTestId('settings-assistant-failures-jira').textContent).not.toContain('Last failure')
     expect(screen.queryByTestId('settings-assistant-failure-reason-jira')).toBeNull()
@@ -163,7 +163,26 @@ describe('Settings → Assistant: General', () => {
     await mount(slackOn, panel(), { started: false, refused: 'not-registered' })
     const { toasts } = await import('../../src/renderer/toast/toasts')
     fireEvent.click(within(screen.getByTestId('settings-assistant-failures-slack')).getByRole('button', { name: 'Check now' }))
-    await waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['The Slack check did not start: it does not run on this Mac.']))
+    await waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['The Slack check did not start: its duty is turned off, or it does not run on this Mac.']))
+  })
+
+  it('a check the Limits hold says so and when it goes, with the date when that is another day; it is no failure (worfy-polish 446)', async () => {
+    const held = (kind: 'slack' | 'jira', nextAt: number) => ({ kind, failures: 0, reason: null, nextAt, running: false, waitsForLimits: true })
+    const later = new Date(NOW)
+    later.setDate(later.getDate() + 3)
+    await mount(slackOn, panel({ checks: [held('slack', new Date().setHours(23, 58, 0, 0)), held('jira', later.setHours(9, 5, 0, 0))] }))
+    expect(screen.getByTestId('settings-assistant-limits-slack').textContent).toBe('Slack waits for the Limits, next check at 23:58')
+    expect(screen.getByTestId('settings-assistant-limits-jira').textContent).toMatch(/^Jira waits for the Limits, next check at \w{3},? \d+ \w+, 09:05$/)
+    expect(screen.queryByTestId('settings-assistant-failures-slack')).toBeNull()
+  })
+
+  it('a check the Limits do not hold has no such line, and a Check now they refuse says so', async () => {
+    await mount(slackOn, panel(), { started: false, refused: 'limits' })
+    expect(screen.queryByTestId('settings-assistant-limits-slack')).toBeNull()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    toasts.setState({ toasts: [] })
+    fireEvent.click(within(screen.getByTestId('settings-assistant-failures-slack')).getByRole('button', { name: 'Check now' }))
+    await waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['The Slack check did not start: the Limits are used up.']))
   })
 
   it('«On since …» next to the switch says when it was turned on', async () => {

@@ -10,7 +10,7 @@ import type { LimitsState } from '../../../shared/agent/limits'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../../shared/autopilot/cycle'
 import type { JournalEvent } from '../../../shared/autopilot/journal'
 import type { FirstRunReport } from '../../../shared/ipc/first-run'
-import { PR_INBOX_GROUP_TITLES, PR_NEED_YOU, type PrInboxSnapshot } from '../../../shared/ipc/pr-inbox'
+import { PR_INBOX_GROUP_TITLES, PR_NEED_YOU, type PrInboxGroup, type PrInboxSnapshot } from '../../../shared/ipc/pr-inbox'
 import { ticketKey, type Ticket, type WorkflowDelta, type WorkflowModel } from '../../../shared/workflow/types'
 import { projectOfFolder } from '../../projects/project-of-folder'
 import { waitBody, waitKey, waitsForPerson } from '../../workflow/waits-notify'
@@ -267,19 +267,30 @@ function takeWorkflowRead(core: Core, projectId: string, read: WorkflowModel | W
  * A read of a Project's PR inbox: a PR in a group that needs the user is an item; one in another group closes its items,
  * and so does one a whole search of a read that went well no longer found — merged or closed (worfy-polish 172). A
  * failed read, a search that filled its page, or a snapshot that does not say what it found closes nothing: the PR may
- * still be open.
+ * still be open. Neither the end of CI nor a new conflict moves `updatedAt`, so the PR that no longer needs the user is
+ * forgotten: needing them again, it waits again (worfy-polish 446).
  */
 export function prInboxAttention(core: Core, snapshot: PrInboxSnapshot): void {
   core.batch(() => takePrInbox(core, snapshot))
 }
+
+/** The groups a PR of the user's falls into when no conflict is known (groupOf of src/main/github/inbox-groups.ts). */
+const MAY_BE_IN_CONFLICT: ReadonlySet<PrInboxGroup> = new Set(['ready', 'waiting'])
+
+/** Whether an item of the PR `subject` says it needs a fix: one still open, or one the person put away. */
+const needsFix = (items: readonly AttentionItem[], subject: AttentionSubject): boolean =>
+  items.some((item) => item.source === 'pr-inbox' && item.kind === 'needs-fix' && item.subject.id === subject.id && item.state !== 'closed' && item.state !== 'stale')
 
 function takePrInbox(core: Core, snapshot: PrInboxSnapshot): void {
   if (!snapshot.enabled || snapshot.readAt === null) return
   for (const { group, rows } of snapshot.groups) {
     for (const row of rows) {
       const subject: AttentionSubject = { kind: 'pr', id: `${row.repo.toLowerCase()}#${row.number}`, label: `${row.repo}#${row.number} ${row.title}` }
+      // GitHub works out mergeability anew (`UNKNOWN`), so a conflict may stand still: a fix the PR needed is neither made
+      // nor needed again until a read tells. The inbox reads such a PR again by itself (unsettled of src/main/github/inbox.ts).
+      if (row.mergeStateStatus === 'UNKNOWN' && MAY_BE_IN_CONFLICT.has(group) && needsFix(core.items(snapshot.projectId), subject)) continue
       if (!PR_NEED_YOU.has(group)) {
-        core.resolve(snapshot.projectId, subject)
+        core.resolveGone(snapshot.projectId, subject, 'pr-inbox', `${subject.id}:`)
         continue
       }
       const at = Date.parse(row.updatedAt)
@@ -362,7 +373,10 @@ export function autopilotAttention(core: Core, line: JournalEvent): void {
   })
 }
 
-/** The Health check report: a row that fails or warns is an item of its Project (the Machine's without one); `ok` closes it. */
+/**
+ * The Health check report: a row that fails or warns is an item of its Project (the Machine's without one); `ok` closes
+ * it, and the same failure after that is an item again (worfy-polish 446).
+ */
 export function healthAttention(core: Core, report: FirstRunReport): void {
   core.batch(() => takeHealth(core, report))
 }
@@ -373,14 +387,18 @@ function takeHealth(core: Core, report: FirstRunReport): void {
     const projectId = check.project?.id ?? null
     const subject: AttentionSubject = { kind: 'check', id: check.subject === undefined ? check.id : `${check.id}:${check.subject.id}`, label: check.title }
     if (check.status === 'ok') {
-      core.resolve(projectId, subject)
+      // The whole id, up to the revision: a row whose id begins the same keeps its keys.
+      core.resolveGone(projectId, subject, 'health', `${subject.id}\0`)
       continue
     }
     core.ingest({ source: 'health', id: subject.id, revision: `${check.status}\0${check.detail}`, projectId, subject, kind: check.status === 'fail' ? 'check-failed' : 'check-warning', ...lineOf(`${check.title}: ${check.detail}`) })
   }
 }
 
-/** The Limits: a window that is reached (`rejected`) or warned of is an item of the Machine; allowed again closes it. */
+/**
+ * The Limits: a window that is reached (`rejected`) or warned of is an item of the Machine; allowed again closes it, and
+ * reached or warned of after that, it is an item again (worfy-polish 446).
+ */
 export function limitsAttention(core: Core, state: LimitsState): void {
   core.batch(() => takeLimits(core, state))
 }
@@ -390,7 +408,7 @@ function takeLimits(core: Core, state: LimitsState): void {
     const subject: AttentionSubject = { kind: 'limit', id: name, label: name }
     const kind = window.status === 'rejected' ? 'limit-reached' : window.status === 'allowed_warning' ? 'limit-warning' : null
     if (kind === null) {
-      core.resolve(null, subject)
+      core.resolveGone(null, subject, 'limits', `${name}\0`)
       continue
     }
     core.ingest({ source: 'limits', id: name, revision: `${kind}\0${window.resetsAt ?? ''}`, projectId: null, subject, kind, text: kind === 'limit-reached' ? `Limits: ${name} reached` : `Limits: ${name} close to its end` })

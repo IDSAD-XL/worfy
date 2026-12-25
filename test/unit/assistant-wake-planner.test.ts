@@ -37,6 +37,8 @@ let store: WakeStore
 let dir: string
 let ledger: AssistantUsageLedger
 let zone: string | undefined
+/** The ids of the items the user put out of sight (Duties.visible). */
+let hidden: Set<string>
 
 beforeAll(() => {
   // The ledger counts the day by the machine's zone, as the budget of Autopilot does.
@@ -51,6 +53,7 @@ afterAll(() => {
 beforeEach(() => {
   clock = wed(3)
   items = []
+  hidden = new Set()
   hours = OFFICE
   limits = { windows: {} }
   store = memoryWakeStore()
@@ -60,7 +63,7 @@ beforeEach(() => {
 afterEach(() => removeTestTree(dir))
 
 function planner(): WakePlanner {
-  return new WakePlanner({ now: () => clock, items: () => items, workHours: () => hours, limits: () => limits, ledger, store })
+  return new WakePlanner({ now: () => clock, items: () => items, visible: (all) => all.filter((item) => !hidden.has(item.id)), workHours: () => hours, limits: () => limits, ledger, store })
 }
 
 let serial = 0
@@ -578,5 +581,55 @@ describe('the Limits and the daily limit before an automatic wake', () => {
     limits = { windows: {} }
     clock = wed(15)
     expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'urgent', items: [expect.objectContaining({ id: quiet.id })] })
+  })
+})
+
+describe('an item the user put out of sight wakes nothing (worfy-polish 446)', () => {
+  it('neither in a batch, nor in the morning, nor at once, nor when the closed list did not help with it', () => {
+    clock = wed(8)
+    hidden.add(arrive().id)
+    const wake = planner()
+    expect(wake.evaluate()).toBeNull()
+    clock = wed(9)
+    expect(wake.evaluate()).toBeNull()
+    const stop = runStopped()
+    hidden.add(stop.id)
+    clock = wed(10)
+    expect(wake.evaluate()).toBeNull()
+    expect(wake.escalate(stop.id)).toBeNull()
+    expect(wake.nextCheckAt()).toBeNull()
+    expect(wakesNoted()).toEqual([])
+  })
+
+  it('the items in sight wake as before and go alone; a message of the user carries them alone too', () => {
+    clock = wed(10)
+    const wake = planner()
+    expect(wake.evaluate()).toBeNull()
+    hidden.add(arrive().id)
+    const shown = arrive()
+    clock = wed(10, 15)
+    const batch = wake.evaluate()
+    expect(batch).toMatchObject({ type: 'wake', reason: 'batch' })
+    expect(batch?.type === 'wake' && batch.items.map((item) => item.id)).toEqual([shown.id])
+    hidden.add(arrive().id)
+    expect(wake.userMessage().items).toEqual([])
+  })
+
+  it('back in sight, it goes with the next batch, and what was handed over before does not go twice', () => {
+    clock = wed(10)
+    const wake = planner()
+    const first = arrive()
+    clock = wed(10, 15)
+    expect(wake.evaluate()).toMatchObject({ reason: 'batch' })
+    // Both out of sight while a wake goes for a third one.
+    hidden = new Set([first.id, arrive().id])
+    const second = items[1]!
+    arrive()
+    clock = wed(11, 30)
+    expect(wake.evaluate()).toMatchObject({ reason: 'batch' })
+    hidden = new Set()
+    clock = wed(12, 45)
+    const back = wake.evaluate()
+    expect(back?.type === 'wake' && back.items.map((item) => item.id)).toEqual([second.id])
   })
 })

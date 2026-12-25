@@ -1,14 +1,17 @@
 // The checks of sources in the running app (worfy-assistant ticket 11): sourceCheckRun over main's own parts — the
 // connectors from the MCP inventory's query, Claude Code through the Agent SDK, the app's attention core and usage
-// ledger, the Projects of this Machine. A source's ticket registers its recipe on the scheduler of checks:
-// `checkScheduler().register(kind, appSourceCheck(recipe))` (src/main/assistant/schedule/app.ts; Slack — ticket 12,
-// Jira — ticket 13).
+// ledger, the Projects of this Machine. A source's ticket registers its recipe on the scheduler of checks of the app
+// (src/main/assistant/schedule/app.ts) through sourceChecks(): `sourceChecks().register(kind, appSourceCheck(recipe))`
+// (Slack — ticket 12, Jira — ticket 13).
 import { appAssistantUsage } from '../budget/ledger'
 import { appAttentionCore } from '../core/app'
 import { askConnector, claudeConnectorQuery, connectorCheckDir, listConnectors } from '../../vendors/claude/connector-check'
 import { sdkInventoryStarter } from '../../vendors/claude/query'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
+import { appDuties } from '../duties/app'
+import { sourceCheckScheduler } from '../duties/while-enabled'
+import { checkScheduler } from '../schedule/app'
 import type { CheckRun } from '../schedule/scheduler'
 import { sourceCheckRun, type ConnectorRecipe } from './connector-check'
 
@@ -33,4 +36,9 @@ export function appSourceCheck(recipe: ConnectorRecipe, env: NodeJS.ProcessEnv =
     projects: () => projectStore().list(),
     log: (line) => console.warn(line),
   })
+}
+
+/** Where the checks of Slack and Jira register in the app: on its scheduler, each only while its duty is enabled (worfy-polish 446). */
+export function sourceChecks(): ReturnType<typeof sourceCheckScheduler> {
+  return sourceCheckScheduler(checkScheduler(), appDuties())
 }

@@ -9,9 +9,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HINTS, type ApprovalRequest, type Decision } from '../../src/main/agent/auto-approve/policy'
 import { GIT_CONFIG_PARAMETERS, openRunApproval, type ApprovalAt } from '../../src/main/agent/auto-approve/run-approval'
 import type { PermissionRequestOptions } from '../../src/main/agent/session/types'
-import { openScheduleApproval, scheduleTempsDir, type ScheduleApproval, type ScheduleApprovalOptions } from '../../src/main/schedules/approval'
+import { openScheduleApproval, scheduleTempsDir, sweepScheduleTemps, type ScheduleApproval, type ScheduleApprovalOptions } from '../../src/main/schedules/approval'
 import { ToolUseFolders, UNATTENDED_DENIED_MESSAGE, unattendedCanUseTool } from '../../src/main/vendors/claude/session'
 import type { ApprovalDecided } from '../../src/main/vendors/session'
+import type { ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
 
@@ -177,6 +178,32 @@ describe('openScheduleApproval: the roots of a scheduled run', () => {
     await second.close()
   })
 
+  it('close(until) ends the policy at once, and removes the folder only then, also when what it waits for fails (worfy-polish 446)', async () => {
+    for (const how of ['resolves', 'rejects']) {
+      const approval = await open()
+      let over = (): void => undefined
+      const closing = approval.close(new Promise((resolve, reject) => (over = () => (how === 'resolves' ? resolve(null) : reject(new Error('no'))))))
+      expect(approval.launch.mode()).toBe('off')
+      expect(await judged(approval, write(join(wt, 'b.txt')))).toMatchObject({ outcome: 'deny', rule: 'no-run' })
+      expect(existsSync(approval.runTemp), how).toBe(true)
+      over()
+      await closing
+      expect(existsSync(approval.runTemp), how).toBe(false)
+    }
+  })
+
+  it("close('keep') ends the policy and leaves the folder, which the same run finds again (worfy-polish 446)", async () => {
+    const approval = await open()
+    writeFileSync(join(approval.runTemp, 'draft'), 'x')
+    await approval.close('keep')
+    expect(approval.launch.mode()).toBe('off')
+    expect(await judged(approval, write(join(wt, 'b.txt')))).toMatchObject({ outcome: 'deny', rule: 'no-run' })
+    const again = await open()
+    expect(existsSync(join(again.runTemp, 'draft'))).toBe(true)
+    await again.close()
+    expect(existsSync(again.runTemp)).toBe(false)
+  })
+
   it('the branch the run started from by its Profile is refused as the default branch is, without a question (worfy-polish 430)', async () => {
     const push = async (approval: ScheduleApproval, command: string) => {
       const { answer, decision } = await approval.judgePush(bash(command), at(approval))
@@ -288,6 +315,66 @@ describe('openScheduleApproval: the roots of a scheduled run', () => {
     await approval.close()
     writeFileSync(join(data, 'schedule-tmp', OTHER_RUN), 'x')
     await expect(open({ run: OTHER_RUN })).rejects.toThrow(/schedule-tmp/)
+  })
+})
+
+describe('sweepScheduleTemps: what the runs before a start of worfy left in schedule-tmp (worfy-polish 446)', () => {
+  const temp = (name: string): string => join(data, 'schedule-tmp', name)
+  const line = (id: string, more: Partial<ScheduledRun> = {}): ScheduledRun =>
+    ({ id, plannedAt: 0, kind: 'scheduled', startedAt: 0, endedAt: null, outcome: null, sessionId: 's', nodeId: 'n', worktree: wt, branch: 'b', pr: null, ...more })
+  const store = (...lines: ScheduledRun[]): Parameters<typeof sweepScheduleTemps>[1] => ({ list: () => [{ id: 'x' }] as never, history: () => lines })
+  const make = (...names: string[]): void => {
+    for (const name of names) {
+      mkdirSync(temp(name), { recursive: true })
+      writeFileSync(join(temp(name), 'f'), 'x')
+    }
+  }
+
+  it('the folders of runs that are over go, also of a run no history knows; one the restart cut off keeps its folder', async () => {
+    const [cut, needsYou, closing, unknown] = [RUN, OTHER_RUN, '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+    make(cut, needsYou, closing, unknown)
+    const outcome = { kind: 'needs-you' as const, reason: 'its turn was interrupted' }
+    await sweepScheduleTemps(data, store(line(cut), line(needsYou, { outcome, endedAt: 1 }), line(closing, { closing: { at: 1, outcome } })))
+    expect(readdirSync(join(data, 'schedule-tmp'))).toEqual([cut])
+    expect(existsSync(join(temp(cut), 'f'))).toBe(true)
+  })
+
+  it('only folders worfy made: another name, a file and a link stay, and so does what the link leads to', async () => {
+    make('no-hooks', 'notes', `${RUN}.bak`)
+    writeFileSync(temp(RUN), 'a file')
+    const elsewhere = join(scratch, 'elsewhere')
+    mkdirSync(elsewhere)
+    writeFileSync(join(elsewhere, 'f'), 'x')
+    symlinkSync(elsewhere, temp(OTHER_RUN), 'junction')
+    await sweepScheduleTemps(data, store())
+    expect(readdirSync(join(data, 'schedule-tmp')).sort()).toEqual([RUN, `${RUN}.bak`, OTHER_RUN, 'no-hooks', 'notes'].sort())
+    expect(existsSync(join(elsewhere, 'f'))).toBe(true)
+  })
+
+  it('nothing goes through a link in place of schedule-tmp, nor while a history cannot be read; no folder at all is no failure', async () => {
+    await sweepScheduleTemps(data, store())
+    const elsewhere = join(scratch, 'elsewhere')
+    mkdirSync(join(elsewhere, RUN), { recursive: true })
+    symlinkSync(elsewhere, join(data, 'schedule-tmp'), 'junction')
+    await sweepScheduleTemps(data, store())
+    expect(existsSync(join(elsewhere, RUN))).toBe(true)
+    unlinkSync(join(data, 'schedule-tmp'))
+
+    make(RUN)
+    const unread = (): never => {
+      throw new Error('EIO')
+    }
+    await sweepScheduleTemps(data, { list: unread, history: () => [] })
+    await sweepScheduleTemps(data, { ...store(), history: unread })
+    expect(existsSync(temp(RUN))).toBe(true)
+  })
+
+  it('a run that starts while the sweep goes on keeps its folder: the names are taken at the call', async () => {
+    make(RUN)
+    const swept = sweepScheduleTemps(data, store())
+    make(OTHER_RUN)
+    await swept
+    expect(readdirSync(join(data, 'schedule-tmp'))).toEqual([OTHER_RUN])
   })
 })
 

@@ -2,9 +2,12 @@
 // Machine, over main's clock (src/main/clock.ts), the app settings of this Machine
 // (src/main/settings/store.ts) and the marks of the checks in assistant-check-marks.json of worfy's data
 // folder (ADR-0005). startCheckScheduler() starts it once the app is ready and follows the system's sleep
-// and the changes of the settings; the checks of sources register on checkScheduler() by their kind.
+// and the changes of the settings and of the Limits, which a paid check asks first; the checks of sources register on
+// checkScheduler() by their kind.
 import { join } from 'node:path'
 import { assistantOn } from '../../../shared/assistant/settings'
+import { appLimits } from '../../agent/limits'
+import { limitsCheck } from '../../agent/limits-gate'
 import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
@@ -38,20 +41,26 @@ export function checkScheduler(): CheckScheduler {
   shared ??= new CheckScheduler({ now: appNow, settings: () => appSettingsStore().get(), marks: fileCheckMarks(join(dataRoot(), CHECK_MARKS_FILE)),
     // Turned off in Settings, the Assistant checks no source (ticket 15); the change reschedules below.
     active: () => assistantOn(appSettingsStore().get()),
+    limits: (call) => {
+      const verdict = limitsCheck(appLimits().snapshot(), call, appNow())
+      return verdict.ok ? null : verdict.until
+    },
   })
   return shared
 }
 
-/** Starts the scheduler, follows `power` and the settings; answers a function that stops all of it. */
+/** Starts the scheduler, follows `power`, the settings and the Limits; answers a function that stops all of it. */
 export function startCheckScheduler(power: PowerEvents): () => void {
   const scheduler = checkScheduler()
   const reschedule = (): void => scheduler.reschedule()
   appSettingsStore().on('changed', reschedule)
+  const stopLimits = appLimits().subscribe(reschedule)
   const stopPower = followPower(scheduler, power)
   scheduler.start()
   return () => {
     scheduler.stop()
     stopPower()
+    stopLimits()
     appSettingsStore().off('changed', reschedule)
   }
 }

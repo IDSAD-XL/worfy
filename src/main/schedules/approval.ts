@@ -19,6 +19,11 @@
 //   Session starts without TMPDIR and the git environment. One that cannot be read is Off.
 // - `git push` and `gh pr create` have no allow rule: at most park. A push the Vendor does not ask about never gets
 //   here; the hook of ticket 06 holds it, and asks judgePush first.
+// - The run's folder goes with the end of the run (worfy-polish ticket 446). When a person goes on in the Session (Needs
+//   you), its process still has the folder for its TMPDIR: it goes once that Session is over. When worfy quits under the
+//   run it stays, for the run to go on with. What a quit or a crash left of runs that are over goes at the next start of
+//   worfy (sweepScheduleTemps), that of a run which ends there as Interrupted with it (removeScheduleTemp).
+import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { AutoApprovalMode } from '../../shared/settings/app-settings'
@@ -29,6 +34,7 @@ import { gitEnvironment, policyJudge, readCheckouts, readGitFacts, readsEnv, sam
 import { removeTreeAsync } from '../storage/remove'
 import { placeIn, repositoryRoot } from './repositories'
 import { sameFolder, straightBelow } from './same-folder'
+import type { ScheduleStore } from './store'
 
 /** The folder all scheduled runs keep their folders for temporary files in. */
 export const scheduleTempsDir = (dataDir: string): string => join(dataDir, 'schedule-tmp')
@@ -63,8 +69,11 @@ export interface ScheduleApproval {
    * could not read, or failed on. After close() every push is refused: there is no run to push for. Never rejects.
    */
   judgePush(request: ApprovalRequest, at: ApprovalAt): Promise<PushAnswer>
-  /** Ends the policy — Off from now on, nothing approved or parked — and removes the run's folder. */
-  close(): Promise<void>
+  /**
+   * Ends the policy at once — Off from now on, nothing approved or parked — and removes the run's folder: given a promise,
+   * only after that, however it ends; with 'keep' not at all. Resolves when the folder is gone, or stays.
+   */
+  close(temp?: 'keep' | Promise<unknown>): Promise<void>
 }
 
 const deny = (rule: string): Decision => ({ outcome: 'deny', rule, hint: HINTS.notJudged, targets: [] })
@@ -174,9 +183,46 @@ export async function openScheduleApproval(options: ScheduleApprovalOptions): Pr
       if (closed) return { answer: 'refuse', decision: deny('no-run') }
       return { answer: decision.outcome === 'hard-deny' ? 'refuse' : 'ask', decision }
     },
-    close: () => {
+    close: async (temp) => {
       closed = true
-      return removeTreeAsync(runTemp)
+      if (temp === 'keep') return
+      await temp?.catch(() => undefined)
+      await removeTreeAsync(runTemp)
     },
+  }
+}
+
+/** Whether `name` is the folder of a run in `temps`: named by a run's id, and a folder itself, no link. */
+const isRunTemp = (temps: string, name: string): boolean => {
+  const isDirectory = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true
+  return scheduledRunSchema.shape.id.safeParse(name).success && isDirectory(temps) && isDirectory(join(temps, name))
+}
+
+/** Removes the folder for temporary files of a run that is over and has no policy open; nothing when it has none. */
+export async function removeScheduleTemp(dataDir: string, run: string): Promise<void> {
+  const temps = scheduleTempsDir(dataDir)
+  if (isRunTemp(temps, run)) await removeTreeAsync(join(temps, run))
+}
+
+/**
+ * Removes the folders for temporary files that the runs before this start of worfy left (a quit or a crash while a person
+ * went on in the Session of one), each by its literal path. Which go is settled at the call, so a run started right after
+ * it keeps its folder: those named by a run's id that are folders themselves, but for a run the restart cut off, which may
+ * go on with its own (ScheduledRuns.afterRestart). While a history cannot be read none goes; a folder that cannot be
+ * removed stays for the next start. Never rejects.
+ */
+export async function sweepScheduleTemps(dataDir: string, store: Pick<ScheduleStore, 'list' | 'history'>): Promise<void> {
+  const temps = scheduleTempsDir(dataDir)
+  let left: string[]
+  try {
+    if (!existsSync(temps)) return
+    const cutOff = new Set(store.list().flatMap(({ id }) => store.history(id).flatMap((line) => (line.outcome === null && line.closing === undefined ? [line.id] : []))))
+    left = readdirSync(temps).filter((name) => !cutOff.has(name) && isRunTemp(temps, name))
+  } catch (error) {
+    console.warn('[schedules] could not tell which folders for temporary files old runs left', error)
+    return
+  }
+  for (const name of left) {
+    await removeTreeAsync(join(temps, name)).catch((error: unknown) => console.warn(`[schedules] could not remove the folder for temporary files of the old run ${name}`, error))
   }
 }

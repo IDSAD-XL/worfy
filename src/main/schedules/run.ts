@@ -62,6 +62,8 @@
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
+// - A clean worktree stays while another Session of worfy works in it, one a person forked from the run's (worfy-polish
+//   ticket 446; cleanUp).
 // - A kept worktree goes only by Remove worktree in the history, after the person confirmed it (removeKeptWorktree;
 //   the Amendment of ADR-0005): its folder with its changes; its branch only while it has no commit past its base.
 //   Refused for a folder or branch a run does not make, a worktree a live Session works in, and a HEAD no branch holds.
@@ -805,6 +807,13 @@ export interface ScheduledRunDeps {
    */
   worktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null>
   /**
+   * Whether a live Session of this worfy works in the folder: one a person forked from the run's has the run's folder, and
+   * the worktree stays under it (worfy-polish ticket 446). Absent: none does.
+   */
+  sessionLiveIn?(path: string): boolean
+  /** Removes the folder for temporary files of a run that ends without a policy of its own (removeScheduleTemp). Absent: it stays. */
+  removeTemp?(run: string): Promise<void>
+  /**
    * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
    * over several, whose folder `worktree` then is. `baseBranch`: the branch of the Profile the run started from.
    */
@@ -887,6 +896,8 @@ interface Running {
   grace: ReturnType<typeof setTimeout> | null
   /** Whether that turn is due only since the quit ended the last tasks (Session.close does): they were work under way. */
   tasksKilled: boolean
+  /** Whether the Session closed: no event of it comes any more. */
+  sessionClosed: boolean
   /** When the line was last written with the time of the Session's last event. */
   touchedAt: number
   unobserve: () => void
@@ -1047,6 +1058,8 @@ export class ScheduledRuns {
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
     const reviews = opened ?? this.leftReviews(schedule, project, line)
+    // The quit left it for the run to go on with.
+    await this.deps.removeTemp?.(line.id).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the folder for temporary files of run ${line.id} was not removed`, error))
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.closeItem(schedule, line.id)
     this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
@@ -1210,6 +1223,7 @@ export class ScheduledRuns {
         timingOut: null,
         grace: null,
         tasksKilled: false,
+        sessionClosed: false,
         touchedAt: line.lastEventAt ?? this.deps.now(),
         unobserve: () => undefined,
         done,
@@ -1232,6 +1246,7 @@ export class ScheduledRuns {
     }
     // The quit interrupts the turns before it closes the Sessions: no person did, and the close cuts the run off.
     if (event.type === 'result' && event.interrupted && this.deps.departing?.() === true) return
+    if (event.type === 'state' && event.state === 'closed') run.sessionClosed = true
     // The record of the start after: the id the Vendor gave at once, the time of the last event at most once in TOUCH_MS.
     const now = this.deps.now()
     run.line = { ...run.line, lastEventAt: now }
@@ -1271,7 +1286,8 @@ export class ScheduledRuns {
 
   /**
    * Ends the run: how it ended goes on its line at once, then the policy closes, the Session goes to a person or closes,
-   * and the rest is put away (putAway).
+   * and the rest is put away (putAway). The folder for temporary files of a Session that goes to a person stays until that
+   * Session is over (worfy-polish ticket 446).
    */
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
     if (run.finishing) return
@@ -1290,7 +1306,10 @@ export class ScheduledRuns {
       unmarkRunSession(...run.ids)
       given = session.giveBack().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${run.line.id} was not given back`, error))
     }
-    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${run.line.id} did not close`, error))
+    // A person goes on in the Session: its process has the run's folder for its TMPDIR until it exits (worfy-polish 446).
+    const over = outcome.kind === 'needs-you' && !run.sessionClosed ? this.sessionOver(session) : undefined
+    const closed = run.approval?.close(over).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
+    if (over === undefined) await closed
     unmarkRunSession(...run.ids)
     if (given === null) await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
     else if (!(await within(given, GIVE_BACK_WAIT_MS))) this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not answer the give-back: the run ends without it`)
@@ -1299,6 +1318,18 @@ export class ScheduledRuns {
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
     run.done(last)
+  }
+
+  /** Resolves once `session`, live now, closed and its process exited. */
+  private sessionOver(session: RunSession): Promise<void> {
+    return new Promise((over) => {
+      const unobserve = session.observe((_id, event) => {
+        if (event.type !== 'state' || event.state !== 'closed') return
+        unobserve()
+        // Closed already: this waits for the exit.
+        void session.close().then(over, () => over())
+      })
+    })
   }
 
   /** The line of a run that ended with `outcome`, while what it leaves is put away: written at once. */
@@ -1334,7 +1365,8 @@ export class ScheduledRuns {
   /**
    * worfy quits under the run (ADR-0108): no outcome, no notice — the line stays cut off, with the time of the Session's
    * last event, for the start after to decide on (ScheduleScheduler.start). The policy closes; the Session stays a
-   * run's, so that the record of live Sessions never takes it for a person's; its worktree stays. A run past its 2 hours,
+   * run's, so that the record of live Sessions never takes it for a person's; its worktree and its folder for temporary
+   * files stay, for the run to go on with. A run past its 2 hours,
    * whose turn was being interrupted (timeOut), is over: its line says Timed out for the start after to end (closing). So is
    * one whose last turn and last task had ended, and which only waited for a turn that task might start (RunWatch.turnDue).
    */
@@ -1349,16 +1381,23 @@ export class ScheduledRuns {
     const [end] = run.tasksKilled ? [] : run.watch.noTurnCame()
     const outcome: RunOutcome | null = run.timingOut !== null ? { kind: 'timed-out' } : end?.kind === 'end' ? end.outcome : null
     const line = outcome === null ? run.line : this.closing(schedule, run.line, outcome)
-    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
+    await run.approval?.close(outcome === null ? 'keep' : undefined).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
     this.put(schedule, line)
     this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the quit`)
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
   }
 
-  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it. */
+  /**
+   * Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it,
+   * and so does a live Session in any folder of the run: the person removes it later by Remove worktree of the history.
+   */
   private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
     const { repositories } = line
+    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn?.(folder) === true)) {
+      this.log(`[schedules] the worktree of run ${line.id} stays: a Session works in it`)
+      return line
+    }
     try {
       if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
       if (made === null) return line
