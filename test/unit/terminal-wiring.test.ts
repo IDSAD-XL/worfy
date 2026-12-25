@@ -130,6 +130,10 @@ async function wired() {
 }
 
 beforeEach(() => {
+  // The app's Snippet terminals outlive a test, and its repeat: a Project that leaves the list takes its own.
+  seen.projects = []
+  for (const listener of seen.onProjects) listener()
+  seen.projects = [PROJECT, OTHER]
   seen.opens.length = 0
   seen.settingsRead.length = 0
   seen.optionsFor.length = 0

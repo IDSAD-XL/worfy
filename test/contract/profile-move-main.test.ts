@@ -85,6 +85,8 @@ beforeEach(() => {
   writeFileSync(join(scratch, 'gh.mjs'), 'process.stdout.write("[]")\n')
   profile = { tickets: { root: '.scratch' }, docs: { adr_dir: 'docs/adr' }, workflow: {}, worktree: {} }
   git(scratch, 'init', '-q', repo)
+  // Git for Windows would check files out with CRLF.
+  git(repo, 'config', 'core.autocrlf', 'false')
   commit(repo, { [ONE]: 'open\n', [ADR]: 'a\n', 'src/a.txt': 'code\n' })
   git(scratch, 'init', '-q', '--bare', origin)
   git(repo, 'remote', 'add', 'origin', origin)
