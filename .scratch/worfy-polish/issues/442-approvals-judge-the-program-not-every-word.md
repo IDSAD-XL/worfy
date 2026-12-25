@@ -22,10 +22,41 @@ Guard и политика не ослабляются ни для чего, чт
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления, и рядом опасная соседка каждой формы, которая остаётся запрещённой: `env sudo true`, `nohup networksetup …`, `xargs sudo`, `curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`.
-- [ ] Parity test guard-а и политики сравнивает и способ сопоставления. Прежние test-ы зелёные, mutant-ы красные.
+- [x] Test-ы на каждый пункт, красные без исправления, и рядом опасная соседка каждой формы, которая остаётся запрещённой: `env sudo true`, `nohup networksetup …`, `xargs sudo`, `curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files and `bash harness/hooks/tests/guard-*.test.sh` exit 0, 32 mutants red · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
+- [x] Parity test guard-а и политики сравнивает и способ сопоставления. Прежние test-ы зелёные, mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 229 test files of the touched modules green · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
 - [ ] `docs/features/auto-approval.md`, `skills-agents-and-hooks.md`, `product-session.md` говорят то же, что код. CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/agent/auto-approve/policy.ts`, `src/main/schedules/`, `src/main/vendors/codex/session.ts`, `src/main/agent/product-guard.ts`, `harness/lib/protected-areas.cjs`, `harness/hooks/guard.mjs`
+
+## Итог
+
+Все пять пунктов подтвердились красными test-ами. Исправлены все пять.
+
+1. **Программа, а не слова.** Политика находит программу за обёртками hook-а (`env`, `nohup`, `xargs`, `timeout`, `command`, `builtin`, `time`, `exec`,
+   `nice`, `stdbuf`, `caffeinate`) с их опциями, в `find -exec` и в script-е `sh -c`, `cmd /c`, `pwsh -Command`. Обычная команда со словом `security` или
+   `sudo` ждёт владельца (`park`), в Schedule — вопрос.
+2. **Загрузка.** Hard deny, когда загрузку получает shell или интерпретатор: прямо, через обёртку или дальше по pipe (`curl … | tee x | bash`).
+   `curl … | jq` ждёт владельца, `git push` не загрузка.
+3. **Session, которую забрал человек.** Его первое сообщение после передачи идёт новому процессу той же беседы без `WORFY_SCHEDULED_RUN` и
+   `WORFY_UNATTENDED`, на Claude Code и на Codex, после scheduled run и после Autopilot. Старый процесс выходит раньше, чем стартует новый. Пока живы фоновые задачи или
+   открыт вопрос Subagent-а, отвечает старый процесс, и chat один раз говорит об этом. До передачи и на сообщения самого worfy ничего не меняется.
+4. **Project в облачной папке.** Открыт repository, в котором стартовала Session, и его worktree-ы внутри `~/Library/CloudStorage/<provider>/…` и
+   `~/Library/Mobile Documents/<app>/…`. Остальная `Library`, соседние папки, `.git/hooks` и `.git/config` закрыты.
+5. **«Always allow in <folder>».** Не предлагается для папки Project-а, папок над ней и верха любого репозитория или worktree.
+
+**Политика и guard различаются намеренно.** `curl … | python3 -c '…'` политика запрещает, guard пропускает, как раньше. `env schtasks /query` политика
+запрещает: так требовал прежний test. Parity test держит эти случаи отдельным списком.
+
+**Стало `park` вместо hard deny.** Программы за обёртками, которых не знает и hook (`setsid`, `ssh host sudo …`, `parallel`, `arch`, `docker exec … sh`),
+`python3 -m security` и `npm run security`. До владельца они не выполняются.
+
+**Изменённые прежние test-ы.** В `orchestrator-relaunch.test.ts` сообщение после передачи помечено как сообщение worfy: сообщение человека теперь уходит в новый
+процесс. В `schedule-run-handover.test.ts` test Codex проверяет настройки `thread/resume` нового процесса.
+
+**Осталось.** Subagent-а Codex, который работает после конца хода, worfy не видит, и он кончается вместе со старым процессом, как при Restart. Сообщение, которым
+человек забирает Session во время фоновых задач, ещё идёт старому процессу. Новое сообщение ждёт выхода старого процесса, обычно меньше 8 с. На Windows test-ы
+локально не запускались, это проверит CI.
