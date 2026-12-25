@@ -23,9 +23,11 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
 - [x] Test-ы на пункты 1–3, красные без исправления; для 1 все шесть знаков в начале, середине и конце значения; для 2 целый ключ, оборванный ключ, заголовок во фразе и в коде.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0; 71 tests red on the detectors before the fix · mac - · 4b8dd5a093dd8c8e7a8b5a002ea85f0368b3b126
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 after review round 1; 33 tests red on the first version · mac - · 53a3371e03439884ccf7fc54a5b381c362d30763
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts test/unit/masking-history-env.test.ts --repeats 9` exit 0 after review round 2; 23 tests red on the version before it · mac - · fbb0bc21ee520dc5a7245562a783fff05b3d64f2
 - [x] Прежние test-ы Masking зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 86 test files that name Masking or redaction exit 0; 38 mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · 4b8dd5a093dd8c8e7a8b5a002ea85f0368b3b126
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/secret-command-forms.test.ts` exit 0 after review round 1; 27 more mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · 53a3371e03439884ccf7fc54a5b381c362d30763
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs masking masked secret-command privacy redact` exit 0 (25 files) after review round 2; 21 more mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · fbb0bc21ee520dc5a7245562a783fff05b3d64f2
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
