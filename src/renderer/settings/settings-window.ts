@@ -2,6 +2,11 @@
 // which section it shows. The app menu's "Settings…" (`menu.command`) and the command palette open
 // it through openSettings() without importing the window. The window is a modal Dialog of the kit
 // (theme/kit/Dialog.tsx), which also keeps the rest of the app from the keyboard while it is open.
+//
+// A section with a Save of its own says what it holds unsaved (useUnsavedEdits); every way out of it — another section,
+// the window closed, the Guide opened in its place — goes through `leave` below, and the window asks first
+// (worfy-polish ticket 448).
+import { useEffect } from 'react'
 import { create } from 'zustand'
 import { followMenuCommand } from '../menu-command'
 import { LAYERS } from '../theme/layers'
@@ -13,6 +18,33 @@ export interface SettingsWindowState {
 }
 
 export const useSettingsWindow = create<SettingsWindowState>(() => ({ open: false, section: null }))
+
+/** The edits the section shown holds unsaved, another value after each one; null without any. */
+export const useSettingsUnsaved = create<{ edits: object | null }>(() => ({ edits: null }))
+
+/** The section shown holds `edits` that are not saved, a new value with each edit; null — none. */
+export function useUnsavedEdits(edits: object | null): void {
+  useEffect(() => {
+    useSettingsUnsaved.setState({ edits })
+    return () => useSettingsUnsaved.setState({ edits: null })
+  }, [edits])
+}
+
+/** The window's question over unsaved edits: takes `way` at once when there are none. Null while no window is drawn. */
+let ask: ((way: () => void) => void) | null = null
+
+/** The window on screen answers for the ways out of a section; returns what ends that. */
+export function askBeforeLeaving(asker: (way: () => void) => void): () => void {
+  ask = asker
+  return () => {
+    if (ask === asker) ask = null
+  }
+}
+
+function leave(way: () => void): void {
+  if (ask === null) way()
+  else ask(way)
+}
 
 /**
  * The z-index of the window's layer: the dialog layer of the scale (theme/layers.ts), the same as the
@@ -30,8 +62,8 @@ export const SETTINGS_LAYER = LAYERS.dialog
  * where it is.
  */
 export function openSettings(sectionId?: string): void {
-  const { open, section } = useSettingsWindow.getState()
-  useSettingsWindow.setState({ open: true, section: sectionId ?? (open ? section : null) })
+  if (!useSettingsWindow.getState().open) useSettingsWindow.setState({ open: true, section: sectionId ?? null })
+  else if (sectionId !== undefined) selectSection(sectionId)
 }
 
 /**
@@ -44,13 +76,21 @@ export function openHealthCheck(): void {
   openSettings('HealthSection')
 }
 
-export function closeSettings(): void {
-  useSettingsWindow.setState({ open: false })
+/** Closes the window, then does `then`; over unsaved edits it asks first, and neither happens on "Keep editing". */
+export function leaveSettings(then: () => void): void {
+  leave(() => {
+    useSettingsWindow.setState({ open: false })
+    then()
+  })
 }
 
-/** Shows section `sectionId` in the open window. */
+export function closeSettings(): void {
+  leaveSettings(() => undefined)
+}
+
+/** Shows section `sectionId` in the open window; over unsaved edits of another one it asks first. */
 export function selectSection(sectionId: string): void {
-  useSettingsWindow.setState({ section: sectionId })
+  if (useSettingsWindow.getState().section !== sectionId) leave(() => useSettingsWindow.setState({ section: sectionId }))
 }
 
 /**

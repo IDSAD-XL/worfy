@@ -1,15 +1,17 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CanvasFlowNode } from '../../src/renderer/canvas/nodes/index'
 import { FocusMode } from '../../src/renderer/focus/FocusMode'
 import { buildPreset, type TileTree } from '../../src/renderer/focus/split-tree'
+import { closeGuide, openGuide, useGuide } from '../../src/renderer/guide/store'
 import { SettingSwitch } from '../../src/renderer/settings/controls'
 import { SettingsDialogView } from '../../src/renderer/settings/SettingsDialog'
 import { collectSections, groupSections } from '../../src/renderer/settings/sections'
-import { closeSettings, openSettings, useSettingsWindow } from '../../src/renderer/settings/settings-window'
+import { closeSettings, openSettings, useSettingsWindow, useUnsavedEdits } from '../../src/renderer/settings/settings-window'
 import { AppShell } from '../../src/renderer/shell/AppShell'
+import { openShortcuts } from '../../src/renderer/shortcuts/shortcuts-window'
 import { pressTab } from './tab-key'
 
 // The Settings window (worfy-ui ticket 2): a modal dialog with its sections on the left, found by
@@ -274,6 +276,96 @@ describe('Settings window', () => {
     expect(document.activeElement).toBe(rows()[0])
     await pressTab(true)
     expect(document.activeElement).toBe(close)
+  })
+})
+
+describe('Settings window over the unsaved edits of a section (worfy-polish ticket 448)', () => {
+  function EditedSection() {
+    const [text, setText] = useState('')
+    useUnsavedEdits(useMemo(() => (text === '' ? null : { text }), [text]))
+    return <input aria-label="Field" value={text} onChange={(event) => setText(event.target.value)} />
+  }
+  const withField = () =>
+    collectSections({
+      './AlphaSection.tsx': { default: EditedSection, order: 10, title: 'Alpha', group: 'App', icon: 'sliders' },
+      './BetaSection.tsx': { default: section('Beta body'), order: 20, title: 'Beta', group: 'App', icon: 'heart' },
+    })
+  const field = () => screen.getByLabelText<HTMLInputElement>('Field')
+  const question = () => screen.queryByRole('alertdialog')
+  const answer = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+  function edited() {
+    render(
+      <>
+        <button type="button">opener</button>
+        <SettingsDialogView sections={withField()} />
+      </>,
+    )
+    screen.getByRole('button', { name: 'opener' }).focus()
+    act(() => openSettings())
+    field().focus()
+    fireEvent.change(field(), { target: { value: 'typed' } })
+  }
+  afterEach(() => {
+    if (question() !== null) answer('Discard edits')
+    act(() => {
+      closeGuide()
+      useSettingsWindow.setState({ open: false })
+    })
+  })
+
+  it.each<[string, () => void]>([
+    ['Close', () => answer('Close')],
+    ['Esc', () => void fireEvent.keyDown(field(), { key: 'Escape' })],
+    ['another section', () => void fireEvent.click(rows()[1]!)],
+    ['↓ in the list', () => void fireEvent.keyDown(rows()[0]!, { key: 'ArrowDown' })],
+    ['Help ▸ worfy Guide', () => act(() => openGuide())],
+    ['Help ▸ Keyboard Shortcuts', () => act(() => openShortcuts())],
+    ['a link that opens another section', () => act(() => openSettings('BetaSection'))],
+  ])('%s asks first; Keep editing leaves everything as it was', (_way, go) => {
+    edited()
+    go()
+    expect(question()?.textContent).toContain('Close without saving your edits?')
+    expect([shownTitle(), field().value, useGuide.getState().open]).toEqual(['Alpha', 'typed', false])
+    answer('Keep editing')
+    expect(question()).toBeNull()
+    expect([shownTitle(), field().value, useGuide.getState().open]).toEqual(['Alpha', 'typed', false])
+  })
+
+  it('Discard edits goes the way asked for: closed with the focus back, another section with the keyboard in the list, the Guide', () => {
+    edited()
+    answer('Close')
+    answer('Discard edits')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'opener' }))
+
+    act(() => openSettings())
+    expect([field().value, question()]).toEqual(['', null])
+    fireEvent.change(field(), { target: { value: 'typed' } })
+    fireEvent.click(rows()[1]!)
+    answer('Discard edits')
+    expect([shownTitle(), question()]).toEqual(['Beta', null])
+    expect(document.activeElement).toBe(rows()[1])
+    // Nothing is held there: the next way out asks nothing.
+    fireEvent.click(rows()[0]!)
+    fireEvent.change(field(), { target: { value: 'typed' } })
+    act(() => openGuide())
+    answer('Discard edits')
+    expect([useSettingsWindow.getState().open, useGuide.getState().open]).toEqual([false, true])
+  })
+
+  it('Esc at the question and a further edit go back to the fields; edits taken back close at once', () => {
+    edited()
+    answer('Close')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(question()).toBeNull()
+    expect(field().value).toBe('typed')
+    answer('Close')
+    fireEvent.change(field(), { target: { value: 'typed more' } })
+    expect(question()).toBeNull()
+    fireEvent.change(field(), { target: { value: '' } })
+    answer('Close')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 

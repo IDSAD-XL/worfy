@@ -277,7 +277,7 @@ is removed or the file is there again.
 **Queue.** A message sent during a turn waits in a queue in main. The hint beside the send button says "Return to queue"
 then. Messages go one per turn, each after the `result` of the previous turn. The chip "N queued" opens the list, where ×
 removes a message; Esc or a click elsewhere closes the list. An Interrupt or a crash holds the queue: the list title changes to "Held after Interrupt", and nothing
-goes until "Send queued". An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
+goes until "Send queued". When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
@@ -417,6 +417,8 @@ labelled `codex`. Resume of such a Node, or of its history row, continues the sa
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
 **Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
+Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
+after a second, then later each time, once a minute at the most.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
 owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
@@ -1139,7 +1141,7 @@ Elapsed time reads `45s`, `6m 05s`, `1h 02m`.
 it. A run resumed under the same id is shown once, by its latest call.
 
 **Hide.** "Hide" on an entry hides it, whatever its status. Its children take its place. "Hide finished" hides everything that
-has ended, and "Show hidden Subagents (N)" brings a Session's entries back. The rail says "Every Subagent is hidden" when
+has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why. The rail says "Every Subagent is hidden" when
 nothing is left. Hidden entries survive a restart, up to the latest 20 000 per Session.
 
 #### On a Linked machine

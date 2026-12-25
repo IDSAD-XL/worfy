@@ -16,7 +16,7 @@
 import { create } from 'zustand'
 import { followMenuCommand } from '../menu-command'
 import { hasPreloadBridge, invoke } from '../ipc'
-import { closeSettings, useSettingsWindow } from '../settings/settings-window'
+import { leaveSettings, useSettingsWindow } from '../settings/settings-window'
 import { closeShortcuts, useShortcutsWindow } from '../shortcuts/shortcuts-window'
 
 export interface GuideBuild {
@@ -38,8 +38,8 @@ export const useGuide = create<GuideState>(() => ({ open: false, topic: null, bu
 /** Opens the Guide, at `topic` when given, else where it was. */
 export function openGuide(topic?: string): void {
   closeShortcuts()
-  closeSettings()
-  useGuide.setState(topic === undefined ? { open: true } : { open: true, topic })
+  // Settings ask first over the unsaved edits of a section: the Guide opens once they are closed.
+  leaveSettings(() => useGuide.setState(topic === undefined ? { open: true } : { open: true, topic }))
 }
 
 export function closeGuide(): void {

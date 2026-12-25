@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { invoke } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { Popover } from '../../theme/kit/Popover'
 import { MoveAllToBackground } from '../MoveToBackground'
-import { removeQueuedMessage } from '../queue-removals'
+import { removeQueuedMessage, sendQueued } from '../queue-removals'
 import { useSessionControls } from '../store'
 import type { ComposerItemProps } from './index'
 
@@ -36,11 +35,6 @@ export default function Queue({ sessionId }: ComposerItemProps) {
 
   // Taken out before it was sent: the comments it carried go back to the tray (queue-removals.ts).
   const remove = (id: string, text: string) => removeQueuedMessage(sessionId, id, text)
-  const sendQueued = () => {
-    void invoke('agent.queueSend', { sessionId }).then((result) => {
-      if (!result.ok) console.error('agent.queueSend failed:', result.error)
-    })
-  }
 
   return (
     <span className="w-queue" data-testid="queue" data-paused={queue.paused || undefined}>
@@ -76,7 +70,7 @@ export default function Queue({ sessionId }: ComposerItemProps) {
         </ol>
       </Popover>
       {queue.paused ? (
-        <button type="button" className="w-session__button" data-testid="queue-send" {...writeAction(readOnly, sendQueued)}>
+        <button type="button" className="w-session__button" data-testid="queue-send" {...writeAction(readOnly, () => sendQueued(sessionId))}>
           Send queued
         </button>
       ) : null}

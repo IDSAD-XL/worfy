@@ -124,6 +124,9 @@ describe('Settings → Plan', () => {
     await screen.findByTestId('plan-conflict')
     fireEvent.click(screen.getByTestId('plan-reload'))
     await waitFor(() => expect(main.calls.filter((call) => call.channel === 'planPreset.read')).toHaveLength(2))
+    // The line spoke of the Profile read before; the one read again has no conflict (worfy-polish ticket 448).
+    expect(screen.queryByTestId('plan-conflict')).toBeNull()
+    expect(screen.getByTestId('plan-apply')).toBeTruthy()
   })
 
   it.each([

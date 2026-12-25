@@ -7,6 +7,7 @@ import type { OfferAnswer } from '../../shared/assistant/intro'
 import type { AssistantView, Rating, SnoozeChoice, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
 import { hasPreloadBridge, invoke, readableReason, subscribe } from '../ipc'
+import type { ScheduleDraft } from '../schedules/schedule-form'
 import { showSidebarSection } from '../shell/sidebar-scope'
 import { showToast } from '../toast/toasts'
 import { stillClosed } from './speech'
@@ -45,13 +46,29 @@ interface AssistantStore {
   closed: readonly string[]
   gone: readonly GoneItem[]
   prepare: PrepareRequest | null
+  /**
+   * What the person made of the fields on the card of a new Schedule, by its proposal while that waits: Waits and Chat
+   * draw the card anew, each on its own, and Accept takes what is on the screen (worfy-polish ticket 448).
+   */
+  filled: Readonly<Record<string, FilledCard>>
 }
 
-export const useAssistant = create<AssistantStore>(() => ({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null }))
+type FilledCard = NonNullable<ScheduleDraft['filled']>
 
-/** A fresh view of main: the card keeps off only what main's view does not take off already. */
+export const useAssistant = create<AssistantStore>(() => ({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null, filled: {} }))
+
+/** A fresh view of main: the card keeps off only what main's view does not take off already; a proposal gone takes its form along. */
 function takeView(view: AssistantView): void {
-  useAssistant.setState((state) => ({ view, closed: stillClosed(state.closed, view) }))
+  useAssistant.setState((state) => ({
+    view,
+    closed: stillClosed(state.closed, view),
+    filled: Object.fromEntries(Object.entries(state.filled).filter(([id]) => view.proposals.some((proposal) => proposal.id === id))),
+  }))
+}
+
+/** What stands on the card of the new Schedule `proposalId` now. */
+export function keepFilled(proposalId: string, filled: FilledCard): void {
+  useAssistant.setState((state) => ({ filled: { ...state.filled, [proposalId]: filled } }))
 }
 
 let summaryShown = false

@@ -42,6 +42,15 @@ it('a typed text is back after a load, open over the version it was opened on', 
   expect(second.draftOf(SPEC)).toBe(TYPED)
 })
 
+it('a text typed after its sections were written is still told from a refused write after a load', async () => {
+  const first = await load()
+  first.openSection('shop', SPEC, SECTION, SECTION.base)
+  first.addClash(SPEC, { heading: '## Problem', mine: TYPED, disk: null, late: true })
+  first.addClash(SPEC, { heading: '## Goal', mine: '## Goal\n\nFast.\n', disk: null })
+  const second = await load()
+  expect(second.clashesIn(SPEC)?.map(({ heading, late }) => [heading, late])).toEqual([['## Problem', true], ['## Goal', undefined]])
+})
+
 it('a window of another Machine, this one’s own too, does not see it, and leaves it there', async () => {
   const first = await load()
   first.openSection('shop', SPEC, SECTION, SECTION.base)

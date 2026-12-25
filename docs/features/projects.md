@@ -523,7 +523,9 @@ holds worfy up. Removing the Project from the list does not end its pause.
   only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
   "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
-  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
+  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. An account
+  picked and not changed yet is an edit like the others: it stays through the Integrations tab, closing asks first, and
+  Save saves the rest, keeps the dialog open and says to press "Change account" or pick the account in use again. The consent of
   the Project's [Schedules](schedules.md) does not change with the account.
 - With edits of General not saved a press beside "Project settings…" does not close it, and Esc, Cancel and, on the
   Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
@@ -599,7 +601,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
   "Change account…" opens the GitHub account step of "Add project": it lists the accounts gh knows with their push
   access and marks the Profile's account while gh lists it. Loading the list changes nothing; only an account picked
-  there sets the account and its finish, and Save waits while the accounts load. The review lenses, the ticket lenses and the skills allowed
+  there sets the account and its finish, and Save waits while the accounts load. When they cannot be read, the step gives
+  the reason and says "Nothing changes: the GitHub account and the finish stay as they are." The review lenses, the ticket lenses and the skills allowed
   stay absent when the Profile does not have them and they are left empty; one it has, emptied, is written as an empty
   list, which for the skills allowed means "none". "MCP servers" of a Profile without the list shows the default servers
   its Sessions get, `plugin_worfy_qmd` and `worfy-canvas`: left as it is, the list stays absent, a name typed after them

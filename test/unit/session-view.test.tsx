@@ -2,7 +2,7 @@
 // renderer's event store, the input field's keys and prompt history, its pickers and queue chip
 // (composer/, ticket 19), the rail made of files in rail/, and opening the view by a double click
 // on the Orchestrator's Node.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -872,6 +872,105 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(screen.getByTestId('queue-chip').textContent).toBe('1 queued')
     fireEvent.click(screen.getByTestId('queue-send'))
     expect(asked).toContainEqual({ channel: 'agent.queueSend', input: { sessionId: 's' } })
+  })
+
+  // worfy-polish ticket 448: a refusal of the queue is not only in the console.
+  it.each([
+    ['Send queued', () => fireEvent.click(screen.getByTestId('queue-send')), 'Send queued did not go through: no agent.queueSend'],
+    [
+      '× of a queued message',
+      () => {
+        if (screen.queryByRole('button', { name: 'Remove queued message 1' }) === null) fireEvent.click(screen.getByTestId('queue-chip'))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove queued message 1' }))
+      },
+      'Could not remove the queued message: no agent.queueRemove',
+    ],
+  ])('%s that main refuses says why in a toast, and the message stays', async (_name, press, text) => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await mountInput()
+    emit('s', { type: 'queue', items: [{ id: 'q1', text: 'first' }], paused: true })
+    expect(toasts.getState().toasts).toEqual([])
+    const refusals = () => asked.filter((each) => each.channel === 'agent.queueSend' || each.channel === 'agent.queueRemove').length
+    const before = refusals()
+    press()
+    await vi.waitFor(() => expect(toasts.getState().toasts.map((toast) => [toast.kind, toast.text])).toEqual([['error', text]]))
+    // One toast for a second press.
+    press()
+    await vi.waitFor(() => expect(refusals()).toBe(before + 2))
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([text])
+    expect(screen.getByTestId('queue-chip').textContent).toBe('1 queued')
+  })
+})
+
+// worfy-polish ticket 448: without the answer the pickers are off and the queue does not show, so a failed ask goes again.
+describe('a failed agent.controls', () => {
+  const asks = (): number => asked.filter((each) => each.channel === 'agent.controls').length
+  const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  /** How long main takes to answer, as a call over IPC does: the views asking at one moment share the ask under way. */
+  const TAKES_MS = 10
+  async function follow() {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const answerAtOnce = bridge.invoke
+    bridge.invoke = (channel, input) => answerAtOnce(channel, input).then((result) => new Promise((resolve) => setTimeout(() => resolve(result), TAKES_MS)))
+    const store = await import('../../src/renderer/session/store')
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const hooks = [renderHook(() => store.useSessionControls('s')), renderHook(() => store.useSessionControls('s'))]
+    await pass(TAKES_MS)
+    return { hooks, store }
+  }
+  beforeEach(() => {
+    delete answers['agent.controls']
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('goes again, later each time, one ask for all the views of the Session, until main answers', async () => {
+    const { hooks, store } = await follow()
+    expect(asks()).toBe(1)
+    await pass(store.CONTROLS_RETRY_MS + TAKES_MS)
+    expect(asks()).toBe(2)
+    await pass(store.CONTROLS_RETRY_MS)
+    expect(asks()).toBe(2)
+    await pass(store.CONTROLS_RETRY_MS + TAKES_MS)
+    expect(asks()).toBe(3)
+    answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'sonnet' }, queue: { items: [{ id: 'q', text: 'waits' }], paused: true }, quietSince: null })
+    await pass(4 * store.CONTROLS_RETRY_MS + TAKES_MS)
+    expect(asks()).toBe(4)
+    for (const { result } of hooks) expect([result.current.settings?.model, result.current.queue?.items.length]).toEqual(['sonnet', 1])
+    await pass(10 * store.CONTROLS_RETRY_MAX_MS)
+    expect(asks()).toBe(4)
+  })
+
+  it('waits a minute at the most between two asks, and stops with the last view and once events brought both', async () => {
+    const { hooks, store } = await follow()
+    await pass(3 * store.CONTROLS_RETRY_MAX_MS)
+    const before = asks()
+    await pass(store.CONTROLS_RETRY_MAX_MS + TAKES_MS)
+    expect(asks()).toBe(before + 1)
+    hooks[0]!.unmount()
+    await pass(store.CONTROLS_RETRY_MAX_MS + TAKES_MS)
+    expect(asks()).toBe(before + 2)
+    act(() => {
+      store.acceptAgentEvent({ sessionId: 's', event: { type: 'settings', settings: DEFAULTS } })
+      store.acceptAgentEvent({ sessionId: 's', event: { type: 'queue', items: [], paused: false } })
+    })
+    await pass(3 * store.CONTROLS_RETRY_MAX_MS)
+    expect(asks()).toBe(before + 2)
+    const other = renderHook(() => store.useSessionControls('other'))
+    await pass(TAKES_MS)
+    expect(asks()).toBe(before + 3)
+    other.unmount()
+    await pass(3 * store.CONTROLS_RETRY_MAX_MS)
+    expect(asks()).toBe(before + 3)
+    // Gone while its first ask is still on the way: the answer starts nothing.
+    const third = renderHook(() => store.useSessionControls('third'))
+    third.unmount()
+    await pass(3 * store.CONTROLS_RETRY_MAX_MS)
+    expect(asks()).toBe(before + 4)
   })
 })
 

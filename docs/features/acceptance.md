@@ -38,7 +38,9 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
 
 - the Ticket and the item's number;
 - at its right, the platform the item's `needs:` line names, or "Sent" while a decision waits for its line, or "Not
-  recorded" once it has waited 24 hours or the item has another number since;
+  recorded" once it has waited 24 hours or the item has another number since. "Refused" there is main's refusal of the
+  last decision on the item, with the reason in its tooltip; it goes with the item to a new number, and the next decision
+  on the item takes it away;
 - the start of the item's text as plain text, without its manual mark and Markdown markers; for a row of Failed, the
   words of its last `fail` line instead; for a row of Waits for you, its `Blocked reason:`;
 - the Project.
@@ -76,7 +78,11 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
   says so. In a Project in Full mode a line under the field says that the words go into the repository with the
   `owner-check` line. When the Ticket file changes under typed words and the row shows another item, the words leave the
   field and stay under it to read and copy, with the text of the item they were for ("Item N changed. This comment was
-  for “…”, not for this item"); they are back in the field when that item is back;
+  for “…”, not for this item"); they are back in the field when that item is back, or on its row
+  when it has another number now. Of two items of one Ticket with the same text neither takes the words of the other. The
+  words stay with their item while another row is selected, its group is folded or
+  the row goes to another group, until main takes the decision or the window is closed or reloaded: they are in the
+  window's memory alone;
 - **Checked in:** the platform and the copy, each a choice. The platform starts at the one of the window's Machine; the
   copy at the one the item's `needs:` line names, else `stable` when the change is in the Stable copy, else
   `installed`. On the platform of a Linked machine (the window's Machine, or a connected one of the platform chosen),
@@ -96,7 +102,8 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
   Pass and Fail are active again. When the item gets another number while its decision waits for the line, its row
   reads "This item changed or moved after you sent pass, so that decision may not be recorded: look again and
   decide", with no Send again, and Pass and Fail are active: the skill `owner-check` refuses such a decision and writes
-  nothing (below, "Sent"). A refusal of main stays under the buttons: an empty template, Autopilot, an item that
+  nothing (below, "Sent"). A refusal of main stays under the buttons and on the row in the list, with the words in the
+  field: an empty template, Autopilot, an item that
   is no longer a manual item waiting for the owner, a changed text, an Orchestrator without a Session.
 - While Autopilot runs in the item's Project, Pass and Fail are inactive, and the row says why: "Autopilot is running in
   this Project: stop it to record an owner check". On a read-only screen the tooltip of a read-only screen comes first.

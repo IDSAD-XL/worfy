@@ -22,12 +22,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { AgentEvent, AgentEventEnvelope } from '../../shared/agent/events'
+import { shownReason } from '../../shared/ipc/channels'
 import { patchedSubagents, type HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { dropSubagentSteps, useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { showToast } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -474,14 +476,14 @@ export async function hideSubagents(projectId: string, sessionId: string, ids: r
   if (ids.length === 0) return
   const result = await invoke('claudeHome.hideSubagents', { projectId, sessionId, ids: [...ids] })
   if (result.ok) changedHidden(projectId, result.value.sessions)
-  else console.error(`claudeHome.hideSubagents ${sessionId} failed:`, result.error)
+  else showToast({ kind: 'error', key: `subagents-hide:${sessionId}`, projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
 }
 
 /** «Show hidden Subagents»: every hidden entry of the Session shows again. */
 export async function showHiddenSubagents(projectId: string, sessionId: string): Promise<void> {
   const result = await invoke('claudeHome.showSubagents', { projectId, sessionId })
   if (result.ok) changedHidden(projectId, result.value.sessions)
-  else console.error(`claudeHome.showSubagents ${sessionId} failed:`, result.error)
+  else showToast({ kind: 'error', key: `subagents-show:${sessionId}`, projectId, text: `Could not show the hidden Subagents: ${shownReason('claudeHome.showSubagents', result.error)}` })
 }
 
 /** The hidden ids of one Session as a set. */

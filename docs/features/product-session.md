@@ -129,7 +129,7 @@ The input field keeps about 126 px in a chat as narrow as the agents list leaves
   writes meanwhile. Several wait in the order sent. Once the turn ends, worfy gives the next one to the advisor, and it
   becomes an ordinary message with its number. "×" takes a queued message out before it is sent.
 - Interrupt, or a crash of the agent's process, holds the queue: its messages say "queued · held", and "Send queued"
-  under the last of them lets the queue go again. A message sent after Interrupt goes at once and does not free the
+  under the last of them lets the queue go again; when worfy cannot, a toast says why. A message sent after Interrupt goes at once and does not free the
   held ones. When the Session is closed, its queued messages are never sent: they stay last in the chat, no longer
   dimmed, marked "not sent" in red.
 

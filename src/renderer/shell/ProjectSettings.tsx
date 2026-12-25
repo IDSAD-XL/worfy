@@ -20,6 +20,7 @@ import { invoke, invokeOn, windowMachine } from '../ipc'
 import { IntegrationsSection } from '../integrations/IntegrationsSection'
 import { EditProfile } from '../projects/EditProfile'
 import { ProjectAccountField } from '../projects/ProjectAccount'
+import { unappliedAccounts, type ProjectAccounts } from '../projects/add-project'
 import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { closeReviewOffer } from '../projects/review-offer'
 import { useDiscardQuestion } from '../projects/useDiscardQuestion'
@@ -109,7 +110,8 @@ const VENDOR_OPTIONS: readonly { value: VendorChoice; label: string }[] = [
  * (ticket 37). "None" clears it, and Claude Code is then the default.
  *
  * "Claude account", "Codex account" (worfy-accounts ticket 05): the Vendor account of each Vendor with two accounts or
- * more on the Project's Machine; see ProjectAccountField. A change goes to main at once, not with Save.
+ * more on the Project's Machine; see ProjectAccountField. A change goes to main at once, not with Save: an account picked
+ * and not changed is an edit, and Save keeps the window open and says what to press (worfy-polish ticket 448).
  *
  * "Team reviewer" (worfy-human-review ticket 09, spec Q6 (a)): the state of the Project's reviewer in
  * its team's voice, with "Build" ("Update" once built, ticket 10) and "Delete"; see TeamReviewerSection.
@@ -147,8 +149,10 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   // The Vendor as saved (undefined: none), and as chosen in the dialog.
   const [savedVendor, setSavedVendor] = useState<VendorId>()
   const [vendor, setVendor] = useState<VendorChoice>('none')
-  // The Vendor accounts the Project names (worfy-accounts ticket 05), as loaded; ProjectAccountField changes them in main.
-  const [vendorAccounts, setVendorAccounts] = useState<Partial<Record<VendorId, string>>>()
+  // The Vendor accounts of the Project (worfy-accounts ticket 05), used and picked; ProjectAccountField changes them in main.
+  const [accounts, setAccounts] = useState<ProjectAccounts>({ used: {}, picked: {} })
+  // Save was pressed over an account picked and not changed: the line says what applies it, until an account is picked or changed.
+  const [accountLeft, setAccountLeft] = useState(false)
   // «Product Session may also write here» as loaded, and as left after the removals in the dialog.
   const [loadedFolders, setLoadedFolders] = useState<readonly string[]>([])
   const [folders, setFolders] = useState<readonly string[]>([])
@@ -176,6 +180,11 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   useEffect(() => {
     editingProfileNow.current = editingProfile
   })
+  // The same of the accounts: "Change account" may be answered while the Save goes on.
+  const accountsNow = useRef(accounts)
+  useEffect(() => {
+    accountsNow.current = accounts
+  })
   const [tab, setTab] = useState<'general' | 'integrations'>('general')
   const [profileSaved, setProfileSaved] = useState<string>()
   // Of the window, not of the section "Team reviewer": Integrations takes the section away while its Session starts.
@@ -201,7 +210,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         setTerminalShell(result.value.terminalShell)
         setSavedVendor(result.value.defaultVendor)
         setVendor(result.value.defaultVendor ?? 'none')
-        setVendorAccounts(result.value.vendorAccounts ?? {})
+        setAccounts({ used: result.value.vendorAccounts ?? {}, picked: {} })
         setLoadedFolders(result.value.productWriteFolders ?? [])
         setFolders(result.value.productWriteFolders ?? [])
         setLoadedInbox(result.value.prInbox ?? true)
@@ -231,7 +240,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const loaded = templates !== undefined
   const words = ownWordList(wordsText.split('\n'))
   const wordsEdited = loadedWords !== undefined && JSON.stringify(words) !== JSON.stringify(loadedWords)
-  const edited = wordsEdited || (templates !== undefined && loadedFields !== undefined && fieldsKey(templates, terminalShell, vendor, folders, inbox, masking) !== loadedFields)
+  const unapplied = unappliedAccounts(accounts)
+  const edited = wordsEdited || unapplied.length > 0 || (templates !== undefined && loadedFields !== undefined && fieldsKey(templates, terminalShell, vendor, folders, inbox, masking) !== loadedFields)
   const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
   const close = (): void => {
     if (!saving) closeOrAsk()
@@ -244,6 +254,11 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       set(value)
     }
 
+  const changeAccounts = (change: (before: ProjectAccounts) => ProjectAccounts): void => {
+    setAccountLeft(false)
+    setAccounts(change)
+  }
+
   useEffect(() => {
     if (loaded) firstField.current?.focus()
   }, [loaded])
@@ -255,6 +270,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     if (!templates || invalid || saving || readOnly !== null) return
     // Enter in a field saves also while the question stands.
     answerByEdit()
+    setAccountLeft(false)
     setSaving(true)
     // The whole settings go back: the templates, and the shell when one is chosen or was saved before.
     // "Default vendor": a Vendor, or null to clear a saved one; nothing when none was saved or chosen,
@@ -290,6 +306,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     setSaving(false)
     if (wordsSaved?.ok === true) setLoadedWords(words)
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
+    // Only "Change account" moves the Project to another account: it may stop its Sessions, and asks first.
+    else if (unappliedAccounts(accountsNow.current).length > 0) setAccountLeft(true)
     // "Edit profile" may hold edits of its own, and it would close with this window.
     else if (!editingProfileNow.current) onClose()
   }
@@ -424,7 +442,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         </div>
       ) : null}
 
-      {templates ? <ProjectAccountField project={project} vendorAccounts={vendorAccounts} readOnly={readOnly !== null} {...(machine === undefined ? {} : { machine })} /> : null}
+      {templates ? <ProjectAccountField project={project} accounts={accounts} onAccounts={byHand(changeAccounts)} readOnly={readOnly !== null} {...(machine === undefined ? {} : { machine })} /> : null}
 
       {templates ? (
         <section style={styles.field} aria-label="Product Session may also write here" data-testid="product-write-folders">
@@ -515,6 +533,12 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       {failure ? (
         <p role="alert" style={{ ...styles.error, margin: '0 0 var(--space-3)' }}>
           {failure}
+        </p>
+      ) : null}
+
+      {accountLeft ? (
+        <p role="alert" style={{ ...styles.error, margin: '0 0 var(--space-3)' }} data-testid="project-settings-account-left">
+          The rest is saved. {unapplied.map((each) => `${vendorLabel(each, 'short')} account`).join(' and ')} did not change: press “Change account” next to it, or pick the account in use again.
         </p>
       ) : null}
 

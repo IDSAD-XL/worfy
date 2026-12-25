@@ -8,16 +8,18 @@
 // Save, as the Integrations tab does: main answers with the Project's running Sessions it would stop, and the field
 // names them and asks (owner's decision 7); while an Autopilot run goes on it offers to stop the run first (advisor's
 // decision 9). A Linked machine with Full access changes it as here; with Read only the field shows and cannot change.
+// The window holds what is picked (worfy-polish ticket 448): a tab takes the field away, and an account picked and not
+// changed is an edit the window neither drops nor calls saved.
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import type { AccountChange, RunningSession } from '../../shared/ipc/projects'
-import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId } from '../../shared/vendors/account'
+import { DEFAULT_FIRST_ACCOUNT_LABEL } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { Select } from '../theme/Select'
-import { accountsToChoose, type AccountChoice } from './add-project'
+import { accountsToChoose, usedAccount, type AccountChoice, type ProjectAccounts } from './add-project'
 
 /** «Claude account», «Codex account». */
 const accountTitle = (vendor: VendorId): string => `${vendorLabel(vendor, 'short')} account`
@@ -130,11 +132,9 @@ export interface ProjectAccountFieldProps {
   project: { id: string; name: string }
   /** The Machine of the Project: null — this Machine, an id — a Linked machine. Left out: the Machine the window shows. */
   machine?: string | null
-  /**
-   * The accounts the Project names, as its settings were loaded; absent — the first account of each Vendor. Read once,
-   * as the field is made: the window shows it only once the settings are loaded, and its changes it keeps itself.
-   */
-  vendorAccounts: Partial<Record<VendorId, string>> | undefined
+  /** The accounts the Project uses and those picked, held by the window; a Vendor in neither — its first account. */
+  accounts: ProjectAccounts
+  onAccounts: (change: (before: ProjectAccounts) => ProjectAccounts) => void
   /** A Project of a Linked machine shared read-only: the accounts show, and cannot be changed. */
   readOnly: boolean
 }
@@ -148,12 +148,9 @@ type Step =
   | { kind: 'failed'; vendor: VendorId; reason: string }
 
 /** The Vendor account of each Vendor with two accounts or more, in Project settings. */
-export function ProjectAccountField({ project, machine, vendorAccounts, readOnly }: ProjectAccountFieldProps) {
+export function ProjectAccountField({ project, machine, accounts, onAccounts, readOnly }: ProjectAccountFieldProps) {
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
   const [vendors, setVendors] = useState<readonly AccountChoice[]>([])
-  // The account each Vendor uses, as loaded and then as main last said; and the one picked in the field.
-  const [current, setCurrent] = useState<Partial<Record<VendorId, string>>>(vendorAccounts ?? {})
-  const [picked, setPicked] = useState<Partial<Record<VendorId, string>>>(vendorAccounts ?? {})
   const [step, setStep] = useState<Step>()
   const [busy, setBusy] = useState(false)
   const fieldId = useId()
@@ -169,16 +166,16 @@ export function ProjectAccountField({ project, machine, vendorAccounts, readOnly
     }
   }, [machine])
 
-  const using = (vendor: VendorId): string => current[vendor] ?? firstVendorAccountId(vendor)
-  const chosen = (vendor: VendorId): string => picked[vendor] ?? using(vendor)
+  const using = (vendor: VendorId): string => usedAccount(accounts, vendor)
+  const chosen = (vendor: VendorId): string => accounts.picked[vendor] ?? using(vendor)
+  const pick = (vendor: VendorId, id: string): void => onAccounts((before) => ({ ...before, picked: { ...before.picked, [vendor]: id } }))
   const nameOf = (choice: AccountChoice, id: string): string => accountName(choice.accounts.find((account) => account.id === id) ?? { label: id })
 
   const answered = (vendor: VendorId, accountId: string, answer: AccountChange): void => {
     if (answer.status === 'confirm') return setStep({ kind: 'confirm', vendor, accountId, sessions: answer.sessions })
     if (answer.status === 'autopilot') return setStep({ kind: 'autopilot', vendor })
-    const saved = answer.settings.vendorAccounts ?? {}
-    setCurrent(saved)
-    setPicked(saved)
+    // What is picked for another Vendor stays: it is a change of its own.
+    onAccounts(({ picked }) => ({ used: answer.settings.vendorAccounts ?? {}, picked: { ...picked, [vendor]: accountId } }))
     setStep({ kind: 'changed', vendor, accountId })
   }
 
@@ -198,7 +195,7 @@ export function ProjectAccountField({ project, machine, vendorAccounts, readOnly
   }
 
   const cancel = (vendor: VendorId): void => {
-    setPicked({ ...picked, [vendor]: using(vendor) })
+    pick(vendor, using(vendor))
     setStep(undefined)
   }
 
@@ -223,7 +220,7 @@ export function ProjectAccountField({ project, machine, vendorAccounts, readOnly
                 options={choice.accounts.map((account) => ({ value: account.id, label: accountName(account) }))}
                 disabled={readOnly || busy || shown?.kind === 'confirm'}
                 onChange={(value) => {
-                  setPicked({ ...picked, [vendor]: value })
+                  pick(vendor, value)
                   setStep(undefined)
                 }}
                 data-testid={`project-account-${vendor}`}

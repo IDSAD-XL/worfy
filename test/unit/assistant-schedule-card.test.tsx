@@ -9,14 +9,15 @@
 // - an inactive Accept of either card says why in a line above the buttons that its aria-describedby names, and
 //   assistant.css draws it inactive (worfy-polish ticket 341);
 // - a Project over several repositories: either card says «Runs in:» and Accepts; one without git is named, and neither
-//   does (worfy-polish ticket 343).
+//   does (worfy-polish ticket 343);
+// - the fields of a new Schedule stand on Waits and on Chat alike, while the proposal waits (worfy-polish ticket 448).
 // Every Project, Schedule and text is invented.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleProposal } from '../../src/shared/assistant/schedule-proposal'
-import type { WindowProposal } from '../../src/shared/assistant/window'
+import type { AssistantView, WindowProposal } from '../../src/shared/assistant/window'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { ScheduleView } from '../../src/shared/ipc/schedules'
@@ -316,6 +317,78 @@ describe('the card of a new Schedule', () => {
     await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))
     const changed = label === 'Time' ? { rule: { ...FIELDS.rule, byHour: [6], byMinute: 15, start: '2026-11-30T06:15' } } : { limits: { fiveHour: 60, week: null } }
     expect(sent('schedules.create')).toEqual([{ fields: { ...of.fields, prompt: PROMPT, ...changed }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+  })
+})
+
+describe('the card of a new Schedule on both tabs of the section (worfy-polish 448)', () => {
+  const of = (name: string): ScheduleProposal => ({ kind: 'new', fields: { ...FIELDS, name } })
+  const first: WindowProposal = { ...proposal(of('daily-audit')), id: 'prop-1' }
+  const second: WindowProposal = { ...proposal(of('weekly-audit'), 'Weekly audit'), id: 'prop-2' }
+  const view = (proposals: WindowProposal[]): AssistantView => ({
+    on: true,
+    projects: 1,
+    items: [],
+    snoozed: [],
+    hidden: [],
+    proposals,
+    journal: [],
+    conversation: [],
+    summary: { since: NOW, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], text: { shown: null, writing: false, problem: null, rating: null } },
+    usage: { today: 0, week: 0, fiveHour: 0, sevenDay: 0, estimate: true },
+    workHours: true,
+    linked: [],
+    offer: { owed: false, notice: false },
+  })
+  const tab = (name: string): void => void fireEvent.click(screen.getByRole('tab', { name }))
+  const article = (name = 'Daily audit'): HTMLElement => screen.getByRole('article', { name })
+  const field = (label: string, of_ = article()): HTMLInputElement => within(of_).getByLabelText(label)
+
+  /** The section as the sidebar draws it: main's view, kept current through `assistant.changed`. */
+  async function section(proposals: WindowProposal[]): Promise<{ change: (proposals: WindowProposal[]) => void }> {
+    preload({ 'assistant.open': () => ({ ok: true, value: { view: view(proposals), reveal: false } }) })
+    const [{ AssistantPanel }, { followAssistant, useAssistant }] = await Promise.all([import('../../src/renderer/assistant/AssistantPanel'), import('../../src/renderer/assistant/useAssistant')])
+    const heard = new Map<string, (payload: unknown) => void>()
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.on = (channel, handler) => {
+      heard.set(channel, handler as (payload: unknown) => void)
+      return heard.size
+    }
+    followAssistant()
+    function Section() {
+      const now = useAssistant((state) => state.view)
+      return now === null ? null : <AssistantPanel view={now} />
+    }
+    render(<Section />)
+    await screen.findByRole('article', { name: 'Daily audit' })
+    return { change: (next) => act(() => heard.get('assistant.changed')!(view(next))) }
+  }
+
+  it('what is changed on Waits stands on Chat, a wrong field too, and back; Accept takes it', async () => {
+    await section([first, second])
+    fireEvent.change(field('Name'), { target: { value: 'morning-audit' } })
+    fireEvent.change(field('Time'), { target: { value: '' } })
+    tab('Chat')
+    expect([field('Name').value, field('Time').value]).toEqual(['morning-audit', ''])
+    // The other card is its own.
+    expect(field('Name', article('Weekly audit')).value).toBe('weekly-audit')
+    fireEvent.change(field('Time'), { target: { value: '07:40' } })
+    fireEvent.change(field('Prompt'), { target: { value: 'Audit only src/billing.' } })
+    tab('Journal')
+    tab('Waits')
+    await active(article())
+    fireEvent.click(button(article(), 'Accept'))
+    await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))
+    expect(sent('schedules.create')).toEqual([{ fields: { ...FIELDS, name: 'morning-audit', prompt: 'Audit only src/billing.', rule: { ...FIELDS.rule, byMinute: 40, start: '2026-11-30T07:40' } }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+  })
+
+  it('lives as long as its proposal: another change of the view keeps it, and a proposal gone takes it along', async () => {
+    const { change } = await section([first])
+    fireEvent.change(field('Name'), { target: { value: 'morning-audit' } })
+    change([first, second])
+    expect(field('Name').value).toBe('morning-audit')
+    const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+    expect(Object.keys(useAssistant.getState().filled).sort()).toEqual(['prop-1', 'prop-2'])
+    change([second])
+    expect(Object.keys(useAssistant.getState().filled)).toEqual(['prop-2'])
   })
 })
 

@@ -15,7 +15,8 @@
 // No «Edit» on the header of a Ticket (the lines above its first `##`, bin/ticket's alone), on a file the channel will
 // not edit (`readOnly`: product code, a non-UTF-8 file) and on a Linked machine without full access (ADR-0066).
 // Keyboard: «Edit» is a button; the focus goes into the editor, Esc there moves it to «Done» and keeps the text (the
-// overview does not close), and after «Done» it is back on «Edit».
+// overview does not close), and after «Done» it is back on «Edit», unless the person typed on while «Done» went: then the
+// section stays open with that text, over the version just written.
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicRead } from '../../shared/ipc/epic'
@@ -172,7 +173,14 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       const heading = headingOf(text) ?? editing.heading
       keep(now)
       if (full) markEdited(file.path, heading)
-      close(heading)
+      const typed = draftOf(file.path)
+      // Typed on while «Done» went (worfy-polish ticket 448): the section stays open, over what was just written.
+      if (typed === undefined || typed === text) close(heading)
+      else if (docSegments(text).length > 1) {
+        // Written as several sections, of which the editor would replace one: another «Done» would write the rest twice.
+        addClash(file.path, { heading, mine: typed, disk: now, late: true })
+        closeSection(file.path)
+      } else openSection(target.projectId, file.path, { heading, base: lf(sectionText(now.text, heading) ?? ''), version: now.version ?? editing.version }, typed)
       target.onEdited()
     }
     busy.current = true
@@ -192,7 +200,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
           return
         }
         keep(now.value)
-        addClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
+        addClash(file.path, { heading: editing.heading, mine: draftOf(file.path) ?? text, disk: now.value })
         closeSection(file.path)
         target.onEdited()
         return
@@ -236,18 +244,24 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   // What the refused text stands beside: the file on disk, or in Full mode the unsaved edit, or main once the edit is gone.
   const theirs = (disk: EpicFile) => (!full ? 'On disk now' : disk.pending != null ? 'The unsaved edit now' : 'main now')
 
-  /** A refused write in both versions, with what to do about it. */
+  /** A refused write, or a text typed after its sections were written, in both versions, with what to do about it. */
   const clashView = (clash: Clash) => {
-    const { heading } = clash
+    const { heading, late } = clash
     const disk = clash.disk ?? file
+    const why =
+      late === true
+        ? `Your text went into ${name} as several sections. What you typed after that is not in the file: copy what you need from it, then discard it.`
+        : full
+          ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.`
+          : `${name} changed on disk since it was read: nothing was written.`
     return (
       <section key={heading} className="w-eo-ed__clash" aria-label={`Both versions of «${headingWords(heading)}»`}>
         <p className="w-eo-ed__error" role="alert">
-          {full ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.` : `${name} changed on disk since it was read: nothing was written.`}
+          {why}
         </p>
         <BothVersions left="Your text" right={theirs(disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(disk.text, heading) ?? '') }]} />
         <div className="w-eo-ed__actions">
-          {writable && editing === null && present(heading) ? (
+          {late !== true && writable && editing === null && present(heading) ? (
             <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, disk)}>
               {full ? 'Edit again over that version' : 'Edit again over the version on disk'}
             </button>
