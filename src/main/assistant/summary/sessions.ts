@@ -93,11 +93,16 @@ export class SessionNotes {
       const note = this.of(info.sessionId)
       this.place(note, info.cwd)
       note.state = info.state === 'busy' || info.state === 'needs_permission' ? 'works' : info.state === 'error' ? 'error' : 'ended'
-      note.open = (this.deps.sessions.find(info.sessionId)?.openRequests() ?? []).flatMap(requestNotes)
+      note.open = this.openNow(info.sessionId)
     }
     return this.deps.sessions.observe((id, event) => {
       if (this.deps.sessions.isDeparting?.() !== true && this.take(id, event)) this.deps.changed()
     })
+  }
+
+  /** What the Session waits an answer to now: a request of a Subagent in the background outlives the turn (worfy-polish ticket 417). */
+  private openNow(id: string): OpenRequestNote[] {
+    return (this.deps.sessions.find(id)?.openRequests() ?? []).flatMap(requestNotes)
   }
 
   private of(id: string): SessionNote {
@@ -124,7 +129,7 @@ export class SessionNotes {
     const note = this.of(id)
     const works = note.state === 'works'
     if (state === 'busy' && !works) Object.assign(note, { state: 'works', byItself: true, saidLast: note.said ?? note.saidLast, said: null, settled: [], at })
-    else if (state === 'idle' && works) Object.assign(note, { state: 'ended', open: [], at })
+    else if (state === 'idle' && works) Object.assign(note, { state: 'ended', open: this.openNow(id), at })
     else return false
     return true
   }
@@ -171,7 +176,7 @@ export class SessionNotes {
         return change({ open: note.open.filter((each) => each.id !== event.requestId), settled: [...note.settled, ...done], answered: [...note.answered, ...done].slice(-ANSWERED_KEEP) })
       }
       case 'result':
-        return change({ state: event.isError ? 'error' : 'ended', open: [] })
+        return change({ state: event.isError ? 'error' : 'ended', open: this.openNow(id) })
       case 'state':
         if (event.state === 'error') return change({ state: 'error', open: [] })
         if (event.state === 'closed') return change({ state: 'closed', open: [] })

@@ -29,6 +29,8 @@ import { hasExited, within } from '../../src/main/agent/session/process'
 import type { AgentProcess, PermissionAsk, PermissionAsker, RefusalDetails, SessionHandle, SessionPart, SessionStart } from '../../src/main/vendors/session'
 import { OUTPUT_AFTER_EXIT_MS } from '../../src/main/vendors/codex/app-server'
 import { UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
+import { AttentionCore } from '../../src/main/assistant/core/attention-core'
+import { sessionAttention } from '../../src/main/assistant/core/sources'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexDriver } from '../../src/main/vendors/codex'
 import { CODEX_CAPABILITIES, codexCapabilities, codexRunnableModels } from '../../src/main/vendors/codex/capabilities'
@@ -884,6 +886,30 @@ describe('a Codex Session: approvals', () => {
       session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'accept')
       await eventually(() => at.answers().length === 1, 'the answer')
       expect(at.answers()).toEqual([{ id: 1, result: { decision: 'accept' } }])
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  it.each([
+    ['the main thread asks goes with its turn: only the end of the turn stands', 'approval-interrupt', 'item/commandExecution/requestApproval', ['Finished its turn'], []],
+    ["a Subagent asks waits on beside the end of the turn, as on Claude Code", 'subagent-approval', 'item/fileChange/requestApproval', [expect.stringMatching(/^Needs permission: /u), 'Finished its turn'], ['subagent']],
+  ])('the Assistant: the approval %s (worfy-polish ticket 417)', async (_case, script, asked, items, left) => {
+    const at = fake(script, { WORFY_TEST_INJECT_AFTER: asked, WORFY_TEST_INJECT: over('thr_fake_1', 'turn_1') })
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const core = new AttentionCore({ now: Date.now, store: { read: () => undefined, write: () => undefined }, projects: () => [] })
+    const kinds: string[] = []
+    const heard = sessionAttention(core, () => null, Date.now, undefined, undefined, undefined, () => session)
+    const session: Session = new Session(at.root, at.part, (id, event) => (kinds.push(event.type), heard(id, event)), () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Do it')
+      await eventually(() => kinds.includes('result') && session.state === 'idle', 'the turn over')
+      expect(kinds).toContain('permission_request')
+      expect(session.openRequests()).toHaveLength(left.length)
+      expect(core.items(null).filter((item) => item.state === 'new').map((item) => item.text)).toEqual(items)
     } finally {
       session.close()
       await session.exited()

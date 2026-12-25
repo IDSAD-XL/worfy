@@ -272,6 +272,18 @@ reads it makes anyway, with no timer and no call of its own:
   Replace, and on the focus of a window when it is not `ok` and was checked over 5 minutes ago (a Replace made in a
   terminal). It reads only the installer's local state; once `ok`, its item closes.
 
+A question or a permission request of a Subagent in the background may wait on after the turn that started it. While the
+Session keeps such a request open, its item stays: the end of the turn, an error and "The turn has gone quiet" get an
+item of their own beside it, and a message of the user or the answer to another request does not close it. The requests of
+one Session on one day are one item: it names the latest one still open and closes with the last. worfy asks the Session itself
+which requests are open, on Claude Code and on Codex alike. A request withdrawn without an answer (its turn, its
+Subagent or the agent ended) closes only its own item. "The turn has gone quiet" closes when the turn shows a sign of life
+or ends, not when a request is answered. A quiet turn is told once,
+also when the Session dates its quiet anew after the Mac slept. An item the user dismissed or snoozed stays so when
+another request is answered, and a new request does not go into a dismissed or snoozed item about the turn: it gets its
+own. A request open when worfy quit ends with that process: its item closes once the agent of the resumed Session begins
+a turn.
+
 What worfy cannot check itself — the items of Slack, Jira and Autopilot, and the Assistant's proposals of no item — the
 Assistant checks again on the wakes that come anyway (morning, batch, urgent; never for a message of the user, and no
 wake is planned for it). Its first message lists the ten oldest such items, with the number of the others. When what it
@@ -597,7 +609,7 @@ state, the last message given to its agent, what the agent said before and after
 Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. It holds at most 16 000 characters: each text is cut at
 400, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
-the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. Text of other people — a Slack or Jira
+the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. A Session whose turn ended while a request of its Subagent still waits is told as one that waits for the user, with the request. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
 [Masking](masking.md) acts on every text of it as on a message of its Session, also in a Project that only detects; a
 Project whose Masking settings cannot be read is left out whole, its name too. On this Machine's screen the text shows

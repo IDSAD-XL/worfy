@@ -91,6 +91,34 @@ describe('SessionNotes', () => {
     expect(notes.list()[0]).toMatchObject({ open: [], answered: [] })
   })
 
+  it('a request that waits on after the turn stays: at its end, at its error, and at the end of one with no result (worfy-polish 417)', () => {
+    const open = asks('q', 'Which one?') as OpenRequestEvent
+    running = [{ sessionId: 'a', cwd: '/w', state: 'busy', open: [open] }]
+    notes.start()
+    const waits = { open: [{ id: 'q', kind: 'question', text: 'Which one?' }] }
+    send('a', ends())
+    expect(notes.list()[0]).toMatchObject({ state: 'ended', ...waits })
+    send('a', prompt('Go on'))
+    send('a', { ...ends(), isError: true } as AgentEvent)
+    expect(notes.list()[0]).toMatchObject({ state: 'error', ...waits })
+    send('a', turns('busy'))
+    send('a', turns('idle'))
+    expect(notes.list()[0]).toMatchObject({ state: 'ended', ...waits })
+    running[0]!.open = []
+    send('a', answers('q', 'Which one?', 'The first'))
+    expect(notes.list()[0]).toMatchObject({ open: [], answered: [{ question: 'Which one?', answer: 'The first' }] })
+  })
+
+  it('an error of the agent and the close of the Session leave nothing it asked', () => {
+    for (const state of ['error', 'closed'] as const) {
+      running = [{ sessionId: state, cwd: '/w', state: 'busy', open: [asks('q', 'Which one?') as OpenRequestEvent] }]
+      const stop = notes.start()
+      send(state, turns(state))
+      expect(notes.list().find((each) => each.id === state)).toMatchObject({ state, open: [] })
+      stop()
+    }
+  })
+
   it('an answer stands as the last word until the next message or the agent’s next words; it stays among the answered', () => {
     notes.start()
     const answered = { question: 'Which one?', answer: 'The first' }
