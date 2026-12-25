@@ -10,10 +10,11 @@ import { eventChannel, invokeChannel } from './channels'
 /** Longest list of calls the window gets: the rest are counted, not named. */
 export const QUIT_GRACE_CALLS_MAX = 20
 
-/** The question before a quit or "Restart now" of an Update (`restart`) that would lose changes; `quitGrace.answer` answers it. */
+/** The question before a quit, "Restart now" of an Update or its roll back that would lose changes; `quitGrace.answer` answers it. */
 export const quitQuestionSchema = z.object({
   stage: z.literal('asking'),
-  restart: z.boolean(),
+  /** What the person asked for, and what goes on after a yes. */
+  action: z.enum(['quit', 'restart', 'rollback']),
   /** The Projects whose Canvas could not be written, each with the reason in words. */
   canvases: z.array(z.object({ projectId: z.string().min(1), name: z.string(), reason: z.string().min(1) })).min(1),
 })

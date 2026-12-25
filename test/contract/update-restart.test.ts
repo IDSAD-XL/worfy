@@ -41,6 +41,9 @@ class FakeIdle implements IdleSignal {
   recheck(): boolean {
     return this.idle
   }
+  held(): null {
+    return null
+  }
   subscribe(listener: (idle: boolean) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -897,11 +900,11 @@ describe('a ready build that is not ahead of the copy that runs now (worfy-polis
 })
 
 describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
-  /** The watch over a world where nothing works and one Canvas cannot be written while `disk.full`. */
+  /** The watch over a world where nothing works but a Session while `disk.working`, and one Canvas cannot be written while `disk.full`. */
   function overFullDisk() {
-    const disk = { full: true, failed: false }
+    const disk = { full: true, failed: false, working: false }
     const watch = new IdleWatch({
-      sources: { sessions: () => [], autopilot: () => [], unsaved: () => (disk.failed ? [{ name: 'demo', reason: 'the disk is full' }] : []), saveCanvases: () => void (disk.failed = disk.full) },
+      sources: { sessions: () => (disk.working ? [{ state: 'busy', backgroundTasks: 0 }] : []), autopilot: () => [], unsaved: () => (disk.failed ? [{ name: 'demo', reason: 'the disk is full' }] : []), saveCanvases: () => void (disk.failed = disk.full) },
       observe: () => () => undefined,
     })
     return { disk, watch }
@@ -930,22 +933,63 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     }
   })
 
-  it('the roll back is refused, before the dialog and after it', async () => {
+  it('the roll back asks after its dialog when only the Canvas holds it; Cancel starts nothing, a yes rolls back', async () => {
+    previousCopy()
+    const { watch } = overFullDisk()
+    const steps: string[] = []
+    const answers = [false, true]
+    const { restarts: subject, quit } = restarts(watch, { mayLose: (action) => (steps.push(action), Promise.resolve(answers.shift() ?? false)) })
+    const confirm = () => (steps.push('dialog'), Promise.resolve(true))
+    expect(await subject.rollback(confirm)).toEqual({ outcome: 'cancelled' })
+    expect(existsSync(restartFile(dir))).toBe(false)
+    expect(quit).not.toHaveBeenCalled()
+
+    expect(await subject.rollback(confirm)).toEqual({ outcome: 'quitting' })
+    expect(steps).toEqual(['dialog', 'rollback', 'dialog', 'rollback'])
+    expect(spawned[0]?.args).toContain('--rollback')
+    expect(calls).toEqual(['spawn', 'quit'])
+  })
+
+  it('the roll back is refused while a Session works too: before the dialog, after it with no question, and after a yes', async () => {
     previousCopy()
     const { disk, watch } = overFullDisk()
-    const { restarts: subject } = restarts(watch)
-    const stop = watch.start()
-    try {
-      const refused = { outcome: 'refused', busy: true, reason: expect.stringContaining('or a Canvas could not be saved') as unknown as string }
-      expect(await subject.rollback(() => Promise.resolve(true))).toEqual(refused)
-      expect(disk.failed).toBe(true)
-      const confirm = vi.fn(() => Promise.resolve(true))
-      expect(await subject.rollback(confirm)).toEqual(refused)
-      expect(confirm).not.toHaveBeenCalled()
-      expect(spawned).toEqual([])
-    } finally {
-      stop()
-    }
+    const mayLose = vi.fn(() => {
+      disk.working = true
+      return Promise.resolve(true)
+    })
+    const { restarts: subject } = restarts(watch, { mayLose })
+    const refused = { outcome: 'refused', busy: true, reason: expect.stringContaining('a Session is working') as unknown as string }
+    disk.working = true
+    const confirm = vi.fn(() => {
+      disk.working = true
+      return Promise.resolve(true)
+    })
+    expect(await subject.rollback(confirm)).toEqual(refused)
+    expect(confirm).not.toHaveBeenCalled()
+
+    disk.working = false
+    expect(await subject.rollback(confirm)).toEqual(refused)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(mayLose).not.toHaveBeenCalled()
+
+    disk.working = false
+    expect(await subject.rollback(() => Promise.resolve(true))).toEqual(refused)
+    expect(mayLose).toHaveBeenCalledTimes(1)
+    expect(spawned).toEqual([])
+  })
+
+  it('a quit during the dialog of the roll back: no question, and no roll back', async () => {
+    previousCopy()
+    const { watch } = overFullDisk()
+    const mayLose = vi.fn(() => Promise.resolve(true))
+    const { restarts: subject } = restarts(watch, { mayLose })
+    const answer = subject.rollback(() => {
+      subject.quitting()
+      return Promise.resolve(true)
+    })
+    expect(await answer).toEqual({ outcome: 'refused', reason: 'worfy is quitting' })
+    expect(mayLose).not.toHaveBeenCalled()
+    expect(spawned).toEqual([])
   })
 
   it('"Restart now" asks before anything is started: Cancel leaves worfy as it is, and a yes restarts', async () => {
@@ -1049,7 +1093,7 @@ describe('Roll back', () => {
     const idle = new FakeIdle(false)
     const { restarts: subject, quit } = restarts(idle)
     const confirm = vi.fn(() => Promise.resolve(true))
-    expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a Session is working or waits for your answer, Autopilot or a scheduled run is under way, or a Canvas could not be saved', busy: true })
+    expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a Session is working or waits for your answer, or Autopilot or a scheduled run is under way', busy: true })
     expect(confirm).not.toHaveBeenCalled()
 
     idle.set(true)

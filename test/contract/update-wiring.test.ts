@@ -172,10 +172,24 @@ describe('appUpdate()', { shuffle: false }, () => {
       expect(idle.recheck()).toBe(true)
     })
 
-    it('"Restart now" asks through the quit coordinator (worfy-polish ticket 472)', async () => {
+    it('"Restart now" and the roll back ask through the quit coordinator, each as itself (worfy-polish ticket 472)', async () => {
       const { mayLose } = restartsOptions()
-      setAppQuitGrace({ mayLeave: () => Promise.resolve(false) } as unknown as QuitGrace)
-      expect(await mayLose?.()).toBe(false)
+      const mayLeave = vi.fn(() => Promise.resolve(false))
+      setAppQuitGrace({ mayLeave } as unknown as QuitGrace)
+      expect(await mayLose?.('restart')).toBe(false)
+      expect(await mayLose?.('rollback')).toBe(false)
+      expect(mayLeave.mock.calls).toEqual([['restart'], ['rollback']])
+    })
+
+    it('a question of the quit coordinator that stands holds the restart that comes by itself (worfy-polish ticket 472)', async () => {
+      const { idle } = restartsOptions()
+      const grace = { asking: false }
+      setAppQuitGrace(grace as unknown as QuitGrace)
+      await vi.waitFor(() => expect(idle.recheck()).toBe(true))
+      grace.asking = true
+      expect(idle.recheck()).toBe(false)
+      grace.asking = false
+      expect(idle.recheck()).toBe(true)
     })
 
     it('a quit that asks about a Canvas first ends no wish: only the quit after the answer does (worfy-polish ticket 472)', () => {

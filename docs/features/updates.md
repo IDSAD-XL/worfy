@@ -215,13 +215,14 @@ back is still refused while something works.
 A [Canvas](canvas.md) that cannot be written to the disk holds a restart as work does, since its last changes would be
 lost with nobody there to agree. worfy writes every Canvas right before a restart it makes by itself, "Restart when idle" and the one at a Wave
 boundary alike. When a write fails, the restart waits and asks nobody; it comes by itself once the Canvas is saved. While
-a Canvas is not saved the buttons are those of work, "Restart when idle" next to "Restart now", and the roll back is
-refused with "a Canvas could not be saved" among the reasons. When only a Canvas held the restart to the end of the 3 hours at a Wave
+a Canvas is not saved the buttons are those of work, "Restart when idle" next to "Restart now". When only a Canvas held the restart to the end of the 3 hours at a Wave
 boundary, the toast is "worfy did not restart: the Canvas of <Project> could not be saved: <reason>". "Restart now" does not
 wait: before anything is started, every window asks "Restart without saving the Canvas?", with each Project whose Canvas
-is not saved and the reason. "Restart and lose the changes" restarts. Cancel or Esc leaves worfy open; the wait at a Wave
-boundary then goes on, but a "Restart when idle" pressed before is gone. A quit asks the same, see
-[Canvas](canvas.md). On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
+is not saved and the reason. "Restart and lose the changes" restarts, also when the 3 hours at a Wave boundary ran out
+meanwhile; when another Update became ready by then, the press is refused and says so. Cancel or Esc leaves worfy open; the wait at a Wave
+boundary then goes on, but a "Restart when idle" pressed before is gone. The roll back asks the same after its own dialog
+(below), and so does a quit, see [Canvas](canvas.md). A quit pressed while the question of a restart stands takes its
+place, and the restart is not made; no restart comes by itself while a question stands. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
 
 Right before the restart worfy asks GitHub's comparison again whether the build is ahead of the commit that runs now: the
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or
@@ -255,8 +256,10 @@ Update is on; no answer from GitHub means no signal and the plain "Replace Harne
 **Roll back.** Settings → General → Updates, row "Roll back to previous version", button "Roll back". The row names the
 copy: "Return to worfy <version>. Automatic updates wait for the next commit on main." A native dialog asks first: "Roll
 back to worfy <version>?", "worfy quits, puts the previous copy back and starts it. Its Harness is installed too, unless
-the one installed is newer.", with "Roll back" and "Cancel". It is refused while something works or a Canvas is not saved, and the
-same process as for a restart does the swap.
+the one installed is newer.", with "Roll back" and "Cancel". It is refused while something works, and the
+same process as for a restart does the swap. When nothing works but a Canvas cannot be written, worfy asks after the
+dialog: "Roll back without saving the Canvas?", with the Projects and the reasons. "Roll back and lose the changes" goes
+on, so a version that cannot write a Canvas can still be left; Cancel or Esc leaves worfy as it is.
 
 Only one previous copy is kept. The copy rolled back from is removed, so the row then says "No previous version is
 kept." and its button is inactive until the next Update. After a roll back, the commit rolled back from stays quiet: no
@@ -356,7 +359,7 @@ updates its own Stable copy.
 | "Update automatically": which Update gets built, and the wait for a quiet `main` | `src/main/update/auto.ts` |
 | The clone, the build, `build.log`, the missing tools | `src/main/update/build.ts` |
 | Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts` |
-| The question of "Restart now" about a Canvas that is not saved | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
+| The question of "Restart now" and of the roll back about a Canvas that is not saved | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |

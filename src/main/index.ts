@@ -402,13 +402,14 @@ function start(): void {
   app.on('window-all-closed', () => background.allClosed())
 }
 
-/** Brings worfy's window to the front, or opens one. */
+/** Brings worfy's window to the front, or opens one; a page that crashed is loaded again, or the window would stay blank. */
 function bringWindow(): void {
   const [window] = appWindows(BrowserWindow.getAllWindows())
   if (window === undefined) {
     createMainWindow()
     return
   }
+  if (window.webContents.isCrashed()) window.webContents.reload()
   if (window.isMinimized()) window.restore()
   window.focus()
 }

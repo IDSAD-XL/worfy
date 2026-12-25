@@ -372,6 +372,7 @@ function appIdleWatch(): IdleWatch {
       autopilot: () => runs?.() ?? [NOT_LOADED],
       unsaved: () => canvases?.unsavedCanvases() ?? [],
       saveCanvases: () => void canvases?.saveCanvases(),
+      asking: () => appQuitGrace()?.asking === true,
     },
     observe: (listener: (sessionId: string, event: AgentEvent) => void) => {
       let stopped = false
@@ -463,7 +464,7 @@ export function appUpdate(): UpdateService {
       // Through the quit's coordinator, as an Update (worfy-continuity ticket 04): the Runs are suspended with
       // `update`, after the grace for the external calls; the restart helper waits for worfy's exit meanwhile.
       quit: () => appUpdate().restartBegan(() => quitForUpdate()),
-      mayLose: () => appQuitGrace()?.mayLeave() ?? Promise.resolve(true),
+      mayLose: (action) => appQuitGrace()?.mayLeave(action) ?? Promise.resolve(true),
       onChange: () => broadcast(appUpdate().snapshot()),
       onDiscard: () => appUpdate().checkWaveBoundary(),
     })

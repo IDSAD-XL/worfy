@@ -1,11 +1,12 @@
 // The one coordinator of worfy's quit (worfy-continuity ticket 04, the spec's grace on quit and on Update). A quit,
 // "Restart now" of Update and a shutdown of the system all go through it, in steps:
 //
-// 0. The question (worfy-polish ticket 472): a quit by a person, and "Restart now" before its helper starts (mayLeave),
-//    write every Canvas first. When one cannot be written, the window «Quitting worfy» names its Project and the reason
-//    and asks; Cancel keeps worfy as it is, with nothing departed. "Restart when idle" and the restart at a Wave boundary
-//    never ask: they wait until the Canvas is saved (src/main/update/idle.ts). A shutdown does not ask either, and ends
-//    a question that stands.
+// 0. The question (worfy-polish ticket 472): a quit by a person, and "Restart now" and the roll back before their helper
+//    starts (mayLeave), write every Canvas first. When one cannot be written, the window «Quitting worfy» names its
+//    Project and the reason and asks; Cancel keeps worfy as it is, with nothing departed. A quit is the stronger one: it
+//    takes the place of the question of a restart, which is not made then, and no restart takes the place of a quit's.
+//    "Restart when idle" and the restart at a Wave boundary never ask: they wait until the Canvas is saved and no
+//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands.
 // 1. Departing (depart): the registry sends nothing more — a message waits in its Session's queue, and the end
 //    of a turn sends nothing from it — while the turns under way run on (SessionRegistry.depart). Every Autopilot
 //    Run gets the cycle's `suspend`: it starts no Wave, and its waits (the Limits, a retry, the budget, the Start
@@ -231,7 +232,7 @@ export class QuitGrace {
   private endWait: (() => void) | null = null
   private viewValue: QuitGraceView = null
   /** The question that waits for the person; null while none does. */
-  private question: { answer: Promise<boolean>; settle: (lose: boolean) => void } | null = null
+  private question: { action: QuitQuestion['action']; settle: (lose: boolean) => void } | null = null
   /** The person agreed to the loss, and the quit comes again. */
   private lossAgreed = false
   /** Settles once the coordinator has let the quit go. */
@@ -257,8 +258,10 @@ export class QuitGrace {
     event.preventDefault()
     if (this.released !== null) return
     // Asked already: shown again, as its window may be closed or behind another one.
-    if (this.question !== null) return this.setView(this.viewValue)
-    const asked = this.lossAgreed ? null : this.ask(false)
+    if (this.question?.action === 'quit') return this.setView(this.viewValue)
+    // The person was asked about a restart and quits instead: the restart is not made, and the quit asks for itself.
+    this.answer(false)
+    const asked = this.lossAgreed ? null : this.ask('quit')
     if (asked === null) return void this.leave('quit')
     void asked.then((lose) => {
       if (!lose || this.released !== null) return
@@ -273,9 +276,13 @@ export class QuitGrace {
     return this.question !== null
   }
 
-  /** Whether "Restart now" of an Update may go on: true when every Canvas is saved, else the person's answer. */
-  mayLeave(): Promise<boolean> {
-    return this.ask(true) ?? Promise.resolve(true)
+  /**
+   * Whether "Restart now" of an Update, or its roll back, may go on: true when every Canvas is saved, else the person's
+   * answer. No while a quit is under way or asks its own question: it does not turn into a restart.
+   */
+  mayLeave(action: 'restart' | 'rollback'): Promise<boolean> {
+    if (this.released !== null || this.question !== null) return Promise.resolve(false)
+    return this.ask(action) ?? Promise.resolve(true)
   }
 
   /** The person's answer to the question; nothing without one. */
@@ -287,9 +294,8 @@ export class QuitGrace {
     question.settle(lose)
   }
 
-  /** Asks about the Canvases that cannot be written; null when there is none. A question that stands is the one asked. */
-  private ask(restart: boolean): Promise<boolean> | null {
-    if (this.question !== null) return this.question.answer
+  /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */
+  private ask(action: QuitQuestion['action']): Promise<boolean> | null {
     let canvases: QuitQuestion['canvases'] = []
     try {
       canvases = this.deps.unsaved?.() ?? []
@@ -299,8 +305,8 @@ export class QuitGrace {
     if (canvases.length === 0) return null
     let settle: (lose: boolean) => void = () => undefined
     const answer = new Promise<boolean>((done) => (settle = done))
-    this.question = { answer, settle }
-    this.setView({ stage: 'asking', restart, canvases })
+    this.question = { action, settle }
+    this.setView({ stage: 'asking', action, canvases })
     return answer
   }
 
@@ -310,7 +316,7 @@ export class QuitGrace {
    */
   leave(cause: SuspendCause): Promise<void> {
     if (this.released !== null) return this.released
-    // A shutdown, or a restart that waited for the Canvas, came before the person's answer.
+    // A shutdown came before the person's answer; no restart does (mayLeave, src/main/update/idle.ts).
     this.answer(false)
     this.cause = cause
     this.released = this.steps()

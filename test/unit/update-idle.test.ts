@@ -459,6 +459,23 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     warn.mockRestore()
   })
 
+  it('no restart comes by itself while the person is asked, though the Canvas is saved by then; after Cancel it does', async () => {
+    const world = fakeWorld()
+    const question = { stands: true }
+    const watch = new IdleWatch({ sources: { ...world.sources, unsaved: () => [], asking: () => question.stands }, observe: world.observe })
+    const stop = watch.start()
+    const restartNow = vi.fn(() => Promise.resolve({ outcome: 'quitting' as const }))
+    const intent = new RestartIntent({ idle: watch, restartNow })
+    expect(await intent.arm()).toEqual({ outcome: 'waiting' })
+    await vi.advanceTimersByTimeAsync(5 * IDLE_POLL_MS)
+    expect(watch.recheck()).toBe(false)
+    expect(restartNow).not.toHaveBeenCalled()
+    question.stands = false
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(restartNow).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
   it('names itself as the hold only while nothing works', () => {
     const { world, disk, watch, stop } = setUp({ tried: true })
     expect(watch.held()).toBe('the Canvas of demo could not be saved: the disk is full')

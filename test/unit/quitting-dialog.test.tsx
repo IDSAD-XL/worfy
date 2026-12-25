@@ -85,11 +85,12 @@ describe('the window «Quitting worfy»', () => {
   })
 
   it.each([
-    [false, 'Quit'],
-    [true, 'Restart'],
-  ])('a Canvas that is not saved (restart: %s): names the Project and the reason, Cancel has the focus, and each button answers main (worfy-polish ticket 472)', async (restart, what) => {
+    ['quit', 'Quit'],
+    ['restart', 'Restart'],
+    ['rollback', 'Roll back'],
+  ] as const)('a Canvas that is not saved (%s): names the Project and the reason, Cancel has the focus, and each button answers main (worfy-polish ticket 472)', async (action, what) => {
     await mount()
-    change({ stage: 'asking', restart, canvases: [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }] })
+    change({ stage: 'asking', action, canvases: [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }] })
     expect(screen.getByRole('heading', { name: `${what} without saving the Canvas?` })).toBeTruthy()
     expect(screen.getByTestId('quit-unsaved-canvases').textContent).toBe('demo: the disk is full')
     const cancel = screen.getByRole('button', { name: 'Cancel' })

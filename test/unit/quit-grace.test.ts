@@ -194,7 +194,7 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     expect(event.preventDefault).toHaveBeenCalledTimes(1)
     expect(log).toEqual([])
     expect(grace.asking).toBe(true)
-    expect(grace.view).toEqual({ stage: 'asking', restart: false, canvases: FULL })
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
 
     grace.answer(false)
     await flush()
@@ -220,13 +220,14 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     expect(log).toEqual(['quit', ...STEPS])
   })
 
-  it('every Canvas saved: the quit asks nothing', async () => {
+  it('every Canvas saved: neither "Restart now" nor the quit asks, and no restart may go once the quit is under way', async () => {
     const { grace, log, views } = coordinator({ unsaved: () => [] })
+    expect(await grace.mayLeave('restart')).toBe(true)
     grace.beforeQuit(quitEvent())
     await flush()
     expect(log).toEqual(STEPS)
     expect(views).toEqual([])
-    expect(await grace.mayLeave()).toBe(true)
+    expect(await grace.mayLeave('restart')).toBe(false)
   })
 
   it('a quit while the question stands shows it again and does not ask twice', async () => {
@@ -243,17 +244,54 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
 
   it('"Restart now" asks with its own words and departs nothing: the restart itself quits once it may', async () => {
     const { grace, log } = coordinator({ unsaved: () => FULL })
-    const refused = grace.mayLeave()
-    expect(grace.view).toEqual({ stage: 'asking', restart: true, canvases: FULL })
+    const refused = grace.mayLeave('restart')
+    expect(grace.view).toEqual({ stage: 'asking', action: 'restart', canvases: FULL })
     grace.answer(false)
     expect(await refused).toBe(false)
-    const agreed = grace.mayLeave()
+    const agreed = grace.mayLeave('rollback')
+    expect(grace.view).toEqual({ stage: 'asking', action: 'rollback', canvases: FULL })
     grace.answer(true)
     expect(await agreed).toBe(true)
     expect(log).toEqual([])
     // The restart's own quit asks nothing.
     await grace.leave('update')
     expect(log).toEqual(['depart', 'halt', 'halted', 'record update', 'quit'])
+  })
+
+  it('a quit pressed while the question of "Restart now" stands asks for itself, and a yes quits without a restart', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    const restart = grace.mayLeave('restart')
+    grace.beforeQuit(quitEvent())
+    expect(await restart).toBe(false)
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
+    grace.answer(true)
+    await flush()
+    expect(log).toEqual(['quit'])
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(['quit', ...STEPS])
+  })
+
+  it('a quit pressed while the question of "Restart now" stands goes at once when the Canvas is saved by then', async () => {
+    let canvases = FULL
+    const { grace, log } = coordinator({ unsaved: () => canvases })
+    const restart = grace.mayLeave('restart')
+    canvases = []
+    grace.beforeQuit(quitEvent())
+    expect(await restart).toBe(false)
+    expect(grace.asking).toBe(false)
+    await flush()
+    expect(log).toEqual(STEPS)
+  })
+
+  it('a restart that comes to its question while the quit asks is not made; the question stays the quit’s', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    grace.beforeQuit(quitEvent())
+    expect(await grace.mayLeave('restart')).toBe(false)
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
+    grace.answer(false)
+    await flush()
+    expect(log).toEqual([])
   })
 
   it('a quit during the steps of the restart the person agreed to asks nothing', async () => {
@@ -271,7 +309,7 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
 
   it('a shutdown of the system does not wait for the answer; an answer after it changes nothing', async () => {
     const { grace, log, views } = coordinator({ unsaved: () => FULL })
-    const restart = grace.mayLeave()
+    const restart = grace.mayLeave('restart')
     await grace.shutdown()
     expect(await restart).toBe(false)
     expect(views.at(-1)).toBeNull()

@@ -7,7 +7,7 @@
 // (theme/kit/Dialog.tsx): neither Esc nor a press on the backdrop closes it — the quit is under way.
 //
 // Before the quit begins the same window asks when a Canvas could not be written to the disk (worfy-polish ticket 472):
-// which Project, why, and what is lost. "Restart now" of an Update asks here too. Cancel, or Esc, leaves worfy open.
+// which Project, why, and what is lost. "Restart now" of an Update and the roll back ask here too. Cancel, or Esc, leaves worfy open.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { QuitGraceView, QuitProgress, QuitQuestion } from '../../shared/ipc/quit-grace'
 import { hasPreloadBridge, invoke, showSubscribeError, subscribe } from '../ipc'
@@ -45,11 +45,14 @@ function clockOf(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-/** The question before a quit or a restart that loses what a Canvas could not write. */
+/** What the question's title and its button call the action. */
+const ACTION_WORDS: Record<QuitQuestion['action'], string> = { quit: 'Quit', restart: 'Restart', rollback: 'Roll back' }
+
+/** The question before a quit, a restart or a roll back that loses what a Canvas could not write. */
 export function UnsavedQuestion({ question, onAnswer }: { question: QuitQuestion; onAnswer: (lose: boolean) => void }) {
   const titleId = useId()
   const cancel = useRef<HTMLButtonElement>(null)
-  const what = question.restart ? 'Restart' : 'Quit'
+  const what = ACTION_WORDS[question.action]
   const one = question.canvases.length === 1
   return (
     // Cancel first: Enter right after opening loses nothing.
