@@ -8,6 +8,9 @@ import { invokeChannel } from './channels'
 export const revealedIn = z.enum(['darwin', 'win32', 'other'])
 export type RevealPlatform = z.infer<typeof revealedIn>
 
+/** How the refusal of `shell.openInEditor` ends when there is no file at the path: `<path> does not exist`. */
+export const FILE_MISSING = 'does not exist'
+
 /**
  * Opens a file of a Project in the app macOS assigns to it (a Ticket in the default editor).
  * `path` is absolute or relative to the Project root. After symlinks are resolved it must lie

@@ -1,7 +1,7 @@
 // Handlers of the `images` domain (src/shared/ipc/images.ts): the images worfy keeps, for a window
-// of another Machine, and the reason a window's image did not load.
-import { imagesFile, imagesStatus } from '../../shared/ipc/images'
-import { createImageHandler, imageStatus, readImageFileChunk } from '../images/protocol'
+// of another Machine, the reason a window's image did not load, and whether the file on the disk is the one shown.
+import { imagesDiffersOnDisk, imagesFile, imagesStatus } from '../../shared/ipc/images'
+import { createImageHandler, differsOnDisk, imageStatus, readImageFileChunk } from '../images/protocol'
 import { appLinkedImageSource } from '../images/remote'
 import { appImageStore, appSharedImageStore } from '../images/stores'
 import { defineHandler, type HandlerModule } from './index'
@@ -16,4 +16,5 @@ export default [
   // only as files of a Result, by the Result's id (`results.file`, worfy-results ticket 13).
   defineHandler(imagesFile, ({ store, name, offset, length }) => readImageFileChunk(appSharedImageStore(store), name, offset, length)),
   defineHandler(imagesStatus, ({ url }) => imageStatus(handler, url)),
+  defineHandler(imagesDiffersOnDisk, ({ url }) => differsOnDisk(handler, url)),
 ] satisfies HandlerModule
