@@ -41,6 +41,7 @@ import type { ServerNotification } from './protocol/ts/ServerNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
 import type { FileUpdateChange } from './protocol/ts/v2/FileUpdateChange'
 import type { HookRunSummary } from './protocol/ts/v2/HookRunSummary'
+import type { ItemStartedNotification } from './protocol/ts/v2/ItemStartedNotification'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 import type { ThreadTokenUsage } from './protocol/ts/v2/ThreadTokenUsage'
 import type { ThreadTokenUsageUpdatedNotification } from './protocol/ts/v2/ThreadTokenUsageUpdatedNotification'
@@ -232,7 +233,7 @@ export function toolResult(item: ThreadItem): Extract<AgentEvent, { type: 'tool_
 /** The events of the notifications of one thread, in order; keeps what a later notification needs. */
 export class CodexItems {
   /** Items that started and have not completed, by id: an approval names its item only by id. */
-  private readonly started = new Map<string, ThreadItem>()
+  private readonly started = new Map<string, { item: ThreadItem; threadId: string; turnId: string }>()
   /** The text of the last agent message of each running turn: its `result` carries it. */
   private readonly answers = new Map<string, string>()
   /** The usage of the last request of each running turn. */
@@ -257,7 +258,23 @@ export class CodexItems {
 
   /** The item `id` while it runs. */
   item(id: string): ThreadItem | undefined {
-    return this.started.get(id)
+    return this.started.get(id)?.item
+  }
+
+  /** The calls of MCP tools that run in the thread: the approval of one does not name its item (approvals.ts, mcpToolAsk). */
+  mcpCalls(threadId: string): Extract<ThreadItem, { type: 'mcpToolCall' }>[] {
+    return [...this.started.values()].flatMap(({ item, threadId: of }) => (item.type === 'mcpToolCall' && of === threadId ? [item] : []))
+  }
+
+  /**
+   * A turn that ended, or a thread that closed, takes its MCP calls along: Codex completes no item of a call an Interrupt
+   * cut off, and the same call later would find two (mcpToolAsk).
+   */
+  private endCalls(notification: ServerNotification): void {
+    if (notification.method !== 'turn/completed' && notification.method !== 'thread/closed') return
+    const { threadId } = notification.params
+    const turnId = notification.method === 'turn/completed' ? notification.params.turn.id : null
+    for (const [id, each] of this.started) if (each.item.type === 'mcpToolCall' && each.threadId === threadId && (turnId === null || each.turnId === turnId)) this.started.delete(id)
   }
 
   /**
@@ -279,6 +296,7 @@ export class CodexItems {
    * Anything else of that thread — its text, its turns — gives none.
    */
   follow(notification: ServerNotification): AgentEvent[] {
+    this.endCalls(notification)
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     if (notification.method === 'thread/tokenUsage/updated') {
@@ -286,10 +304,11 @@ export class CodexItems {
       this.usage(notification.params, thread, this.subagentModels.get(thread)?.model ?? this.context.model())
     }
     if (notification.method === 'item/started') {
-      const use = toolUse(notification.params.item)
+      const { item, threadId, turnId } = notification.params
+      const use = toolUse(item)
       if (use === null) return []
-      this.started.set(notification.params.item.id, notification.params.item)
-      return SUBAGENT_STEPS.has(notification.params.item.type) ? [{ ...use, parentToolUseId: notification.params.threadId }] : []
+      this.started.set(item.id, { item, threadId, turnId })
+      return SUBAGENT_STEPS.has(item.type) ? [{ ...use, parentToolUseId: threadId }] : []
     }
     if (notification.method !== 'item/completed') return []
     const { item, threadId } = notification.params
@@ -301,6 +320,7 @@ export class CodexItems {
   }
 
   take(notification: ServerNotification): AgentEvent[] {
+    this.endCalls(notification)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     switch (notification.method) {
       case 'turn/started':
@@ -319,7 +339,7 @@ export class CodexItems {
       case 'item/reasoning/summaryTextDelta':
         return [{ type: 'delta', kind: 'thinking', text: notification.params.delta, parentToolUseId: null }]
       case 'item/started':
-        return this.itemStarted(notification.params.item)
+        return this.itemStarted(notification.params)
       case 'item/completed':
         return this.itemCompleted(notification.params.item, notification.params.turnId)
       case 'thread/tokenUsage/updated': {
@@ -398,10 +418,10 @@ export class CodexItems {
   }
 
   /** A tool's start is its `tool_use`; any other item says what it is when it completes. */
-  private itemStarted(item: ThreadItem): AgentEvent[] {
+  private itemStarted({ item, threadId, turnId }: ItemStartedNotification): AgentEvent[] {
     const use = toolUse(item)
     if (use === null) return []
-    this.started.set(item.id, item)
+    this.started.set(item.id, { item, threadId, turnId })
     return [use]
   }
 

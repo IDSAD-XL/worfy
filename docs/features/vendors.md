@@ -105,7 +105,7 @@ A new Codex Session takes the saved choice in Codex's terms: Bypass permissions,
 Auto; Ask before tools and Plan only are Read only. Claude Code's `max` effort is the model's default. The choice is saved
 per Node, as for Claude Code.
 
-**Permission requests of a Codex Session.** Codex asks before a command or a file change, and the same card as for Claude
+**Permission requests of a Codex Session.** Codex asks before a command, a file change or a call of an MCP tool (below), and the same card as for Claude
 Code appears in the transcript, headed "Permission request". A command shows whole, with the folder it runs in, `in
 <folder>`; a file change shows its files, one per line. A file the change also moves shows both paths whole, the old one,
 an arrow and the new one; the files the change deletes stand once more under the list, `Deletes: <files>`. What the change
@@ -114,7 +114,8 @@ about a request it refused with Auto-approval off. A request for network access 
 `Network access to <host> (<protocol>)`, with a command or without one. A request to send input to a command that runs
 already has the line `Input to a running command`, and its title says "Codex wants to send input to a running command".
 Needs you, the notification and the Orchestrator's status block word these two the same way: `Input to a running command:
-<text>`, and for network access without a command its line. Hidden characters are spelled out as `\uXXXX`, as on
+<text>`, and for network access without a command its line. A call of an MCP tool that worfy cannot name is `A tool of the
+MCP server <server>` there. Hidden characters are spelled out as `\uXXXX`, as on
 every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,
 in its order:
 
@@ -129,6 +130,27 @@ in its order:
 
 A request whose command or files worfy cannot name offers no "Accept for this Session". A request for network access is one
 of these: Codex sends it without a command and a folder. Interrupt, closing the Session and a crash cancel an open request.
+
+**A call of an MCP tool.** On Read only and Auto Codex asks before it calls a tool of an MCP
+server, unless the server marks the tool as safe (as only reading, for one): the tools of worfy (Canvas, Browser), of an
+Integration and of the person's own servers alike. The card names the call `mcp__<server>__<tool>`, as its row in the transcript does, says
+"Codex wants to call the tool <tool> of the MCP server <server>" and shows the arguments. When Codex words its question
+another way, the card shows the question, and worfy takes the tool from the call that runs in the same thread; when that
+does not tell either, the card names the server alone. The answers:
+
+- Accept: this one call.
+- Accept this tool for this Session, when Codex offers it and worfy knows the tool: this tool of this server, with any
+  arguments. Codex keeps the answer itself, until its process ends, so after a Restart it asks again. An answer for good, which Codex would write into its
+  config, is not offered.
+- Decline: refuses the call, and the turn goes on. There is no "Decline and stop the turn" here, since Codex stops no turn
+  for a refused MCP call.
+
+A request of a Subagent ends with the turn of that Subagent, as its other requests do. An unattended Session answers by
+[Auto-approval](auto-approval.md#during-a-run).
+
+An MCP server can also ask the person for input itself, with a form to fill in or a page to open. worfy has no form for it: the
+request is declined, and the Session says "The MCP server <server> asked for input, which worfy does not show here: the
+request was declined."
 
 The result of a file change in the transcript has a line per file: `add`, `update` or `delete` and its path, and for a moved
 file both paths with an arrow between, hidden characters spelled out. A Codex Session that moves a file into a Card's folder
@@ -205,7 +227,7 @@ no row, so a user who never chose Codex gets no warning for it. The row never op
 details are in [Cards](cards.md) and [Browser](browser.md). Codex waits up to 11 minutes for a call of a `worfy-canvas`
 tool, not its default of 60 seconds, so `autopilot_start` and `profile_propose` can wait 10 minutes for the user. Codex
 never asks about the call of `profile_propose`: the proposal itself is a permission request with Accept and Decline, the
-same card as in a Claude Code Session. Codex's approval of the other canvas tools stays as Codex has it. The enabled Integrations of the Project come the same way,
+same card as in a Claude Code Session. About the other canvas tools and the Browser Codex asks by the preset, as about any MCP tool ("A call of an MCP tool" above). The enabled Integrations of the Project come the same way,
 each under its server name, with the Project's tools filter; the service's token stays in worfy
 ([MCP servers of a Session](mcp-servers.md#codex)).
 
@@ -255,7 +277,8 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   line in the log, not a crash.
 - **Codex's items become worfy's events.** Streamed text gives `delta`, a finished agent message `text`, a reasoning summary
   `thinking`. Commands, file changes and MCP tool calls give `tool_use` and `tool_result`. The end of a turn gives `result`,
-  token use gives `context`, and an approval request gives `permission_request` with Codex's four answers. The events of
+  token use gives `context`, and an approval request gives `permission_request` with the answers Codex takes: four for a
+  command or a file change, up to three for a call of an MCP tool, which Codex sends as an elicitation (`mcpServer/elicitation/request`). The events of
   other threads of the process, a Subagent's, are not shown in the Session's transcript: only that Subagent's commands, file
   changes and MCP calls go out, as `tool_use` and `tool_result` under its thread's id, for its status line (Sessions,
   Subagent). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,

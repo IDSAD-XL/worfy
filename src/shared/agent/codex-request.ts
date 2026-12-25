@@ -1,6 +1,7 @@
 // What Codex asks permission for with `commandExecution` when it is not to run the command named (worfy-polish ticket
-// 295): input to a command that runs already, or network access without a command. The input is the one approvalAsk of
-// src/main/vendors/codex/approvals.ts puts. Its card, its Ask, its notification and the Orchestrator's status block all
+// 295): input to a command that runs already, or network access without a command; and a call of an MCP tool that nothing
+// names (`mcpToolCall`, ticket 414). The input is the one approvalAsk and mcpToolAsk of
+// src/main/vendors/codex/approvals.ts put. Its card, its Ask, its notification and the Orchestrator's status block all
 // say it with these words, the hidden characters spelled out, so a request reads the same wherever it is answered.
 import { visible, visibleLines } from '../visible'
 
@@ -29,17 +30,21 @@ export function networkOf(toolName: string, input: unknown): NetworkAccess | nul
 }
 
 export interface CodexRequestWords {
-  /** What is asked for, without a word of the agent's: for a note that must not quote it. */
-  name: string
+  /** What is asked for, without a word of the agent's: for a note that must not quote it. The name of an MCP server goes through `mask`. */
+  name: (mask: Mask) => string
   /** The same with the input or the host, which goes through `mask`. */
   words: (mask: Mask) => string
 }
 
-/** The words of a request that is not to run its command; null for any other, which its reader names by its tool and command. */
+/** The words of a request that is not to run its command, or of a call of an MCP tool worfy cannot name: its server, not the arguments; null for any other, which its reader names by its tool and command. */
 export function codexRequestWords(toolName: string, input: unknown): CodexRequestWords | null {
-  const command = fieldsOf(input)['command']
-  if (isStdin(toolName, input)) return { name: STDIN_WORDS, words: (mask) => (typeof command === 'string' ? `${STDIN_WORDS}: ${visibleLines(mask(command))}` : STDIN_WORDS) }
+  const { command, server } = fieldsOf(input)
+  if (toolName === 'mcpToolCall' && typeof server === 'string') {
+    const said = (mask: Mask): string => `A tool of the MCP server ${visible(mask(server))}`
+    return { name: said, words: said }
+  }
+  if (isStdin(toolName, input)) return { name: () => STDIN_WORDS, words: (mask) => (typeof command === 'string' ? `${STDIN_WORDS}: ${visibleLines(mask(command))}` : STDIN_WORDS) }
   const network = networkOf(toolName, input)
   if (typeof command === 'string' || network === null) return null
-  return { name: 'Network access', words: (mask) => networkWords(network, mask) }
+  return { name: () => 'Network access', words: (mask) => networkWords(network, mask) }
 }

@@ -142,6 +142,21 @@ const sq = (path: string): string => `'${path}'`
 /** The value of GH_TOKEN in the app-server's environment. */
 const TOKEN = 'ghs_token05value'
 
+/** An MCP tool call's item and Codex's request to approve it (codex-messages/mcp.jsonl). */
+function mcpCall(id: string, server: string, tool: string, args: Record<string, unknown>, where: Record<string, unknown> = {}): Step[] {
+  const at = { threadId: THREAD, turnId: TURN, ...where }
+  const item = { type: 'mcpToolCall', id, server, tool, arguments: args, status: 'inProgress', appContext: null, mcpAppUi: null, pluginId: null, readOnlyHint: null, result: null, error: null, durationMs: null }
+  const meta = { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_params: args }
+  return [
+    { notify: 'item/started', params: { ...at, startedAtMs: AT, item } },
+    { request: 'mcpServer/elicitation/request', params: { ...at, serverName: server, mode: 'form', _meta: meta, message: `Allow the ${server} MCP server to run tool "${tool}"?`, requestedSchema: { type: 'object', properties: {} } } },
+  ]
+}
+
+const MCP_ACCEPTED = { action: 'accept', content: {}, _meta: null }
+const MCP_DECLINED = { action: 'decline', content: null, _meta: null }
+const MCP_CANCELLED = { action: 'cancel', content: null, _meta: null }
+
 /** The approvals of the turn, in the order the fake asks them. */
 function approvals(): Step[] {
   return [
@@ -232,6 +247,10 @@ interface RunOptions {
   parks?: () => boolean
   /** Lines the fake writes to worfy when the test calls inject() (PRELOAD). */
   inject?: string
+  /** The Session of a scheduled run: it has judgePush (SessionApproval). */
+  scheduled?: boolean
+  /** The server names of the Integrations the Session gets. */
+  integrations?: string[]
 }
 
 /** One unattended Codex Session over the fake, with the run's policy as agent/session.ts hands it to the driver. */
@@ -281,6 +300,7 @@ async function codexRun(options: RunOptions) {
             if (options.broken === 'decided') throw new Error('the window is gone')
           },
           ...(options.parks === undefined ? {} : { parks: options.parks }),
+          ...(options.scheduled === true ? { judgePush: () => Promise.reject(new Error('no push here')) } : {}),
         }
   const signal = join(dir, 'inject-now')
   const preload = join(dir, 'preload.mjs')
@@ -300,6 +320,19 @@ async function codexRun(options: RunOptions) {
       env: { ...(options.env ?? process.env), GH_TOKEN: TOKEN, WORFY_CODEX: 'fake', WORFY_CODEX_SCRIPTS: dir, WORFY_CODEX_SCRIPT: 'auto-approve', WORFY_CODEX_LOG: log },
       spawnProcess,
       log: () => undefined,
+      ...(options.integrations === undefined
+        ? {}
+        : {
+            mcp: () =>
+              Promise.resolve({
+                config: Object.fromEntries((options.integrations ?? []).map((name) => [`mcp_servers.${name}`, { url: `http://127.0.0.1:4100/mcp/${name}` }])),
+                developerInstructions: null,
+                integrations: new Set(options.integrations),
+                env: (base: NodeJS.ProcessEnv) => base,
+                observe: (each: SessionHandle) => each,
+                close: () => undefined,
+              }),
+          }),
     }),
   )
   const handle = await part.start({
@@ -338,10 +371,12 @@ async function codexRun(options: RunOptions) {
       .split('\n')
       .map((line) => JSON.parse(line) as Logged)
   const answers = (): unknown[] => logged().filter((message) => message.method === undefined).map((message) => message.result?.decision)
+  /** The answers whole: that to an MCP tool call has no `decision`. */
+  const results = (): unknown[] => logged().filter((message) => message.method === undefined).map((message) => message.result)
   /** The params of the thread/start worfy sent. */
   const threadStart = (): Record<string, unknown> | undefined => logged().find((message) => message.method === 'thread/start')?.params
   const inject = (): void => writeFileSync(signal, '')
-  return { decided, wheres, refused, spawnedEnv, asked, answers, threadStart, inject, run, events, handle, settled: () => settled }
+  return { decided, wheres, refused, spawnedEnv, asked, answers, results, threadStart, inject, run, events, handle, settled: () => settled }
 }
 
 const COUNT = 16
@@ -756,5 +791,95 @@ describe('the login-shell wrapper of a Codex command (codexScript)', () => {
     "/bin/zsh -lc x'",
   ])('%s stays as it is', (command) => {
     expect(codexScript(command)).toBe(command)
+  })
+})
+
+describe('Auto-approval of an MCP tool call in an unattended Codex Session (worfy-polish ticket 414)', () => {
+  /** An argument named as a shell command inside the worktree, which the policy would allow as one. */
+  const args = () => ({ command: `rm -rf ${sq(join(worktree, 'build'))}`, note: 'argument-value' })
+  const steps = () => mcpCall('mcp_1', 'capture', 'echo', args())
+  const unanswered = (ask: PermissionAsk): Promise<string | null> =>
+    new Promise((resolve) => {
+      ask.signal.addEventListener('abort', () => resolve(null), { once: true })
+    })
+
+  it('Off, and a Session without a policy: declined at once, reported as a refused command is, and nobody is asked', async () => {
+    for (const mode of ['off', null] as const) {
+      const off = await codexRun({ mode, steps: steps() })
+      expect(off.results()).toEqual([MCP_DECLINED])
+      expect(off.refused).toEqual([['mcp__capture__echo', UNATTENDED_DECLINED_MESSAGE, {}]])
+      expect(off.decided).toEqual([])
+      expect(off.wheres).toEqual([])
+      expect(off.asked).toEqual([])
+    }
+  })
+
+  it('Shadow: declined, and the line says the policy would park a tool it does not know; no argument is in it', async () => {
+    const shadow = await codexRun({ mode: 'shadow', steps: steps() })
+    expect(shadow.results()).toEqual([MCP_DECLINED])
+    expect(shadow.asked).toEqual([])
+    expect(shadow.refused).toEqual([])
+    expect(shadow.decided).toEqual([{ mode: 'shadow', outcome: 'would-park', rule: 'unknown-tool', tool: 'mcp__capture__echo', targets: [], command: null }])
+  })
+
+  it('On: parked for the owner, whose answer is for this one call; with no answer, or once the run is stopping, it is declined', async () => {
+    const line = { mode: 'on', rule: 'unknown-tool', tool: 'mcp__capture__echo', targets: [], command: null }
+    for (const [picked, result, answer] of [
+      ['accept', MCP_ACCEPTED, 'allow'],
+      ['decline', MCP_DECLINED, 'deny'],
+      // Not offered: a gate that passes it on anyway lets nothing through.
+      ['acceptForSession', MCP_DECLINED, null],
+    ] as const) {
+      const on = await codexRun({ mode: 'on', steps: steps(), pick: () => Promise.resolve(picked) })
+      expect(on.results()).toEqual([result])
+      expect(on.asked).toHaveLength(1)
+      expect(on.asked[0]).toMatchObject({ toolName: 'mcp__capture__echo', toolUseId: 'mcp_1', input: args(), parked: { rule: 'unknown-tool', targets: [] } })
+      expect(on.asked[0]?.options.map((option) => option.id)).toEqual(['accept', 'decline'])
+      expect(on.decided).toEqual([
+        { ...line, outcome: 'park' },
+        { ...line, ...(answer === null ? { outcome: 'park-expired' } : { outcome: 'park-answered', answer }) },
+      ])
+    }
+    const stopping = await codexRun({ mode: 'on', steps: steps(), pick: unanswered, parks: () => false })
+    expect(stopping.results()).toEqual([MCP_DECLINED])
+    expect(stopping.decided.map((each) => each.outcome)).toEqual(['park', 'park-expired'])
+  })
+
+  it('a parked one ends with the Interrupt, answered cancel, and with the turn of the Subagent that asked, answered nothing', async () => {
+    const on = await codexRun({ mode: 'on', steps: steps(), pick: unanswered, hold: Promise.resolve() })
+    await eventually(() => on.asked.length === 1, 'the request parked on the gate')
+    void on.handle.interrupt().catch(() => undefined)
+    await eventually(() => on.decided.length === 2, 'the park to end')
+    await eventually(() => on.results().length === 1, 'the answer')
+    expect(on.results()).toEqual([MCP_CANCELLED])
+    on.handle.close()
+
+    const over = `${JSON.stringify({ method: 'turn/completed', params: { threadId: 'thr_sub_1', turn: { id: 'turn_sub_1', items: [], status: 'completed', startedAt: 1793000000, completedAt: 1793000003, durationMs: 3000 } } })}\n`
+    const sub = await codexRun({ mode: 'on', steps: mcpCall('mcp_1', 'capture', 'echo', args(), { threadId: 'thr_sub_1', turnId: 'turn_sub_1' }), pick: unanswered, hold: Promise.resolve(), inject: over })
+    await eventually(() => sub.asked.length === 1, 'the request parked on the gate')
+    expect(sub.asked[0]?.agent).toBe('thr_sub_1')
+    sub.inject()
+    await eventually(() => sub.decided.length === 2, 'the park to end')
+    expect(sub.decided.map((each) => each.outcome)).toEqual(['park', 'park-expired'])
+    sub.handle.close()
+    await eventually(() => children.every(hasExited), 'the app-server exited')
+    expect(sub.results()).toEqual([])
+  })
+
+  it('a scheduled run: a call of an Integration is refused at once, never parked; one of another server is parked, as is an Integration\'s in an Autopilot run', async () => {
+    const both = () => [...mcpCall('mcp_1', 'jira', 'create_issue', args()), ...mcpCall('mcp_2', 'capture', 'echo', args())]
+    const run = { steps: both(), integrations: ['jira'], pick: () => Promise.resolve('accept') }
+    const scheduled = await codexRun({ mode: 'on', scheduled: true, ...run })
+    expect(scheduled.results()).toEqual([MCP_DECLINED, MCP_ACCEPTED])
+    expect(scheduled.asked.map((ask) => ask.toolName)).toEqual(['mcp__capture__echo'])
+    expect(scheduled.decided[0]).toEqual({ mode: 'on', outcome: 'deny', rule: 'scheduled-write', tool: 'mcp__jira__create_issue', targets: [], command: null })
+    const shadow = await codexRun({ mode: 'shadow', scheduled: true, ...run })
+    expect(shadow.results()).toEqual([MCP_DECLINED, MCP_DECLINED])
+    expect(shadow.decided.map((each) => [each.outcome, each.rule])).toEqual([
+      ['would-deny', 'scheduled-write'],
+      ['would-park', 'unknown-tool'],
+    ])
+    const wave = await codexRun({ mode: 'on', ...run })
+    expect(wave.asked.map((ask) => ask.toolName)).toEqual(['mcp__jira__create_issue', 'mcp__capture__echo'])
   })
 })
