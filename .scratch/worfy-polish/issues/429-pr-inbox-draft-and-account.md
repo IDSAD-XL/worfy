@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-25T04:13Z
+PR: #3441
 Branch: worfy-polish/429
 Blocked by: —
 Source: scan inbox, 2026-12-25; пункты 1–3 показаны красными test-ами на ee1f15a52
