@@ -80,11 +80,18 @@ export interface PageGuard {
   pressing(phase: 'start' | 'end'): void
 }
 
+/** Where a page is scrolled, and the address it is at: another page is not scrolled there. */
+export interface PageScroll {
+  x: number
+  y: number
+  url: string
+}
+
 /** What an Asleep Browser keeps of its page (ADR-0078 item 6): a picture of it and where it was scrolled. */
 export interface PagePicture {
   /** A JPEG of the page, base64. */
   image: string
-  scroll: { x: number; y: number }
+  scroll: PageScroll
 }
 
 /** A call refused by the page or by a wall: its message is the tool's answer. */
@@ -759,23 +766,23 @@ export class CdpPage {
   /** The picture an Asleep Browser shows, and where the page is scrolled. */
   async picture(): Promise<PagePicture> {
     return this.quietly(async () => {
-      const scrolled = (await this.send('Runtime.evaluate', { expression: '[scrollX, scrollY]', returnByValue: true })) as { result?: RemoteObject }
-      const [x, y] = Array.isArray(scrolled.result?.value) ? (scrolled.result.value as unknown[]) : []
-      const at = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0)
+      const scroll = await this.scrolledTo()
       const shot = await this.send('Page.captureScreenshot', { format: 'jpeg', quality: 70 })
       if (!isRecord(shot) || typeof shot.data !== 'string') throw new PageError('The page gave no screenshot.')
-      return { image: shot.data, scroll: { x: at(x), y: at(y) } }
+      return { image: shot.data, scroll }
     })
   }
 
   /** Where the page is scrolled now. */
-  async scroll(): Promise<{ x: number; y: number }> {
-    return this.quietly(async () => {
-      const scrolled = (await this.send('Runtime.evaluate', { expression: '[scrollX, scrollY]', returnByValue: true })) as { result?: RemoteObject }
-      const [x, y] = Array.isArray(scrolled.result?.value) ? (scrolled.result.value as unknown[]) : []
-      const at = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0)
-      return { x: at(x), y: at(y) }
-    })
+  async scroll(): Promise<PageScroll> {
+    return this.quietly(() => this.scrolledTo())
+  }
+
+  private async scrolledTo(): Promise<PageScroll> {
+    const scrolled = (await this.send('Runtime.evaluate', { expression: '[scrollX, scrollY, location.href]', returnByValue: true })) as { result?: RemoteObject }
+    const [x, y, url] = Array.isArray(scrolled.result?.value) ? (scrolled.result.value as unknown[]) : []
+    const at = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0)
+    return { x: at(x), y: at(y), url: typeof url === 'string' ? url : '' }
   }
 
   /**
@@ -857,13 +864,13 @@ export class CdpPage {
     await this.quietly(() => this.send('Page.navigate', { url }))
   }
 
-  /** Scrolls the page to where it was when it went to sleep, once it has loaded. */
-  async restoreScroll(scroll: { x: number; y: number }): Promise<void> {
+  /** Scrolls the page to where it was when it went to sleep, once it has loaded; a page at another address stays where it is. */
+  async restoreScroll(scroll: PageScroll): Promise<void> {
     const x = Math.max(0, Math.round(scroll.x))
     const y = Math.max(0, Math.round(scroll.y))
     await this.quietly(() =>
       this.send('Runtime.evaluate', {
-        expression: `new Promise((done) => { const go = () => { window.scrollTo(${x}, ${y}); done(true) }; if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true }) })`,
+        expression: `new Promise((done) => { const go = () => { if (location.href === ${JSON.stringify(scroll.url)}) window.scrollTo(${x}, ${y}); done(true) }; if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true }) })`,
         awaitPromise: true,
       }),
     )

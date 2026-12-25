@@ -322,6 +322,21 @@ describe('a Session in error and one a restart cut off', () => {
     expect(words()).toBe('')
   })
 
+  // worfy-polish ticket 461.
+  it('«May have been sent» of a message to a Session in error stays with its words while another Ask stands open', async () => {
+    const lineOf = (id: string) => within(lines().find((each) => each.getAttribute('data-ask') === `session:${id}:error`)!).getAllByRole('button')[0]!
+    refusals['agent.send'] = 'agent.send: Mini is unreachable'
+    await mount(asksFrom({ sessions: ['s-1', 's-2'].map((id) => session(id, { error: { text: `${id} exited`, at: NOW - HOUR } })) }))
+    await click(lineOf('s-2'))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await click(body().getByRole('button', { name: 'Send' }))
+    await click(lineOf('s-1'))
+    expect(body().queryByRole('alert')).toBeNull()
+    await click(lineOf('s-2'))
+    expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('Try again')
+    expect(body().getByRole('alert').textContent).toBe('May have been sent: check the transcript before sending again')
+  })
+
   it('a message on its way when the tab is changed: back at it, Send waits and one message goes', async () => {
     let finish = () => {}
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy

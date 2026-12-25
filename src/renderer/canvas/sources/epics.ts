@@ -48,6 +48,7 @@ import { reviewChipsOf } from '../badges/review-threads'
 import { useProjectRepos } from '../badges/use-checks'
 import { elkEngine, elkKey, requestEpicLayout, useElkAnswers, type ElkAnswer, type ElkRequest } from '../elk/client'
 import { setArrangement, useArrangementUpkeep } from '../arrangement-record'
+import { canvasSize, centreOn } from '../centre-on'
 import { arrange, orderFor, readArrangement, stripSize } from '../epic-arrangement'
 import {
   defaultCollapsed,
@@ -797,8 +798,7 @@ function tellHidden(projectId: string, epic: string): void {
 /**
  * Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. A request
  * waits until the Canvas has a size and the Epic a place: a Canvas shown with the request, or of a Project opened for
- * it, gets both a moment later (worfy-polish ticket 451). The size is read from the Canvas's element: React Flow
- * measures no hidden Canvas, so its own size is the one before a resize of the window made meanwhile.
+ * it, gets both a moment later (worfy-polish ticket 451).
  */
 function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): void {
   const flow = useReactFlow()
@@ -812,17 +812,16 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): 
     let frame = 0
     let tries = 0
     const attempt = (): void => {
-      const { offsetWidth: width = 0, offsetHeight: height = 0 } = store.getState().domNode ?? {}
-      if (width === 0 || height === 0) {
+      const size = canvasSize(store.getState())
+      if (size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
       }
       carriedOut.add(focus)
-      const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
+      const fit = Math.min(size.width / (place.w + 64), size.height / (place.h + 64))
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
-      // Not setCenter(), which takes React Flow's own size.
-      void flow.setViewport({ x: width / 2 - (place.x + place.w / 2) * zoom, y: height / 2 - (place.y + place.h / 2) * zoom, zoom }, { duration: 250 })
+      centreOn(flow, size, place, zoom)
       tellHidden(projectId, focus.epic)
     }
     attempt()

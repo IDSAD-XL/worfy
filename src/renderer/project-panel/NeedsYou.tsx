@@ -50,7 +50,7 @@ import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { chooseAsk, useAskDrafts, useAskSending, useAskWords } from './ask-drafts'
+import { chooseAsk, useAskDrafts, useAskProblem, useAskSending, useAskWords } from './ask-drafts'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
 import { actionTarget, isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, type AnsweredTicket } from './needs-you'
@@ -191,7 +191,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   const [details, setDetails] = useState(false)
   // The revision of the list that stood when «Sent» was kept from here; null: none.
   const [sentIn, setSentIn] = useState<number | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useAskProblem(projectId, ask.id)
   const field = useId()
   const detailsId = useId()
   if (target === null) return null
