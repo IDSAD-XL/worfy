@@ -48,6 +48,10 @@ export interface Run {
   applied: SessionSettings
   /** A background task was seen live in this process: the end of one may start a turn at any time (Session.stopWork). */
   hadTasks: boolean
+  /** The process started with the variables of an unattended run (SessionLaunch.unattended): they stay in its environment for good. */
+  unattended: boolean
+  /** The chat was told that this process still answers a person with those variables (Session.outlivesItsRun). */
+  limitsTold: boolean
 }
 
 /**

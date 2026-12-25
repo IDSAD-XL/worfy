@@ -301,7 +301,8 @@ describe('going attended while a turn runs gives the Session back as it runs, wi
     expect(h.stub.order()).toEqual(order)
     expect(h.requests.map((request) => request.unattended)).toEqual([false, true])
 
-    session.send('list the build folder')
+    // worfy's own message stays in this process; a person's goes to a new one (session-given-back.test.ts).
+    session.send('list the build folder', [], { own: true })
     await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
     const asked = events.flatMap((event) => (event.type === 'permission_request' ? [event] : []))
     expect(asked).toMatchObject([{ toolName: 'Bash', input: { command: 'ls build' } }])
@@ -486,7 +487,8 @@ describe('a Codex Orchestrator given back as its turn runs (worfy-autopilot-queu
 
     await session.interrupt()
     await vi.waitFor(() => expect(session.state).toBe('idle'), CODEX_WAIT)
-    session.send('go on')
+    // worfy's own message stays in this process; a person's goes to a new one (session-given-back.test.ts).
+    session.send('go on', [], { own: true })
     await vi.waitFor(() => expect(session.state).toBe('needs_permission'), CODEX_WAIT)
     // The same process and thread: no second thread/start, no thread/resume, no third process.
     expect(logs).toHaveLength(2)

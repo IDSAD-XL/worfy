@@ -48,7 +48,8 @@
 //   path as the Project spells it. A branch never goes while the folder of its worktree is there, or while git lists any
 //   worktree on it.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree, with its
-//   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
+//   tasks and its queue: it is no scheduled run any more. Their first message goes to a process without the variables of
+//   the run (Session.renewed, worfy-polish ticket 442). Any other end closes the Session's process — its Node stays, for
 //   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base, no commit in its reflog
 //   that no branch or tag holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
 //   How the run ended goes on its line before any of that is waited for (ScheduledRun.closing, worfy-polish ticket 396),

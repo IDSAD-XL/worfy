@@ -1,0 +1,287 @@
+// The process of a run a person took over (Session.becomeAttended; worfy-polish ticket 442), on both Vendors: Claude Code
+// on the fake agent, Codex on the fake app-server (WORFY_CODEX=fake, which test/setup-contract.ts sets), each over its real
+// driver and the real Session registry. The variables of a run (WORFY_UNATTENDED, and WORFY_SCHEDULED_RUN of a scheduled
+// one) are in the environment of its process and tell the guard of the Harness that no person is there:
+// - the first message of a person after the give-back goes to a new process without them, the same conversation resumed,
+//   and the old process is gone before the new one starts;
+// - before the give-back, and for a message of worfy's own, the process stays the run's;
+// - live background tasks keep the process, and the chat says so once.
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { LIMITS_STAY, SessionRegistry, type Session } from '../../src/main/agent/session'
+import { hasExited } from '../../src/main/agent/session/process'
+import type { QueryRequest } from '../../src/main/agent/session/types'
+import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { scheduleLaunch } from '../../src/main/schedules/run'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
+import { codexSessions } from '../../src/main/vendors/codex/session'
+import { SCHEDULED_RUN_VARIABLE, UNATTENDED_VARIABLE } from '../../src/main/vendors/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
+import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [] },
+}))
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+/** How long a fake app-server, a process of its own, may take to start and answer. */
+const UNTIL = { timeout: ms(10_000) }
+/** Long enough for a process or a message that must not come to come all the same. */
+const settled = () => new Promise((done) => setTimeout(done, ms(100)))
+
+type Vendor = 'claude' | 'codex'
+/** A script of three turns for a new conversation, and one that takes messages of a resumed one. */
+const SCRIPTS = {
+  claude: ['masking-three-turns', 'masking-three-turns'],
+  codex: ['masking-three-turns', 'masking-resume'],
+} as const
+
+/** The policy of a scheduled run, in Off: its launch adds nothing but the run's own mark. */
+const approval: ScheduleApproval = {
+  runTemp: '/nowhere/run-temp',
+  launch: { mode: () => 'off', environment: () => ({}), judge: () => Promise.resolve({ outcome: 'deny', rule: 'off', hint: null, targets: [] }) },
+  judgePush: () => Promise.resolve({ answer: 'ask', decision: { outcome: 'park', rule: 'git-push', hint: null, targets: [] } }),
+  close: () => Promise.resolve(),
+}
+
+let scratch: string
+let repo: string
+let registries: SessionRegistry[] = []
+let children: ChildProcess[] = []
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-given-back-')))
+  repo = join(scratch, 'repo')
+  mkdirSync(repo)
+  mkdirSync(join(scratch, 'claude-home'))
+  vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
+  // The test itself may run in a Session of worfy: its variables would reach the fake app-server.
+  vi.stubEnv(UNATTENDED_VARIABLE, undefined)
+  vi.stubEnv(SCHEDULED_RUN_VARIABLE, undefined)
+})
+
+afterEach(async () => {
+  for (const registry of registries) registry.closeAll()
+  registries = []
+  for (const child of children) {
+    if (child.pid === undefined || hasExited(child)) continue
+    const exited = new Promise<void>((done) => child.once('exit', () => done()))
+    child.kill('SIGKILL')
+    await exited
+  }
+  children = []
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+/** What a process of the agent started with, and got. */
+interface Process {
+  unattended: boolean
+  scheduled: boolean
+  resumed: string | null
+  texts: string[]
+  /** Whether every process before it was closed when it started. */
+  alone: boolean
+}
+
+/** What worfy asked a fake app-server for, by its log. */
+function codexLog(log: string): { texts: string[]; resumed: string | null } {
+  let text = ''
+  try {
+    text = readFileSync(log, 'utf8')
+  } catch {
+    // It has not started yet.
+  }
+  const calls = text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as { method?: string; params?: { threadId?: string; input?: { text?: string }[] } })
+  return {
+    texts: calls.filter((each) => each.method === 'turn/start').map((each) => (each.params?.input ?? []).flatMap((item) => item.text ?? []).join('\n')),
+    resumed: calls.find((each) => each.method === 'thread/resume')?.params?.threadId ?? null,
+  }
+}
+
+/** A scheduled run's Session of `vendor` over its fake: its n-th process plays the n-th script, the last one from then on; the first starts once up() is called. */
+function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], held = false) {
+  let up: () => void = () => undefined
+  const gate = held ? new Promise<void>((done) => (up = done)) : Promise.resolve()
+  const releases = new FakeReleases()
+  const script = (n: number): string => scripts[Math.min(n, scripts.length - 1)] ?? ''
+
+  const claudeProcesses: Process[] = []
+  const closed = new Set<number>()
+  const fake = fakeQueryFactory({
+    scriptsDir: join(REPO_ROOT, 'test', 'fixtures', 'agent-scripts'),
+    script: () => script(claudeProcesses.length),
+    releases,
+    record: (call) => {
+      if (call.kind === 'message') claudeProcesses.at(-1)?.texts.push(call.text)
+    },
+  })
+  const claude = claudeSessions(async (request: QueryRequest) => {
+    await gate
+    const query = await fake(request)
+    const n = claudeProcesses.length
+    claudeProcesses.push({
+      unattended: request.unattended === true,
+      scheduled: request.environment?.[SCHEDULED_RUN_VARIABLE] === '1',
+      resumed: request.resume ?? null,
+      texts: [],
+      alone: closed.size === n,
+    })
+    const close = query.close.bind(query)
+    query.close = () => {
+      closed.add(n)
+      close()
+    }
+    return query
+  })
+
+  const codexProcesses: { env: NodeJS.ProcessEnv; log: string; alone: boolean }[] = []
+  const codex = codexSessions(async () => {
+    await gate
+    const n = codexProcesses.length
+    const log = join(scratch, `codex-${n + 1}.log`)
+    return {
+      runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
+      appPath: REPO_ROOT,
+      clientVersion: '9.9.9',
+      env: { ...process.env, WORFY_CODEX_SCRIPT: script(n), WORFY_CODEX_LOG: log },
+      spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
+        codexProcesses.push({ env: options.env ?? {}, log, alone: children.every(hasExited) })
+        const child = spawn(scriptNode(), args, options)
+        children.push(child)
+        return child
+      },
+      log: () => undefined,
+    }
+  })
+
+  const registry = new SessionRegistry({ sessionsOf: (each) => (each === 'claude' ? claude : codex) })
+  registries.push(registry)
+  const events: AgentEvent[] = []
+  const session = registry.start(repo, undefined, (_id, event) => events.push(event), DEFAULT_SETTINGS, scheduleLaunch(approval), undefined, vendor)
+  /** Every process so far. */
+  const processes = (): Process[] =>
+    vendor === 'claude'
+      ? claudeProcesses.map((each) => ({ ...each, texts: [...each.texts] }))
+      : codexProcesses.map(({ env, log, alone }) => ({ unattended: env[UNATTENDED_VARIABLE] === '1', scheduled: env[SCHEDULED_RUN_VARIABLE] === '1', alone, ...codexLog(log) }))
+  const texts = (): string[][] => processes().map((each) => each.texts)
+  const notices = (): string[] => events.flatMap((event) => (event.type === 'notice' ? [event.text] : []))
+  return { session, processes, texts, notices, releases, up: () => up() }
+}
+
+const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
+/** The settings of the Node the Session goes back to a person with. */
+const NODE = { model: null, effort: null, permissionMode: DEFAULT_SETTINGS.permissionMode }
+
+describe.each<Vendor>(['claude', 'codex'])('a run a person took over, on %s', (vendor) => {
+  it("the person's first message after the give-back goes to a new process without the run's variables, the same conversation resumed", async () => {
+    const { session, processes, texts } = runOf(vendor)
+    await idle(session)
+    session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.']]), UNTIL)
+    await idle(session)
+    const conversation = session.sdkId
+    expect(conversation).not.toBeNull()
+    expect(processes()[0]).toMatchObject({ unattended: true, scheduled: true, resumed: null })
+
+    await session.becomeAttended(NODE)
+    await settled()
+    // The give-back alone restarts nothing.
+    expect(processes()).toHaveLength(1)
+
+    expect(session.send('Push it.')).toBe('sent')
+    expect(session.state).toBe('busy')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, resumed: conversation, alone: true })
+    await idle(session)
+    expect(session.sdkId).toBe(conversation)
+
+    // Once: the process is the person's from now on.
+    session.send('And the tests.')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.', 'And the tests.']]), UNTIL)
+  })
+
+  it('no person at it: a message before the give-back, and one of worfy itself after it, stay in the process of the run', async () => {
+    const { session, processes, texts } = runOf(vendor)
+    await idle(session)
+    session.send('Audit.')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.']]), UNTIL)
+    await idle(session)
+    session.send('Continue.')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'Continue.']]), UNTIL)
+    await idle(session)
+
+    await session.becomeAttended(NODE)
+    session.send('worfy goes on.', [], { own: true })
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'Continue.', 'worfy goes on.']]), UNTIL)
+    expect(processes()).toHaveLength(1)
+    expect(processes()[0]).toMatchObject({ unattended: true, scheduled: true })
+  })
+
+  it('a message that waits in the queue at the give-back goes to the new process', async () => {
+    const { session, processes, texts } = runOf(vendor)
+    await idle(session)
+    session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.']]), UNTIL)
+    await idle(session)
+    await session.becomeAttended(NODE)
+    session.adoptQueue({ items: [{ id: 'q1', text: 'Push it.', attachments: [] }], paused: false })
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
+  })
+
+  it('given back while its process is still being started: the message goes to one process alone, without the variables', async () => {
+    const { session, processes, texts, up } = runOf(vendor, [SCRIPTS[vendor][0]], true)
+    await session.becomeAttended(NODE)
+    expect(session.send('Push it.')).toBe('sent')
+    up()
+    await vi.waitFor(() => expect(texts().flat()).toEqual(['Push it.']), UNTIL)
+    await idle(session)
+    expect(processes().map(({ scheduled, texts: got }) => ({ scheduled, got }))).toEqual([
+      { scheduled: true, got: [] },
+      { scheduled: false, got: ['Push it.'] },
+    ])
+    expect(processes()[1]?.alone).toBe(true)
+  })
+})
+
+describe('a run a person took over while its background tasks live', () => {
+  it('the process goes on with them and the chat says so once; the message after their end goes to a new one', async () => {
+    // Claude Code alone names its background tasks. Two turns, a task that lives over both.
+    const { session, processes, texts, notices, releases } = runOf('claude', ['given-back-tasks', 'masking-three-turns'])
+    await idle(session)
+    session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1), UNTIL)
+    await idle(session)
+    await session.becomeAttended(NODE)
+    expect(notices()).toEqual([])
+
+    for (const [n, text] of ['How is it going?', 'And now?'].entries()) {
+      session.send(text)
+      await vi.waitFor(() => expect(texts()[0]).toHaveLength(n + 2), UNTIL)
+      await idle(session)
+    }
+    expect(texts()).toEqual([['Audit.', 'How is it going?', 'And now?']])
+    expect(session.backgroundTasks()).toHaveLength(1)
+    expect(notices()).toEqual([LIMITS_STAY])
+
+    releases.release('task')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toEqual([]), UNTIL)
+    session.send('Push it.')
+    await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.']), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
+    expect(notices()).toHaveLength(1)
+  })
+})

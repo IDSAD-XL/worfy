@@ -76,7 +76,11 @@
 // (SessionLaunch.approval, worfy-auto-approve ticket 04), and each decision is an `auto_approval` event.
 // A stopped run gives such a Session back to a person as it runs (becomeAttended, worfy-autopilot-queue
 // ticket 08): the same process goes on in the Node's own permission setting, its background tasks live,
-// and the driver asks the person from the next permission request on.
+// and the driver asks the person from the next permission request on. The variables of the run stay in its environment,
+// and the guard of the Harness reads there that no person is present (WORFY_UNATTENDED, WORFY_SCHEDULED_RUN). So the
+// first message of a person after the give-back goes to a new process without them, which resumes the same conversation
+// (renewed(), worfy-polish ticket 442). Live background tasks keep the old process: it answers until they end, and the
+// chat says so once. The give-back alone, and a message of worfy's own, replace nothing.
 //
 // Stop in Autopilot halts the Orchestrator's Session before the Orchestrator is given back
 // (halt(), worfy-week ticket 17, ADR-0050): the queue is held, open requests are refused, and a
@@ -266,6 +270,9 @@ const inTurn = (state: SessionState): boolean => state === 'busy' || state === '
 /** Why «Move to background» moved nothing (Session.moveToBackground, worfy-polish ticket 205). */
 export const NOTHING_TO_MOVE = 'Nothing to move: no such command runs in the foreground any more'
 export const CANNOT_MOVE = 'The agent of this Session cannot move a command to the background'
+/** What the chat says when a person writes to a run they took over whose background tasks still live (Session.renewed). */
+export const LIMITS_STAY =
+  'worfy: background tasks of the run are still working, so its agent goes on with the limits of a run without a person: a scheduled run on Codex does not push. The limits end with your first message after the tasks.'
 /** The longest refusal of the agent's own shown, in characters. */
 const REFUSAL_TEXT = 200
 
@@ -901,7 +908,8 @@ export class Session {
    * permission setting through setPermissionPreset: Claude Code's setPermissionMode at once, Codex from its next
    * turn/start), and for every process started later. The process, its background tasks, a running turn and the
    * queue stay; the driver asks the person each permission request from then on (SessionStart.unattended). The run's
-   * approval policy and environment are no longer given to a later process. Rejects when the handle refuses a
+   * approval policy and environment are no longer given to a later process, and a person's next message starts one
+   * (deliver, renewed). Rejects when the handle refuses a
    * change: the Session stays unattended and the caller decides. What the handle took before its refusal stays on the
    * live process (pushSettings goes model, then permission mode, then effort): a refused effort leaves it in the Node's
    * mode, still unattended, until the process is started again. Resolves at once for an attended Session.
@@ -1226,11 +1234,7 @@ export class Session {
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
-    try {
-      handle.close()
-    } catch (error) {
-      console.warn(`[agent] closing ${this.current} failed`, error)
-    }
+    this.closeHandle(handle)
     this.permissions.cancelAll()
     // Closing ends the process, and its background tasks with it.
     this.resetTasks()
@@ -1264,13 +1268,47 @@ export class Session {
   private deliver(message: MaskedOutgoing, after: ReadonlySet<string> = new Set()): void {
     const { text, attachments } = message
     this.sentAfter = after
-    if (this.stateValue === 'error' || this.run === null) void this.begin()
+    if (this.stateValue === 'error' || this.run === null || this.renewed(this.run, message)) void this.begin()
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
     this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
     this.turnBegins()
+  }
+
+  /** Whether the process of `run` has the variables of a run a person took over since (becomeAttended), and `message` is a person's. */
+  private outlivesItsRun(run: Run, message: MaskedOutgoing): boolean {
+    return run.unattended && !this.launch.unattended && message.own !== true
+  }
+
+  /**
+   * Before `message` goes to the process of `run`, between turns: a process of a run that a person took over is closed
+   * for it, and the caller starts the next one, which resumes the same conversation once this one has exited (begin()).
+   * Not while background tasks live or a Subagent's request is open: closing the process would end them (ADR-0029); the
+   * message goes there, and the chat says so once. Nor while the process is still being started: consume() replaces it.
+   * shortcut: a Subagent of Codex that works on after the turn is no background task worfy knows (background-tasks.ts), so
+   * it ends with the process, as with a Restart. Redo when Codex names its live Subagents.
+   */
+  private renewed(run: Run, message: MaskedOutgoing): boolean {
+    if (run.handle === null || !this.outlivesItsRun(run, message)) return false
+    if (this.liveTaskList.length > 0 || this.permissions.pending > 0) {
+      if (!run.limitsTold) this.notice(LIMITS_STAY)
+      run.limitsTold = true
+      return false
+    }
+    this.run = null
+    this.closeHandle(run.handle)
+    this.resetTasks()
+    return true
+  }
+
+  private closeHandle(handle: SessionHandle): void {
+    try {
+      handle.close()
+    } catch (error) {
+      console.warn(`[agent] closing ${this.current} failed`, error)
+    }
   }
 
   /** Gives `message` to the process of `run`; it stays in Run.given until its turn begins. */
@@ -1416,7 +1454,7 @@ export class Session {
     // fail() emptied it when the process before this one died. The new process reports its own
     // only when they change.
     const settings = this.settings
-    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings, hadTasks: false }
+    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings, hadTasks: false, unattended: this.launch.unattended, limitsTold: false }
     this.run = run
     this.interrupted = false
     const resume = this.sdkSessionId ?? undefined
@@ -1525,6 +1563,13 @@ export class Session {
       const handle = await starting
       if (!isCurrent()) {
         handle.close()
+        return
+      }
+      // Given back to a person while it was being started: what they wrote meanwhile goes to a process of theirs.
+      if (run.waiting.some((message) => this.outlivesItsRun(run, message))) {
+        this.closeHandle(handle)
+        void this.begin()
+        this.run?.waiting.push(...run.waiting.splice(0))
         return
       }
       run.handle = handle
