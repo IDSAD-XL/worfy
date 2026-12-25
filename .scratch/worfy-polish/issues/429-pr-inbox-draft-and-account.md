@@ -1,8 +1,8 @@
 # 429 — PR inbox: правка ответа сохраняется, когда PR ушёл, а сбой Profile не переключает аккаунт
 
 Type: task
-Status: claimed 2026-12-25T04:13Z
-PR: #3441
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/429
 Blocked by: —
 Source: scan inbox, 2026-12-25; пункты 1–3 показаны красными test-ами на ee1f15a52
@@ -28,6 +28,7 @@ Test не даёт gh и git дойти до github.com.
 - [x] Прежние test-ы PR inbox, уведомлений и ответов зелёные, mutant-ы красные. `docs/features` о PR inbox говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 111 test files of the touched modules exit 0; 23 mutants red · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3441 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

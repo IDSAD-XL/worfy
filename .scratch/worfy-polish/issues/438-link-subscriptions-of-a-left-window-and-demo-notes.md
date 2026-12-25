@@ -1,7 +1,8 @@
 # 438 — Linked machine не следит за окном, которого уже нет, и не получает уведомлений Demo project
 
 Type: task
-Status: claimed 2026-12-25T05:05Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Blocked by: —
 Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); показано чтением кода на ee1f15a52, test-ов ещё нет
 
@@ -21,6 +22,7 @@ Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); по�
 - [x] Test-ы на оба пункта, красные без исправления. Прежние test-ы link и уведомлений зелёные, mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-shared-subscriptions.test.ts test/unit/link-notify.test.ts --repeats 9` exit 0 · mac - · 1aec4b68550fd95de6273953e1782c0fcdb42af4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3443 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

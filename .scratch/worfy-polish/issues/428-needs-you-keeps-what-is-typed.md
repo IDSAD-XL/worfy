@@ -1,7 +1,8 @@
 # 428 — Needs you: набранный ответ не исчезает, и клавиши не отвечают на чужой вопрос
 
 Type: task
-Status: claimed 2026-12-25T04:11Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/428
 Blocked by: —
 Source: scan inbox, 2026-12-25; показано красными test-ами на ee1f15a52
@@ -27,6 +28,7 @@ Source: scan inbox, 2026-12-25; показано красными test-ами н
 - [x] Прежние test-ы Needs you и карточки вопроса зелёные, mutant-ы красные. `docs/features` о Needs you говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 198 test files of the touched modules exit 0; 17 mutants red; the pages read against the code · mac - · c327e553850c9831cb2d4860affd69272322e2be
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3433 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 439 — После `/clear` Session сохраняет свои Browser-ы и терминалы фрагментов
 
 Type: task
-Status: claimed 2026-12-25T05:10Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/439
 Blocked by: —
 Source: глубокий review терминала, MCP и Browser, 2026-12-25 (первый пункт нашли Opus и Fable независимо); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -25,6 +26,7 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 - [x] Прежние test-ы Browser, Layout и терминалов зелёные, mutant-ы красные. `docs/features/browser.md`, `terminal.md`, `sessions.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 88 test files of Browser, Layout, terminals, Sessions and Orchestrator: the 3 red ones exit 0 when run again alone, one of them after its key check was updated; 15 mutants red; the three pages read against the code · mac - · 57cb71fa4d607213e8a835b7146d8602b1eef65a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3444 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

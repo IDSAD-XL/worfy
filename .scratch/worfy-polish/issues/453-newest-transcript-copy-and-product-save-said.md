@@ -1,7 +1,8 @@
 # 453 — Session из двух папок Claude Code открывается по новой копии; неудавшаяся просьба сохранить файлы Product Session видна
 
 Type: task
-Status: claimed 2026-12-25T05:20Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/453
 Blocked by: —
 Source: глубокий review личных файлов, 2026-12-25 (Opus; Fable этого не нашёл); цепочки перечитаны Orchestrator-ом на ee1f15a52, test-ов ещё нет
@@ -23,6 +24,7 @@ Source: глубокий review личных файлов, 2026-12-25 (Opus; Fab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 108 test files of the touched modules exit 0; 22 mutants red; `pnpm typecheck` exit 0; both feature pages read against the code · mac - · 440977b5f4dc98793e8b722426ffe748c52fd892
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 25 test files of the registry, the search, the pushes and the notice exit 0, the changed one with `--repeats 9` exit 0; 9 more mutants red; typecheck of the node projects exit 0, review round 1 · mac - · 2c26623dc3554de4e75cf47ef0b8315ed51f607a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3447 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

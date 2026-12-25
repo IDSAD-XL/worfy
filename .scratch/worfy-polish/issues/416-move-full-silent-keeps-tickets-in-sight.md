@@ -1,7 +1,8 @@
 # 416 — Перенос Full ↔ Silent: отставший checkout, commit вне main и несохранённые правки не прячут Tickets
 
 Type: task
-Status: claimed 2026-12-25T00:59Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/416
 Blocked by: 380
 Source: scan 2026-12-25 (архив, Bindings, правки Epic, перенос workflow files), дефекты 1–3; review 408 и 380; прочитано в коде
@@ -39,6 +40,7 @@ Red test-ы пунктов 1–3: `worfy-orch/scans/archive/move-main.test.ts.tx
   - evidence: gate pass · `gate fast` exit 0 · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
   - evidence: gate pass · `gate fast` exit 0; `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0; mutants of review round 1 red · mac - · 2a8d7cc732e1c13f0623f25567890f1d6fa1f83f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3430 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

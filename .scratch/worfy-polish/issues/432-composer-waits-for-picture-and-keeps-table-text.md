@@ -1,7 +1,8 @@
 # 432 — Поле сообщения: Send ждёт картинку, таблица вставляется текстом, IME не сохраняет Habit
 
 Type: task
-Status: claimed 2026-12-25T04:38Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/432
 Blocked by: —
 Source: scan composer, 2026-12-25; все пункты показаны красными test-ами на ee1f15a52
@@ -25,6 +26,7 @@ Source: scan composer, 2026-12-25; все пункты показаны крас
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <87 test files around>` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 36 mutants red · mac - · 405e382f0aa466973f7210cb16513c7fd4b1739d
   - evidence: test-run pass · after the review: 19 more mutants red; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · dc2c0f8458cb26f0d3a5bc207572dae494937077
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3435 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

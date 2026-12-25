@@ -1,7 +1,8 @@
 # 434 — Codex: после `/review` Session живёт дальше, `max` сохраняется, Limits и effort показаны верно
 
 Type: task
-Status: claimed 2026-12-25T04:38Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Blocked by: —
 Source: scan codex, 2026-12-25; пункты показаны красными test-ами на ee1f15a52
 
@@ -24,6 +25,7 @@ Source: scan codex, 2026-12-25; пункты показаны красными t
 - [x] Прежние test-ы Codex зелёные, mutant-ы красные. `docs/features/vendors.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex- test/contract/codex- test/unit/limits test/contract/limits test/unit/session-view.test.tsx` exit 0 · mac - · 1891af36422131fff0b5ef0972b104c1eae6794c
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3436 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 425 — Autopilot: остаток про сон, время файла и вопрос о запуске
 
 Type: task
-Status: claimed 2026-12-25T03:51Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/425
 Blocked by: 419, 420, 421
 Source: review тикетов 419, 420 и 421, scan chatstart, 2026-12-25; прочитано в коде, пункты 2 и 3 показаны probe-ами
@@ -33,6 +34,7 @@ Source: review тикетов 419, 420 и 421, scan chatstart, 2026-12-25; пр�
 - [x] Прежние test-ы Autopilot, диаграммы хода и окна Start Autopilot зелёные, mutant-ы красные. `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <203 test files of the touched modules>` exit 0; 21 mutants red · mac - · 5667e0dcb9e388796dd19ae9f853e499fa97c40c
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3432 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 

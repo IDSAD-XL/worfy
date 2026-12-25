@@ -1,7 +1,8 @@
 # 445 — Правки Epic-а и Restore из Trash ничего не теряют
 
 Type: task
-Status: claimed 2026-12-25T04:57Z
+Status: done 2026-12-25T06:19Z
+PR: #3458
 Branch: worfy-polish/445
 Blocked by: 416
 Source: глубокий review файлов (Opus, Fable; пункт 1 нашли обе), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -26,6 +27,7 @@ Source: глубокий review файлов (Opus, Fable; пункт 1 нашл
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the other test files of Layout, Trash, Epic overview, Save and the Mind map tools exit 0; 17 mutants of the new conditions red · mac - · f4203e91fb011ff3721a3d054d4955ffa02b464b
   - evidence: test-run pass · after the merge of origin/main: 14 test files of Trash, images, Epic edits, Save and the profile exit 0; `pnpm lint` and `pnpm typecheck` exit 0; 12 more mutants red · mac - · 2406e44bdfabf28ba13fe312646ba0852d708301
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3442 · - - · 186ab59eb4d59faee39fc112d55330658c4d4e1f
 
 ## Где в коде
 
