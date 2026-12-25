@@ -265,6 +265,21 @@ describe('the popover of the chip', () => {
     expect(screen.getAllByTestId('habit-row')).toHaveLength(4)
   })
 
+  it('Enter that ends an input method’s composition saves nothing; the next Enter does (worfy-polish ticket 432)', async () => {
+    await mount()
+    await open()
+    fireEvent.change(newField(), { target: { value: 'ポートを' } })
+    fireEvent.keyDown(newField(), { key: 'Enter', isComposing: true })
+    const text = inRow<HTMLInputElement>('h1', 'habit-text')
+    fireEvent.change(text, { target: { value: 'ポート' } })
+    fireEvent.keyDown(text, { key: 'Enter', isComposing: true })
+    await settle()
+    expect(writes()).toEqual([])
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()).toEqual([{ channel: 'habits.add', input: { projectId: PROJECT, text: 'ポートを', scope: 'project', source: 'typed' } }])
+  })
+
   it('sends nothing for an empty field', async () => {
     await mount()
     await open()

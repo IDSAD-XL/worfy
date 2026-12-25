@@ -724,6 +724,9 @@ describe('Change address… (worfy-link ticket 37)', () => {
   it('saved: the window closes', async () => {
     const dialog = await openDialog()
     fireEvent.change(field(), { target: { value: `${MINI_HOST}:52000` } })
+    // Enter that ends an input method's composition is the input method's (worfy-polish ticket 432).
+    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true })
+    expect(linkCalls()).toStrictEqual([])
     fireEvent.keyDown(field(), { key: 'Enter' })
     expect(linkCalls()).toStrictEqual([['link.setAddress', { id: MINI, address: `${MINI_HOST}:52000` }]])
     expect(dialog.isConnected).toBe(true)

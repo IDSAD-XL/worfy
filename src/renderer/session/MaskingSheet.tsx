@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../shared/masking/categories'
+import { MAX_SENT_AS_IS } from '../../shared/ipc/agent'
 import { invoke } from '../ipc'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
@@ -70,6 +71,8 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
   const [on, setOn] = useState<ReadonlySet<MaskingCategory>>(byMessage)
   const [inserting, setInserting] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
+  // Why the paste did not go in: the message would send more values as is than it takes.
+  const [refused, setRefused] = useState<string | null>(null)
   // Closed — Cancel, Esc, the backdrop — while main masks the paste: its answer is dropped.
   const open = useRef(true)
   useEffect(() => {
@@ -100,12 +103,20 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
   const insert = async (chosen: ReadonlySet<MaskingCategory>) => {
     if (inserting) return
     setInserting(true)
+    setRefused(null)
     const by = masked(chosen)
     const text = by.length === 0 ? paste.text : await masking.paste(paste.text, exactlyCategories(by))
     if (!open.current) return
     // The values the send would mask that the sheet left open: their placeholders, new in this paste, go as is.
     const left = (category: MaskingCategory | null) => category !== null && sendMasks.has(category) && !chosen.has(category)
-    masking.keepAsIs([...new Set(maskedPieces(text).filter((piece) => left(piece.category) && !paste.text.includes(piece.placeholder)).map((piece) => piece.placeholder))])
+    const asIs = [...new Set(maskedPieces(text).filter((piece) => left(piece.category) && !paste.text.includes(piece.placeholder)).map((piece) => piece.placeholder))]
+    const count = new Set([...masking.reveal, ...asIs]).size
+    if (asIs.length > 0 && count > MAX_SENT_AS_IS) {
+      setRefused(`The message would send ${count} hidden values as they are, and it takes ${MAX_SENT_AS_IS} at most. Insert the paste masked, or cancel, choose Off on the shield and paste again.`)
+      setInserting(false)
+      return
+    }
+    masking.keepAsIs(asIs)
     onInsert(text)
   }
   const toggle = (category: MaskingCategory) =>
@@ -179,7 +190,13 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
         </div>
       </div>
       <div className="w-masking__sheet-bottom">
-        <span className="w-masking__note">The categories here are this paste's only. Esc — cancel the paste</span>
+        {refused === null ? (
+          <span className="w-masking__note">The categories here are this paste's only. Esc — cancel the paste</span>
+        ) : (
+          <span className="w-masking__note" role="alert">
+            {refused}
+          </span>
+        )}
         <button type="button" className="w-masking__action" onClick={onClose}>
           Cancel
         </button>

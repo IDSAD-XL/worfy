@@ -8,10 +8,11 @@ import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILE_COPY_LIMIT_BYTES, fileTooLarge, imageTooLarge, tooManyAttachments, type Attachment, type AttachmentSource } from '../../src/shared/agent/attachments'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { pastedImages, WAIT_FOR_IMAGES } from '../../src/renderer/session/attach-files'
 // Each test imports the field anew (mount), after its window's address is set. This first import compiles the field and all
 // it imports, 8 s of work on a loaded Mac, while the file loads; the imports in the tests then find it compiled.
 import '../../src/renderer/session/MessageInput'
-import type { MessageInputHandle } from '../../src/renderer/session/MessageInput'
+import type { MessageInputHandle, OutgoingMessage } from '../../src/renderer/session/MessageInput'
 
 const M = 'machine-m'
 
@@ -203,6 +204,155 @@ describe('files dropped on the chat', () => {
     await vi.waitFor(() => expect(screen.getByTestId('input-error').textContent).toBe(imageTooLarge('shot.png')))
     expect(screen.queryAllByTestId('attachment-chip')).toHaveLength(0)
     expect(asked.filter((each) => each.channel === 'agent.attach')).toEqual([])
+  })
+})
+
+// A message never goes without a file still being read or checked, which would then wait in the field for the next one
+// (worfy-polish ticket 432): Send says why, and the next press takes the file along.
+describe('Send while a file is still being attached', () => {
+  const DRAFT = 'chat:p-00000001/n-arriving'
+  const shot = () => new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
+  let sent: OutgoingMessage[]
+  /** main's answer to `agent.attach` waits for it. */
+  let answer: () => Promise<void>
+
+  beforeEach(() => {
+    localStorage.clear()
+    sent = []
+    let release: () => void = () => undefined
+    const held = new Promise<void>((done) => (release = done))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const { invoke } = bridge
+    bridge.invoke = async (channel, input) => {
+      if (channel === 'agent.attach' || channel === 'agent.attachPick') await held
+      return invoke(channel, input)
+    }
+    answer = () =>
+      act(async () => {
+        release()
+        await new Promise((done) => setTimeout(done, 0))
+      })
+  })
+
+  async function open(times = 1) {
+    window.history.replaceState(null, '', '/')
+    const { MessageInput } = await import('../../src/renderer/session/MessageInput')
+    const send = (message: OutgoingMessage) => {
+      sent.push(message)
+      return Promise.resolve(null)
+    }
+    for (let each = 0; each < times; each += 1) render(<MessageInput sessionId="s" draft={DRAFT} busy={false} history={[]} recipient="Orchestrator" onSend={send} onInterrupt={() => undefined} />)
+    return screen.getAllByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement[]
+  }
+  const type = (field: HTMLElement, value: string) => act(async () => void fireEvent.change(field, { target: { value } }))
+  const enter = (field: HTMLElement) => act(async () => void fireEvent.keyDown(field, { key: 'Enter' }))
+  const paste = (field: HTMLElement, file: File) => act(async () => void fireEvent.paste(field, { clipboardData: { files: [file], types: ['Files'], getData: () => '' } }))
+  const said = () => screen.queryAllByTestId('input-error').map((each) => each.textContent)
+
+  it('sends nothing, keeps the text and says why; once the picture is there the line goes and Send takes both', async () => {
+    const [field] = await open()
+    await type(field!, 'What is wrong here?')
+    await paste(field!, shot())
+    expect(said()).toEqual([])
+    await enter(field!)
+    expect(sent).toEqual([])
+    expect(field!.value).toBe('What is wrong here?')
+    expect(said()).toEqual([WAIT_FOR_IMAGES])
+    await answer()
+    await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1))
+    expect(said()).toEqual([])
+    await enter(field!)
+    expect(sent.map(({ text, attachments }) => [text, attachments.map(({ name }) => name)])).toEqual([['What is wrong here?', ['shot.png']]])
+  })
+
+  it('an empty field says so too, and a file main’s dialog is still picking counts', async () => {
+    const [field] = await open()
+    await act(async () => void fireEvent.click(screen.getByTestId('input-attach')))
+    await enter(field!)
+    expect(said()).toEqual([WAIT_FOR_IMAGES])
+    // The dialog was cancelled: nothing holds Send any more.
+    await answer()
+    expect(said()).toEqual([])
+    await type(field!, 'go on')
+    await enter(field!)
+    expect(sent.map(({ text }) => text)).toEqual(['go on'])
+  })
+
+  it('a file that could not be read holds Send no longer: its reason shows, and the text goes', async () => {
+    let fail: () => void = () => undefined
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+      fail = () => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    const [field] = await open()
+    await type(field!, 'without it then')
+    await paste(field!, shot())
+    await enter(field!)
+    expect(said()).toEqual([WAIT_FOR_IMAGES])
+    await act(async () => fail())
+    await vi.waitFor(() => expect(said()).toEqual(['shot.png could not be read']))
+    await enter(field!)
+    expect(sent.map(({ text, attachments }) => [text, attachments])).toEqual([['without it then', []]])
+  })
+
+  it('another field of the same draft waits as well, and its line goes by itself', async () => {
+    const [field, other] = await open(2)
+    await type(field!, 'look')
+    await paste(field!, shot())
+    await enter(other!)
+    expect(sent).toEqual([])
+    expect(said()).toEqual([WAIT_FOR_IMAGES])
+    await answer()
+    await vi.waitFor(() => expect(said()).toEqual([]))
+    // Nor does it come back with the next file by itself.
+    await paste(field!, shot())
+    expect(said()).toEqual([])
+  })
+})
+
+// What a paste attaches (worfy-polish ticket 432): one rule for the message field, a comment on a quote and one on lines.
+describe('the images of a paste', () => {
+  const shot = (name = 'image.png') => new File(['x'], name, { type: 'image/png' })
+  /** What is taken of a clipboard with `files` and these texts beside them. */
+  const taken = (files: File[], plain = '', html = '') =>
+    pastedImages({ files, getData: (type: string) => (type === 'text/plain' ? plain : type === 'text/html' ? html : '') } as unknown as DataTransfer).map(({ name }) => name)
+
+  it('a screenshot, with no text, is attached; a paste with no image attaches nothing', () => {
+    expect(taken([shot()])).toEqual(['image.png'])
+    expect(taken([shot()], ' \r\n')).toEqual(['image.png'])
+    expect(taken([], 'words')).toEqual([])
+    expect(taken([new File(['x'], 'a.txt', { type: 'text/plain' })], 'a.txt')).toEqual([])
+  })
+
+  it('cells of a spreadsheet beside a picture of them paste as text', () => {
+    const cells = '<table><tr><td>Region</td><td>Total</td></tr></table>'
+    expect(taken([shot()], 'Region\tTotal\r\nNorth\t120\r\n', cells)).toEqual([])
+    expect(taken([shot()], 'Region\tTotal\n')).toEqual([])
+    expect(taken([shot()], 'A logo and words', '<img src="logo.png"><p>A logo and words</p>')).toEqual([])
+  })
+
+  it.each([
+    ['its name, from Finder', 'Zürich.png'],
+    ['its name in the other Unicode form', 'Zu\u0308rich.png'],
+    ['its name with the extension hidden', 'Zürich'],
+    ['its path on macOS', '/Pictures/2026/Zürich.png'],
+    ['its path on Windows', 'D:\\Pictures\\Zürich.png\r\n'],
+  ])('a copied file stays a picture though the clipboard has %s', (_, plain) => {
+    expect(taken([shot('Zürich.png')], plain)).toEqual(['Zürich.png'])
+    // The file's own name may have either form as well.
+    expect(taken([shot('Zu\u0308rich.png')], plain)).toHaveLength(1)
+  })
+
+  it('several copied files, their names one under another; a line that names none of them is text', () => {
+    const files = [shot('a.png'), shot('b.png'), new File(['x'], 'c.pdf', { type: 'application/pdf' })]
+    expect(taken(files, 'a.png\rb.png\rc.pdf')).toEqual(['a.png', 'b.png'])
+    expect(taken(files, 'a.png\nand what I think of it')).toEqual([])
+  })
+
+  it('an image of a page stays a picture: its HTML is an <img> with no words, whatever the plain text says', () => {
+    const html = '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat"/>'
+    expect(taken([shot()], '', html)).toEqual(['image.png'])
+    expect(taken([shot()], 'https://example.com/cat.png?w=200', html)).toEqual(['image.png'])
+    expect(taken([shot()], 'A cat', '<p>A cat</p>')).toEqual([])
   })
 })
 

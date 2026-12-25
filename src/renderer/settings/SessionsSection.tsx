@@ -226,7 +226,7 @@ function WindowRow({ role, label, description, userWindow }: { role: WindowRole;
               onChange={(event) => setDraft(event.target.value)}
               onBlur={commit}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') commit()
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) commit()
               }}
             />
             <span style={styles.unit} aria-hidden="true">

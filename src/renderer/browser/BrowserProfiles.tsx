@@ -152,7 +152,7 @@ function ProfileEditor({ projectId, profile, usedBy, readOnly, onDeleted }: { pr
           data-testid="browser-profile-name-input"
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void save()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) void save()
           }}
         />
         {nameError ? <span style={styles.error}>{nameError}</span> : null}
@@ -314,7 +314,7 @@ export function BrowserProfiles({ project, selected, onClose }: BrowserProfilesP
             data-testid="browser-profiles-new-name"
             onChange={(event) => setNewName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void create()
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) void create()
             }}
           />
           <Button disabled={readOnly !== null || creating || newName.trim() === ''} title={readOnly ?? undefined} data-testid="browser-profiles-create" onClick={() => void create()}>

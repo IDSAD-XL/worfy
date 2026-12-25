@@ -10,7 +10,7 @@ import { ariaKeys, label as shortcutLabel } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { escapeBelongsToPopup } from '../theme/open-layers'
-import { attachFiles as attachFilesIn, takeAttached, type FileKind } from './attach-files'
+import { attachFiles as attachFilesIn, pastedImages, takeAttached, WAIT_FOR_PASTE, type FileKind } from './attach-files'
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
@@ -70,7 +70,8 @@ import { useSlashMenu } from './SlashMenu'
 // answer to a send, the message may have been sent: the field says so, and the mark lives with the draft until the text
 // goes (worfy-polish ticket 319). The attachments are the draft's too (useAttachments; ticket 368): a field made again
 // has them, and asks main for what the storage does not hold, the bytes of the images, and whether each file is still
-// there. What is gone says why under the field, and the message does not go with it.
+// there. What is gone says why under the field, and the message does not go with it. Nor does it go while something is
+// still being attached, or a pasted text masked: it would arrive after the message, for the next one (worfy-polish ticket 432).
 //
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
@@ -308,7 +309,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const placeCaret = useRef<number | null>(null)
   // Where ↑/↓ are in the history; null while the field holds the user's own text.
   const [at, setAt] = useState<number | null>(null)
-  const [error, setError] = useFieldProblem(text)
+  const [error, setError] = useFieldProblem(key, text)
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(key)
   const [sending, setSending] = useState(false)
@@ -462,7 +463,10 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
 
   const send = async () => {
     const message = text
-    if (disabled || sending || (message.trim() === '' && files.now().length === 0 && comments === 0)) return
+    if (disabled || sending) return
+    const wait = files.waitFor()
+    if (wait !== undefined) return setError(wait)
+    if (message.trim() === '' && files.now().length === 0 && comments === 0) return
     // A send from a field a step offered a text to, whatever it sends: no ring on Send or on the step's button now (Getting started).
     const before = nodeId === undefined ? undefined : usePendingInput.getState().fields[nodeId]
     const offeredIn = nodeId !== undefined && (before === 'offered' || before === 'ready') ? nodeId : null
@@ -535,8 +539,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return
-    const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-    // Text pastes as text, masked first (composer/Masking.tsx); only a pasted image becomes an attachment.
+    const images = pastedImages(event.clipboardData)
+    // Text pastes as text, masked first (composer/Masking.tsx), with a picture of it beside it too; a pasted image becomes an attachment.
     if (images.length === 0) {
       if (!masking.ready) return
       const pasted = event.clipboardData.getData('text/plain')
@@ -555,12 +559,14 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         setText((current) => current.slice(0, start) + current.slice(end))
       }
       const place = keepPlace(key, start)
-      void masking.paste(pasted).then((masked) => {
+      const into = files.attach(WAIT_FOR_PASTE)
+      const put = (masked: string) => {
         const caretNow = field.current?.selectionStart ?? 0
-        const put = putAt(key, place, masked)
-        placeCaret.current = caretNow >= put.start ? caretNow + put.end - put.start : caretNow
+        const { start: from, end: to } = putAt(key, place, masked)
+        placeCaret.current = caretNow >= from ? caretNow + to - from : caretNow
         setAt(null)
-      })
+      }
+      void masking.paste(pasted).then(put).finally(into.end)
       return
     }
     event.preventDefault()

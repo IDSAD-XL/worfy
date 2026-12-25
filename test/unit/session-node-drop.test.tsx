@@ -239,6 +239,32 @@ describe('a file dropped on the Node of a Session worfy runs', () => {
     await vi.waitFor(() => expect(called('agent.send').map((each) => (each as { text: string }).text)).toEqual(['', 'two']))
   })
 
+  it('Send while a dropped file is still being checked sends nothing and says why, also with no text; then it carries the file (worfy-polish ticket 432)', async () => {
+    let checked: () => void = () => undefined
+    const until = new Promise<void>((done) => (checked = done))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const { invoke } = bridge
+    bridge.invoke = async (channel, input) => {
+      if (channel === 'agent.attach') await until
+      return invoke(channel, input)
+    }
+    const node = await mountRunning()
+    const field = screen.getByTestId<HTMLInputElement>('session-node-input')
+    const send = () => act(async () => void fireEvent.submit(field.closest('form')!))
+    await drop(node, [png()])
+    await send()
+    expect(screen.getByTestId('session-node-error').textContent).toBe('Wait for the images to be read.')
+    fireEvent.change(field, { target: { value: 'look' } })
+    await send()
+    expect(called('agent.send')).toEqual([])
+    expect(field.value).toBe('look')
+    await act(async () => checked())
+    await vi.waitFor(() => expect(chips()).toHaveLength(1))
+    expect(screen.queryByTestId('session-node-error')).toBeNull()
+    await send()
+    expect(called('agent.send')).toMatchObject([{ text: 'look', attachments: [{ name: 'shot.png' }] }])
+  })
+
   it('a chip removed with × does not go with the message', async () => {
     const node = await mountRunning()
     await drop(node, [png(), text()])

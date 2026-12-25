@@ -17,6 +17,35 @@ import type { InvokeInput, InvokeOutput, IpcResult } from '../../shared/ipc/chan
 /** Where a file came from: a pasted file is always an image. */
 export type FileKind = 'pasted' | 'dropped'
 
+/** Why a message, or a comment, does not go while an image of it is still being read. */
+export const WAIT_FOR_IMAGES = 'Wait for the images to be read.'
+/** Why a message does not go while main still masks a text pasted into it. */
+export const WAIT_FOR_PASTE = 'Wait for the pasted text to be masked.'
+
+/** Whether every line of `text` names one of `files`: Finder puts the names of copied files beside them, and may hide an extension; other programs put their paths. */
+function namesOf(text: string, files: readonly File[]): boolean {
+  const names = new Set(files.flatMap(({ name }) => [name, name.replace(/\.[^.]+$/, '')]).map((name) => name.normalize('NFC')))
+  return text.split(/[\r\n]+/).every((line) => line.trim() === '' || names.has((line.trim().split(/[\\/]/).at(-1) ?? '').normalize('NFC')))
+}
+
+/** Whether `html` is a picture with no words: an image copied from a page of a browser. */
+function onlyPicture(html: string): boolean {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  return body.querySelector('img') !== null && (body.textContent ?? '').trim() === ''
+}
+
+/**
+ * The images a paste into a text field attaches; none when it pastes as text (worfy-polish ticket 432). A spreadsheet puts
+ * a picture of the copied cells beside their text, and the text is what was copied. A text that only names the picture is
+ * none: the name or the path of a copied file, the address or the title of an image of a page.
+ */
+export function pastedImages(clipboard: DataTransfer): File[] {
+  const files = [...clipboard.files]
+  const images = files.filter((file) => file.type.startsWith('image/'))
+  if (images.length === 0) return []
+  return namesOf(clipboard.getData('text/plain'), files) || onlyPicture(clipboard.getData('text/html')) ? images : []
+}
+
 /** The `agent.attach` call; the renderer's `invoke`, or a fake in a test. */
 export type AttachInvoke = (channel: 'agent.attach', input: InvokeInput<'agent.attach'>) => Promise<IpcResult<InvokeOutput<'agent.attach'>>>
 

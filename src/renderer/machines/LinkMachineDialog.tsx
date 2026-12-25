@@ -415,7 +415,7 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
                     setAddressError(undefined)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') next()
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) next()
                   }}
                 />
                 <span id={`${addressId}-hint`} data-testid="link-address-hint" style={styles.hint}>
@@ -464,7 +464,7 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
                     setPairError(undefined)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') void link()
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) void link()
                   }}
                 />
                 {pairError ? (

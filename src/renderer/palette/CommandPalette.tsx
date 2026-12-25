@@ -483,7 +483,7 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
       if (rows.length === 0) return
       const step = event.key === 'ArrowDown' ? 1 : rows.length - 1
       setPicked((current + step) % rows.length)
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       // The row decides: an inactive one ignores the click, as an inactive button does.
       list.current?.querySelector<HTMLButtonElement>('[data-active="true"]')?.click()

@@ -75,7 +75,7 @@ function HabitRow({ habit, unsent, write }: RowProps) {
   const [edit, setEdit] = useState<{ over: string; text: string } | null>(null)
   const draft = edit !== null && edit.over === habit.text ? edit.text : habit.text
   const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key !== 'Enter') return
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
     event.preventDefault()
     // The store saves the text trimmed: spaces at the ends alone are no change.
     if (draft.trim() === habit.text) {
@@ -287,7 +287,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
               if (text === '') source.current = 'typed'
             }}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
               event.preventDefault()
               void add()
             }}
