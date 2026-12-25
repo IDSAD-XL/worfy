@@ -260,6 +260,22 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
+  it('its Ticket done and the next one blocked by the end of the wait of the continued Run: the run stops on the blocked one and leaves none', async () => {
+    const h = run({ marks: 'claimed' })
+    await continuationWaits(h)
+    h.autopilot.suspendAll()
+    await h.registry.haltAll(100)
+    await h.autopilot.recordQuit('quit')
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued Run')
+    h.setStatus(1, DONE)
+    h.setStatus(3, 'blocked 2026-11-05T10:00Z', { reason: 'a decision', waits: 'owner' })
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason: 'blocked-tickets', tickets: ['03'] })
+    expect(h.state().resumable).toEqual([])
+  })
+
   it('a wait with no continuation leaves none: Force stop before Wave 2 names no Ticket', async () => {
     const h = run({ marks: 'done' })
     await wave2Waits(h)
