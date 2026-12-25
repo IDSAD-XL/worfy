@@ -19,7 +19,9 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления: для 1 на stub-сервисе с двумя вызовами, для 2 с настоящим дочерним процессом, для 3 в настоящем zsh.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts test/contract/integrations-quit.test.ts test/contract/terminal-ai-fix.test.ts` exit 0 · mac - · f32699969b45b92ac66ad658fb597d5144ad235d
 - [ ] Прежние test-ы Integrations, выхода и терминала зелёные, mutant-ы красные. `docs/features/integrations.md`, `terminal.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 30 файлах test-ов Integrations, терминала и Terminal AI, exit 0; 18 mutant-ов красные · mac - · f32699969b45b92ac66ad658fb597d5144ad235d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
