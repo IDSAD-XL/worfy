@@ -23,8 +23,10 @@ Source: review 447 (раунды 3 и 4), 2026-12-25; каждый пункт п
 
 - [ ] Test-ы на каждый пункт, красные без исправления, через настоящую сборку приложения (`test/contract/app-orchestrators-pause.test.ts`); пункт 5 с Masking на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; without the fix 10 tests red on the simpler version, 9 on main · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/contract/masking-unreadable.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; 12 of the 14 tests added after the review red on ee2cca847 · mac - · eb1e961a8ad8ddbf029b2adf44dfab5b06a78d43
 - [ ] Прежние test-ы Continuity, Update и Limits зелёные, mutant-ы красные, в том числе выжившие в review: удержанная очередь попадает в `texts`; `goesOn` стирает прежние тексты; `goesOn` не ставит `worked`. `docs/features/updates.md` и Amendment-ы говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <175 test files around the touched modules>` exit 0, 18 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <201 test files around the touched modules>` exit 0, 21 of 22 further mutants red (the last one changes nothing), `node scripts/check-feature-docs.mjs` exit 0 · mac - · eb1e961a8ad8ddbf029b2adf44dfab5b06a78d43
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -55,6 +57,15 @@ Source: review 447 (раунды 3 и 4), 2026-12-25; каждый пункт п
 - 18 mutant-ов красные. Из выживших в review: удержанная очередь, засчитанная как работа, и сообщение worfy, не засчитанное как работа. Третьего («`goesOn` стирает прежние тексты») больше нет: стирать нечего.
 - 175 test-файлов вокруг `session.ts`, `continuity.ts` и `app-orchestrators.ts`, typecheck, eslint изменённых файлов, `check-feature-docs`, `check-cyrillic`: exit 0.
 
-Осталось: слово из своего списка Masking внутри строки «Update <version> is ready: finish this Wave…» делает её для worfy неузнаваемой. Тогда более новый Update старое продолжение не снимает.
+После review (раунд 1):
+
+- **Сообщение человека ещё ждёт в очереди.** Ход идёт, человек пишет «Stop the Epic», паузу снимают до конца хода: «continue <epic>» больше не уходит вслед. Пока сообщение ждёт, Wave держится. Ушло — Wave снята, убрали из очереди — Epic идёт дальше. То же для удержанной очереди, «Send queued», Wave, которую отпустил Update, и перезапуска в этот момент. Проверено с длинным ходом, снятие и удаление из очереди на Claude и Codex.
+- **Версия Update-а** идёт полем `update` рядом с `own`: слово из списка Masking в тексте «Update <version> is ready…» её не прячет.
+- **Просьба сохранить `docs/product`** место Wave не занимает. Метка у неё не `own`, а `beside`: сообщение `own`, ход которого не начался, при выходе worfy теряется, а просьбу никто не повторит.
+- **Человек пишет между снятием паузы и «continue <epic>»:** добавлен test, mutant «kept() не смотрит на settled» красный.
+- 14 новых test-ов через сборку приложения и один в `agent-queue.test.ts`; 12 из них красные на версии до review. 21 из 22 новых mutant-ов красные. Оставшийся (новая причина не входит в `HELD_REASONS`) ничего не меняет: Wave к этому моменту уже помечена снятой.
+- 201 test-файлов вокруг изменённых модулей, `--repeats 9` изменённых, typecheck, eslint, `check-feature-docs`: exit 0.
+
+Осталось: worfy упал, пока сообщение человека ждало в очереди, а после старта человек его убрал — Epic сам не продолжится, его продолжает человек. Из двух ошибок выбрана безопасная.
 
 Не проверено: e2e, окно Electron, настоящие Claude и Codex, Windows.
