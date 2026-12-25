@@ -193,6 +193,19 @@ export function failureReason(channel: string, error: string): string {
   return error.startsWith(prefix) ? error.slice(prefix.length) : error
 }
 
+const MACHINE_ID = /\bMachine [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi
+
+/**
+ * Any `error` of a call of `channel` as a person reads it: without the channel's name, whoever refused (the handler, the
+ * input check, the link: "layout.apply: Mini is unreachable"), and without the id of a Machine. Apart from failureReason(),
+ * by which the link tells a handler's own words from the rest (src/main/link/ipc-adapter.ts).
+ */
+export function shownReason(channel: string, error: string): string {
+  const said = failureReason(channel, error)
+  const prefix = `${channel}: `
+  return (said.startsWith(prefix) ? said.slice(prefix.length) : said).replace(MACHINE_ID, (_id, at: number) => (at === 0 ? 'The Machine' : 'the Machine'))
+}
+
 /**
  * What the preload exposes as `window.worfy`. It is untyped by channel on purpose: the preload
  * does not know the channel list. Typed wrappers live in src/renderer/ipc.ts.

@@ -126,11 +126,11 @@ describe('the archive toast', () => {
   })
 
   it('an Undo main refuses says why in an error toast', async () => {
-    ipc.invoke.mockResolvedValue({ ok: false, error: 'layout.restoreBatch: disk full' })
+    ipc.invoke.mockResolvedValue({ ok: false, error: 'layout.restoreBatch failed: disk full' })
     mount()
     batch()
     fireEvent.click(within(archiveToasts()[0]!).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not undo the archive: layout.restoreBatch: disk full'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not undo the archive: disk full'))
   })
 
   it('a read-only screen (ADR-0066) gets the toast without Undo', () => {

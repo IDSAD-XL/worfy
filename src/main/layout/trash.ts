@@ -42,7 +42,7 @@ import { leadsToRemoteSync, type LinkFsSync, type PathRules } from '../remote-li
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeTree } from '../storage/remove'
-import { imageFileOf, imagesDirOf } from './images'
+import { imageFileOf, imagesDirOf, SWEEP_GRACE_MS } from './images'
 
 /** The folder of a Project's trash, inside its data folder. */
 export const TRASH_DIR = 'trash'
@@ -319,9 +319,14 @@ export class TrashStore {
     if (image?.moved === true) {
       const to = join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file)
       const place = placeOf(to, this.deps.dataDirOf(projectId))
-      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image ${image.file} is not put back`)
-      if (place === 'taken') throw new Error(`An image file ${image.file} exists again; delete it before restoring`)
-      back.push({ from: join(dir, image.file), to })
+      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image is not put back`)
+      const from = join(dir, image.file)
+      if (place === 'free') back.push({ from, to })
+      // The person cannot tell one file from another: the start-up sweep (sweepImages) takes away the one no Node shows,
+      // once it is SWEEP_GRACE_MS old. Without a copy in the entry the file is this image's own, left there by a restore
+      // that broke off and could not move it back: it is where it belongs.
+      else if (placeOf(from, this.deps.dataDirOf(projectId)) !== 'free')
+        throw new Error(`The picture of this image is in worfy's data folder again; restart worfy in ${SWEEP_GRACE_MS / 60_000} minutes or later, which deletes a picture no Node shows, then restore the image from the Trash`)
     }
 
     const done: { from: string; to: string }[] = []

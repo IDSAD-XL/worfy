@@ -402,6 +402,17 @@ describe('a note of a Linked machine whose link breaks', () => {
     expect(storedText()).toBe('one two')
   })
 
+  it('says why a note could not be read again without the name of the channel', async () => {
+    await load()
+    main.refusesWrites = 'the disk is full'
+    await type('one')
+    await pass(SEND_MS)
+    main.refusal = 'the link service has not started yet'
+    await pass(RESEND_MS)
+    expect(main.calls.at(-1)).toBe('layout.get')
+    expect(why()).toBe('the link service has not started yet')
+  })
+
   it('keeps what is typed while the note is read again and the link breaks', async () => {
     await load()
     main.refusesWrites = 'the disk is full'

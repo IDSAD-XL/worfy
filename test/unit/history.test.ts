@@ -6,7 +6,7 @@ import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
-import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { handlerFailure, type WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TrashEntry } from '../../src/shared/ipc/trash'
 import { layoutNodeSchema, layoutOpSchema, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../src/shared/layout/types'
 
@@ -519,7 +519,8 @@ describe('history: operations of agents', () => {
         try {
           return Promise.resolve({ ok: true, value: store.apply(projectId, op) })
         } catch (error) {
-          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) })
+          // As main's wrap() answers a handler that threw (src/main/ipc/index.ts).
+          return Promise.resolve({ ok: false, error: handlerFailure(channel, error instanceof Error ? error.message : String(error)) })
         }
       },
       on: () => 1,
@@ -551,6 +552,15 @@ describe('history: operations of agents', () => {
     expect(nodeOf('theirs')).toMatchObject({ x: 500, y: 500 })
     expect(nodeOf('card-by-source')).toBeDefined()
     expect(history().canUndo).toBe(false)
+  })
+
+  it("the toast of a refused undo names no channel: the Node and main's reason alone", async () => {
+    const { applyLayoutOp } = await useLayoutModule()
+    note('mine', { data: { text: 'Buy milk' } })
+    await applyRecorded(PROJECT, { op: 'move', id: 'mine', x: 100, y: 100 }, { send: (op) => applyLayoutOp(PROJECT, op), layout })
+    agent({ op: 'pin', id: 'mine', pinned: true, x: 10, y: 10, w: 220, h: 120 })
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe('Undo did not finish: “Buy milk” is pinned to the screen; unpin it before a move')
   })
 })
 
@@ -1060,6 +1070,10 @@ describe('history: deleting to the trash', () => {
     const entry: TrashEntry = { label: '1766600000000-0a1b2c3d', trashedAt: 1, nodeId: session.id, kind: 'session', title: null, hasFiles: false }
     expect(trashReason(reason, { node: session, entry })).toBe(untitled)
     expect(trashReason(reason, { node: session, entry, title: 'Fix the login' })).toBe(titled)
+  })
+
+  it.each(['trash.put: Mini is unreachable', 'trash.restore: Mini did not answer in time', 'trash.restore: Mini answered outside the contract'])("a Linked machine that is away is named without the channel: %s", (reason) => {
+    expect(trashReason(reason, { node: session })).toBe(reason.slice(reason.indexOf(': ') + 2))
   })
 
   it('the title stands only for the ids of its own Node: another Node a refusal names keeps its id', () => {

@@ -42,7 +42,7 @@
 // main's own Layout and takeovers before the operation (MainNow), not the window's copy. Deleting a Session Node to the trash is the same `remove` in main, and
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
 import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
-import { failureReason } from '../../shared/ipc/channels'
+import { shownReason } from '../../shared/ipc/channels'
 import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
@@ -928,7 +928,7 @@ export interface TrashClient {
 export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
   const kind = node?.kind ?? entry?.kind
   const shown = title ?? entry?.title ?? (node && nodeTitle(node))
-  const said = failureReason('trash.put', failureReason('trash.restore', reason))
+  const said = shownReason('trash.put', shownReason('trash.restore', reason))
   const label = kind === undefined ? 'Node' : kindLabel(kind)
   // Without a title: "no such Note", and "this Node" beside words about its Session ("A Session runs on Node <id>").
   const nameAfter = (no: string): string =>
