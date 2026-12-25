@@ -198,6 +198,8 @@ async function mountReview(options: { how?: 'myself' | 'agent'; readOnly?: strin
   const onRefresh = vi.fn()
   const view = render(<mode.ReviewMode projectId={PROJECT} row={options.row ?? row()} readOnly={readOnly} onRefresh={onRefresh} />)
   await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+  // The files are on the screen before the effect that gives them to the keys has run.
+  await act(async () => Promise.resolve())
   return { mode, onRefresh, view }
 }
 
