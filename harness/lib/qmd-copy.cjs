@@ -155,18 +155,21 @@ function trouble(copy, matches) {
 }
 
 // --- who else reads the folder ---------------------------------------------------------------
-/** The collections of qmd's index.yml: { name, path, update, updateLine: the number of that line, from 0 }. Throws on a line it does not understand: a collection there may read the copy. */
-function indexCollections() {
+/**
+ * The collections of qmd's index.yml, or of `text`, read from it before: { name, path, update, nameLine and updateLine:
+ * the numbers of those lines, from 0 }. Throws on a line it does not understand: a collection may be there.
+ */
+function indexCollections(text) {
     const file = q.indexYml()
-    if (!fs.existsSync(file)) return []
+    if (text === undefined && !fs.existsSync(file)) return []
     const found = []
     let inside = false
     let value = false // the line before is a path: or an update:, and a deeper line would go on with it
-    for (const [n, line] of fs.readFileSync(file, "utf8").split(/\r?\n/).entries()) {
-        const notUnderstood = () => new Error(`line ${n + 1} of ${file} is not in the form qmd writes, so who reads the folder is not known`)
+    for (const [n, line] of (text ?? fs.readFileSync(file, "utf8")).split(/\r?\n/).entries()) {
+        const notUnderstood = () => new Error(`line ${n + 1} of ${file} is not in the form qmd writes`)
         if (/^\s*(?:#|$)/.test(line)) continue
         if (/^\S/.test(line)) {
-            inside = /^collections:/.test(line)
+            inside = /^(["']?)collections\1\s*:/.test(line)
             if (inside && !/^collections:\s*(?:\{\s*\}\s*)?$/.test(line)) throw notUnderstood()
             continue
         }
@@ -174,7 +177,7 @@ function indexCollections() {
         const key = /^ {2}([^ #][^:]*):\s*$/.exec(line)
         // A value in whole quotes, or a plain one without a comment.
         const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
-        if (key) found.push({ name: q.unquote(key[1]), path: "", update: "" })
+        if (key) found.push({ name: q.unquote(key[1]), path: "", update: "", nameLine: n })
         else if (found.length === 0 || !/^ {4}/.test(line) || (value && /^ {5}/.test(line)) || (!field && /^ {4}["']?(?:path|update)\b/.test(line))) throw notUnderstood()
         else if (field) Object.assign(found[found.length - 1], { [field[1]]: q.unquote(field[2]) }, field[1] === "update" ? { updateLine: n } : {})
         value = field !== null
@@ -224,7 +227,13 @@ function otherReaders(name, copy, own) {
     const readers = []
     const others = readProfiles().filter((each) => each.name !== name)
     for (const other of others) if (within(other.copy, copy)) readers.push(`the project ${other.name}`)
-    for (const c of indexCollections()) {
+    let collections
+    try {
+        collections = indexCollections()
+    } catch (error) {
+        throw new Error(`${error.message}, so who reads the folder is not known`, { cause: error })
+    }
+    for (const c of collections) {
         if (!c.path || !within(c.path.replace(/^~(?=[\\/]|$)/, q.home()), copy)) continue
         const by = others.filter((other) => other.collections.includes(c.name)).map((other) => other.name)
         if (by.length > 0) readers.push(`the project ${by.join(", ")} (collection ${c.name})`)
@@ -400,4 +409,4 @@ function passOver(say) {
     return { QMD_CONFIG_DIR: folder, QMD_INDEX_YML: index }
 }
 
-module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, putClone, realOf, sameRepository, within, withoutUser }
+module.exports = { copyOf, indexCollections, keepFolders, missingFolders, otherReaders, ownCopy, passOver, putClone, realOf, sameRepository, within, withoutUser }

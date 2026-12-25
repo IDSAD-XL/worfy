@@ -43,7 +43,9 @@
 //
 // A profile that names collections index.yml does not have (another program wrote the file over them): the ones of the
 // three above are put back, those the profile names and no others, and the profile stays. Any other missing name is a
-// refusal, nothing changed: what it read is not known here.
+// refusal, nothing changed: what it read is not known here. So is a line of index.yml in a form qmd does not write (a
+// comment behind a name, a quoted name, another indent): the collection may be there, and a second one of its name would
+// make the whole file unreadable for qmd.
 //
 // The `collections: {}` line qmd writes before it has any collection becomes `collections:` with the blocks under it;
 // any other value on that line is a refusal that says how to put the file into the block form.
@@ -65,7 +67,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, within, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, indexCollections, keepFolders, missingFolders, ownCopy, passOver, putClone, within, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -460,6 +462,22 @@ if (named.length > 0) {
     wanted = wanted.filter((w) => lost.includes(w.name))
 }
 
+// Before a collection is given back: a line that is not understood may be the collection itself.
+function refuseUnread(now) {
+    if (named.length === 0) return
+    const refuse = (what) =>
+        die(1, `${what}: a collection is its plain name and a colon, indented by two spaces, its fields are indented by four, with no comment behind them; write it that way and run qmd-collections again — nothing changed`)
+    let all
+    try {
+        all = indexCollections(now.text ?? "")
+    } catch (error) {
+        refuse(error.message)
+    }
+    const hidden = all.find((c) => lost.includes(c.name) && !now.collections.has(c.name))
+    if (hidden) refuse(`line ${hidden.nameLine + 1} of ${INDEX_YML} is not in the form qmd writes`)
+}
+refuseUnread(index)
+
 // Someone else's collection under one of the names: refuse before writing anything.
 function refuseForeign(now) {
     const foreign = wanted.filter((w) => {
@@ -490,7 +508,9 @@ const {
     moved,
     changed: indexChanged,
 } = editIndex((now, lines) => {
-    refuseForeign(now) // again: the clone may have taken minutes
+    // Both again: the clone may have taken minutes.
+    refuseUnread(now)
+    refuseForeign(now)
     const fresh = wanted.filter((w) => !now.collections.has(w.name))
     const fixed = retargetUpdates(now, lines)
     const moved = retargetMemory(now, lines)

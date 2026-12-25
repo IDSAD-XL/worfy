@@ -1071,9 +1071,14 @@ describe('first-run actions', () => {
   it('qmd collections: a script worfy stops at its limit is named with the limit, and the next Project is set up', async () => {
     tools(...ALL_TOOLS, 'qmd')
     collectionsScript()
-    // The limit is 30 min: that one timer runs out at once, every other as it was set.
+    // The limit is 30 min: the first timer of that length runs out at once, every other as it was set.
     const real = globalThis.setTimeout
-    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => real(run, delay === 30 * 60_000 ? 1500 : delay, ...args)) as typeof setTimeout)
+    let shortened = false
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      const first = delay === 30 * 60_000 && !shortened
+      if (first) shortened = true
+      return real(run, first ? 1500 : delay, ...args)
+    }) as typeof setTimeout)
     try {
       const result = await actions(collectionsEnv({ FAKE_COLLECTIONS_HANG: 'alpha' }), [true], [], [ALPHA, { name: 'beta', profile: 'beta', collections: [] }]).run('qmd-collections')
       expect(result.outcome).toBe('failed')

@@ -687,7 +687,9 @@ then exits 1 with nothing written to `index.yml` and the Profile; a run that has
 knows no such lock: a `qmd collection` command typed by hand at that moment may still lose a change.
 When the Profile names `<project>-docs`, `<project>-tickets` or `<project>-memory` and `index.yml` does not have it, `qmd-collections`
 puts it back, clones the copy when it is gone, and updates the index; the Profile stays as it is. It refuses, and changes nothing,
-when a missing collection has any other name, or is `<project>-docs` of a Profile that names no documents any more.
+when a missing collection has any other name, is `<project>-docs` of a Profile that names no documents any more, or when
+`index.yml` has a line in a form qmd does not write (a comment behind a name, a quoted name, another indent): the collection
+may be there, and a second one of its name would stop qmd for every Project. The message names the line.
 The token of the Profile's `github.account` goes to `https://github.com` only. For an origin on another server (GitLab, GitHub
 Enterprise) git uses the credentials the person has for it. An update in the background and the check of the Stop hook ask nobody for a
 password: without credentials they fail, and the index stays as it is.

@@ -1224,6 +1224,40 @@ describe('index.yml while another program writes it', () => {
     expect([named('site'), readFileSync(profileOf('site'), 'utf8').includes('"covers":"mine"')]).toEqual([['site-docs', 'site-memory'], true])
   })
 
+  it('the memory collection follows the Claude folder of the run when another one comes back, and qmd.covers with it', async () => {
+    await connected()
+    lose('site-docs')
+    const covers = (): string => (JSON.parse(readFileSync(profileOf('site'), 'utf8')) as { qmd: { covers: string } }).qmd.covers
+    const [work, before] = [join(home, 'work'), covers()]
+    const run = await scriptWith({ CLAUDE_CONFIG_DIR: work }, 'qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain('site-memory now reads ')
+    expect([before.includes(join(home, '.claude', 'projects')), covers()]).toEqual([true, before.replace(join(home, '.claude', 'projects'), join(work, 'projects'))])
+  })
+
+  const lines = (...text: string[]): string => `${text.join('\n')}\n`
+  it.each([
+    ['a comment behind the name', 2, lines('collections:', '  site-docs: # my notes', '    path: /m')],
+    ['a quoted name', 4, lines('collections:', '  notes:', '    path: /m', '  "site-docs":', '    path: /m')],
+    ['an indent of 4', 2, lines('collections:', '    site-docs:', '        path: /m')],
+    ['a quoted key of the block', 1, lines('"collections":', '  site-docs:', '    path: /m')],
+  ])('a collection that is in index.yml in a form of a person is not given back beside itself: refused, nothing changed: %s', async (_name, line, text) => {
+    register('site', [repo('client-a').work], { collections: ['site-docs'] })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, text)
+    const refused = { code: 1, stderr: expect.stringContaining(`line ${line} of ${index} is not in the form qmd writes`) as string }
+    const run = await script('qmd-collections', 'site')
+    expect(run).toMatchObject(refused)
+    expect(run.stderr).toContain('nothing changed')
+    expect([readFileSync(index, 'utf8'), existsSync(copy), backups()]).toEqual([text, false, []])
+
+    // The same when it comes while the script waits for the lock.
+    writeFileSync(index, 'collections:\n')
+    const late = await collectAt('lock', `require("node:fs").writeFileSync(${JSON.stringify(index)}, ${JSON.stringify(text)})`)
+    expect(late).toMatchObject(refused)
+    expect([readFileSync(index, 'utf8'), backups(), existsSync(lock())]).toEqual([text, [], false])
+  })
+
   it('a memory collection comes back without a copy that no collection reads; one the Profile does not name keeps its folder', async () => {
     register('site', [repo('client-a').work], { collections: ['notes', 'site-memory'] })
     mkdirSync(dirname(index), { recursive: true })
