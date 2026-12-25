@@ -17,6 +17,7 @@ import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { NeedsYouActions } from '../../src/renderer/project-panel/needs-you-actions'
+import type { WorkSectionProps } from '../../src/renderer/project-panel/work-sections'
 
 const screenState = vi.hoisted(() => ({ readOnly: null as string | null, collapsed: false, model: undefined as WorkflowModel | undefined }))
 
@@ -45,6 +46,7 @@ const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectP
 const { NeedsYou, NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
 const { WORK_SECTIONS } = await import('../../src/renderer/project-panel/work-sections')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
+const { useAskDrafts } = await import('../../src/renderer/project-panel/ask-drafts')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
 const { actionTarget, openAsk, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, RUN_GOES_ON } = await import('../../src/renderer/project-panel/needs-you')
 const { Waiting } = await import('../../src/renderer/project-panel/Waiting')
@@ -174,6 +176,7 @@ beforeEach(() => {
     off: () => undefined,
   } as unknown as WorfyBridge
   useAskLists.setState({ byProject: {} })
+  useAskDrafts.setState({ byProject: {}, picks: {} })
   useSessionLogs.setState({ logs: {} })
   shownTabs.setState({ byProject: {} })
   useNavigation.setState({ view: 'session', opened: {}, offCanvas: {} })
@@ -512,6 +515,238 @@ describe('Answer to a Ticket of Waits for you', () => {
     expect(sent('agent.send')).toHaveLength(1)
     expect(screen.getByRole('alert').textContent).toBe('The answer went to the Orchestrator, but «Sent» was not kept: no asks.answerSent')
     expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
+  })
+})
+
+// worfy-polish ticket 428.
+describe('the Ask the person is at stays, and so does what they typed', () => {
+  const TICKET = 'ticket:worfy-memory/04:answer'
+  const WORDS = 'The data folder of the Project, never the repository.'
+  const field = () => screen.queryByTestId('ticket-answer-field') as HTMLTextAreaElement | null
+  const lineButton = (id: string) => within(lineOf(id)).getAllByRole('button')[0]!
+  const openOne = () => lines().find((each) => each.getAttribute('data-open') === 'true')?.getAttribute('data-ask')
+  const next = async (asks: Ask[]) => {
+    emit('asks.changed', listOf(asks))
+    await settle()
+  }
+  const questions = (...ids: string[]) => {
+    answers['agent.requests'] = (input) => ({ requests: ids.filter((id) => id === `q-${(input as { sessionId: string }).sessionId}`).map(questionRequest) })
+  }
+  /** A key on what has the focus. Space on a focused button is its click in a browser; jsdom does not make it, so the test does. */
+  const press = async (key: string) => {
+    const target = document.activeElement as HTMLElement
+    await act(async () => void fireEvent.keyDown(target, { key }))
+    if (key === ' ' && target instanceof HTMLButtonElement) await click(target)
+  }
+  const restOfTheSentence = async () => {
+    for (const key of ['a', 'n', 'd', ' ', '1', 'Enter']) await press(key)
+    await settle()
+  }
+
+  it('the focus alone, without a click on the line, holds the Ask open: two Asks that come one after the other are lines', async () => {
+    questions('q-s-1', 'q-s-3')
+    await mount([ticketAsk()])
+    act(() => field()!.focus())
+    await next([question('s-1', 'q-s-1'), ticketAsk()])
+    expect(openOne()).toBe(TICKET)
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await next([question('s-3', 'q-s-3'), question('s-1', 'q-s-1'), ticketAsk()])
+    expect(openOne()).toBe(TICKET)
+    expect(field()!.value).toBe(WORDS)
+    expect(document.activeElement).toBe(field())
+    await restOfTheSentence()
+    expect(sent('agent.answerQuestion')).toEqual([])
+  })
+
+  it('the focus on the line of the open Ask holds it too; an input without the focus as well; the focus on a folded line opens nothing', async () => {
+    await mount([ticketAsk()])
+    act(() => lineButton(TICKET).focus())
+    await next([question('s-1', 'q-s-1'), ticketAsk()])
+    expect(openOne()).toBe(TICKET)
+    act(() => lineButton('session:s-1:request:q-s-1').focus())
+    expect(openOne()).toBe(TICKET)
+    cleanup()
+    useAskDrafts.setState({ byProject: {}, picks: {} })
+    await mount([ticketAsk()])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await next([question('s-1', 'q-s-1'), ticketAsk()])
+    expect(openOne()).toBe(TICKET)
+  })
+
+  it('an Ask nobody is at gives way to a question that comes first, as before', async () => {
+    await mount([ticketAsk()])
+    await next([question('s-1', 'q-s-1'), ticketAsk()])
+    expect(openOne()).toBe('session:s-1:request:q-s-1')
+  })
+
+  it('the words stay while another Ask stands open, and go with their Ask', async () => {
+    await mount([ticketAsk(), permission('s-2', 'req-1')])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(lineButton('session:s-2:request:req-1'))
+    expect(field()).toBeNull()
+    await click(lineButton(TICKET))
+    expect(field()!.value).toBe(WORDS)
+
+    await next([permission('s-2', 'req-1')])
+    // The same Ticket asks again: a new Ask, neither chosen nor filled in.
+    await next([permission('s-2', 'req-1'), ticketAsk()])
+    expect(openOne()).toBe('session:s-2:request:req-1')
+    await click(lineButton(TICKET))
+    expect(field()!.value).toBe('')
+  })
+
+  it('«Other» and the options picked in a question stay too, and are what Submit sends', async () => {
+    questions('q-s-1')
+    await mount([question('s-1', 'q-s-1'), ticketAsk()])
+    fireEvent.change(screen.getByTestId('question-other'), { target: { value: 'Redis' } })
+    await click(lineButton(TICKET))
+    expect(screen.queryByTestId('question-card')).toBeNull()
+    await click(lineButton('session:s-1:request:q-s-1'))
+    expect((screen.getByTestId('question-other') as HTMLInputElement).value).toBe('Redis')
+    await click(screen.getByTestId('question-submit'))
+    expect(sent('agent.answerQuestion')).toEqual([{ sessionId: 's-1', requestId: 'q-s-1', answers: [{ selected: [], other: 'Redis' }] }])
+  })
+
+  it('an Ask closed elsewhere while the person is in it: the next question opens without the focus, and the keys answer nothing', async () => {
+    questions('q-s-1', 'q-s-3')
+    await mount([question('s-1', 'q-s-1'), question('s-3', 'q-s-3')])
+    act(() => screen.getByTestId('question-other').focus())
+    await next([question('s-3', 'q-s-3')])
+    expect(within(lineOf('session:s-3:request:q-s-3')).getByTestId('question-card')).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
+    await restOfTheSentence()
+    expect(sent('agent.answerQuestion')).toEqual([])
+  })
+
+  it('a question that comes into an empty Needs you while nothing has the focus takes it, as before', async () => {
+    questions('q-s-1')
+    await mount([pullRequests(1)])
+    await next([question('s-1', 'q-s-1'), pullRequests(1)])
+    expect(document.activeElement).toBe(screen.getAllByTestId('question-option')[0])
+  })
+
+  it('another Project and back: each keeps its own words and its own open Ask, also for Asks of one id', async () => {
+    const other: AskList = { projectId: 'beta', revision: 5, asks: [permission('s-9', 'req-9'), ticketAsk()] }
+    list = listOf([permission('s-2', 'req-1'), ticketAsk()])
+    answers['asks.get'] = (input) => ((input as { projectId: string }).projectId === 'beta' ? other : list)
+    const panel = (projectId: string) => (
+      <ProjectPanel blocks={[]} projectId={projectId} nodeId="orch" sessionId={ORCHESTRATOR} claudeSessionId="orch-claude" workSections={[{ id: 'needs-you', Component: NeedsYou }]} />
+    )
+    const { rerender } = render(panel('alpha'))
+    await settle()
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    rerender(panel('beta'))
+    await settle()
+    expect(openOne()).toBe('session:s-9:request:req-9')
+    await click(lineButton(TICKET))
+    expect(field()!.value).toBe('')
+    fireEvent.change(field()!, { target: { value: 'of beta' } })
+    rerender(panel('alpha'))
+    await settle()
+    expect(openOne()).toBe(TICKET)
+    expect(field()!.value).toBe(WORDS)
+    rerender(panel('beta'))
+    await settle()
+    expect(field()!.value).toBe('of beta')
+  })
+
+  it('the tab Context and back: the words are in the field', async () => {
+    await mount([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByRole('tab', { name: 'Context' }))
+    expect(field()).toBeNull()
+    await click(screen.getByRole('tab', { name: 'Work, 2 need you' }))
+    expect(field()!.value).toBe(WORDS)
+  })
+
+  it('the details of a Work section and back: the words and the open Ask are there', async () => {
+    list = listOf([permission('s-2', 'req-1'), ticketAsk()])
+    const Row = ({ openDetail }: WorkSectionProps) => (
+      <button type="button" onClick={() => openDetail({ title: 'A Ticket', body: null })}>
+        Details of a row
+      </button>
+    )
+    const sections = [
+      { id: 'needs-you', Component: NeedsYou },
+      { id: 'row', Component: Row },
+    ]
+    render(<ProjectPanel blocks={[]} projectId="alpha" nodeId="orch" sessionId={ORCHESTRATOR} claudeSessionId="orch-claude" workSections={sections} />)
+    await settle()
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByRole('button', { name: 'Details of a row' }))
+    expect(section()).toBeNull()
+    await click(screen.getByRole('button', { name: 'Back to Work' }))
+    expect(openOne()).toBe(TICKET)
+    expect(field()!.value).toBe(WORDS)
+  })
+
+  it('a list that comes late, older than the one shown, drops neither the words nor the choice', async () => {
+    await mount([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    emit('asks.changed', { ...listOf([permission('s-2', 'req-1')]), revision: 1 })
+    await settle()
+    expect(openOne()).toBe(TICKET)
+    expect(field()!.value).toBe(WORDS)
+  })
+
+  it('an answer on its way when another Ask is opened: back at it, Send and the options wait, and one message goes; a refusal frees the field with the words', async () => {
+    let finish: (() => void)[] = []
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    let result: unknown = { ok: false, error: 'The Session is closed' }
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : (asked.push({ channel, input }), new Promise((resolve) => finish.push(() => resolve(result)))))
+    await mount([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    const away = async () => {
+      await click(screen.getByTestId('ticket-answer-send'))
+      await click(lineButton('session:s-2:request:req-1'))
+      await click(lineButton(TICKET))
+    }
+    const ends = async () => {
+      for (const each of finish) each()
+      finish = []
+      await settle()
+    }
+    await away()
+    expect((screen.getByTestId('ticket-answer-send') as HTMLButtonElement).disabled).toBe(true)
+    expect(field()!.disabled).toBe(true)
+    await click(screen.getByTestId('ticket-answer-send'))
+    expect(sent('agent.send')).toHaveLength(1)
+    await ends()
+    expect(field()!.disabled).toBe(false)
+    expect(field()!.value).toBe(WORDS)
+
+    result = { ok: true, value: undefined }
+    await away()
+    await ends()
+    expect(sent('agent.send')).toHaveLength(2)
+    expect(field()!.value).toBe('')
+    expect(field()!.disabled).toBe(false)
+  })
+
+  it('an answer that went is kept no more, and once the hub says «Sent» the next Ask opens, without the focus', async () => {
+    questions('q-s-1')
+    await mount([ticketAsk()])
+    act(() => field()!.focus())
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await next([question('s-1', 'q-s-1'), ticketAsk()])
+    await click(screen.getByTestId('ticket-answer-send'))
+    expect(screen.getByTestId('ticket-answer-sent')).toBeTruthy()
+    await next([question('s-1', 'q-s-1'), ticketAsk({ at: NOW, state: 'sent' })])
+    expect(openOne()).toBe('session:s-1:request:q-s-1')
+    expect(document.activeElement?.closest('[data-testid="question-card"]') ?? null).toBeNull()
+    // A click on the line of the Sent one opens it, and the hub's next list leaves it open.
+    await click(lineButton(TICKET))
+    await next([question('s-1', 'q-s-1'), ticketAsk({ at: NOW, state: 'sent' }), pullRequests(1)])
+    expect(openOne()).toBe(TICKET)
+    await next([question('s-1', 'q-s-1'), ticketAsk({ at: NOW - 25 * HOUR, state: 'not-recorded' })])
+    await click(screen.getByRole('button', { name: 'Send again' }))
+    expect(field()!.value).toBe('')
   })
 })
 

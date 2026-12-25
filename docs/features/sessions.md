@@ -489,7 +489,9 @@ whose input has another shape is drawn as any request, its input as JSON.
 **Questions.** Claude Code's AskUserQuestion becomes a question card, in every permission mode. It shows one question at a
 time with Back and Next. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
-refuses the call. The card has no "Always allow".
+refuses the call. The card has no "Always allow". What is picked and typed in the card stays until the question is answered
+or cancelled: it is there after a Subagent's window, another view or another Session, and the chat and Needs you show the
+same. A window that reloads starts the card empty.
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it

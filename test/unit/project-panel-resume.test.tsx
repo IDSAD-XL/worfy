@@ -42,6 +42,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', async (original) => ({
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
 const { NeedsYou } = await import('../../src/renderer/project-panel/NeedsYou')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
+const { useAskDrafts } = await import('../../src/renderer/project-panel/ask-drafts')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
@@ -150,6 +151,7 @@ beforeEach(() => {
     off: () => undefined,
   } as unknown as WorfyBridge
   useAskLists.setState({ byProject: {} })
+  useAskDrafts.setState({ byProject: {}, picks: {} })
   shownTabs.setState({ byProject: {} })
   useNavigation.setState({ view: 'session', opened: {}, offCanvas: {} })
   useStartModal.setState({ open: null })
@@ -295,6 +297,48 @@ describe('a Session in error and one a restart cut off', () => {
     await click(body().getByRole('button', { name: 'Send' }))
     expect(body().getByRole('alert').textContent).toBe(line)
     expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('Try again')
+  })
+
+  // worfy-polish ticket 428.
+  it('a message to a Session in error stays while another Ask comes and stands open, each Session its own, and goes with its Ask', async () => {
+    const failed = (...ids: string[]) => asksFrom({ sessions: ids.map((id) => session(id, { error: { text: `${id} exited`, at: NOW - HOUR } })) })
+    const words = () => (body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value
+    const lineOf = (id: string) => within(lines().find((each) => each.getAttribute('data-ask') === `session:${id}:error`)!).getAllByRole('button')[0]!
+    await mount(failed('s-2'))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await next(failed('s-1', 's-2'))
+    expect(words()).toBe('Try again')
+    await click(lineOf('s-1'))
+    expect(words()).toBe('')
+    await click(lineOf('s-2'))
+    expect(words()).toBe('Try again')
+    // Another tab of the panel takes the whole list away.
+    await click(screen.getByRole('tab', { name: 'Context' }))
+    await click(screen.getByRole('tab', { name: 'Work, 2 need you' }))
+    expect(words()).toBe('Try again')
+    await next(failed('s-1'))
+    await next(failed('s-1', 's-2'))
+    await click(lineOf('s-2'))
+    expect(words()).toBe('')
+  })
+
+  it('a message on its way when the tab is changed: back at it, Send waits and one message goes', async () => {
+    let finish = () => {}
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : (asked.push({ channel, input }), new Promise((resolve) => (finish = () => resolve({ ok: true, value: undefined })))))
+    await mount(asksFrom({ sessions: [session('s-2', { error: { text: 'exited', at: NOW - HOUR } })] }))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await click(body().getByRole('button', { name: 'Send' }))
+    await click(screen.getByRole('tab', { name: 'Context' }))
+    await click(screen.getByRole('tab', { name: 'Work, 1 need you' }))
+    expect((body().getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    await click(body().getByRole('button', { name: 'Send' }))
+    expect(sent('agent.send')).toHaveLength(1)
+    finish()
+    await settle()
+    const area = body().getByLabelText('Continue the conversation') as HTMLTextAreaElement
+    expect([area.value, area.disabled]).toEqual(['', false])
   })
 
   it('a Session a restart cut off: why worfy did not continue it, and Continue starts its Node', async () => {

@@ -7,7 +7,9 @@
 //   `error` with the text of the `state` event that set it. Its question, permission, state and rename events tell.
 //   A Session's title is its id: the window names it by its Node.
 // - Tickets: the workflow model of every Project of the list, followed through the workflow hub as the notifications
-//   of waits do (followWorkflows, src/main/workflow/waits-notify.ts), fields only.
+//   of waits do (followWorkflows, src/main/workflow/waits-notify.ts), fields only. While they cannot be read
+//   (`epic-status` failed or timed out) those of the last good read stay (worfy-polish ticket 428): an Ask that went and
+//   came back would lose what the owner typed into it.
 // - Acceptance: the Ready to check group of the app's Acceptance service, which follows the same models.
 // - Pull requests: the Project's PR inbox as its reader last read it.
 // - Autopilot: the newest Run of the Project, from its journal (read once, then kept by the lines worfy appends), so a
@@ -210,6 +212,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   const errors = new Map<string, { text: string; at: number }>()
   /** When each open request of a Session was first seen, by Session and request id. */
   const firstSeen = new Map<string, Map<string, number>>()
+  /** The Tickets of each Project as last read well. */
+  const tickets = new Map<string, ProjectAskSources['tickets']>()
   /** The Schedules of each Project as last read, until the store says a Schedule of it changed. */
   const schedules = new Map<string, AskSourceSchedule[]>()
   /** Every Schedule of the store as last read; null after any change. */
@@ -229,6 +233,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   const forget = (): void => {
     errors.clear()
     firstSeen.clear()
+    tickets.clear()
     schedules.clear()
     allSchedules = null
     runs.clear()
@@ -343,10 +348,11 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     log,
     read: async (project) => {
       const [model, run, state] = await Promise.all([parts.workflow.model(project.path), lastRun(project.id), parts.autopilot(project.id)])
+      if (model !== null && model.error == null) tickets.set(project.id, model.tickets)
       const read = {
         sessions: sessionsOf(project),
         autopilot: { last: run, ...autopilotParts(state) },
-        tickets: model?.tickets ?? [],
+        tickets: tickets.get(project.id) ?? [],
         pullRequests: pullRequestsOf(project.id),
         readyToCheck: ready.filter((row) => row.ticket.projectId === project.id),
         schedules: schedulesOf(project.id),
