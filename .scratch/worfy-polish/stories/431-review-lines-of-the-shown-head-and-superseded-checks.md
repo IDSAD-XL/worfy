@@ -59,41 +59,40 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:466-481` · key lines: 471, 475, 47
 
 ## 4. Какой run PR-а не считается
 
-Code: `src/main/github/prs.ts:270-274` · key lines: 271, 272, 273
+Code: `src/main/github/prs.ts:298-304` · key lines: 299, 301, 303
 
 ```ts
-function cancelledOnly(checks: readonly RunCheck[]): boolean {
-  if (!checks.some((check) => check.conclusion === 'CANCELLED')) return false
-  const [failed, ...more] = checks.filter((check) => check.conclusion != null && check.conclusion !== 'CANCELLED' && FAILED.has(check.conclusion))
-  return more.length === 0 && (failed === undefined || checks.every((check) => check === failed || checkTime(check.completedAt) < checkTime(failed.startedAt)))
-}
+  const replaced = all.filter((run) => {
+    if (!cancelledOnly(run.checks)) return false
+    // NaN when one of them has no end, and then no run is late enough.
+    const cancelEnd = Math.max(...run.checks.filter((check) => check.conclusion === 'CANCELLED').map((check) => checkTime(check.completedAt)))
+    // GitHub gives whole seconds: of two that began in one, the run made later has the larger id.
+    return all.some((other) => other.workflow === run.workflow && other.start >= cancelEnd && (other.start > run.start || (other.start === run.start && other.id > run.id)))
+  })
 ```
 
-- Что делает: решает, что run закончился из-за отмены: в нём есть CANCELLED, а своего отказа нет. Один отказ прощается job-у, который начался после конца всех остальных: так выглядит `ci-ok`.
-- Почему здесь: файл назван в ticket-е. Такой run уходит целиком, если на том же commit-е есть более новый run того же workflow; упавший run не прячет никто, потому что `gh` не называет событие, а push рядом с pull_request о нём ничего не говорит.
+- Что делает: находит отменённые run-ы, которые сменил более новый run того же workflow. Отменённый — в нём есть CANCELLED, а своего отказа нет (`cancelledOnly`); новый начался не раньше, чем закончились его CANCELLED check-и.
+- Почему здесь: файл назван в ticket-е. Время нужно потому, что job, остановленный по `timeout-minutes`, GitHub тоже отдаёт как CANCELLED: run, который шёл рядом, его не сменил. Упавший run не прячет никто, потому что `gh` не называет событие, а push рядом с pull_request о нём ничего не говорит.
 - Без него: отменённый run держал бы PR красным своим `ci-ok` и именем нераскрытой matrix; а правило «новее по имени» прятало бы настоящие отказы.
 - Требование: [Что происходит и что делаем](../issues/431-review-lines-of-the-shown-head-and-superseded-checks.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: настоящий test, который один упал и начался после отмены всех остальных, неотличим от `ci-ok`.
+- Риски и пробелы test-ов: настоящий test, который один упал и начался после отмены всех остальных, неотличим от `ci-ok`. Run с зависшим test-ом уйдёт, если другой run того же workflow начался после его остановки.
 
 ## 5. Main: повтор упавшего run-а
 
-Code: `src/main/github/main-ci.ts:141-151` · key lines: 143, 149
+Code: `src/main/github/main-ci.ts:151-158` · key lines: 154, 155, 157
 
 ```ts
-function checksOf(commit: Commit): Check[] {
-  const all = allChecksOf(commit)
-  const later = all.filter((check) => workflowOf(check) !== null && check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED').map((check) => ({ key: keyOf(check), run: runOf(check), start: checkTime(check.startedAt) }))
   return all.filter((check) => {
     const key = keyOf(check)
     const run = runOf(check)
     const start = checkTime(check.startedAt)
+    const end = checkTime(check.completedAt)
     // Two jobs of one run may share a name: neither is a run again of the other.
-    return !later.some((other) => other.start > start && other.key === key && (run === null || other.run !== run))
+    return !later.some((other) => other.start > start && other.runStart >= end && other.key === key && (run === null || other.run !== run))
   })
-}
 ```
 
-- Что делает: сначала main теряет заменённые отменённые run-ы, как PR (`allChecksOf`). Потом из check-ов с одним именем в двух run-ах остаётся поздний, если он что-то говорит: пропущенный и отменённый не вытесняют.
+- Что делает: сначала main теряет заменённые отменённые run-ы, как PR (`allChecksOf`). Потом из check-ов с одним именем в двух run-ах остаётся поздний, если он что-то говорит (пропущенный и отменённый не вытесняют) и его run начался не раньше, чем закончился прежний check.
 - Почему здесь: файл назван в ticket-е. Оговорка следует из правила в начале этого файла (worfy-polish 338): пропущенный и отменённый check о ветке ничего не говорит.
 - Без него: main оставался бы красным после повтора, который прошёл, или зеленел бы от отменённого повтора.
 - Требование: [Что происходит и что делаем](../issues/431-review-lines-of-the-shown-head-and-superseded-checks.md#что-происходит-и-что-делаем)
@@ -125,7 +124,7 @@ Code: `src/main/github/pr-review-submit.ts:349-351` · key lines: 350
 
 - `node scripts/vitest-electron.mjs` на 6 изменённых файлах test-ов: 323 из 324 зелёные, один test `review-comments.test.tsx` не успел за 15 с при load около 50; повтор этого файла: exit 0. На base этот test не быстрее. Test-ы пунктов 1–4 и правила про run-ы красные на коде до исправления.
 - 65 файлов test-ов PR-ов, review, Changes и main CI: exit 0; после round 1 — 27 файлов затронутого: exit 0.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. Mutant-ы нового кода красные: 25 в первом round-е, 24 после review.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. Mutant-ы нового кода красные: 25 в первом round-е, 24 и 17 после двух review.
 
 - Требование: [Готово, когда](../issues/431-review-lines-of-the-shown-head-and-superseded-checks.md#готово-когда)
 
@@ -136,8 +135,8 @@ Code: `src/main/github/pr-review-submit.ts:349-351` · key lines: 350
 Строки: `src/main/changes/github.ts:98-104`
 
 ### 2. В PR run на pull_request упал, а run на push того же commit-а прошёл позже. Что покажет worfy?
-Ответ: failing. В упавшем run-е нет ни одного CANCELLED, поэтому другой run его не прячет.
-Строки: `src/main/github/prs.ts:270-274`
+Ответ: failing. Упавший run не прячет никто. Не спрячется и run, где test завис до `timeout-minutes` и отдан как CANCELLED: run на push начался раньше, чем тот остановился.
+Строки: `src/main/github/prs.ts:298-304`
 
 ### 3. GitHub час отдаёт файлы старого head. Сколько раз Review mode сам спросит их снова?
 Ответ: один: head запоминается, когда повтор ушёл, и дальше спрашивает только Refresh.
