@@ -113,7 +113,7 @@ export interface AskSources {
   prDiff(root: string, pr: number): Promise<string>
   /** The file of Ticket `ticket` (two digits at least) of Epic `epic`; null when there is none. */
   ticketFile(root: string, epic: string, ticket: string): Promise<{ file: string; text: string } | null>
-  /** The Project's GitHub account (its profile's github.account), whose comments are the verdicts; null when none. */
+  /** The Project's GitHub account (its profile's github.account), whose comments are the verdicts; null when none. Fails when it could not be read. */
   account(root: string): Promise<string | null>
 }
 
@@ -196,12 +196,16 @@ export async function gatherMaterial(root: string, story: StoryFile, step: StepP
         missing.push(`The diff of PR #${String(number)} could not be read: ${messageOf(error)}`)
         return null
       }),
-      sources.account(root).catch(() => null),
+      sources.account(root).then(
+        (login) => ({ login }),
+        (error: unknown) => ({ failed: messageOf(error) }),
+      ),
     ])
     if (view !== null) {
       material.prText = bounded(`${view.title}\n\n${view.body}`)
-      if (account === null) missing.push('The Project names no GitHub account (github.account of its profile): no comment of the PR is taken as a review verdict.')
-      const reviewer = account?.toLowerCase()
+      if ('failed' in account) missing.push(`No comment of the PR is taken as a review verdict: ${account.failed}`)
+      else if (account.login === null) missing.push('The Project names no GitHub account (github.account of its profile): no comment of the PR is taken as a review verdict.')
+      const reviewer = 'login' in account ? account.login?.toLowerCase() : undefined
       const verdicts = view.comments.flatMap((comment) => {
         if (reviewer === undefined || comment.author.toLowerCase() !== reviewer) return []
         const found = findVerdict(comment.body.slice(0, ASK_VERDICT_MAX_CHARS))

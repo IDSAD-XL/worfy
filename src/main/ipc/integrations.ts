@@ -284,7 +284,7 @@ function claudeAiAccount(account: VendorAccount): ClaudeAiAccount {
 
 /** The app's gh: as the Codex Session reads it (src/main/vendors/codex/session.ts, appGhToken), WORFY_GH in tests. */
 async function appGh(): Promise<IntegrationGh> {
-  const [{ agentEnv }, { ghRunner }, { readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
+  const [{ agentEnv }, { ghRunner }, { accountForGh, readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
     import('../agent/env'),
     import('../github/prs'),
     import('../workflow/profile'),
@@ -293,7 +293,7 @@ async function appGh(): Promise<IntegrationGh> {
   ])
   const stub = process.env.WORFY_GH
   const run = ghRunner({ command: stub || undefined, env: stub ? () => Promise.resolve(process.env) : async () => (await agentEnv()).env })
-  const account = async (root: string): Promise<string | null> => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+  const account = async (root: string): Promise<string | null> => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
   return { account, run }
 }
 

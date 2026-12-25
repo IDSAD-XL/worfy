@@ -1250,6 +1250,8 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     appPath: app.getAppPath(),
     clientVersion: app.getVersion(),
+    // The first Codex account's, also for a Session recorded under another one: until worfy-accounts ticket 08 the driver
+    // gives its app-server no CODEX_HOME, so each Session runs in the first account's folder, and these are its windows.
     limits: (windows) => appLimits().setWindows(CODEX_VENDOR, windows),
     knownLimits: () => appLimits().windowsOf(CODEX_VENDOR),
     usage: (record, cwd) => appLiveUsage.note(record, cwd),
@@ -1276,10 +1278,11 @@ function appGithubFailure(cwd: string, reason: string): void {
 /**
  * GH_TOKEN of the Profile's GitHub account for a Session at `cwd`, as the PR tracker takes it
  * (src/main/ipc/checks.ts, appPrOptions): gh with the login shell's environment, or WORFY_GH with
- * worfy's own, and `bin/profile` with the Harness scripts' environment.
+ * worfy's own, and `bin/profile` with the Harness scripts' environment. A Profile that could not be read fails like a
+ * login gh lacks: the Session starts without the token and says so.
  */
 async function appGhToken(cwd: string): Promise<string | null> {
-  const [{ agentEnv }, { accountAuth, ghRunner }, { readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
+  const [{ agentEnv }, { accountAuth, ghRunner }, { accountForGh, readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
     import('../../agent/env'),
     import('../../github/prs'),
     import('../../workflow/profile'),
@@ -1288,7 +1291,7 @@ async function appGhToken(cwd: string): Promise<string | null> {
   ])
   const stub = process.env.WORFY_GH
   const run = ghRunner({ command: stub || undefined, env: stub ? () => Promise.resolve(process.env) : async () => (await agentEnv()).env })
-  const account = async (root: string): Promise<string | null> => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+  const account = async (root: string): Promise<string | null> => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
   return (await accountAuth({ account, run })(cwd)).GH_TOKEN ?? null
 }
 

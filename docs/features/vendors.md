@@ -216,7 +216,7 @@ read-only Node by itself, with its transcript read from Codex, and Resume contin
 
 **GitHub in a Codex Session.** A Codex hook cannot set a Session's environment, so worfy puts `GH_TOKEN` of the
 Profile's `github.account` into the environment of the Codex process. When that token cannot be had, for example because
-gh has no login for that account, the Session still starts. Its transcript opens with a notice that GitHub is not
+gh has no login for that account or the Profile could not be read, the Session still starts. Its transcript opens with a notice that GitHub is not
 available to the Session and why, followed by an "Open Health check" link; in a window on a Linked machine, "Open Health
 check on <name>", a line that names that Machine, stands in its place. The GitHub access row of its Project fails in
 Health check at once and is checked again there. Neither the notice, the row nor the log holds a token.

@@ -1,7 +1,10 @@
 // A Profile that could not be read (bin/profile gave no answer, or failed) does not make gh's own account read GitHub in
 // the place of the Project's (worfy-polish 429), in the app's own wiring: the PR search (src/main/ipc/pr-search.ts), the
 // files Viewed on github.com at Start review (src/main/ipc/pr-review.ts) and a pull request in Changes
-// (src/main/ipc/changes.ts). The PR inbox, the PR badges and the gate queue have the same in their own files.
+// (src/main/ipc/changes.ts); and (worfy-polish 460) the token of a Codex Session (src/main/vendors/codex/session.ts), the
+// gh account of a GitHub Integration (src/main/ipc/integrations.ts) and the Profile of a Run's timeline
+// (src/main/ipc/runs.ts). The PR inbox, the PR badges, the gate queue, the review offer and the Code stories have the
+// same in their own files.
 // gh is the stand-in, bin/profile a canned answer; owners, repositories and logins are invented.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -42,7 +45,7 @@ function app(answer: ProfileRun): { gh: GhWorld; root: string } {
   for (const [name, value] of Object.entries(gh.env)) vi.stubEnv(name, value)
   vi.stubEnv('WORFY_GH', gh.command)
   vi.resetModules()
-  vi.doMock('electron', () => ({ app: { on: () => undefined, getPath: () => base }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
+  vi.doMock('electron', () => ({ app: { on: () => undefined, getPath: () => base, getAppPath: () => base, getVersion: () => '9.9.9', isPackaged: false }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
   vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({ CLAUDE_GATE_CONFIG: config }) }))
   vi.doMock('../../src/main/workflow/profile', async (importOriginal) => {
     const real = await importOriginal<typeof import('../../src/main/workflow/profile')>()
@@ -94,20 +97,24 @@ const PLACES: [string, (root: string) => Promise<string>][] = [
   ],
 ]
 
+const UNREAD: [string, ProfileRun, string][] = [
+  ['no answer in time', { code: null, stdout: '', stderr: '' }, 'the profile script did not answer within 15 s'],
+  ['a script that failed', { code: 1, stdout: '', stderr: 'registry is broken\n' }, 'the profile script failed with exit code 1: registry is broken'],
+]
+const NO_ACCOUNT: [string, ProfileRun][] = [
+  ['a Profile without the field', { code: 4, stdout: '', stderr: 'no such field\n' }],
+  ['a Project without a Profile', { code: 3, stdout: '', stderr: 'not registered\n' }],
+]
+const NAMED: ProfileRun = { code: 0, stdout: `${ME}\n`, stderr: '' }
+
 describe.each(PLACES)('%s', (_name, read) => {
-  it.each<[string, ProfileRun, string]>([
-    ['no answer in time', { code: null, stdout: '', stderr: '' }, 'the profile script did not answer within 15 s'],
-    ['a script that failed', { code: 1, stdout: '', stderr: 'registry is broken\n' }, 'the profile script failed with exit code 1: registry is broken'],
-  ])('a Profile that could not be read (%s): gh is not run, and the answer says why', async (_case, profile, why) => {
+  it.each(UNREAD)('a Profile that could not be read (%s): gh is not run, and the answer says why', async (_case, profile, why) => {
     const { gh, root } = app(profile)
     expect(await read(root)).toContain(`GitHub account could not be read from its Profile: ${why}`)
     expect(gh.calls()).toEqual([])
   })
 
-  it.each<[string, ProfileRun]>([
-    ['a Profile without the field', { code: 4, stdout: '', stderr: 'no such field\n' }],
-    ['a Project without a Profile', { code: 3, stdout: '', stderr: 'not registered\n' }],
-  ])("%s: gh runs as its own account, as before", async (_case, profile) => {
+  it.each(NO_ACCOUNT)("%s: gh runs as its own account, as before", async (_case, profile) => {
     const { gh, root } = app(profile)
     expect(await read(root)).not.toContain('could not be read from its Profile')
     expect(gh.calls().map((args) => args[0])).toContain('api')
@@ -115,9 +122,87 @@ describe.each(PLACES)('%s', (_name, read) => {
   })
 
   it('a Profile that names an account: gh runs with its token', async () => {
-    const { gh, root } = app({ code: 0, stdout: `${ME}\n`, stderr: '' })
+    const { gh, root } = app(NAMED)
     await read(root)
     expect(gh.calls()[0]).toEqual(['auth', 'token', '-u', ME])
     expect(gh.calls().map((args) => args[0])).toContain('api')
+  })
+})
+
+describe('GH_TOKEN of a Codex Session', () => {
+  const tokenOf = async (root: string): Promise<string | null> => {
+    const { appServerOptions } = await import('../../src/main/vendors/codex/session')
+    return (await appServerOptions()).ghToken!(root)
+  }
+
+  // The Session then says so in its transcript and in Health check (test/contract/codex-session-gh-token.test.ts).
+  it.each(UNREAD)('a Profile that could not be read (%s): no token, for that reason, and gh is not run', async (_case, profile, why) => {
+    const { gh, root } = app(profile)
+    await expect(tokenOf(root)).rejects.toThrow(`GitHub account could not be read from its Profile: ${why}`)
+    expect(gh.calls()).toEqual([])
+  })
+
+  it.each(NO_ACCOUNT)('%s: none, and nothing is wrong', async (_case, profile) => {
+    const { gh, root } = app(profile)
+    expect(await tokenOf(root)).toBeNull()
+    expect(gh.calls()).toEqual([])
+  })
+
+  it('a Profile that names an account: its token', async () => {
+    const { root } = app(NAMED)
+    expect(await tokenOf(root)).toBe('tok-me')
+  })
+})
+
+describe("the gh account's token for a GitHub Integration", () => {
+  const ask = (channel: string, input: unknown): Promise<IpcResult<unknown>> => call('./integrations.ts', () => import('../../src/main/ipc/integrations'), channel, input)
+  let count = 0
+  /** An Integration of a service on this computer, under a name of its own; adding it asks the service nothing. */
+  const added = async (): Promise<string> => {
+    const answer = await ask('integrations.add', { projectId: 'p', service: 'custom', label: `unread ${String(++count)}`, auth: 'bearer', transport: { kind: 'http', url: 'http://127.0.0.1:9/mcp' } })
+    if (!answer.ok) throw new Error(answer.error)
+    return (answer.value as { integration: { id: string } }).integration.id
+  }
+
+  it.each(UNREAD)('a Profile that could not be read (%s): the offer and the sign-in fail for that reason, not as a Project without an account', async (_case, profile, why) => {
+    const { gh } = app(profile)
+    const id = await added()
+    const failed = { ok: false, error: expect.stringContaining(`GitHub account could not be read from its Profile: ${why}`) as unknown }
+    expect(await ask('integrations.ghOffer', { projectId: 'p' })).toEqual(failed)
+    expect(await ask('integrations.ghSignIn', { projectId: 'p', id })).toEqual(failed)
+    expect(gh.calls()).toEqual([])
+  })
+
+  it.each(NO_ACCOUNT)('%s: no offer, as before', async (_case, profile) => {
+    app(profile)
+    expect(await ask('integrations.ghOffer', { projectId: 'p' })).toEqual({ ok: true, value: { offer: null } })
+  })
+
+  it('a Profile that names an account: its token is offered', async () => {
+    app(NAMED)
+    expect(await ask('integrations.ghOffer', { projectId: 'p' })).toMatchObject({ ok: true, value: { offer: { account: ME } } })
+  })
+})
+
+describe("the Profile of a Run's timeline and of a Ticket's path", () => {
+  const profileOf = async (root: string) => (await import('../../src/main/ipc/runs')).appProfile(root)
+
+  it.each(UNREAD)('a Profile that could not be read (%s): the account is unread, with the reason', async (_case, profile, why) => {
+    const { root } = app(profile)
+    expect(await profileOf(root)).toMatchObject({ account: null, accountUnread: expect.stringContaining(`GitHub account could not be read from its Profile: ${why}`) as unknown })
+  })
+
+  it.each(NO_ACCOUNT)('%s: no account, and it is not unread', async (_case, profile) => {
+    const { root } = app(profile)
+    const read = await profileOf(root)
+    expect(read.account).toBeNull()
+    expect(read).not.toHaveProperty('accountUnread')
+  })
+
+  it('a Profile that names an account: that one', async () => {
+    const { root } = app(NAMED)
+    const read = await profileOf(root)
+    expect(read.account).toBe(ME)
+    expect(read).not.toHaveProperty('accountUnread')
   })
 })

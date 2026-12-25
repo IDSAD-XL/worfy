@@ -69,7 +69,7 @@ export interface StoryMakerDeps {
   checkout(repo: StoryRepo, branch: string | null): Promise<string>
   /** The login of the person at this machine (the PR inbox's viewer); null when unknown. */
   viewer(projectId: string): Promise<string | null>
-  /** The Project's GitHub account (`github.account`): the author of its review verdicts; null when none. */
+  /** The Project's GitHub account (`github.account`): the author of its review verdicts; null when none. Throws when it could not be read. */
   account(root: string): Promise<string | null>
   /** `language.reports` of the Profile. */
   language(root: string): Promise<StoryLanguage>
@@ -363,7 +363,10 @@ export class StoryMaker {
     const ticketFile = ticket === null ? null : await this.deps.ticketFile(root, ticket).catch(() => null)
     stopIf(signal)
     const viewer = await this.deps.viewer(projectId).catch(() => null)
-    const account = await this.deps.account(root).catch(() => null)
+    // Unread is not the same as none: without the account the person's own PR passes for a colleague's, and its verdicts are lost.
+    const account = await this.deps.account(root).catch((error: unknown) => {
+      throw new Error(`The story of PR #${String(number)} was not made: ${messageOf(error)}`)
+    })
     const me = viewer ?? account
     const verdictsBy = account ?? viewer
     const verdicts = pr.comments

@@ -288,7 +288,8 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   none), the last 20. For an Epic before
   its end: its spec and, per Ticket in order, the story of its merged PR with that PR's head; a Ticket without a PR or
   without a story is a chapter that is not ready, and `Start` ends with the list of those Tickets. An empty diff is
-  refused: `PR #N changes nothing: its diff is empty.`
+  refused: `PR #N changes nothing: its diff is empty.` A Profile whose GitHub account could not be read ends the build as
+  "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
 - **The progress bar.** On the Canvas it is a panel under the button, over the frame and the cards; in Pull requests it
   takes the button's place. It shows "Building story…", the last three lines of what the agent reads ("Starting…"
   before the first) and **Stop**. A build ends as "Stopped" ("No story was written."), "Not available" with the

@@ -433,7 +433,8 @@ without selecting the Node; keys pressed in the popover do not select or move th
 Only the names of Stages and reasons are shown, never the text of a verdict or a tool's arguments. Each opening asks the
 reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
 (at most 2 `gh` calls, then kept in memory while worfy runs), and `Reading the path of <epic>/<NN>…` shows until it is. A
-source that did not answer is named under the path; a path that could not be read at all says why. A window on a Linked
+source that did not answer is named under the path, GitHub also when the Profile's account could not be read (`gh` does not
+run then); a path that could not be read at all says why. A window on a Linked
 machine opens the path the same way, from that Machine. The returns of all the Tickets of an Epic, counted by pair
 «from → to», are under **Returns** in the header of its frame ([Epic frames](epic-frames.md)). A Ticket of an Autopilot
 run has the same row of Stages in [Run history](flight-recorder.md#the-detail-panel).

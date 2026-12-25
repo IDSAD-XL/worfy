@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { readNewLines } from '../../src/main/claude-home/tail'
+import { GITHUB_READ_INTERVAL_MS } from '../../src/main/flight-recorder/github'
 import { FlightRecorder, RECOMPUTE_INTERVAL_MS, type FlightRecorderOptions, type RunProfile, type RunSubscriber } from '../../src/main/flight-recorder/service'
 import { accountAuth, ghRunner, PrTracker } from '../../src/main/github/prs'
 import type { HistoryPart } from '../../src/main/vendors/history'
@@ -1042,6 +1043,67 @@ describe('the Profile\'s GitHub account', () => {
     expect(stages(withAccount)).toEqual(['Queued | 1 | ok', 'Implementing + CI | 1 | ok', 'Agent review | 1 | rejected', 'Implementing + CI | 2 | ok', 'Agent review | 2 | ok', 'Gate & merge | 1 | ok', 'Closing | 1 | cut-off'])
     // Without one, the comments count for nothing: no boundary of review in the sources.
     expect(stages(without)).toEqual(['Queued | 1 | ok', 'Implementing + CI | 1 | ok', 'Agent review + Gate & merge | 1 | ok', 'Closing | 1 | cut-off'])
+  })
+
+  // worfy-polish ticket 460: a Profile that could not be read may name an account; gh's own does not read in its place.
+  describe('a Profile whose account could not be read', () => {
+    const WHY = "the Project's GitHub account could not be read from its Profile: registry is broken"
+    const unread = () => profileOf({ account: null, accountReason: 'registry is broken', accountUnread: WHY })
+
+    /** An open live Run whose Profile answers `profiles` in turn, the last one again and again. */
+    async function opened(profiles: RunProfile[]) {
+      const world = await liveWorld()
+      const timer = manualTimer()
+      const clock = { now: T0 + 10_000 }
+      const gh = vi.fn(async () => '[]')
+      const profile = vi.fn(async () => (profiles.length > 1 ? profiles.shift()! : profiles[0]!))
+      const recorder = await liveRecorder(world, timer, { gh, profile, now: () => clock.now })
+      const subscriber = collector()
+      const first = await recorder.open(world.project, world.run, subscriber)
+      const step = async (ms: number) => {
+        clock.now += ms
+        await timer.fire()
+      }
+      return { world, clock, gh, profile, recorder, subscriber, first, step }
+    }
+
+    it('GitHub did not answer, for that reason, and gh is not run', async () => {
+      const { first, gh, clock, recorder } = await opened([unread()])
+      expect(first.github).toEqual({ state: 'no-answer', at: clock.now, reason: WHY })
+      expect(gh).not.toHaveBeenCalled()
+      expect(first.timeline.spans.some((span) => span.lost === 'github-no-answer')).toBe(true)
+      recorder.dispose()
+    })
+
+    it('an open Run asks the Profile again once an answer of GitHub would be old, and not on each step before', async () => {
+      const { world, clock, first, gh, profile, recorder, subscriber, step } = await opened([unread(), unread(), profileOf()])
+      const failedAt = clock.now
+      expect(first.github).toMatchObject({ at: failedAt })
+      // New lines before that: the timeline is made again, the Profile is not asked, and the failure keeps its time.
+      await appendFile(world.journal, journalLine({ at: at(12), run: world.run, project: world.project, epic: 'e', kind: 'background-tasks', tasks: [] }))
+      await step(RECOMPUTE_INTERVAL_MS)
+      expect(subscriber.views).toHaveLength(1)
+      expect(subscriber.views[0]!.github).toEqual({ state: 'no-answer', at: failedAt, reason: WHY })
+      expect(profile).toHaveBeenCalledTimes(1)
+      // Old, and it fails once more: the time of that read.
+      await step(GITHUB_READ_INTERVAL_MS)
+      expect(profile).toHaveBeenCalledTimes(2)
+      expect(subscriber.views.at(-1)!.github).toEqual({ state: 'no-answer', at: clock.now, reason: WHY })
+      expect(gh).not.toHaveBeenCalled()
+      // And then it is read: gh as the Project's account, and that Profile is kept as before.
+      await step(GITHUB_READ_INTERVAL_MS)
+      expect(subscriber.views.at(-1)!.github).toMatchObject({ state: 'answered', account: ACCOUNT })
+      expect(gh).toHaveBeenCalled()
+      await step(GITHUB_READ_INTERVAL_MS)
+      expect(profile).toHaveBeenCalledTimes(3)
+      recorder.dispose()
+    })
+
+    it('«Retry» asks the Profile again at once', async () => {
+      const { world, recorder } = await opened([unread(), profileOf()])
+      expect((await recorder.retry(world.project, world.run)).github).toMatchObject({ state: 'answered', account: ACCOUNT })
+      recorder.dispose()
+    })
   })
 })
 

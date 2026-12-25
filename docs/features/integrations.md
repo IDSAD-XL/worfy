@@ -86,7 +86,8 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   for Figma the only one. A row from Claude plugins asks its server first (below).
 - **With a token** the form takes the token (for Atlassian's API token the e-mail too). For GitHub it also offers «The
   token of the gh account <account>», with the scopes `gh` reports for it; worfy keeps a copy, so after `gh auth
-  refresh` or a logout the Integration keeps the old token until it is given a new one. Saving checks the token with
+  refresh` or a logout the Integration keeps the old token until it is given a new one. While the Profile's account cannot
+  be read there is no such offer, and a sign-in with that token fails with the reason. Saving checks the token with
   the service and then lists the tools: a refused token reads «Sign-in needed», any other answer is an error with the
   service's text, tokens hidden. A refusal from Atlassian is an error with the link to the admin's switch, since a right
   token the admin turned off cannot be told from a wrong one.

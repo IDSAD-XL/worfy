@@ -229,6 +229,16 @@ describe('a question about lines of a Code story', () => {
     expect(none.missing.join(' ')).toContain('no GitHub account')
   })
 
+  // worfy-polish ticket 460: an account that could not be read is not «no account».
+  it("says why no comment is a verdict when the Project's account could not be read, and not that the Project names none", async () => {
+    const unread = await gatherMaterial(join(dir, 'checkout'), STORY, { ticket: '04', step: 2 }, { ...sources(), account: () => Promise.reject(new Error("the Project's GitHub account could not be read from its Profile: registry is broken")) })
+    expect(unread.verdicts).toEqual([])
+    expect(unread.missing).toEqual(["No comment of the PR is taken as a review verdict: the Project's GitHub account could not be read from its Profile: registry is broken"])
+    // The rest of the material is there.
+    expect(unread.diff).toContain('diff --git')
+    expect(unread.prText).not.toBeNull()
+  })
+
   it('keeps the answer without links, and says so, when git names no commit of the checkout', async () => {
     const saved: { key: string; answer: StoryAnswer }[] = []
     const answer = { answer: 'The loop skips it.', source: 'code', lines: [{ path: 'src/cart.ts', from: 13, to: 13 }] }

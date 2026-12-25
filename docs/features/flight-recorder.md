@@ -272,6 +272,9 @@ Profile. When `gh` fails, the line "GitHub did not answer" stands over the summa
 label, and the timeline is built from the local sources. **Retry** asks GitHub at once. A Project in Silent mode or with
 `local-green` does not ask GitHub: its verdicts and merges come from the marks file and git.
 
+When the Profile could not be read, its account is not known, and `gh` does not run as another one: the same line stands
+there with that reason. **Retry** reads the Profile again; an open live run reads it again by itself, once a minute at most.
+
 #### What is kept and for how long
 
 Run history keeps no copy. A run lasts as long as its sources:
