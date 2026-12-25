@@ -718,7 +718,7 @@ The claim, the Ticket path and the worktree folder are read with `\` as well as 
 | The store of manual and launch Bindings | `src/main/layout/bindings.ts` |
 | IPC | `src/shared/ipc/bindings.ts`, `src/main/ipc/bindings.ts` |
 | The renderer's copy, resolving | `src/renderer/binding/store.ts` |
-| Drop targets; the drag and the menu | `src/renderer/binding/drop.ts`, `src/renderer/canvas/overlays/BindingDrop.tsx` |
+| Drop targets; the drag and the menu | `src/renderer/binding/drop.ts`, `src/renderer/binding/drop-taker.ts`, `src/renderer/canvas/overlays/BindingDrop.tsx` |
 | Anchors and lines | `src/renderer/canvas/sources/workflow-bindings.ts`, `src/renderer/canvas/edges/bindings.ts` |
 | The rail block | `src/renderer/session/rail/BindingRail.tsx` |
 | The readers elsewhere | `src/renderer/canvas/family.ts`, `src/main/layout/archive.ts`, `src/renderer/canvas/arrange-by-epic-command.ts`, `src/renderer/canvas/arrangement-record.ts` |
