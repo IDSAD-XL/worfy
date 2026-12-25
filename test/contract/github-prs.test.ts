@@ -744,7 +744,7 @@ async function accountWorld(profile: ProfileAnswer, gh: { token?: string; shellT
   await writeFile(join(dir, 'prs.json'), JSON.stringify([pull(1, 'demo/01')]))
   const ghLog = join(dir, 'gh-calls.txt')
   // The login shell's PATH as far as the profile script goes: node is on it (worfy runs the script as `node <script>`).
-  const env: Record<string, string> = scriptsEnv([NODE_DIR, '/usr/bin', '/bin'], { HOME: dir, GH_STUB_LOG: ghLog, GH_STUB_DIR: dir, GH_STUB_ACCOUNT: ACCOUNT })
+  const env: Record<string, string> = scriptsEnv([NODE_DIR, '/usr/bin', '/bin'], { HOME: dir, USERPROFILE: dir, GH_STUB_LOG: ghLog, GH_STUB_DIR: dir, GH_STUB_ACCOUNT: ACCOUNT })
   if (gh.token !== undefined) env.GH_STUB_TOKEN = gh.token
   if (gh.shellToken !== undefined) env.GH_TOKEN = gh.shellToken
   const logged: string[] = []
