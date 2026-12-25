@@ -90,7 +90,8 @@ stop. Never a rebase, never a force push: the PR is open.
 
 ## 3. Record the decision
 
-Fill in the seven words, the path of the words file and the hash or `-`, and run:
+Fill in the seven words, the path of the words file and the hash or `-`, and run (the code is in
+`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record.cjs`):
 
 ```bash
 # owner-check: record the decision
