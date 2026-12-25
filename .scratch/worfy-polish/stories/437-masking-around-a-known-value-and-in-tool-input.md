@@ -12,7 +12,7 @@ Linked machine видела остаток пароля рядом со слов
 
 ## 2. Detectors читают исходный текст
 
-Code: `src/main/agent/session/masking.ts:683-703` · key lines: 689, 692, 698
+Code: `src/main/agent/session/masking.ts:685-705` · key lines: 691, 694, 700
 
 ```ts
   text(text: string, name?: string): string {
@@ -46,7 +46,7 @@ Code: `src/main/agent/session/masking.ts:683-703` · key lines: 689, 692, 698
 
 ## 3. Второй взгляд есть всегда
 
-Code: `src/main/agent/session/masking.ts:608-618` · key lines: 613, 615
+Code: `src/main/agent/session/masking.ts:610-620` · key lines: 615, 617
 
 ```ts
 function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] {
@@ -70,7 +70,7 @@ function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] 
 
 ## 4. Строка объекта знает свой ключ
 
-Code: `src/main/agent/session/masking.ts:397-406` · key lines: 398, 404
+Code: `src/main/agent/session/masking.ts:399-408` · key lines: 400, 406
 
 ```ts
 export function maskedData(value: unknown, mask: MaskText, name?: string, keyed: KeyText = (key) => mask(key)): unknown {
@@ -93,7 +93,7 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
 
 ## 5. Какое имя говорит о секрете, решает detector
 
-Code: `src/main/agent/session/masking.ts:369-376` · key lines: 370, 371
+Code: `src/main/agent/session/masking.ts:371-378` · key lines: 372, 373
 
 ```ts
 function typeUnder(name: string, value: string): ValueType | null {
@@ -163,7 +163,7 @@ Code: `src/main/link/secrets.ts:108-124` · key lines: 113, 115, 117
 
 ## 8. Когда текст всё же идёт
 
-Code: `src/main/projects/settings.ts:220-233` · key lines: 222, 228, 230
+Code: `src/main/projects/settings.ts:220-234` · key lines: 222, 228, 231
 
 ```ts
 export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind, listed = true): ReadMaskingSettings {
@@ -176,8 +176,9 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
   } catch (error) {
     if (error instanceof OwnWordsLost) return { ...chosen, ownWordsLost: `${error.reason}. ${saveAgain('Own words', listed)}` }
     // A file the system refuses for now is read again by the caller (readAgain).
-    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
-    return { ...chosen, ownWordsLost: error instanceof Error ? error.message : String(error) }
+    const refused = storeRefused(error)
+    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw refused
+    return { ...chosen, ownWordsLost: refused.message }
   }
 }
 ```
@@ -187,9 +188,29 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
 - Что ещё: Project, который ушёл из списка, получает другой совет (`listed`): нажать Save ему негде.
 - Без него: Project с Masking Off не мог бы отправить ни одного сообщения из-за слов, которые он не прячет.
 - Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
-- Риски и пробелы test-ов: если файл не открывается постоянно, Project на Detect only с включёнными Own words тоже получает отказ.
+- Риски и пробелы test-ов: если файл не открывается, отказ получает каждый Project, кроме Off, и на Detect only тоже: там же лежат placeholder-ы (шаг 9).
 
-## 9. Незнакомый уровень не стирается
+## 9. Таблица лежит в том же файле
+
+Code: `src/main/agent/session/masking.ts:1225-1231` · key lines: 1227, 1229
+
+```ts
+  private readTable(id: string | null, wait = true): PlaceholderTable {
+    try {
+      return readAgain(() => this.tableFor(id), { wait })
+    } catch (error) {
+      throw new MaskingUnreadable(storeRefused(error))
+    }
+  }
+```
+
+- Что делает: читает таблицу Session для текста, который идёт к агенту, с теми же повторами, что и настройки. Отказ системы становится отказом Masking с причиной и советом.
+- Почему здесь: placeholder-ы и own words лежат в одном `masking/store.json`, поэтому файл нужен и там, где own words не прячутся.
+- Без него: при выключенных Own words человек видел сырую ошибку файла без «Send as is», а отказ сообщению самого worfy не попадал в chat.
+- Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
+- Риски и пробелы test-ов: отказ при записи таблицы остаётся прежней ошибкой, без «Send as is».
+
+## 10. Незнакомый уровень не стирается
 
 Code: `src/main/projects/settings.ts:61-64` · key lines: 62
 
@@ -206,7 +227,7 @@ function writeSettings(projectDataDir: string, settings: ProjectSettings): void 
 - Требование: [Готово, когда](../issues/437-masking-around-a-known-value-and-in-tool-input.md#готово-когда)
 - Риски и пробелы test-ов: копия лежит в папке данных, пока её не удалит человек.
 
-## 10. «Send as is» на карточке вопроса
+## 11. «Send as is» на карточке вопроса
 
 Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 
@@ -224,16 +245,16 @@ Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 - Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
 - Риски и пробелы test-ов: кнопка проверена в jsdom, не в окне приложения.
 
-## 11. Что сознательно не меняли
+## 12. Что сознательно не меняли
 
 - Прямой путь к модели: сообщения маскируются как раньше.
 - С Masking Off прячутся только значения таблицы Session.
 - `src/shared/masking/detectors.ts`: файл ticket-а 426.
 
-## 12. Как проверено
+## 13. Как проверено
 
-- 106 test-файлов, которые обращаются к изменённым модулям: exit 0. Одиннадцать изменённых test-файлов с `--repeats 9`: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
-- 43 mutant-а, все красные, среди них снятый второй поиск и снятый отказ для Habit.
+- 106 test-файлов, которые обращаются к изменённым модулям: exit 0. Двенадцать изменённых test-файлов с `--repeats 9`: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
+- 57 mutant-ов, все красные, среди них снятый второй поиск и снятый отказ для Habit.
 - Сравнение с прежним кодом на 180 000 случайных склеек: ни одной, где прежний код прятал больше.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast: полный run делает CI.
 
@@ -241,7 +262,7 @@ Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 
 ### 1. Почему не хватает искать detector-ами только по исходному тексту?
 Ответ: известное значение само может мешать detector-у: `&` в `Smith & Co` заканчивает команду, запятая ломает строку CSV. По каким символам это случится, заранее не угадать, поэтому второй поиск есть всегда.
-Строки: `src/main/agent/session/masking.ts:608-618`
+Строки: `src/main/agent/session/masking.ts:610-620`
 
 ### 2. Почему потерянные слова записываются на диск, а не держатся в памяти?
 Ответ: повреждённый файл уже отложен, и после перезапуска на его месте ничего нет. Без пометки следующий запуск прочитал бы «слов нет».
@@ -249,4 +270,4 @@ Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 
 ### 3. Project с Masking Off, файл own words повреждён. Уйдёт ли сообщение и почему?
 Ответ: уйдёт. Настройки отдаются с `ownWordsLost`, а отказ получает только уровень, который прячет own words.
-Строки: `src/main/projects/settings.ts:220-233`
+Строки: `src/main/projects/settings.ts:220-234`
