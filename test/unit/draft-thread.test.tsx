@@ -690,15 +690,15 @@ describe('a typed text whose field is gone and that no file holds', () => {
   it.each([
     ['the save kept it, then the Send was refused', ['prInbox.saveDraft', 'prInbox.send']],
     ['the Send was refused, then the save kept it', ['prInbox.send', 'prInbox.saveDraft']],
-  ])('%s: nothing is said, the file holds the text', async (_name, order) => {
+  ])('%s: the text is not said to be lost, only that it was not sent', async (_name, order) => {
     await drafts([item(0)])
     const answer = hold('prInbox.saveDraft', 'prInbox.send')
     typeIn(0, 'Typed')
     fireEvent.blur(field(0))
     fireEvent.click(sendButton(0))
     cleanup()
-    for (const channel of order) await answer[channel]!(channel === 'prInbox.send' ? refusal(channel, 'no account') : { ok: true, value: draftsOf([item(0, { body: 'Typed', edited: true })]) })
-    expect(await texts()).toEqual([])
+    for (const channel of order) await answer[channel]!(channel === 'prInbox.send' ? refusal(channel, 'Not sent: no account') : { ok: true, value: draftsOf([item(0, { body: 'Typed', edited: true })]) })
+    expect(await texts()).toEqual([`Your reply to ${API}#118 was not sent: no account`])
   })
 
   it.each<[string, string, PrReplyItem, string[]]>([
@@ -714,6 +714,25 @@ describe('a typed text whose field is gone and that no file holds', () => {
     cleanup()
     await answer['prInbox.send']!({ ok: true, value: { results: [{ index: 0, outcome, reason: REWRITTEN, sentUrl: null }], drafts: draftsOf([after]) } })
     expect(await texts()).toEqual(said)
+  })
+
+  it('Send all refused after the panel went, its texts as the file has them: one toast with the reason', async () => {
+    await drafts([item(0), item(1)])
+    const answer = hold('prInbox.send')
+    fireEvent.click(screen.getByTestId('pr-drafts-send-all'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByTestId('pr-send-all-confirm'))
+    cleanup()
+    await answer['prInbox.send']!(refusal('prInbox.send', 'Not sent: no account'))
+    expect(await texts()).toEqual([`Your replies to ${API}#118 were not sent: no account`])
+  })
+
+  it('a Send refused while its panel is shown says so under the reply only', async () => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.send')
+    fireEvent.click(sendButton(0))
+    await act(async () => answer['prInbox.send']!(refusal('prInbox.send', 'Not sent: no account')))
+    expect(draftAt(0).textContent).toContain('Not sent: no account')
+    expect(await texts()).toEqual([])
   })
 
   it('an older text whose save is refused is not said: the newer one is kept', async () => {
@@ -757,17 +776,66 @@ describe('a typed text whose field is gone and that no file holds', () => {
     expect(copied).toHaveBeenCalledWith('Typed over the old draft')
   })
 
-  it('the same text typed over both drafts, the old one gone: refused twice, said once', async () => {
+  it('the same text typed over two drafts, both gone: refused twice, said once', async () => {
     await drafts([talk('Old draft')])
     typeIn(0, 'Typed')
     await reread([talk('New from the Session')])
     await waitFor(() => expect(field(0).value).toBe('New from the Session'))
     typeIn(0, 'Typed')
+    await reread([talk('Newest from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('Newest from the Session'))
     const answer = hold('prInbox.saveDraft')
     cleanup()
     await flush()
+    expect(made('prInbox.saveDraft')).toBe(2)
     for (let left = made('prInbox.saveDraft'); left > 0; left -= 1) await answer['prInbox.saveDraft']!(refusal('prInbox.saveDraft', REWRITTEN))
     expect(await texts()).toEqual([notKept(REWRITTEN)])
+  })
+
+  it('a character typed and removed, the reply of the thread rewritten meanwhile: the new text of the Session stays', async () => {
+    await drafts([item(0, { body: 'Old draft' })])
+    typeIn(0, 'Old draft!')
+    typeIn(0, 'Old draft')
+    await reread([item(0, { body: 'New from the Session' })])
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(0)
+    expect(main.drafts.items[0]!.body).toBe('New from the Session')
+    expect(await texts()).toEqual([])
+  })
+
+  it('a text the file holds already is not written again', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'The very words')
+    await reread([item(0, { body: 'The very words' })])
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(0)
+    expect(await texts()).toEqual([])
+  })
+
+  it('the same words typed again over the rewritten reply of the conversation: written once, over the new one, and said to be kept', async () => {
+    await drafts([talk('Old draft')])
+    typeIn(0, 'Typed')
+    await reread([talk('New from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('New from the Session'))
+    typeIn(0, 'Typed')
+    // As main does: a save over a draft the file does not have is refused.
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const inFile = (input: unknown): boolean => main.drafts.items.some((each) => [(input as { item: { base: string } }).item.base, (input as { body: string }).body].includes(each.body))
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...bridge,
+      invoke: (channel, input) => {
+        if (channel !== 'prInbox.saveDraft' || inFile(input)) return bridge.invoke(channel, input)
+        main.calls.push({ channel, input })
+        return Promise.resolve(refusal(channel, REWRITTEN) as never)
+      },
+    }
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(1)
+    expect(main.drafts.items[0]!.body).toBe('Typed')
+    expect(await texts()).toEqual([`Your reply to ${API}#118 is kept in its draft`])
   })
 
   it('the draft typed back, then gone from the file: there is nothing to keep', async () => {

@@ -373,7 +373,9 @@ again. It is kept too when the field goes away while the user types: the PR was 
 Project was chosen. The view then shows the next PR, and a toast says "Your reply to owner/repo#N is kept in its draft";
 the PR, found by the search, shows it. A text main refuses is named with the reason, and **Copy the reply** on the toast copies it. The toast comes too when a
 save, a Send or a Discard under way as the field went away is refused and the draft file does not hold the text, and
-when the draft it was typed over is no more in the file. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
+when the draft it was typed over is no more in the file. A Send refused as a whole then, its text still in the draft
+file, says "Your reply to owner/repo#N was not sent: <reason>". A draft typed over and typed back is not written: what the
+Session wrote meanwhile stays. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
 the file; a reply in the conversation keeps it by the text it was typed over. A sent reply shows `Sent`, its text and
 **View on GitHub**. A reply that was not sent shows why under it, and so does a refusal of the whole Send (no
 account, for one); the next read of the file does not wipe it. A reply GitHub took although the draft file could not

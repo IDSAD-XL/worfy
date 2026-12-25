@@ -113,6 +113,12 @@ interface Typed {
   text: string
 }
 
+/** A Send main refused as a whole after its view went away: no reply and no file has the reason, and one may think it went. */
+function sayNotSent(pull: { repo: string; number: number }, replies: number, reason: string): void {
+  const name = `${pull.repo}#${pull.number}`
+  showToast({ kind: 'error', key: `pr-reply-not-sent:${name}`, text: `Your ${replies === 1 ? 'reply' : 'replies'} to ${name} ${replies === 1 ? 'was' : 'were'} not sent: ${reason.replace(/^Not sent: /, '')}` })
+}
+
 /** Whether a call to main about `call` carries the very text of `typed`. */
 const carries = (call: { item: PrReplyItem; text: string }, typed: Typed): boolean => call.text === typed.text && call.item.kind === typed.kind && call.item.threadId === typed.threadId
 
@@ -201,7 +207,10 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     keepTyped.current = () => {
       for (const each of typed) {
         const item = holder(typedNote(each), items)
-        if (each.text === (item?.body ?? each.base)) continue
+        // Typed back to the draft it was typed over: the user changed nothing, whatever the Session wrote since.
+        if (each.text === each.base || each.text === item?.body) continue
+        // The same words typed again over the reply that took its place: that one's save keeps them.
+        if (item === undefined && typed.some((other) => other.kind === each.kind && other.threadId === each.threadId && other.text === each.text && holder(typedNote(other), items) !== undefined)) continue
         // A blur, a Send or a Discard has taken this very text to main already: its answer decides (settle).
         if ([...calls.current].flat().some((call) => carries(call, each))) left.current = [...left.current, each]
         // A draft the last read does not have (the read failed, or the Session wrote another one): main looks in the
@@ -252,16 +261,18 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   /**
    * A call has ended after the view went away: a text it carried that is kept is done with; one that is not, and that no
    * other call still carries, is said. `whyNot` is the reason the reply at a place of the call was not kept, null when it was.
+   * Returns of how many replies it was said.
    */
-  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): void =>
-    about.forEach((call, at) => {
+  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): number =>
+    about.filter((call, at) => {
       const mine = left.current.filter((each) => carries(call, each))
-      if (mine.length === 0) return
+      if (mine.length === 0) return false
       const reason = whyNot(at)
-      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return
+      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return false
       left.current = left.current.filter((each) => !mine.includes(each))
       if (reason !== null) sayNotKept(pull, call.text, reason)
-    })
+      return reason !== null
+    }).length
 
   /** A call to main; `blocking` ones (Send, Discard) hold the buttons until it answers. A save never does: it runs on a blur, and the click that caused the blur must still reach its button. */
   const run = (
@@ -277,8 +288,11 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     calls.current.add(about)
     void call().then((result) => {
       calls.current.delete(about)
-      settle(about, (at) => (result.ok ? whyNot(result.value, at) : shownReason(channel, result.error)))
-      if (!live.current) return
+      const told = settle(about, (at) => (result.ok ? whyNot(result.value, at) : shownReason(channel, result.error)))
+      if (!live.current) {
+        if (!result.ok && channel === 'prInbox.send' && told < about.length) sayNotSent(pull, about.length, shownReason(channel, result.error))
+        return
+      }
       if (blocking) setBusy(false)
       if (!result.ok) {
         refused(about, readableReason(result.error))
