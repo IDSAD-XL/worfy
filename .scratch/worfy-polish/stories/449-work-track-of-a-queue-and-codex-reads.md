@@ -10,7 +10,7 @@ Work track считал Run по очереди Epic-ов законченным
 
 ## 2. Одно правило «Run идёт»
 
-Code: `src/shared/flight-recorder/from-journal.ts:109-111` · key lines: 110
+Code: `src/shared/flight-recorder/from-journal.ts:111-113` · key lines: 112
 
 ```ts
 export function runGoesOn({ run, epics }: Pick<JournalFacts, 'run' | 'epics'>, newest: boolean, running: (epic: string) => boolean): boolean {
@@ -24,13 +24,13 @@ export function runGoesOn({ run, epics }: Pick<JournalFacts, 'run' | 'epics'>, n
 - Требование: [Что происходит и что делаем](../issues/449-work-track-of-a-queue-and-codex-reads.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: настоящий Autopilot с очередью не запускался, test даёт Journal и ответ `running`.
 
-## 3. Epic Wave — из её Ticket-ов
+## 3. Epic Wave — из её строки в Journal
 
-Code: `src/main/work-track/service.ts:714-725` · key lines: 715, 724
+Code: `src/main/work-track/service.ts:712-723` · key lines: 713, 722
 
 ```ts
     const numbers = wave.tickets.map(ticketNumber)
-    const waveEpic = epicOfWave(wave, epic)
+    const waveEpic = wave.epic ?? epic
     const fact: WorkFact = {
       id: `wave:${run}:${wave.number}`,
       kind: 'wave',
@@ -43,11 +43,11 @@ Code: `src/main/work-track/service.ts:714-725` · key lines: 715, 724
       ...(numbers.length === 1 ? { ticket: numbers[0] } : {}),
 ```
 
-- Что делает: берёт Epic Wave из ключа её первого Ticket-а (`<epic>/<NN>`). Ход Orchestrator-а внутри Wave получает Epic от неё.
-- Почему здесь: файл назван в ticket-е; он же указывает на ключи Ticket-ов.
+- Что делает: берёт Epic, который назвала строка `wave-started`; у Run-а с одним Epic-ом — его. Ход Orchestrator-а внутри Wave получает Epic от неё.
+- Почему здесь: файл назван в ticket-е. Epic строки, а не ключи Ticket-ов: Wave бывает и без Ticket-ов.
 - Без него: часы второго Epic-а шли в первый, а marker Wave не узнавал её, и она была нарисована дважды.
 - Требование: [Что происходит и что делаем](../issues/449-work-track-of-a-queue-and-codex-reads.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Wave без Ticket-ов в очереди получит первый Epic; отдельного test-а на это нет.
+- Риски и пробелы test-ов: настоящая очередь не запускалась, Journal составлен в test-е.
 
 ## 4. Prompt раньше начала Wave
 
@@ -72,7 +72,7 @@ Code: `src/main/work-track/wave-parents.ts:25-32` · key lines: 26, 30
 
 ## 5. Неудачное чтение Codex не хранится
 
-Code: `src/main/work-track/transcripts.ts:862-877` · key lines: 865, 870, 871, 875, 876
+Code: `src/main/work-track/transcripts.ts:872-892` · key lines: 875, 880, 881, 887, 890
 
 ```ts
   const read = async ({ id, updatedAt }: HistorySession): Promise<boolean> => {
@@ -84,16 +84,21 @@ Code: `src/main/work-track/transcripts.ts:862-877` · key lines: 865, 870, 871, 
     } catch {
       // Last in the order of the tries.
       unread.delete(id)
-      unread.set(id, updatedAt)
+      unread.set(id, { updatedAt, failedAt: cache.now() })
       return false
     }
   }
-  for (const thread of threads.filter((each) => !again(each))) await read(thread)
-  for (const thread of known) if (!(await read(thread))) break
+  for (const thread of due.filter((each) => !again(each))) await read(thread)
+  for (const thread of known) {
+    if (cache.now() - cache.retriedAt < UNREAD_PAUSE_MS) break
+    // Set before the read: another call meanwhile tries none.
+    cache.retriedAt = cache.now()
+    cache.retriedAt = (await read(thread)) ? -Infinity : cache.now()
+  }
   return parses
 ```
 
-- Что делает: неудача вылетает из `cache.get` ошибкой и в cache не попадает. Неудавшиеся thread-ы повторяются по одному, до первой новой неудачи.
+- Что делает: неудача вылетает из `cache.get` ошибкой и в cache не попадает. Неудавшийся thread минуту не трогают, потом такие thread-ы повторяются по одному; новая неудача останавливает повторы ещё на минуту.
 - Почему здесь: файл назван в ticket-е. Он просит не запускать `codex app-server` на каждый thread сразу.
 - Без него: «Codex did not give this thread» оставалось до перезапуска worfy.
 - Требование: [Что происходит и что делаем](../issues/449-work-track-of-a-queue-and-codex-reads.md#что-происходит-и-что-делаем)
@@ -101,23 +106,29 @@ Code: `src/main/work-track/transcripts.ts:862-877` · key lines: 865, 870, 871, 
 
 ## 6. То же для Run-а в Limits ledger
 
-Code: `src/main/usage/service.ts:465-481` · key lines: 466, 474, 476, 477, 479
+Code: `src/main/usage/service.ts:465-487` · key lines: 467, 473, 477, 481, 485
 
 ```ts
   private async askAgain(root: string, runs: readonly KeptRun[]): Promise<void> {
-    const failed = runs.filter((kept) => kept.unread.length > 0).sort((a, b) => a.triedAt - b.triedAt)
+    const start = this.now()
+    const failed = runs.filter((kept) => kept.unread.length > 0 && start - kept.failedAt >= UNREAD_PAUSE_MS).sort((a, b) => a.failedAt - b.failedAt)
     const codex = failed.length === 0 ? null : ((await this.options.codex?.()) ?? null)
     if (codex === null) return
     for (const kept of failed) {
       const [thread] = kept.unread
       if (thread === undefined) continue
-      kept.triedAt = ++this.tries
+      if (this.now() - this.retriedAt < UNREAD_PAUSE_MS) return
+      // Set before the read: another read of the ledger meanwhile tries none.
+      this.retriedAt = this.now()
       try {
         await codex.read(thread, root)
       } catch {
+        kept.failedAt = this.retriedAt = this.now()
+        // Last in the order of the tries.
         kept.unread = [...kept.unread.filter((id) => id !== thread), thread]
         return
       }
+      this.retriedAt = -Infinity
       kept.run = null
     }
   }
@@ -127,7 +138,7 @@ Code: `src/main/usage/service.ts:465-481` · key lines: 466, 474, 476, 477, 479
 - Почему здесь: файл назван в ticket-е: Run, который закончился, хранится здесь.
 - Без него: Run, прочитанный в момент сбоя, терял свои Wave и Subagent-ов до перезапуска.
 - Требование: [Что происходит и что делаем](../issues/449-work-track-of-a-queue-and-codex-reads.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: thread, который Codex не отдаст никогда, стоит одной попытки на каждое чтение ledger-а.
+- Риски и пробелы test-ов: thread, который Codex не отдаст никогда, стоит одной попытки в минуту, пока ledger читают. Id неудавшегося `spawnAgent` — не thread, его отсеивает `readHistoryTranscripts`.
 
 ## 7. Codex Session в счёте «N busy»
 
@@ -157,20 +168,20 @@ function busyWithNoFile(sessions: Pick<SessionRegistry, 'list' | 'find' | 'vendo
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs --repeats 9` на изменённых test-ах Work track, ledger-а и счётчика: exit 0; 10 test-ов пунктов 1–3 красные без исправления.
-- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 18 mutant-ов красные.
+- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 18 mutant-ов красные; после review ещё 18 на новый код, тоже красные.
 - `withWaveParents` на 10 000 ходов и 300 Wave: 38–40 мс до и после.
 
 - Требование: [Готово, когда](../issues/449-work-track-of-a-queue-and-codex-reads.md#готово-когда)
 
 ## Проверить себя
 
-### 1. Codex молчит, в периоде 40 thread-ов, которые уже не прочитались. Сколько попыток сделает следующее чтение периода?
-Ответ: одну: повтор останавливается на первой новой неудаче.
-Строки: `src/main/work-track/transcripts.ts:875-876`
+### 1. Codex молчит, в периоде 40 thread-ов, которые уже не прочитались. Сколько попыток сделает чтение периода через минуту?
+Ответ: одну: новая неудача останавливает повторы ещё на минуту. Чтение раньше минуты не сделает ни одной.
+Строки: `src/main/work-track/transcripts.ts:886-891`
 
 ### 2. Почему неудавшийся thread удаляется из `unread` и тут же кладётся обратно?
 Ответ: так он становится последним в очереди попыток, и thread, который не читается никогда, не держит остальные.
-Строки: `src/main/work-track/transcripts.ts:869-871`
+Строки: `src/main/work-track/transcripts.ts:879-881`
 
 ### 3. Почему Session на Claude Code, которую запустил сам worfy, не считается дважды?
 Ответ: её вычёркивает проверка Vendor-а; считает её только файл в Claude home.
