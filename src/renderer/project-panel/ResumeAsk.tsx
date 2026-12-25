@@ -26,6 +26,7 @@ import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
+import { useAskWords } from './ask-drafts'
 import { sessionNodeOf } from './in-work-sources'
 import type { NeedsYouActions } from './needs-you-actions'
 
@@ -123,10 +124,10 @@ function RunFailed({ projectId, ask, actions }: { projectId: string; ask: Ask; a
   )
 }
 
-function SessionError({ ask, actions }: { ask: Ask; actions: NeedsYouActions }) {
+function SessionError({ projectId, ask, actions }: { projectId: string; ask: Ask; actions: NeedsYouActions }) {
   const { busy, problem, answer } = useAnswer()
   const readOnly = useReadOnly()
-  const [words, setWords] = useState('')
+  const [words, setWords] = useAskWords(projectId, ask.id)
   const field = useId()
   if (ask.target.kind !== 'session') return null
   const { sessionId } = ask.target
@@ -241,7 +242,7 @@ export function ResumeAsk({ projectId, ask, actions }: { projectId: string; ask:
     case 'run-failed':
       return <RunFailed projectId={projectId} ask={ask} actions={actions} />
     case 'session-error':
-      return <SessionError ask={ask} actions={actions} />
+      return <SessionError projectId={projectId} ask={ask} actions={actions} />
     case 'session-cut-off':
       return <SessionCutOff projectId={projectId} ask={ask} actions={actions} />
     case 'side-effects':

@@ -7,17 +7,17 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AskList } from '../../shared/asks/asks'
 import { invoke, subscribe } from '../ipc'
+import { followList } from './ask-drafts'
 
 /** The list of each Project, by Project id; a Project not in it has not been read yet. */
 export const useAskLists = create<{ byProject: Readonly<Record<string, AskList>> }>(() => ({ byProject: {} }))
 
-/** Takes a list of a Project unless the window holds a newer one. */
+/** Takes a list of a Project unless the window holds a newer one; what was typed into an Ask it has no more goes too. */
 export function acceptAskList(list: AskList): void {
-  useAskLists.setState((state) => {
-    const held = state.byProject[list.projectId]
-    if (held !== undefined && held.revision > list.revision) return state
-    return { byProject: { ...state.byProject, [list.projectId]: list } }
-  })
+  const held = useAskLists.getState().byProject[list.projectId]
+  if (held !== undefined && held.revision > list.revision) return
+  followList(list, held)
+  useAskLists.setState((state) => ({ byProject: { ...state.byProject, [list.projectId]: list } }))
 }
 
 let following = false
