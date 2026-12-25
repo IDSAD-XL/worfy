@@ -18,7 +18,7 @@ import {
   codexSandboxPolicy,
   codexSettings,
 } from '../../src/main/vendors/codex/capabilities'
-import { DEFAULT_SETTINGS, OTHER_VENDOR_PRESETS, sessionSettingsSchema } from '../../src/shared/agent/settings'
+import { DEFAULT_SETTINGS, EFFORT_LEVELS, OTHER_VENDOR_PRESETS, sessionSettingsSchema } from '../../src/shared/agent/settings'
 import type { Model } from '../../src/main/vendors/codex/protocol/ts/v2/Model'
 import { codexDriver } from '../../src/main/vendors/codex'
 import { PartNotWired } from '../../src/main/vendors/driver'
@@ -125,7 +125,10 @@ describe('the presets of a Session\'s permission setting', () => {
   // worfy-multi-vendor ticket 25: a Session's settings carry the Vendor's own preset and effort ids.
   it("puts a Session's settings in Codex's terms: a mode of Claude Code becomes its preset, an effort Codex has no name for the default", () => {
     expect(codexSettings(DEFAULT_SETTINGS)).toEqual({ model: null, effort: null, permissionMode: 'full-access' })
-    expect(codexSettings({ model: 'gpt-5.5-codex', effort: 'max', permissionMode: 'acceptEdits' })).toEqual({ model: 'gpt-5.5-codex', effort: null, permissionMode: 'auto' })
+    expect(codexSettings({ model: 'gpt-5.5-codex', effort: 'turbo', permissionMode: 'acceptEdits' })).toEqual({ model: 'gpt-5.5-codex', effort: null, permissionMode: 'auto' })
+    // Codex names `max` itself: a pick of it, made on Codex or saved in Claude Code's terms, stays (worfy-polish 434).
+    expect(codexSettings({ model: null, effort: 'max', permissionMode: 'acceptEdits' })).toEqual({ model: null, effort: 'max', permissionMode: 'auto' })
+    for (const effort of EFFORT_LEVELS) expect(codexSettings({ ...DEFAULT_SETTINGS, effort }).effort, effort).toBe(effort)
     const own = { model: null, effort: 'minimal', permissionMode: 'read-only' }
     expect(codexSettings(own)).toBe(own)
   })
@@ -133,7 +136,7 @@ describe('the presets of a Session\'s permission setting', () => {
   it("takes in a Session's settings every preset id and effort level Codex has, and the settings schema names no other Vendor's", () => {
     expect([...OTHER_VENDOR_PRESETS].sort()).toEqual(CODEX_PERMISSION_PRESETS.map((preset) => preset.id).sort())
     for (const preset of CODEX_PERMISSION_PRESETS) expect(sessionSettingsSchema.safeParse({ ...DEFAULT_SETTINGS, permissionMode: preset.id }).success, preset.id).toBe(true)
-    for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']) expect(sessionSettingsSchema.safeParse({ ...DEFAULT_SETTINGS, effort: level }).success, level).toBe(true)
+    for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) expect(sessionSettingsSchema.safeParse({ ...DEFAULT_SETTINGS, effort: level }).success, level).toBe(true)
   })
 
   it('gives each sandbox mode the policy of a turn: no network, nothing beyond the workspace', () => {
@@ -157,7 +160,7 @@ describe('the models of model/list', () => {
       ...fields,
     }) as Model
   const models = [
-    model('b', ['high', 'ultra', 'low']),
+    model('b', ['high', 'ultra', 'low', 'max']),
     model('a', ['xhigh', 'minimal', 'none', 'turbo'], { isDefault: true }),
     model('hidden', ['medium'], { hidden: true }),
     model('b', ['medium']),
@@ -166,10 +169,10 @@ describe('the models of model/list', () => {
   it('lists the models it does not hide, each once by its model name, and every effort level lowest first, unknown ones after', () => {
     const capabilities = capabilitiesWithModels(models)
     expect(capabilities.models).toEqual([
-      { id: 'b', label: 'B', effortLevels: ['high', 'ultra', 'low'] },
+      { id: 'b', label: 'B', effortLevels: ['high', 'ultra', 'low', 'max'] },
       { id: 'a', label: 'A', effortLevels: ['xhigh', 'minimal', 'none', 'turbo'] },
     ])
-    expect(capabilities.effortLevels).toEqual(['none', 'minimal', 'low', 'high', 'xhigh', 'ultra', 'turbo'])
+    expect(capabilities.effortLevels).toEqual(['none', 'minimal', 'low', 'high', 'xhigh', 'max', 'ultra', 'turbo'])
     expect(capabilitiesSchema.parse(capabilities)).toEqual(capabilities)
     expect({ ...capabilities, models: [], effortLevels: [] }).toEqual(CODEX_CAPABILITIES)
   })
@@ -188,10 +191,12 @@ describe('the models of model/list', () => {
     expect(codexModelOptions(models)).toEqual([
       // Each with the level it runs at while none is picked, for the Session header (worfy-polish 52).
       { value: null, displayName: 'Default (A)', efforts: ['xhigh', 'minimal', 'none'], defaultEffort: 'xhigh' },
-      { value: 'b', displayName: 'B', efforts: ['high', 'low'], defaultEffort: 'high' },
+      { value: 'b', displayName: 'B', efforts: ['high', 'low', 'max'], defaultEffort: 'high' },
       { value: 'a', displayName: 'A', efforts: ['xhigh', 'minimal', 'none'], defaultEffort: 'xhigh' },
     ])
     expect(codexModelOptions(models.filter((each) => !each.isDefault))[0]?.value).toBe('b')
+    // The thread runs at a level of its own (config.toml), whatever the model (worfy-polish 434).
+    expect(codexModelOptions(models, 'low').map((row) => row.defaultEffort)).toEqual(['low', 'low', 'low'])
   })
 
   it('asks a Codex Session for its models: the static capabilities without one, when it fails and when it lists none', async () => {

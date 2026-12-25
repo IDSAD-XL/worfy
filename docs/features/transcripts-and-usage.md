@@ -415,9 +415,10 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   Claude Code answers from earlier data and leaves out a window whose reset has passed. The other two sources leave out a window
   they have no data for, so it stays "no data". The newer word wins: the answer removes a window known before it, and data received
   after it brings the window back. The usage request is skipped while the windows the plan has are fresh.
-- **Codex's windows.** Two sources, both full lists that replace what was known: a background poll at the start and every 30 minutes
+- **Codex's windows.** Two sources: a background poll at the start and every 30 minutes, a full list that replaces what was known
   (it asks the account first and forgets the windows once the user is signed out), and the `account/rateLimits/updated` notification
-  during a Codex Session's turn. They are kept in memory only; `limits.json` keeps Claude's form.
+  during a Codex Session's turn, which is merged into the windows last read: a window it leaves out stays, and one with a `limitId`
+  other than `codex`, the quota of one model, changes nothing. They are kept in memory only; `limits.json` keeps Claude's form.
 - **A Codex turn refused by its Limits** gives a `limit_reached` event before the turn's result: the windows are read again on the
   Session's own app-server, and a used-up window with a reset time is the one to wait for; otherwise it is a quota with nothing to
   wait for.
