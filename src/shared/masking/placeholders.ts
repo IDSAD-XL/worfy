@@ -8,6 +8,13 @@ import { VALUE_TYPES, type ValueType } from './categories'
 export interface PlaceholderTableSnapshot {
   values: Record<string, string>
   foreign: string[]
+  /**
+   * The placeholders of values that only follow another one (`|production` after a password), each with those of the values
+   * it followed (worfy-polish ticket 459). Absent when there are none, as in a table saved before: each value is one by itself then.
+   */
+  rests?: Record<string, string[]>
+  /** The placeholders of passwords, keys and tokens found as a SECRET or hidden by hand later: looked for as one. Absent when there are none. */
+  sought?: string[]
 }
 
 const ONE_PLACEHOLDER = /^‹([A-Z][A-Z_]{0,40})_([0-9]{1,9})›$/
@@ -24,6 +31,12 @@ const CLOSE = '›'
 
 /** A placeholder anywhere in a text: Masking never masks one a second time. */
 export const PLACEHOLDER = /‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›/g
+/** The longest PLACEHOLDER: the brackets, a type of 41 characters, `_` and 9 digits. */
+const LONGEST = 53
+const AT_END = new RegExp(`${PLACEHOLDER.source}$`)
+
+/** The placeholder `text` has right before `end`, if any. */
+export const placeholderBefore = (text: string, end: number): string | undefined => AT_END.exec(text.slice(Math.max(0, end - LONGEST), end))?.[0]
 
 /**
  * The form two spellings of one value share: an email or a name in any case, a card, IBAN or phone with any separators.
@@ -66,6 +79,10 @@ export class PlaceholderTable {
   private readonly counts = new Map<ValueType, number>()
   /** Placeholders that stood in a text of this Session but are no value of this table (a fixture, an older Session). */
   private readonly foreign = new Set<string>()
+  /** The values that only follow another one, and the placeholders of those (PlaceholderTableSnapshot.rests). */
+  private readonly rests = new Map<string, Set<string>>()
+  /** PlaceholderTableSnapshot.sought. */
+  private readonly sought = new Set<string>()
 
   /**
    * Remembers the placeholders of a text of this Session that are not this table's: no value of the Session gets
@@ -81,14 +98,41 @@ export class PlaceholderTable {
    * The placeholder of `value`: the one it already has in this Session — whichever detector found it first, so
    * `TOKEN=x` and `--token x` share it — or the next number of its type that no foreign placeholder took. An own word
    * that has none of its own takes the one of a piece masked by hand (secretAsWord).
+   * `after`: the value is the rest of what a detector read, right after the value of that placeholder. It stays one until
+   * it is found by itself.
    */
-  placeholderFor(type: ValueType, value: string): string {
+  placeholderFor(type: ValueType, value: string, after?: string): string {
     const known = this.known(type, value)
-    if (known !== undefined) return known
+    if (known !== undefined && type === 'SECRET' && after === undefined) this.seek(known)
+    if (known !== undefined) return this.noteRest(known, after, false)
     const placeholder = this.next(type)
     this.byValue.set(valueKey(type, value), placeholder)
     this.keep(type, placeholder, value)
+    return this.noteRest(placeholder, after, true)
+  }
+
+  /** `placeholder`, noted as one of a rest that follows `after`, or, without it, of a value by itself. */
+  private noteRest(placeholder: string, after: string | undefined, isNew: boolean): string {
+    if (after === undefined) this.rests.delete(placeholder)
+    else if (isNew) this.rests.set(placeholder, new Set([after]))
+    else this.rests.get(placeholder)?.add(after)
     return placeholder
+  }
+
+  /** `placeholder` stands for a value that is a SECRET too, whatever detector found it first. */
+  private seek(placeholder: string): void {
+    const type = parsePlaceholder(placeholder)?.type
+    if (type !== undefined && type !== 'SECRET' && VALUE_TYPES[type] === 'secrets') this.sought.add(placeholder)
+  }
+
+  /** The type the value of `placeholder` is looked for by in a later text: a word that was a SECRET as well is looked for as one. */
+  soughtAs(placeholder: string): ValueType | undefined {
+    return this.sought.has(placeholder) ? 'SECRET' : parsePlaceholder(placeholder)?.type
+  }
+
+  /** The placeholders of the values that `placeholder`, one of a rest, followed; undefined for a value by itself. */
+  followed(placeholder: string): ReadonlySet<string> | undefined {
+    return this.rests.get(placeholder)
   }
 
   /**
@@ -96,14 +140,14 @@ export class PlaceholderTable {
    * first seen so, else one of its own, for a text the person may still send as is: `Zorblax` must not come out as
    * `zorblax`. The model never sees two for one value: what is not sent as is goes under first().
    */
-  spelled(type: ValueType, value: string): string {
-    const first = this.placeholderFor(type, value)
+  spelled(type: ValueType, value: string, after?: string): string {
+    const first = this.placeholderFor(type, value, after)
     if (this.values.get(first) === value) return first
     const known = this.bySpelling.get(spellingKey(type, value))
-    if (known !== undefined) return known
+    if (known !== undefined) return this.noteRest(known, after, false)
     const placeholder = this.next(type)
     this.keep(type, placeholder, value)
-    return placeholder
+    return this.noteRest(placeholder, after, true)
   }
 
   /** The one placeholder the model knows the value behind `placeholder` by, whatever its spelling; one of no value here stays. */
@@ -137,9 +181,13 @@ export class PlaceholderTable {
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
   }
 
-  /** The placeholder exactly `value` already has, of whatever type; undefined when it has none. */
+  /** The placeholder exactly `value` already has, of whatever type, for a piece hidden by hand: a SECRET by itself from now on. */
   placeholderOf(value: string): string | undefined {
-    for (const [placeholder, known] of this.values) if (known === value) return placeholder
+    for (const [placeholder, known] of this.values) {
+      if (known !== value) continue
+      this.seek(placeholder)
+      return this.noteRest(placeholder, undefined, false)
+    }
     return undefined
   }
 
@@ -149,7 +197,8 @@ export class PlaceholderTable {
   }
 
   snapshot(): PlaceholderTableSnapshot {
-    return { values: Object.fromEntries(this.values), foreign: [...this.foreign] }
+    const rests = Object.fromEntries([...this.rests].map(([placeholder, after]) => [placeholder, [...after]]))
+    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }) }
   }
 
   /**
@@ -165,18 +214,33 @@ export class PlaceholderTable {
   /**
    * Adds what the table of `snapshot` keeps: its placeholders stand for the same values here, and a new value takes a
    * number above both tables'. What this table has stays: a placeholder of both keeps its value here, and a value of
-   * both the placeholder it has here.
+   * both the placeholder it has here. A rest is one here only while both tables mean the same by what it followed.
    */
   takeOver(snapshot: PlaceholderTableSnapshot): void {
+    const restOf = (placeholder: string): string[] | undefined => {
+      const after = snapshot.rests?.[placeholder]
+      return after?.every((each) => !this.values.has(each) || this.values.get(each) === snapshot.values[each]) ? after : undefined
+    }
     for (const placeholder of snapshot.foreign) if (!this.values.has(placeholder)) this.foreign.add(placeholder)
+    const sought = new Set(snapshot.sought)
     for (const [placeholder, value] of Object.entries(snapshot.values)) {
-      if (this.values.has(placeholder)) continue
+      const after = restOf(placeholder)
+      if (this.values.has(placeholder)) {
+        if (this.values.get(placeholder) === value) {
+          if (after === undefined) this.rests.delete(placeholder)
+          else for (const each of after) this.rests.get(placeholder)?.add(each)
+          if (sought.has(placeholder)) this.seek(placeholder)
+        }
+        continue
+      }
       const parsed = parsePlaceholder(placeholder)
       if (parsed === null) {
         this.foreign.add(placeholder)
         continue
       }
       this.keep(parsed.type, placeholder, value)
+      if (after !== undefined) this.rests.set(placeholder, new Set(after))
+      if (sought.has(placeholder)) this.seek(placeholder)
       // One known already is another spelling of a value (spelled), or a value both tables have.
       if (this.known(parsed.type, value) === undefined) this.byValue.set(valueKey(parsed.type, value), placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))

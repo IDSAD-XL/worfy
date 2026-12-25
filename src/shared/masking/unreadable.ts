@@ -39,8 +39,18 @@ export const storeRefused = (error: unknown): Error =>
     { cause: error },
   )
 
+/** Why a Session is not resumed: its placeholders lie in masking/store.json, which cannot be read. */
+export const notResumed = (error: unknown): Error =>
+  new Error(
+    `The Session was not resumed: worfy could not read its Masking table. ${error instanceof Error ? error.message : String(error)}. See that worfy can read and write the file and try again`,
+    { cause: error },
+  )
+
 /** How the refusal starts, before the reason. */
 export const NOT_MASKED = 'Not sent: worfy could not read the Masking settings of the Project'
+
+/** What a Linked machine is told of that refusal: the reason names a file of the other Machine, and so does the way out. */
+export const NOT_MASKED_THERE = `${NOT_MASKED}. In worfy on the Machine of the Project it can be sent as is, or Masking saved again`
 
 /** Whether `error`, the reason a message was not sent, is that refusal. */
 export const isNotMasked = (error: string): boolean => error.includes(NOT_MASKED)

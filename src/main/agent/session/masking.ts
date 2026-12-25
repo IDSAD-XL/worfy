@@ -55,10 +55,10 @@ import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
 import { findValues, MARK_AFTER_CODE } from '../../../shared/masking/detectors'
-import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
+import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
-import { NOT_MASKED, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
-import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
+import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
+import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import { readAgain, refusedBySystem } from '../../storage/json-file'
@@ -237,14 +237,7 @@ const NEVER_A_COMMAND: ReadonlySet<string> = new Set(['secrets', 'finance'])
  * spelling of a value gets a placeholder of its own (PlaceholderTable.spelled).
  */
 function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean, spelled = false): string {
-  if (settings.mode === 'detect') return text
-  let masked = ''
-  let from = 0
-  for (const value of valuesAround(text, keep, settings, table, command)) {
-    masked += text.slice(from, value.start) + (spelled ? table.spelled(value.type, value.value) : table.placeholderFor(value.type, value.value))
-    from = value.end
-  }
-  return masked + text.slice(from)
+  return settings.mode === 'detect' ? text : replaced(text, valuesAround(text, keep, settings, table, command), table, spelled)
 }
 
 /** The values of `text` maskAround masks by `settings`, in text order: the found ones a kept span leaves alone left out. */
@@ -362,13 +355,16 @@ type KeyText = (key: string, at: number) => string
 /** A made-up value no detector finds by itself: what it is found under is a name of a secret. */
 const NO_VALUE = 'Zx81Qm4wTr7b'
 const SECRETS: ReadonlySet<MaskingCategory> = new Set(['secrets'])
+/** The name that is a word of a test report as well (isWordPass in src/shared/masking/detectors.ts). */
+const WORD_PASS = /^pass$/i
 
 /**
  * The type of `value` as the detectors find it under `name` in a text: a key of JSON, a variable in capitals, a header.
  * Null when they do not. In an object the value is whole, so its quotes, line breaks and spaces do not end it or make
- * a caption of it.
+ * a caption of it. But for the word `pass`: `{ pass: 'All the tests are green' }` says what passed.
  */
 function typeUnder(name: string, value: string): ValueType | null {
+  if (WORD_PASS.test(name) && /\s/.test(value)) return null
   const plain = value.replace(/[\s"'`\\]/g, '_')
   for (const before of [`"${name}": "`, ...(name === name.toUpperCase() ? [`${name}="`] : []), `${name}: "`]) {
     const found = findValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
@@ -393,12 +389,13 @@ function saysSecret(name: string): boolean {
 
 /**
  * `value`, data of the agent's such as a tool's input, with each string and key in it passed through `mask`, at any depth;
- * a string, or the strings of an array, with the key it stands under. A number only under a name of a secret. Copied.
+ * a string, or the strings of an array, with the key it stands under. A number only under a name of a secret, and not a
+ * count of what passed (`{ pass: 1024 }`). Copied.
  * `keyed`: what a key becomes, in place of `mask`.
  */
 export function maskedData(value: unknown, mask: MaskText, name?: string, keyed: KeyText = (key) => mask(key)): unknown {
   if (typeof value === 'string') return mask(value, name)
-  if (typeof value === 'number' && name !== undefined && saysSecret(name)) {
+  if (typeof value === 'number' && name !== undefined && saysSecret(name) && !(WORD_PASS.test(name) && value < 100_000)) {
     const masked = mask(String(value), name)
     return masked === String(value) ? value : masked
   }
@@ -527,6 +524,31 @@ function reach(type: ValueType | undefined, spelling: string): 'nowhere' | 'whol
   return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
 }
 
+/** What stands between the words of a rest. */
+const BETWEEN_WORDS = /[,;&|()[\]{}<>]+/
+/** What starts the next command or the next setting after a value. Another mark (`)battery`) is as likely one of a password. */
+const NEXT_ONE = /^(?:[|;,]|&&)/
+
+/**
+ * Whether `rest`, what a detector read after a value, reads as the text of a shell line or of a list of settings:
+ * `|production`, `;restart`, `;Uid=sa;Pwd=`, `;PORT=5432` (worfy-polish ticket 459). One with a digit elsewhere, with capitals
+ * and small letters mixed, 16 characters long without a mark or with another start than NEXT_ONE may be the second half
+ * of a password, and one with a value under the name of a secret (`;Pwd=hunter`) has a password in it.
+ */
+function readsAsText(rest: string): boolean {
+  const plain = (letters: string, isName: boolean): boolean =>
+    !MIXED_CASE.test(letters) || (isName && (letters.match(/\p{Lu}?\p{Ll}+|\p{Lu}+/gu)?.length ?? 0) * 3 <= letters.length)
+  const words = (text: string, isName: boolean): boolean =>
+    text.length < MIN_LETTERS && /^[\p{L}_.:/'-]*$/u.test(text) && (text.match(/\p{L}+/gu) ?? []).every((letters) => plain(letters, isName))
+  return NEXT_ONE.test(rest) && rest.split(BETWEEN_WORDS).every((piece) => {
+    const at = piece.indexOf('=')
+    const name = piece.slice(0, Math.max(at, 0))
+    const value = piece.slice(at + 1)
+    if (value !== '' && saysSecret(name)) return false
+    return words(name, true) && (/^\d{1,5}$/.test(value) ? at > 0 : words(value, false))
+  })
+}
+
 /** The other spellings of a value of the table: those `normalized` makes one with it. */
 interface Spellings {
   /** The type whose normalized form of a text to look in: the types normalized alike share one. */
@@ -570,6 +592,17 @@ function otherSpellings(type: ValueType, value: string): Spellings | null {
   }
 }
 
+/**
+ * Of a rest that reads as text (readsAsText): the values it followed, in lower case, and their placeholders. It stays hidden
+ * right after one of them, for the two may be one password, or right after another hidden secret.
+ */
+interface Followed {
+  values: ReadonlySet<string>
+  /** The lengths of `values`, each once: many passwords may have the same rest. */
+  lengths: readonly number[]
+  placeholders: ReadonlySet<string>
+}
+
 /** A value of the table as HistoryMasker looks for it. */
 interface KnownValue {
   /** The value as the table has it, or with its whitespace collapsed. */
@@ -583,6 +616,7 @@ interface KnownValue {
   asItIs: boolean
   /** Whether the spelling is looked for as a whole word only (reach). */
   whole: boolean
+  after?: Followed
   /** With other spellings or as a whole word: the spelling, or another one; made when a text first has the value. */
   pattern?: RegExp
 }
@@ -591,7 +625,7 @@ interface KnownValue {
  * A stretch of a text that is hidden, `[start, end)`: a value of the table with its placeholder, or a find of the detectors
  * with its type (`rest`: MaskedValue).
  */
-type Hidden = { start: number; end: number } & ({ placeholder: string } | { type: ValueType; rest?: true })
+type Hidden = { start: number; end: number } & ({ placeholder: string; after?: Followed } | { type: ValueType; rest?: true })
 
 /** A piece of a text being masked: `text` stands for `[start, end)` of it. */
 interface Piece {
@@ -600,6 +634,15 @@ interface Piece {
   end: number
   /** `open`: the text as it is, still searched; `placeholder`: one the text had; `value`: the placeholder of a value found there. */
   is: 'open' | 'placeholder' | 'value'
+  /** Of a value that is a rest: what it followed. */
+  after?: Followed
+}
+
+/** Whether a rest at `start` of `text` stands behind a secret: one it followed before (`after`), or `before`, the placeholder right there. */
+function follows(after: Followed, before: string | undefined, text: string, start: number): boolean {
+  const type = before === undefined ? undefined : parsePlaceholder(before)?.type
+  if (before !== undefined && (after.placeholders.has(before) || (type !== undefined && VALUE_TYPES[type] === 'secrets'))) return true
+  return after.lengths.some((length) => after.values.has(text.slice(Math.max(0, start - length), start).toLowerCase()))
 }
 
 /** `text` in pieces, each placeholder in it one of its own. */
@@ -630,7 +673,8 @@ function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] 
  *
  * - A value is found as the table has it, anywhere or as a whole word, and in another letter case or with other separators where its type
  *   allows it (otherSpellings): `Alice@Example.com` gets the placeholder of `alice@example.com`. A secret that is short
- *   or reads as a word is left to the detectors (reach).
+ *   or reads as a word is left to the detectors (reach), and what a detector read after a value is hidden behind a secret
+ *   only when it reads as text (Followed).
  * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
  *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
  *   With settings that cannot be read no text is shown (NOT_SHOWN): nothing says what to hide, the own words among it.
@@ -645,6 +689,8 @@ export class HistoryMasker {
   private readonly table: PlaceholderTable
   /** The table's values and their placeholders, a longer value first: a value inside another keeps the longer one whole. */
   private readonly known: KnownValue[]
+  /** Those of `known` that are no rests. */
+  private readonly knownAlone: KnownValue[]
   /** The placeholder of each spelling of `known`. */
   private readonly exact = new Map<string, string>()
   private readonly keep: ReadonlySet<string>
@@ -661,7 +707,7 @@ export class HistoryMasker {
     this.before = JSON.stringify(this.table.snapshot())
     const known: KnownValue[] = []
     for (const [own, value] of Object.entries(this.table.snapshot().values)) {
-      const type = parsePlaceholder(own)?.type
+      const type = this.table.soughtAs(own)
       const placeholder = this.table.first(own)
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of [value, collapsed(value)]) {
@@ -669,12 +715,21 @@ export class HistoryMasker {
         const where = reach(type, spelling)
         // Before `exact` takes it: the same word may be a value of another type, which is looked for.
         if (where === 'nowhere') continue
+        const followed = this.table.followed(own)
+        if (followed !== undefined && readsAsText(value)) {
+          const before = [...followed].flatMap((each) => this.table.valueOf(each) ?? [])
+          const values = new Set(before.map((each) => each.toLowerCase()))
+          const after = { values, lengths: [...new Set(before.map(({ length }) => length))], placeholders: new Set([...followed].flatMap((each) => [each, this.table.first(each)])) }
+          known.push({ spelling, placeholder, others: null, asItIs: true, whole: where === 'whole word', after })
+          continue
+        }
         this.exact.set(spelling, placeholder)
         const others = type === undefined ? null : otherSpellings(type, spelling)
         known.push({ spelling, placeholder, others, asItIs: others === null || spelling.includes('\u03a3'), whole: where === 'whole word' })
       }
     }
     this.known = known.sort((a, b) => b.spelling.length - a.spelling.length)
+    this.knownAlone = this.known.filter(({ after }) => after === undefined)
     this.keep = new Set([cwd])
   }
 
@@ -682,21 +737,19 @@ export class HistoryMasker {
    * `text` with each value of the table as its placeholder, and what the detectors find masked. They read the text as it
    * is: a value they find around one of the table (`DB_PASSWORD=Acme-2024` and the word `Acme`) is hidden whole, and one
    * that only overlaps it together with it. A text with a value of the table they read once more with its placeholder in
-   * place: any character of a value may hide another find from them, as the `&` of `Smith & Co` ends a command.
+   * place: any character of a value may hide another find from them, as the `&` of `Smith & Co` ends a command. A rest has
+   * its placeholder there too, though it stays open at the end (joined): it may keep a secret from them all the same.
    * `name`: the key the text stands under in an object (typeUnder).
    */
   text(text: string, name?: string): string {
     if (this.settings === 'unreadable') return text.trim() === '' ? text : NOT_SHOWN
     const pieces = this.knownIn(text)
-    const known = pieces.some(({ is }) => is === 'value')
-    const masked = known ? pieces.map((piece) => piece.text).join('') : text
-    if (this.settings === null) return masked
     const hidden: Hidden[] = this.found(text)
     if (name !== undefined) hidden.push(...this.foundUnder(name, text))
-    if (known) {
-      hidden.push(...inPieces(this.found(masked), pieces))
-      if (hidden.length === 0) return masked
-      for (const { is, start, end, text: placeholder } of pieces) if (is === 'value') hidden.push({ start, end, placeholder })
+    if (pieces.some(({ is }) => is === 'value')) {
+      if (this.settings !== null) hidden.push(...inPieces(this.found(pieces.map((piece) => piece.text).join('')), pieces))
+      for (const { is, start, end, text: placeholder, after } of pieces) if (is === 'value') hidden.push({ start, end, placeholder, after })
+      hidden.push(...this.broken(text, pieces))
     }
     let out = ''
     let from = 0
@@ -726,8 +779,10 @@ export class HistoryMasker {
    * SECRET, the type of a piece hidden by hand: the table knows a card and a phone by their digits alone, and would give a
    * card with an email glued to it the placeholder of the card.
    *
-   * A find that is only a part of the new value goes into the table as well: one reading of a text finds a password alone,
-   * the other one with what stands after it, and a later text may repeat the password alone. The rest of a value does not.
+   * A find that is only a part of the value goes into the table as well: one reading of a text finds a password alone,
+   * the other one with what stands after it, and a later text may repeat the password alone. The rest of a value does not;
+   * where it stands alone, it goes in as what follows the value before it. A rest of the table that stands behind no secret
+   * is text there, and only the values inside it are hidden.
    */
   private joined(text: string, hidden: readonly Hidden[]): { start: number; end: number; placeholder: string }[] {
     const groups: { start: number; end: number; parts: Hidden[] }[] = []
@@ -739,20 +794,56 @@ export class HistoryMasker {
         last.parts.push(each)
       }
     }
-    return groups.map(({ start, end, parts }) => {
-      const whole = parts.filter((part) => part.start === start && part.end === end)
-      const known = whole.find((part) => 'placeholder' in part)
-      if (known !== undefined) return { start, end, placeholder: known.placeholder }
+    const insides = new Map<string, Piece[]>()
+    let last: { end: number; placeholder: string } | undefined
+    return groups.flatMap(({ start, end, parts }) => {
       const value = text.slice(start, end)
-      const type = whole.find((part) => 'type' in part)?.type ?? MANUAL_TYPE
-      const placeholder = this.exact.get(value) ?? this.table.placeholderFor(type, value)
-      for (const part of parts) if ('type' in part && !part.rest) this.table.placeholderFor(part.type, text.slice(part.start, part.end))
-      return { start, end, placeholder }
+      const before = last?.end === start ? last.placeholder : placeholderBefore(text, start)
+      if (parts.every((part) => 'after' in part && part.after !== undefined && !follows(part.after, before, text, start))) {
+        // A rest stands in a text many times: each is searched once.
+        const inside = insides.get(value) ?? this.knownIn(value, this.knownAlone)
+        insides.set(value, inside)
+        return inside.flatMap((piece) => (piece.is === 'value' ? [{ start: start + piece.start, end: start + piece.end, placeholder: piece.text }] : []))
+      }
+      const whole = parts.filter((part) => part.start === start && part.end === end)
+      let placeholder = whole.find((part) => 'placeholder' in part)?.placeholder ?? this.exact.get(value)
+      if (placeholder === undefined) {
+        const alone = parts.every((part) => 'type' in part && part.rest)
+        placeholder = this.table.placeholderFor(whole.find((part) => 'type' in part)?.type ?? MANUAL_TYPE, value, alone ? before : undefined)
+      }
+      for (const part of parts) {
+        if (!('type' in part) || part.rest) continue
+        const found = text.slice(part.start, part.end)
+        if (!this.exact.has(found)) this.table.placeholderFor(part.type, found)
+      }
+      last = { end, placeholder }
+      return [{ start, end, placeholder }]
     })
   }
 
-  /** `text` in pieces, each value of the table in it a piece of its own, a longer value first. */
-  private knownIn(text: string): Piece[] {
+  /**
+   * The secrets of the table in `text` that a longer value of `pieces` broke: it overlaps a part of each and was taken
+   * first. joined() hides both as one; without this the other part of the secret would stay open.
+   */
+  private broken(text: string, pieces: readonly Piece[]): Hidden[] {
+    const taken = pieces.filter(({ is }) => is === 'value')
+    const open = piecesOf(text).filter(({ is }) => is === 'open')
+    return this.knownAlone.flatMap((value) => {
+      if (value.others !== null || !text.includes(value.spelling)) return []
+      let next = 0
+      return open.flatMap((piece) => this.cut(piece, value)).flatMap(({ is, start, end, text: placeholder }) => {
+        if (is !== 'value') return []
+        while (next < taken.length && taken[next]!.end <= start) next++
+        for (let at = next; at < taken.length && taken[at]!.start < end; at++) {
+          if (taken[at]!.start > start || taken[at]!.end < end) return [{ start, end, placeholder }]
+        }
+        return []
+      })
+    })
+  }
+
+  /** `text` in pieces, each value of `known`, the table's, in it a piece of its own, a longer value first. */
+  private knownIn(text: string, known: readonly KnownValue[] = this.known): Piece[] {
     // The normalized forms of the text, each made once. A value masked since still stands in them: its pattern finds nothing.
     const forms = new Map<ValueType, string>()
     const has = ({ as, form }: Spellings): boolean => {
@@ -761,7 +852,7 @@ export class HistoryMasker {
       return whole.includes(form)
     }
     let pieces: Piece[] | null = null
-    for (const value of this.known) {
+    for (const value of known) {
       if ((value.others !== null && has(value.others)) || (value.asItIs && text.includes(value.spelling))) {
         pieces = (pieces ?? piecesOf(text)).flatMap((piece) => (piece.is === 'open' ? this.cut(piece, value) : [piece]))
       }
@@ -782,7 +873,7 @@ export class HistoryMasker {
     }
     const take = (start: number, end: number, placeholder: string): void => {
       open(start)
-      pieces.push({ text: placeholder, start: piece.start + start, end: piece.start + end, is: 'value' })
+      pieces.push({ text: placeholder, start: piece.start + start, end: piece.start + end, is: 'value', after: value.after })
       from = end
     }
     const { spelling, placeholder, others, whole } = value
@@ -818,6 +909,16 @@ export class HistoryMasker {
     return this.settings === 'unreadable' ? shaped(value, shape, text, (_key, at) => `Not shown ${at + 1}`) : shaped(value, shape, text)
   }
 
+  /** Whether each text is NOT_SHOWN: the settings or the table could not be read. */
+  get showsNothing(): boolean {
+    return this.settings === 'unreadable'
+  }
+
+  /** The values of the Session's table, those this masker found included. */
+  get values(): string[] {
+    return Object.values(this.table.snapshot().values)
+  }
+
   /** The real value behind `placeholder` in the Session's table, the values this masker found included; undefined for another's. */
   valueOf(placeholder: string): string | undefined {
     return this.table.valueOf(placeholder)
@@ -844,49 +945,67 @@ export class HistoryMasker {
   }
 }
 
-/** For this long after the system refused the settings for good no other read of settingsToShow for that folder waits. */
+/** For this long after the system refused a file for good no other read of readToShow under that key waits. */
 const NO_WAIT_MS = 5_000
-/** When the system last refused the settings of a folder to settingsToShow for good, by performance.now(). */
+/** The key of the tables: they lie in one file, whatever the Project. */
+const TABLES = 'the tables'
+/** When the system last refused readToShow for good, by its key and performance.now(). */
 const gaveUpAt = new Map<string, number>()
 
 /**
- * The settings `read` gives for the folder `cwd`, for a text that is only shown: on a Linked machine, or in the preview of
- * the input field. Tried again while the system refuses the file (readAgain), but not waited for over and over: each event
- * and each character typed asks for them. By the folder, so a file of one Project does not hurry the read of another's.
+ * What `read` gives, the settings or a table, for a text that is only shown: on a Linked machine, or in the preview of the
+ * input field. Tried again while the system refuses the file (readAgain), but not waited for over and over: each event and
+ * each character typed asks for it. `key`: the folder of the settings, so a file of one Project does not hurry the read of
+ * another's, or TABLES.
  */
-function settingsToShow<T>(cwd: string, read: () => T): T {
+function readToShow<T>(key: string, read: () => T): T {
   try {
-    const settings = readAgain(read, { wait: performance.now() - (gaveUpAt.get(cwd) ?? -Infinity) >= NO_WAIT_MS })
-    gaveUpAt.delete(cwd)
-    return settings
+    const got = readAgain(read, { wait: performance.now() - (gaveUpAt.get(key) ?? -Infinity) >= NO_WAIT_MS })
+    gaveUpAt.delete(key)
+    return got
   } catch (error) {
-    if (refusedBySystem(error)) gaveUpAt.set(cwd, performance.now())
+    if (refusedBySystem(error)) gaveUpAt.set(key, performance.now())
     throw error
   }
 }
 
 /**
- * The settings `read` gives for a text of a Linked machine from the folder `cwd` (settingsToShow). Throws when they hide
+ * The settings `read` gives for a text of a Linked machine from the folder `cwd` (readToShow). Throws when they hide
  * own words that are lost, too: such a text is hidden in Mask whatever the mode. No wait passes that by, so none is noted.
  */
 export function settingsForLinked(cwd: string, read: () => ReadMaskingSettings | null): MaskingSettings | null {
-  const settings = settingsToShow(cwd, read)
+  const settings = readToShow(cwd, read)
   const missing = settings === null ? null : wordsMissing(settings)
   if (missing !== null) throw new Error(missing)
   return settings
 }
 
-/** The HistoryMasker of each Session of the Project at `cwd`, by its settings read once now (see HistoryMasker). */
+/** The store in place of one that cannot be read: no value is known, and nothing is saved. */
+const NO_TABLES: HistoryMasking['store'] = { table: () => new PlaceholderTable(), saveTable: () => undefined }
+
+/**
+ * The HistoryMasker of each Session of the Project at `cwd`, by its settings read once now (see HistoryMasker). One whose
+ * table cannot be read shows no text, on every level: nothing says what was hidden.
+ */
 export function historyMaskers(deps: HistoryMasking, cwd: string): (session: MaskedSession) => HistoryMasker {
+  const unreadable = (session: MaskedSession): HistoryMasker => new HistoryMasker(NO_TABLES, session, cwd, 'unreadable')
   let settings: MaskingSettings | null
   try {
     settings = settingsForLinked(cwd, () => deps.settings(cwd))
   } catch (error) {
     console.warn('[masking] could not read the Masking settings; a Linked machine is shown no text', error)
-    return (session) => new HistoryMasker(deps.store, session, cwd, 'unreadable')
+    return unreadable
   }
   const detect = settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : { ...settings, mode: 'mask' as const }
-  return (session) => new HistoryMasker(deps.store, session, cwd, detect)
+  return (session) => {
+    try {
+      const table = readToShow(TABLES, () => deps.store.table(session))
+      return new HistoryMasker({ table: () => table, saveTable: (of, next) => deps.store.saveTable(of, next) }, session, cwd, detect)
+    } catch (error) {
+      console.warn('[masking] could not read the table of a Session; a Linked machine is shown no text of it', error)
+      return unreadable(session)
+    }
+  }
 }
 
 /** The Masking of one Session: its table, the identifiers it keeps, and whether the model has had MODEL_LINE. */
@@ -917,11 +1036,20 @@ export class SessionMasker {
   ) {
     this.tookOver = node === undefined
     this.keep = new Set([cwd])
-    const hadTable = resume !== undefined && !empty(this.tableOf(resume))
+    const hadTable = resume !== undefined && this.hasTable(resume)
     this.memory = newMaskingMemory(hadTable)
     // A resumed conversation with a table has had the line, unless the table was filled by something else (lineDue).
     this.line = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true ? 'given' : 'due'
     if (resume !== undefined) this.savedAs = resume
+  }
+
+  /** Whether the conversation `resume` has a table. Throws in Masking's words when the store cannot be read: without it nothing says what was masked. */
+  private hasTable(resume: string): boolean {
+    try {
+      return readAgain(() => !empty(this.tableOf(resume)))
+    } catch (error) {
+      throw notResumed(error)
+    }
   }
 
   /**
@@ -950,10 +1078,7 @@ export class SessionMasker {
    */
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
-    if (settings === null) {
-      const notices: string[] = []
-      return { text: this.firstOnesOf(text, choice.reveal, id, notices), attachments: [...attachments], notices }
-    }
+    if (settings === null) return { text: this.firstOnesOf(text, choice.reveal, id), attachments: [...attachments], notices: [] }
     const table = this.readTable(id)
     const before = JSON.stringify(table.snapshot())
     // A value typed beside one sent as is goes as it was typed too: it needs a placeholder of its own spelling.
@@ -964,7 +1089,7 @@ export class SessionMasker {
       if (typeof file === 'string') masked.notices.push(file)
       else masked.attachments.push(file)
     }
-    if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
+    if (JSON.stringify(table.snapshot()) !== before) this.saveNow(id, table)
     return masked
   }
 
@@ -973,13 +1098,13 @@ export class SessionMasker {
    * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). worfy's
    * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. Of a message
    * masked by another table (`choice.maskedIn`: a fresh Session took the queue over) only a placeholder that stands for
-   * the same value here is opened; none is while the table cannot be read, and the message goes.
+   * the same value here is opened; none is while the table cannot be read, and the message goes: `tell` gets the notice.
    */
-  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
-    return this.withModelLine(this.opened(text, id, choice), attachments, choice.override)
+  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}, tell: (notice: string) => void = () => undefined): string {
+    return this.withModelLine(this.opened(text, id, choice, tell), attachments, choice.override)
   }
 
-  private opened(text: string, id: string | null, { maskedIn, reveal = [] }: CarriedMasking): string {
+  private opened(text: string, id: string | null, { maskedIn, reveal = [] }: CarriedMasking, tell: (notice: string) => void): string {
     // The table is read only when there is something to open.
     if (maskedIn === undefined || reveal.length === 0) return text
     try {
@@ -989,6 +1114,7 @@ export class SessionMasker {
       })
     } catch (error) {
       console.warn('[masking] could not read the table of the Session; the values sent as is go as their placeholders', error)
+      if (reveal.some((placeholder) => text.includes(placeholder))) tell('worfy: the values opened in this message could not be read, so the agent gets their placeholders')
       return text
     }
   }
@@ -1024,20 +1150,17 @@ export class SessionMasker {
   /**
    * A paste into the input field (ticket 06), masked into the Session's table at once: by the Project's settings, or
    * by `override`, the level, categories and mode the shield's menu chose for this message, which the Project's
-   * settings never take. Detect only and Masking off give the text as it is, and so do settings that cannot be read: the
-   * text stays in the field then, and its send is refused. Each spelling of a value has a placeholder of its own.
+   * settings never take. Detect only and Masking off give the text as it is, and so do settings that cannot be read and a
+   * table that cannot be read or written: the text stays in the field then, and its send is refused. Each spelling of a value has a placeholder of its own.
    */
   paste(text: string, id: string | null, override?: MaskingOverride): string {
-    let settings: MaskingSettings | null
-    let table: PlaceholderTable
     try {
-      settings = this.settingsNow(override, { pasted: true })
-      if (settings === null) return text
-      table = this.readTable(id)
-    } catch {
-      return text
+      const settings = this.settingsNow(override, { pasted: true })
+      return settings === null ? text : this.maskedPiece(text, id, settings, true, this.readTable(id))
+    } catch (error) {
+      if (error instanceof MaskingUnreadable) return text
+      throw error
     }
-    return this.maskedPiece(text, id, settings, true, table)
   }
 
   /** What is typed into "Other" of a question, masked for the agent, which gets it at once. Throws MaskingUnreadable. */
@@ -1049,7 +1172,7 @@ export class SessionMasker {
   private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean, table: PlaceholderTable): string {
     const before = JSON.stringify(table.snapshot())
     const masked = maskAround(text, this.keep, settings, table, false, spelled)
-    if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
+    if (JSON.stringify(table.snapshot()) !== before) this.saveNow(id, table)
     return masked
   }
 
@@ -1070,8 +1193,15 @@ export class SessionMasker {
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
     const settings = this.settingsNow(choice.override, { shown: true })
     if (settings === null && !hasPlaceholder(text)) return text
-    // Asked at each character typed: read again with no pause.
-    const table = PlaceholderTable.restore(this.readTable(id, false).snapshot())
+    let table: PlaceholderTable
+    try {
+      // Asked at each character typed: read again with no pause.
+      table = PlaceholderTable.restore(this.readTable(id, false).snapshot())
+    } catch (error) {
+      // A message at Off goes without the table, its placeholders as they stand (firstOnesOf, opened).
+      if (settings === null) return text
+      throw error
+    }
     const found = settings === null ? text : maskAround(text, this.keep, settings, table, true, (choice.reveal ?? []).length > 0)
     const masked = revealIn(firstOnes(found, choice.reveal, table), choice.reveal, table)
     return this.modelLineFor(masked, [], choice.override, true)
@@ -1134,15 +1264,14 @@ export class SessionMasker {
 
   /**
    * firstOnes by the Session's table, read only for a text with a placeholder; one that cannot be read leaves the text as
-   * it is, and `notices` tells the person who opened a value of it.
+   * it is. What the person opened is read again at the delivery, which tells of a failure (opened).
    */
-  private firstOnesOf(text: string, reveal: readonly string[] = [], id: string | null, notices: string[]): string {
+  private firstOnesOf(text: string, reveal: readonly string[] = [], id: string | null): string {
     if (!hasPlaceholder(text)) return text
     try {
       return firstOnes(text, reveal, readAgain(() => this.tableFor(id)))
     } catch (error) {
       console.warn('[masking] could not read the table of the Session; the placeholders of the message stay', error)
-      if (reveal.length > 0) notices.push('worfy: the values opened in this message could not be read, so the agent gets their placeholders')
       return text
     }
   }
@@ -1180,14 +1309,14 @@ export class SessionMasker {
    * own word list kept. Null when they turn no category on. Throws MaskingUnreadable when they cannot be read, but for an
    * `override` that hides no own words, as Send as is of the whole message does: the Project says nothing it lacks. So
    * they are when they hide own words and those were lost (wordsMissing).
-   * `shown`: for a text that goes nowhere (settingsToShow). `pasted`: for a paste on its way into the input field, whose
+   * `shown`: for a text that goes nowhere (readToShow). `pasted`: for a paste on its way into the input field, whose
    * `override` leaves lost own words out in a Project that hides none; the message is asked for them at its send.
    */
   private settingsNow(override?: MaskingOverride, { shown = false, pasted = false } = {}): ReadMaskingSettings | null {
     const read = (): ReadMaskingSettings | null => this.deps.settings(this.cwd, this.memory)
     let settings: ReadMaskingSettings | null
     try {
-      settings = shown ? settingsToShow(this.cwd, read) : readAgain(read)
+      settings = shown ? readToShow(this.cwd, read) : readAgain(read)
     } catch (error) {
       if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
@@ -1277,6 +1406,15 @@ export class SessionMasker {
       this.notedAs = id
     } catch (error) {
       console.warn('[masking] could not note the Session on its Node', error)
+    }
+  }
+
+  /** save for a text on its way to the agent: throws MaskingUnreadable, as readTable does. */
+  private saveNow(id: string | null, table: PlaceholderTable): void {
+    try {
+      readAgain(() => this.save(id, table))
+    } catch (error) {
+      throw new MaskingUnreadable(storeRefused(error))
     }
   }
 

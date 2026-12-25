@@ -22,7 +22,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
 import type { SendOptions } from '../../src/main/agent/session/run'
-import { MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
+import { MODEL_LINE, NOT_SHOWN, SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
@@ -112,6 +112,8 @@ interface Answers {
   queue: { id: string; text: string }[]
   /** The Vendor's id of the Session; null while a Codex thread has none. */
   vendorId: string | null
+  /** The id the Session goes by after `/clear`; none before. */
+  renamedTo?: string
   /** The Project's own word list. */
   ownWords: string[]
   /** What the Session does with an action on MCP servers; it is given the names it got. */
@@ -164,7 +166,7 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
       return session
     },
     get: (id: string) => {
-      if (id !== SESSION.id) throw new Error(`No Session ${id}`)
+      if (id !== SESSION.id && id !== answers.renamedTo) throw new Error(`No Session ${id}`)
       return session
     },
     find: (id: string) => (id === SESSION.id ? session : undefined),
@@ -493,18 +495,62 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const b = await started(store)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
-      const table = vi.spyOn(store, 'table').mockImplementation(() => {
-        throw new Error('the store does not answer')
+      Object.defineProperty(b.answers, 'vendorId', {
+        configurable: true,
+        get: () => {
+          throw new Error('the Session does not answer')
+        },
       })
       expect(() => b.sink()(SESSION.id, says(SECRET_TEXT))).not.toThrow()
       expect(eventsOf(b.windowEvents)).toEqual([says(SECRET_TEXT)])
       expect(b.linkedEvents).toEqual([])
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('agent.event was not sent to a Linked machine'), expect.any(Error))
       expect(leaks(warn.mock.calls.map((call) => call.map(String)))).toEqual([])
-      table.mockRestore()
+      Object.defineProperty(b.answers, 'vendorId', { value: SESSION.id })
       b.sink()(SESSION.id, says('again'))
       expect(eventsOf(b.linkedEvents)).toEqual([says('again')])
     } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('with a table that cannot be read each event goes with no text in it, a permission request to answer among them (worfy-polish ticket 459)', async () => {
+    const store = new MaskingStore(file)
+    const b = await started(store)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const table = vi.spyOn(store, 'table').mockImplementation(() => {
+      throw new Error('the store does not answer')
+    })
+    try {
+      const request: AgentEvent = { type: 'permission_request', requestId: 'r1', subject: SECRET_TEXT, toolName: 'Bash', toolUseId: null, input: { command: SECRET_TEXT }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' }] }
+      b.sink()(SESSION.id, says(SECRET_TEXT))
+      b.sink()(SESSION.id, request)
+      expect(eventsOf(b.linkedEvents)).toEqual([
+        says(NOT_SHOWN),
+        { ...request, subject: NOT_SHOWN, toolName: expect.any(String), input: { 'Not shown 1': NOT_SHOWN }, options: [{ id: 'allow', label: expect.any(String), kind: 'allow' }] },
+      ])
+      expect(leaks([b.linkedEvents, warn.mock.calls.map((call) => call.map(String))])).toEqual([])
+      expect(eventsOf(b.windowEvents)).toEqual([says(SECRET_TEXT), request])
+    } finally {
+      table.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('with a table that cannot be written an event goes masked all the same (worfy-polish ticket 459)', async () => {
+    const store = new MaskingStore(file)
+    const b = await started(store)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const save = vi.spyOn(store, 'saveTable').mockImplementation(() => {
+      throw new Error('ENOSPC')
+    })
+    try {
+      b.sink()(SESSION.id, says(SECRET_TEXT))
+      expect(eventsOf(b.linkedEvents)).toEqual([says(`used ${keyPlaceholder} and ‹API_KEY_2›`)])
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('were not saved'), expect.any(Error))
+      expect(leaks(warn.mock.calls.map((call) => call.map(String)))).toEqual([])
+    } finally {
+      save.mockRestore()
       warn.mockRestore()
     }
   })
@@ -650,6 +696,19 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       b.sink()(SESSION.id, { ...KINDS.subagent!, toolUseId: 'agent-1' })
       b.sink()(SESSION.id, delta('anew\nagain\n', 'agent-1'))
       expect(heard(b, 'agent-1').slice(before)).toBe('anew\n')
+    })
+
+    it('`/clear` in the middle of a value leaves the text of a Subagent whole: its rest does not go out alone (worfy-polish ticket 459)', async () => {
+      const b = await started()
+      b.answers.renamedTo = '1e7a5d8f-2222-4333-8444-a55566667777'
+      b.sink()(SESSION.id, delta(`first\nsub ${TOKEN.slice(0, 20)}`, 'agent-1'))
+      b.sink()(b.answers.renamedTo, { type: 'renamed', from: SESSION.id, newConversation: true })
+      b.sink()(b.answers.renamedTo, delta(`${TOKEN.slice(20)}\nmore\n`, 'agent-1'))
+      expect(heard(b, 'agent-1')).toMatch(/^first\nsub ‹API_KEY_\d+›\n$/u)
+      expect(pieceOf(b, TOKEN)).toBe(false)
+      // Nothing of it is left under the old id.
+      b.sink()(SESSION.id, delta('anew\nagain\n', 'agent-1'))
+      expect(heard(b, 'agent-1')).toMatch(/›\nanew\n$/u)
     })
 
     it.each(['closed', 'error'] as const)('a Session in state %s lets go of every text it was writing', async (state) => {

@@ -44,6 +44,8 @@ vi.mock('../../src/renderer/workflow/useWorkflow', async (original) => ({
 
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
 const { NeedsYou, NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
+const { AskProblem } = await import('../../src/renderer/project-panel/AskProblem')
+const { NOT_MASKED_THERE } = await import('../../src/shared/masking/unreadable')
 const { WORK_SECTIONS } = await import('../../src/renderer/project-panel/work-sections')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
 const { useAskDrafts } = await import('../../src/renderer/project-panel/ask-drafts')
@@ -519,6 +521,110 @@ describe('Answer to a Ticket of Waits for you', () => {
 })
 
 // worfy-polish ticket 428.
+describe('an answer Masking could not check (worfy-polish ticket 459)', () => {
+  const REFUSED = 'Not sent: worfy could not read the Masking settings of the Project: settings.json was damaged. Check Masking in Project settings and press Save'
+  const UNMASKED = { masking: { override: { level: 'off', mode: 'mask' } } }
+  const asIs = () => screen.queryByTestId('needs-you-send-as-is')
+  /** `agent.send` refuses until the message goes unmasked. */
+  const refuseMasked = (): void => {
+    refusals['agent.send'] = REFUSED
+  }
+  const type = (words: string) => fireEvent.change(screen.getByTestId('ticket-answer-field'), { target: { value: words } })
+
+  it('has «Send as is» beside the reason, which sends the same message unmasked', async () => {
+    refuseMasked()
+    await mount([ticketAsk()])
+    expect(asIs()).toBeNull()
+    type('The data folder.')
+    await click(screen.getByTestId('ticket-answer-send'))
+    expect(screen.getByRole('alert').textContent).toBe(`The answer did not go: ${REFUSED} Send as is`)
+    expect(sent('asks.answerSent')).toEqual([])
+    delete refusals['agent.send']
+    await click(asIs()!)
+    const [first, second] = sent('agent.send') as object[]
+    expect(first).not.toHaveProperty('masking')
+    expect(second).toEqual({ ...first, ...UNMASKED })
+    expect(screen.getByTestId('ticket-answer-sent').getAttribute('data-state')).toBe('sent')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('sends the words as they stand by then, and nothing without words', async () => {
+    refuseMasked()
+    await mount([ticketAsk()])
+    type('The data folder.')
+    await click(screen.getByTestId('ticket-answer-send'))
+    type('')
+    expect(asIs()).toBeNull()
+    type('The Project.')
+    await click(asIs()!)
+    const messages = sent('agent.send') as { text: string }[]
+    expect(messages[1]!.text.endsWith("The owner's words:\nThe Project.")).toBe(true)
+  })
+
+  it('sends the option that was chosen, and «Done», not the words of the field; once these change, the words', async () => {
+    refuseMasked()
+    screenState.model = { ...MODEL, tickets: [{ ...MODEL.tickets[0]!, question: 'Which folder?', options: ['The data folder', 'The Project'], waits: 'owner' }] } as unknown as WorkflowModel
+    await mount([{ ...ticketAsk(), form: 'question', text: 'Which folder?' }])
+    type('a note not sent')
+    await click(screen.getAllByTestId('ticket-option')[1]!)
+    await click(asIs()!)
+    const [first, second] = sent('agent.send') as { text: string }[]
+    expect(second).toEqual({ ...first, ...UNMASKED })
+    expect(second!.text).toContain('The Project')
+    expect(second!.text).not.toContain('a note not sent')
+    type('my own words')
+    await click(asIs()!)
+    expect((sent('agent.send') as { text: string }[])[2]!.text).toContain('my own words')
+
+    cleanup()
+    screenState.model = { ...MODEL, tickets: [{ ...MODEL.tickets[0]!, action: 'Pass item 2', waits: 'owner' }] } as unknown as WorkflowModel
+    useAskDrafts.setState({ byProject: {}, picks: {} })
+    asked.length = 0
+    await mount([{ ...ticketAsk(), form: 'action', text: 'Pass item 2' }])
+    await click(screen.getByRole('button', { name: 'Done' }))
+    await click(asIs()!)
+    const done = sent('agent.send') as object[]
+    expect(done).toHaveLength(2)
+    expect(done[1]).toEqual({ ...done[0], ...UNMASKED })
+  })
+
+  it('has it for no other refusal', async () => {
+    refusals['agent.send'] = 'The Session is closed'
+    await mount([ticketAsk()])
+    type('The data folder.')
+    await click(screen.getByTestId('ticket-answer-send'))
+    expect(screen.getByRole('alert').textContent).toBe('The answer did not go: The Session is closed')
+    expect(asIs()).toBeNull()
+  })
+
+  it('has none in a window of a Linked machine, whose message main never sends unmasked: the reason says where to', () => {
+    window.history.replaceState(null, '', '/?machine=machine-a')
+    try {
+      render(<AskProblem problem={`The answer did not go: ${NOT_MASKED_THERE}`} asIs={() => undefined} />)
+      expect(screen.getByRole('alert').textContent).toBe(`The answer did not go: ${NOT_MASKED_THERE}`)
+      expect(NOT_MASKED_THERE).toContain('In worfy on the Machine of the Project it can be sent as is')
+      expect(asIs()).toBeNull()
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
+  it('the question of a Session has it on its card here too', async () => {
+    refusals['agent.answerQuestion'] = REFUSED
+    answers['agent.requests'] = () => ({ requests: [questionRequest('q-1')] })
+    await mount([question('s-1', 'q-1')])
+    const card = within(section()!).getByTestId('question-card')
+    fireEvent.change(within(card).getByTestId('question-other'), { target: { value: 'ask Kestrel' } })
+    await click(within(card).getByTestId('question-submit'))
+    delete refusals['agent.answerQuestion']
+    await click(within(card).getByTestId('question-send-as-is'))
+    expect(sent('agent.answerQuestion')).toEqual([
+      { sessionId: 's-1', requestId: 'q-1', answers: [{ selected: [], other: 'ask Kestrel' }] },
+      { sessionId: 's-1', requestId: 'q-1', answers: [{ selected: [], other: 'ask Kestrel' }], asIs: true },
+    ])
+  })
+})
+
 describe('the Ask the person is at stays, and so does what they typed', () => {
   const TICKET = 'ticket:worfy-memory/04:answer'
   const WORDS = 'The data folder of the Project, never the repository.'

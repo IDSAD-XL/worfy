@@ -23,6 +23,7 @@ import type { MessageMaskingChoice } from '../../src/shared/ipc/agent'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { NOT_MASKED_THERE } from '../../src/shared/masking/unreadable'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
 
@@ -1435,13 +1436,14 @@ describe('a window on a Linked machine (worfy-polish ticket 309)', () => {
     expect(sent.map((each) => [each.text, each.masking])).toEqual([['typed before', undefined]])
   })
 
-  it('says why a message was refused, with no «Send as is», which main would refuse (worfy-polish ticket 427)', async () => {
+  it('says why a message was refused and where it can be sent, with no «Send as is», which main would refuse (worfy-polish tickets 427 and 459)', async () => {
     window.history.replaceState(null, '', '/?machine=machine-a')
-    const { field, type, send } = await mount(['Not sent: worfy could not read the Masking settings of the Project'], { shielded: false })
+    const { field, type, send } = await mount([NOT_MASKED_THERE], { shielded: false })
     await type('hello')
     await send()
     expect(field.value).toBe('hello')
-    expect(screen.getByTestId('input-error').textContent).toBe('Not sent: worfy could not read the Masking settings of the Project')
+    expect(screen.getByTestId('input-error').textContent).toBe(NOT_MASKED_THERE)
+    expect(NOT_MASKED_THERE).toBe('Not sent: worfy could not read the Masking settings of the Project. In worfy on the Machine of the Project it can be sent as is, or Masking saved again')
     expect(screen.queryByTestId('input-send-as-is')).toBeNull()
   })
 })

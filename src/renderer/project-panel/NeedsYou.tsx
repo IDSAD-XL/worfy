@@ -46,10 +46,12 @@ import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { PermissionCard } from '../session/PermissionCard'
 import { QuestionCard } from '../session/QuestionCard'
+import { MASKING_OFF } from '../session/composer/masking-input'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { AskProblem } from './AskProblem'
 import { chooseAsk, useAskDrafts, useAskProblem, useAskSending, useAskWords } from './ask-drafts'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
@@ -191,7 +193,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   const [details, setDetails] = useState(false)
   // The revision of the list that stood when «Sent» was kept from here; null: none.
   const [sentIn, setSentIn] = useState<number | null>(null)
-  const [problem, setProblem] = useAskProblem(projectId, ask.id)
+  const [problem, setProblem, refused] = useAskProblem(projectId, ask.id)
   const field = useId()
   const detailsId = useId()
   if (target === null) return null
@@ -209,7 +211,8 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   // Ticket that waits for the owner again has the same Ask id, and must offer the field again.
   const sent = ask.sent?.state ?? (sentIn === revision ? 'sent' : null)
 
-  const deliver = async (text: string): Promise<void> => {
+  /** `asIs`: unmasked, which the person chose after a refusal. */
+  const deliver = async (text: string, { asIs = false } = {}): Promise<void> => {
     if (sending) return
     if (orchestrator === null) {
       setProblem('The Orchestrator is not running: open it and send again')
@@ -218,10 +221,10 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
     const shown = revision
     setSending(true)
     setProblem(null)
-    const result = await invoke('agent.send', { sessionId: orchestrator, text, attachments: [] })
+    const result = await invoke('agent.send', { sessionId: orchestrator, text, attachments: [], ...(asIs ? { masking: { override: MASKING_OFF } } : {}) })
     if (!result.ok) {
       setSending(false)
-      setProblem(sendProblem(result.error, `The answer did not go: ${result.error}`))
+      setProblem(sendProblem(result.error, `The answer did not go: ${result.error}`), text)
       return
     }
     const marked = await invoke('asks.answerSent', { projectId, epic: target.epic, num: target.num })
@@ -231,8 +234,8 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
     if (marked.ok) setSentIn(shown)
     else setProblem(`The answer went to the Orchestrator, but «Sent» was not kept: ${marked.error}`)
   }
-  const send = (): void => {
-    if (words.trim() !== '') void deliver(ticketAnswerMessage(answered, words, running))
+  const send = ({ asIs = false } = {}): void => {
+    if (words.trim() !== '') void deliver(ticketAnswerMessage(answered, words, running), { asIs })
   }
   const choose = (option: string): void => void deliver(ticketAnswerMessage(answered, option, running, 'choice'))
   const done = (): void => void deliver(ticketActionDoneMessage(answered, running))
@@ -335,7 +338,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, send)}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, () => send())}>
               Send
             </button>
           </div>
@@ -357,9 +360,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
         </div>
       ) : null}
       {problem !== null ? (
-        <p className="w-needs-you__problem" role="alert">
-          {problem}
-        </p>
+        <AskProblem problem={problem} asIs={sending ? null : refused !== null ? () => void deliver(refused, { asIs: true }) : words.trim() === '' ? null : () => send({ asIs: true })} />
       ) : null}
     </div>
   )
