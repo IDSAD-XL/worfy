@@ -1038,7 +1038,7 @@ describe('history: deleting to the trash', () => {
   const milk = layoutNodeOf({ id: '7c1e', kind: 'note', data: { text: '\nBuy milk\nand bread' } })
   const AGAIN = 'is on the Canvas again; delete it, then restore this one from the Trash'
   it.each([
-    ['a Session by the title it shows', session, null, (): string => 'Fix the login', `Node session:3f2a ${AGAIN}`, `Session “Fix the login” ${AGAIN}`],
+    ['a Session by the title the Trash shows', session, 'Fix the login', undefined, `Node session:3f2a ${AGAIN}`, `Session “Fix the login” ${AGAIN}`],
     ['a Note by its first line', milk, null, undefined, `Node 7c1e ${AGAIN}`, `Note “Buy milk” ${AGAIN}`],
     ['a Card by the title of its page', layoutNodeOf({ id: 'c1', kind: 'card', data: { title: 'old', cardId: 'plan' } }), 'Plan', undefined, 'A Card with id plan exists again; delete it before restoring', 'Card “Plan” exists again; delete it before restoring'],
     ['a Node without a title by its kind', layoutNodeOf({ id: 't1', kind: 'terminal' }), null, (): null => null, `Node t1 ${AGAIN}`, `this Terminal ${AGAIN}`],
@@ -1046,6 +1046,27 @@ describe('history: deleting to the trash', () => {
     ['the Node in the words of an older worfy', milk, null, undefined, 'The Layout has a Node with id 7c1e again; remove it before restoring', 'The Layout has Note “Buy milk” again; remove it before restoring'],
   ] as const)('the toast of a refused ⌘Z of a deletion names %s, never by its id', async (_what, node, title, titleOf, restore, says) => {
     await trashRecorded(PROJECT, node.id, refusing(node, title, { restore }, titleOf))
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe(`Undo did not finish: ${says}`)
+  })
+
+  it('a deletion sends the name of the Session to main, and a refused ⌘Z says the name the Trash shows, not one it got since', async () => {
+    let name = 'Fix the login'
+    const trash = refusing(session, 'Fix the login', { restore: `Node session:3f2a ${AGAIN}` }, () => 'Session 3f2a')
+    const put = vi.spyOn(trash, 'put')
+    await trashRecorded(PROJECT, session.id, { ...trash, put: trash.put, nameOf: () => name })
+    expect(put.mock.calls).toEqual([[PROJECT, session.id, undefined, 'Fix the login']])
+    name = 'Fix the sign-in'
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe(`Undo did not finish: Session “Fix the login” ${AGAIN}`)
+  })
+
+  it.each([
+    ['an older worfy kept no name: by the name it has now', 'Fix the login', `Session “Fix the login” ${AGAIN}`],
+    ['it has no name: without the id its Node shows', null, `this Session ${AGAIN}`],
+  ])('a refused ⌘Z of the deletion of a Session whose entry has no title: %s', async (_what, name, says) => {
+    const trash = refusing(session, null, { restore: `Node session:3f2a ${AGAIN}` }, () => 'Session 3f2a')
+    await trashRecorded(PROJECT, session.id, { ...trash, nameOf: () => name })
     expect(await history().undo()).toBe(false)
     expect(refusedText()).toBe(`Undo did not finish: ${says}`)
   })

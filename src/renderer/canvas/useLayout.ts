@@ -149,17 +149,26 @@ export function screenChannel(projectId: string, { onRefused, fallback }: Screen
   }
 }
 
+const pathOf = (projectId: string): string | undefined => projectsNow()?.projects.find(({ id }) => id === projectId)?.path
+
 /** The title a Session Node shows (nodes/SessionNode.tsx); null for a Node of another kind. */
 function sessionTitle(projectId: string, node: LayoutNode): string | null {
-  const root = projectsNow()?.projects.find(({ id }) => id === projectId)?.path
+  const session = readWorfySessionNodeData(node.data) ?? readSessionNodeData(node.data)
+  if (node.kind !== SESSION_KIND || session === null || pathOf(projectId) === undefined) return null
+  return sessionName(projectId, node) ?? worfySessionTitle(session.sessionId, [])
+}
+
+/** The name in that title, which the Trash keeps; null where the title is "New session" or the id of a Session without a name. */
+export function sessionName(projectId: string, node: LayoutNode): string | null {
+  const root = pathOf(projectId)
   if (node.kind !== SESSION_KIND || root === undefined) return null
   const { live, history } = claudeHomeNow(root)
   const own = readWorfySessionNodeData(node.data)
-  if (own !== null) return worfySessionTitle(own.sessionId, history)
+  if (own !== null) return history.find(({ sessionId }) => sessionId === own.sessionId)?.title ?? null
   const outside = readSessionNodeData(node.data)
   if (outside === null) return null
   const same = ({ sessionId }: { sessionId: string }): boolean => sessionId === outside.sessionId
-  return live?.find(same)?.name ?? history.find(same)?.title ?? outside.name ?? worfySessionTitle(outside.sessionId, [])
+  return live?.find(same)?.name ?? history.find(same)?.title ?? outside.name ?? null
 }
 
 /** The Layout of a Project as main last sent it, or undefined before main has answered. */

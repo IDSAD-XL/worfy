@@ -1,5 +1,6 @@
 // The list of the Trash popover (src/renderer/canvas/overlays/TrashPopover.tsx): what a row calls a deleted Node.
-// A person never reads an id: a Node without a title, a Session among them, is named by its kind (worfy-polish ticket 412).
+// A person never reads an id: a Node without a title, a nameless Session among them, is named by its kind (worfy-polish
+// ticket 412); a Session with a name by the name it had on the Canvas (ticket 418).
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -37,6 +38,8 @@ it.each([
   ['note', null, 'Note', 'without a title', 'Note without a title'],
   ['image', null, 'Image', 'without a title', 'Image without a title'],
   ['card', 'Plan', 'Card', 'Plan', 'Plan'],
+  ['terminal', null, 'Terminal', 'without a title', 'Terminal without a title'],
+  ['session', 'Fix the login', 'Session', 'Fix the login', 'Fix the login'],
 ])('a row of a %s with the title %s reads "%s %s" and its tooltip "%s", with no id in either', async (kind, title, label, name, tooltip) => {
   entries = [entry(kind, title)]
   render(

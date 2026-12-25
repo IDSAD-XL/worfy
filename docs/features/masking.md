@@ -179,6 +179,7 @@ Masked there too, each by the table of the Session it is about, else by the Proj
 - the Assistant's items;
 - why an Autopilot run stopped, its background tasks and its calls that brought no result;
 - the name of a live Session of a terminal, in the Sessions of a Project and in the list of Projects of the sidebar;
+- the name of a deleted Session in the Trash; when it was cut to fit, its last word is left out there;
 - on the Work track the names of Sessions and of their Subagents, and why a source has no data;
 - in the Start Autopilot window what the Orchestrator runs in the background;
 - the prompt of a Schedule, and why a run of it failed, was skipped or waits;
