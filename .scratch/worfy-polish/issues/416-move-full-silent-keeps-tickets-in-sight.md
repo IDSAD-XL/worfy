@@ -32,7 +32,10 @@ Red test-ы пунктов 1–3: `worfy-orch/scans/archive/move-main.test.ts.tx
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления; для пункта 1 также squash-merge, свои commit-ы поверх main, чужая ветка, нет `origin`, `local-green`, файл удалён в main. Отказ ничего не пишет на диск и не делает commit-ов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/contract/profile-move-main.test.ts test/unit/edit-profile.test.tsx` exit 0, the new tests with `--repeats 9` exit 0; the three tests of the scan on the base exit 1 · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
 - [ ] Прежние test-ы переноса, Profile и правок Epic зелёные, mutant-ы красные. `docs/features` о режимах говорит то же, что код.
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set-move.test.sh` exit 0, `bash harness/bin/tests/profile-set-move-recover.test.sh` exit 0; mutants of the new conditions red · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
+  - evidence: gate pass · `gate fast` exit 0 · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -42,3 +45,27 @@ Red test-ы пунктов 1–3: `worfy-orch/scans/archive/move-main.test.ts.tx
 - `src/main/ipc/epic.ts` — `unsavedEdits`
 - `src/main/workflow/main-ref.ts` — какую main читает окно
 - `src/renderer/projects/EditProfile.tsx` — `move`
+
+## Итог
+
+Дефекты 1–3 подтвердились: три test-а scan-а на базе красные. Пункты 4 и 5 подтверждены своими test-ами.
+
+1. **Папка отстала от main.** Перенос в Silent mode отказывает до первой записи: сколько файлов, первые пять имён, команда (`git pull origin main` или
+   `git merge main`). Правило из «Что делаем» уточнено в двух местах:
+   - оно отказывало бы ветке, которую влили squash-ем, а потом продолжили. Теперь такая ветка не отстаёт, если версия main есть в её прошлом;
+   - оно пропускало бы ветку с влитым Ticket-ом, который main потом откатил: main снова как в merge-base, а в папке осталась снятая версия. Теперь это отказ.
+2. **Возврат в Full mode.** Форма называет ветку, где лежит commit, и main, где его ещё нет; то же коротко сказано в подтверждении. Это считает приложение
+   той же функцией, которой окно выбирает main, поэтому работает и с прежней версией Harness. С `local-green` на main окно читает папку, и строки нет.
+3. **Правки обзора без Save.** Отказ с их числом; сами правки остаются. Отправленная через Save, но ещё не влитая правка тоже считается.
+4. **Фоновая задача.** Признак есть в main process: `Session.backgroundTasks()`, его же ждёт «Restart when idle». Держит перенос в обе стороны.
+5. **`docs/adr` и `docs/ADR`.** Отказ с обоими именами, в обе стороны.
+
+Что стоит знать:
+
+- Своё удаление файла в ветке, ещё не влитое в main, перенос не останавливает: Ticket, который окно показывало из main, после переноса не виден.
+- Если ветка сама вернулась к версии, которую main уже сменил, будет отказ. После `git pull` он снимается.
+- Main берётся такой, какой её оставил последний fetch.
+- Если main не читается или с `local-green` папка стоит на main, обзор правок не показывает, а перенос всё равно откажет, пока их текста нет в папке.
+  Увидеть их можно, когда окно снова читает main.
+- Project, записанный в списке путём через ссылку, раньше не находил на время переноса своих наблюдений за документами (по коду). Теперь находит, и правки тоже.
+- Подтверждение переноса живёт в `src/renderer/projects/MoveWorkflow.tsx`, поэтому правка и там.

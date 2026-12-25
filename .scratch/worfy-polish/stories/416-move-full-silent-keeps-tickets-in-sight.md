@@ -1,0 +1,141 @@
+# Code story — worfy-polish 416: Перенос Full ↔ Silent: отставший checkout, commit вне main и несохранённые правки не прячут Tickets
+
+Kind: pr · Epic: worfy-polish · Ticket: 416 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Окно в Full mode показывает `origin/main`, а перенос берёт файлы checkout-а. Папка отстала от main, и после «Moved to Silent mode» Tickets возвращались в
+старое состояние или пропадали. Обратный перенос делал commit, которого в main ещё нет, и список был пуст без объяснения. Правка обзора Epic-а без Save
+после переноса не показывалась.
+
+- Требование: [Что происходит](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-происходит)
+
+## 2. Какой checkout отстал от main
+
+Code: `harness/lib/workflow-move.cjs:270-289` · key lines: 276, 287, 288
+
+```js
+function behindMain(repo, profile, rels) {
+    const main = mainBranch(repo, profile)
+    if (main === null || rels.length === 0) return null
+    const head = headOf(repo)
+    const here = head === null ? new Map() : filesAt(repo, head, rels)
+    const there = filesAt(repo, main.sha, rels)
+    const differ = [...new Set([...there.keys(), ...here.keys()])].filter((f) => here.get(f) !== there.get(f))
+    if (differ.length === 0 || head === null) return { main, files: differ }
+    const common = git(repo, ["merge-base", "--all", head, main.sha])
+    // Exit 1: no common commit.
+    if (common.status !== 1) must(common, `git merge-base in ${repo}`)
+    const bases = common.stdout.split("\n").filter(Boolean)
+    if (bases.length === 0) return { main, files: differ }
+    const atBases = bases.map((sha) => filesAt(repo, sha, rels))
+    const ofMain = versionsIn(repo, `${head}..${main.sha}`, rels, true)
+    const ofHead = versionsIn(repo, `${main.sha}..${head}`, rels, false)
+    const has = (versions, file, blob) => versions.get(file)?.has(blob) ?? false
+    const knows = (file, blob) => atBases.some((files) => files.get(file) === blob) || has(ofHead, file, blob)
+    return { main, files: differ.filter((f) => has(ofMain, f, here.get(f)) || !knows(f, there.get(f))) }
+}
+```
+
+- Что делает: сравнивает blob-ы файлов под путями workflow в HEAD и в main. Файл с разницей отстал, если версии main не было в прошлом этой ветки или если версия checkout-а — та, которую main уже имел и сменил.
+- Почему здесь: ticket называет `planMove`, а он только читает, поэтому отказ приходит до marker-а, копий и commit-ов. Правило ticket-а (main отличается и от HEAD, и от merge-base) уточнено в двух местах: ветка, влитая squash-ем и продолженная, получала бы ложный отказ, а влитый Ticket, который main потом откатил, проходил бы.
+- Без него: в Workflow folder уезжают старые версии, а новые остаются только в истории main.
+- Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
+- Риски и пробелы test-ов: main берётся такой, какой её оставил последний fetch. Своё удаление файла в ветке отставанием не считается. Если ветка сама вернулась к версии, которую main уже сменил, перенос откажет, пока main не влит.
+
+## 3. Один путь под двумя именами в git
+
+Code: `harness/lib/workflow-move.cjs:471-478` · key lines: 471, 473
+
+```js
+        const twin = listFiles(source, `:(icase,literal)${pair.rel}`).find((f) => f !== pair.rel && !f.startsWith(`${pair.rel}/`))
+        if (twin !== undefined)
+            problems.push(`git lists files under ${pair.rel} and under ${twin.slice(0, pair.rel.length)} in ${sourceSide}, names that differ only in case: the move would leave the second ones behind. Bring them under one name in git, the one in the Profile`)
+        const there = (file) => path.join(target, ...file.split("/"))
+        // A system file takes no place, but the move does not write over one either: the rollback would delete it.
+        const taken = isTaken(there(pair.to)) ? pair.to : files.map((f) => pair.to + f.slice(pair.rel.length)).find((f) => fs.existsSync(there(f)))
+        if (taken !== undefined) problems.push(`${taken} is already in ${targetSide}: nothing is moved over it`)
+        moves.push({ ...pair, files })
+```
+
+- Что делает: ищет в index-е тот же путь без учёта регистра и отказывает с обоими именами.
+- Почему здесь: рядом стоит прежний отказ про другое имя в git; ticket просит такой же.
+- Без него: файлы под `docs/ADR` остаются в репозитории, а перенос о них молчит.
+- Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
+- Риски и пробелы test-ов: если под именем из Profile в git нет ничего, а диск различает регистр, перенос идёт, как и раньше.
+
+## 4. Session с фоновой задачей и правки без Save
+
+Code: `src/main/ipc/profile-edit.ts:438-454` · key lines: 444, 449
+
+```ts
+      const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)))
+      const working = here.filter((session) => AT_WORK.includes(session.state))
+      if (working.length > 0) {
+        return { status: 'refused', reason: `a Session of the Project is at work (${working.length === 1 ? 'one Session' : `${working.length} Sessions`}): let it finish or close it, then move the files` }
+      }
+      // Its turn ended, and what it left running (a background Subagent, a command) may still write files.
+      const background = here.filter((session) => (session.backgroundTasks ?? 0) > 0)
+      if (background.length > 0) {
+        return { status: 'refused', reason: `${background.length === 1 ? 'a Session of the Project has' : `${background.length} Sessions of the Project have`} a background task running: let it finish or stop it, then move the files` }
+      }
+      if (to === 'silent') {
+        const unsaved = await unsavedEdits(checked)
+        if (unsaved > 0) {
+          return { status: 'refused', reason: `the Epic overview has ${unsaved === 1 ? '1 edit that is' : `${unsaved} edits that are`} not in the main branch, and Silent mode does not show ${unsaved === 1 ? 'it' : 'them'}: Save ${unsaved === 1 ? 'it' : 'them'} there and wait for the merge, or Discard, then move the files` }
+        }
+      }
+      const watchAgain = await holdWatches(checked)
+```
+
+- Что делает: после прежнего отказа для работающей Session отказывает, если у Session этого Project-а есть живые фоновые задачи, а на пути в Silent mode — если в `epic-edits.json` есть правки, которых нет в main.
+- Почему здесь: об этом знает только приложение; скрипт Harness-а ещё не запущен, и папки ещё наблюдаются.
+- Без него: фоновый Subagent пишет в папку, из которой файлы уезжают, а набранный человеком текст пропадает из вида.
+- Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
+- Риски и пробелы test-ов: правка, набранная во время самого переноса, не проверяется. Настоящая Session с фоновой задачей не запускалась, число задач в test-е подставное.
+
+## 5. Commit переноса, которого ещё нет в main
+
+Code: `src/main/ipc/profile-edit.ts:324-331` · key lines: 326, 327
+
+```ts
+async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<{ branch: string; main: string } | null> {
+  const source = await resolveSource(root, await layouts.get(root), { details: false })
+  if (source.kind === 'tree') return null
+  const has = await runGit(root, ['merge-base', '--is-ancestor', 'HEAD', source.sha]).then(() => true, () => false)
+  if (has) return null
+  const branch = (await runGit(root, ['symbolic-ref', '--short', 'HEAD'])).trim()
+  return { branch, main: source.ref.replace(/^refs\/(?:heads|remotes)\//u, '') }
+}
+```
+
+- Что делает: после переноса спрашивает, откуда окно теперь читает Tickets, и содержит ли та ветка commit. Если нет, форма называет обе ветки.
+- Почему здесь: `resolveSource` — тот же выбор main, что у окна, поэтому `local-green` на main ничего лишнего не говорит. Почему ответ считает приложение, а не Harness: так он есть и с прежней версией Harness.
+- Без него: форма говорит об успехе, а список Tickets пуст.
+- Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
+- Риски и пробелы test-ов: если git не ответил, форма молчит об этом, потому что файлы уже переехали.
+
+## 6. Что сознательно не меняли
+
+Перенос не делает fetch и ничего не push-ит, а правки в `epic-edits.json` не удаляет. `profile-set --move` из командной строки не знает о Session и о правках обзора.
+
+## 7. Как проверено
+
+- `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/contract/profile-move-main.test.ts --repeats 9` по новым test-ам — exit 0; три test-а scan-а до исправления красные.
+- `bash harness/bin/tests/profile-set-move.test.sh`, `bash harness/bin/tests/profile-set-move-recover.test.sh` — exit 0.
+- Mutant-ы на новые условия красные. gate fast — exit 0.
+- Windows, настоящий Claude Code и e2e не проверялись.
+
+## Проверить себя
+
+### 1. Ветка Ticket-а влита squash-ем, и после этого в ней сделан ещё один commit того же файла. Почему перенос не отказывает?
+Ответ: Версия main есть среди версий файла в этой ветке: ветка её уже имела и пошла дальше.
+Строки: `harness/lib/workflow-move.cjs:287-288`
+
+### 2. Main влил Ticket и откатил его, так что файл в main снова как в merge-base. Что останавливает перенос ветки с влитой версией?
+Ответ: Версия checkout-а есть среди тех, которые main имел после merge-base и сменил.
+Строки: `harness/lib/workflow-move.cjs:288-288`
+
+### 3. Почему с `local-green` на main форма не говорит, что commit-а нет в main?
+Ответ: Окно показывает саму папку, источник — рабочее дерево, и commit виден сразу.
+Строки: `src/main/ipc/profile-edit.ts:325-326`
