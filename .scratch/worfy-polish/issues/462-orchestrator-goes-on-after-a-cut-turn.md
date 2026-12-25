@@ -1,7 +1,8 @@
 # 462 — Продолжение Epic-а после оборванного хода: пауза, падение, Masking
 
 Type: task
-Status: claimed 2026-12-25T19:11Z
+Status: done 2026-12-25T22:53Z
+PR: #3483
 Branch: worfy-polish/462
 Blocked by: 447
 Source: review 447 (раунды 3 и 4), 2026-12-25; каждый пункт показан probe-ом reviewer-а
@@ -24,10 +25,13 @@ Source: review 447 (раунды 3 и 4), 2026-12-25; каждый пункт п
 - [ ] Test-ы на каждый пункт, красные без исправления, через настоящую сборку приложения (`test/contract/app-orchestrators-pause.test.ts`); пункт 5 с Masking на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; without the fix 10 tests red on the simpler version, 9 on main · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/contract/masking-unreadable.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; 12 of the 14 tests added after the review red on ee2cca847 · mac - · eb1e961a8ad8ddbf029b2adf44dfab5b06a78d43
+  - evidence: review pass · PR #3479 · - - · d033dd129c213043023b201049c5a8a9031eaa36
 - [ ] Прежние test-ы Continuity, Update и Limits зелёные, mutant-ы красные, в том числе выжившие в review: удержанная очередь попадает в `texts`; `goesOn` стирает прежние тексты; `goesOn` не ставит `worked`. `docs/features/updates.md` и Amendment-ы говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <175 test files around the touched modules>` exit 0, 18 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <201 test files around the touched modules>` exit 0, 21 of 22 further mutants red (the last one changes nothing), `node scripts/check-feature-docs.mjs` exit 0 · mac - · eb1e961a8ad8ddbf029b2adf44dfab5b06a78d43
+  - evidence: review pass · PR #3479 · - - · d033dd129c213043023b201049c5a8a9031eaa36
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3479 · - - · d033dd129c213043023b201049c5a8a9031eaa36
 
 ## Где в коде
 
