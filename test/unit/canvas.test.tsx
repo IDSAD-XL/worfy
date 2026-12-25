@@ -1424,10 +1424,15 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
   })
 
   // React Flow measures no hidden Canvas, and its observer hears of the new size only after the request.
-  it('is centred by the size the Canvas has when it is shown, not by the one it had before the window was resized', async () => {
-    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
-    const id = `centre-epic-resized-${crypto.randomUUID()}`
+  it.each<[string, (id: string) => Promise<() => void>]>([
+    ['an Epic of the sidebar', async (id) => ((ui) => () => ui.focusEpic(id, 'demo'))(await import('../../src/renderer/canvas/sources/epics'))],
+    // worfy-polish ticket 461.
+    ['a Session of the sidebar', async (id) => ((focus) => () => focus.focusSessionNode(id, 'n'))(await import('../../src/renderer/claude-home/focus'))],
+    ['"Go to" of the palette', async (id) => ((requests) => () => requests.focusCanvasNode(id, 'n'))(await import('../../src/renderer/find/canvas-requests'))],
+  ])('%s is centred by the size the Canvas has when it is shown, not by the one it had before the window was resized', async (_what, asking) => {
+    const id = `centre-resized-${crypto.randomUUID()}`
     const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    const ask = await asking(id)
     const cameraAt = () => /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(camera())!.slice(1).map(Number)
     const paneWidth = (width: number) =>
       Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
@@ -1439,12 +1444,12 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
     await activate(id, '/repo/epic')
     try {
       await settled()
-      await act(async () => focusEpic(id, 'demo'))
+      await act(async () => ask())
       await settled()
       const [x, y, zoom] = cameraAt()
       // Hidden, as while the chat is on screen: the request waits for the size.
       paneWidth(0)
-      await act(async () => focusEpic(id, 'demo'))
+      await act(async () => ask())
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       })

@@ -2,7 +2,9 @@
 // wiring: its Browsers and their control, and the Snippet terminals Run started from its chat. The app's own Session
 // Nodes, Orchestrators, Layout, Live Browsers and handlers of `terminal.snippet.*`, over a data folder of the test; the
 // fake agent stands in for Claude Code, and no shell starts. The cases of the Browser itself are in
-// browser-lifecycle.test.ts, of a terminal in terminal-snippet.test.ts.
+// browser-lifecycle.test.ts, of a terminal in terminal-snippet.test.ts. And what lets the Browsers of a conversation go
+// (ticket 461): "New Orchestrator Session", and a return by ⌘Z, over the handler of `layout.apply`, once no Node is of
+// that conversation.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -76,6 +78,7 @@ async function app(kind: 'session' | 'orchestrator', saved?: string) {
   const { browserToolCaller } = await import('../../src/main/mcp/browser-server')
   const { TerminalRegistry } = await import('../../src/main/terminal/pty')
   const terminals = (await import('../../src/main/ipc/terminal')).default
+  const canvas = (await import('../../src/main/ipc/layout')).default
   vi.spyOn(TerminalRegistry.prototype, 'open').mockResolvedValue({ pid: 1, shell: 'zsh', replay: '', end: 0, sizes: [], started: true, exited: null })
   const closed = vi.spyOn(TerminalRegistry.prototype, 'close').mockResolvedValue(undefined)
   const layout = layoutStore()
@@ -123,9 +126,8 @@ async function app(kind: 'session' | 'orchestrator', saved?: string) {
       await idle()
       return conversation()!
     },
-    /** What the Session of the Node is answered when it reads Browser `id`. No window draws a page here, so the best answer is NOT_SHOWN. */
-    async reads(id: string): Promise<string> {
-      const session = conversation()!
+    /** What the Session of the Node, or `session`, is answered when it reads Browser `id`. No window draws a page here, so the best answer is NOT_SHOWN. */
+    async reads(id: string, session = conversation()!): Promise<string> {
       const answer = await browserToolCaller({ projectId: PROJECT, layout, live, profiles: () => [PROFILE], sessionId: () => session })('browser_read', { id })
       const [first] = answer.content
       return first?.type === 'text' ? first.text : ''
@@ -133,6 +135,11 @@ async function app(kind: 'session' | 'orchestrator', saved?: string) {
     run: (command: string) => call('run', { projectId: PROJECT, sessionId: conversation(), ...REF, command, cols: 80, rows: 24 }),
     terminals: (sessionId: string) => call('list', { projectId: PROJECT, sessionId }) as Promise<SnippetTerminal[]>,
     close: () => call('close', { projectId: PROJECT, sessionId: conversation(), ...REF }),
+    /** An operation of a window, as it reaches main. */
+    async windowApplies(op: object): Promise<void> {
+      const handler = canvas.find((each) => each.channel.name === 'layout.apply')!
+      await (handler.handle as (input: unknown, context: unknown) => unknown)({ projectId: PROJECT, op }, { event: {} })
+    },
   }
 }
 
@@ -184,5 +191,43 @@ describe.each(['session', 'orchestrator'] as const)('/clear in the %s Node', (ki
     expect(h.nodeOf('browser-own')?.data.openedBy).toBe('cleared-1')
     expect(h.live.control(PROJECT, 'browser-own')).toEqual({ mode: 'claude', sessionId: 'cleared-1' })
     expect(await h.terminals('cleared-1')).toHaveLength(1)
+  })
+
+  // Ticket 461: main cannot patch what lies in a window's undo history.
+  it('a Browser back by ⌘Z after /clear has no opener, and any Session may drive it; before /clear it keeps its own', async () => {
+    const h = await app(kind)
+    const first = await h.next('hello')
+    h.browser('browser-own', { openedBy: first })
+    const node = h.nodeOf('browser-own')!
+    await h.windowApplies({ op: 'remove', id: node.id })
+    await h.windowApplies({ op: 'create', node })
+    expect(h.nodeOf('browser-own')?.data.openedBy).toBe(first)
+
+    await h.windowApplies({ op: 'remove', id: node.id })
+    await h.next('/clear')
+    await h.windowApplies({ op: 'create', node })
+    expect(h.nodeOf('browser-own')?.data).toEqual({ profile: PROFILE.id })
+    expect(await h.reads('browser-own')).toContain('No window of worfy')
+    expect(await h.reads('browser-own', 'another-session')).toContain('No window of worfy')
+  })
+})
+
+describe('«New Orchestrator Session» (worfy-polish ticket 461)', () => {
+  it('lets the Browsers of the conversation before go: the user\'s own, driven by nobody, and any Session may drive them', async () => {
+    const h = await app('orchestrator')
+    const first = await h.next('hello')
+    h.browser('browser-own', { openedBy: first })
+    h.browser('browser-user')
+    h.browser('browser-taken')
+    h.browser('browser-other', { openedBy: 'another-session' })
+    for (const id of ['browser-own', 'browser-user', 'browser-taken']) h.live.drive(PROJECT, id, first)
+    h.live.takeOver(PROJECT, 'browser-taken')
+    h.live.drive(PROJECT, 'browser-other', 'another-session')
+    const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+    await sharedOrchestrators().newConversation(PROJECT)
+    expect(h.live.controlsOf(PROJECT)).toEqual([{ nodeId: 'browser-other', mode: 'claude' }])
+    expect(h.nodeOf('browser-own')?.data.openedBy ?? null).toBeNull()
+    expect(h.nodeOf('browser-other')?.data.openedBy).toBe('another-session')
+    for (const id of ['browser-own', 'browser-user', 'browser-taken']) expect(await h.reads(id, 'another-session')).toContain('No window of worfy')
   })
 })

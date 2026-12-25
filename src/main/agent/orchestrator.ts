@@ -75,7 +75,8 @@
 // `/clear` begins another conversation in the same Session, and the user bound the Node, which stays: its manual Binding
 // goes along with it, as on a Session Node (deps.bindings; worfy-polish ticket 423). A Session started anew — "New
 // Orchestrator Session", Autopilot's next Wave, another Vendor or account — begins without the Binding of the one before.
-// The Session's Browsers and Snippet terminals go along over `/clear` too (deps.nextConversation; ticket 439).
+// The Session's Browsers and Snippet terminals go along over `/clear` too (deps.nextConversation; ticket 439). A Session
+// started anew lets the Browsers of the one before go: they are the user's own, driven by nobody (ticket 461).
 //
 // The status block the Node shows (worfy-adaptive-rules ticket 14): the app builds it
 // (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
@@ -185,8 +186,11 @@ export interface OrchestratorDeps {
   }
   /** The stored Bindings (BindingStore): the manual one of the Node follows it over `/clear`. Absent: none is copied. */
   bindings?: Pick<BindingStore, 'carryManual'>
-  /** Conversation `to` begins on the Node of `from` (`/clear`): what else of the Session goes along (next-conversation.ts). */
-  nextConversation?(projectId: string, from: string, to: string): void
+  /**
+   * Conversation `to` begins on the Node of `from` (`/clear`): what else of the Session goes along (next-conversation.ts).
+   * Null: `from` has no next one, and lets go of what it held.
+   */
+  nextConversation?(projectId: string, from: string, to: string | null): void
   /**
    * The Project's Vendor (its settings' `defaultVendor`, worfy-multi-vendor ticket 37), asked when the
    * Orchestrator starts. Absent, undefined or throwing: Claude Code.
@@ -446,8 +450,10 @@ export class Orchestrators {
     }
     // A new session is a start of the Orchestrator: it runs on the Project's Vendor and account as they are now. On
     // another Vendor or account the Node keeps the old session until the new one's first init.
-    if (this.take(entry)) this.leaveSession(entry)
-    else this.forgetSession(entry)
+    if (this.take(entry)) {
+      this.letGo(entry)
+      this.leaveSession(entry)
+    } else this.forgetSession(entry)
     this.launch(entry, undefined, { model: null, statusBlock: null })
     const view = this.views.get(entry.nodeId)
     if (view === undefined) throw new Error(`the Orchestrator of ${projectId} has no view`)
@@ -993,6 +999,7 @@ export class Orchestrators {
           // (newUnattendedSession), or the first session on the Project's new Vendor or account (leaveSession),
           // whose Vendor and account the Node then names.
           run.initSeen = true
+          this.letGo(entry)
           const vendor = entry.vendor === entry.savedVendor ? {} : { vendor: entry.vendor }
           entry.savedSessionId = event.sdkSessionId
           entry.savedVendor = entry.vendor
@@ -1186,6 +1193,7 @@ export class Orchestrators {
    * written to the Node's data when the data named another one.
    */
   private forgetSession(entry: Entry): void {
+    this.letGo(entry)
     entry.savedSessionId = null
     entry.cost = new CostCounter(0)
     const vendor = entry.vendor === entry.savedVendor ? {} : { vendor: entry.vendor }
@@ -1282,6 +1290,21 @@ export class Orchestrators {
       this.deps.nextConversation?.(entry.projectId, from, to)
     } catch (error) {
       console.warn(`[orchestrator] could not keep the Browsers and terminals of ${entry.nodeId} for its new conversation`, error)
+    }
+  }
+
+  /**
+   * The Node's conversation has no next one: a Session started anew takes the Node. Before the Node names another, or none.
+   * Not when another Node shows that conversation, resumed there from the history: it goes on.
+   */
+  private letGo(entry: Entry): void {
+    try {
+      const { nodes } = this.deps.layout.get(entry.projectId).layout
+      const from = nodes.find((node) => node.id === entry.nodeId)?.data.sessionId
+      if (typeof from !== 'string' || nodes.some((node) => node.id !== entry.nodeId && node.data.sessionId === from)) return
+      this.deps.nextConversation?.(entry.projectId, from, null)
+    } catch (error) {
+      console.warn(`[orchestrator] could not let go of the Browsers of ${entry.nodeId}`, error)
     }
   }
 

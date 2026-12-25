@@ -9,6 +9,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CdpContents, CdpDebugger } from '../../src/main/browser/cdp'
 import type { LiveBrowsers } from '../../src/main/browser/live'
@@ -176,6 +177,9 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     devtools = false
     /** A screenshot of a Session's call waits for it, while set. */
     shot: Promise<void> | null = null
+    /** Where the page is, and where main scrolled it back to; null: nowhere. */
+    url = `${SITE}/`
+    scrolledTo: [number, number] | null = null
     private attached = false
     readonly sent: string[] = []
     private readonly on_ = new Map<string, Set<Listener>>()
@@ -189,7 +193,11 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
         this.sent.push(method)
         const expression = (params as { expression?: string } | undefined)?.expression
         if (method === 'Runtime.evaluate' && expression === 'window') return Promise.resolve({ result: { type: 'object', objectId: 'window' } })
-        if (method === 'Runtime.evaluate' && expression === '[scrollX, scrollY]') return Promise.resolve({ result: { type: 'object', value: [0, 240] } })
+        // Where it is scrolled, and the way back there, run as the loaded page runs them.
+        if (method === 'Runtime.evaluate' && expression?.includes('scroll') === true) {
+          const page = { scrollX: 0, scrollY: 240, location: { href: this.url }, document: { readyState: 'complete' }, window: { scrollTo: (x: number, y: number) => void (this.scrolledTo = [x, y]) } }
+          return Promise.resolve({ result: { type: 'object', value: runInNewContext(expression, page) as unknown } })
+        }
         if (method === 'DOMDebugger.getEventListeners') return Promise.resolve({ listeners: this.unsaved ? [{ type: 'beforeunload' }] : [{ type: 'click' }] })
         if (method === 'Page.captureScreenshot' && (params as { format?: string } | undefined)?.format !== 'jpeg' && this.shot !== null) return this.shot.then(() => ({ data: 'iVBORw0K' }))
         if (method === 'Page.captureScreenshot') return Promise.resolve({ data: '/9j/4AAQ' })
@@ -200,7 +208,7 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     }
     isDestroyed = (): boolean => this.destroyed
     isFocused = (): boolean => this.focused
-    getURL = (): string => `${SITE}/`
+    getURL = (): string => this.url
     getTitle = (): string => 'Fixture'
     readonly on = ((event: string, listener: Listener) => this.listen(event, listener)) as CdpContents['on']
     readonly once = ((event: string, listener: Listener) => this.listen(event, listener)) as CdpContents['once']
@@ -228,6 +236,8 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
   /** The Browsers of the other Projects of the Machine; a Project not here is gone, one in `unreadable` cannot be read. */
   let otherProjects: Map<string, string[]>
   let unreadable: Set<string>
+  /** Where the site sends every page that loads now; null: nowhere else. */
+  let redirects: string | null
 
   const browserNode = (id: string): LayoutNode => ({ id, kind: 'browser', x: 0, y: 0, w: 640, h: 440, hidden: false, locked: false, pinned: false, tags: [], data: { profile: 'admin-aaaaaa' } })
 
@@ -237,6 +247,9 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
       const page = pages.get(life.nodeId)
       if (life.live && page === undefined) {
         const fresh = new FakePage()
+        // It loads the address the Node keeps; `redirects`: the site sends it on.
+        const kept = store.get(PROJECT).layout.nodes.find((node) => node.id === life.nodeId)?.data.url
+        fresh.url = redirects ?? (typeof kept === 'string' ? kept : fresh.url)
         pages.set(life.nodeId, fresh)
         live.register(PROJECT, life.nodeId, fresh)
       } else if (!life.live && page !== undefined) {
@@ -264,6 +277,7 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     settings = SETTINGS
     otherProjects = new Map()
     unreadable = new Set()
+    redirects = null
     live = new liveModule.LiveBrowsers({
       profileOf: () => ({ name: 'admin', origins: [SITE] }),
       changed: () => undefined,
@@ -469,6 +483,23 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     await offScreenFor(31_000)
     expect(lifeOf('b1')).toMatchObject({ live: true, unsaved: false })
     expect(liveOf(['b2', 'b3'])).toEqual([false, false])
+  })
+
+  it.each([
+    ['the page it slept on: back where it was scrolled', undefined, null, [0, 240]],
+    ['another address typed while it slept: left at its top', `${SITE}/orders`, null, null],
+    ['a place in the page typed while it slept: left where the page goes by itself', `${SITE}/#totals`, null, null],
+    ['the site sends it on, as to a sign-in: left at its top', undefined, `${SITE}/login`, null],
+  ] as const)('a woken Browser on %s (worfy-polish ticket 461)', async (_what, typed, sentOn, scrolledTo) => {
+    await offScreenFor(31_000)
+    expect(lifeOf('b1')?.live).toBe(false)
+    if (typed !== undefined) store.apply(PROJECT, { op: 'patchData', id: 'b1', data: { url: typed } })
+    redirects = sentOn
+    await live.wake(PROJECT, 'b1', 'user')
+    await vi.waitFor(() => expect(pages.get('b1')?.sent).toContain('Runtime.evaluate'))
+    expect(pages.get('b1')!.scrolledTo).toEqual(scrolledTo)
+    // The address is main's own: what the windows and a Linked machine read of the picture has none.
+    expect(live.pictureOf(PROJECT, 'b1')).toEqual({ image: '/9j/4AAQ', scroll: { x: 0, y: 240 } })
   })
 
   it('a Browser that has no page when it goes to sleep keeps no picture from an older sleep', async () => {

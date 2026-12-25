@@ -126,7 +126,8 @@ question that comes first takes its place. A click on a line is your choice, and
 Ask: the Asks that come later are lines and close nothing. The choice ends when its Ask goes, or when its answer reads
 "Sent"; then the first of the others opens. What you typed and did not send — an answer to a Ticket, a
 message to a Session in error — stays while another Ask, another tab of the panel, the details of a row or another
-Project is shown, and goes with its Ask; a new window starts without it. The options picked in a question and its "Other"
+Project is shown, and goes with its Ask; a new window starts without it. So does the line under it that says why the
+last answer did not go, or "May have been sent: check the transcript before sending again"; it goes with the next send too. The options picked in a question and its "Other"
 stay too, and are the same in the chat of its Session ([Questions](sessions.md)). A question that comes while no Ask is
 open and nothing has the focus takes it, so 1–4 and Enter work at once. One that opens in place of another Ask, because
 that one was answered here or elsewhere, does not: the keys you press next answer no question you did not open.

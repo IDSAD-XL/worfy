@@ -19,6 +19,7 @@ import { shownOnCanvas } from '../../shared/layout/derived'
 import { ZOOM_MAX, ZOOM_MIN, type LayoutNode } from '../../shared/layout/types'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { requestCardText } from '../canvas/card-bridge'
+import { canvasSize, centreOn, type CanvasSize } from '../canvas/centre-on'
 import { nodeTypes, type CanvasFlowNode } from '../canvas/nodes'
 import { createItems, newNodeData } from '../canvas/overlays/create-items'
 import { useLayout, useLayoutOps } from '../canvas/useLayout'
@@ -51,10 +52,10 @@ const OUTLINED = 200
 type Flow = ReactFlowInstance<CanvasFlowNode>
 
 /** Moves the viewport so the rectangle is in the middle, zoomed in far enough to read and out far enough to fit. */
-function centerOn(flow: Flow, viewWidth: number, viewHeight: number, rect: Rect): void {
-  const fit = Math.min(viewWidth / (rect.w + 64), viewHeight / (rect.h + 64))
+function centerOn(flow: Flow, size: CanvasSize, rect: Rect): void {
+  const fit = Math.min(size.width / (rect.w + 64), size.height / (rect.h + 64))
   const zoom = Math.min(ZOOM_MAX, fit, Math.max(ZOOM_MIN, flow.getZoom(), 0.6))
-  void flow.setCenter(rect.x + rect.w / 2, rect.y + rect.h / 2, { zoom: Math.max(ZOOM_MIN, zoom), duration: 250 })
+  centreOn(flow, size, rect, Math.max(ZOOM_MIN, zoom))
 }
 
 const cssId = (id: string): string => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&'))
@@ -77,15 +78,15 @@ function useFocusRequests(projectId: string): void {
     let frame = 0
     let tries = 0
     const attempt = (): void => {
-      const { width, height } = store.getState()
+      const size = canvasSize(store.getState())
       let rect = rectOf(flow, request.nodeId)
       if (!rect && request.fallbackId !== undefined && tries >= FALLBACK_AFTER) rect = rectOf(flow, request.fallbackId)
-      if (!rect || !width || !height) {
+      if (!rect || size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
       }
-      centerOn(flow, width, height, rect)
+      centerOn(flow, size, rect)
     }
     attempt()
     return () => cancelAnimationFrame(frame)
@@ -336,8 +337,8 @@ function FindBar({ projectId, root }: FindBarProps) {
     setCurrent(next)
     const target = matches[next]!
     const rect = rectOf(flow, target.nodeId) ?? (target.fallbackId === undefined ? undefined : rectOf(flow, target.fallbackId))
-    const { width, height } = store.getState()
-    if (rect && width && height) centerOn(flow, width, height, rect)
+    const size = canvasSize(store.getState())
+    if (rect && size !== null) centerOn(flow, size, rect)
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {

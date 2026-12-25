@@ -73,7 +73,7 @@
 // A Browser whose frame asks for a profile has no page and no life: it is opened once it has one.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { originRefusal } from './origins'
-import { CdpPage, type CdpContents, type PagePicture } from './cdp'
+import { CdpPage, type CdpContents, type PagePicture, type PageScroll } from './cdp'
 import { browserProfileStore } from './profiles'
 import { NO_OWNER, nextOwners, ownersAmong, type Owners, type WindowId } from './owner'
 import { admit, ALL_LIVE_BUSY, browsersToSleep, drivenNow, fitLimit, readableNow, screensNow, type BrowserNow, type ScreenNow, type SleepSettings, type Waker } from './sleep'
@@ -138,7 +138,7 @@ interface Life {
   overLimit: boolean
   picture: (PagePicture & { version: number }) | null
   /** Where the next page of the Browser is scrolled once it loads: the place it went to sleep at. */
-  restore: { x: number; y: number } | null
+  restore: PageScroll | null
 }
 
 /** The sleep settings of Settings → Browser as the rules count them, in milliseconds. */
@@ -236,7 +236,7 @@ export class LiveBrowsers {
   private readonly callers = new Set<{ sessionId: string }>()
 
   constructor(private readonly deps: LiveBrowsersDeps) {
-    this.unsubscribe = deps.layoutChanges?.((change) => this.sessionsLeft(change.projectId, change.sessionsLeft ?? []))
+    this.unsubscribe = deps.layoutChanges?.((change) => this.letGo(change.projectId, change.sessionsLeft ?? []))
     this.unkeep = deps.browserKeeper?.(
       (projectId, nodeId) => this.staysWithUser(projectId, nodeId),
       (projectId, nodeIds) => this.askUnsaved(projectId, nodeIds),
@@ -284,8 +284,11 @@ export class LiveBrowsers {
     return true
   }
 
-  /** Sessions of Project `projectId` left the Canvas: nobody drives what they drove. */
-  private sessionsLeft(projectId: string, sessions: readonly string[]): void {
+  /**
+   * Sessions of Project `projectId` left the Canvas, or their conversation ended without a next one (carry.ts): nobody
+   * drives what they drove.
+   */
+  letGo(projectId: string, sessions: readonly string[]): void {
     if (sessions.length === 0) return
     const prefix = keyOf(projectId, '')
     for (const [key, control] of [...this.controls]) {
@@ -674,9 +677,9 @@ export class LiveBrowsers {
   }
 
   /** The picture an Asleep Browser shows, and where its page was scrolled; null while it has none. */
-  pictureOf(projectId: string, nodeId: string): PagePicture | null {
+  pictureOf(projectId: string, nodeId: string): { image: string; scroll: { x: number; y: number } } | null {
     const picture = this.lifes.get(keyOf(projectId, nodeId))?.picture
-    return picture === undefined || picture === null ? null : { image: picture.image, scroll: { ...picture.scroll } }
+    return picture === undefined || picture === null ? null : { image: picture.image, scroll: { x: picture.scroll.x, y: picture.scroll.y } }
   }
 
   /**

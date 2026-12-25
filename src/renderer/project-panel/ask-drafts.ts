@@ -4,6 +4,8 @@
 //
 // - The choice and the words of a field, by Project and the Ask's id. Both go with the Ask, when the hub's list has it no
 //   more (asks-store.ts): an Ask of the same id that comes later is a new one.
+// - What the last answer of an Ask said when it did not go, or may not have (worfy-polish ticket 461), beside those words:
+//   until the next answer, or as long as the Ask.
 // - Whether an answer of an Ask is on its way, by the same: until it ended, the Ask opened again sends no second one. It
 //   ends with the call alone, not with the list.
 // - The options picked and the «Other» texts of a question, by the id of its request, for every card of it: the chat's
@@ -18,6 +20,8 @@ interface ProjectDrafts {
   chosen: string | null
   /** The field of a Ticket's answer, or of the message to a Session in error, by the Ask's id. */
   words: Readonly<Record<string, string>>
+  /** Why the last answer did not go, or that it may have been sent, by the Ask's id. */
+  problems: Readonly<Record<string, string>>
   /** The Asks whose answer is on its way. */
   sending: Readonly<Record<string, true>>
 }
@@ -30,7 +34,7 @@ interface AskDrafts {
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([each]) => each !== id))
 
-const NONE: ProjectDrafts = { chosen: null, words: {}, sending: {} }
+const NONE: ProjectDrafts = { chosen: null, words: {}, problems: {}, sending: {} }
 
 export const useAskDrafts = create<AskDrafts>(() => ({ byProject: {}, picks: {} }))
 
@@ -55,9 +59,9 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const isSent = (asks: AskList['asks'] | undefined): boolean => asks?.find((ask) => ask.id === held.chosen)?.sent?.state === 'sent'
     const here = new Set(list.asks.map((ask) => ask.id))
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
-    const kept = Object.entries(held.words).filter(([id]) => here.has(id))
-    if (chosen === held.chosen && kept.length === Object.keys(held.words).length) return held
-    return { ...held, chosen, words: Object.fromEntries(kept) }
+    if (chosen === held.chosen && [held.words, held.problems].every((all) => Object.keys(all).every((id) => here.has(id)))) return held
+    const kept = (all: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(all).filter(([id]) => here.has(id)))
+    return { ...held, chosen, words: kept(held.words), problems: kept(held.problems) }
   })
 }
 
@@ -65,6 +69,12 @@ export function followList(list: AskList, before: AskList | undefined): void {
 export function useAskWords(projectId: string, askId: string): [string, (words: string) => void] {
   const words = useAskDrafts((state) => state.byProject[projectId]?.words[askId] ?? '')
   return [words, (next) => change(projectId, (held) => ({ ...held, words: next === '' ? without(held.words, askId) : { ...held.words, [askId]: next } }))]
+}
+
+/** What the last answer of an Ask said when it did not go, or may not have; null: nothing. And what sets it. */
+export function useAskProblem(projectId: string, askId: string): [string | null, (problem: string | null) => void] {
+  const problem = useAskDrafts((state) => state.byProject[projectId]?.problems[askId] ?? null)
+  return [problem, (next) => change(projectId, (held) => ({ ...held, problems: next === null ? without(held.problems, askId) : { ...held.problems, [askId]: next } }))]
 }
 
 /** Whether an answer of an Ask is on its way, and what says so. */

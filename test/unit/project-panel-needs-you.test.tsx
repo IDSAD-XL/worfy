@@ -595,6 +595,41 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
     expect(field()!.value).toBe('')
   })
 
+  // worfy-polish ticket 461.
+  it('«May have been sent» stays with the words while another Ask stands open, goes with the next send, and with its Ask', async () => {
+    const MAYBE = 'May have been sent: check the transcript before sending again'
+    const alert = () => screen.queryByRole('alert')?.textContent
+    const foldAndOpen = async () => {
+      await click(lineButton('session:s-2:request:req-1'))
+      expect(alert()).toBeUndefined()
+      await click(lineButton(TICKET))
+    }
+    refusals['agent.send'] = 'agent.send: Mini is unreachable'
+    const answer = async () => {
+      fireEvent.change(field()!, { target: { value: WORDS } })
+      await click(screen.getByRole('button', { name: 'Send' }))
+    }
+    await mount([ticketAsk(), permission('s-2', 'req-1')])
+    await answer()
+    expect(alert()).toBe(MAYBE)
+    await foldAndOpen()
+    expect(field()!.value).toBe(WORDS)
+    expect(alert()).toBe(MAYBE)
+
+    // Gone with its Ask: the same Ticket that asks again is a new Ask.
+    await next([permission('s-2', 'req-1')])
+    await next([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    expect(alert()).toBeUndefined()
+
+    await answer()
+    expect(alert()).toBe(MAYBE)
+    delete refusals['agent.send']
+    await click(screen.getByRole('button', { name: 'Send' }))
+    await foldAndOpen()
+    expect(alert()).toBeUndefined()
+  })
+
   it('«Other» and the options picked in a question stay too, and are what Submit sends', async () => {
     questions('q-s-1')
     await mount([question('s-1', 'q-s-1'), ticketAsk()])
