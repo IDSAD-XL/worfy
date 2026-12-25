@@ -208,8 +208,8 @@ async function followAgain(view: RunView): Promise<void> {
     useRunHistory.setState((state) => (state.view?.run === view.run ? { view: { ...state.view, error: result.error } } : {}))
     return
   }
+  // A change that came before this answer has asked for the whole view already (onPatched): a timeline is on screen.
   onChanged(result.value)
-  void reopen()
 }
 
 /**

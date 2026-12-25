@@ -672,6 +672,50 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
       expect(main.reads).toHaveLength(today)
     })
 
+    it.each([
+      ['answers', undefined],
+      ['cannot read it', 'the data folder is gone'],
+    ])('off the screen over midnight: back on it, nothing of the old day is under the new one while main %s', async (_name, fail) => {
+      const options: { live: boolean; fail?: string } = { live: true }
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(NOW)
+      fakeMain(options)
+      render(<RunsView activeProjectId="p-1" />)
+      await openWorkTrack()
+      useWorkTrack.setState({ limits: {} as never })
+      // Back on the same day: what was shown stays until the answer.
+      act(() => setView('canvas'))
+      act(() => setView('history'))
+      expect(laneTitles().length).toBeGreaterThan(0)
+      expect(useWorkTrack.getState().limits).toBeDefined()
+      await settle()
+
+      act(() => setView('canvas'))
+      vi.setSystemTime(new Date(2026, 10, 6, 8, 0))
+      if (fail !== undefined) options.fail = fail
+      act(() => setView('history'))
+      expect(label()).toBe('31 Oct – 6 Nov 2026')
+      expect(laneTitles()).toEqual([])
+      expect(useWorkTrack.getState()).toMatchObject({ view: undefined, limits: undefined })
+      await settle()
+      if (fail === undefined) expect(useWorkTrack.getState().view?.period.start).toBe(new Date(2026, 9, 31).toISOString())
+      else expect(laneTitles()).toEqual([])
+    })
+
+    it('drops the old view at once, before main answers for the new period', async () => {
+      await open(new Date(2026, 10, 5, 23, 59, 50).getTime(), 'Day', true)
+      useWorkTrack.setState({ limits: {} as never })
+      vi.setSystemTime(new Date(2026, 10, 6, 0, 0, 5).getTime() - LIVE_TICK_MS)
+      act(() => {
+        vi.advanceTimersByTime(LIVE_TICK_MS)
+      })
+      expect(label()).toBe('Fri 6 Nov 2026')
+      expect(laneTitles()).toEqual([])
+      expect(useWorkTrack.getState()).toMatchObject({ view: undefined, limits: undefined })
+      await settle()
+      expect(laneTitles().length).toBeGreaterThan(0)
+    })
+
     it('a read that fails after midnight says so and is not asked again by itself', async () => {
       const options: { live: boolean; fail?: string } = { live: true }
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })

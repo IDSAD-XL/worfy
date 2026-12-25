@@ -185,8 +185,10 @@ async function readWork(mine: number, input: { projectId: string; period: Period
 
 /** Shows the Work track of a Project: read again each time the view opens, the sources move on. */
 export function showWorkTrack(projectId: string): Promise<void> {
-  const { projectId: before } = useWorkTrack.getState()
-  useWorkTrack.setState(before === projectId ? { projectId } : { projectId, view: undefined, limits: undefined, expanded: new Set() })
+  const state = useWorkTrack.getState()
+  if (state.projectId !== projectId) useWorkTrack.setState({ projectId, view: undefined, limits: undefined, expanded: new Set() })
+  // The same Project, and «today» became another day while the view was off the screen: what was shown is of the old one.
+  else if (periodOf(state).start !== askedStart) useWorkTrack.setState({ view: undefined, limits: undefined })
   return readWorkTrack()
 }
 

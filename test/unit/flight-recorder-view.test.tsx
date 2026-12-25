@@ -100,7 +100,7 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
       const { run } = (input ?? {}) as { run?: string }
       calls.push(`${channel}${run === undefined ? '' : ` ${run}`}`)
       inputs.push(input)
-      if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: items } })
+      if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: [...items] } })
       if (channel === 'runs.open') return Promise.resolve(run !== undefined && views[run] !== undefined ? { ok: true, value: views[run] } : { ok: false, error: `no Run ${run}` })
       if (channel === 'runs.close') return Promise.resolve({ ok: true, value: { closed: true } })
       return Promise.resolve({ ok: false, error: `not in this test: ${channel}` })
@@ -543,6 +543,62 @@ describe('the screen come back to', () => {
     expect(screen.queryByText(/The timeline stopped following the Run/u)).toBeNull()
     expect(holdsRun()).toBe(true)
     expect(opensOf(main.calls)).toBe(3)
+  })
+
+  it('left before the list came, or with no Run in it: the list is asked for again, with the Epic it keeps to', async () => {
+    const items: RunListItem[] = []
+    const views = { [SMALL_RUN]: live('11:00', 7) }
+    const main = fakeMain('p-1', items, views)
+    render(<RunHistoryView />)
+    act(() => void openRunHistory('p-1', undefined, 'e'))
+    leave()
+    await settle()
+    await back()
+    expect(main.inputs).toEqual([
+      { projectId: 'p-1', epic: 'e' },
+      { projectId: 'p-1', epic: 'e' },
+    ])
+    expect(screen.getByText('This Project has no Autopilot Runs yet.')).toBeDefined()
+    leave()
+    // The first Run of the Epic began meanwhile.
+    items.push(item)
+    await back()
+    expect(main.inputs.slice(2)).toEqual([
+      { projectId: 'p-1', epic: 'e' },
+      { projectId: 'p-1', run: SMALL_RUN, patches: true },
+    ])
+    expect(useRunHistory.getState()).toMatchObject({ epic: 'e', run: SMALL_RUN, view: { rev: 7 } })
+  })
+
+  it('a Run named to a list that came empty is asked for again by its name', async () => {
+    const items: RunListItem[] = []
+    const main = fakeMain('p-1', items, {})
+    render(<RunHistoryView />)
+    await act(() => openRunHistory('p-1', SMALL_RUN))
+    leave()
+    items.push(item, smallItem({ run: RUN_Z }))
+    await back()
+    expect(main.calls.filter((call) => call === 'runs.list')).toHaveLength(2)
+    expect(useRunHistory.getState().run).toBe(SMALL_RUN)
+  })
+
+  it('a change that comes before the answer of the return: the screen ends on the newest view', async () => {
+    const views = { [SMALL_RUN]: live('11:00', 7) }
+    const main = slowMain([item], views)
+    render(<RunHistoryView />)
+    act(() => void openRunHistory('p-1', SMALL_RUN))
+    await main.answer()
+    leave()
+    views[SMALL_RUN] = live('11:20', 12)
+    act(() => setView('history'))
+    // Main computed rev 12 and then rev 13; the change overtook the answer.
+    views[SMALL_RUN] = live('11:30', 13)
+    act(() => main.patched(diffRunView(live('11:20', 12), live('11:30', 13))))
+    await main.answer()
+    expect(useRunHistory.getState().view?.rev).toBe(13)
+    expect([...main.held]).toEqual([SMALL_RUN])
+    act(() => main.patched(diffRunView(live('11:30', 13), live('11:40', 14))))
+    expect(useRunHistory.getState().view?.rev).toBe(14)
   })
 
   it('opened anew from another view is not opened twice', async () => {

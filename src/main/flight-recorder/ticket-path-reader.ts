@@ -194,6 +194,14 @@ export class TicketPathReader {
     return found === undefined ? null : refOf(found)
   }
 
+  /**
+   * The Ticket as the workflow model has it now. A read that waited its turn asks for it again: with the Ticket of before
+   * the wait it would put an older path in the place of one read meanwhile. `ref` itself when the model does not answer.
+   */
+  private async current(projectId: string, ref: TicketRef): Promise<TicketRef> {
+    return (await this.lookup(projectId, ref.epic, ref.num).catch(() => null)) ?? ref
+  }
+
   /** The path of the Ticket as known now: kept, or «reading» while the read this call starts goes on. */
   get(projectId: string, ref: TicketRef): TicketPathState {
     const entry = this.entries.get(this.key(projectId, ref))
@@ -216,7 +224,8 @@ export class TicketPathReader {
       if (entry.runningStanding === standingOf(ref)) return entry.running
       // The Ticket moved on while it is read: that read ends first, so one Ticket is never read twice at once.
       await entry.running
-      return this.settled(projectId, ref, shared)
+      const now = await this.current(projectId, ref)
+      return this.settled(projectId, now, standingOf(now) === standingOf(ref) ? shared : undefined)
     }
     if (entry?.state && !this.stale(entry, ref)) return entry.state
     return this.fetch(projectId, ref, shared)
@@ -249,10 +258,11 @@ export class TicketPathReader {
       }
     }
     const paths: EpicTicketPath[] = []
-    for (const ref of refs) {
-      // The search holds the branches unread at the start only: a path forgotten by the poll, or failed and gone stale,
-      // while this loop ran is read by its own branch.
-      const own = unread.includes(ref) ? shared : undefined
+    for (const listed of refs) {
+      const ref = await this.current(projectId, listed)
+      // The search holds the branches unread at the start only, as they stood then: a path forgotten by the poll, failed
+      // and gone stale, or of a Ticket that moved on while this loop ran is read by its own branch.
+      const own = unread.includes(listed) && standingOf(ref) === standingOf(listed) ? shared : undefined
       paths.push({ ticket: ticketIdOf(ref), state: await this.settled(projectId, ref, own) })
     }
     return paths
@@ -364,8 +374,11 @@ export class TicketPathReader {
     const readAt = (item: { projectId: string; ref: TicketRef }): number => this.entries.get(this.key(item.projectId, item.ref))?.state?.at ?? -Infinity
     for (const item of due.sort((a, b) => readAt(a) - readAt(b))) {
       if (this.left < GH_CALLS_PER_TICKET) break
+      const ref = await this.current(item.projectId, item.ref)
+      // Out of work since this poll began: its end is read when asked.
+      if (!inWork(ref)) continue
       this.left -= GH_CALLS_PER_TICKET
-      await (this.entries.get(this.key(item.projectId, item.ref))?.running ?? this.fetch(item.projectId, item.ref))
+      await (this.entries.get(this.key(item.projectId, ref))?.running ?? this.fetch(item.projectId, ref))
     }
   }
 

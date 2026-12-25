@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 456 · PR: - · Language: ru
 
 ## 2. Work track замечает, что «сегодня» сменилось
 
-Code: `src/renderer/work-track/store.ts:215-219` · key lines: 217, 218
+Code: `src/renderer/work-track/store.ts:217-221` · key lines: 219, 220
 
 ```ts
 export function catchUpPeriod(): void {
@@ -28,7 +28,7 @@ export function catchUpPeriod(): void {
 
 ## 3. Путь помнит, где стоял его Ticket
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:399-411` · key lines: 400, 410
+Code: `src/main/flight-recorder/ticket-path-reader.ts:412-424` · key lines: 413, 423
 
 ```ts
   private stale(entry: Entry, ref: TicketRef): boolean {
@@ -54,7 +54,7 @@ Code: `src/main/flight-recorder/ticket-path-reader.ts:399-411` · key lines: 400
 
 ## 4. Смена во время чтения
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:213-223` · key lines: 216, 218, 219
+Code: `src/main/flight-recorder/ticket-path-reader.ts:221-232` · key lines: 224, 227, 228
 
 ```ts
   private async settled(projectId: string, ref: TicketRef, shared?: SharedRead): Promise<Settled> {
@@ -63,22 +63,23 @@ Code: `src/main/flight-recorder/ticket-path-reader.ts:213-223` · key lines: 216
       if (entry.runningStanding === standingOf(ref)) return entry.running
       // The Ticket moved on while it is read: that read ends first, so one Ticket is never read twice at once.
       await entry.running
-      return this.settled(projectId, ref, shared)
+      const now = await this.current(projectId, ref)
+      return this.settled(projectId, now, standingOf(now) === standingOf(ref) ? shared : undefined)
     }
     if (entry?.state && !this.stale(entry, ref)) return entry.state
     return this.fetch(projectId, ref, shared)
   }
 ```
 
-- Что делает: если Ticket сменил статус, пока его читают, ждёт конца этого чтения и читает ещё раз.
+- Что делает: если Ticket сменил статус, пока его читают, ждёт конца этого чтения, берёт Ticket из модели заново и читает ещё раз. Ответ общего поиска по Epic годится, только если за это время ничего не сменилось.
 - Почему здесь: через этот метод идут и запрос одного Ticket-а, и «Returns» Epic-а.
 - Без него: ответом стал бы путь, собранный до смены, или один Ticket читался бы дважды одновременно.
 - Требование: [Что происходит и что делаем](../issues/456-views-that-stand-still-midnight-ticket-path-run-history.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: смена во время чтения всего Epic-а отдельным test-ом не показана.
+- Риски и пробелы test-ов: Ticket берётся из модели, поэтому смена, которой модель ещё не видит, попадёт только в следующий запрос.
 
 ## 5. Run history открывает Run снова
 
-Code: `src/renderer/flight-recorder/store.ts:198-213` · key lines: 203, 205, 208, 211
+Code: `src/renderer/flight-recorder/store.ts:198-213` · key lines: 203, 205, 208, 212
 
 ```ts
 async function followAgain(view: RunView): Promise<void> {
@@ -94,8 +95,8 @@ async function followAgain(view: RunView): Promise<void> {
     useRunHistory.setState((state) => (state.view?.run === view.run ? { view: { ...state.view, error: result.error } } : {}))
     return
   }
+  // A change that came before this answer has asked for the whole view already (onPatched): a timeline is on screen.
   onChanged(result.value)
-  void reopen()
 }
 ```
 
@@ -113,9 +114,9 @@ async function followAgain(view: RunView): Promise<void> {
 
 ## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs` на четырёх изменённых файлах test-ов с `--repeats 9`: exit 0; 15 из 17 новых test-ов красные без исправления.
+- `node scripts/vitest-electron.mjs` на четырёх изменённых файлах test-ов с `--repeats 9`: exit 0; 15 из 17 первых test-ов красные без исправления, после review добавлено ещё 13.
 - `node scripts/vitest-electron.mjs` на 21 файле test-ов этих модулей и тех, кто ими пользуется: exit 0.
-- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 15 mutant-ов красные.
+- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 31 mutant красный.
 
 - Требование: [Готово, когда](../issues/456-views-that-stand-still-midnight-ticket-path-run-history.md#готово-когда)
 
@@ -123,11 +124,11 @@ async function followAgain(view: RunView): Promise<void> {
 
 ### 1. Чтение нового периода после полуночи не удалось. Почему вид не повторяет его каждые 15 секунд?
 Ответ: сравнивается начало последнего запрошенного периода, а не показанного. Он уже запрошен, и повторить чтение может Retry.
-Строки: `src/renderer/work-track/store.ts:217`
+Строки: `src/renderer/work-track/store.ts:219`
 
 ### 2. Почему после смены статуса мало просто прочитать путь ещё раз?
 Ответ: ответ GitHub хранится минуту и может быть старше смены. Путь из такого ответа сохранился бы с новым статусом, и его больше не перечитали бы.
-Строки: `src/main/flight-recorder/ticket-path-reader.ts:405-411`
+Строки: `src/main/flight-recorder/ticket-path-reader.ts:418-424`
 
 ### 3. Человек вернулся в Run history и ушёл раньше, чем пришёл ответ. Что станет с ответом?
 Ответ: он отбрасывается: Run уже отпущен, и `held` указывает не на этот запрос.

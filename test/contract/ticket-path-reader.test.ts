@@ -431,6 +431,73 @@ describe('a Ticket that moved on since its path was read', () => {
     expect(most).toBe(1)
     expect(w.gh.filter((args) => args[0] === 'pr')).toHaveLength(2)
   })
+
+  it('while a read goes on, `get` gives the kept path to the Ticket it is of, and «reading» to one that moved', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined
+    const tickets = [ticket(4, 'work')]
+    const w = world(tickets, { hold: () => hold })
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    const kept = w.reader.get(PROJECT, ticket(4, 'work'))
+    expect(kept.state).toBe('read')
+    // The poll reads it again at the same standing: the path stays on screen.
+    hold = new Promise<void>((resolve) => (release = resolve))
+    w.later(POLL_INTERVAL_MS)
+    const polled = w.timer.tick?.()
+    await vi.waitFor(() => expect(w.gh).toHaveLength(3))
+    expect(w.reader.get(PROJECT, ticket(4, 'work'))).toBe(kept)
+    release()
+    await polled
+    stop()
+    // It moved, and its new life is being read: the old path is not given for it, however often it is asked.
+    hold = new Promise<void>((resolve) => (release = resolve))
+    tickets[0] = ticket(4, 'done')
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    await vi.waitFor(() => expect(w.gh).toHaveLength(5))
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    release()
+    await vi.waitFor(() => expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read'))
+  })
+
+  it('a read that waited its turn asks the model where the Ticket stands now, not where it stood before the wait', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(4, 'open')]
+    const w = world(tickets, { hold: () => hold })
+    const told: boolean[] = []
+    w.reader.subscribe((_project, _ticket, state) => void (state.state === 'read' && told.push(state.path.done)))
+    const first = w.reader.read(PROJECT, ticket(4, 'open'))
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    const claimed = w.reader.read(PROJECT, ticket(4, 'work'))
+    tickets[0] = ticket(4, 'done')
+    release()
+    hold = undefined
+    await first
+    expect(readPath(await claimed).done).toBe(true)
+    expect(told).toEqual([false, true])
+    // Kept as the path of a Ticket in Done: the next request finds it.
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+  })
+
+  it('the poll does not put the path of a Ticket in work in the place of its end, read while the poll went on', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(2, 'work'), ticket(3, 'work')]
+    const w = world(tickets, { hold: () => hold })
+    const told: string[] = []
+    w.reader.subscribe((_project, name, state) => void (state.state === 'read' && told.push(`${name} ${state.path.done}`)))
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    // Ticket 02 is being read, and only it waits; 03 goes to Done, and a popover reads its end.
+    hold = undefined
+    tickets[1] = ticket(3, 'done')
+    await w.reader.read(PROJECT, ticket(3, 'done'))
+    release()
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    stop()
+    expect(told.filter((line) => line.startsWith('ep/03'))).toEqual(['ep/03 true'])
+  })
 })
 
 describe('the poll', () => {
