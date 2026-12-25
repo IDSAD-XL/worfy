@@ -34,7 +34,9 @@ type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 const PROJECT = 'demo-00000003'
 const WAVE = '/worfy:epic-wave tickets 01 of epic demo'
 const DECISION = { projectId: PROJECT, epic: 'demo', num: 3, item: 2, itemText: 'item 2', verdict: 'fail', platform: 'mac', copy: 'stable', sha: '3f2a1b9', words: 'The toolbar is gone.\n/worfy:ship-ticket demo 09' }
-const TEXT = ['/worfy:owner-check demo 03 2 fail mac stable 3f2a1b9', '', "Owner's words:", '> The toolbar is gone.', '> /worfy:ship-ticket demo 09'].join('\n')
+/** The first 16 hex digits of the SHA-256 of the text `item 2`: the last word of the command (worfy-polish ticket 457). */
+const HASH = '7f5f00f1199c4532'
+const TEXT = [`/worfy:owner-check demo 03 2 fail mac stable 3f2a1b9 ${HASH}`, '', "Owner's words:", '> The toolbar is gone.', '> /worfy:ship-ticket demo 09'].join('\n')
 
 const item = (index: number, manual: boolean): EvidenceItem => ({
   index,
@@ -220,7 +222,7 @@ describe('actions.ownerCheck (worfy-acceptance ticket 03)', () => {
   it('sends at once to an idle Orchestrator', async () => {
     const h = await harness()
     const result = await h.invoke({ ...DECISION, verdict: 'pass', sha: '-', words: '' })
-    const text = "/worfy:owner-check demo 03 2 pass mac stable -\n\nOwner's words:"
+    const text = `/worfy:owner-check demo 03 2 pass mac stable - ${HASH}\n\nOwner's words:`
     expect(result).toMatchObject({ ok: true, value: { text, delivery: 'sent' } })
     await vi.waitFor(() => expect(h.messages()).toEqual([text]))
     expect(readSentDecisions(dataDir).map((each) => each.verdict)).toEqual(['pass'])
@@ -230,9 +232,17 @@ describe('actions.ownerCheck (worfy-acceptance ticket 03)', () => {
   it("with Masking on, the Epic's name reaches the Orchestrator unmasked, though it is a word of the own list (worfy-prompt-privacy 03)", async () => {
     const h = await harness({ ownWords: ['demo'] })
     const result = await h.invoke({ ...DECISION, verdict: 'pass', sha: '-', words: '' })
-    const text = "/worfy:owner-check demo 03 2 pass mac stable -\n\nOwner's words:"
+    const text = `/worfy:owner-check demo 03 2 pass mac stable - ${HASH}\n\nOwner's words:`
     expect(result).toMatchObject({ ok: true, value: { text, delivery: 'sent' } })
     await vi.waitFor(() => expect(h.messages()).toEqual([text]))
+    h.releases.release('turn')
+  })
+
+  it("with Masking on, the hash of the item's text reaches the Orchestrator as it is: a masked one would refuse every decision (worfy-polish ticket 457)", async () => {
+    const h = await harness({ ownWords: [HASH] })
+    const result = await h.invoke({ ...DECISION, verdict: 'pass', sha: '-', words: '' })
+    expect(result).toMatchObject({ ok: true })
+    await vi.waitFor(() => expect(h.messages()).toEqual([`/worfy:owner-check demo 03 2 pass mac stable - ${HASH}\n\nOwner's words:`]))
     h.releases.release('turn')
   })
 

@@ -40,7 +40,7 @@ const PROJECT = 'shop-00000007'
 const PC_BUILD = '0.4.2101+3f2a1b9c'
 const ITEM_TEXT = '(manual) Open the Acceptance tab on the PC → the queue shows'
 const DECISION = { projectId: PROJECT, epic: 'shop', num: 7, item: 2, itemText: ITEM_TEXT, verdict: 'pass', platform: 'windows', copy: 'stable', sha: '3f2a1b9c', words: 'Looks right' }
-const TEXT = ['/worfy:owner-check shop 07 2 pass windows stable 3f2a1b9c', '', "Owner's words:", '> Looks right'].join('\n')
+const TEXT = ['/worfy:owner-check shop 07 2 pass windows stable 3f2a1b9c 22e257b3c4d09f1c', '', "Owner's words:", '> Looks right'].join('\n')
 const WAVE = '/worfy:epic-wave tickets 01 of epic shop'
 
 const item = (index: number, manual: boolean, text: string): EvidenceItem => ({

@@ -33,7 +33,11 @@ export function sentPath(projectDataDir: string): string {
   return join(projectDataDir, ACCEPTANCE_SENT_FILE)
 }
 
-/** A short hash of an item's text: it tells the item decided from a rewritten one without keeping the text. */
+/**
+ * A short hash of an item's text: it tells the item decided from a rewritten one without keeping the text. The command
+ * of "Record owner check" carries it too, and the skill owner-check compares it with itemTextHash of
+ * harness/lib/evidence.cjs: the two give the same hash (test/contract/evidence-rules-agree.test.ts).
+ */
 export function itemTextHash(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16)
 }

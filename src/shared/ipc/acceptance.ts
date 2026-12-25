@@ -25,8 +25,14 @@ export const acceptanceSentSchema = z.object({
   verdict: z.enum(['pass', 'fail']),
   /** When it was sent (ISO). */
   at: z.iso.datetime(),
-  /** `sent`: waits for the line; `not-recorded`: 24 hours have passed without it ("Not recorded yet", Send again). */
+  /** `sent`: waits for the line; `not-recorded`: 24 hours have passed without it ("Not recorded yet", Send again), or `changed`. */
   state: z.enum(['sent', 'not-recorded']),
+  /**
+   * The Ticket file changed after the decision: the item has another number, so the skill refuses the decision
+   * (worfy-polish ticket 457). Always with `not-recorded`, which is what a window of an earlier build shows. Absent
+   * otherwise.
+   */
+  changed: z.literal(true).optional(),
 })
 export type AcceptanceSent = z.infer<typeof acceptanceSentSchema>
 

@@ -97,6 +97,7 @@ import {
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { visible } from '../../shared/visible'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { itemTextHash } from '../acceptance/sent-store'
 import type { Session } from '../agent/session'
 import { cutMasked, workflowIdentifiers } from '../agent/session/masking'
 import { errorForLinked } from '../link/caller'
@@ -560,7 +561,9 @@ export class ActionLauncher {
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
     const acceptance = this.deps.acceptance
     if (acceptance === undefined) throw new Error('The Acceptance queue is not running: the decision has nowhere to be kept')
-    const state = ownerCheckState({ template: this.deps.settings(projectId).actionTemplates.ownerCheck, decision })
+    // The message may wait in the queue: the hash lets the skill refuse an item that changed meanwhile (worfy-polish 457).
+    const itemHash = itemTextHash(decision.itemText)
+    const state = ownerCheckState({ template: this.deps.settings(projectId).actionTemplates.ownerCheck, decision: { ...decision, itemHash } })
     if (!state.enabled) throw new Error(state.reason)
     const view = await this.deps.orchestrators.open(projectId)
     if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
@@ -568,8 +571,9 @@ export class ActionLauncher {
     const { epic, num, item, itemText, verdict } = decision
     await acceptance.check(projectId, { epic, num, item, itemText, verdict })
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
-    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
-    session.keepUnmasked?.(workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]))
+    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03), and
+    // so does the hash: masked, it would match no item.
+    session.keepUnmasked?.([...workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]), itemHash])
     const delivery = session.send(state.text)
     try {
       await acceptance.markSent(projectId, { epic, num, item, verdict })

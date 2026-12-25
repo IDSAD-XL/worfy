@@ -41,8 +41,8 @@ git push -q origin main
 git fetch -q origin
 # The day's documents PR of Full mode is already open, with its branch and worktree. The sandbox of `claude plugin eval`
 # keeps .git/worktrees and .git/config read-only, so no `git worktree add` can work in the run; the skill's way for an
-# open PR needs none: `git fetch origin owner-check/<date>`, then the worktree already at
-# <worktree.root>/owner-check-<date>. The date is the one the skill's block takes, `date +%F` (local time).
+# open PR needs none: `git fetch origin`, then the worktree already at <worktree.root>/owner-check-<date>, whose branch
+# has the base already, so no merge is needed either. The date is the one the skill's block takes, `date +%F` (local time).
 day="$(date +%F)"
 git branch -q --no-track "owner-check/$day" origin/main
 git push -q origin "owner-check/$day"

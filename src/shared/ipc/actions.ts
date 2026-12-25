@@ -144,7 +144,7 @@ export const OWNER_WORDS_MAX = 10_000
  * `words`, the owner's comment, is free text: it never fills a placeholder, it follows the command as a quote
  * (src/shared/actions/render-template.ts, ownerCheckState). `itemText`: the item's text as the owner saw it (the
  * Acceptance row's `item.text`); main refuses the decision when item `item` of the Ticket file has another text now —
- * an item added above, the item rewritten — so it never lands on another item. Never sent to the Orchestrator.
+ * an item added above, the item rewritten — so it never lands on another item. Only its hash goes to the Orchestrator (worfy-polish ticket 457).
  */
 export const ownerCheckDecisionSchema = z.object({
   epic: epicNameSchema,

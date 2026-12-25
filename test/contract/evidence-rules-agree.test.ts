@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { itemTextHash } from '../../src/main/acceptance/sent-store'
 import { contactSheetOf, COPIES, evidenceItems, KINDS, parseEvidenceLine, PLATFORMS, VERDICTS, VIDEO_EXTENSIONS } from '../../src/shared/workflow/evidence'
 
 interface HarnessItem {
@@ -30,6 +31,7 @@ interface HarnessEvidenceRules {
   parseEvidenceLine: (text: string) => { fields: Record<string, unknown> } | { error: string }
   parseDoneSection: (markdown: string, headings?: { doneSection?: string; manualMark?: string }) => HarnessItem[]
   itemState: (item: HarnessItem) => { state: string; reason?: string }
+  itemTextHash: (text: string) => string
 }
 
 const harness = createRequire(join(process.cwd(), 'package.json'))('./harness/lib/evidence.cjs') as HarnessEvidenceRules
@@ -140,6 +142,29 @@ describe('the Evidence rules of the Harness and of worfy agree', () => {
       const ours = evidenceItems(markdown, headings)
       expect(ours).toEqual(harnessItems(markdown, headings))
       expect(ours).toMatchObject(expected)
+    }
+  })
+
+  // The app sends the hash of the item the owner decided on, and the skill owner-check compares it with its own.
+  it('give the same hash of an item: of every fixture Ticket, with other line ends, wrapped over two lines, ticked or not', () => {
+    const one = '- [ ] (вручную) Панель → список **целиком**'
+    const forms = [one, one.replace('[ ]', '[x]'), one.replace(' список', '\n      список'), one.replace(' **', '  \r\n   **')]
+    for (const form of forms) {
+      const markdown = `## Готово, когда\n\n${form}\n`
+      expect(evidenceItems(markdown).map((item) => itemTextHash(item.text)), form).toEqual(['fb8fe79099968323'])
+      expect(harness.parseDoneSection(markdown).map((item) => harness.itemTextHash(item.text)), form).toEqual(['fb8fe79099968323'])
+    }
+    // A letter written as two code points (U+0438 U+0306) and as one (U+0439), escaped so that no editor joins them: both
+    // sides hash the text as it is, neither joins the letter first.
+    for (const [text, hash] of [
+      ['(вручную) Настро\u0438\u0306ки', '739814fabe7147d9'],
+      ['(вручную) Настро\u0439ки', '2b32059596e65aaa'],
+    ] as const) {
+      expect([itemTextHash(text), harness.itemTextHash(text)], JSON.stringify(text)).toEqual([hash, hash])
+    }
+    for (const name of tickets) {
+      const markdown = readFileSync(join(FIXTURES, name), 'utf8')
+      expect(evidenceItems(markdown).map((item) => itemTextHash(item.text)), name).toEqual(harness.parseDoneSection(markdown).map((item) => harness.itemTextHash(item.text)))
     }
   })
 
