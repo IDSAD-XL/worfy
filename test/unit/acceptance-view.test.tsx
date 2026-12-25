@@ -316,6 +316,18 @@ describe('the pane of an item', () => {
       expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
     })
 
+    // worfy-polish 473: `PR: #40` does not say which of them it is of.
+    it('of several repositories and a bare `PR:` line: no link to the PR of the root with that number', async () => {
+      await shown('shop', ['shop', 'lib'], 'shop', { repos: ['shop', 'lib'] })
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+      expect(screen.getByTestId('acceptance-open-ticket')).toBeTruthy()
+    })
+
+    it('of several repositories and `PR: shop#40`: the PR of the root', async () => {
+      await shown('shop', ['shop', 'lib'], 'shop', { repos: ['shop', 'lib'], prs: [{ repo: 'shop', number: 40 }] })
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
     it('in a Project of one repository `PR: lib#40`: no link to its own PR 40', async () => {
       await shown('lib', ['shop-2'], 'shop-2', { prs: [{ repo: 'lib', number: 40 }] })
       expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
@@ -353,10 +365,12 @@ describe('the pane of an item', () => {
         await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository'))
         await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
         expect(links()).toEqual([])
+        expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
         cleanup()
         vi.resetModules()
         await view(rows, none(['shop']))
         await waitFor(() => expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`]))
+        expect(screen.getByTestId('acceptance-open-pr')).toBeTruthy()
       })
 
       it("of the root's own repository, or in a Project of one: the page of the root", async () => {

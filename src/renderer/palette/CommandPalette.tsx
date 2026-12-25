@@ -459,7 +459,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
   const list = useRef<HTMLUListElement>(null)
   const [query, setQuery] = useState('')
   // The selected command by its row key; null until there is a row to select (the first one).
-  const [picked, setPicked] = useState<{ key: string; id: string; title: string } | null>(null)
+  const [picked, setPicked] = useState<{ key: string; id: string; title: string; detail?: string | undefined } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const runningKeys = useRunningCommands((state) => state.keys)
@@ -487,7 +487,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
   const listed = useMemo<RowGroup<PaletteCommand, string>[]>(() => (hits.length > 0 || note !== null ? [...groups, { name: TRANSCRIPTS_GROUP, rows: hits }] : groups), [groups, hits, note])
   const rows = useMemo(() => [...shown, ...hits], [shown, hits])
   const keys = useMemo(() => rowKeys(rows), [rows])
-  const select = (index: number) => setPicked({ key: keys[index]!, id: rows[index]!.id, title: rows[index]!.title })
+  const select = (index: number) => setPicked({ key: keys[index]!, id: rows[index]!.id, title: rows[index]!.title, detail: rows[index]!.detail })
   if (picked === null && rows.length > 0) select(0)
   // -1 when no row is selected: the command selected before has left the list. Of two rows of one id the
   // one that stays takes the plain id as its key, so the selection looks for that one too.
@@ -652,7 +652,8 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
       )}
       {gone !== null ? (
         <p role="status" style={styles.gone} data-testid="palette-gone">
-          “{gone.title}” is no longer in the list. Select another command.
+          {/* Another row may have the same title: "Update worfy" of the next step. The detail says which one went. */}
+          “{gone.detail !== undefined && rows.some((row) => row.title === gone.title) ? `${gone.title}: ${gone.detail}` : gone.title}” is no longer in the list. Select another command.
         </p>
       ) : null}
       {problem !== null ? (

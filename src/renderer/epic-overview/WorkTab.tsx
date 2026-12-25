@@ -24,7 +24,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { openSessionInProject } from '../session/open-in-project'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
-import { prUrl, type ProjectRepositories } from '../workflow/pr-url'
+import { evidenceRepoOf, ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import './work-tab.css'
 
@@ -64,13 +64,19 @@ function PullRequests({ id, tickets, repoUrl, project }: { id: string; tickets: 
       ) : (
         <ul className="w-eo__list w-eo-work__rows">
           {rows.map(({ ticket, pr }) => {
-            // Until main said which repositories the Project has, a named one is not told from the root's.
-            const url = pr.repo !== null && project === undefined ? null : prUrl(pr, repoUrl, project)
+            const url = ticketPrUrl(ticket, pr, repoUrl, project)
             const label = prLabel(pr)
+            const { elsewhere } = evidenceRepoOf(ticket, repoUrl, project)
+            const why =
+              pr.repo !== null
+                ? `The page of repository ${pr.repo} is not known: only the Project's own repository is linked`
+                : elsewhere !== null
+                  ? `The page of ${label} is not known: it is of ${elsewhere}`
+                  : 'The Project has no GitHub page: its origin is not on github.com'
             return (
               <li key={`${ticket.num}:${label}`} className="w-eo-work__row">
                 {url === null ? (
-                  <span className="w-mono" title={pr.repo === null ? 'The Project has no GitHub page: its origin is not on github.com' : `The page of repository ${pr.repo} is not known: only the Project's own repository is linked`}>
+                  <span className="w-mono" title={why}>
                     {label}
                   </span>
                 ) : (

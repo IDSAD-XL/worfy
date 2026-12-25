@@ -36,7 +36,7 @@ import { layerOf } from '../theme/open-layers'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
-import { evidenceRepoOf, prUrl } from '../workflow/pr-url'
+import { evidenceRepoOf, ticketPrUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
 import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
@@ -307,7 +307,7 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
   const single = projectRepos !== undefined && projectRepos.repos.length < 2
   const pr = ticketPrsOf({ ...full, pr: ticket.pr }, single).find((each) => each.number === ticket.pr)
   const project = root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos }
-  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, project)
+  const prPage = pr === undefined ? null : ticketPrUrl(full ?? {}, pr, full === undefined && !single ? null : repoUrl, project)
   // Pass is decided by these links: none to the root's repository for a Ticket of another one, nor for one whose `Repo:`
   // is not known, as the model does not hold it.
   const evidenceRepo = evidenceRepoOf(full ?? {}, full === undefined && !single ? null : repoUrl, project)

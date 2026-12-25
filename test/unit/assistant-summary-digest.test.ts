@@ -299,6 +299,14 @@ describe('what the records say', () => {
     expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'autopilot run', state: 'waits for a try again after an API error' }))
   })
 
+  it('a missed run of a Schedule is «computer asleep», as the window says it, on every system (worfy-polish ticket 473)', async () => {
+    const w = await world()
+    w.schedules.push({ id: 'sch', projectId: MOBILE.id, name: 'Nightly audit' } as SummaryWorld['schedules'][number])
+    w.runs.push({ id: 'r', plannedAt: NIGHT - HOUR, kind: 'scheduled', startedAt: null, endedAt: null, outcome: { kind: 'missed', reason: 'Mac asleep', count: 2 } } as SummaryWorld['runs'][number])
+    w.scheduleChanged()
+    expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'schedule', name: 'Nightly audit', state: 'last run: missed', reason: 'computer asleep' }))
+  })
+
   it('what a Session asks is told once, by its own record', async () => {
     const w = await world()
     w.session('s1')

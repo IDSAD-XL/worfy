@@ -146,19 +146,22 @@ function names(rows: readonly Check[]): string {
 /**
  * Why the dot of the Health check button is what it is (spec, the icon's colour): the critical rows
  * that are not `ok`, the other rows that are not, and each row that could not be checked as
- * "Couldn't check: <reason>" — such a row never counts as critical (Q2).
+ * "Couldn't check: <reason>" — such a row never counts as critical (Q2) — or "checking: <names>" while its check runs.
  */
-function healthReason(report: FirstRunReport | null, level: HealthLevel): string {
-  if (level === 'pending') return report === null ? 'not checked yet' : 'checking…'
-  if (level === 'ok' || report === null) return 'everything works'
+function healthReason(report: FirstRunReport | null, level: HealthLevel, checking: boolean): string {
+  if (report === null) return 'not checked yet'
+  if (checking) return 'checking…'
+  if (level === 'ok') return 'everything works'
   const open = report.checks.filter((check) => check.status !== 'ok' && check.status !== 'unknown')
   const critical = open.filter((check) => check.severity === 'critical')
   const other = open.filter((check) => check.severity !== 'critical')
-  const unknown = report.checks.filter((check) => check.status === 'unknown')
+  const unknown = report.checks.filter((check) => check.status === 'unknown' && check.running !== true)
+  const running = report.checks.filter((check) => check.running === true)
   return [
     critical.length > 0 ? `critical: ${names(critical)}` : null,
     other.length > 0 ? `non-critical: ${names(other)}` : null,
     ...unknown.map((check) => `${uncheckedText(check)} (${rowName(check)})`),
+    running.length > 0 ? `checking: ${names(running)}` : null,
   ]
     .filter((part) => part !== null)
     .join(' · ')
@@ -180,13 +183,13 @@ const healthIcon = (
  * the sections of the foot, always there. Not a tab — it shows nothing in the sidebar and opens
  * Settings → Health. Its dot is the worst level of the report of this Machine and every open Project
  * (Q3, Q4): red — a critical row is not `ok`; yellow — only non-critical rows are not; none — every row
- * is; a grey ring — no report yet, or "Check again" runs. It runs no check itself and shows no toast (Q9).
+ * is; a grey ring — no report yet, "Check again" runs, or a row is still being checked and nothing else is wrong. It runs no check itself and shows no toast (Q9).
  */
 export function HealthRailButton() {
   const report = useHealthReport()
   const checking = useFirstRun((state) => state.checking)
   const level = worstLevel(report, checking)
-  const reason = healthReason(report, level)
+  const reason = healthReason(report, level, checking)
   const tone = HEALTH_TONE[level]
   return (
     <Tooltip label={`Health check — ${reason}`} side="right">

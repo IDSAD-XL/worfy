@@ -296,6 +296,17 @@ describe('the popover «path» of a Ticket', () => {
       expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
     })
 
+    it('leaves the focus where the person moved it before the path came', async () => {
+      const dialog = await openWith(missed('later'))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      const list = within(dialog).getByRole('list', { name: 'Attempts' })
+      list.tabIndex = -1
+      list.focus()
+      await act(async () => answer({ ...READ, at: at(202) } as TicketPathStateWire))
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(document.activeElement).toBe(list)
+    })
+
     it('too soon after GitHub was asked: main gives the same path, and the popover says so', async () => {
       const dialog = await openWith(missed('later'))
       fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
@@ -320,6 +331,9 @@ describe('the popover «path» of a Ticket', () => {
       // The button a person pressed stays under the focus while the read goes on.
       expect(document.activeElement).toBe(button)
       await act(async () => send(READ))
+      // The button went with the focus on it: the popover keeps the focus (worfy-polish 473).
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(document.activeElement).toBe(dialog)
       expect(within(dialog).queryByTestId('path-failed')).toBeNull()
       expect(within(dialog).getByRole('list', { name: 'Attempts' })).toBeTruthy()
     })

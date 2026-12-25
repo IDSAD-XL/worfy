@@ -240,11 +240,11 @@ describe('pull requests', () => {
   describe('in a Project over several repositories', () => {
     // The repositories of a root are kept once answered: every test, and every repeat of one, has a root of its own.
     let roots = 0
-    const show = (names: string[], own: string, prs: OverviewTicketFacts['prs'], answered: Promise<void> = Promise.resolve()) => {
+    const show = (names: string[], own: string, prs: OverviewTicketFacts['prs'], answered: Promise<void> = Promise.resolve(), repos?: string[]) => {
       state.path = `/repos/several-${(roots += 1)}`
-      const repos = names.map((name) => ({ name, path: name === own ? state.path : `/clones/${name}` }))
-      state.repos = answered.then(() => repos)
-      work(readOf([facts(1, 'done', { prs })]))
+      const clones = names.map((name) => ({ name, path: name === own ? state.path : `/clones/${name}` }))
+      state.repos = answered.then(() => clones)
+      work(readOf([facts(1, 'done', { prs, ...(repos === undefined ? {} : { repos }) })]))
     }
     const hrefs = () => part('epic-work-prs').queryAllByRole('link').map((link) => link.getAttribute('href'))
     const PAGE = 'https://github.com/example/shop'
@@ -260,6 +260,21 @@ describe('pull requests', () => {
       expect(hrefs()).toEqual([])
       await act(async () => answer())
       await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/6`]))
+    })
+
+    // worfy-polish 473: the header does not say which of its repositories the bare one is of.
+    it('a bare `PR: #N` of a Ticket with several `Repo:` lines is text that names them; the one with a repository stays a link', async () => {
+      show(['shop', 'lib'], 'shop', [{ repo: null, number: 5 }, { repo: 'shop', number: 6 }], undefined, ['shop', 'lib'])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/6`]))
+      expect(part('epic-work-prs').getByText('#5').getAttribute('title')).toBe('The page of #5 is not known: it is of one of the repositories shop, lib')
+    })
+
+    it('a bare `PR: #N` of a Ticket without a `Repo:` line, and of any Ticket in a Project of one repository, is the root\'s', async () => {
+      show(['shop', 'lib'], 'shop', [{ repo: null, number: 5 }])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/5`]))
+      cleanup()
+      show(['shop'], 'shop', [{ repo: null, number: 5 }], undefined, ['shop', 'lib'])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/5`]))
     })
   })
 
@@ -353,8 +368,10 @@ describe('returns', () => {
     expect(callsOf('epicReturns.read')).toEqual([{ channel: 'epicReturns.read', input: { projectId: PROJECT.id, epic: EPIC } }])
     expect(text(screen.getByTestId('epic-returns-sub'))).toBe('2 returns over 3 Tickets')
     expect(text(screen.getByTestId('epic-returns-pair'))).toContain('Agent review → Implementing')
-    // Read again: one more call, never a poll.
+    // Read again: one more call, never a poll. What was read stays meanwhile (worfy-polish 473).
     fireEvent.click(part('epic-work-returns').getByRole('button', { name: 'Read again' }))
+    expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(1)
+    expect(part('epic-work-returns').getByRole('status').textContent).toBe('Reading the paths of 3 Tickets again…')
     await waitFor(() => expect(callsOf('epicReturns.read')).toHaveLength(2))
   })
 

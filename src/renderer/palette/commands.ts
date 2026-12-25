@@ -751,7 +751,8 @@ function updateCommands({ update }: CommandContext): PaletteCommand[] {
   const step = updateStep(snapshot)
   const commands: PaletteCommand[] = [
     {
-      id: 'update-worfy',
+      // An id per action: the row selected for a check must not become a restart under the person's Enter.
+      id: `update-${step.kind}`,
       group: 'Action',
       title: 'Update worfy',
       detail:

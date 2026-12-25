@@ -15,7 +15,7 @@ import { epicOverview, type OverviewTicketFacts, type TicketFile } from '../../s
 import type { Ticket } from '../../src/shared/workflow/types'
 import { axeViolations } from './jsdom-axe'
 
-const state = vi.hoisted(() => ({ repoUrl: 'https://github.com/example/shop' as string | null, rowDraws: new Map<number, number>() }))
+const state = vi.hoisted(() => ({ repoUrl: 'https://github.com/example/shop' as string | null, rowDraws: new Map<number, number>(), path: '/repos/shop', clones: null as { name: string; path: string }[] | null }))
 
 // How many times each row was drawn: a row asks for its agent's line once per draw (TicketsTab.tsx, AgentLine).
 vi.mock('../../src/renderer/canvas/ticket-agent-line', async (importOriginal) => {
@@ -31,7 +31,7 @@ vi.mock('../../src/renderer/canvas/ticket-agent-line', async (importOriginal) =>
 
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
-  useProjects: () => ({ projects: [{ id: 'shop-0a1b2c3d', name: 'shop', path: '/repos/shop' }] }),
+  useProjects: () => ({ projects: [{ id: 'shop-0a1b2c3d', name: 'shop', path: state.path }] }),
 }))
 vi.mock('../../src/renderer/workflow/useWorkflow', () => ({
   useWorkflow: () => ({ model: { root: '/repos/shop', epics: [], tickets: [], error: null, branchErrors: [], repoUrl: state.repoUrl }, error: undefined }),
@@ -44,6 +44,7 @@ import { acceptSessionNodeView } from '../../src/renderer/session/node-sessions'
 import { acceptAgentEvent } from '../../src/renderer/session/store'
 
 const PROJECT = 'shop-0a1b2c3d'
+let roots = 0
 const EPIC = 'shop-checkout'
 
 const SPEC = `# ${EPIC}: pay at the till
@@ -106,6 +107,7 @@ function install(): void {
         const { num, slug } = input as { num: number; slug: string }
         return Promise.resolve({ ok: true, value: { path: `/repos/shop/.scratch/${EPIC}/issues/0${num}-${slug}.md`, relative: `.scratch/${EPIC}/issues/0${num}-${slug}.md`, text: `# Ticket ${num}\n\nThe whole text of Ticket ${num}.\n` } })
       }
+      if (channel === 'checks.repos' && state.clones !== null) return Promise.resolve({ ok: true, value: { mode: 'full', repos: state.clones } })
       if (channel === 'sessions.views') return Promise.resolve({ ok: true, value: { views: [] } })
       if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { opened: true } })
       return Promise.resolve({ ok: false, error: `no ${channel} here` })
@@ -122,6 +124,8 @@ beforeEach(() => {
   calls = []
   ticketRefusal = null
   state.repoUrl = 'https://github.com/example/shop'
+  state.path = '/repos/shop'
+  state.clones = null
   install()
 })
 
@@ -180,6 +184,22 @@ describe('the Tickets by wave', () => {
     ticketsTab()
     const bare = within(row(1)).getByTestId('epic-overview-ticket-pr')
     expect([bare.tagName, bare.textContent]).toEqual(['SPAN', '#12'])
+  })
+
+  // worfy-polish 473: the rule of the Work tab.
+  it('in a Project over several repositories only a PR of the root\'s own is a link: a bare one of a Ticket over several is text', async () => {
+    // The repositories of a root are kept once answered: every repeat has a root of its own.
+    state.path = `/repos/several-${(roots += 1)}`
+    state.clones = [{ name: 'storefront', path: state.path }, { name: 'lib', path: '/clones/lib' }]
+    ticketsTab(
+      readOf([
+        facts(1, 'done', { repos: ['storefront', 'lib'], prs: [{ repo: null, number: 12 }, { repo: 'lib', number: 13 }, { repo: 'storefront', number: 14 }] }),
+        facts(2, 'work', { prs: [{ repo: null, number: 15 }] }),
+        facts(3, 'work', { repo: 'lib', prs: [{ repo: null, number: 16 }] }),
+      ]),
+    )
+    const shown = () => screen.getAllByTestId('epic-overview-ticket-pr').map((each) => `${each.tagName} ${each.textContent}`)
+    await waitFor(() => expect(shown()).toEqual(['SPAN #12', 'SPAN lib#13', 'BUTTON storefront#14', 'BUTTON #15', 'SPAN lib#16']))
   })
 
   it('an Epic without Tickets says so', () => {

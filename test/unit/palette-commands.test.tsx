@@ -928,7 +928,7 @@ describe('Update worfy', () => {
   const update = (over: Partial<UpdateSnapshot> = {}): UpdateSnapshot =>
     updateSnapshotSchema.parse({ enabled: true, checking: false, running: { commit: 'a'.repeat(40), version: '1.4.0+aaaaaaa' }, ...over })
   const ready = (idle: boolean): UpdateSnapshot => update({ available, idle, build: { phase: 'ready', sha: available.sha, version: available.version } })
-  const row = (ctx: CommandContext) => buildCommands(ctx).find((command) => command.id === 'update-worfy')
+  const row = (ctx: CommandContext) => buildCommands(ctx).find((command) => command.title === 'Update worfy')
 
   /** This Machine's preload: every call is recorded and answered with `answer`. */
   function preload(answer: (channel: string) => unknown): { channel: string; input: unknown }[] {
@@ -956,7 +956,7 @@ describe('Update worfy', () => {
   it('is an Action with Update on, with or without a Project, found by "update"; its detail follows the state', () => {
     for (const project of [context().project, undefined]) {
       expect(row(context({ project, update: update() }))).toMatchObject({ group: 'Action', title: 'Update worfy', detail: 'check for a new version' })
-      expect(rankItems(buildCommands(context({ project, update: update() })), 'update')[0]?.id).toBe('update-worfy')
+      expect(rankItems(buildCommands(context({ project, update: update() })), 'update')[0]?.id).toBe('update-check')
     }
     expect(row(context({ update: update({ available }) }))?.detail).toBe('worfy 1.5.0+bbbbbbb available')
     expect(row(context({ update: ready(true) }))?.detail).toBe('ready — restart')
@@ -1019,7 +1019,7 @@ describe('Update worfy', () => {
     render(<CommandPalette />)
     fireEvent.click(screen.getByTestId('palette-trigger'))
     fireEvent.change(screen.getByTestId('palette-input'), { target: { value: 'update' } })
-    const option = () => screen.getByTestId('command-palette').querySelector('[data-testid="palette-option"][data-command="update-worfy"]')
+    const option = () => screen.getByTestId('command-palette').querySelector('[data-testid="palette-option"]:is([data-command="update-install"], [data-command="update-restart"])')
     await waitFor(() => expect(option()?.textContent).toContain('worfy 1.5.0+bbbbbbb available'))
     act(() => useUpdateStore.setState({ snapshot: ready(false) }))
     expect(option()?.textContent).toContain('ready — restart')

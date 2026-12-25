@@ -104,6 +104,24 @@ describe('ADR section, opened from the palette', () => {
   })
 })
 
+// worfy-polish 473: one press, one action.
+describe('ADR panel: Esc', () => {
+  it('closes the panel, but not with the Esc that a menu or a list has already taken', () => {
+    render(<AdrSection />)
+    act(() => openAdr('p1', 'docs/adr/0001-a.md'))
+    const takes = (event: KeyboardEvent) => event.preventDefault()
+    document.addEventListener('keydown', takes)
+    try {
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+    } finally {
+      document.removeEventListener('keydown', takes)
+    }
+    expect(panelPath()).toBe('docs/adr/0001-a.md')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(panelPath()).toBeNull()
+  })
+})
+
 // worfy-link ticket 12: the ADR file lies on the Project's Machine. "Open in Editor" in a window on
 // a Linked machine shows "File is on <Machine>" instead of calling shell.openInEditor.
 describe('ADR panel: Open in Editor', () => {

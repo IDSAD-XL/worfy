@@ -65,7 +65,7 @@ import { dutyChangeProblems } from '../../shared/assistant/settings-change'
 import { NEXT_RUNS } from '../../shared/ipc/schedules'
 import { codexSkillsLine, scheduleRefusal, type AcceptProject, type ScheduleClick } from '../../shared/schedules/acceptance'
 import { describeRule, nextOccurrences, parseRule, type RecurrenceRule } from '../../shared/schedules/recurrence'
-import { pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleFields, type ScheduleState } from '../../shared/schedules/schedule'
+import { missedReasonWords, pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleFields, type ScheduleState } from '../../shared/schedules/schedule'
 import type { ActionJournal } from '../assistant/actions/journal'
 import type { ProposalBook } from '../assistant/proposals/book'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
@@ -892,12 +892,12 @@ function handlers(deps: WorfyAppDeps): Handlers {
 const LAST_RUNS = 5
 
 /** The newest runs of a Schedule; a history that cannot be read does not keep the list from the Assistant. */
-function lastRunsOf(store: AppSchedules, id: string): { plannedAt: string; kind: ScheduledRun['kind']; outcome: ScheduledRun['outcome'] }[] {
+function lastRunsOf(store: AppSchedules, id: string): { plannedAt: string; kind: ScheduledRun['kind']; outcome: object | null }[] {
   try {
     return store
       .history(id)
       .slice(0, LAST_RUNS)
-      .map((run) => ({ plannedAt: iso(run.plannedAt), kind: run.kind, outcome: run.outcome }))
+      .map(({ plannedAt, kind, outcome }) => ({ plannedAt: iso(plannedAt), kind, outcome: outcome?.kind === 'missed' ? { ...outcome, reason: missedReasonWords(outcome.reason) } : outcome }))
   } catch {
     return []
   }

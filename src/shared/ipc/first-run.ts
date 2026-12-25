@@ -188,6 +188,8 @@ export const checkSchema = z.object({
    * run is for setting the Machine up, a later break is told by the Health check icon.
    */
   opensFirstRun: z.literal(false).optional(),
+  /** The check of an `unknown` row still runs: its answer comes as a change of the report (the rows "Harness on Claude Code"). */
+  running: z.literal(true).optional(),
 })
 export type Check = z.infer<typeof checkSchema>
 

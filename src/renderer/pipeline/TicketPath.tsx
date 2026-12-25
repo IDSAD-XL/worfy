@@ -14,7 +14,7 @@
 //   (`retry` of the state; worfy-polish 469): main reads it again, the old path stays meanwhile. It only reads, so it works
 //   on a read-only screen and on a Linked machine too.
 // - Only the names of Stages and reasons: no text of a verdict, no tool or its arguments. No model call, nothing written.
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { StageRow } from '../../shared/flight-recorder/ticket-path'
 import type { TicketPathStateWire } from '../../shared/ipc/ticket-path'
 import { StageRowView } from '../flight-recorder/StageRow'
@@ -219,12 +219,27 @@ function PathContent({ pathOf }: { pathOf: TicketPathRef }) {
   useTicketReturns(pathOf.projectId)
   const { view, said, retry } = useTicketPath(pathOf)
   const name = nameOf(pathOf)
+  // The path a Retry brought has no Retry any more, and the focus on the button would go to the page with it: the popup
+  // takes it, as it has it for a path without a button.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const retried = useRef(false)
+  useLayoutEffect(() => {
+    if (retried.current && document.activeElement === document.body) heading.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
+  }, [view])
   return (
     <>
-      <h3 className="w-path__heading">
+      <h3 ref={heading} className="w-path__heading">
         <span className="w-mono">{name}</span> · {pathOf.title}
       </h3>
-      <PathBody view={view} name={name} said={said} retry={retry} />
+      <PathBody
+        view={view}
+        name={name}
+        said={said}
+        retry={() => {
+          retried.current = true
+          retry()
+        }}
+      />
     </>
   )
 }
