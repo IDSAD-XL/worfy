@@ -52,7 +52,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { LostFact, TurnFact, WaveFact, WorkFact } from '../../shared/flight-recorder/facts'
-import { SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
+import { PROMPT_LEAD_MS, SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
 import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
@@ -69,11 +69,6 @@ type Iso = string
 
 /** How far the prompt of a Wave may lie from its `wave-started` for the search by text. */
 export const WAVE_SLACK_MS = 60_000
-/**
- * How long before its `wave-started` a Wave's own records may begin: worfy writes the line just
- * after it sends the prompt (29 ms in the night Run). Longer would take in the end of the Wave before.
- */
-export const PROMPT_LEAD_MS = 5_000
 /**
  * How many files are read at once. A step of a live Run waits mostly on the reads of the Subagents'
  * files (a hundred in a long Run), not on its own work: read one after the other, they took most of it.

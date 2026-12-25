@@ -101,6 +101,15 @@ export interface JournalWave extends WaveFact {
   text?: string
 }
 
+/**
+ * A Run goes on: its Journal has no run-stopped, it is the Project's newest, and Autopilot works on one of its
+ * Epics — a Run over a queue is on its second Epic and later ones too (worfy-autopilot-queue ticket 18). The one rule
+ * of Run history, Work track and the Limits ledger; `running`: whether the Project's Autopilot works on an Epic.
+ */
+export function runGoesOn({ run, epics }: Pick<JournalFacts, 'run' | 'epics'>, newest: boolean, running: (epic: string) => boolean): boolean {
+  return run.stoppedAt === null && newest && epics.some(running)
+}
+
 /** The Epic forecast of a `forecast` line: shares of the week 0..1, `low`/`high` null under 5 samples, `fit` null without a recommendation. */
 export interface JournalForecast {
   low: number | null

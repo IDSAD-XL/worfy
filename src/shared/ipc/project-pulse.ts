@@ -14,7 +14,7 @@ export const projectPulseSchema = z.object({
   projectId: z.string().min(1),
   /** The Sessions of the registry whose cwd lies in the Project's root or one of its worktrees, by pid. */
   live: z.array(liveSessionSchema),
-  /** How many of `live` are busy, as Claude Code writes it. */
+  /** How many of `live` are busy, as Claude Code writes it, and the busy Codex Sessions worfy runs there, which `live` never holds. */
   busy: z.number().int().nonnegative(),
 })
 export type ProjectPulse = z.infer<typeof projectPulseSchema>

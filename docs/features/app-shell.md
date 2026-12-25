@@ -162,7 +162,9 @@ The other Projects cost no watcher per Project in each window. Their Sessions an
 main, `projectPulse.get`, and one event, `projectPulse.changed`; their Asks come from main's one hub of Asks, which the
 Project panel reads too (`asks.get`, `asks.changed`). Main keeps one reader
 for every window. It lists the folder of live Sessions in the Claude home every second while a window is subscribed, and
-reads it again when it changed. A process that died without removing its file changes no file, so while a Session is
+reads it again when it changed. Codex writes no such folder, so the busy count adds the Codex Sessions worfy itself runs,
+in a turn now; worfy looks at them at every poll. They are counted and not listed: another Project's group shows no
+Codex Session, and a Codex started outside worfy is not known. A process that died without removing its file changes no file, so while a Session is
 live each poll also asks the system whether its process still runs, which starts no other process. The whole folder,
 with the start-time check that tells a reused process number apart, is read again once a minute. The start time it
 compares may have been read up to 30 seconds before, so a reused number is told within about 90 seconds. A Session of a

@@ -40,7 +40,7 @@ import { isShadowDecision } from '../../shared/autopilot/auto-approval-summary'
 import { isRunId, journalFileName, parseJournal } from '../../shared/autopilot/journal'
 import type { CrossMachineGate } from '../../shared/flight-recorder/from-github'
 import { githubFacts, githubNoAnswer, type GithubFacts } from '../../shared/flight-recorder/from-github'
-import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
+import { journalFacts, runGoesOn, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { LostFact, RunFacts, StageEventFact, Timeline } from '../../shared/flight-recorder/spans'
 import { applyTimeline, type TimelinePatch } from '../../shared/flight-recorder/patch'
 import { diffRunView, type RunAutoApproval, type RunGithub, type RunListItem, type RunPatch, type RunView } from '../../shared/ipc/runs'
@@ -381,12 +381,9 @@ export class FlightRecorder {
     this.sync()
   }
 
-  /**
-   * A Run goes on: its Journal has no run-stopped, it is the Project's newest, and Autopilot works on one of its
-   * Epics — a Run over a queue is on its second Epic and later ones too (worfy-autopilot-queue ticket 18).
-   */
+  /** Whether the Run goes on (runGoesOn of from-journal.ts). */
   private isLive(projectId: string, facts: JournalFacts, newest: boolean): boolean {
-    return facts.run.stoppedAt === null && newest && facts.epics.some((epic) => this.options.running(projectId, epic))
+    return runGoesOn(facts, newest, (epic) => this.options.running(projectId, epic))
   }
 
   private forget(key: string, entry: OpenRun): void {
