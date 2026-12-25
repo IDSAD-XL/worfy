@@ -6,6 +6,9 @@
 // - An ssh name may be an alias of the person's ssh config: `ssh -G` prints the host and the port it stands for.
 // - A remote on the disk is there while something is at its path: an unplugged disk or a share that is not mounted is
 //   what a lost network is for a server.
+//
+// A server that is there and fails is told from one that refuses by git's words after all (serverFails; worfy-polish ticket
+// 430), and only by those no language and no version changes.
 // shortcut: a proxy is not followed (http.proxy, https_proxy, ProxyCommand, ProxyJump), so a refusal behind one reads as no
 // network; nor is an ssh config that the person's own ssh command names (`ssh -F` in core.sshCommand), so an alias found
 // only there reads as no such host. Redo through the proxy, or with that command, when a Project that has one says
@@ -16,6 +19,22 @@ import { connect } from 'node:net'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isLocalRemote } from '../workflow/fetch'
+
+/**
+ * git could not do its part because the server of `origin` failed. The run is an Error, but none of the three in a row that
+ * pause its Schedule (failuresInRow, scheduler.ts): nobody here can mend it, and it passes by itself.
+ */
+export class ServerFailed extends Error {}
+
+/**
+ * Whether `words`, all git wrote to its stderr, say that the server failed: an HTTP status of 5xx or 429, or a connection
+ * the server took and then broke or left without an answer. The words are those of curl and ssh, which have no translations,
+ * and the status line of git, which has none either. A refusal (401, 403, 404, `Permission denied`, a host key) has none of them.
+ */
+// shortcut: a failure told in other words, git's own translated ones among them, reads as a refusal and counts toward the
+// three; add its words here when a server fails so.
+export const serverFails = (words: string): boolean =>
+  /returned error: (?:5\d\d|429)\b|Empty reply from server|Recv failure|SSL_ERROR_SYSCALL|transfer closed with|not closed cleanly|Operation timed out|Connection (?:closed|reset) by|Connection timed out|closed by remote host|Internal Server Error/u.test(words)
 
 /** How long the server, or ssh reading its config, may take to answer. */
 const REACH_TIMEOUT_MS = 10_000

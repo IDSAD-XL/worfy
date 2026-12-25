@@ -177,6 +177,25 @@ describe('openScheduleApproval: the roots of a scheduled run', () => {
     await second.close()
   })
 
+  it('the branch the run started from by its Profile is refused as the default branch is, without a question (worfy-polish 430)', async () => {
+    const push = async (approval: ScheduleApproval, command: string) => {
+      const { answer, decision } = await approval.judgePush(bash(command), at(approval))
+      return [answer, decision.outcome, decision.rule]
+    }
+    const REFUSED = ['refuse', 'hard-deny', 'hard:git-push-default-branch']
+    const named = await open({ baseBranch: 'develop' })
+    for (const command of ['git push origin HEAD:develop', 'git push origin develop', 'git push origin HEAD:refs/heads/develop', 'git push origin HEAD:main']) expect(await push(named, command), command).toEqual(REFUSED)
+    // The run's own branch, and any other, is the owner's to decide, as before.
+    expect((await push(named, 'git push origin HEAD'))[0]).toBe('ask')
+    expect((await push(named, 'git push origin HEAD:release'))[0]).toBe('ask')
+    // Nor does the run move it here.
+    expect((await judged(named, bash('git checkout develop'))).outcome).toBe('hard-deny')
+    await named.close()
+    const plain = await open({ run: OTHER_RUN })
+    expect((await push(plain, 'git push origin HEAD:develop'))[0]).toBe('ask')
+    await plain.close()
+  })
+
   it('a request in the air when the run is closed is not approved, and its push is refused', async () => {
     const approval = await open()
     const asked = judged(approval, write(join(wt, 'b.txt')))

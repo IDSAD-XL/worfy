@@ -3,7 +3,7 @@
 // test/contract/schedule-worktree.test.ts.
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { reaches } from '../../src/main/schedules/reach'
+import { reaches, serverFails } from '../../src/main/schedules/reach'
 
 const { connect, sockets } = vi.hoisted(() => ({ connect: vi.fn(), sockets: [] as { destroyed: boolean }[] }))
 vi.mock('node:net', async (original) => ({ ...(await original<typeof import('node:net')>()), connect }))
@@ -70,4 +70,41 @@ it('a server that says nothing for 10 seconds is not there, and the connection i
   expect(reached).toBe(false)
   await done
   expect(sockets.map(({ destroyed }) => destroyed)).toEqual([true])
+})
+
+// git's own part of these lines is translated by the language of the Machine; what is looked for is not (worfy-polish 430).
+it.each([
+  "fatal: unable to access 'https://example.invalid/demo.git/': The requested URL returned error: 503",
+  "Fatal: Zugriff auf 'https://example.invalid/demo.git/' nicht möglich: The requested URL returned error: 502 Bad Gateway",
+  'error: RPC failed; HTTP 500 curl 22 The requested URL returned error: 500\nfatal: expected flush after ref listing',
+  "fatal: unable to access 'https://example.invalid/demo.git/': The requested URL returned error: 429",
+  "fatal: unable to access 'https://example.invalid/demo.git/': Empty reply from server",
+  "fatal: unable to access 'https://example.invalid/demo.git/': Recv failure: Connection was reset",
+  "fatal: unable to access 'https://example.invalid/demo.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to example.invalid:443",
+  'error: RPC failed; curl 18 transfer closed with outstanding read data remaining',
+  'error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: INTERNAL_ERROR (err 2)',
+  'kex_exchange_identification: read: Connection reset by peer',
+  'Connection closed by 192.0.2.1 port 22\nfatal: Could not read from remote repository.',
+  'Connection to example.invalid closed by remote host.',
+  'ssh: connect to host example.invalid port 22: Connection timed out',
+  'remote: Internal Server Error',
+])('is a failure of the server: %s', (words) => {
+  expect(serverFails(words)).toBe(true)
+})
+
+it.each([
+  "fatal: unable to access 'https://example.invalid/demo.git/': The requested URL returned error: 403",
+  "fatal: unable to access 'https://example.invalid/demo.git/': The requested URL returned error: 401",
+  "remote: Repository not found.\nfatal: repository 'https://example.invalid/demo.git/' not found",
+  "fatal: could not read Username for 'https://example.invalid': terminal prompts disabled",
+  'git@example.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.',
+  'ERROR: Repository not found.\nfatal: Could not read from remote repository.',
+  'Host key verification failed.\nfatal: Could not read from remote repository.',
+  "fatal: unable to access 'https://example.invalid/demo.git/': SSL certificate problem: certificate has expired",
+  "fatal: couldn't find remote ref refs/heads/main",
+  'error: cannot open .git/FETCH_HEAD: No space left on device',
+  'returned error: 5031',
+  '',
+])('is none of the server, or is not known to be one: %s', (words) => {
+  expect(serverFails(words)).toBe(false)
 })

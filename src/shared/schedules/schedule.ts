@@ -159,7 +159,8 @@ export type RunReview = z.output<typeof runReviewSchema>
 const runOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('done') }),
   z.object({ kind: z.literal('needs-you'), reason: reasonText }),
-  z.object({ kind: z.literal('error'), reason: reasonText }),
+  /** `server`: the server of `origin` failed, which is none of the three failures that pause a Schedule (worfy-polish ticket 430). */
+  z.object({ kind: z.literal('error'), reason: reasonText, server: z.literal(true).optional() }),
   /** The run went past 2 hours. */
   z.object({ kind: z.literal('timed-out') }),
   /**
@@ -197,7 +198,9 @@ export const scheduledRunSchema = z.object({
   branch: z.string().min(1).nullable(),
   /** The commit the run's branch started from (worfy-schedules ticket 06): a worktree is clean only on it. */
   base: z.string().min(1).max(100).optional(),
-  /** The server of origin could not be reached: the worktree started from the local default branch (the spec's table of failures). */
+  /** The branch `worktree.base` of the Profile named as the run started (worfy-polish ticket 430); absent when the run started from the default branch. */
+  baseBranch: z.string().min(1).optional(),
+  /** The server of origin could not be reached: the worktree started from the local branch (the spec's table of failures). */
   offline: z.literal(true).optional(),
   /** Why the run went without the Project's private skills: their folder could not be read (worfy-polish ticket 369). */
   skillsMissing: reasonText.optional(),

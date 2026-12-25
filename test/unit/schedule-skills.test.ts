@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { projectSkills } from '../../src/main/schedules/skills'
-import { codexSkillsLine, SKILLS_MAX, type SchedulePlace } from '../../src/shared/schedules/acceptance'
+import { codexSkillsLine, codexToolsLine, SKILLS_MAX, type SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { SCHEDULE_REASON_MAX } from '../../src/shared/schedules/schedule'
 import { removeTestTree } from '../remove'
 
@@ -93,5 +93,12 @@ describe('codexSkillsLine', () => {
     expect(line('/human-review', 'codex', { ok: true, repositories: [] })).toBeNull()
     expect(line('/human-review', 'codex', { ok: false, error: 'no git' })).toBeNull()
     expect(line('/human-review', 'codex', null)).toBeNull()
+  })
+})
+
+describe('codexToolsLine', () => {
+  it('says on Codex alone that a run calls MCP tools without asking (worfy-polish 430)', () => {
+    expect(codexToolsLine({ vendor: 'codex' })).toBe('A run on Codex calls MCP tools without asking, also of integrations “Available to Autopilot”.')
+    expect(codexToolsLine({ vendor: 'claude' })).toBeNull()
   })
 })

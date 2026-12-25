@@ -28,7 +28,8 @@
 //   (TIMEOUT_GRACE_MS) it is stopped if the turn has not ended; the outcome is Timed out (ScheduledRuns.timeOut).
 // - FAILURES_TO_PAUSE runs in a row that ended Error or Timed out pause the Schedule «after 3 failed runs» with an
 //   Attention item and a notification. A Done, a Needs you or an Interrupted ends the row; a Skipped or a Missed line
-//   neither counts nor ends it: no run went. A Resume starts the count anew (Schedule.resumedAt).
+//   neither counts nor ends it: no run went. Nor does an Error of the server of `origin` that failed (outcome.server;
+//   worfy-polish ticket 430): a Schedule an hour apart would stop three hours into it. A Resume starts the count anew (Schedule.resumedAt).
 // - keep-awake of the type 'prevent-app-suspension' (as src/main/autopilot/power.ts holds one) for each run, from its
 //   start to its end, never between runs.
 // - A Schedule whose rule has no date left (Once, COUNT, UNTIL) is Finished once its last date is dealt with: the store
@@ -187,12 +188,18 @@ export function datesUpTo(rule: RecurrenceRule, after: number, now: number): Due
   }
 }
 
-/** How the run of a line ended and when, also while what it leaves is put away (`closing`). */
-const endOf = ({ outcome, endedAt, closing }: ScheduledRun): { kind: string | null; at: number | null } => ({ kind: (outcome ?? closing?.outcome)?.kind ?? null, at: endedAt ?? closing?.at ?? null })
+/**
+ * How the run of a line ended and when, also while what it leaves is put away (`closing`); `server-failed` for an Error of
+ * the server of origin.
+ */
+const endOf = ({ outcome, endedAt, closing }: ScheduledRun): { kind: string | null; at: number | null } => {
+  const end = outcome ?? closing?.outcome
+  return { kind: end?.kind === 'error' && end.server === true ? 'server-failed' : (end?.kind ?? null), at: endedAt ?? closing?.at ?? null }
+}
 /** Whether a line ended a run that failed: Error or Timed out. */
 const failed = (line: ScheduledRun): boolean => ['error', 'timed-out'].includes(endOf(line).kind ?? '')
-/** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not. */
-const ran = (line: ScheduledRun): boolean => ![null, 'skipped', 'missed'].includes(endOf(line).kind)
+/** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not, nor one the server failed. */
+const ran = (line: ScheduledRun): boolean => ![null, 'skipped', 'missed', 'server-failed'].includes(endOf(line).kind)
 
 /**
  * How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first); those that ended

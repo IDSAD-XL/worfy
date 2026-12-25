@@ -14,6 +14,7 @@
 //   editor and of the Assistant's tools, scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A card whose Accept gives consent names the repositories a run works in, when the Project is over several
 //   (worfy-polish ticket 343), and says when its prompt calls a skill of the Project a run on Codex does not have (369).
+//   On Codex it says that a run calls MCP tools without asking (430).
 // - A card never gives consent to what it does not show (review round 1): for a Schedule in Needs Accept, whose file may
 //   hold a prompt or a model nobody accepted, Accept only saves the changed fields (`schedules.update`), and the card
 //   sends the person to Review and Accept in the Schedules view.
@@ -28,7 +29,7 @@ import type { WindowProposal } from '../../shared/assistant/window'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
-import { CodexSkills, RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
+import { CodexSkills, CodexTools, RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
 import { editScheduleDraft, READING_PROJECTS, useNextRuns, useReadingPlace, useScheduleForm, useSchedulePlace } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
@@ -206,6 +207,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
         </div>
       ) : null}
       <RunsIn place={place} className="w-asst-schedule__runs-in" />
+      {accepts && after !== null ? <CodexTools of={after} className="w-asst-schedule__runs-in" /> : null}
       {after !== null ? <CodexSkills of={after} place={place} className="w-asst-schedule__accept-line" /> : null}
       {waiting ? (
         <p className="w-sch-editor__accept-line w-asst-schedule__accept-line" data-testid="schedule-review-and-accept">

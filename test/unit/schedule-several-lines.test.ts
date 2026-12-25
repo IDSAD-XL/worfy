@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { profileRepositories, readProfileRepositories } from '../../src/main/schedules/repositories'
+import { profileRepositories, readBaseBranch, readProfileRepositories } from '../../src/main/schedules/repositories'
 import { githubOfRuns, notePullRequests } from '../../src/main/schedules/run'
 import { ScheduleStore } from '../../src/main/schedules/store'
 import { HarnessScriptStartError } from '../../src/main/workflow/profile'
@@ -183,6 +183,46 @@ describe('the script a run reads them with (readProfileRepositories)', () => {
   })
 })
 
+describe('the branch a run in one repository starts from (readBaseBranch, worfy-polish 430)', () => {
+  const answer = (worktree: unknown) => ({ code: 0, signal: null, stdout: JSON.stringify({ worktree, _resolved: { mode: 'full', workflow_folder: '/projects/shop', workspace: null, repos: [{ name: 'shop', path: '/projects/shop' }] } }), stderr: '' })
+  const read = (...results: (Partial<ReturnType<typeof answer>> | Error)[]) => {
+    const environments: unknown[] = []
+    return {
+      environments,
+      branch: readBaseBranch('/projects/shop', '/claude-home', (fresh) => Promise.resolve({ PATH: fresh ? 'fresh' : 'kept' }), (_home, env) => () => {
+        const result = results[environments.length]!
+        environments.push(env['PATH'])
+        return result instanceof Error ? Promise.reject(result) : Promise.resolve({ ...answer({}), ...result })
+      }),
+    }
+  }
+
+  it.each([
+    ['origin/develop', 'develop'],
+    ['develop', 'develop'],
+    ['refs/heads/develop', 'develop'],
+    ['refs/remotes/origin/release/2.0', 'release/2.0'],
+  ])('worktree.base %s is the branch %s', async (base, branch) => {
+    expect(await read(answer({ base })).branch).toBe(branch)
+  })
+
+  it.each([[{}], [{ base: '' }], [{ base: null }], [{ base: 'origin/' }], [null]])('a Profile with the worktree %j names none', async (worktree) => {
+    expect(await read(answer(worktree)).branch).toBeNull()
+  })
+
+  it('there is none without a Profile, and without a Harness', async () => {
+    expect(await read({ code: 3 }).branch).toBeNull()
+    expect(await read(new HarnessScriptStartError('ENOENT', 'no Harness script at /claude-home/bin/profile')).branch).toBeNull()
+  })
+
+  it('a Profile that could not be read is an error, never the default branch; the environment is taken anew once', async () => {
+    await expect(read({ code: 1, stderr: 'profile: profile.json is broken' }).branch).rejects.toThrow(/could not be read: .*profile\.json is broken/u)
+    const second = read({ code: 127 }, answer({ base: 'origin/develop' }))
+    expect(await second.branch).toBe('develop')
+    expect(second.environments).toEqual(['kept', 'fresh'])
+  })
+})
+
 describe('how src/main/schedules/app.ts wires a run over several repositories, read from its source', () => {
   const code = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'main', 'schedules', 'app.ts'), 'utf8').replace(/\s+/gu, ' ')
 
@@ -190,6 +230,11 @@ describe('how src/main/schedules/app.ts wires a run over several repositories, r
     expect(code).toContain("const projectRepositories = (root: string): Promise<ListedRepositories> => readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))")
     expect(code).toContain('const appSeveral = (): ReturnType<typeof severalWorktrees> => severalWorktrees({ git: appWorktrees(), listed: projectRepositories })')
     expect(code).toContain('several: appSeveral(),')
+  })
+
+  it('a run in one repository gets the branch of its Profile, by the same environment (worfy-polish 430)', () => {
+    expect(code).toContain("const projectBaseBranch = (root: string): Promise<string | null> => readBaseBranch(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))")
+    expect(code).toContain('baseBranch: projectBaseBranch,')
   })
 
   it('an Accept looks at the Project by the same parts as a run (worfy-polish 343)', () => {

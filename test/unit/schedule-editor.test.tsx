@@ -374,6 +374,32 @@ describe("a prompt that calls a private skill of the Project (worfy-polish 369)"
   })
 })
 
+describe('a Schedule on Codex (worfy-polish 430)', () => {
+  const LINE = 'A run on Codex calls MCP tools without asking, also of integrations “Available to Autopilot”.'
+  const line = (): string | undefined => within(dialog()).queryByTestId('schedule-codex-tools')?.textContent ?? undefined
+
+  it('the editor says that a run calls MCP tools without asking, and Accept goes with nothing more to answer; no line on Claude Code', async () => {
+    const { onClose } = await editor(undefined, { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: [] } }) })
+    change('Name', 'daily-review')
+    change('Model', 'gpt-5.5-codex')
+    change('Prompt', 'Audit.')
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    expect(line()).toBeUndefined()
+    change('Vendor', 'codex')
+    change('Model', 'gpt-5.5-codex')
+    expect(line()).toBe(LINE)
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+    fireEvent.click(button('Accept'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent('schedules.create')).toMatchObject([{ fields: { vendor: 'codex' } }])
+  })
+
+  it('Review and Accept of one says it too', async () => {
+    await editor(schedule(1, { state: 'Needs Accept', vendor: 'codex', model: 'gpt-5.5-codex' }))
+    expect(line()).toBe(LINE)
+  })
+})
+
 describe('a Project over several repositories (worfy-polish 343)', () => {
   const SEVERAL = { ok: true, repositories: ['api', 'apps/web'] }
   const BROKEN = { ok: false, error: 'A run cannot work in this project: apps/web is not the top of a git repository.' }

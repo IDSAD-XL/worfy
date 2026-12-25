@@ -7,6 +7,7 @@
 // - a default branch renamed on the server gives way to the new one, and nothing of the person's repository is set; a
 //   server that is there and does not say what it has ends the run with the name of the branch (worfy-polish 398). The
 //   refusing servers are loopback ones, and no test reads git's words;
+// - a server that fails is told from one that refuses access (worfy-polish 430): the first is a ServerFailed;
 // - after the run a clean worktree goes with its branch; one with a commit, a change, a new or an ignored file stays,
 //   and a branch with commits is never deleted;
 // - no git command of the run starts a hook of the repository, and a fetch keeps the Project's own core.sshCommand.
@@ -14,11 +15,12 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
-import { createServer, type AddressInfo, type Server } from 'node:net'
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ServerFailed } from '../../src/main/schedules/reach'
 import { gitRun, gitWorktrees, runBranch, runWorktreePath, type KeptWorktrees, type MadeWorktree, type RunWorktrees } from '../../src/main/schedules/run'
 import { removeTestTree } from '../remove'
 
@@ -333,6 +335,55 @@ describe('the worktree of a scheduled run', () => {
       const port = await listen(createHttpServer((_request, response) => void response.writeHead(403).end()))
       git(project, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/demo.git`)
       await refused(watched().made(), /\bmain\b/u)
+    })
+
+    describe('tells the server that fails from every other error (worfy-polish 430)', () => {
+      const errorOf = (made: Promise<MadeWorktree>): Promise<unknown> => made.then(() => null, (error: unknown) => error)
+      /** The runs' worktrees whose git meets `server` in place of origin, in the commands `which` alone, and stops at `limit`. */
+      const against = (url: string, which: (args: readonly string[]) => boolean, limit = Infinity): Promise<MadeWorktree> => {
+        const real = gitRun({ ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file:http', GIT_ASKPASS: '' })
+        const each = gitWorktrees({
+          git: (cwd, args, limitMs = Infinity) => (which(args) ? real(cwd, ['-c', `url.${url}.insteadOf=${git(project, 'config', 'remote.origin.url')}`, ...args], Math.min(limitMs, limit)) : real(cwd, args)),
+          noHooks: join(scratch, 'no-hooks'),
+          log: () => undefined,
+        })
+        return each.make(project, 'nightly-audit', PLANNED, ZONE)
+      }
+      const talk = (args: readonly string[]): boolean => args.includes('fetch') || args.includes('ls-remote')
+      const answering = async (status: number): Promise<string> => `http://127.0.0.1:${await listen(createHttpServer((_request, response) => void response.writeHead(status).end()))}/demo.git`
+
+      it.each([500, 502, 503, 429])('HTTP %i is the server', async (status) => {
+        git(project, 'remote', 'set-url', 'origin', await answering(status))
+        const error = await errorOf(watched().made())
+        expect(error).toBeInstanceOf(ServerFailed)
+        expect((error as Error).message).toMatch(new RegExp(`\\bmain\\b.*${status}`, 'u'))
+      })
+
+      it.each([401, 403, 404])('HTTP %i is no access, and no such failure', async (status) => {
+        git(project, 'remote', 'set-url', 'origin', await answering(status))
+        const error = await errorOf(watched().made())
+        expect(error).toBeInstanceOf(Error)
+        expect(error).not.toBeInstanceOf(ServerFailed)
+      })
+
+      it('so is a second fetch that the server fails, when it said just before which branches it has', async () => {
+        expect(await errorOf(against(await answering(503), (args) => args.includes('fetch')))).toBeInstanceOf(ServerFailed)
+        expect(await errorOf(against(await answering(403), (args) => args.includes('fetch')))).not.toBeInstanceOf(ServerFailed)
+      })
+
+      it('so is a server that takes the connection and never answers; a fetch alone that never ends may be a large one', async () => {
+        const taken: Socket[] = []
+        const port = await listen(createServer((socket) => void taken.push(socket.on('error', () => undefined))))
+        const url = `http://127.0.0.1:${port}/demo.git`
+        git(project, 'remote', 'set-url', 'origin', url)
+        const silent = await errorOf(against(url, talk, 500))
+        git(project, 'remote', 'set-url', 'origin', origin)
+        const fetchOnly = await errorOf(against(url, (args) => args.includes('fetch'), 500))
+        for (const socket of taken) socket.destroy()
+        expect(silent).toBeInstanceOf(ServerFailed)
+        expect(fetchOnly).toBeInstanceOf(Error)
+        expect(fetchOnly).not.toBeInstanceOf(ServerFailed)
+      })
     })
 
     it('is an error that names the branch when a server over ssh refuses, and offline when no server is there', async () => {
