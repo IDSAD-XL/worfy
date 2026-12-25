@@ -23,11 +23,34 @@ Source: остаток ticket-а 435, 2026-12-25 («исправление — �
 
 ## Готово, когда
 
-- [ ] Test-ы на пункты 1–4, красные без исправления, через настоящую связь (`test/contract/connect-over-link.test.tsx`): обрыв во время черновика, на форме с правками и во время записи; на каждый `draftId` одна Session.
-- [ ] Прежние test-ы «Add project» и связи зелёные, mutant-ы красные. `docs/features/link.md` и `docs/features/projects.md` больше не называют это пределом.
+- [x] Test-ы на пункты 1–4, красные без исправления, через настоящую связь (`test/contract/connect-over-link.test.tsx`): обрыв во время черновика, на форме с правками и во время записи; на каждый `draftId` одна Session.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/connect-over-link.test.tsx` exit 0; 9 of its 10 new tests red without the fix · mac - · 82fb0a778f2f0aef1f9bd6a4abff2239a8fefa31
+- [x] Прежние test-ы «Add project» и связи зелёные, mutant-ы красные. `docs/features/link.md` и `docs/features/projects.md` больше не называют это пределом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 143 test files of the touched modules: 142 green, add-project-machine.test.tsx green after its storage is cleared between tests (exit 0); 28 mutants red, `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 82fb0a778f2f0aef1f9bd6a4abff2239a8fefa31
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/projects/ConnectProject.tsx`, `src/renderer/projects/useProjects.ts`, `src/renderer/shell/sidebar/ProjectsSection.tsx`
 - `src/main/ipc/projects.ts:483-487` и `src/main/projects/connect.ts:530` — только читать: пункт 3 ticket-а 464 меняет `src/main/ipc/projects.ts`. Если без правки этого файла не выходит, ждать 464.
+
+## Итог
+
+- **Диалог возвращается** (пункт 1). `src/renderer/projects/connect-progress.ts` хранит в `sessionStorage` окна Machine, папку, режим, Workflow folder, аккаунты Vendor-ов, шаг, `draftId`, черновик с правками и id записи.
+  `ProjectWindows` открывает диалог на том же шаге в окне той же Machine. Запись стирается, когда диалог закрыт, оставлен ради другой папки или Project добавлен. Reload на своей Machine и «Reload window» после ошибки идут тем же путём.
+- **Черновик тот же** (пункт 2). Диалог сам спрашивает конец прежнего `draftId`, и если обрыв уже был показан как «Failed». Когда worfy там перезапущен, диалог говорит, что черновика больше нет; новый начинает только «Try again».
+- **Правки формы** (пункт 3) на месте, вместе с аккаунтом GitHub и Finish: первое чтение аккаунтов после загрузки их не сбрасывает. Полей для секрета в форме нет: хранится черновик `profile.json`, `rules.md` и записей gate, который
+  Connect и так пишет на диск; терминал входа gh не хранится.
+- **Запись** (пункт 4). Диалог спрашивает конец той же записи. Если worfy там её не знает, он спрашивает Harness о папке (`projects.connect.inspect`): папка известна — Project открывается со словами «was connected while this
+  window loaded again», не известна — «Nothing was written», и Connect пишет ту же форму. Так же теперь поступает Connect после обрыва без загрузки окна.
+- `src/main/` не менялся.
+
+Что стоит знать:
+
+- Шаги до диалога (Machine, аккаунты, папка) после загрузки начинаются сначала.
+- Последнее действие Session по новому соединению не приходит: до конца черновика видно «Asking for the draft…».
+- «Add project», который сам упал в render, не возвращается: иначе он падал бы после каждого Reload. Для этого у `ErrorBoundary` появился `onError`, а `AppShell.tsx` его передаёт; этих двух файлов в «Где в коде» нет.
+- Окно, ушедшее с открытым диалогом на другую Machine, покажет его снова, когда вернётся на прежнюю.
+
+Проверено: девять из десяти новых test-ов поверх настоящего соединения красные без исправления, десятый проверяет, что закрытый диалог не возвращается; `--repeats 9` на изменённых файлах зелёный; 143 файла test-ов затронутых модулей
+зелёные после очистки `sessionStorage` между test-ами в `add-project-machine.test.tsx`; 28 mutant-ов красные. Не проверялись окно Electron, две настоящие машины, настоящий Claude Code и Windows. gate fast не запускался: полный run делает CI.
