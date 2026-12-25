@@ -10,25 +10,20 @@ Kind: pr · Epic: worfy-polish · Ticket: 448 · PR: - · Language: ru
 
 ## 2. Комментарий Acceptance живёт у Ticket-а
 
-Code: `src/renderer/acceptance/useAcceptance.ts:73-85` · key lines: 74, 79, 84
+Code: `src/renderer/acceptance/useAcceptance.ts:92-99` · key lines: 93, 96, 98
 
 ```ts
-export function typedFor(store: Pick<AcceptanceStore, 'state' | 'typed'>, row: AcceptanceItemRow): TypedWords | undefined {
-  const same = (store.typed[ticketKey(row.ticket)] ?? []).filter((each) => each.text === row.item.text)
-  const moved = (each: TypedWords): boolean => {
-    const there = rowAt(store.state, `${ticketKey(row.ticket)}\n${each.index}`)
-    return there?.kind !== 'item' || there.item.text !== each.text
+function keptFor<T extends Kept>(state: AcceptanceState | null, by: KeptBy<T>, row: AcceptanceItemRow): T | undefined {
+  const same = (by[ticketKey(row.ticket)] ?? []).filter((each) => each.text === row.item.text)
+  const moved = (each: T): boolean => {
+    const there = rowAt(state, `${ticketKey(row.ticket)}\n${each.index}`)
+    return !each.shared && (there?.kind !== 'item' || there.item.text !== each.text)
   }
   return same.find((each) => each.index === row.item.index) ?? same.find(moved)
 }
-
-/** The words typed under the number of `row` for an item that is not there any more: read and copied, never sent with it. */
-export function keptWords(store: Pick<AcceptanceStore, 'typed'>, row: AcceptanceItemRow): TypedWords[] {
-  return (store.typed[ticketKey(row.ticket)] ?? []).filter((each) => each.index === row.item.index && each.text !== row.item.text)
-}
 ```
 
-- Что делает: слова лежат в store окна по Project, Epic и номеру Ticket-а и находятся по тексту пункта. Если пункт получил другой номер, слова идут за ним; если пункт переписан, они показаны под полем и с новым пунктом не отправляются.
+- Что делает: слова и отказ main лежат в store окна по Project, Epic и номеру Ticket-а и находятся по тексту пункта. Если пункт получил другой номер, они идут за ним; если пункт переписан, слова показаны под полем и с новым пунктом не отправляются. Когда один текст у двух пунктов, они остаются у своего номера (`shared`).
 - Почему здесь: правило «по тексту, а не по номеру» взято из ticket-а 457 без изменений, поменялось только место хранения.
 - Без него: другая строка, свёрнутая группа или уход строки в другую группу стирали комментарий.
 - Требование: [Что происходит и что делаем](../issues/448-windows-keep-what-is-typed.md#что-происходит-и-что-делаем)
@@ -89,21 +84,21 @@ function leave(way: () => void): void {
 
 ## 5. Набранное во время Save остаётся
 
-Code: `src/renderer/settings/PipelineSection.tsx:316-324` · key lines: 320, 321
+Code: `src/renderer/settings/PipelineSection.tsx:317-325` · key lines: 321, 322
 
 ```tsx
       case 'saved': {
         const now = pipeline ?? [...DEFAULT_PIPELINE]
         setRead({ available: true, custom: pipeline !== null, pipeline: now, fingerprint: answer.fingerprint })
-        // `rows` are those of the click that wrote. Edited since, the form stays as it stands, over the Profile as it is now.
-        const wrote = new Map(pipeline === null ? [] : rows.filter((row) => row.kind === 'check').map((row) => [row.key, row.name]))
-        setRows((current) => (current === rows ? now.map((stage) => rowOf(stage, true)) : current.map((row) => ({ ...row, origin: wrote.get(row.key) ?? null }))))
+        // Edited since the click, the form stays as it stands, over the Profile as it is now.
+        const wrote = new Map(pipeline === null ? [] : from.filter((row) => row.kind === 'check').map((row) => [row.key, row.name]))
+        setRows((current) => (current === from ? now.map((stage) => rowOf(stage, true)) : current.map((row) => ({ ...row, origin: wrote.get(row.key) ?? null }))))
         setOutcome({ kind: 'saved', warning: answer.warning })
         return
       }
 ```
 
-- Что делает: если форма с момента нажатия Save не менялась, она берёт записанное. Если менялась, остаётся как есть, а имена Check-ов сверяются уже с новым Profile, чтобы вопрос о переименовании считал верно.
+- Что делает: `from` — форма в момент нажатия Save или Reset, «Try again» передаёт её же. Если форма с тех пор не менялась, она берёт записанное. Если менялась, остаётся как есть, а имена Check-ов сверяются уже с новым Profile, чтобы вопрос о переименовании считал верно.
 - Почему здесь: место названо в ticket-е. «Saved.» видно, только пока форма равна записанному; «Try again» пишет форму, какой она стоит сейчас.
 - Без него: ответ записи заменял строки, набранные за это время.
 - Требование: [Что происходит и что делаем](../issues/448-windows-keep-what-is-typed.md#что-происходит-и-что-делаем)
@@ -140,13 +135,13 @@ Code: `src/renderer/epic-overview/SectionEditor.tsx:176-184` · key lines: 178, 
       if (typed === undefined || typed === text) close(heading)
       else if (docSegments(text).length > 1) {
         // Written as several sections, of which the editor would replace one: another «Done» would write the rest twice.
-        addClash(file.path, { heading, mine: typed, disk: now })
+        addClash(file.path, { heading, mine: typed, disk: now, late: true })
         closeSection(file.path)
       } else openSection(target.projectId, file.path, { heading, base: lf(sectionText(now.text, heading) ?? ''), version: now.version ?? editing.version }, typed)
       target.onEdited()
 ```
 
-- Что делает: если черновик отличается от отправленного, раздел остаётся открытым с ним над только что записанной версией, и следующий «Done» её не отвергнет. Если записанный текст разделился на несколько разделов, поздний текст показан как `Your text`.
+- Что делает: если черновик отличается от отправленного, раздел остаётся открытым с ним над только что записанной версией, и следующий «Done» её не отвергнет. Если записанный текст разделился на несколько разделов, поздний текст показан как `Your text` со своей строкой и без «Edit again»: повторный «Done» записал бы остальные разделы ещё раз.
 - Почему здесь: место названо в ticket-е; хранение черновика по Machine, Project и файлу сделал ticket 435.
 - Без него: ответ «Done» закрывал раздел и стирал набранное.
 - Требование: [Что происходит и что делаем](../issues/448-windows-keep-what-is-typed.md#что-происходит-и-что-делаем)
@@ -223,8 +218,8 @@ export function goToOrchestrator(projectId: string): void {
 
 ## 11. Как проверено
 
-- Test-ы каждого из восьми пунктов красные без исправления; изменённые файлы test-ов с `--repeats 9` зелёные, кроме одного прежнего test-а в `test/unit/product-transcript.test.tsx`: он пишет в общий store под постоянным id, поэтому каждый повтор красный. 65 mutant-ов красные, один уцелевший равносилен исходному коду.
-- 230 файлов test-ов затронутых модулей, 5357 test-ов: exit 0. `pnpm typecheck` и eslint на изменённых файлах: exit 0.
+- Test-ы каждого из восьми пунктов красные без исправления; изменённые файлы test-ов с `--repeats 9` зелёные. Прежний test в `test/unit/product-transcript.test.tsx` не выдерживал повтора, потому что писал в общий store под постоянным id; теперь id у каждого запуска свой. 81 mutant красный, один уцелевший равносилен исходному коду.
+- 230 файлов test-ов затронутых модулей: exit 0, после замечаний review ещё раз. `pnpm typecheck` и eslint на изменённых файлах: exit 0.
 - Вид новых вопросов, строк и toast-ов проверен на снимках настоящих компонентов в headless Chromium, в светлой и тёмной теме. Окно Electron, Linked machine и Windows не проверялись.
 
 - Требование: [Готово, когда](../issues/448-windows-keep-what-is-typed.md#готово-когда)
@@ -232,8 +227,8 @@ export function goToOrchestrator(projectId: string): void {
 ## Проверить себя
 
 ### 1. Ticket переписали, и под номером 2 стоит другой пункт. Уйдут ли набранные слова с новым пунктом?
-Ответ: нет. `typedFor` ищет по тексту пункта, а слова для прежнего текста отдаёт `keptWords`: их можно только прочитать и скопировать.
-Строки: `src/renderer/acceptance/useAcceptance.ts:73-85`
+Ответ: нет. `keptFor` ищет по тексту пункта, а слова для прежнего текста отдаёт `keptWords`: их можно только прочитать и скопировать.
+Строки: `src/renderer/acceptance/useAcceptance.ts:92-99`
 
 ### 2. Почему Guide не закрывает Settings сразу?
 Ответ: он передаёт свой выход в `leave`; пока есть правки, окно спрашивает, и Guide откроется только после «Discard edits».

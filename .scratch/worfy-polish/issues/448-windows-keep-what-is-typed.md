@@ -28,8 +28,10 @@ Source: глубокий review окон (Opus, Fable; пункты 1 и 3 на�
 
 - [x] Test-ы на каждый пункт, красные без исправления. Черновик одного Project-а, Ticket-а и Machine не виден в другом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 15 changed test files: 571 of 572 green; the one red, "the store keeps the live summary" in product-transcript.test.tsx, is an older test that keeps its state between repeats; each of the 8 points red before its fix · mac - · 1dd9f94992437017d0f72506fe2fac7f2ce5f57e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the six test files of the rework after the review: 322 tests, exit 0; each finding red before its fix, the keys of the two toasts by a mutant · mac - · cd7d01e93d29bf53495dc21b331672add6f1f500
 - [x] Прежние test-ы окон зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 230 test files of the touched modules: 5357 tests, exit 0; 65 of 66 mutants red, one equivalent; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1dd9f94992437017d0f72506fe2fac7f2ce5f57e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 230 test files of the touched modules after the rework: 5370 tests, exit 0; 16 more mutants red; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · cd7d01e93d29bf53495dc21b331672add6f1f500
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -64,6 +66,15 @@ Source: глубокий review окон (Opus, Fable; пункты 1 и 3 на�
 - Не менялись, потому что ticket их не называет: отказы Pull requests и Pipeline из Project panel и отказ «Remove binding» в меню Canvas по-прежнему только в console; неудачная загрузка MCP не повторяется.
 - Вне списка файлов поручения, но названы в пунктах 7 и 8: `src/renderer/project-panel/` и `src/renderer/claude-home/subagents.ts`.
 
-Проверено: 230 файлов test-ов затронутых модулей (5357 test-ов) зелёные; 15 изменённых файлов с `--repeats 9` зелёные, кроме одного прежнего test-а в `test/unit/product-transcript.test.tsx` («the store keeps the live summary…»): он пишет в
-общий store под постоянным id, и каждый повтор видит события прошлого. 66 mutant-ов: 65 красные, один равносилен исходному коду. `pnpm typecheck`, eslint изменённых файлов и `node scripts/check-feature-docs.mjs` — exit 0. Вид проверен на
+После review закрыты шесть замечаний, каждое с красным test-ом:
+
+- «Try again» после Reset сбрасывает Pipeline, а набранное с тех пор остаётся в форме несохранённым.
+- «Refused» идёт за своим пунктом по его тексту, как слова, а не за номером.
+- Если один текст у двух пунктов Ticket-а, слова и отказ одного к другому не переходят.
+- Epic overview: у текста, набранного после «Done», который записал несколько разделов, своя строка и нет «Edit again»: он бы записал остальные разделы второй раз.
+- Второй отказ очереди не добавляет второго toast (test на `key`).
+- Смена активного Project под открытыми Settings не выбрасывает правки Pipeline: раздел остаётся на Project, для которого они набраны, пока их не сохранят или не отбросят.
+
+Проверено: 230 файлов test-ов затронутых модулей (5370 test-ов) зелёные; изменённые файлы с `--repeats 9` зелёные. Прежний test в `test/unit/product-transcript.test.tsx` («the store keeps the live summary…») не выдерживал
+повтора, потому что писал в общий store под постоянным id; теперь id у каждого запуска свой. 82 mutant-а: 81 красный, один равносилен исходному коду. `pnpm typecheck`, eslint изменённых файлов и `node scripts/check-feature-docs.mjs` — exit 0. Вид проверен на
 снимках настоящих компонентов в headless Chromium, в светлой и тёмной теме. Не проверялись окно Electron, e2e, настоящая Linked machine, настоящие Claude Code и Codex, Windows. gate fast не запускался: полный run делает CI.
