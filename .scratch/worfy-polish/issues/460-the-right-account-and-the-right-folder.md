@@ -18,7 +18,7 @@ Source: находки implementer-ов 429, 447 и 455, 2026-12-25; показ�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления.
+- [x] Test-ы на каждый пункт, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 9 changed test files: 8 green, exit 1 for a name reused by the repeats of github-account-unread; that file alone after the fix of the test exit 0; items 1 and 3 red without the fix, item 2 not confirmed: no fix, a test of why · mac - · 8fa12b81d663ed94f4f9f20da905ba819c1b2d51
 - [x] Прежние test-ы этих модулей зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 37 neighbour test files exit 0; `pnpm typecheck` exit 0; 14 mutants red · mac - · 8fa12b81d663ed94f4f9f20da905ba819c1b2d51
@@ -31,13 +31,13 @@ Source: находки implementer-ов 429, 447 и 455, 2026-12-25; показ�
 ## Итог
 
 - **Аккаунт GitHub (пункт 1) — подтвердился, исправлен.** Все места берут аккаунт через `accountForGh`. Когда Profile не прочитался:
-  - проба «Team reviewer» после «Add project» не запускается, причина в журнале и в строке GitHub access. Раньше она читала репозиторий под аккаунтом самого gh;
-  - Session Codex стартует без `GH_TOKEN` и говорит об этом в своём тексте и в Health check. Раньше токена не было молча;
+  - probe «Team reviewer» после «Add project» не запускается, причина стоит только в log. Раньше он читал репозиторий под аккаунтом самого gh;
+  - Session Codex стартует без `GH_TOKEN` и говорит об этом в своём тексте и в Health check, где строка GitHub access советует починить Profile. Раньше токена не было молча;
   - Run history показывает «GitHub did not answer» с причиной, gh не запускается. Раньше вердикты в комментариях молча не считались. Открытый живой Run читает Profile снова не чаще раза в минуту, Retry — сразу;
   - путь Ticket-а и Returns называют ту же причину под путём;
   - Code story по кнопке не строится и говорит почему. Вопрос о строках уходит с этой причиной, а не со словами «Project names no GitHub account»;
   - вход GitHub Integration токеном gh отказывает с причиной. Раньше он говорил, что у Project-а нет аккаунта.
-- **Limits Codex (пункт 2) — не подтвердился, поведение прежнее.** Driver пока не даёт процессу Codex `CODEX_HOME` аккаунта: это делает worfy-accounts 08, он открыт. Поэтому каждая Session Codex на деле идёт в папке первого аккаунта, и окна, которые она получает, — его окна. Запись второму аккаунту показала бы у него чужие Limits. Так же решено в итоге worfy-accounts 07 и в ADR-0125. Добавлены комментарий в коде и test, который связывает две вещи: когда Session получит свой `CODEX_HOME`, он покраснеет, и Limits надо будет переключить вместе с ним.
+- **Limits Codex (пункт 2) — не подтвердился, поведение прежнее.** Driver пока не даёт процессу Codex `CODEX_HOME` аккаунта: это делает worfy-accounts 08, он открыт. Поэтому каждая Session Codex на деле идёт в папке первого аккаунта, и окна, которые она получает, — его окна. Запись второму аккаунту показала бы у него чужие Limits. Так же решено в итоге worfy-accounts 07 и в ADR-0125. Поэтому у пункта нет test-а, красного без исправления. Вместо него комментарий в коде и test-guard, который связывает две вещи: когда Session получит свой `CODEX_HOME`, он покраснеет, и Limits надо будет переключить вместе с ним.
 - **Две папки Claude Code (пункт 3) — подтвердился, исправлен.** Ключ находок начинается с папки, живой Run без изменений больше не пересчитывается на каждом шаге.
 
 Что стоит знать:

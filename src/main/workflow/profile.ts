@@ -740,9 +740,12 @@ const hasRegistry = ({ claudeHome, env }: ReadProfileOptions): boolean => profil
  */
 export function accountForGh(read: GithubAccount): string | null {
   const unread = accountUnreadReason(read)
-  if (unread !== null) throw new Error(unread)
+  if (unread !== null) throw new AccountUnreadError(unread)
   return read.account
 }
+
+/** What accountForGh throws: the Profile is to be repaired, and a sign-in of gh does not help. */
+export class AccountUnreadError extends Error {}
 
 /** Why the Project's account could not be read from its Profile, in words for a person; null when the Profile was read, or there is none. */
 export const accountUnreadReason = ({ reason, unread }: GithubAccount): string | null =>

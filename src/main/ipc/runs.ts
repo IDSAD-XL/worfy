@@ -75,11 +75,14 @@ export async function appProfile(root: string): Promise<RunProfile> {
   ])
   const home = claudeHome()
   const env = await harnessScriptEnv()
-  const read = await readPipelineProfile({ root, claudeHome: home, env })
-  const account = await readGithubAccount({ root, claudeHome: home, env })
+  // At once: a script that hangs is given up after 15 s, and the live timelines wait for this read.
+  const [read, account, gate] = await Promise.all([
+    readPipelineProfile({ root, claudeHome: home, env }),
+    readGithubAccount({ root, claudeHome: home, env }),
+    readCrossMachineGate(profileRunner(home, env), root),
+  ])
   const unread = accountUnreadReason(account)
   const accounts = { account: account.account, accountReason: account.reason, ...(unread === null ? {} : { accountUnread: unread }) }
-  const gate = await readCrossMachineGate(profileRunner(home, env), root)
   const crossMachineGate = gate.gate === null ? null : { label: gate.gate.label, checksSection: gate.gate.checksSection }
   if (!read.ok) return { name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, ...accounts, crossMachineGate, reason: read.reason }
   const { name, mode, finish, pipeline, pipelineReason } = read.profile

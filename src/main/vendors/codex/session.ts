@@ -171,9 +171,10 @@ export interface CodexServerOptions {
   ghToken?: (cwd: string) => Promise<string | null>
   /**
    * Told when `ghToken` rejected: the GitHub access row of the Project at `cwd` fails in Health check
-   * (worfy-auth-check ticket 08). `reason` holds no token. Without it nothing is told.
+   * (worfy-auth-check ticket 08). `reason` holds no token; `error` is what `ghToken` rejected with, to tell what
+   * helps, and its text may hold one. Without it nothing is told.
    */
-  githubFailure?: (cwd: string, reason: string) => void
+  githubFailure?: (cwd: string, reason: string, error?: unknown) => void
 }
 
 /** The notice of a Codex Session that starts without GH_TOKEN: the reason, and what it means for the Session. */
@@ -1156,7 +1157,7 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
     const reason = redactSecrets(messageOf(error))
     options.log?.(`[codex] no GH_TOKEN for the Session: ${reason}`)
     session.notice(noGhTokenNotice(reason), 'open-health-check')
-    options.githubFailure?.(opts.cwd, reason)
+    options.githubFailure?.(opts.cwd, reason, error)
   }
   const tokenEnv = withGhToken(options.env ?? process.env, token)
   // The variables of the start (SessionStart.environment): the run's TMPDIR and git environment of an unattended Session
@@ -1265,12 +1266,13 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
  * The GitHub access row of the Project a Session at `cwd` works in fails in Health check, which then
  * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing.
  */
-function appGithubFailure(cwd: string, reason: string): void {
-  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store')])
-    .then(([{ healthReports }, { projectOfFolder }, { projectStore }]) => {
+function appGithubFailure(cwd: string, reason: string, error?: unknown): void {
+  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store'), import('../../workflow/profile')])
+    .then(([{ healthReports }, { projectOfFolder }, { projectStore }, { AccountUnreadError }]) => {
       const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) return
-      healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, "Sign gh in as the Project's GitHub account, then start the Codex Session again")
+      const step = error instanceof AccountUnreadError ? "Repair the Project's Profile, then start the Codex Session again" : "Sign gh in as the Project's GitHub account, then start the Codex Session again"
+      healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, step)
     })
     .catch((error: unknown) => console.warn('[codex] the GitHub access row could not be told:', error instanceof Error ? error.name : 'error'))
 }

@@ -152,6 +152,26 @@ describe('GH_TOKEN of a Codex Session', () => {
     const { root } = app(NAMED)
     expect(await tokenOf(root)).toBe('tok-me')
   })
+
+  /** The step of the GitHub access row after a Session at `root` started without the token. */
+  const stepAfter = async (root: string): Promise<string> => {
+    const { appServerOptions } = await import('../../src/main/vendors/codex/session')
+    const { healthReports } = await import('../../src/main/first-run/health-reports')
+    const told = vi.spyOn(healthReports(), 'reportFailure').mockImplementation(() => undefined)
+    const options = await appServerOptions()
+    const error: unknown = await options.ghToken!(root).then(
+      () => null,
+      (reason: unknown) => reason,
+    )
+    options.githubFailure!(root, (error as Error).message, error)
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1))
+    return told.mock.calls[0]![3]
+  }
+
+  it('the GitHub access row tells to repair a Profile that could not be read, and to sign gh in when gh has no login', async () => {
+    expect(await stepAfter(app(UNREAD[1]![1]).root)).toBe("Repair the Project's Profile, then start the Codex Session again")
+    expect(await stepAfter(app({ code: 0, stdout: 'no-login\n', stderr: '' }).root)).toBe("Sign gh in as the Project's GitHub account, then start the Codex Session again")
+  })
 })
 
 describe("the gh account's token for a GitHub Integration", () => {
@@ -197,6 +217,39 @@ describe("the Profile of a Run's timeline and of a Ticket's path", () => {
     const read = await profileOf(root)
     expect(read.account).toBeNull()
     expect(read).not.toHaveProperty('accountUnread')
+  })
+
+  it('a token the script let slip into its stderr does not reach the reason', async () => {
+    const token = `ghp_${'Ab3'.repeat(12)}`
+    const { root } = app({ code: 1, stdout: '', stderr: `cannot clone with ${token}\n` })
+    const { accountUnread } = await profileOf(root)
+    expect(accountUnread).toContain('cannot clone with [redacted]')
+    expect(accountUnread).not.toContain(token)
+  })
+
+  it('reads its three parts at once: a script that hangs holds the timelines for one time limit, not three', async () => {
+    const { root } = app(NAMED)
+    const started: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const after = async <T>(part: string, answer: T): Promise<T> => {
+      started.push(part)
+      await held
+      return answer
+    }
+    vi.doMock('../../src/main/workflow/profile', async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      readPipelineProfile: () => after('pipeline', { ok: false, reason: 'no answer' }),
+      readGithubAccount: () => after('account', { account: ME, reason: null }),
+      profileRunner: () => () => after('gate', { code: 4, stdout: '', stderr: '' }),
+    }))
+    const reading = profileOf(root)
+    try {
+      await vi.waitFor(() => expect([...started].sort()).toEqual(['account', 'gate', 'pipeline']))
+    } finally {
+      release()
+    }
+    expect(await reading).toMatchObject({ account: ME, crossMachineGate: null, reason: 'no answer' })
   })
 
   it('a Profile that names an account: that one', async () => {

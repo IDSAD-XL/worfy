@@ -4,33 +4,36 @@ Kind: pr · Epic: worfy-polish · Ticket: 460 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Profile, который не прочитался, выглядел как Profile без аккаунта GitHub. Проба «Team reviewer» шла от аккаунта самого gh, Session Codex молча оставалась без токена, а Run history молча не считала вердикты. Второй дефект — поиск текста Wave в двух папках Claude Code: каждый проход стирал найденное в другой папке.
+Profile, который не прочитался, выглядел как Profile без аккаунта GitHub. Probe «Team reviewer» шёл от аккаунта самого gh, Session Codex молча оставалась без токена, а Run history молча не считала вердикты. Второй дефект — поиск текста Wave в двух папках Claude Code: каждый проход стирал найденное в другой папке.
 
 - Требование: [Что происходит и что делаем](../issues/460-the-right-account-and-the-right-folder.md#что-происходит-и-что-делаем)
 
 ## 2. Одна причина для всех
 
-Code: `src/main/workflow/profile.ts:741-749` · key lines: 743, 749
+Code: `src/main/workflow/profile.ts:741-752` · key lines: 743, 752
 
 ```ts
 export function accountForGh(read: GithubAccount): string | null {
   const unread = accountUnreadReason(read)
-  if (unread !== null) throw new Error(unread)
+  if (unread !== null) throw new AccountUnreadError(unread)
   return read.account
 }
+
+/** What accountForGh throws: the Profile is to be repaired, and a sign-in of gh does not help. */
+export class AccountUnreadError extends Error {}
 
 /** Why the Project's account could not be read from its Profile, in words for a person; null when the Profile was read, or there is none. */
 export const accountUnreadReason = ({ reason, unread }: GithubAccount): string | null =>
   unread === true ? `the Project's GitHub account could not be read from its Profile: ${redactSecrets(reason ?? 'no reason given')}` : null
 ```
 
-- Что делает: отличает «не прочитался» от «аккаунта нет». Первое — ошибка с причиной, второе — `null`, и gh идёт своим аккаунтом, как раньше.
+- Что делает: отличает «не прочитался» от «аккаунта нет». Первое — ошибка с причиной, второе — `null`, и gh идёт своим аккаунтом, как раньше. По классу ошибки Session Codex выбирает совет в Health check: починить Profile, а не войти в gh.
 - Почему здесь: `accountForGh` — образец из 429, ticket просит сделать так же. Текст вынесен отдельно, потому что Run history показывает причину, а не падает.
 - Без него: у каждого места был бы свой текст или молчание.
 - Требование: [Что происходит и что делаем](../issues/460-the-right-account-and-the-right-folder.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: Harness без registry считается Project-ом без Profile, это правило из 429 не менялось.
 
-## 3. Проба не идёт от чужого аккаунта
+## 3. Probe не идёт от чужого аккаунта
 
 Code: `src/main/ipc/projects.ts:195-200` · key lines: 197
 
@@ -43,9 +46,9 @@ async function reviewGhEnv(root: string): Promise<Record<string, string>> {
 }
 ```
 
-- Что делает: бросает ошибку до запуска пробы. Предложения нет, причина в журнале и в строке GitHub access.
+- Что делает: бросает ошибку до запуска probe. Предложения нет, причина стоит только в log.
 - Почему здесь: место названо в ticket-е. Та же замена сделана в `integrations.ts`, `stories.ts` и `codex/session.ts`.
-- Без него: проба запускается без `GH_TOKEN`, и gh читает репозиторий под своим аккаунтом.
+- Без него: probe запускается без `GH_TOKEN`, и gh читает репозиторий под своим аккаунтом.
 - Требование: [Что происходит и что делаем](../issues/460-the-right-account-and-the-right-folder.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: повтора нет, предложение для этого Project-а не придёт. Session Codex стартует и без токена, поэтому gh внутри неё может пойти своим аккаунтом; человек видит замечание.
 
@@ -85,7 +88,7 @@ Code: `src/main/flight-recorder/service.ts:552-556` · key lines: 554, 555
 - Почему здесь: Profile хранит открытый Run, и только здесь видно, когда его читали.
 - Без него: один сбой оставлял бы Run без GitHub, пока человек не нажмёт Retry.
 - Требование: [Что происходит и что делаем](../issues/460-the-right-account-and-the-right-folder.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: законченный Run сам не перечитывается, для него есть Retry.
+- Риски и пробелы test-ов: законченный Run сам не перечитывается, для него есть Retry. Если `bin/profile` завис, чтение держит живые timeline до 15 секунд: три его части `runs.ts` читает одновременно.
 
 ## 6. Code story не путает «нет» и «не прочитан»
 
@@ -135,6 +138,7 @@ Limits Codex по-прежнему пишутся первому аккаунт�
 - `node scripts/vitest-electron.mjs --repeats 9` на девяти изменённых файлах test-ов: восемь зелёные сразу. В `github-account-unread.test.ts` повтор мешал сам себе: Integration с тем же именем уже была. После правки test-а файл с `--repeats 9`: exit 0.
 - `node scripts/vitest-electron.mjs` на 37 соседних файлах: exit 0.
 - `pnpm typecheck`: exit 0; `eslint` на изменённых файлах: exit 0. 14 mutant-ов красные.
+- После review: совет о Profile в Health check, чтение трёх частей Profile одновременно, test на токен в причине. Ещё 4 mutant-а красные.
 
 - Требование: [Готово, когда](../issues/460-the-right-account-and-the-right-folder.md#готово-когда)
 
@@ -142,7 +146,7 @@ Limits Codex по-прежнему пишутся первому аккаунт�
 
 ### 1. Почему Limits второй Session Codex нельзя уже сейчас писать второму аккаунту?
 Ответ: её процесс работает в папке первого аккаунта, и окна приходят от него. Запись второму показала бы чужие числа.
-Строки: `src/main/vendors/codex/session.ts:1253-1255`
+Строки: `src/main/vendors/codex/session.ts:1254-1256`
 
 ### 2. Что будет, если на каждом шаге живого Run записывать новое время сбоя?
 Ответ: минута не закончится никогда, и Profile не прочитается снова, пока Run идёт.
