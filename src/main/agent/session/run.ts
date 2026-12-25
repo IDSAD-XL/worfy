@@ -54,13 +54,15 @@ export interface Run {
   unattended: boolean
   /** The chat was told that this process still answers a person with those variables (Session.outlivesItsRun). */
   limitsTold: boolean
-  /** A background task ended and the turn the agent starts with its report has not begun; null: no report is due. */
+  /** Background tasks ended and the turns the agent starts with their reports have not all begun; null: no report is due. */
   report: DueReport | null
 }
 
-/** The report of an ended background task, which a person's message waits for before their process replaces this one (Session.awaitsReport). */
+/** The reports of ended background tasks, which a person's message waits for before their process replaces this one (Session.awaitsReport). */
 export interface DueReport {
-  /** When the task ended, or the turn it ended in. */
+  /** How many: one turn each. */
+  due: number
+  /** When the last task ended, or the turn after it. */
   since: number
   /** Looks at the queue again when the wait is over; null: nothing waits. */
   timer: ReturnType<typeof setTimeout> | null

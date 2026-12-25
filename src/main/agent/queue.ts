@@ -2,7 +2,8 @@
 // go to Claude Code: it waits here, and the Session takes the next one after each turn's `result`.
 // Interrupt holds the queue (`paused`): its messages stay, and go only when the user asks for them
 // ("Send queued"). Only messages already in the queue are held: an empty queue is never held, so
-// what the user queues after the held messages are sent or removed goes on its own again. The
+// what the user queues after the held messages are sent or removed goes on its own again. One message may
+// stand in a held queue and not be held (QueueEntry.goes): it goes by itself, past the held ones. The
 // queue lives in main, so switching the window between the Canvas and the
 // Session view never loses it; it does not outlive the Session, except that the Orchestrator's
 // Session hands it to the Session that replaces it when Autopilot gives the Orchestrator back.
@@ -29,6 +30,8 @@ export interface QueueEntry {
   run?: string | undefined
   /** A person let it go with "Send queued": it goes as their message, whoever wrote it. */
   asked?: boolean | undefined
+  /** Not held with the messages before it: written after them, when a message goes at once, it waits only for a report (Session.awaitsReport). */
+  goes?: boolean | undefined
 }
 
 export class MessageQueue {
@@ -51,8 +54,8 @@ export class MessageQueue {
   }
 
   /** Puts a message at the end of the queue. */
-  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false, run?: string): QueuedMessage {
-    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}), ...(run === undefined ? {} : { run }) }
+  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false, run?: string, goes = false): QueuedMessage {
+    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}), ...(run === undefined ? {} : { run }), ...(goes ? { goes } : {}) }
     this.items = [...this.items, item]
     this.changed()
     return { id: item.id, text: messageText(text, attachments) }
@@ -62,32 +65,34 @@ export class MessageQueue {
   remove(id: string): boolean {
     const rest = this.items.filter((item) => item.id !== id)
     if (rest.length === this.items.length) return false
-    this.items = rest
-    if (rest.length === 0) this.held = false
-    this.changed()
+    this.keep(rest)
     return true
   }
 
-  /** The message take() gives next, left in the queue; none while the queue is held or empty. */
+  /** The message take() gives next, left in the queue; none while every message is held, or there is none. */
   get first(): QueueEntry | undefined {
-    return this.held ? undefined : this.items[0]
+    return this.held ? this.items.find((item) => item.goes === true) : this.items[0]
   }
 
-  /** The oldest message, taken out of the queue; nothing while the queue is held or empty. */
+  /** The oldest message that is not held, taken out of the queue. */
   take(): QueueEntry | undefined {
-    if (this.held) return undefined
-    const [first, ...rest] = this.items
-    if (first === undefined) return undefined
-    this.items = rest
-    if (rest.length === 0) this.held = false
-    this.changed()
+    const first = this.first
+    if (first !== undefined) this.keep(this.items.filter((item) => item !== first))
     return first
   }
 
-  /** Holds the messages in the queue: take() gives nothing until resume(). An empty queue is not held. */
+  /** The queue is `rest` now, held only while a message in it is. */
+  private keep(rest: QueueEntry[]): void {
+    this.items = rest
+    this.held = this.held && rest.some((item) => item.goes !== true)
+    this.changed()
+  }
+
+  /** Holds every message in the queue: take() gives nothing until resume(). An empty queue is not held. */
   pause(): void {
-    if (this.held || this.items.length === 0) return
+    if (this.items.length === 0 || (this.held && this.first === undefined)) return
     this.held = true
+    this.items = this.items.map((item) => ({ ...item, goes: false }))
     this.changed()
   }
 
@@ -104,16 +109,16 @@ export class MessageQueue {
     return taken
   }
 
-  /** The entries in the queue now, for adopt(). */
-  ids(): ReadonlySet<string> {
-    return new Set(this.items.map((item) => item.id))
+  /** The held entries, for adopt(). */
+  heldIds(): ReadonlySet<string> {
+    return new Set(this.held ? this.items.filter((item) => item.goes !== true).map((item) => item.id) : [])
   }
 
-  /** Puts messages taken from another queue (takeAll) before this one's, but behind its entries of `after`; held as they were there. */
+  /** Puts messages taken from another queue (takeAll) before this one's, but behind its entries of `after`; held as they were there, with all of this one's but those that go by themselves; none of them does. */
   adopt(taken: { items: readonly QueueEntry[]; paused: boolean }, after: ReadonlySet<string> = new Set()): void {
     if (taken.items.length === 0) return
     const at = this.items.findLastIndex((item) => after.has(item.id)) + 1
-    this.items = [...this.items.slice(0, at), ...taken.items, ...this.items.slice(at)]
+    this.items = [...this.items.slice(0, at), ...taken.items.map((item) => ({ ...item, goes: false })), ...this.items.slice(at)]
     this.held = this.held || taken.paused
     this.changed()
   }

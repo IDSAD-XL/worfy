@@ -298,8 +298,8 @@ const POWERSHELL = /^(pwsh|powershell)$/
 const POWERSHELL_VALUED = ['-executionpolicy', '-workingdirectory', '-outputformat', '-inputformat', '-windowstyle', '-version', '-configurationname', '-configurationfile', '-custompipename', '-settingsfile', '-psconsolefile']
 // How deep scripts and `find -exec` inside one another are read; what lies deeper waits for the owner, as all find runs does.
 const SCRIPT_DEPTH = 3
-// The words of a shell that stand before a command in a script.
-const BEFORE_COMMAND = /^([A-Za-z_][A-Za-z0-9_]*=.*|!|\{|if|then|elif|else|while|until|do)$/s
+// The words of a shell that stand before a command in a script; `start` is one of cmd and PowerShell.
+const BEFORE_COMMAND = /^([A-Za-z_][A-Za-z0-9_]*=.*|!|\{|if|then|elif|else|while|until|do|start)$/s
 const INTERPRETER = /^((node|nodejs|python|pythonw|ruby|perl|php|lua)[\d.]*|deno|bun|tsx|ts-node|py|osascript|rscript|tclsh)$/
 const runsInput = (name: string): boolean => POSIX_SHELL.test(name) || POWERSHELL.test(name) || name === 'cmd' || INTERPRETER.test(name)
 
@@ -576,12 +576,14 @@ function scriptOf(name: string, args: readonly string[]): string[][] {
   if (POWERSHELL.test(name)) {
     const names = (word: string, options: readonly string[]): boolean => word.length > 1 && options.some((option) => option.startsWith(word.toLowerCase()))
     for (let i = 0; i < args.length; i++) {
-      const word = args[i] ?? ''
+      // Windows takes "/" for "-" before an option too.
+      const word = (args[i] ?? '').replace(/^\/\/?(?=[a-z]+$)/i, '-')
       // The first word that is no option: the file of -File or of pwsh, or the command of powershell.
       if (!word.startsWith('-')) return commandLines(args.slice(i))
       if (names(word, ['-command'])) return commandLines(args.slice(i + 1))
       if (/^-ec$/i.test(word) || names(word, ['-encodedcommand'])) return commandLines([Buffer.from(args[i + 1] ?? '', 'base64').toString('utf16le')])
-      if (names(word, POWERSHELL_VALUED) || /^-(ep|wd)$/i.test(word)) i++
+      // -i is -Interactive, which takes none.
+      if (!/^-in?$/i.test(word) && (names(word, POWERSHELL_VALUED) || /^-(ep|wd)$/i.test(word))) i++
     }
     return []
   }

@@ -877,6 +877,8 @@ describe('the program a command runs is judged, not its arguments', () => {
     'cmd //c "schtasks /query"',
     'pwsh -File scripts/check.ps1 -Command reg',
     'pwsh ./label.ps1 security',
+    'pwsh /usr/local/label.ps1 security',
+    'env sh -c "sh -c \'env sh -c \\"sh -c sudo\\"\'"',
     'pwsh -NoProfile -ExecutionPolicy Bypass ./label.ps1 security',
     'pwsh -EncodedCommand ZQBjAGgAbwAgAHIAZQBnAA==',
     // a name of Object.prototype is a program like any other
@@ -921,6 +923,20 @@ describe('the program a command runs is judged, not its arguments', () => {
     'find a -exec find b -exec sudo true ";"',
     'env csh -c "sudo true"',
     'env sh -c "nice sh -c \'sudo true\'"',
+    // the third script in one another is the last that is read
+    'env sh -c "sh -c \'env sh -c sudo\'"',
+    'env bash -c "{ sudo true; }"',
+    'env bash -c "while true; do sudo true; done"',
+    'env bash -c "until sudo true; do sleep 1; done"',
+    'env bash -c "if false; then ls; else sudo true; fi"',
+    'pwsh -ec cgBlAGcAIABhAGQAZAAgAGQAZQBtAG8A',
+    'powershell -ep Bypass reg add demo',
+    'pwsh -wd build -c "reg add demo"',
+    'powershell /c reg add demo',
+    'powershell /NoProfile /command reg add demo',
+    'powershell -i reg add demo',
+    'powershell start reg add demo',
+    'cmd /c start reg add demo',
   ])('stays a hard deny: %s', (command) => {
     expect(run(command)).toMatchObject({ outcome: 'hard-deny', rule: 'hard:os-settings' })
   })

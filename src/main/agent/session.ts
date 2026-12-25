@@ -81,8 +81,9 @@
 // first message of a person after the give-back goes to a new process without them, which resumes the same conversation
 // (renewed(), worfy-polish ticket 442). Live background tasks keep the old process: it answers until they end, and the
 // chat says so once. A task that has just ended has a report, with which the agent starts a turn by itself: the message
-// waits in the queue until that turn is over, REPORT_WAIT_MS at most (awaitsReport()). The give-back alone, and a message
-// of worfy's own, replace nothing; one a person let go with "Send queued" is theirs.
+// waits in the queue until that turn is over, or REPORT_WAIT_MS when none begins (awaitsReport()); messages held there
+// stay held, and it goes past them. The give-back alone, and a message of worfy's own, replace nothing; one a person let
+// go with "Send queued" is theirs.
 //
 // Stop in Autopilot halts the Orchestrator's Session before the Orchestrator is given back
 // (halt(), worfy-week ticket 17, ADR-0050): the queue is held, open requests are refused, and a
@@ -284,7 +285,9 @@ export const limitsStay = (vendor: VendorId, tasks: boolean): string =>
 /** How long a person's message waits for the turn an ended background task's report starts: as the give-back of an Orchestrator (RETURN_GRACE_MS). */
 export const REPORT_WAIT_MS = 30_000
 /** What the chat says meanwhile (Session.awaitsReport). */
-export const REPORT_COMING = 'worfy: a background task of the run has just ended. Your message waits in the queue until the agent has its report, 30 seconds at most.'
+export const REPORT_COMING = 'worfy: a background task of the run has just ended. Your message waits in the queue until the agent has answered its report, or 30 seconds when no report comes.'
+/** The same, when messages are held in the queue. */
+export const REPORT_COMING_PAST_HELD = `${REPORT_COMING} It goes by itself then; the messages held before it stay held.`
 /** The longest refusal of the agent's own shown, in characters. */
 const REFUSAL_TEXT = 200
 
@@ -599,15 +602,19 @@ export class Session {
     // Behind what already waits for a process that starts: that goes first, once the process is up.
     const behind = this.stateValue === 'starting' && this.queue.first !== undefined
     if (inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding) {
-      this.queue.add(text, attachments, masking, own, run)
+      // Written behind one that goes past the held messages, it goes after that one.
+      this.queue.add(text, attachments, masking, own, run, this.queue.paused && this.queue.first !== undefined)
       return 'queued'
     }
     const message = { text, attachments, masking, own, run }
-    if (this.awaitsReport(message)) {
-      this.queue.add(text, attachments, masking, own, run)
+    // Behind a message that waits for a report too. Its wait may be over by the clock and the timer late, as after a sleep of the computer.
+    const waits = this.queue.first !== undefined
+    if (waits || this.awaitsReport(message)) {
+      this.queue.add(text, attachments, masking, own, run, true)
+      if (waits) this.next()
       return 'queued'
     }
-    this.deliver(message, this.queue.ids())
+    this.deliver(message, this.queue.heldIds())
     return 'sent'
   }
 
@@ -1310,10 +1317,10 @@ export class Session {
   }
 
   /**
-   * Whether `message`, which would replace the process of a run (renewed), waits in the queue for the report of a
-   * background task that ended: Claude Code keeps it in a queue of its own and starts a turn with it, which would go with
-   * the process. The end of that turn sends the message (onEvent), or the end of REPORT_WAIT_MS when no turn comes, as for a
-   * task whose output the agent read in the turn it ended in. The chat says so once per report.
+   * Whether `message`, which would replace the process of a run (renewed), waits in the queue for the reports of the
+   * background tasks that ended: Claude Code keeps them in a queue of its own and starts a turn with each, which would go
+   * with the process. The end of the last of these turns sends the message (onEvent), or the end of REPORT_WAIT_MS when no
+   * turn begins, as for a task whose output the agent read in the turn it ended in. The chat says so once per wait.
    */
   private awaitsReport(message: Pick<MaskedOutgoing, 'own' | 'asked'>): boolean {
     const run = this.run
@@ -1324,7 +1331,7 @@ export class Session {
       this.dropReport(run)
       return false
     }
-    if (!report.told) this.notice(REPORT_COMING)
+    if (!report.told) this.notice(this.queue.paused ? REPORT_COMING_PAST_HELD : REPORT_COMING)
     report.told = true
     if (report.timer === null) {
       report.timer = setTimeout(() => {
@@ -1397,6 +1404,7 @@ export class Session {
    */
   private takeBack(messages: readonly MaskedOutgoing[], held: boolean, after?: ReadonlySet<string>): void {
     this.queue.adopt({ items: messages.map((message) => ({ id: randomUUID(), ...message })), paused: held }, after)
+    if (held && messages.length > 0) this.queue.pause()
   }
 
   /** Puts what waits for a process still being started back into the queue, held, in the order it was sent (worfy-polish ticket 443). */
@@ -1508,7 +1516,7 @@ export class Session {
     // Its end, or the turn's, comes back here.
     if (first !== undefined && this.awaitsReport(first)) return
     const item = this.queue.take()
-    if (item !== undefined) this.deliver(item)
+    if (item !== undefined) this.deliver(item, this.queue.heldIds())
   }
 
   /** Starts the agent's next process; settles once it has started, or failed to. */
@@ -1738,8 +1746,8 @@ export class Session {
     this.signOfLife(event)
     // The turn of what was given has begun, or the agent answered without one: it does not come back to the queue.
     if ((event.type === 'init' || event.type === 'result') && this.run !== null) {
-      // A turn no message of worfy began: the one of the report. The report of a task that ended in a turn comes after it.
-      if (event.type === 'init' && this.run.given.length === 0) this.dropReport(this.run)
+      // A turn no message of worfy began: the one of a report. The report of a task that ended in a turn comes after it.
+      if (event.type === 'init' && this.run.given.length === 0 && this.run.report !== null && --this.run.report.due === 0) this.dropReport(this.run)
       if (event.type === 'result' && this.run.report !== null) this.run.report.since = Date.now()
       this.run.given = []
     }
@@ -1828,9 +1836,13 @@ export class Session {
     this.taskFold = fold
     const live = liveTasks(fold)
     if (sameTasks(live, this.liveTaskList)) return
-    const ended = this.liveTaskList.some((task) => !live.some((other) => other.taskId === task.taskId))
+    const ended = this.liveTaskList.filter((task) => !live.some((other) => other.taskId === task.taskId)).length
     this.liveTaskList = live
-    if (ended && this.run !== null) this.run.report = { since: Date.now(), timer: null, told: false }
+    if (ended > 0 && this.run !== null) {
+      const report = (this.run.report ??= { due: 0, since: 0, timer: null, told: false })
+      report.due += ended
+      report.since = Date.now()
+    }
     if (live.length > 0 && this.run !== null) this.run.hadTasks = true
     this.emit({ type: 'background_tasks', tasks: live.map((task) => ({ ...task })) })
   }

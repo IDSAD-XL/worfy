@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
-import { limitsStay, REPORT_COMING, REPORT_WAIT_MS, SessionRegistry, type Session } from '../../src/main/agent/session'
+import { limitsStay, REPORT_COMING, REPORT_COMING_PAST_HELD, REPORT_WAIT_MS, SessionRegistry, type Session } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { QueryRequest } from '../../src/main/agent/session/types'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
@@ -381,6 +381,162 @@ describe('a run a person took over while its background tasks live', () => {
     releases.release('report')
     await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'worfy goes on.'], ['Push it.']]), UNTIL)
     expect(processes()).toHaveLength(2)
+  })
+
+  // What else may be in the queue, and what may end the wait. Without held messages: the tests above; with them, held by an
+  // Interrupt or put off by Start now: the message goes by itself, past them.
+  //   the report's turn ends, or 30 seconds pass   the message goes, what is held stays held
+  //   Interrupt in the report's turn, or a crash   every message is held
+  //   "Send queued" during the wait                every message goes after the report, in order
+  //   close                                        nothing goes
+  // A /clear is a message as any other: it waits behind the first.
+  describe('beside messages held in the queue', () => {
+    const texted = (session: Session): string[] => session.queued().items.map((item) => item.text)
+    /** endedInTurn() with "Old." held by an Interrupt before the hand-over. */
+    async function withHeld(script = 'given-back-task-ended') {
+      const run = runOf('claude', [script, 'masking-three-turns'])
+      await idle(run.session)
+      run.session.send('Audit.', [], { own: true })
+      await vi.waitFor(() => expect(run.taskLists().at(-1)).toBe(0), UNTIL)
+      expect(run.session.send('Old.')).toBe('queued')
+      const interrupted = run.session.interrupt()
+      run.releases.release('turn')
+      await interrupted
+      await idle(run.session)
+      await run.session.becomeAttended(NODE)
+      expect(run.session.queued()).toMatchObject({ items: [{ text: 'Old.' }], paused: true })
+      return run
+    }
+
+    it('held by an Interrupt: after the report the messages go in their order, and the held one only with "Send queued"', async () => {
+      const { session, texts, notices, releases } = await withHeld()
+      expect(session.send('Push it.')).toBe('queued')
+      expect(session.send('/clear')).toBe('queued')
+      expect(notices()).toEqual([REPORT_COMING_PAST_HELD])
+      await settled()
+      expect(texts()).toEqual([['Audit.']])
+      releases.release('report')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.', '/clear']]), UNTIL)
+      await idle(session)
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }], paused: true })
+      session.sendQueued()
+      await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.', '/clear', 'Old.']), UNTIL)
+    })
+
+    it('no report comes: the message goes after its 30 seconds all the same', async () => {
+      const { session, processes, texts } = await withHeld()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        expect(session.send('Push it.')).toBe('queued')
+        await vi.advanceTimersByTimeAsync(REPORT_WAIT_MS - 1000)
+        expect(processes()).toHaveLength(1)
+        await vi.advanceTimersByTimeAsync(1000)
+      } finally {
+        vi.useRealTimers()
+      }
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }], paused: true })
+    })
+
+    it.each(['before', 'after'])('messages put off by Start now come back %s it: they stay held, first, and it goes', async (when) => {
+      const { session, texts, releases } = await endedInTurn()
+      const putOff = { items: [{ id: 'put-off', text: 'Later.', attachments: [] }], paused: true }
+      if (when === 'before') session.adoptQueue(putOff)
+      expect(session.send('Push it.')).toBe('queued')
+      if (when === 'after') session.adoptQueue(putOff)
+      expect(texted(session)).toEqual(['Later.', 'Push it.'])
+      releases.release('report')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+      await idle(session)
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Later.' }], paused: true })
+    })
+
+    it("an Interrupt in the report's turn holds them all", async () => {
+      const { session, texts, releases } = await withHeld('given-back-two-reports')
+      session.send('Push it.')
+      releases.release('report')
+      await vi.waitFor(() => expect(session.state).toBe('busy'), UNTIL)
+      const interrupted = session.interrupt()
+      releases.release('end')
+      expect(await interrupted).toBe(true)
+      await idle(session)
+      releases.release('report')
+      await settled()
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }, { text: 'Push it.' }], paused: true })
+      expect(texts()).toEqual([['Audit.']])
+    })
+
+    it('a crash holds them all; what is written after it goes at once', async () => {
+      const { session, texts, releases } = await withHeld('given-back-task-crash')
+      session.send('Push it.')
+      releases.release('report')
+      await vi.waitFor(() => expect(session.state).toBe('error'), UNTIL)
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }, { text: 'Push it.' }], paused: true })
+      expect(session.send('Go on.')).toBe('sent')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Go on.']]), UNTIL)
+      await idle(session)
+      expect(texted(session)).toEqual(['Old.', 'Push it.'])
+    })
+
+    it('"Send queued" during the wait: they all go after the report, in their order', async () => {
+      const { session, texts, releases } = await withHeld()
+      session.send('Push it.')
+      session.sendQueued()
+      await settled()
+      expect(texts()).toEqual([['Audit.']])
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }, { text: 'Push it.' }], paused: false })
+      releases.release('report')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Old.', 'Push it.']]), UNTIL)
+    })
+
+    it('a Session closed during the wait sends nothing', async () => {
+      const { session, processes } = await withHeld()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        session.send('Push it.')
+        session.close()
+        await vi.advanceTimersByTimeAsync(2 * REPORT_WAIT_MS)
+      } finally {
+        vi.useRealTimers()
+      }
+      await settled()
+      expect(processes()).toHaveLength(1)
+    })
+
+    it('two tasks that ended in one turn give two reports: the message waits for both, and one written meanwhile goes behind it', async () => {
+      const { session, processes, texts, notices, results, releases } = await withHeld('given-back-two-reports')
+      session.send('Push it.')
+      releases.release('report')
+      await vi.waitFor(() => expect(session.state).toBe('busy'), UNTIL)
+      expect(session.send('And the tests.')).toBe('queued')
+      releases.release('end')
+      await vi.waitFor(() => expect(results()).toBe(2), UNTIL)
+      await settled()
+      expect(processes()).toHaveLength(1)
+      releases.release('report')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.', 'And the tests.']]), UNTIL)
+      expect(notices()).toEqual([REPORT_COMING_PAST_HELD])
+      expect(texted(session)).toEqual(['Old.'])
+    })
+
+    it('the timer is late, as after a sleep of the computer: the next message goes behind the first, and an Interrupt puts both back in their place', async () => {
+      const { session, processes } = await withHeld()
+      session.send('Push it.')
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * REPORT_WAIT_MS })
+      try {
+        expect(session.send('And the tests.')).toBe('queued')
+        // The first has gone, to a process still being started.
+        expect(session.state).toBe('busy')
+        expect(texted(session)).toEqual(['Old.', 'And the tests.'])
+        expect(await session.interrupt()).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(session.queued()).toMatchObject({ items: [{ text: 'Old.' }, { text: 'Push it.' }, { text: 'And the tests.' }], paused: true })
+      await idle(session)
+      await settled()
+      expect(processes()[1]?.texts).toEqual([])
+    })
   })
 
   it('the chat names the limit of the Vendor whose agent goes on, and what keeps it', () => {

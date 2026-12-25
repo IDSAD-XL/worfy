@@ -281,6 +281,16 @@ describe('one table of commands, one hard decision in the policy and in the guar
       differs: { policy: null, guard: 'os-settings', why: 'the parser of the policy judges no assignment before a command, no ! and no block of the shell, and refuses it with a hint (not-judged); the guard reads the command in it' },
     })),
     {
+      command: "env bash -c 's\\udo true'",
+      hard: null,
+      differs: { policy: null, guard: 'os-settings', why: 'the policy keeps a backslash in a word of a script, as of a Windows path; the guard takes it away' },
+    },
+    {
+      command: 'pwsh -NoProfile reg add demo',
+      hard: null,
+      differs: { policy: 'os-settings', guard: null, why: 'the policy takes the first word after the options of PowerShell for a command; the guard reads only what -Command gives' },
+    },
+    {
       command: 'env schtasks /query',
       hard: null,
       differs: { policy: 'os-settings', guard: null, why: 'a wrapper may add words to what it runs, so the policy believes no read behind one; the guard reads the words as written' },
