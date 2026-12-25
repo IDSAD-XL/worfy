@@ -24,8 +24,10 @@ Guard и политика не ослабляются ни для чего, чт
 
 - [x] Test-ы на каждый пункт, красные без исправления, и рядом опасная соседка каждой формы, которая остаётся запрещённой: `env sudo true`, `nohup networksetup …`, `xargs sudo`, `curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files and `bash harness/hooks/tests/guard-*.test.sh` exit 0, 32 mutants red · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files, `bash harness/hooks/tests/guard-*.test.sh` exit 0, 59 mutants red, findings 1 and 2 of review round 1 without their fix among them · mac - · 0000adc443848e87f52e04e3b6b6e4e582061b13
 - [x] Parity test guard-а и политики сравнивает и способ сопоставления. Прежние test-ы зелёные, mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 229 test files of the touched modules green · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 235 test files of the touched modules green · mac - · 0000adc443848e87f52e04e3b6b6e4e582061b13
 - [ ] `docs/features/auto-approval.md`, `skills-agents-and-hooks.md`, `product-session.md` говорят то же, что код. CI PR-а зелёный.
 
 ## Где в коде
@@ -44,7 +46,7 @@ Guard и политика не ослабляются ни для чего, чт
 3. **Session, которую забрал человек.** Его первое сообщение после передачи идёт новому процессу той же беседы без `WORFY_SCHEDULED_RUN` и
    `WORFY_UNATTENDED`, на Claude Code и на Codex, после scheduled run и после Autopilot. Старый процесс выходит раньше, чем стартует новый. Пока живы фоновые задачи или
    открыт вопрос Subagent-а, отвечает старый процесс, и chat один раз говорит об этом. Отчёт только что кончившейся задачи доходит до агента раньше, чем
-   закроется старый процесс: сообщение ждёт в очереди, не дольше 30 с. До передачи и на сообщения самого worfy ничего не меняется.
+   закроется старый процесс: сообщение ждёт в очереди конца этого хода, а если отчёта нет — 30 с. До передачи и на сообщения самого worfy ничего не меняется.
 4. **Project в облачной папке.** Открыт repository, в котором стартовала Session, и его worktree-ы внутри `~/Library/CloudStorage/<provider>/…` и
    `~/Library/Mobile Documents/<app>/…`, также с составной буквой в имени (й, ё). Остальная `Library`, соседние папки, `.git/hooks` и `.git/config` закрыты.
 5. **«Always allow in <folder>».** Не предлагается для папки Project-а, папок над ней и верха любого репозитория или worktree.

@@ -10,21 +10,25 @@ Kind: pr · Epic: worfy-polish · Ticket: 442 · PR: - · Language: ru
 
 ## 2. Какие программы запускает команда
 
-Code: `src/main/agent/auto-approve/policy.ts:544-556` · key lines: 545, 550, 555
+Code: `src/main/agent/auto-approve/policy.ts:552-568` · key lines: 553, 561, 566
 
 ```ts
-function programRuns(words: readonly string[], parsed = false): ProgramRun[] {
+function programRuns(words: readonly string[], parsed = false, depth = 0): ProgramRun[] {
   const [program, ...args] = pastRunners(words)
   if (program === undefined) return []
   const name = programName(program)
   const wrapped = args.length + 1 < words.length
   const own = { name, args, wrapped }
   if (name === 'find') {
+    if (depth >= SCRIPT_DEPTH) return [own]
     const given = args.flatMap((word, n) => (/^-(exec|ok)(dir)?$/.test(word) ? [args.slice(n + 1)] : []))
-    return [own, ...given.flatMap((each) => programRuns(each)).map((run) => ({ ...run, wrapped: true }))]
+    // The words of a find inside this one are among `args`: each -exec is read once, here.
+    const run = given.flatMap((each) => (programName(pastRunners(each)[0] ?? '') === 'find' ? [] : programRuns(each, false, depth + 1)))
+    return [own, ...run.map((each) => ({ ...each, wrapped: true }))]
   }
-  if (parsed && !wrapped && SHELLS.has(name)) return [own]
-  return [own, ...scriptOf(name, args).flatMap((line) => programRuns(line))]
+  if (depth >= SCRIPT_DEPTH) return [own]
+  const script = scriptOf(name, args).flatMap((line) => programRuns(line, false, depth + 1))
+  return [own, ...(parsed && !wrapped && SHELLS.has(name) ? script.filter((run) => FETCHES.has(run.name)) : script)]
 }
 ```
 
@@ -36,7 +40,7 @@ function programRuns(words: readonly string[], parsed = false): ProgramRun[] {
 
 ## 3. Загрузка опасна, когда её исполняют
 
-Code: `src/main/agent/auto-approve/policy.ts:606-612` · key lines: 610, 611
+Code: `src/main/agent/auto-approve/policy.ts:624-630` · key lines: 628, 629
 
 ```ts
   const carries = new Set<number>()
@@ -56,17 +60,18 @@ Code: `src/main/agent/auto-approve/policy.ts:606-612` · key lines: 610, 611
 
 ## 4. Первое сообщение человека идёт новому процессу
 
-Code: `src/main/agent/session.ts:1293-1304` · key lines: 1294, 1295, 1300
+Code: `src/main/agent/session.ts:1353-1365` · key lines: 1354, 1355, 1362
 
 ```ts
   private renewed(run: Run, message: MaskedOutgoing): boolean {
     if (run.handle === null || !this.outlivesItsRun(run, message)) return false
-    if (this.liveTaskList.length > 0 || this.permissions.pending > 0) {
-      if (!run.limitsTold) this.notice(LIMITS_STAY)
+    if (this.workLives()) {
+      if (!run.limitsTold) this.notice(limitsStay(this.vendor, this.liveTaskList.length > 0))
       run.limitsTold = true
       return false
     }
     this.run = null
+    this.dropReport(run)
     this.closeHandle(run.handle)
     this.resetTasks()
     return true
@@ -79,9 +84,43 @@ Code: `src/main/agent/session.ts:1293-1304` · key lines: 1294, 1295, 1300
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: о Subagent-е Codex, который работает после хода, worfy не знает: он кончается вместе с процессом, как при Restart.
 
-## 5. Передача, пока процесс ещё стартует
+## 5. Отчёт кончившейся задачи доходит раньше
 
-Code: `src/main/agent/session.ts:1569-1574` · key lines: 1569, 1571, 1572
+Code: `src/main/agent/session.ts:1318-1338` · key lines: 1321, 1322, 1327
+
+```ts
+  private awaitsReport(message: Pick<MaskedOutgoing, 'own' | 'asked'>): boolean {
+    const run = this.run
+    const report = run?.report ?? null
+    if (run === null || report === null || run.handle === null || !this.outlivesItsRun(run, message) || this.workLives()) return false
+    const left = Math.min(REPORT_WAIT_MS, report.since + REPORT_WAIT_MS - Date.now())
+    if (left <= 0) {
+      this.dropReport(run)
+      return false
+    }
+    if (!report.told) this.notice(REPORT_COMING)
+    report.told = true
+    if (report.timer === null) {
+      report.timer = setTimeout(() => {
+        report.timer = null
+        if (this.run === run && this.stateValue === 'idle') this.next()
+      }, left)
+      // The wait never keeps the app (or a test) running.
+      report.timer.unref?.()
+    }
+    return true
+  }
+```
+
+- Что делает: держит сообщение человека в очереди, пока агент не ответил на отчёт задачи, которая только что кончилась; если отчёта нет, 30 с. Chat говорит об этом один раз.
+- Почему здесь: Claude Code хранит отчёт в очереди своего процесса и сам начинает с него ход; `renewed()` закрыл бы процесс вместе с отчётом.
+- Без него: результат фоновой задачи пропадал, когда человек писал сразу после её конца.
+- Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: задача, чей результат агент прочёл в том же ходе, отчёта не даёт: сообщение тогда ждёт все 30 с.
+
+## 6. Передача, пока процесс ещё стартует
+
+Code: `src/main/agent/session.ts:1632-1637` · key lines: 1632, 1634, 1635
 
 ```ts
       if (run.waiting.some((message) => this.outlivesItsRun(run, message))) {
@@ -98,7 +137,7 @@ Code: `src/main/agent/session.ts:1569-1574` · key lines: 1569, 1571, 1572
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: проверено на обоих Vendor-ах с задержанным стартом.
 
-## 6. Project в облачной папке открыт
+## 7. Project в облачной папке открыт
 
 Code: `harness/hooks/guard.mjs:2160-2162` · key lines: 2161
 
@@ -114,7 +153,7 @@ Code: `harness/hooks/guard.mjs:2160-2162` · key lines: 2161
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: папка берётся из `CLAUDE_PROJECT_DIR`, на Codex из `cwd` вызова. Реальные облачные папки не проверялись, только временные с тем же устройством.
 
-## 7. Когда «Always allow» открыл бы всё
+## 8. Когда «Always allow» открыл бы всё
 
 Code: `src/main/agent/product-guard.ts:282-286` · key lines: 284, 285
 
@@ -132,17 +171,17 @@ function holdsRepository(folder: string, projectDir: string | undefined, spell: 
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: папка, которая уже стоит в списке Project-а, остаётся там: её снимает владелец в Project settings.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Пока у Session нет человека, переменные и запреты прежние. Передача сама ничего не перезапускает. ADR не менялись.
 
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
 
-## 9. Как проверено
+## 10. Как проверено
 
-- Test-ы модулей (auto-approve, schedule, session, codex, orchestrator, autopilot, product): 229 файлов, один test ждал старый процесс Codex; он переписан, его файл 9 раз: exit 0.
+- Test-ы модулей (auto-approve, schedule, session, codex, orchestrator, autopilot, product): 235 файлов, exit 0.
 - Изменённые test-ы с `--repeats 9`: exit 0. Shell test-ы guard-а (`guard-*.test.sh`) и `plugin-neutral.test.sh`: exit 0.
-- `pnpm typecheck` и eslint изменённых файлов: exit 0. 32 mutant-а красные, среди них каждый пункт без исправления.
+- `pnpm typecheck` и eslint изменённых файлов: exit 0. 59 mutant-ов красные, среди них каждый пункт без исправления.
 
 - Требование: [Готово, когда](../issues/442-approvals-judge-the-program-not-every-word.md#готово-когда)
 
@@ -150,11 +189,11 @@ function holdsRepository(folder: string, projectDir: string | undefined, spell: 
 
 ### 1. Почему `env schtasks /query` запрещён, а `schtasks /query` нет?
 Ответ: программа за обёрткой может получить больше слов, чем видно в команде, поэтому там чтение не считается безопасным.
-Строки: `src/main/agent/auto-approve/policy.ts:596`
+Строки: `src/main/agent/auto-approve/policy.ts:614`
 
 ### 2. Почему процесс не меняют сразу при передаче?
 Ответ: в этот момент могут идти ход и фоновые задачи, а закрытый процесс их оборвал бы. Поэтому процесс меняется на первом сообщении человека, когда задач нет.
-Строки: `src/main/agent/session.ts:1295`
+Строки: `src/main/agent/session.ts:1355`
 
 ### 3. Остаётся ли закрыт `.git/hooks` в Project-е из облачной папки?
 Ответ: да. Снимается только область `library`, а эта проверка идёт отдельно следующей строкой.
