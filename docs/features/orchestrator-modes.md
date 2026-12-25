@@ -83,7 +83,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   without a reset time it tries again every 30 minutes, for 24 hours at most. Then it sends the continuation a run sends
   after the Limits. On Codex the windows are read again first, as a run reads them (free, no model tokens): while one
   is still used up, nothing goes, and the wait goes on until that window's new reset. A turn the person interrupted is
-  never continued.
+  never continued. After a passing 429 of the API ("not your usage limit") it tries again every 30 minutes too, and
+  reads no window ([A passing 429](autopilot-faults.md#waiting-for-the-limits)).
 - On a Codex Orchestrator the kind of the error is Codex's own: `serverOverloaded`, `internalServerError`, a connection
   or a response stream that failed, and `responseTooManyFailedAttempts` are temporary; any of them with HTTP status 429
   is not (Codex already spent its own retries on a rate limit). An error Codex retries by itself (its line ends with
@@ -93,7 +94,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   `worfy: API error 529, retry 2 of 5 at 14:20`, `worfy: sent "continue" (retry 2 of 5)`, ``worfy: not retried: `git
   push origin main` may or may not have run``, `worfy: not retried: gave up after 5 retries`, `worfy: waiting for the
   Limits, resumes 14:20` (without a reset time `…, no reset time reported, next try at 14:20`), `worfy: sent "continue"
-  after the Limits wait`, `worfy: not continued: …` (a quota, or no reset time for 24 hours), `worfy: Auto-continue is
+  after the Limits wait`, `worfy: API error (rate limited), next try at 14:20` and `worfy: sent "continue" after the wait:
+  API error (rate limited)` after a passing 429, `worfy: not continued: …` (a quota, or no reset time for 24 hours), `worfy: Auto-continue is
   off; nothing was sent` and `worfy: a turn is under way; nothing was sent, its end decides`. Times are local; a time on
   another day carries its date. These lines live only while the app runs: worfy does not write them into the transcript
   file, so after a restart they are gone.
@@ -112,7 +114,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
 - While the Orchestrator waits to be continued — by its Autopilot run when one waits, else after a manual turn — a line
   over its input field counts down by the second: `API error 529 (overloaded) · retry 2 of 5 in 4:12` with **Retry now**
   and **Cancel**, `Limits: 7-day window · resumes 14:20 (in 2:13:05)` or `Limits: no reset time reported · next try in
-  27:40` with **Cancel** only. The window is named by the label the Vendor's window has (`5-hour`, `7-day`, Codex's
+  27:40` with **Cancel** only, and so `API error (rate limited) · next try in 27:40` after a passing 429. The window is named by the label the Vendor's window has (`5-hour`, `7-day`, Codex's
   own); the time is local, with its date on another day. A regular Session has no such line. A wait held by the pause of
   the Project ends in `held while the Project is paused` instead of the time, with the same buttons; Retry now works.
 - Retry now sends the continuation of the same retry at once, and its timer sends nothing after it. Cancel ends the wait
@@ -187,10 +189,10 @@ state.
 |---|---|
 | `test/unit/modes-menu.test.tsx` | The Modes button and menu: only on the Orchestrator, the icons in a fixed order and a fixed width, the keyboard, Eco mode, Auto-approval and Auto-continue items, their reads, writes, toasts and unavailable states, the reason as text in the menu and the Machine it names. |
 | `test/contract/auto-continue-setting.test.ts` | The setting in `app-settings.json` and the countdown's channels: the run's wait before a manual one, the window's label, Retry now and Cancel to whoever waits, read-only access. |
-| `test/contract/orchestrator-continue.test.ts` | A manual turn: a 529 and one continuation with its lines, the switch off, a person's message during the wait, the switch turned off and the Session closed during it, a push without its result (also across a permission answered mid-turn), a turn the person interrupted, a message queued during the turn, a refusal by the Limits, two Projects, the app's wiring, an Autopilot run on the same Session, and the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (nothing sent, also when the timer fires). |
+| `test/contract/orchestrator-continue.test.ts` | A manual turn: a 529 and one continuation with its lines, the switch off, a person's message during the wait, the switch turned off and the Session closed during it, a push without its result (also across a permission answered mid-turn), a turn the person interrupted, a message queued during the turn, a refusal by the Limits, two Projects, the app's wiring, an Autopilot run on the same Session, and the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (nothing sent, also when the timer fires).A passing 429 twice in a row. |
 | `test/contract/app-orchestrators-continue.test.ts` | The app's wiring on Codex: the windows as last read and the free read of the Limits reach the manual continuation. |
 | `test/contract/codex-auto-continue.test.ts` | Auto-continue on a Codex Orchestrator on the fake app-server, in a run and in a manual turn: `serverOverloaded` and one continuation, an error Codex retries by itself, a quota, a Subagent call without its result, and the windows read again at the reset (still used up, then open). |
-| `test/unit/continue-countdown.test.tsx` | The three kinds of line and the format of the countdown. |
+| `test/unit/continue-countdown.test.tsx` | The kinds of line, the one after a passing 429 too, and the format of the countdown. |
 | `test/contract/modes-linked.test.ts` | The three modes from a Linked machine: full access writes on the Machine of the Project, read-only access is refused, a change shows on the other Machine, the link dropping or the access level changing in the middle of a write, both Machines writing at once, a debugging port on either Machine. |
 | `test/contract/auto-approve-setting.test.ts` | The Auto-approval mode in `app-settings.json` (listed on [Auto-approval](auto-approval.md#tests)). |
 | `test/e2e/auto-continue.spec.ts` | The countdown in the built app: the line after a 529, Retry now and Cancel. |

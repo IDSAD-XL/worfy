@@ -440,6 +440,33 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.continuer.wait(PROJECT)).toBeNull()
     expect(h.timers.live()).toEqual([])
   })
+
+  it('a passing 429 of the API, twice (worfy-polish ticket 419): a try every 30 minutes though a window is used up for days, and no line speaks of the Limits', async () => {
+    const h = harness({ script: 'orchestrator-continue-rate-limited' })
+    h.tracker.record([{ window: 'seven_day_opus', state: { utilization: 1, resetsAt: START_MS / 1000 + 96 * 3600, status: 'rejected', receivedAt: START_MS - 1000, source: 'sdk' } }])
+    await h.open()
+    h.write(PERSON)
+    const first = START_MS + RECHECK_MS
+    const second = first + RECHECK_MS
+    await until(() => h.timers.live().length === 1, 'the first wait')
+    expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'limits', window: null, until: first, rateLimited: true })
+    clock = first
+    h.timers.live()[0]!.fire()
+    await until(() => h.timers.live().some((timer) => timer.at === second), 'the second wait')
+    clock = second
+    h.timers.live().find((timer) => timer.at === second)!.fire()
+    await until(() => h.results().length === 3, 'the turn that goes through')
+    await tick()
+    expect(h.messages()).toEqual([PERSON, continueText(START_MS, first, true), continueText(START_MS, second, true)])
+    expect(h.notices()).toEqual([
+      `worfy: API error (rate limited), next try at ${hhmm(first)}`,
+      'worfy: sent "continue" after the wait: API error (rate limited)',
+      `worfy: API error (rate limited), next try at ${hhmm(second)}`,
+      'worfy: sent "continue" after the wait: API error (rate limited)',
+    ])
+    expect(h.results()).toEqual([true, true, false])
+    expect(h.continuer.wait(PROJECT)).toBeNull()
+  })
 })
 
 // ── the turn's boundaries, the guards at the timer, two Projects (review round 1) ─

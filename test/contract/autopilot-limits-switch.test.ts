@@ -19,13 +19,13 @@ import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
-import { CONTINUE_TEXT, continueText } from '../../src/main/autopilot/limits-wait'
+import { CONTINUE_RATE_LIMITED_TEXT, CONTINUE_TEXT, continueText } from '../../src/main/autopilot/limits-wait'
 import { Autopilot } from '../../src/main/autopilot/run'
 import { LayoutStore } from '../../src/main/layout/store'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
-import { autopilotStateSchema, type AutopilotState } from '../../src/shared/ipc/autopilot'
+import { autopilotStateSchema, autopilotStatusLine, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { ms } from '../time-scale'
 
@@ -278,7 +278,7 @@ function harness(options: HarnessOptions) {
   }
   const kinds = async () => (await journal()).map((event) => event.kind)
   const messages = () => calls.filter((call): call is Extract<FakeCall, { kind: 'message' }> => call.kind === 'message').map((call) => call.text)
-  const continuations = () => messages().filter((text) => text.startsWith(CONTINUE_TEXT))
+  const continuations = () => messages().filter((text) => text.startsWith(CONTINUE_TEXT) || text.startsWith(CONTINUE_RATE_LIMITED_TEXT))
   const state = () => autopilot.state(PROJECT)
   const live = () => timers.filter((timer) => !timer.cancelled)
   /** Turns the switch, as the Modes menu does: the store's change reaches every subscriber. */
@@ -678,5 +678,130 @@ describe('Autopilot, the Limits and the Auto-continue switch (worfy-retry ticket
     await until(() => h.power.length === 3, 'keep-awake taken again')
     expect(h.power).toEqual(['start', 'stop', 'start'])
     expect(h.live().filter((timer) => timer.at === WEEKLY_RESET_MS + RESUME_MARGIN_MS - MAX_WAIT_MS)).toEqual([])
+  })
+})
+
+// ── a passing 429 of the API (worfy-polish ticket 419) ───────────────────────
+
+describe('Autopilot and a passing 429 of the API (worfy-polish ticket 419)', () => {
+  const PASSING = 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'
+  type Line = Record<string, unknown>
+  /** A turn refused with `text`; with `event`, the Session is told `rejected` for the 7-day window during it. */
+  const refusedTurn = (text: string, event = false): Line[] =>
+    refusedOnly(event ? WEEKLY : NO_WINDOW)
+      .filter((line) => event || line.type !== 'rate_limit_event')
+      .map((line) => (line.type === 'result' ? { ...line, result: text } : line))
+  /** The turn that goes through, of the no-window fixture. */
+  const goodTurn = (): Line[] => scriptLines(NO_WINDOW).slice(refusedOnly(NO_WINDOW).length)
+  /** The window of another model, used up for 4 days more: known from an earlier Session of the account. */
+  const opusUsedUp = (h: Harness): void => {
+    h.tracker.record([{ window: 'seven_day_opus', state: { utilization: 1, resetsAt: (START_MS + 96 * H) / 1000, status: 'rejected', receivedAt: START_MS - H, source: 'sdk' } }])
+  }
+  const run = async (lines: Line[], on: boolean): Promise<Harness> => {
+    const h = harness({ script: NO_WINDOW, lines, on })
+    opusUsedUp(h)
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.state().status !== 'running', 'the end of the turn')
+    return h
+  }
+  /** Fires the timer at `at`, with the clock on it. */
+  const fire = (h: Harness, at: number): void => {
+    clock = at
+    h.live().find((timer) => timer.at === at)!.fire()
+  }
+  const kindsOf = async (h: Harness): Promise<string[]> => (await h.kinds()).filter((kind) => kind !== 'ticket-status')
+
+  it.each([
+    { name: 'on', on: true, text: PASSING },
+    { name: 'off', on: false, text: PASSING },
+    { name: 'on, a text silent about the usage limit', on: true, text: 'API Error: 429 Too many requests · Rate limited' },
+  ])('Auto-continue $name: tries again in 30 minutes, whatever window is used up, and says that the API limited requests', async ({ on, text }) => {
+    const h = await run([...refusedTurn(text), ...goodTurn()], on)
+    const at = START_MS + RECHECK_MS
+    expect(h.state()).toMatchObject({ status: 'waiting', waitingFor: 'limits', rateLimited: true, limitsWindow: null, resumesAt: at, wave: 1, reason: null })
+    expect(autopilotStateSchema.parse(h.state())).toEqual(h.state())
+    expect(autopilotStatusLine(h.state(), { timeZone: 'UTC' })).toBe('API error (rate limited) · next try 06:40')
+    expect(h.autopilot.continueWait(PROJECT)).toEqual({ kind: 'limits', window: null, until: at, rateLimited: true })
+    expect((await h.journal()).at(-1)).toMatchObject({ kind: 'waiting-until', until: iso(at), cause: 'rate-limited', message: text })
+    expect(await kindsOf(h)).toEqual(['run-started', 'wave-started', 'waiting-until'])
+    expect(h.power).toEqual(['start'])
+
+    fire(h, at)
+    await until(() => h.continuations().length === 1 && h.state().status !== 'waiting', 'the continuation')
+    expect(h.continuations()).toEqual([continueText(START_MS, at, true)])
+    expect(h.continuations()[0]).not.toContain('pause for the Limits')
+    expect(h.state()).not.toHaveProperty('rateLimited')
+    await h.autopilot.forceStop(PROJECT)
+    expect(await kindsOf(h)).toContain('resumed')
+    expect(await kindsOf(h)).not.toContain('limits-hit')
+  })
+
+  it('twice in a row: 30 minutes each, the pause told from the first one; past 24 h the run stops and says why', async () => {
+    const h = await run([...refusedTurn(PASSING), ...refusedTurn(PASSING), ...refusedTurn(PASSING)], true)
+    fire(h, START_MS + RECHECK_MS)
+    await until(() => h.live().some((timer) => timer.at === START_MS + 2 * RECHECK_MS), 'the second wait')
+    expect(h.state()).toMatchObject({ rateLimited: true, resumesAt: START_MS + 2 * RECHECK_MS })
+
+    // The Mac slept through the rest of the day: the next refusal is past the limit of the wait.
+    clock = START_MS + MAX_WAIT_MS
+    h.live()[0]!.fire()
+    await until(() => h.state().status === 'stopped', 'the run to give up')
+    expect(h.continuations()).toEqual([continueText(START_MS, START_MS + RECHECK_MS, true), continueText(START_MS, START_MS + MAX_WAIT_MS, true)])
+    expect(h.state()).toMatchObject({ reason: 'limits-timeout', message: `The API has limited requests since ${iso(START_MS)}, longer than 24 h` })
+  })
+
+  it('a `rejected` came in the same turn, but the text says it is not the usage limit: the text is believed', async () => {
+    const h = await run([...refusedTurn(PASSING, true), ...goodTurn()], true)
+    expect(h.tracker.snapshot().windows.seven_day).toMatchObject({ status: 'rejected' })
+    expect(h.state()).toMatchObject({ rateLimited: true, limitsWindow: null, resumesAt: START_MS + RECHECK_MS })
+    expect(await kindsOf(h)).not.toContain('limits-hit')
+  })
+
+  it('a `rejected` came in the same turn, and the text is any other error of the API: a refusal by the Limits, as before', async () => {
+    const h = await run([...refusedTurn('API Error: Rate limited', true), ...goodTurn()], true)
+    expect(h.state()).toMatchObject({ limitsWindow: 'seven_day', resumesAt: WEEKLY_RESET_MS + RESUME_MARGIN_MS })
+    expect(h.state()).not.toHaveProperty('rateLimited')
+  })
+
+  it('a refusal by the Limits told by its text alone still waits for the window known to refuse', async () => {
+    const h = await run([...refusedTurn("You've hit your weekly limit"), ...goodTurn()], true)
+    expect(h.state()).toMatchObject({ waitingFor: 'limits', limitsWindow: 'seven_day_opus', resumesAt: START_MS + 96 * H + RESUME_MARGIN_MS })
+    expect(h.state()).not.toHaveProperty('rateLimited')
+    expect(await kindsOf(h)).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until'])
+    expect((await h.journal()).at(-1)).not.toHaveProperty('cause')
+  })
+
+  it('a 429, then a refusal by the Limits: the second wait is for the Limits, and so is the pause it ends', async () => {
+    const h = await run([...refusedTurn(PASSING), ...refusedTurn("You've hit your limit", true), ...goodTurn()], true)
+    fire(h, START_MS + RECHECK_MS)
+    const at = WEEKLY_RESET_MS + RESUME_MARGIN_MS
+    await until(() => h.state().resumesAt === at, 'the wait for the Limits')
+    expect(h.state()).toMatchObject({ limitsWindow: 'seven_day' })
+    expect(h.state()).not.toHaveProperty('rateLimited')
+    fire(h, at)
+    await until(() => h.continuations().length === 2, 'the second continuation')
+    expect(h.continuations()[1]).toBe(continueText(START_MS, at))
+  })
+
+  it('a refusal by the Limits, then a 429 by the next try: the pause told holds the wait for the Limits too', async () => {
+    const reset = START_MS + 2 * H
+    const near = refusedTurn("You've hit your limit", true).map((line) => (line.type === 'rate_limit_event' ? { ...line, rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: reset / 1000 } } : line))
+    const h = await run([...near, ...refusedTurn(PASSING), ...goodTurn()], false)
+    const first = reset + RESUME_MARGIN_MS
+    expect(h.state()).toMatchObject({ limitsWindow: 'five_hour', resumesAt: first })
+    fire(h, first)
+    await until(() => h.state().rateLimited === true, 'the wait after the 429')
+    expect(h.state()).toMatchObject({ limitsWindow: null, resumesAt: first + RECHECK_MS })
+    fire(h, first + RECHECK_MS)
+    await until(() => h.continuations().length === 2, 'the second continuation')
+    expect(h.continuations()[1]).toBe(continueText(START_MS, first + RECHECK_MS))
+  })
+
+  it('Cancel in the chat ends the wait, and the run says what it waited for', async () => {
+    const h = await run([...refusedTurn(PASSING), ...goodTurn()], true)
+    expect(await h.autopilot.cancelContinue(PROJECT)).toBe(true)
+    await until(() => h.state().status === 'stopped', 'the run to stop')
+    expect(h.state()).toMatchObject({ reason: 'limits-timeout', message: 'The wait after the API limited requests was cancelled' })
+    expect(h.messages()).toEqual([WAVE_1])
   })
 })

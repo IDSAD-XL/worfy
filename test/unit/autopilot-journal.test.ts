@@ -94,6 +94,13 @@ const everyKind: JournalEvent[] = [
 ]
 
 describe('parseJournal', () => {
+  it('reads the cause of a waiting-until after a passing 429, and one of a cause it does not know as without a cause (worfy-polish ticket 419)', () => {
+    const waiting = { ...base, at: at(3), kind: 'waiting-until', until: at(31) }
+    const passing = { ...waiting, cause: 'rate-limited', message: 'API Error: Rate limited' }
+    expect(parseJournal(JSON.stringify(passing))).toEqual({ events: [passing], skipped: 0 })
+    expect(parseJournal(JSON.stringify({ ...waiting, cause: 'a-later-cause' }))).toEqual({ events: [waiting], skipped: 0 })
+  })
+
   it('reads turn-retry and retry-refused (worfy-retry ticket 04); skips one outside the format and counts it', () => {
     const retry: JournalEvent = { ...base, at: at(3), kind: 'turn-retry', attempt: 1, of: 5, error: 'api-500', message: 'API Error: 500', until: at(4) }
     const refused: JournalEvent = { ...base, at: at(5), kind: 'retry-refused', reason: 'cap' }

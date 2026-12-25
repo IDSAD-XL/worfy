@@ -209,8 +209,8 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
       result(sessionId, LIMIT_TEXT)
       emit(sessionId, { type: 'state', state: 'idle', error: null })
     },
-    endTurn: (sessionId: string) => {
-      result(sessionId, null)
+    endTurn: (sessionId: string, error: string | null = null) => {
+      result(sessionId, error)
       emit(sessionId, { type: 'state', state: 'idle', error: null })
     },
     /** The message main sent reaches the Session: its turn starts, as the registry tells it. */
@@ -497,6 +497,17 @@ describe("main's automatic pass", () => {
 })
 
 describe('continue a Session on the Canvas after the reset of the Limits', () => {
+  it('a passing 429 of the API (worfy-polish ticket 419): a try in 30 minutes whatever window is used up, and the chat speaks of the API, not of the Limits', async () => {
+    const w = world()
+    w.open(CANVAS)
+    w.set(REFUSED_AT)
+    w.setLimits({ windows: { seven_day_opus: { utilization: 1, resetsAt: REFUSED_AT / 1000 + 96 * 3600, status: 'rejected', receivedAt: REFUSED_AT, source: 'sdk' } } })
+    w.endTurn(CANVAS, 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited')
+    expect(w.waits.wait(CANVAS)).toMatchObject({ window: null, until: REFUSED_AT + 30 * MIN })
+    await Promise.resolve()
+    expect(w.session(CANVAS).notices).toEqual([expect.stringMatching(/^worfy: API error \(rate limited\), next try at \d\d:\d\d$/u)])
+  })
+
   it('while it waits, the wait is seen — in its chat and through the closed list; at the reset, at night, main continues it by the mode of the duty', () => {
     const w = world()
     w.mode('continue-session', 'self')

@@ -16,6 +16,7 @@
 // wait with nothing sent; both are `write`.
 import { z } from 'zod'
 import type { TransientError } from '../agent/turn-failure'
+import { RATE_LIMITED_WORDS } from '../autopilot/resume-at'
 import { autoApprovalProjectIdSchema } from '../settings/app-settings'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -43,12 +44,13 @@ export const TRANSIENT_ERRORS = ['api-500', 'api-502', 'api-503', 'api-504', 'ov
  * continuation goes, in milliseconds since the epoch. `retry` — after a temporary API error, retry
  * `attempt` of `of` at most in a row; `limits` — after a refusal by the Limits, `window` the label of the
  * window whose reset it waits for (`5-hour`, `7-day`, Codex's `weekly`), null when none was reported and
- * it tries again at `at`. `source`: the Project's Autopilot run, or a manual turn.
+ * it tries again at `at`; `rateLimited`: the Limits refused nothing, the API limited requests for a moment
+ * (worfy-polish ticket 419), and an older build shows it as a wait with no window. `source`: the Project's Autopilot run, or a manual turn.
  */
 export const continueWaitSchema = z
   .discriminatedUnion('kind', [
     z.object({ kind: z.literal('retry'), attempt: z.number().int().positive(), of: z.number().int().positive(), error: z.enum(TRANSIENT_ERRORS), at: z.number(), source: z.enum(['run', 'manual']) }),
-    z.object({ kind: z.literal('limits'), window: z.string().nullable(), at: z.number(), source: z.enum(['run', 'manual']) }),
+    z.object({ kind: z.literal('limits'), window: z.string().nullable(), rateLimited: z.literal(true).optional(), at: z.number(), source: z.enum(['run', 'manual']) }),
   ])
   .nullable()
 export type ContinueWaitView = z.infer<typeof continueWaitSchema>
@@ -113,16 +115,17 @@ export function localTime(at: number, now: number): string {
  * The words of the countdown over the Orchestrator's input field for `wait` at `now`
  * (src/renderer/session/composer/ContinueCountdown.tsx): `API error 529 (overloaded) · retry 2 of 5 in
  * 4:12`, `Limits: 7-day window · resumes 14:20 (in 2:13:05)`, `Limits: no reset time reported · next try
- * in 27:40`. A manual wait whose time has come while its Project is `paused` (worfy-polish ticket 183) is held:
+ * in 27:40`, `API error (rate limited) · next try in 27:40`. A manual wait whose time has come while its Project is `paused` (worfy-polish ticket 183) is held:
  * `API error 529 (overloaded) · retry 2 of 5 · held while the Project is paused`.
  */
 export function countdownLine(wait: NonNullable<ContinueWaitView>, now: number, paused = false): string {
   if (paused && wait.source === 'manual' && wait.at <= now) {
-    const what = wait.kind === 'retry' ? `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of}` : wait.window === null ? 'Limits: no reset time reported' : `Limits: ${wait.window} window`
+    const what = wait.kind === 'retry' ? `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of}` : wait.rateLimited === true ? RATE_LIMITED_WORDS : wait.window === null ? 'Limits: no reset time reported' : `Limits: ${wait.window} window`
     return `${what} · held while the Project is paused`
   }
   const left = countdownText(wait.at, now)
   if (wait.kind === 'retry') return `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of} in ${left}`
+  if (wait.rateLimited === true) return `${RATE_LIMITED_WORDS} · next try in ${left}`
   if (wait.window === null) return `Limits: no reset time reported · next try in ${left}`
   return `Limits: ${wait.window} window · resumes ${localTime(wait.at, now)} (in ${left})`
 }

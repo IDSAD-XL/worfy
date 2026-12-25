@@ -282,6 +282,12 @@ describe('what the records say', () => {
     expect(digest).not.toContain('Long ago')
   })
 
+  it('a Run after a passing 429 of the API waits for no reset of the Limits (worfy-polish ticket 419)', async () => {
+    const w = await world()
+    w.autopilot({ projectId: SHOP.id, epic: 'cart', wave: 2, status: 'waiting', waitingFor: 'limits', rateLimited: true })
+    expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'autopilot run', state: 'waits for a try again after an API error' }))
+  })
+
   it('what a Session asks is told once, by its own record', async () => {
     const w = await world()
     w.session('s1')

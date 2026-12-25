@@ -1,7 +1,8 @@
 // How long a Wave takes (worfy-resource-planner ticket 02, ADR-0093): the samples a Start window
 // judges by whether a Wave still fits before the window ends. A sample is the time from a Run's
 // wave-started to its wave-finished of the same Wave number, minus the waits inside that pair for the
-// Limits and before a retry after an API error (worfy-retry ticket 04): from limits-hit or turn-retry
+// Limits and before a retry after an API error (worfy-retry ticket 04): from limits-hit, turn-retry or
+// the waiting-until of a passing 429 (`cause`, worfy-polish ticket 419)
 // to resumed, or to wave-finished when no resumed came. The Run writes
 // resumed both when the wait's timer goes off and when a turn that goes through ends the wait
 // earlier (a person's turn, a background task's notification; run.ts). The waits for
@@ -50,7 +51,7 @@ export function waveDurations(runs: readonly (readonly JournalEvent[])[]): numbe
       if (event.kind === 'wave-started') open = { wave: event.wave, start: at, waited: 0, waitFrom: null }
       else if (open === null) continue
       // A pause before a retry after an API error is a wait too (worfy-retry ticket 04); the Limits that take it over go on with it.
-      else if (event.kind === 'limits-hit' || event.kind === 'turn-retry') open.waitFrom ??= at
+      else if (event.kind === 'limits-hit' || event.kind === 'turn-retry' || (event.kind === 'waiting-until' && event.cause === 'rate-limited')) open.waitFrom ??= at
       else if (event.kind === 'resumed' && open.waitFrom !== null) {
         open.waited += at - open.waitFrom
         open.waitFrom = null

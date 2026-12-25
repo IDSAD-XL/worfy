@@ -92,6 +92,11 @@ describe('waveDurations', () => {
     expect(waveDurations([events])).toEqual([20 * MINUTE])
   })
 
+  it('takes the wait after a passing 429 off the Wave, and no other waiting-until of its own (worfy-polish ticket 419)', () => {
+    const passing = { ...waitingUntil(T0 + 10 * MINUTE, T0 + 40 * MINUTE), cause: 'rate-limited', message: 'Rate limited' }
+    expect(waveDurations([run(RUN_A, started(1, T0), passing, resumed(T0 + 40 * MINUTE), finished(1, T0 + 60 * MINUTE))])).toEqual([30 * MINUTE])
+  })
+
   it('takes the pause before a retry after an API error off the Wave: turn-retry 09:10, resumed 10:10 take an hour off (worfy-retry ticket 04)', () => {
     const events = run(RUN_A, started(1, T0), turnRetry(T0 + 10 * MINUTE, T0 + 70 * MINUTE), resumed(T0 + 70 * MINUTE), finished(1, T0 + 100 * MINUTE))
     expect(waveDurations([events])).toEqual([40 * MINUTE])

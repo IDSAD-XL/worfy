@@ -106,6 +106,26 @@ describe('from-journal: the Waits', () => {
     expect(wait).toMatchObject({ waitCause: 'api-retry', start: Date.parse(T('10:10')), end: Date.parse(T('10:11')) })
   })
 
+  it('turns the wait after a passing 429 into a Wait `api-retry`; one that goes on after a wait for the Limits ends that Wait where it starts (worfy-polish ticket 419)', () => {
+    const passing = (hhmm: string, until: string) => line(hhmm, 'waiting-until', { until: T(until), cause: 'rate-limited', message: 'Rate limited' })
+    const facts = read(
+      started(),
+      wave('10:01', 1, ['01']),
+      passing('10:10', '10:40'),
+      line('10:40', 'resumed'),
+      line('11:00', 'limits-hit', { window: 'five_hour', resetsAt: T('12:00') }),
+      line('11:00', 'waiting-until', { until: T('12:00') }),
+      passing('11:20', '11:50'),
+      line('11:50', 'resumed'),
+      stopped('11:55', 'user-stop'),
+    )
+    expect(facts.waits).toEqual([
+      { id: 'api-retry:1', cause: 'api-retry', start: T('10:10'), end: T('10:40'), detail: `rate limited, until ${T('10:40')}`, startSource: 'journal', endSource: 'journal' },
+      { id: 'limits:1', cause: 'limits', start: T('11:00'), end: T('11:20'), detail: `five_hour, until ${T('12:00')}`, startSource: 'journal', endSource: 'journal' },
+      { id: 'api-retry:2', cause: 'api-retry', start: T('11:20'), end: T('11:50'), detail: `rate limited, until ${T('11:50')}`, startSource: 'journal', endSource: 'journal' },
+    ])
+  })
+
   it('a second turn-retry with no resumed between goes on with the same Wait `api-retry` from its first start, named by its last retry; a Journal that ends while the Run waits leaves it open, last seen at its last line', () => {
     const retry = (hhmm: string, attempt: number, until: string) => line(hhmm, 'turn-retry', { attempt, of: 5, error: 'overloaded', message: 'API Error: 529', until: T(until) })
     const facts = read(started(), wave('10:01', 1, ['01']), retry('10:10', 1, '10:11'), retry('10:12', 2, '10:17'), status('10:15', '01', 'claimed'))

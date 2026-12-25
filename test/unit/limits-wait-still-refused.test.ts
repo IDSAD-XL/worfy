@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LimitsWait, type VendorUsage } from '../../src/main/autopilot/limits-wait'
 import { codexLimitWindows } from '../../src/main/vendors/codex/limits'
 import type { LimitWindow } from '../../src/shared/agent/limits'
+import { RECHECK_MS } from '../../src/shared/autopilot/resume-at'
 
 const NOW = 1_793_000_000_000
 
@@ -120,6 +121,17 @@ describe('LimitsWait.stillRefused (worfy-retry ticket 08)', () => {
       'read',
     )
     expect(await limitsWait({ windows: read }).stillRefused('codex', undefined)).toEqual({ window: 'primary', resetsAt: inMinutes(60) })
+  })
+
+  it('after a passing 429 nothing is read and no window holds the wait, until the Limits refuse again (worfy-polish ticket 419)', async () => {
+    const usage = heldUsage()
+    const wait = limitsWait({ windows: [fiveHour(100, 60)] })
+    const refusal = (message: string) => wait.hitOf({ isError: true, interrupted: false, message })
+    expect(wait.plan(refusal('Server is temporarily limiting requests (not your usage limit) · Rate limited')!)).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+    expect(await wait.stillRefused('codex', usage)).toBeNull()
+    expect(usage.calls).toEqual([])
+    wait.plan(refusal("You've hit your usage limit.")!)
+    expect(await wait.stillRefused('codex', undefined)).toEqual({ window: 'primary', resetsAt: NOW / 1000 + 3600 })
   })
 
   it('without usage nothing is read: the windows known decide', async () => {
