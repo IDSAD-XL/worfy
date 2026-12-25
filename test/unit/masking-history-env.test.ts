@@ -10,6 +10,7 @@ import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 const PASSWORD = ['Tr0uKq', 'N9wXe2'].join('')
 const OTHER = ['q7Wb', 'Zp4s'].join('')
 const NEW = ['vH3k', 'Ye8m'].join('')
+const THIRD = ['m5Rt', 'Ju2x'].join('')
 const SETTINGS = { level: 'secrets' } as const
 const SESSION: MaskedSession = { vendor: 'claude', id: 'session-1' }
 
@@ -19,6 +20,20 @@ function history(message: string, later: string): { message: string; later: stri
   const masked = maskText(message, SETTINGS, table).text
   const masker = new HistoryMasker({ table: () => PlaceholderTable.restore(table.snapshot()), saveTable: () => undefined }, SESSION, '/projects/demo', SETTINGS)
   return { message: masked, later: masker.text(later), table }
+}
+
+/** `message` as the model gets it, then each of `texts` as the Linked machine reads it, by a masker of its own as worfy makes one. */
+function session(message: string, texts: readonly string[], known = new PlaceholderTable()): { later: string[]; table: PlaceholderTable } {
+  let table = PlaceholderTable.restore(known.snapshot())
+  maskText(message, SETTINGS, table)
+  const later = texts.map((text) => {
+    const store = { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session: MaskedSession, next: PlaceholderTable) => void (table = next) }
+    const masker = new HistoryMasker(store, SESSION, '/projects/demo', SETTINGS)
+    const shown = masker.text(text)
+    masker.save()
+    return shown
+  })
+  return { later, table }
 }
 
 /** `text` with the values of `table` back in place of their placeholders. */
@@ -82,6 +97,37 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
     for (const mark of [';', ')', '&']) {
       expect(history(`DB_PASSWORD=${PASSWORD}`, `DB_PASSWORD=${PASSWORD}${mark}${NEW}`).later).toBe('DB_PASSWORD=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a')
     }
+  })
+
+  // The two readings of a text may find one password in different bounds; the joined value alone must not be all the table gets.
+  it.each<[string, (first: string, second: string) => string]>([
+    ['between two other assignments', (first, second) => `API_TOKEN=${first};DB_PASSWORD=${second};A=1`],
+    ['in a URL', (first, second) => `API_TOKEN=${first};URL=redis://:${second}@db`],
+  ])('is hidden alone in the third text after a new one stood %s, as in the message before', (_where, line) => {
+    const got = session(line(PASSWORD, OTHER), [line(THIRD, NEW), `login with ${NEW} was refused`, `then ${THIRD}`, line(THIRD, NEW)])
+    const values = got.table.snapshot().values
+    const place = (value: string): string => Object.keys(values).find((placeholder) => values[placeholder] === value) ?? 'none'
+    expect(got.later[1]).toBe(`login with ${place(NEW)} was refused`)
+    expect(got.later[2]).toBe(`then ${place(THIRD)}`)
+    // One value keeps one placeholder: in the history, in a live event (the same masker) and in the next message.
+    expect(got.later.join('\n')).not.toMatch(new RegExp(`${NEW}|${THIRD}`))
+    expect(maskText(`DB_PASSWORD=${NEW}`, SETTINGS, got.table).text).toBe(`DB_PASSWORD=${place(NEW)}`)
+    for (const [at, text] of [line(THIRD, NEW), `login with ${NEW} was refused`, `then ${THIRD}`, line(THIRD, NEW)].entries()) expect(restored(got.later[at] ?? '', got.table)).toBe(text)
+    // The same texts again add nothing.
+    const again = session('A=1', [line(THIRD, NEW), `login with ${NEW} was refused`], got.table)
+    expect(again.table.snapshot().values).toEqual(values)
+  })
+
+  it('adds the finds inside a joined value to the table, and no other piece of it', () => {
+    const line = (first: string, second: string): string => `API_TOKEN=${first};DB_PASSWORD=${second};A=1`
+    const before = Object.values(session(line(PASSWORD, OTHER), []).table.snapshot().values)
+    const after = Object.values(session(line(PASSWORD, OTHER), [line(THIRD, NEW)]).table.snapshot().values)
+    expect(before).toEqual([PASSWORD, ';DB_PASSWORD=', OTHER, ';A=1'])
+    expect(after.slice(before.length).sort()).toEqual([THIRD, NEW, `${NEW};A=1`].sort())
+    // The rest of a password beside a known value is no value by itself.
+    const known = new PlaceholderTable()
+    known.placeholderFor('WORD', 'Acme')
+    expect(Object.values(session('A=1', [`DB_PASSWORD=Acme-${NEW}`], known).table.snapshot().values)).toEqual(['Acme', `Acme-${NEW}`])
   })
 
   it('gets one placeholder with and without the mark after it', () => {

@@ -587,8 +587,11 @@ interface KnownValue {
   pattern?: RegExp
 }
 
-/** A stretch of a text that is hidden, `[start, end)`: a value of the table with its placeholder, or a find of the detectors with its type. */
-type Hidden = { start: number; end: number } & ({ placeholder: string } | { type: ValueType })
+/**
+ * A stretch of a text that is hidden, `[start, end)`: a value of the table with its placeholder, or a find of the detectors
+ * with its type (`rest`: MaskedValue).
+ */
+type Hidden = { start: number; end: number } & ({ placeholder: string } | { type: ValueType; rest?: true })
 
 /** A piece of a text being masked: `text` stands for `[start, end)` of it. */
 interface Piece {
@@ -706,7 +709,7 @@ export class HistoryMasker {
 
   /** What the Project's detectors find in `text`, but for what stands in the kept path. */
   private found(text: string): Hidden[] {
-    return this.settings === null || this.settings === 'unreadable' ? [] : valuesAround(text, this.keep, this.settings, this.table, false).map(({ start, end, type }) => ({ start, end, type }))
+    return this.settings === null || this.settings === 'unreadable' ? [] : valuesAround(text, this.keep, this.settings, this.table, false).map(({ start, end, type, rest }) => ({ start, end, type, rest }))
   }
 
   /** All of `text` when it is a secret by the key `name` it stands under, on a level that hides secrets; the kept path is none. */
@@ -722,6 +725,9 @@ export class HistoryMasker {
    * which holds it all, else of a value of its own, with the type of the find that holds it all. One no find holds is a
    * SECRET, the type of a piece hidden by hand: the table knows a card and a phone by their digits alone, and would give a
    * card with an email glued to it the placeholder of the card.
+   *
+   * A find that is only a part of the new value goes into the table as well: one reading of a text finds a password alone,
+   * the other one with what stands after it, and a later text may repeat the password alone. The rest of a value does not.
    */
   private joined(text: string, hidden: readonly Hidden[]): { start: number; end: number; placeholder: string }[] {
     const groups: { start: number; end: number; parts: Hidden[] }[] = []
@@ -739,7 +745,9 @@ export class HistoryMasker {
       if (known !== undefined) return { start, end, placeholder: known.placeholder }
       const value = text.slice(start, end)
       const type = whole.find((part) => 'type' in part)?.type ?? MANUAL_TYPE
-      return { start, end, placeholder: this.exact.get(value) ?? this.table.placeholderFor(type, value) }
+      const placeholder = this.exact.get(value) ?? this.table.placeholderFor(type, value)
+      for (const part of parts) if ('type' in part && !part.rest) this.table.placeholderFor(part.type, text.slice(part.start, part.end))
+      return { start, end, placeholder }
     })
   }
 

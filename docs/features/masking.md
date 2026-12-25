@@ -282,11 +282,15 @@ Masked there too, each by the table of the Session it is about, else by the Proj
 
 What the detectors find is hidden whole there, also around a value the table knows: with `Acme` on the own word list,
 `DB_PASSWORD=Acme-2024-prod` goes as `DB_PASSWORD=‹PASSWORD_1›`, not with the rest of the password beside the name. A
-value with a mark in the middle goes as two placeholders there too, as in a message ("A line `NAME=value`"), and a new
-password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known.
+value of a line `NAME=value` with a mark in the middle goes as two placeholders there too, as in a message, and a new
+password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
+new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
+text that repeats it is masked. The rest of such a line is a value of the table as well: after a password with
+`|production` right behind it, the same `|production` in a later text is hidden, though it is no secret.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
-`password` of an MCP call `{"user": "app", "password": "…"}` is hidden, in a nested object or a list too, and a number
-under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as in a text.
+`password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
+nested object or a list too, and a number under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as
+in a text.
 
 In what goes there, a value of the Session's table is hidden in another spelling too, with Masking off as well: an email,
 a host, a client's or a person's name in any letter case, a card, a phone or an IBAN with other separators. A spelling

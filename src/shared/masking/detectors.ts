@@ -29,6 +29,8 @@ export interface Found {
   start: number
   end: number
   type: ValueType
+  /** Only a part of what a detector read: the rest beside another find or a placeholder, no value by itself. */
+  rest?: true
 }
 
 /** A detector runs only when the category of `type` is on; its finds are of that category. */
@@ -856,7 +858,7 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
 /** What stands after a value, not a piece of one: `;`, `.`, `)/`. */
 const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
 
-/** The parts of `more` that no flag of `taken` covers, each a find; their flags are set. */
+/** The parts of `more` that no flag of `taken` covers, each a find, a `rest` when it is not the whole; their flags are set. */
 function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
   const parts: Found[] = []
   for (const { start, end, type } of more) {
@@ -864,7 +866,7 @@ function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): 
       const from = at
       while (at < end && taken[at] === 0) at++
       if (MARKS_ONLY.test(text.slice(from, at))) continue
-      parts.push({ start: from, end: at, type })
+      parts.push(from === start && at === end ? { start, end, type } : { start: from, end: at, type, rest: true })
       taken.fill(1, from, at)
     }
   }

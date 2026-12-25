@@ -544,8 +544,8 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
   })
 
   it('hides an email whose domain is a known word whole, on the level that looks for emails', () => {
-    expect(known('secretsContacts', acme).text('mail anna.made-up@acme.com, then Acme')).toBe('mail ‹EMAIL_1›, then ‹WORD_1›')
-    expect(known('secrets', acme).text('mail anna.made-up@acme.com')).toBe('mail anna.made-up@‹WORD_1›.com')
+    expect(known('secretsContacts', acme).text('mail anna.made-up@acme.example.com, then Acme')).toBe('mail ‹EMAIL_1›, then ‹WORD_1›')
+    expect(known('secrets', acme).text('mail anna.made-up@acme.example.com')).toBe('mail anna.made-up@‹WORD_1›.example.com')
   })
 
   it('hides the union of a known value and a find that only overlap, and says nothing of either', () => {
@@ -556,8 +556,8 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
   })
 
   it('gives the union a placeholder of its own, not that of a card or a phone with the same digits', () => {
-    const b = known('allPersonal', (table) => void table.placeholderFor('EMAIL', 'anna@acme.com'))
-    const joined = '4242 4242 4242 4242anna@acme.com'
+    const b = known('allPersonal', (table) => void table.placeholderFor('EMAIL', 'anna@example.com'))
+    const joined = '4242 4242 4242 4242anna@example.com'
     const seen = b.text(`${joined}; 4242 4242 4242 4242`)
     const values = b.values()
     const [first, second] = seen.split('; ')

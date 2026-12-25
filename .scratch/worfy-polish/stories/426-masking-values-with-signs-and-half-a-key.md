@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 426 · PR: - · Language: ru
 
 ## 2. Значение строки NAME= читается целиком
 
-Code: `src/shared/masking/detectors.ts:438-452` · key lines: 441, 447, 452
+Code: `src/shared/masking/detectors.ts:440-454` · key lines: 443, 449, 454
 
 ```ts
   for (const match of text.matchAll(LINE_ASSIGNMENT)) {
@@ -38,7 +38,7 @@ Code: `src/shared/masking/detectors.ts:438-452` · key lines: 441, 447, 452
 
 ## 3. Что в такой строке остаётся текстом
 
-Code: `src/shared/masking/detectors.ts:418-432` · key lines: 419, 423, 430, 432
+Code: `src/shared/masking/detectors.ts:420-434` · key lines: 421, 425, 432, 434
 
 ```ts
   const whole = trimEnd(value, ',;!')
@@ -66,7 +66,7 @@ Code: `src/shared/masking/detectors.ts:418-432` · key lines: 419, 423, 430, 432
 
 ## 4. Новое правило берёт только то, что осталось от прежних
 
-Code: `src/shared/masking/detectors.ts:860-872` · key lines: 865, 866, 867
+Code: `src/shared/masking/detectors.ts:862-874` · key lines: 867, 868, 869
 
 ```ts
 function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
@@ -76,7 +76,7 @@ function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): 
       const from = at
       while (at < end && taken[at] === 0) at++
       if (MARKS_ONLY.test(text.slice(from, at))) continue
-      parts.push({ start: from, end: at, type })
+      parts.push(from === start && at === end ? { start, end, type } : { start: from, end: at, type, rest: true })
       taken.fill(1, from, at)
     }
   }
@@ -84,7 +84,7 @@ function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): 
 }
 ```
 
-- Что делает: из находки нового правила берёт части, которых нет в прежних находках и в placeholder-ах. Одни знаки препинания находкой не считает.
+- Что делает: из находки нового правила берёт части, которых нет в прежних находках и в placeholder-ах. Одни знаки препинания находкой не считает. Остаток помечает `rest`: когда history соединяет находки двух чтений, отдельно в таблицу идёт пароль, а не остаток.
 - Почему здесь: review показал, что таблица Session получала только `пароль;сосед`, и история Linked machine открывала пароль, который прежний код скрывал.
 - Без него: после `export DB_PASSWORD=…;./run` строка `login with … was refused` показала бы пароль.
 - Требование: [Итог](../issues/426-masking-values-with-signs-and-half-a-key.md#итог)
@@ -92,7 +92,7 @@ function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): 
 
 ## 5. Ключ без конца: кусок за куском
 
-Code: `src/shared/masking/detectors.ts:657-672` · key lines: 657, 659, 664, 668
+Code: `src/shared/masking/detectors.ts:659-674` · key lines: 659, 661, 666, 670
 
 ```ts
   let end = keyLinesEnd(text, start, pgp, false)
@@ -121,7 +121,7 @@ Code: `src/shared/masking/detectors.ts:657-672` · key lines: 657, 659, 664, 668
 
 ## 6. Как далеко ищется следующий кусок
 
-Code: `src/shared/masking/detectors.ts:634-639` · key lines: 635, 636
+Code: `src/shared/masking/detectors.ts:636-641` · key lines: 637, 638
 
 ```ts
 function nextKeyPiece(text: string, from: number, limit: number): number {
@@ -140,7 +140,7 @@ function nextKeyPiece(text: string, from: number, limit: number): number {
 
 ## 7. Конец блока ищется до следующего заголовка
 
-Code: `src/shared/masking/detectors.ts:682-689` · key lines: 686, 687
+Code: `src/shared/masking/detectors.ts:684-691` · key lines: 688, 689
 
 ```ts
   for (let match = header.exec(text); match; match = header.exec(text)) {
@@ -177,12 +177,12 @@ Code: `src/shared/masking/detectors.ts:682-689` · key lines: 686, 687
 
 ### 1. Почему `password=abc1&user=bob` скрыто не так, как `DB_PASSWORD=abc1&user=bob`?
 Ответ: имя строчными буквами бывает в теле формы и в коде, поэтому пара `&имя=` после значения оставляет его прежнему поиску.
-Строки: `src/shared/masking/detectors.ts:426-429`
+Строки: `src/shared/masking/detectors.ts:428-431`
 
 ### 2. Что скроется, если фраза называет заголовок ключа, а через 100 знаков стоит base64 из 64 знаков?
 Ответ: всё от заголовка до конца base64, вместе со словами между ними: отличить это от ключа с чужим текстом между строками нельзя.
-Строки: `src/shared/masking/detectors.ts:634-639`
+Строки: `src/shared/masking/detectors.ts:636-641`
 
 ### 3. Почему новые находки не могут открыть то, что раньше было скрыто?
 Ответ: прежние находки выбираются без них, а новое правило берёт только то, что они оставили.
-Строки: `src/shared/masking/detectors.ts:919-923`
+Строки: `src/shared/masking/detectors.ts:921-925`
