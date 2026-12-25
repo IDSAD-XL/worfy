@@ -22,6 +22,7 @@ Source: находки implementer-ов 429, 447 и 455, 2026-12-25; показ�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 9 changed test files: 8 green, exit 1 for a name reused by the repeats of github-account-unread; that file alone after the fix of the test exit 0; items 1 and 3 red without the fix, item 2 not confirmed: no fix, a test of why · mac - · 8fa12b81d663ed94f4f9f20da905ba819c1b2d51
 - [x] Прежние test-ы этих модулей зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 37 neighbour test files exit 0; `pnpm typecheck` exit 0; 14 mutants red · mac - · 8fa12b81d663ed94f4f9f20da905ba819c1b2d51
+  - evidence: test-run pass · after review: `node scripts/vitest-electron.mjs` on 21 test files of the touched modules exit 0; `pnpm typecheck` exit 0; eslint of the changed files exit 0; 4 more mutants red · mac - · e8b0386e39dd22d879401f8cdd35d9b05017100a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
