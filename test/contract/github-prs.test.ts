@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GateReader, type Worktree } from '../../src/main/gate/state'
+import { isSignInFailure } from '../../src/main/github/github-health'
 import { accountAuth, checksOf, ciOf, ghRunner, MARK_CONTEXTS, narrowOf, narrowRoundsOf, parsePrList, PrTracker, tokenVariable, type GhRunner } from '../../src/main/github/prs'
 import { appPrOptions, appPrTracker, checksHandlers, type ChecksScope } from '../../src/main/ipc/checks'
 import { fullLayout, type ProjectLayout } from '../../src/main/workflow/folder'
@@ -874,6 +875,63 @@ describe("gh with the Project's GitHub account", () => {
     )
     expect(asked).toEqual([['auth', 'token', '-u', ACCOUNT]])
     expect(refusal).toBe(`gh auth token -u ${ACCOUNT} printed no token; run \`gh auth login\` and sign in as ${ACCOUNT}`)
+  })
+
+  // worfy-polish 436: only gh's own answer that it has no such login is a sign-in to repair.
+  describe('why the account gives no token', () => {
+    const reasonOf = async (run: GhRunner): Promise<string> =>
+      accountAuth({ account: () => Promise.resolve(ACCOUNT), run })(await tempDir()).then(
+        () => 'a token',
+        (error: unknown) => (error as Error).message,
+      )
+
+    it('gh is not installed: "gh not found", no refused sign-in', async () => {
+      const reason = await reasonOf(ghRunner({ command: join(await tempDir(), 'no-such-gh.mjs') }))
+      expect(reason).toContain('gh not found')
+      expect(reason).not.toContain('no gh login')
+      expect(isSignInFailure(reason)).toBe(false)
+    })
+
+    it('gh gives no answer in time: the reason says so, no refused sign-in', async () => {
+      const silent = join(await tempDir(), 'silent-gh.mjs')
+      await writeFile(silent, 'setInterval(() => undefined, 1_000)\n')
+      const reason = await reasonOf(ghRunner({ command: silent, timeoutMs: 500 }))
+      expect(reason).toBe(`gh auth token -u ${ACCOUNT} failed: gh gave no answer in 0.5 s`)
+      expect(isSignInFailure(reason)).toBe(false)
+    })
+
+    it('gh fails for another reason: its own words, no refused sign-in', async () => {
+      const reason = await reasonOf(() => Promise.reject(new Error("unknown shorthand flag: 'u' in -u")))
+      expect(reason).toBe(`gh auth token -u ${ACCOUNT} failed: unknown shorthand flag: 'u' in -u`)
+      expect(isSignInFailure(reason)).toBe(false)
+    })
+
+    it('gh has no such login: the refused sign-in, with the way to sign in', async () => {
+      const reason = await reasonOf(ghWorld(join(await tempDir(), 'gh'), { accounts: [] }).run)
+      expect(reason).toBe(`no gh login for ${ACCOUNT}, the Project's GitHub account: no oauth token found for github.com account ${ACCOUNT}; run \`gh auth login\` and sign in as ${ACCOUNT}`)
+      expect(isSignInFailure(reason)).toBe(true)
+    })
+
+    it('checks.get says `gh unavailable` without gh, and `GitHub sign-in` for a login that is missing or expired', async () => {
+      const read = async (gh: { token?: string }, over: (env: Record<string, string>) => string | undefined) => {
+        const world = await accountWorld({ code: 0, stdout: `${ACCOUNT}\n` }, gh)
+        const command = over(world.env) ?? world.command
+        const prs = appPrTracker({ claudeHome: world.home, command, env: () => Promise.resolve({ ...world.env }), profileEnv: () => Promise.resolve({ ...world.env }), log: () => undefined })
+        const [handler] = checksHandlers({ gate: new GateReader({ home: await tempDir() }), prs, worktrees: async (root) => [{ path: root, branch: 'demo/01' }] }, anyProject, fullScope)
+        return ((await handler!.handle({ root: world.root, branches: [] } as never, { event: {} } as never)) as ChecksSnapshot).gh
+      }
+      const missing = await read({ token: TOKEN }, (env) => join(env.HOME!, 'no-such-gh.mjs'))
+      expect(missing).toMatchObject({ available: false, error: expect.stringContaining('gh not found') })
+      expect(missing.signInFailed).toBeUndefined()
+      expect(await read({}, () => undefined)).toMatchObject({ available: false, signInFailed: true, error: expect.stringContaining(`no gh login for ${ACCOUNT}`) })
+      // The login is there, GitHub no longer takes its token.
+      const expired = await read({ token: TOKEN }, (env) => {
+        env.GH_STUB_LIST_EXIT = '1'
+        env.GH_STUB_LIST_STDERR = 'HTTP 401: Bad credentials (https://api.github.com/graphql)\n'
+        return undefined
+      })
+      expect(expired).toMatchObject({ available: false, signInFailed: true, error: expect.stringContaining('HTTP 401') })
+    })
   })
 
   it('no account: no gh call for a token and no environment added', async () => {

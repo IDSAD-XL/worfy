@@ -278,6 +278,30 @@ describe('the story of a PR made by the button', () => {
     expect(requests[1]!.prompt).not.toContain('=== Ticket 04')
   })
 
+  it("a bare `PR: #N` is of the repository the Ticket's one `Repo:` line names, not of the Project's first (worfy-polish 436)", async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const maker = new StoryMaker({
+      ...world,
+      repos: () => Promise.resolve([{ ...REPO, slug: 'shop/app', name: 'app', folder: join(base, 'project') }, { slug: 'shop/lib', folder: join(base, 'lib'), name: 'lib' }]),
+      workflow: () => Promise.resolve({ tickets: [ticket(4, 12, { repo: 'app' }), ticket(5, 12, { repo: 'lib' })], epics: [] }),
+    })
+    const made = await make(maker, { kind: 'pr', repo: 'lib', number: 12 })
+    expect(made).toMatchObject({ key: 'shop/lib#12', outcome: { status: 'story' } })
+    expect(prRepos).toEqual(['shop/lib'])
+    expect(requests[0]!.prompt).toContain('=== Ticket 05-coupon.md ===')
+    // PR #12 of the first repository is another PR, with its own Ticket.
+    await make(maker, { kind: 'pr', repo: null, number: 12 }, 's2')
+    expect(prRepos).toEqual(['shop/lib', 'shop/app'])
+    expect(requests[1]!.prompt).toContain('=== Ticket 04-cart-total.md ===')
+  })
+
+  it('in a Project of one repository the name of a `Repo:` line is that repository, whatever it is called on GitHub', async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const maker = new StoryMaker({ ...world, workflow: () => Promise.resolve({ tickets: [ticket(4, 212, { repo: 'cart' })], epics: [] }) })
+    expect(await make(maker, { kind: 'pr', repo: 'cart', number: 212 })).toMatchObject({ key: 'shop/demo-cart#212', outcome: { status: 'story' } })
+    expect(requests[0]!.prompt).toContain('=== Ticket 04-cart-total.md ===')
+  })
+
   it('a repository that is not the Project\'s is refused before anything is read', async () => {
     const made = await make(new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })), { kind: 'pr', repo: 'other/repo', number: 1 })
     expect(made).toEqual({ key: 'other/repo#1', reused: false, outcome: { status: 'failed', reason: 'other/repo is not a repository of this Project.' } })

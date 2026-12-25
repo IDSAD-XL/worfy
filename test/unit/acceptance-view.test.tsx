@@ -277,6 +277,39 @@ describe('the pane of an item', () => {
     await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository with the owner-check line'))
   })
 
+  describe('Open PR of a Ticket with a `Repo:` line (worfy-polish 436)', () => {
+    const PAGE = 'https://github.com/example/shop'
+    const shown = async (repo: string, repos: string[]) => {
+      await view(FULL, {
+        'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: `/projects/demo/${name}` })) } }),
+        'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo, pr: 40 }], error: null, branchErrors: [], repoUrl: PAGE } }),
+      })
+      // "Item 2 of 3": the model is read. The mode line: checks.repos is answered.
+      await waitFor(() => expect(textOf(pane())).toContain('Item 2 of 3'))
+      await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository'))
+    }
+    const opened = async (): Promise<unknown[]> => {
+      fireEvent.click(await screen.findByTestId('acceptance-open-pr'))
+      return main.calls.filter((call) => call.channel === 'shell.openExternal').map((call) => call.input)
+    }
+
+    it('of another repository than the root: no link to a PR of the root with the same number', async () => {
+      await shown('lib', ['shop', 'lib'])
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+      expect(screen.getByTestId('acceptance-open-ticket')).toBeTruthy()
+    })
+
+    it("of the root's own repository: its PR", async () => {
+      await shown('shop', ['shop', 'lib'])
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
+    it('in a Project of one repository: its PR, whatever the `Repo:` line calls it', async () => {
+      await shown('storefront', [])
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+  })
+
   it('shows the screenshot of the main branch commit the model was read from, not of the folder (worfy-results ticket 04)', async () => {
     const sha = 'b'.repeat(40)
     const line = { kind: 'screenshot', verdict: 'pass', ref: '`../evidence/03-cart.png`', platform: 'mac', copy: 'stable', sha: 'abcdef1', scrub: '2026-12-05', line: 13 } as const

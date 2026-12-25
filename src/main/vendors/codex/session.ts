@@ -1224,11 +1224,13 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
 
 /**
  * The GitHub access row of the Project a Session at `cwd` works in fails in Health check, which then
- * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing.
+ * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing, and so
+ * does a reason that is no refused sign-in (gh not installed, no answer in time), as for the GitHub features.
  */
 function appGithubFailure(cwd: string, reason: string): void {
-  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store')])
-    .then(([{ healthReports }, { projectOfFolder }, { projectStore }]) => {
+  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store'), import('../../github/github-health')])
+    .then(([{ healthReports }, { projectOfFolder }, { projectStore }, { isSignInFailure }]) => {
+      if (!isSignInFailure(reason)) return
       const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) return
       healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, "Sign gh in as the Project's GitHub account, then start the Codex Session again")

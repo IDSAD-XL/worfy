@@ -22,6 +22,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { openSessionInProject } from '../session/open-in-project'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
+import { prUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import './work-tab.css'
 
@@ -29,18 +30,6 @@ type OverviewTicket = EpicRead['overview']['tickets'][number]
 
 const nn = (num: number): string => String(num).padStart(2, '0')
 const prLabel = (pr: TicketPr): string => `${pr.repo ?? ''}#${pr.number}`
-
-/**
- * The page of a PR: `<repoUrl>/pull/<N>` when the PR is of the Project's repository — a bare `PR: #N`, or one whose
- * repository is the last part of that page. Null otherwise: the page of another repository is not known here, and
- * none is guessed.
- */
-function prUrl(pr: TicketPr, repoUrl: string | null | undefined): string | null {
-  if (typeof repoUrl !== 'string' || repoUrl === '') return null
-  const page = repoUrl.replace(/\/+$/u, '')
-  if (pr.repo !== null && pr.repo.toLowerCase() !== page.slice(page.lastIndexOf('/') + 1).toLowerCase()) return null
-  return `${page}/pull/${pr.number}`
-}
 
 function Section({ id, title, testId, children }: { id: string; title: string; testId: string; children: ReactNode }) {
   return (

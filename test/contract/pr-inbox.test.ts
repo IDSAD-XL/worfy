@@ -1664,6 +1664,17 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect(failure.mock.calls[0]![2]).toContain('no gh login for dev-nobody')
   })
 
+  it.each(['gh not found (gh)', 'gh gave no answer in 30 s'])('%s while the account gives its token: the last read failed, not the sign-in (worfy-polish 436)', async (reason) => {
+    const gh = world([stubPull(API, 1)])
+    const p = project('p1', [API])
+    const reports = new HealthReports(() => clock)
+    const failure = vi.spyOn(reports, 'reportFailure')
+    const inbox = reader(gh, [p], { health: healthOf(reports, p), run: (args, ...rest) => (args[1] === 'token' ? Promise.reject(new Error(reason)) : gh.run(args, ...rest)) })
+    await inbox.tick()
+    expect(inbox.snapshot('p1')).toMatchObject({ signInFailed: false, error: `gh auth token -u ${ME} failed: ${reason}` })
+    expect(failure).not.toHaveBeenCalled()
+  })
+
   it('no row, no log and no error carries the token the stand-in printed', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)

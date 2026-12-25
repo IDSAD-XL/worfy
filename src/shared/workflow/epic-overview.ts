@@ -13,7 +13,7 @@
 import { accepted, sectionHeadings } from './doc-headings'
 import { parseWavePlan } from './wave-plan'
 import { readyWave, ticketLevels } from './waves'
-import { repoFactsOf, type Epic, type EpicStatusSnapshot, type TicketPr, type TicketState } from './types'
+import { repoFactsOf, ticketPrsOf, type Epic, type EpicStatusSnapshot, type TicketPr, type TicketState } from './types'
 
 /** Where the files were read from: one commit of main (null: main did not resolve, the Project folder) or the Workflow folder. */
 export type OverviewSource = { mode: 'full'; sha: string | null } | { mode: 'silent' }
@@ -268,7 +268,7 @@ export function epicOverview(input: EpicOverviewInput): EpicOverview {
   }
 
   const tickets: OverviewTicket[] = facts.map((each) => {
-    const { repos, prs } = repoFactsOf({ repo: each.repo, pr: each.pr, repos: each.repos, prs: each.prs, releases: each.releases })
+    const { repos } = repoFactsOf(each)
     const file = fileOf(input.ticketFiles, each)
     const text = file === undefined ? null : resultText(file.text, headings)
     const atFrom = source.mode === 'full' ? 'commit' : 'mtime'
@@ -281,7 +281,7 @@ export function epicOverview(input: EpicOverviewInput): EpicOverview {
       branch: each.branch ?? `${epic.epic}/${String(each.num).padStart(2, '0')}`,
       branchFromLine: Boolean(each.branch),
       repos,
-      prs: prs.map((pr) => (pr.repo === null && repos.length === 1 ? { repo: repos[0]!, number: pr.number } : pr)),
+      prs: ticketPrsOf(each),
       result: text === null ? null : { text, at: (atFrom === 'commit' ? file!.committedAt : file!.mtime) ?? null, atFrom },
     }
   })

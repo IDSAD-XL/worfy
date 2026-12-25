@@ -20,7 +20,8 @@ import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, type OwnerC
 import type { EvidenceItem } from '../../shared/workflow/types'
 import { evidenceCommitOf } from '../../shared/workflow/evidence'
 import { markdownText } from '../../shared/markdown/visible-text'
-import type { WorkflowModel } from '../../shared/workflow/types'
+import { ticketPrsOf, type WorkflowModel } from '../../shared/workflow/types'
+import { useProjectRepos } from '../canvas/badges/use-checks'
 import { ticketTitle } from '../canvas/epic-layout'
 import { EvidenceMatrix } from '../canvas/nodes/EvidenceMatrix'
 import { linkFolderOf, useTicketText } from '../canvas/nodes/ticket-text'
@@ -35,6 +36,7 @@ import { layerOf } from '../theme/open-layers'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
+import { prUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
 import { GROUP_TITLES, moveSelection, rowKey, selectRow, sendDecision, sentOf, toggleGroup, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
@@ -261,6 +263,10 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
   const text = useTicketText(full === undefined ? null : { projectId: ticket.projectId, ticket: full })
   const baseDir = linkFolderOf(text)
   const repoUrl = model?.repoUrl ?? null
+  const projectRepos = useProjectRepos(root)
+  // The queue carries the number alone: the repository it is in is said by the model's Ticket.
+  const pr = ticketPrsOf({ ...full, pr: ticket.pr }).find((each) => each.number === ticket.pr)
+  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, projectRepos !== undefined && projectRepos.repos.length < 2)
   const prepared = row.prepared.filter((each) => each.state === 'verified').length
   const needs = item.needs === null ? null : `needs ${item.needs.platform}${item.needs.copy === null ? '' : ` ${item.needs.copy}`}`
   return (
@@ -293,8 +299,8 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
         <Button variant="link" onClick={() => void openAcceptanceTicket(ticket).then(tell)} data-testid="acceptance-open-ticket">
           Open Ticket
         </Button>
-        {ticket.pr !== null && repoUrl !== null ? (
-          <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: `${repoUrl.replace(/\/+$/, '')}/pull/${ticket.pr}` })} data-testid="acceptance-open-pr">
+        {prPage !== null ? (
+          <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: prPage })} data-testid="acceptance-open-pr">
             Open PR #{ticket.pr}
           </Button>
         ) : null}

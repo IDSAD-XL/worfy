@@ -27,6 +27,7 @@
 import * as nativePath from 'node:path'
 import { fragmentTooLarge, type FragmentCode, type StoryCodeAt } from '../../shared/ipc/stories'
 import type { StoryFragment } from '../../shared/stories/schema'
+import { ticketPrsOf, type Ticket, type TicketPr as PrOfTicket } from '../../shared/workflow/types'
 import type { ProjectLayout } from '../workflow/folder'
 import { refTree, resolveSource, runGit, type CatFileRunner, type RefGitRunner } from '../workflow/main-ref'
 
@@ -185,23 +186,37 @@ export function cachedPrCommits(prCommits: PrCommits, now: () => number = Date.n
   return (root, pr) => recent.get(`${root}\0${String(pr)}`, () => prCommits(root, pr))
 }
 
-/** The PR number of Ticket `ticket` of Epic `epic` of the Project at `root`: its `PR: #N` line; null without one. */
-export type TicketPr = (root: string, epic: string, ticket: number) => Promise<number | null>
+/** The PR of Ticket `ticket` of Epic `epic` of the Project at `root`, with its repository (ticketPrsOf); null without a `PR:` line. */
+export type TicketPr = (root: string, epic: string, ticket: number) => Promise<PrOfTicket | null>
+
+/**
+ * The folder gh and git read a PR of repository `repo` in: the Project's root for a bare one and in a Project of one
+ * repository, else the clone of that name; null for a name the Project does not have.
+ */
+export function repoFolderOf(layout: Pick<ProjectLayout, 'root' | 'repos'>, repo: string | null): string | null {
+  if (repo === null || layout.repos.length < 2) return layout.root
+  return layout.repos.find((one) => one.name.toLowerCase() === repo.toLowerCase())?.path ?? null
+}
 
 /** How long a Ticket's PR number is kept: `ticket done --pr` writes it once, and a Ticket without one gets it later. */
 export const TICKET_PR_TTL_MS = 60_000
 
 /**
- * TicketPr from the workflow model `read` gives (readWorkflow of src/main/workflow/reader.ts, the Ticket's `pr`), asked
+ * TicketPr from the workflow model `read` gives (readWorkflow of src/main/workflow/reader.ts), asked
  * once per Project and Ticket for TICKET_PR_TTL_MS; the calls while the model is read share it, a failure is not kept.
  */
 export function ticketPrFromModel(
-  read: (root: string) => Promise<{ tickets: readonly { epic: string; num: number; pr?: number | null | undefined }[] }>,
+  read: (root: string) => Promise<{ tickets: readonly Pick<Ticket, 'epic' | 'num' | 'repo' | 'pr' | 'repos' | 'prs' | 'releases'>[] }>,
   now: () => number = Date.now,
 ): TicketPr {
-  const recent = new Recent<number | null>(() => TICKET_PR_TTL_MS, now)
+  const recent = new Recent<PrOfTicket | null>(() => TICKET_PR_TTL_MS, now)
   return (root, epic, ticket) =>
-    recent.get(`${root}\0${epic}\0${String(ticket)}`, async () => (await read(root)).tickets.find((one) => one.epic === epic && one.num === ticket)?.pr ?? null)
+    recent.get(`${root}\0${epic}\0${String(ticket)}`, async () => {
+      const found = (await read(root)).tickets.find((one) => one.epic === epic && one.num === ticket)
+      if (found === undefined) return null
+      const prs = ticketPrsOf(found)
+      return prs.find((one) => one.number === found.pr) ?? prs[0] ?? null
+    })
 }
 
 export interface StoryCodeOptions {
@@ -221,8 +236,8 @@ function storyTicketNumber(parts: readonly string[]): number | null {
 }
 
 /** The PR a Silent story's code is read at: the one the call names, else, for `PR -`, its Ticket's (TICKETS.md, "Code story"). */
-async function storyPr(layout: ProjectLayout, at: { path: string; pr?: number | null | undefined }, options: StoryCodeOptions): Promise<number | null> {
-  if (at.pr !== undefined && at.pr !== null) return at.pr
+async function storyPr(layout: ProjectLayout, at: { path: string; pr?: number | null | undefined }, options: StoryCodeOptions): Promise<PrOfTicket | null> {
+  if (at.pr !== undefined && at.pr !== null) return { repo: null, number: at.pr }
   const where = storyPathParts(at.path)
   const ticket = where === null ? null : storyTicketNumber(where.parts)
   if (where === null || ticket === null || options.ticketPr === undefined) return null
@@ -239,10 +254,11 @@ async function codeSource(layout: ProjectLayout, at: StoryCodeAt, options: Story
   if (layout.mode === 'silent') {
     // The Workflow folder is no commit of the code: the anchor is the PR's (see the top of the file).
     const pr = options.prCommits === undefined ? null : await storyPr(layout, at, options)
-    if (pr === null) return null
-    const commits = await options.prCommits!(layout.root, pr)
+    const folder = pr === null ? null : repoFolderOf(layout, pr.repo)
+    if (pr === null || folder === null) return null
+    const commits = await options.prCommits!(folder, pr.number)
     const commit = commits.merge ?? commits.head
-    const place = commit === null || !SHA.test(commit) ? null : await placeInGit(layout.root, git)
+    const place = commit === null || !SHA.test(commit) ? null : await placeInGit(folder, git)
     return place === null ? null : { top: place.top, commit: commit! }
   }
   const source = await resolveSource(layout.root, layout, { details: false, git })

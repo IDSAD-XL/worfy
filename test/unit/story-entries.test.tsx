@@ -245,6 +245,14 @@ describe('"Code story" on a Ticket card', () => {
     expect(calls.filter((call) => call.channel === 'stories.make').map((call) => (call.input as { target: unknown }).target)).toEqual([{ kind: 'pr', repo: 'app', number: 7 }])
   })
 
+  it('a Ticket of one repository of several: its bare `PR: #N` is built in the repository of its `Repo:` line (worfy-polish 436)', async () => {
+    tickets = [ticket(5, 'done', { repo: 'lib', pr: 12 } as Partial<Ticket>)]
+    const button = await ticketButton(5)
+    expect(button?.getAttribute('title')).toBe('Build the Code story of PR lib#12 of demo-cart/05: it has no story file')
+    fireEvent.click(button!)
+    expect(calls.filter((call) => call.channel === 'stories.make').map((call) => (call.input as { target: unknown }).target)).toEqual([{ kind: 'pr', repo: 'lib', number: 12 }])
+  })
+
   it('a done Ticket with no PR line and no story is inactive, with the reason', async () => {
     const button = await ticketButton(7)
     expect(button?.textContent).toBe('Code story')

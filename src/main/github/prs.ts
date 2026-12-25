@@ -123,6 +123,7 @@ export function ghRunner(options: GhRunnerOptions = {}): GhRunner {
     const program = windowsOverride(override, platform, options.exists ?? existsSync)
     const start = programStart(program, 'gh')
     const env = options.env ? await options.env() : process.env
+    const timeout = options.timeoutMs ?? 30_000
     // A script started under the Node of scriptRunner: the system cannot say it is missing, Node would.
     const [script] = start.args
     if (script !== undefined && !existsSync(script)) throw new Error(`gh not found (${command})`)
@@ -130,12 +131,13 @@ export function ghRunner(options: GhRunnerOptions = {}): GhRunner {
       execFile(
         start.file,
         [...start.args, ...args],
-        { cwd, env: { ...env, ...extra, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', ...start.env }, encoding: 'utf8', timeout: options.timeoutMs ?? 30_000, maxBuffer: 32 * 1024 * 1024 },
+        { cwd, env: { ...env, ...extra, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', ...start.env }, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024 },
         (error, stdout, stderr) => {
           if (!error) return resolve(output === 'all' ? `${stdout}\n${stderr}` : stdout)
           const code = (error as NodeJS.ErrnoException).code
           if (code === 'ENOENT') return reject(new Error(`gh not found (${command})`))
-          const reason = firstLine(stderr) || error.message
+          // Ended by the time limit: Node's own message names only the command.
+          const reason = firstLine(stderr) || (error.killed === true && code == null ? `gh gave no answer in ${timeout / 1000} s` : error.message)
           // An exit code is a number; a timeout, a signal or a too long output leave none.
           if (output === 'all' && typeof code === 'number') return reject(new GhExitError(reason, `${stdout}\n${stderr}`))
           reject(new Error(reason))
@@ -165,6 +167,9 @@ export interface AccountAuthOptions {
   run: GhRunner
 }
 
+/** gh's own words when it has no login for the account asked (`gh auth token -u`, exit 1). */
+const NO_LOGIN = /\bno oauth token found\b/u
+
 /** A token as gh prints it: one word, no whitespace. */
 const TOKEN_SHAPE = /^\S+$/u
 
@@ -182,7 +187,9 @@ export function tokenVariable(host: string): 'GH_TOKEN' | 'GH_ENTERPRISE_TOKEN' 
  * github.com), in the variable gh reads for that host (tokenVariable). Without an account, no
  * extra environment: gh runs as before, with the login shell's own account. With an account gh has
  * no login for, the read fails with a reason naming the account — falling back to the global
- * account would show another account's answer or the same refusal.
+ * account would show another account's answer or the same refusal. Only gh's own answer that it has no
+ * such login is "no gh login for …", which Health check takes as a refused sign-in (isSignInFailure): a gh
+ * that is not installed or gave no answer in time said nothing about the login.
  */
 export function accountAuth(options: AccountAuthOptions): GhAuth {
   return async (root): Promise<GhEnv> => {
@@ -196,7 +203,9 @@ export function accountAuth(options: AccountAuthOptions): GhAuth {
       printed = await options.run(['auth', 'token', '-u', account, ...onHost], root)
     } catch (error) {
       // gh's own reason (no login, gh not found); it never contains a token.
-      throw new Error(`no gh login for ${account}, the Project's GitHub account: ${messageOf(error)}; ${how}`, { cause: error })
+      const reason = messageOf(error)
+      if (!NO_LOGIN.test(reason)) throw new Error(`gh auth token -u ${account} failed: ${reason}`, { cause: error })
+      throw new Error(`no gh login for ${account}, the Project's GitHub account: ${reason}; ${how}`, { cause: error })
     }
     const token = printed.trim()
     // The output is not quoted in the reason: it may be a token in an unexpected shape.

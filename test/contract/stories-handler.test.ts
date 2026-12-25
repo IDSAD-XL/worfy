@@ -71,7 +71,7 @@ vi.mock('../../src/main/ipc/checks', () => ({
   }),
 }))
 
-const { default: handlers, answersKey, buttonBuildEvents } = await import('../../src/main/ipc/stories')
+const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } = await import('../../src/main/ipc/stories')
 const { gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { storyFolder } = await import('../../src/main/stories/one-shot')
 
@@ -451,6 +451,40 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(unknown.status).toBe('failed')
     expect(unknown.reason).toMatch(/not known/u)
     expect(mocks.requests).toHaveLength(1)
+  })
+})
+
+describe("a question about a committed story with `PR -`: gh runs in the repository of the Ticket's `PR:` line (worfy-polish 436)", () => {
+  const layout = { root: '/shop', repos: [{ name: 'app', path: '/shop/app' }, { name: 'lib', path: '/shop/lib' }] }
+  const sourcesOf = (pr: { repo: string | null; number: number } | null, repos = layout.repos) => {
+    const asked: string[] = []
+    const gh = {
+      prView: (folder: string, number: number) => (asked.push(`view ${folder} ${String(number)}`), Promise.resolve({ title: '', body: '', comments: [] })),
+      prDiff: (folder: string, number: number) => (asked.push(`diff ${folder} ${String(number)}`), Promise.resolve('')),
+    }
+    return { asked, sources: committedPrSources(gh, () => Promise.resolve(pr), (root) => Promise.resolve({ root, repos })) }
+  }
+  const read = async (pr: { repo: string | null; number: number } | null, repos = layout.repos) => {
+    const { asked, sources } = sourcesOf(pr, repos)
+    const number = await sources.ticketPr!('/shop', 'demo-cart', 4)
+    if (number !== null) {
+      await sources.prView('/shop', number)
+      await sources.prDiff('/shop', number)
+    }
+    return { number, asked }
+  }
+
+  it('the clone of the repository, the root for a Project of one, and no PR for a name the Project does not have', async () => {
+    expect(await read({ repo: 'lib', number: 12 })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
+    expect(await read({ repo: 'lib', number: 12 }, [])).toEqual({ number: 12, asked: ['view /shop 12', 'diff /shop 12'] })
+    expect(await read({ repo: 'gone', number: 12 })).toEqual({ number: null, asked: [] })
+    expect(await read(null)).toEqual({ number: null, asked: [] })
+  })
+
+  it('the number of the story header itself is read in the folder asked', async () => {
+    const { asked, sources } = sourcesOf(null)
+    await sources.prView('/shop', 212)
+    expect(asked).toEqual(['view /shop 212'])
   })
 })
 

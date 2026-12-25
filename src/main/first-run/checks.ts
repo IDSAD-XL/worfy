@@ -81,6 +81,7 @@ import { programStart } from '../program'
 import { ghAccounts, isTokenVariable, parseAuthEntries, type AuthEntry } from '../github/auth-text'
 import { environmentEntry, environmentToken, removeVariableCommand, repoAccess, signInWithoutVariables, sourceText, tokenSource, variableHome, type RepoAccess, type TokenSource } from '../github/auth-diagnosis'
 import { readGithubAccounts } from '../github/accounts'
+import { isSignInFailure } from '../github/github-health'
 import { accountAuth, GhExitError, type GhEnv, type GhRunner } from '../github/prs'
 import type { GitRunner } from '../projects/store'
 import type { GithubAccount } from '../workflow/profile'
@@ -672,7 +673,10 @@ async function githubAccess(project: GithubProject, deps: GithubAccessDeps, plat
     try {
       extra = await accountAuth({ account: () => Promise.resolve(login), run: deps.gh })(project.root)
     } catch (error) {
-      if (/\bgh not found\b/u.test(messageOf(error))) return result(row('unknown', "Couldn't check: gh is not installed"))
+      const reason = messageOf(error)
+      if (/\bgh not found\b/u.test(reason)) return result(row('unknown', "Couldn't check: gh is not installed"))
+      // Only gh's answer that it has no such login (or no token of it) is a sign-in to repair.
+      if (!isSignInFailure(reason)) return result(row('unknown', `Couldn't check: ${redactSecrets(reason)}`))
       return result(signInAs(login, variable, platform))
     }
   }
