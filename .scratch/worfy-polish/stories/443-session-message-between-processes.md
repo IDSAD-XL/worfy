@@ -12,7 +12,7 @@ Start now и Force stop.
 
 ## 2. Interrupt, когда процесса ещё нет
 
-Code: `src/main/agent/session.ts:696-702` · key lines: 697, 700
+Code: `src/main/agent/session.ts:698-704` · key lines: 699, 702
 
 ```ts
   async interrupt(): Promise<boolean> {
@@ -32,7 +32,7 @@ Code: `src/main/agent/session.ts:696-702` · key lines: 697, 700
 
 ## 3. Конец хода выдаёт сама worfy
 
-Code: `src/main/agent/session.ts:719-733` · key lines: 725, 730, 732
+Code: `src/main/agent/session.ts:721-735` · key lines: 727, 732, 734
 
 ```ts
     this.emit({
@@ -76,7 +76,7 @@ Code: `src/main/agent/orchestrator.ts:162-164` · key lines: 164
 
 ## 5. Пока Restart ждёт, очередь стоит
 
-Code: `src/main/agent/session.ts:1207-1223` · key lines: 1210, 1214, 1221
+Code: `src/main/agent/session.ts:1209-1225` · key lines: 1212, 1216, 1223
 
 ```ts
     if (!atOnce && inTurn(this.stateValue)) {
@@ -106,7 +106,7 @@ Code: `src/main/agent/session.ts:1207-1223` · key lines: 1210, 1214, 1221
 
 ## 6. Что остановленная Session отдаёт следующей
 
-Code: `src/main/agent/session.ts:660-668` · key lines: 662, 667
+Code: `src/main/agent/session.ts:662-670` · key lines: 664, 669
 
 ```ts
   handOverQueue(): { items: QueueEntry[]; paused: boolean } {
@@ -144,13 +144,33 @@ export async function interruptTurn(sessionId: string): Promise<string | null> {
 - Требование: [Что происходит и что делаем](../issues/443-session-message-between-processes.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: проверено в jsdom, не в окне приложения.
 
-## 8. Что сознательно не меняли
+## 8. Второе прерванное сообщение встаёт за первым
+
+Code: `src/main/agent/queue.ts:111-117` · key lines: 113, 114
+
+```ts
+  adopt(taken: { items: readonly QueueEntry[]; paused: boolean }, after: ReadonlySet<string> = new Set()): void {
+    if (taken.items.length === 0) return
+    const at = this.items.findLastIndex((item) => after.has(item.id)) + 1
+    this.items = [...this.items.slice(0, at), ...taken.items, ...this.items.slice(at)]
+    this.held = this.held || taken.paused
+    this.changed()
+  }
+```
+
+- Что делает: ставит вернувшееся сообщение за теми, что держались в очереди, когда его посылали, и перед теми, что пришли позже.
+- Почему здесь: нашёл review; очередь одна знает, что в ней стоит. Какие сообщения были раньше, Session запоминает при отправке.
+- Без него: два Interrupt-а за один старт отдавали сообщения в обратном порядке.
+- Требование: [Что происходит и что делаем](../issues/443-session-message-between-processes.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: правило действует, пока сообщение ждёт процесса. При Restart и после сбоя процесса сообщение без хода по-прежнему встаёт первым.
+
+## 9. Что сознательно не меняли
 
 - Очередь, что лежала до Restart, по-прежнему держится до «Send queued».
 - Сообщение самой worfy (Wave, continue), отданное процессу, не возвращается.
 - Session, которую run Schedule-а отдаёт человеку живой, отданное процессу не возвращает: процесс может начать этот ход сам.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Test-ы на оба Vendor-а красные на прежнем коде и зелёные на новом; что получил агент, читается у fake agent-а, процесс за процессом.
 - Соседние test-файлы Session, очереди, Orchestrator-а и Autopilot-а, `pnpm typecheck`, `eslint`: exit 0. Mutant-ы новых правил красные.
@@ -160,12 +180,12 @@ export async function interruptTurn(sessionId: string): Promise<string | null> {
 
 ### 1. Почему сообщения, отданные процессу, возвращает только остановленная Session?
 Ответ: у остановленной процесс сейчас закроют. У живой он может начать ход сам, и сообщение ушло бы дважды.
-Строки: `src/main/agent/session.ts:660-668`
+Строки: `src/main/agent/session.ts:662-670`
 
 ### 2. Restart остался без нового процесса: живёт фоновая задача. Что с сообщением, посланным во время ожидания?
 Ответ: очередь идёт дальше, и его получает тот же процесс. Без вызова `next()` оно стояло бы в очереди, хотя её никто не держит.
-Строки: `src/main/agent/session.ts:1207-1223`
+Строки: `src/main/agent/session.ts:1209-1225`
 
 ### 3. Зачем worfy сама выдаёт `result`, если агент не запускался?
 Ответ: конца хода ждут другие, например run Schedule-а. Одной смены состояния им мало.
-Строки: `src/main/agent/session.ts:719-733`
+Строки: `src/main/agent/session.ts:721-735`
