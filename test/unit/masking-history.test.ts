@@ -551,8 +551,18 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
   it('hides the union of a known value and a find that only overlap, and says nothing of either', () => {
     // By hand, with the end of the password and the words after it.
     const b = known('secrets', (table) => void table.placeholderFor('SECRET', 'prod and more'))
-    expect(b.text('DB_PASSWORD=Kestrel-2024-prod and more of it')).toBe('DB_PASSWORD=‹PASSWORD_1› of it')
-    expect(b.values()['‹PASSWORD_1›']).toBe('Kestrel-2024-prod and more')
+    expect(b.text('DB_PASSWORD=Kestrel-2024-prod and more of it')).toBe('DB_PASSWORD=‹SECRET_2› of it')
+    expect(b.values()['‹SECRET_2›']).toBe('Kestrel-2024-prod and more')
+  })
+
+  it('gives the union a placeholder of its own, not that of a card or a phone with the same digits', () => {
+    const b = known('allPersonal', (table) => void table.placeholderFor('EMAIL', 'anna@acme.com'))
+    const joined = '4242 4242 4242 4242anna@acme.com'
+    const seen = b.text(`${joined}; 4242 4242 4242 4242`)
+    const values = b.values()
+    const [first, second] = seen.split('; ')
+    expect(values[first!]).toBe(joined)
+    expect(values[second!]).toBe('4242 4242 4242 4242')
   })
 
   it('keeps the placeholder of a known value a find stands inside, or is the same as', () => {

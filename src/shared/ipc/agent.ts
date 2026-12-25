@@ -362,12 +362,13 @@ const reviewedValueSchema = z.object({ start: z.number().int().nonnegative(), en
 
 /**
  * The review sheet of a long paste (ticket 07): the values of every category, where each stands in `text`, and those of
- * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere.
+ * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere. `ownWordsLost`: why
+ * the own words were not looked for (worfy-polish ticket 437).
  */
 export const agentMaskReview = invokeChannel(
   'agent.maskReview',
   z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length) }),
-  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })) }),
+  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })), ownWordsLost: z.string().optional() }),
   'local',
 )
 

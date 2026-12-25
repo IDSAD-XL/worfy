@@ -57,7 +57,7 @@ import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory,
 import { findValues, MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
-import { NOT_MASKED, type ReadMaskingSettings } from '../../../shared/masking/unreadable'
+import { NOT_MASKED, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
@@ -152,6 +152,8 @@ export interface PasteReview {
   found: ReviewedValue[]
   /** The values of the chosen categories, each with the placeholder a paste by them now gives it. */
   planned: (ReviewedValue & { placeholder: string })[]
+  /** Why the own words were not looked for (ReadMaskingSettings), in a Project that hides none. */
+  ownWordsLost?: string
 }
 
 /** The person's choices for one message of the input field (ticket 06). */
@@ -717,7 +719,9 @@ export class HistoryMasker {
 
   /**
    * `hidden` in the order of `text`, those that overlap as one, each with its placeholder: that of the value of the table
-   * which holds it all, else of a value of its own, whose type is the longest find's.
+   * which holds it all, else of a value of its own, with the type of the find that holds it all. One no find holds is a
+   * SECRET, the type of a piece hidden by hand: the table knows a card and a phone by their digits alone, and would give a
+   * card with an email glued to it the placeholder of the card.
    */
   private joined(text: string, hidden: readonly Hidden[]): { start: number; end: number; placeholder: string }[] {
     const groups: { start: number; end: number; parts: Hidden[] }[] = []
@@ -730,15 +734,12 @@ export class HistoryMasker {
       }
     }
     return groups.map(({ start, end, parts }) => {
-      let find: { type: ValueType; length: number } | null = null
-      for (const part of parts) {
-        if ('placeholder' in part) {
-          if (part.start === start && part.end === end) return { start, end, placeholder: part.placeholder }
-        } else if (find === null || part.end - part.start > find.length) find = { type: part.type, length: part.end - part.start }
-      }
+      const whole = parts.filter((part) => part.start === start && part.end === end)
+      const known = whole.find((part) => 'placeholder' in part)
+      if (known !== undefined) return { start, end, placeholder: known.placeholder }
       const value = text.slice(start, end)
-      // Values of the table do not overlap each other: a group none of them holds has a find.
-      return { start, end, placeholder: this.exact.get(value) ?? this.table.placeholderFor(find?.type ?? MANUAL_TYPE, value) }
+      const type = whole.find((part) => 'type' in part)?.type ?? MANUAL_TYPE
+      return { start, end, placeholder: this.exact.get(value) ?? this.table.placeholderFor(type, value) }
     })
   }
 
@@ -941,8 +942,11 @@ export class SessionMasker {
    */
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
-    if (settings === null) return { text: this.firstOnesOf(text, choice.reveal, id), attachments: [...attachments], notices: [] }
-    const table = this.tableFor(id)
+    if (settings === null) {
+      const notices: string[] = []
+      return { text: this.firstOnesOf(text, choice.reveal, id, notices), attachments: [...attachments], notices }
+    }
+    const table = this.readTable(id)
     const before = JSON.stringify(table.snapshot())
     // A value typed beside one sent as is goes as it was typed too: it needs a placeholder of its own spelling.
     const spelled = (choice.reveal ?? []).length > 0
@@ -961,14 +965,24 @@ export class SessionMasker {
    * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). worfy's
    * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. Of a message
    * masked by another table (`choice.maskedIn`: a fresh Session took the queue over) only a placeholder that stands for
-   * the same value here is opened.
+   * the same value here is opened; none is while the table cannot be read, and the message goes.
    */
   forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
-    const { maskedIn } = choice
-    const reveal = maskedIn === undefined ? [] : (choice.reveal ?? []).filter((placeholder) => this.sameValue(placeholder, id, maskedIn))
+    return this.withModelLine(this.opened(text, id, choice), attachments, choice.override)
+  }
+
+  private opened(text: string, id: string | null, { maskedIn, reveal = [] }: CarriedMasking): string {
     // The table is read only when there is something to open.
-    const opened = reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
-    return this.withModelLine(opened, attachments, choice.override)
+    if (maskedIn === undefined || reveal.length === 0) return text
+    try {
+      return readAgain(() => {
+        const same = reveal.filter((placeholder) => this.sameValue(placeholder, id, maskedIn))
+        return same.length === 0 ? text : revealIn(text, same, this.tableFor(id))
+      })
+    } catch (error) {
+      console.warn('[masking] could not read the table of the Session; the values sent as is go as their placeholders', error)
+      return text
+    }
   }
 
   /**
@@ -1007,22 +1021,24 @@ export class SessionMasker {
    */
   paste(text: string, id: string | null, override?: MaskingOverride): string {
     let settings: MaskingSettings | null
+    let table: PlaceholderTable
     try {
       settings = this.settingsNow(override, { pasted: true })
+      if (settings === null) return text
+      table = this.readTable(id)
     } catch {
       return text
     }
-    return settings === null ? text : this.maskedPiece(text, id, settings, true)
+    return this.maskedPiece(text, id, settings, true, table)
   }
 
   /** What is typed into "Other" of a question, masked for the agent, which gets it at once. Throws MaskingUnreadable. */
   answer(text: string, id: string | null): string {
     const settings = this.settingsNow()
-    return settings === null ? text : this.maskedPiece(text, id, settings, false)
+    return settings === null ? text : this.maskedPiece(text, id, settings, false, this.readTable(id))
   }
 
-  private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean): string {
-    const table = this.tableFor(id)
+  private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean, table: PlaceholderTable): string {
     const before = JSON.stringify(table.snapshot())
     const masked = maskAround(text, this.keep, settings, table, false, spelled)
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
@@ -1045,7 +1061,9 @@ export class SessionMasker {
    */
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
     const settings = this.settingsNow(choice.override, { shown: true })
-    const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
+    if (settings === null && !hasPlaceholder(text)) return text
+    // Asked at each character typed: read again with no pause.
+    const table = PlaceholderTable.restore(this.readTable(id, false).snapshot())
     const found = settings === null ? text : maskAround(text, this.keep, settings, table, true, (choice.reveal ?? []).length > 0)
     const masked = revealIn(firstOnes(found, choice.reveal, table), choice.reveal, table)
     return this.modelLineFor(masked, [], choice.override, true)
@@ -1058,11 +1076,12 @@ export class SessionMasker {
    * the Project's own words count and its kept names stay; a copy of the table takes the values: nothing is written.
    */
   review(text: string, id: string | null, categories: readonly MaskingCategory[]): PasteReview {
-    const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
+    const table = PlaceholderTable.restore(this.readTable(id).snapshot())
     const all = this.settingsNow(exactlyCategories(CATEGORIES), { pasted: true })
     const chosen = this.settingsNow(exactlyCategories(categories), { pasted: true })
     const place = ({ start, end, category }: MaskedValue): ReviewedValue => ({ start, end, category })
     return {
+      ...(all?.ownWordsLost === undefined ? {} : { ownWordsLost: all.ownWordsLost }),
       found: all === null ? [] : valuesAround(text, this.keep, all, table, false).map(place),
       // Numbered as the paste numbers them, each spelling, and shown by the first one of the value.
       planned: chosen === null ? [] : valuesAround(text, this.keep, chosen, table, false).map((value) => ({ ...place(value), placeholder: table.first(table.spelled(value.type, value.value)) })),
@@ -1105,13 +1124,17 @@ export class SessionMasker {
     return dirname(dirname(path)) === this.deps.copiesDir
   }
 
-  /** firstOnes by the Session's table, read only for a text with a placeholder; one that cannot be read leaves the text as it is. */
-  private firstOnesOf(text: string, reveal: readonly string[] | undefined, id: string | null): string {
+  /**
+   * firstOnes by the Session's table, read only for a text with a placeholder; one that cannot be read leaves the text as
+   * it is, and `notices` tells the person who opened a value of it.
+   */
+  private firstOnesOf(text: string, reveal: readonly string[] = [], id: string | null, notices: string[]): string {
     if (!hasPlaceholder(text)) return text
     try {
-      return firstOnes(text, reveal, this.tableFor(id))
+      return firstOnes(text, reveal, readAgain(() => this.tableFor(id)))
     } catch (error) {
       console.warn('[masking] could not read the table of the Session; the placeholders of the message stay', error)
+      if (reveal.length > 0) notices.push('worfy: the values opened in this message could not be read, so the agent gets their placeholders')
       return text
     }
   }
@@ -1152,7 +1175,7 @@ export class SessionMasker {
    * `shown`: for a text that goes nowhere (settingsToShow). `pasted`: for a paste on its way into the input field, whose
    * `override` leaves lost own words out in a Project that hides none; the message is asked for them at its send.
    */
-  private settingsNow(override?: MaskingOverride, { shown = false, pasted = false } = {}): MaskingSettings | null {
+  private settingsNow(override?: MaskingOverride, { shown = false, pasted = false } = {}): ReadMaskingSettings | null {
     const read = (): ReadMaskingSettings | null => this.deps.settings(this.cwd, this.memory)
     let settings: ReadMaskingSettings | null
     try {
@@ -1193,6 +1216,18 @@ export class SessionMasker {
 
   private tableOf(id: string): PlaceholderTable {
     return this.deps.store.table({ vendor: this.vendor, id })
+  }
+
+  /**
+   * tableFor for a text on its way to the agent, or its preview: read again while the system refuses the file (readAgain;
+   * `wait` as there). Throws MaskingUnreadable, as settings that cannot be read do: the person has the same way out.
+   */
+  private readTable(id: string | null, wait = true): PlaceholderTable {
+    try {
+      return readAgain(() => this.tableFor(id), { wait })
+    } catch (error) {
+      throw new MaskingUnreadable(storeRefused(error))
+    }
   }
 
   /** Read from the store each time: what else writes the Session's table (the input field) is seen. */

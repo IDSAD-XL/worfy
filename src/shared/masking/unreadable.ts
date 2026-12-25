@@ -29,6 +29,16 @@ export class OwnWordsLost extends Error {
   }
 }
 
+/**
+ * `error`, a refusal of the system to open masking/store.json, with why that stops a text and what the person can do. The
+ * placeholders of a Session lie there beside the own words, so settings that hide no own words need the file as well.
+ */
+export const storeRefused = (error: unknown): Error =>
+  new Error(
+    `${error instanceof Error ? error.message : String(error)}. Masking keeps its placeholders there too, so it needs the file on Detect only and with Own words off. See that worfy can read and write it and send again, or send the message as is`,
+    { cause: error },
+  )
+
 /** How the refusal starts, before the reason. */
 export const NOT_MASKED = 'Not sent: worfy could not read the Masking settings of the Project'
 

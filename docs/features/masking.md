@@ -85,9 +85,16 @@ go on. Until the person looks at Own
 words in Project settings, empty then, and presses Save, an empty list included, the messages of the Project are refused
 as above, with that reason. A Project whose Masking hides no own words is not held back: at Off, with Own words turned
 off, or on Detect only. Neither is a Project added later. The review sheet of a long paste shows there what the other
-categories find, without the own words, and masks by them. A Linked machine is stricter on Detect only: it gets
+categories find, without the own words, and masks by them; a line of it says that the own words were not looked for, and
+why. A Linked machine is stricter on Detect only: it gets
 placeholders whatever the model got, so it reads «Not shown here…» in place of the texts of such a Project until the Save,
 while its messages go on this Machine. «Always mask» is refused until then too.
+
+`masking/store.json` also holds the placeholders of each Session. While the system does not let worfy open it (`EACCES`,
+or another program keeps it busy), nothing can be masked, own words or not. So the messages and answers of every Project
+whose Masking is on are refused as above, on Detect only and with Own words turned off as well. The reason names the file
+and the code of the system. «Send as is» goes all the same: a value the person had opened in that message then stays a
+placeholder for the agent, and the chat says so. Only a Project at Off goes on. Once the file opens, nothing needs a Save.
 
 A Project that has left the list has no Project settings to save. The refusal of its live Session names what is left: send
 the message as is, or add the Project again and save there.

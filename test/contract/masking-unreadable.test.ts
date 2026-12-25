@@ -465,6 +465,8 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
     const review = masker.review(TEXT, id, ['secrets', 'ownWords'])
     expect(review.found.map(({ category }) => category)).toEqual(['secrets'])
     expect(review.planned.map(({ placeholder }) => placeholder)).toEqual(['‹API_KEY_1›'])
+    // The sheet says that they were not looked for, and why.
+    expect(review.ownWordsLost).toMatch(/^masking\/store\.json, which keeps the own words, was damaged and is kept as store\.json\.unreadable-\S+\. Check Own words in Project settings and press Save$/u)
     const every = exactlyCategories(CATEGORIES)
     expect(masker.paste(TEXT, id, every)).toBe('Tell Kestrel the key ‹API_KEY_1›')
     expect(refusal(() => h.session.send(TEXT, [], { override: every }))).toMatch(LOST)
@@ -478,14 +480,77 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
     expect(masker.paste(TEXT, id)).toBe(TEXT)
   })
 
-  it.each<[string, ProjectMasking]>([
-    ['Masking off', OFF],
+  it('in a file the system goes on refusing hold back nothing in a Project with Masking off', async () => {
+    await save(OFF)
+    await restart()
+    refuseReads(Infinity, 'EACCES', store())
+    const h = await running()
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.sent()).toEqual([TEXT]), WAIT)
+    expect(h.session.maskedAnswer('Kestrel')).toBe('Kestrel')
+  })
+
+  describe.each<[string, ProjectMasking]>([
     ['Own words off', { level: 'secrets', categories: { ownWords: false }, mode: 'mask' }],
-  ])('in a file the system goes on refusing hold back nothing in a Project with %s', async (_name, masking) => {
-    await save(masking)
+    ['Detect only and Own words off', { level: 'secrets', categories: { ownWords: false }, mode: 'detect' }],
+    ['Detect only', { level: 'secrets', mode: 'detect' }],
+  ])('a Project with %s, whose placeholders lie in the same file', (_name, masking) => {
+    beforeEach(async () => {
+      await save(masking)
+      await restart()
+    })
+    const REASON = /^Not sent: worfy could not read the Masking settings of the Project: could not read the masking secrets file .*store\.json: EACCES\. Masking keeps its placeholders there too, so it needs the file on Detect only and with Own words off\. See that worfy can read and write it and send again, or send the message as is$/u
+
+    it('sends nothing while the system refuses the file, and says why in the words of the settings; «Send as is» goes', async () => {
+      refuseReads(Infinity, 'EACCES', store())
+      const h = await running()
+      expect(refusal(() => h.session.send(TEXT))).toMatch(REASON)
+      expect(refusal(() => h.session.maskedAnswer('Kestrel'))).toMatch(REASON)
+      const { masker, id } = h.session.inputMasking()!
+      expect(refusal(() => masker.preview(TEXT, id))).toMatch(REASON)
+      expect(masker.preview(TEXT, id, { override: OFF })).toBe(TEXT)
+      expect(masker.paste(TEXT, id)).toBe(TEXT)
+      // One of worfy's own is told of in the chat.
+      expect(h.notices()).toEqual([])
+      expect(refusal(() => h.session.send(TEXT, [], { own: true }))).toMatch(REASON)
+      expect(h.notices()).toEqual([expect.stringContaining(REFUSED)])
+      expect(h.sent()).toEqual([])
+      h.session.send(TEXT, [], { override: OFF })
+      await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+      expect(h.sent()).toEqual([TEXT])
+    })
+
+    it('goes on when the file is let go within the repeated reads', async () => {
+      const h = await running()
+      const refused = refuseReads(3, 'EBUSY', store())
+      h.session.send('hello')
+      expect(refused()).toBe(3)
+      await vi.waitFor(() => expect(h.sent()).toEqual(['hello']), WAIT)
+    })
+  })
+
+  it('«Send as is» with a value the person opened goes while the file cannot be opened, the value left as its placeholder, and says so', async () => {
+    await save({ level: 'secrets', categories: { ownWords: false }, mode: 'mask' })
+    await restart()
+    refuseReads(Infinity, 'EACCES', store())
+    const h = await running()
+    h.session.send('use ‹API_KEY_1›', [], { override: OFF, reveal: ['‹API_KEY_1›'] })
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    expect(h.sent()).toEqual(['use ‹API_KEY_1›'])
+    expect(h.notices()).toEqual(['worfy: the values opened in this message could not be read, so the agent gets their placeholders'])
+  })
+
+  it('the preview of the input field waits for the file at no character typed', async () => {
+    await save({ level: 'secrets', categories: { ownWords: false }, mode: 'mask' })
     await restart()
     refuseReads(Infinity, 'EBUSY', store())
-    expect(app.appSessionMasking().settings(repo)).toMatchObject({ ...masking, ownWordsLost: expect.stringContaining('EBUSY') as string })
+    const h = await running()
+    const { masker, id } = h.session.inputMasking()!
+    const previewed = () => refusal(() => masker.preview(TEXT, id))
+    expect(previewed()).toContain(REFUSED)
+    const waits = disk.waits
+    for (let count = 0; count < 3; count += 1) expect(previewed()).toContain(REFUSED)
+    expect(disk.waits).toBe(waits)
   })
 
   it('a Save of an empty list is a choice too', async () => {
@@ -843,6 +908,12 @@ describe('an event for a Linked machine', () => {
       expect(waits).toBeGreaterThan(0)
       for (let count = 0; count < 10; count += 1) expect(await shownIn(A, busy)).toMatch(/^Not shown here/u)
       expect(disk.waits).toBe(waits)
+    })
+
+    it('comes again once the file was read: the next refusal is a new one', async () => {
+      expect(await shownIn(A, busy)).toMatch(/^Not shown here/u)
+      expect(await shownIn(A, () => ({ level: 'secrets' }))).toBe('key ‹API_KEY_1›')
+      expect(await shownIn(A, letGoInAWait())).toBe('key ‹API_KEY_1›')
     })
 
     it('is of one Project: a file refused for good in another does not take it from this one', async () => {

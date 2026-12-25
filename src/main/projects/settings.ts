@@ -27,7 +27,7 @@ import {
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
 import { enabledCategories } from '../../shared/masking/categories'
-import { OwnWordsLost, type ReadMaskingSettings, saveAgain } from '../../shared/masking/unreadable'
+import { OwnWordsLost, type ReadMaskingSettings, saveAgain, storeRefused } from '../../shared/masking/unreadable'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
 import { copyAside, readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
@@ -227,8 +227,9 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
   } catch (error) {
     if (error instanceof OwnWordsLost) return { ...chosen, ownWordsLost: `${error.reason}. ${saveAgain('Own words', listed)}` }
     // A file the system refuses for now is read again by the caller (readAgain).
-    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
-    return { ...chosen, ownWordsLost: error instanceof Error ? error.message : String(error) }
+    const refused = storeRefused(error)
+    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw refused
+    return { ...chosen, ownWordsLost: refused.message }
   }
 }
 
