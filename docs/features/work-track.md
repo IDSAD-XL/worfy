@@ -255,7 +255,7 @@ neither names one: the journal's stays, with its run. A marker with no `wave-fin
 a run over a queue of Epics on any Epic of the queue.
 
 **Which Epic.** A run, a Wave and a PR or CI run on a branch `<epic>/<NN>` name their Epic. A run over a queue is named by
-its first Epic, and each of its Waves by the Epic of its Tickets. A turn or a Subagent with no
+its first Epic, and each of its Waves by the Epic its journal line names. A turn or a Subagent with no
 Epic of its own takes the Epic of what it is nested in: a Subagent the Wave it worked in, a Subagent started by a
 Subagent that one's. A turn or a Subagent of the Session a run's Wave went to, begun inside that Wave, is nested in it.
 The Wave's prompt can reach the transcript just before the journal has the Wave's start, so a turn begun up to 5 seconds
@@ -273,9 +273,9 @@ of the period is a gap, and what was read before it stays. Over 1000 PRs in a we
 is not read.
 
 **Codex threads** are read one after another, each by a `codex app-server` of its own, and kept while the thread does not
-change. A failed read is not kept: a later read of a period tries that thread again. It tries such threads one by one,
-the one tried longest ago first, and stops at the first that fails again, so while Codex does not answer it costs one
-try and not one for each thread.
+change. A failed read is not kept: a read of a period a minute later or more tries that thread again. It tries such
+threads one by one, the one tried longest ago first. The first that fails again ends those tries for a minute, so while
+Codex does not answer they cost one try a minute and not one for each thread.
 
 **Following a period.** Main can follow a Day or a Week that holds now for a window, as Run history follows a live
 run. `workTrack.watch` answers as `workTrack.read` does without waiting, and sends the slow sources as soon as they are

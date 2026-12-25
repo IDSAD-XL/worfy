@@ -69,7 +69,7 @@ import { dataRoot } from '../storage/paths'
 import { claudeHomeFolders, claudeHomes, type VendorHome } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
-import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
+import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, UNREAD_PAUSE_MS, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
 import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCanvasSession, type LedgerQuestion, type LedgerRun, type LedgerSession, type LedgerTranscripts } from './ledger-view'
 import { appLiveUsage, type LiveUsage } from './live'
 import { otherProjectsCache, readOtherProjectsUsage } from './other-projects'
@@ -193,8 +193,8 @@ interface KeptRun {
   run: LedgerRun | null
   /** The threads of a Run on another Vendor its history did not give when `run` was read, the one tried longest ago first. */
   unread: string[]
-  /** The number of the last try of an `unread` thread (askAgain): the Run tried longest ago is next. */
-  triedAt: number
+  /** When a thread of `unread` was last asked for in vain (runOf, askAgain): the Run tried longest ago is next. */
+  failedAt: number
 }
 
 /** The Journal lines a cache loss reads: a wait for the Limits. */
@@ -256,8 +256,8 @@ export class LedgerService {
   private readonly asked = new Map<string, string>()
   /** The transcripts of the Runs, read in this thread when there is no index. */
   private readonly runReads: RunReads
-  /** How many times a thread its history did not give was asked for again (KeptRun.triedAt). */
-  private tries = 0
+  /** When a thread its history did not give was last asked for again in vain (askAgain); -Infinity once one came. */
+  private retriedAt = -Infinity
   /** The reads going on, by what they read: a read of the same while one goes on gets its answer. */
   private readonly pending = new Map<string, Promise<unknown>>()
 
@@ -449,7 +449,7 @@ export class LedgerService {
       },
       run: null,
       unread: [],
-      triedAt: 0,
+      failedAt: 0,
     }
     if (live) this.runs.delete(summary.file)
     else this.runs.set(summary.file, entry)
@@ -458,24 +458,30 @@ export class LedgerService {
 
   /**
    * Asks the history again for a thread it did not give of each of these Runs, and lets go the read of a Run it gives one
-   * of now, so runOf reads that Run anew. One after another, the Run tried longest ago first, and only until a try fails:
-   * each starts a `codex app-server`, so while Codex does not answer a read of the ledger costs one for all its Runs
-   * (worfy-polish ticket 449), and a thread it can never give keeps no other Run waiting.
+   * of now, so runOf reads that Run anew. One after another, the Run tried longest ago first, and only until a try fails,
+   * which ends them for UNREAD_PAUSE_MS: each starts a `codex app-server`, so while Codex does not answer they cost one
+   * a minute for all the Runs (worfy-polish ticket 449), and a thread it can never give keeps no other Run waiting.
    */
   private async askAgain(root: string, runs: readonly KeptRun[]): Promise<void> {
-    const failed = runs.filter((kept) => kept.unread.length > 0).sort((a, b) => a.triedAt - b.triedAt)
+    const start = this.now()
+    const failed = runs.filter((kept) => kept.unread.length > 0 && start - kept.failedAt >= UNREAD_PAUSE_MS).sort((a, b) => a.failedAt - b.failedAt)
     const codex = failed.length === 0 ? null : ((await this.options.codex?.()) ?? null)
     if (codex === null) return
     for (const kept of failed) {
       const [thread] = kept.unread
       if (thread === undefined) continue
-      kept.triedAt = ++this.tries
+      if (this.now() - this.retriedAt < UNREAD_PAUSE_MS) return
+      // Set before the read: another read of the ledger meanwhile tries none.
+      this.retriedAt = this.now()
       try {
         await codex.read(thread, root)
       } catch {
+        kept.failedAt = this.retriedAt = this.now()
+        // Last in the order of the tries.
         kept.unread = [...kept.unread.filter((id) => id !== thread), thread]
         return
       }
+      this.retriedAt = -Infinity
       kept.run = null
     }
   }
@@ -511,6 +517,7 @@ export class LedgerService {
       orchestratorMarks: journal.orchestratorMarks,
     }
     kept.unread = unread
+    kept.failedAt = this.now()
     kept.run = {
       // A live Run is read anew by every read of the ledger; one that is over, when its Journal changes.
       source: claude ? { file, version: ++named, live, run } : null,

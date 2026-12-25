@@ -87,6 +87,12 @@ export const CODEX_ARCHIVED_SESSION = 'codex-archived'
 const CODEX_ARCHIVED_NAME = 'Codex archived threads'
 /** Where the cache keeps the Codex threads, by id: a name that is no folder. */
 const CODEX_THREADS = 'codex:'
+/**
+ * How long a Codex thread that could not be read is left alone, and how long after a try in vain no other such thread is
+ * tried: a try may hang to the time limit of Codex (30 s), and an open Day is computed again every few seconds. The
+ * Limits ledger (src/main/usage/service.ts) waits as long between its own tries.
+ */
+export const UNREAD_PAUSE_MS = 60_000
 /** How many files are read at once. */
 const READ_AT_ONCE = 8
 const DAY_MS = 24 * 60 * 60_000
@@ -340,11 +346,13 @@ export class TranscriptCache {
   /** The read of each file going on now (grow): another read of the file waits for it. */
   private readonly busy = new Map<string, Promise<unknown>>()
   /**
-   * The Codex threads whose last read failed, with the time each had last changed by then; the one tried longest ago
-   * first (readThreads). A failed read is no parse: nothing of it is kept above.
+   * The Codex threads whose last read failed, with the time each had last changed by then and when the read failed; the
+   * one tried longest ago first (readThreads). A failed read is no parse: nothing of it is kept above.
    */
-  readonly unread = new Map<string, number | null>()
-  private readonly now: () => number
+  readonly unread = new Map<string, { updatedAt: number | null; failedAt: number }>()
+  /** When such a thread was last tried again in vain; -Infinity once one came. */
+  retriedAt = -Infinity
+  readonly now: () => number
 
   constructor(private readonly options: TranscriptCacheOptions = {}) {
     this.now = options.now ?? Date.now
@@ -846,17 +854,19 @@ async function parseThread(id: string, root: string, history: HistoryPart): Prom
 
 /**
  * The parses of these threads by id, each kept in `cache` while the thread is unchanged; none for a thread Codex did not
- * give. Each read starts a `codex app-server` of its own, so they go one after another. A thread that failed is tried
- * again by the next call, after the others and the one tried longest ago first, and only until such a try fails: while
- * Codex does not answer a call costs one more try, not one for each such thread, and a thread it can never give keeps
- * no other one waiting (worfy-polish ticket 449).
+ * give. Each read starts a `codex app-server` of its own, so they go one after another. A thread that failed is left
+ * alone for UNREAD_PAUSE_MS, also when it changed meanwhile. Then a call tries it again, after the others and the one
+ * tried longest ago first, and only until such a try fails, which ends those tries for UNREAD_PAUSE_MS: while Codex does
+ * not answer they cost one try a minute, not one for each such thread, and a thread it can never give keeps no other one
+ * waiting (worfy-polish ticket 449).
  */
 async function readThreads(threads: readonly HistorySession[], root: string, history: HistoryPart, cache: TranscriptCache): Promise<Map<string, ThreadParse>> {
   const { unread } = cache
-  const byId = new Map(threads.map((thread) => [thread.id, thread]))
+  const start = cache.now()
+  const due = threads.filter(({ id }) => start - (unread.get(id)?.failedAt ?? -Infinity) >= UNREAD_PAUSE_MS)
   /** Failed, and not changed since. */
-  const again = (thread: HistorySession): boolean => unread.has(thread.id) && unread.get(thread.id) === thread.updatedAt
-  const known = [...unread.keys()].flatMap((id) => byId.get(id) ?? []).filter(again)
+  const again = ({ id, updatedAt }: HistorySession): boolean => unread.get(id)?.updatedAt === updatedAt
+  const known = [...unread.keys()].flatMap((id) => due.find((thread) => thread.id === id) ?? []).filter(again)
   const parses = new Map<string, ThreadParse>()
   /** Whether Codex gave the thread. */
   const read = async ({ id, updatedAt }: HistorySession): Promise<boolean> => {
@@ -868,12 +878,17 @@ async function readThreads(threads: readonly HistorySession[], root: string, his
     } catch {
       // Last in the order of the tries.
       unread.delete(id)
-      unread.set(id, updatedAt)
+      unread.set(id, { updatedAt, failedAt: cache.now() })
       return false
     }
   }
-  for (const thread of threads.filter((each) => !again(each))) await read(thread)
-  for (const thread of known) if (!(await read(thread))) break
+  for (const thread of due.filter((each) => !again(each))) await read(thread)
+  for (const thread of known) {
+    if (cache.now() - cache.retriedAt < UNREAD_PAUSE_MS) break
+    // Set before the read: another call meanwhile tries none.
+    cache.retriedAt = cache.now()
+    cache.retriedAt = (await read(thread)) ? -Infinity : cache.now()
+  }
   return parses
 }
 

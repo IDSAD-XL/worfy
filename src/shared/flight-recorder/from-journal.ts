@@ -99,6 +99,8 @@ export interface JournalInput {
 /** A Wave, with the text the Orchestrator got (the transcript reader finds the Wave's prompt by it). */
 export interface JournalWave extends WaveFact {
   text?: string
+  /** The Epic its `wave-started` names, in a Run over a queue; absent — the Run's one Epic. */
+  epic?: string
 }
 
 /**
@@ -335,7 +337,7 @@ export function journalFacts(input: JournalInput): JournalFacts | null {
     const line = events[index]
     const fact: JournalWave = {
       number: queue ? n + 1 : wave.wave,
-      ...(queue ? { label: `Wave ${wave.wave} · ${wave.epic}` } : {}),
+      ...(queue ? { label: `Wave ${wave.wave} · ${wave.epic}`, epic: wave.epic } : {}),
       startedAt: iso(wave.start),
       finishedAt: wave.end === null ? null : iso(wave.end),
       tickets: wave.tickets.map((num) => key(num, wave.epic)),

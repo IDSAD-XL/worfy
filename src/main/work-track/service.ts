@@ -230,8 +230,6 @@ const SLOW_GAP_SOURCES: Readonly<Record<WorkTrackSlowSource, WorkSource>> = { tr
 const iso = (time: number): Iso => new Date(time).toISOString()
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const ticketNumber = (ticket: string): string => ticket.slice(ticket.lastIndexOf('/') + 1)
-/** The Epic of a Wave, from the keys of its Tickets (`<epic>/<NN>`); `first`, the Run's first Epic, for a Wave that names none. */
-const epicOfWave = ({ tickets: [ticket] }: { tickets: readonly string[] }, first: string): string => (ticket === undefined ? first : ticket.slice(0, ticket.lastIndexOf('/')))
 
 function track(promise: Promise<Part>): Pending {
   const pending: Pending = { promise: promise.then((part) => (pending.part = part)), part: null }
@@ -698,8 +696,8 @@ export function sessionStateFacts(sessionId: string, lines: readonly SessionStat
 
 /**
  * The facts of a Run's Journal as Work track shows them: the Run, its Waves (each with its Ticket when it sent one)
- * and its Waits `restart`. A Wave is of the Epic its Tickets name — in a Run over a queue not always the first one — and a
- * Wait of the Epic of the last Wave begun by then. `live`: the Run goes on (runGoesOn). The Limits ledger
+ * and its Waits `restart`. A Wave is of the Epic its journal line names — in a Run over a queue not always the first
+ * one — and a Wait of the Epic of the last Wave begun by then. `live`: the Run goes on (runGoesOn). The Limits ledger
  * (src/main/usage/service.ts) places responses by the same Waves.
  */
 export function journalRunFacts(run: string, journal: JournalFacts, live: boolean): { facts: WorkFact[]; waves: JournalWave[] } {
@@ -712,7 +710,7 @@ export function journalRunFacts(run: string, journal: JournalFacts, live: boolea
     const last = index === journal.waves.length - 1
     const end = wave.finishedAt ?? (live && last ? null : (wave.lastSeenAt ?? runEnd ?? wave.startedAt))
     const numbers = wave.tickets.map(ticketNumber)
-    const waveEpic = epicOfWave(wave, epic)
+    const waveEpic = wave.epic ?? epic
     const fact: WorkFact = {
       id: `wave:${run}:${wave.number}`,
       kind: 'wave',

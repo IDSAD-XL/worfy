@@ -350,6 +350,14 @@ describe('the Work track of a Project', () => {
       const turn = view.facts.find((fact) => fact.kind === 'turn' && fact.session === D)
       expect(turn?.parent).toBe(`wave:${run}:2`)
     })
+
+    it('gives a Wave with no Tickets the Epic its line names', async () => {
+      const path = join(data, 'autopilot', `${run}.jsonl`)
+      const wave = { run, project: PROJECT, epic: 'f', at: '2026-03-05T17:00:00.000Z', kind: 'wave-started', wave: 2, tickets: [] }
+      await writeFile(path, (await readFile(path, 'utf8')) + formatJournalLine(wave as JournalEvent))
+      const view = await service(onSecond).read(PROJECT, WEEK, { wait: true })
+      expect(view.facts.find((fact) => fact.id === `wave:${run}:3`)).toMatchObject({ kind: 'wave', epic: 'f' })
+    })
   })
 
   it('changes no file in the Claude home, the Harness home or the repository (ADR-0005)', async () => {
