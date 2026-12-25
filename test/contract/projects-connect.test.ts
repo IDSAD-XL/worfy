@@ -1286,6 +1286,26 @@ describe('the draft Session (step 4)', () => {
     expect(await checked.connector.followDraft('d2')).toEqual({ status: 'stopped' })
   })
 
+  it.each(
+    (['--facts', '--schema-only', '--check'] as const).flatMap((step) => [
+      [step, 'refuses', () => Promise.resolve({ code: 1, stdout: '{"ok":false,"errors":[{"path":"","kind":"value","message":"no"}]}', stderr: '' })] as const,
+      [step, 'cannot be run', () => Promise.reject(new Error('killed'))] as const,
+    ]),
+  )('Stop during the script with %s, which then %s: the draft is stopped, not failed', async (step, _how, end) => {
+    const repo = makeRepo(join(scratch, 'shop'))
+    const run = connectorWith({
+      connect: (args, stdin) => {
+        if (args[0] !== step) return runScript('project-connect', args, stdin)
+        run.connector.stop('d1')
+        return end()
+      },
+    })
+    expect(await run.connector.draft({ draftId: 'd1', root: repo, mode: 'silent', workflowFolder: null }, () => undefined)).toEqual({ status: 'stopped' })
+    // A window behind a link that asks for the end hears the same.
+    expect(await run.connector.followDraft('d1')).toEqual({ status: 'stopped' })
+    expect(run.requests).toHaveLength(step === '--facts' ? 0 : 1)
+  })
+
   it('the facts of the folder that cannot be read stop the draft before any Session', async () => {
     const repo = makeRepo(join(scratch, 'shop'))
     const run = connectorWith({ connect: (args, stdin) => (args[0] === '--facts' ? Promise.resolve({ code: 1, stdout: '{"ok":false,"errors":[{"path":"","kind":"value","message":"cannot read"}]}', stderr: '' }) : runScript('project-connect', args, stdin)) })

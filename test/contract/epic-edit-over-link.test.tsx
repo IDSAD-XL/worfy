@@ -34,6 +34,9 @@ let revision = 0
 let told: (() => void) | undefined
 /** The window was told to load again. */
 let reloads: number
+/** The link breaks off after a write there and before its answer; `written`: those answers. */
+let answersLost: boolean
+let written: unknown[]
 
 const linked = () => ({ revision: ++revision, machines: machines.linked() })
 const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: ms(10_000), interval: 10 })
@@ -61,6 +64,8 @@ beforeEach(async () => {
   const path: string = './epic-edit-machines'
   machines = await ((await import(/* @vite-ignore */ path)) as { epicEditMachines: () => Promise<Machines> }).epicEditMachines()
   reloads = 0
+  answersLost = false
+  written = []
   window.localStorage.clear()
   window.history.replaceState(null, '', `/?machine=${machines.machine}`)
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
@@ -68,7 +73,10 @@ beforeEach(async () => {
       if (channel === 'linked.state') return { ok: true, value: linked() }
       if (channel !== 'linked.invoke') return { ok: false, error: `no ${channel}` }
       const call = input as { channel: string; input: unknown }
-      return { ok: true, value: await machines.call(call.channel, call.input) }
+      const answer = await machines.call(call.channel, call.input)
+      if (call.channel !== 'epic.edit' || !answersLost) return { ok: true, value: answer }
+      written.push(answer)
+      return { ok: true, value: { ok: false, error: 'epic.edit: beta is unreachable' } }
     },
     on: () => 1,
     off: () => undefined,
@@ -121,6 +129,35 @@ it('a longer drop: the window loads again with the section open and its text, an
   expect(kept()).toBe(0)
   await load()
   expect(await screen.findByRole('button', { name: 'Edit «Problem»' })).toBeTruthy()
+}, ms(30_000))
+
+it('«Discard your text» under the section that came back leaves the file as it is and nothing in the storage', async () => {
+  await type(await load())
+  const before = machines.readSpec()
+  await away()
+  await box()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard your text of «Problem»' }))
+  expect(screen.getByRole('button', { name: 'Edit «Problem»' })).toBeTruthy()
+  expect(kept()).toBe(0)
+  await load()
+  expect(await screen.findByRole('button', { name: 'Edit «Problem»' })).toBeTruthy()
+  expect(machines.readSpec()).toBe(before)
+}, ms(30_000))
+
+it('«Done» wrote and its answer was lost: after the load «Done» closes the section as written, without two equal versions', async () => {
+  await type(await load())
+  answersLost = true
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  await until(() => expect(written).toMatchObject([{ ok: true }]))
+  answersLost = false
+  const after = machines.readSpec()
+  expect(after).toContain('Half a page the person is typing.')
+  await away()
+  await box()
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  await until(() => expect(screen.getByRole('button', { name: 'Edit «Problem»' })).toBeTruthy())
+  expect({ refused: screen.queryByRole('alert')?.textContent, kept: kept() }).toEqual({ refused: undefined, kept: 0 })
+  expect(machines.readSpec()).toBe(after)
 }, ms(30_000))
 
 it('the file changed meanwhile: «Done» writes nothing and shows both texts, also after another load; «Discard your text» ends it', async () => {

@@ -290,6 +290,8 @@ Project joins the list there without changing that Machine's active Project, and
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
 ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
 write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
+In a window of the Linked machine itself the dialog does not outlive a cut of the link longer than 10 seconds: that window
+loads again without it. A draft then runs to its end over there unseen, and a write may have added the Project all the same.
 
 ### How it works
 

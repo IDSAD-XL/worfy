@@ -35,6 +35,16 @@ const headingOf = (text: string): string | null => {
   return /^ {0,3}##(?:[ \t]|$)/u.test(first) ? first.trimEnd() : null
 }
 
+/** Whether `file` has `text`, typed over the section `heading`, already: its «Done» wrote it, and the answer was lost with the link. */
+function isWritten(file: string, heading: string, text: string): boolean {
+  const now = docSegments(file)
+  const typed = docSegments(text)
+  if (typed.length === 0) return now.every((segment) => segment.heading !== heading)
+  // The blank lines before the next section are not part of the comparison.
+  const at = now.findIndex((segment) => segment.text.trimEnd() === typed[0]!.text.trimEnd())
+  return at !== -1 && typed.every((segment, index) => now[at + index]?.text.trimEnd() === segment.text.trimEnd())
+}
+
 /** The sections main and the edit disagree on, each in both versions; keyed by heading, the text before the first one as ''. */
 function differing(mine: string, main: string): { key: string; mine: string; main: string }[] {
   const byKey = (text: string) => new Map(docSegments(text).map((segment, at) => [segment.heading ?? (at === 0 ? '' : `#${at}`), segment.text]))
@@ -138,6 +148,13 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     closeSection(file.path)
   }
 
+  /** «Discard your text» under the editor: the section as the file has it, also after a load and with read-only access. */
+  const discard = (heading: string) => {
+    if (busy.current) return
+    setError(null)
+    close(heading)
+  }
+
   const finish = async () => {
     if (editing === null || target === null || busy.current) return
     const text = draftOf(file.path) ?? editing.base
@@ -145,15 +162,18 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       close(editing.heading)
       return
     }
+    const written = (now: EpicFile) => {
+      const heading = headingOf(text) ?? editing.heading
+      keep(now)
+      if (full) markEdited(file.path, heading)
+      close(heading)
+      target.onEdited()
+    }
     busy.current = true
     const result = await invoke('epic.edit', { projectId: target.projectId, epic: target.epic, path: file.path, version: editing.version, heading: editing.heading, text, ...(full ? { was: editing.base } : {}) })
     if (result.ok) {
       busy.current = false
-      const heading = headingOf(text) ?? editing.heading
-      keep(result.value)
-      if (target.mode === 'full') markEdited(file.path, heading)
-      close(heading)
-      target.onEdited()
+      written(result.value)
       return
     }
     const reason = failureReason('epic.edit', result.error)
@@ -161,6 +181,10 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       const now = await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path })
       busy.current = false
       if (now.ok) {
+        if (isWritten(now.value.text, editing.heading, text)) {
+          written(now.value)
+          return
+        }
         keep(now.value)
         addClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
         closeSection(file.path)
@@ -288,6 +312,9 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
                 <button type="button" ref={done} className="w-eo-ed__button w-eo-ed__button--primary" onClick={() => void finish()} title={full ? 'Keep the edit in worfy until «Save»' : 'Write the section to the Workflow folder'}>
                   Done
                 </button>
+                <Button variant="danger" quiet aria-label={`Discard your text of «${words}»`} onClick={() => discard(heading)}>
+                  Discard your text
+                </Button>
                 {error !== null ? (
                   <p className="w-eo-ed__error" role="alert">
                     {error}

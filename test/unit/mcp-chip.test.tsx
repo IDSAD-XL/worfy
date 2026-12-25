@@ -806,6 +806,23 @@ describe('the rows of Integrations', () => {
     expect(main.dismissed).toEqual(['mcp:s:jira-client-a:sign-in'])
   })
 
+  it('why a sign-in failed stays, with its toast, while only another server is connected (worfy-polish ticket 435)', async () => {
+    const own = (name: string) => row(name, { status: 'needs-auth', tools: null, actions: ['sign-in'] })
+    main.answers['agent.mcpAction'] = () => ({ ok: true, value: { servers: [own('github'), own('linear')], error: 'access_denied' } })
+    const chip = (rows: McpServerRow[]) => <McpChip sessionId="s" projectId="alpha-0000000a" rows={rows} autopilot={false} />
+    const { rerender } = render(chip([own('github'), own('linear')]))
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'github')).getByRole('button', { name: 'Sign in' })))
+    const reason = () => within(rowOf(popover, 'github')).queryByRole('alert')?.textContent
+    expect(reason()).toBe('Sign in failed: access_denied')
+    rerender(chip([own('github'), { ...own('linear'), status: 'connected', tools: 2, actions: [] }]))
+    expect(reason()).toBe('Sign in failed: access_denied')
+    expect(main.dismissed).not.toContain('mcp:s:github:sign-in')
+    rerender(chip([{ ...own('github'), status: 'connected', tools: 2, actions: [] }, own('linear')]))
+    expect(reason()).toBeUndefined()
+    expect(main.dismissed).toContain('mcp:s:github:sign-in')
+  })
+
   // worfy-polish ticket 364, review round 2.
   it('a Turn off of a connected Integration that main refuses keeps its reason and its toast, though the rows come anew with it', async () => {
     const reason = '2 background tasks of this Session are still running, and a Restart would end them. Try again once they finish.'

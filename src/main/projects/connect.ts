@@ -516,7 +516,11 @@ export class ProjectConnector {
     const stop = new AbortController()
     this.running.set(input.draftId, { stop })
     try {
-      return await this.drafts.run(input.draftId, () => this.writeDraft(input, stop.signal, onActivity))
+      return await this.drafts.run(input.draftId, async () => {
+        const outcome = await this.writeDraft(input, stop.signal, onActivity)
+        // Whatever failed after a Stop, a script or the Session: the person ended the draft.
+        return outcome.status === 'failed' && stop.signal.aborted ? { status: 'stopped' } : outcome
+      })
     } finally {
       this.running.delete(input.draftId)
     }
@@ -572,7 +576,6 @@ export class ProjectConnector {
       if (stopped()) return { status: 'stopped' }
       raw = answer.structured
     } catch (error) {
-      if (stopped()) return { status: 'stopped' }
       return { status: 'failed', reason: `The draft Session failed: ${error instanceof Error ? error.message : String(error)}`, issues: [] }
     }
 

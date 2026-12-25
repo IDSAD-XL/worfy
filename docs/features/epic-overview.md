@@ -119,7 +119,9 @@ kept until **Done** or **Discard your text**: switching the tab, collapsing the 
 opening it again brings the section back in the editor with that text, and a section that a new read took away shows
 the text as `Your text`. The window also stores it on this Machine, by the Project's Machine, the Project and the file, so
 it is there again after the window loads again or worfy restarts: the section is open with that text. **Done** then goes
-by the version the section was opened on, so a file changed meanwhile shows both versions, as for any edit. After
+by the version the section was opened on, so a file changed meanwhile shows both versions, as for any edit; when the file
+has the typed text already (the answer of the first **Done** was lost with the link), the section closes as written.
+**Discard your text** beside **Done** puts the typed text away, also with read-only access. After
 **Done** or **Discard your text** nothing stays. Two windows with one file open keep one text, that of the last one typed in.
 
 - **Full mode.** **Done** keeps the edit in worfy's data folder; the repository and its checkout are not written. The

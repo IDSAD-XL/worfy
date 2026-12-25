@@ -165,6 +165,16 @@ it('an older worfy there: the dialog says it cannot hand the draft over, and lea
   expect(states()).not.toContain('running')
 }, ms(30_000))
 
+it('a dialog gone while the draft is written asks for it no more', async () => {
+  await open()
+  await draftPastTheLink()
+  cleanup()
+  const last = follows('projects.connect.draft')
+  // Past several waits of the link: only the one that was under way.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 800)))
+  expect(follows('projects.connect.draft') - last).toBeLessThanOrEqual(1)
+}, ms(30_000))
+
 it('a write longer than the link waits ends with the Project connected, written once', async () => {
   await open()
   await writePastTheLink()
