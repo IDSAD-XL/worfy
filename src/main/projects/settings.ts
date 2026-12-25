@@ -7,7 +7,7 @@
 // The schema and the defaults live in src/shared/projects/action-templates.ts. The defaults are
 // those of the Harness found on the machine (src/main/harness/locate.ts, worfy-harness ticket 12),
 // looked up again on every call unless the caller names it.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DEFAULT_MASKING,
@@ -29,7 +29,7 @@ import type { ProjectIntegration } from '../../shared/integrations/types'
 import type { MaskingSettings } from '../../shared/masking/engine'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
-import { readJsonFile, setAsideOf, writeJsonFile } from '../storage/json-file'
+import { readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
 
 export function settingsPath(projectDataDir: string): string {
   return join(projectDataDir, 'settings.json')
@@ -163,14 +163,33 @@ export function writeProjectWords(store: ProjectWordStore, projectId: string, wo
 }
 
 /**
+ * The set-aside settings.json a choice of Masking may be lost with, by its name: one that is no JSON, so nobody can say
+ * what stood there, or one with a `masking` field. Null when none lies there: a file set aside for another reason, with
+ * no choice in it, loses none.
+ */
+function lostChoice(projectDataDir: string): string | null {
+  const holdsChoice = (name: string): boolean => {
+    const text = readFileSync(join(projectDataDir, name), 'utf8')
+    try {
+      const saved: unknown = JSON.parse(text)
+      return typeof saved === 'object' && saved !== null && 'masking' in saved
+    } catch {
+      return true
+    }
+  }
+  return setAsidesOf(settingsPath(projectDataDir)).find(holdsChoice) ?? null
+}
+
+/**
  * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
  * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03). Throws
  * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
- * Project with no choice saved, not for one whose choice is lost. So until Masking is saved again (worfy-polish ticket 427).
+ * Project with no choice saved, not for one whose choice is lost (lostChoice). So until Masking is saved again
+ * (worfy-polish ticket 427).
  */
 export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): MaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
-  const lost = masking === undefined ? setAsideOf(settingsPath(projectDataDir)) : null
+  const lost = masking === undefined ? lostChoice(projectDataDir) : null
   if (lost !== null) throw new Error(`settings.json was damaged and is kept as ${lost}. Check Masking in Project settings and press Save`)
   return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
 }
@@ -181,7 +200,7 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
  */
 export function savedByHand(projectDataDir: string, settings: ProjectSettingsInput, harness: HarnessKind = currentHarness().kind): ProjectSettingsInput {
   if (settings.masking !== undefined || readProjectSettings(projectDataDir, harness).masking !== undefined) return settings
-  return setAsideOf(settingsPath(projectDataDir)) === null ? settings : { ...settings, masking: DEFAULT_MASKING }
+  return lostChoice(projectDataDir) === null ? settings : { ...settings, masking: DEFAULT_MASKING }
 }
 
 /** The Assistant's rules of this Project (worfy-assistant ticket 07): empty for a file saved before the field. */

@@ -117,3 +117,14 @@ export async function within(work: Promise<unknown>, ms: number): Promise<boolea
     clearTimeout(timer)
   }
 }
+
+/** The Session of a scheduled run refused its first message and was closed; `exited` settles once its processes are gone (Session.exited). */
+export class ScheduledTurnRefused extends Error {
+  constructor(
+    cause: unknown,
+    readonly exited: Promise<void>,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.name = 'ScheduledTurnRefused'
+  }
+}

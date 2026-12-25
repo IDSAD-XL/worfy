@@ -86,7 +86,7 @@ import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
-import { within } from '../agent/session/process'
+import { ScheduledTurnRefused, within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
@@ -1530,7 +1530,7 @@ export class ScheduledRuns {
 export function canvasRunSessions(nodes: Pick<NodeSessions, 'startScheduled'>): ScheduledRunDeps['startSession'] {
   return (start) => {
     const { projectId, ...rest } = start
-    return Promise.resolve(runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events })))
+    return runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events }))
   }
 }
 
@@ -1593,15 +1593,24 @@ export interface RunResumed {
 /** The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it. */
 export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed): RunResume {
   const { projectId, ...rest } = resumed
-  return (launch) => Promise.resolve(runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events })))
+  return (launch) => runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events }))
 }
 
-/** A started Session of a run as the run drives it: its events go to the run's listeners. */
-function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): RunSession {
+/**
+ * A started Session of a run as the run drives it: its events go to the run's listeners. One that refused its message rejects
+ * once its process is gone: the run then removes the worktree, which on Windows a process in it holds (worfy-polish 427).
+ */
+async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): Promise<RunSession> {
   const listeners = new Set<(sessionId: string, event: AgentEvent) => void>()
-  const started = start((sessionId, event) => {
-    for (const listener of listeners) listener(sessionId, event)
-  })
+  let started: ReturnType<typeof start>
+  try {
+    started = start((sessionId, event) => {
+      for (const listener of listeners) listener(sessionId, event)
+    })
+  } catch (error) {
+    if (error instanceof ScheduledTurnRefused) await error.exited
+    throw error
+  }
   const { session } = started
   return {
     nodeId: started.nodeId,

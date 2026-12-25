@@ -20,7 +20,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
-import { removeFile } from './remove'
+import { removeFile, sleep } from './remove'
 
 export interface ReadOptions {
   /** Clock for the set-aside file name; tests pass a fixed one. */
@@ -44,17 +44,40 @@ function fileTime(date: Date): string {
   return date.toISOString().replace(/[:.]/g, '-')
 }
 
-/** The name of the last file `file` was set aside as, unreadable; null when none lies beside it. */
-export function setAsideOf(file: string): string | null {
+/** The names `file` was set aside under, unreadable, the last one first; none lie beside a file that always read. */
+export function setAsidesOf(file: string): string[] {
   let names: string[]
   try {
     names = readdirSync(dirname(file))
   } catch (error) {
-    if (isMissing(error)) return null
+    if (isMissing(error)) return []
     throw error
   }
   const prefix = `${basename(file)}.unreadable-`
-  return names.filter((name) => name.startsWith(prefix)).sort().at(-1) ?? null
+  return names.filter((name) => name.startsWith(prefix)).sort().reverse()
+}
+
+/** The pauses before each further try of readAgain, in ms: 150 in all, for main stands still meanwhile. */
+const AGAIN_MS = [10, 20, 40, 80]
+
+/** Whether the system refused a file (EBUSY, EPERM, EMFILE), which may pass; an error about what stands in it has no code. */
+const refusedBySystem = (error: unknown): boolean => error instanceof Error && 'code' in error && typeof error.code === 'string' && !isMissing(error)
+
+/**
+ * What `read` gives, tried again a few times with short pauses while the system refuses a file: on Windows an antivirus
+ * or the indexer holds one for a moment. For a read whose failure stops work (worfy-polish ticket 427). Any other error,
+ * and a refusal that lasts, throws. `wait: false`: tried again as often, with no pause.
+ */
+export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } = {}): T {
+  for (const pause of AGAIN_MS) {
+    try {
+      return read()
+    } catch (error) {
+      if (!refusedBySystem(error)) throw error
+      if (wait) sleep(pause)
+    }
+  }
+  return read()
 }
 
 /** Renames an unreadable file next to itself under a name that is not taken yet; returns it. */

@@ -80,6 +80,7 @@ import { deliverRestart, NodeGoneError, queueAlone, type RestartMark } from './c
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
+import { ScheduledTurnRefused } from './session/process'
 
 export interface NodeSessionsDeps {
   layout: {
@@ -789,7 +790,7 @@ export class NodeSessions {
    * keeps the model as its pick, so a person who takes the Session over keeps it too.
    * `start.events` gets each event of the Session before the windows do. Answers the Node, the live Session and the
    * give-back: the Session attended from then on, in the Node's own picks (Session.becomeAttended). Throws, leaving the
-   * Node closed with the reason, when the Session cannot start or refuses the message (MaskingUnreadable).
+   * Node closed with the reason, when the Session cannot start or refuses the message (ScheduledTurnRefused).
    */
   startScheduled(projectId: string, start: ScheduledStart): { nodeId: string; session: Session; giveBack(): Promise<void> } {
     this.deps.projectPath(projectId)
@@ -835,7 +836,10 @@ export class NodeSessions {
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 
-  /** Gives the Session a scheduled run just started on `nodeId` its message. One that refuses it is closed: no turn of the run would come. */
+  /**
+   * Gives the Session a scheduled run just started on `nodeId` its message. One that refuses it is closed, as no turn of the
+   * run would come: ScheduledTurnRefused.
+   */
   private scheduledTurn(nodeId: string, text: string): Session {
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
@@ -843,8 +847,9 @@ export class NodeSessions {
       session.send(text, [], { own: true })
     } catch (error) {
       session.close()
-      this.setView({ ...this.view(nodeId), state: 'closed', error: error instanceof Error ? error.message : String(error) })
-      throw error
+      const refused = new ScheduledTurnRefused(error, session.exited())
+      this.setView({ ...this.view(nodeId), state: 'closed', error: refused.message })
+      throw refused
     }
     return session
   }
