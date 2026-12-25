@@ -24,10 +24,12 @@ Test не даёт gh и git дойти до github.com.
 
 - [x] Test-ы на каждый пункт, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 7 changed test files: exit 0; the new tests red without the fix · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 4 test files changed after review round 1: exit 0 · mac - · 3930a4fbc1657e332f10af00d0469cb454b38569
 - [x] git, gh, jq и node без ответа за отведённое время — `unknown`, и First run из-за них не открывается; test с программой, которая не отвечает, для git и node.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/first-run-checks.test.ts` exit 0 · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
 - [x] Прежние test-ы First run, Health, Run wave и Results зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 60 test files of the touched modules: exit 0; 23 mutants red, `pnpm typecheck` exit 0 · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 23 neighbour test files after review round 1: exit 0; 18 mutants red, tsc on the 4 projects exit 0 · mac - · 3930a4fbc1657e332f10af00d0469cb454b38569
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -70,6 +72,6 @@ Test не даёт gh и git дойти до github.com.
 
 Не тронуто: окно First run и sidebar сами добавляют «Couldn't check:» к тексту, который уже с него начинается (`src/renderer/shell/FirstRunChecks.tsx`, `src/renderer/shell/Sidebar.tsx`), поэтому слова видны дважды. Так было и раньше у timeout GitHub; файлы вне Ticket-а.
 
-Проверено: изменённые test-файлы с `--repeats 9`, test-файлы затронутых модулей по одному, `pnpm typecheck`, eslint на изменённых файлах; 23 mutant-а красные.
+Проверено: изменённые test-файлы с `--repeats 9`, test-файлы затронутых модулей по одному, `pnpm typecheck`, eslint на изменённых файлах; 23 mutant-а красные. После review, круг 1: четыре изменённых test-файла с `--repeats 9`, 23 соседних по одному раз, ещё 18 mutant-ов красные, среди них пять, которые раньше выживали.
 
 Не проверялись окно Electron, e2e, настоящие gh, claude и codex и Windows; gate fast не запускался, полный run делает CI.
