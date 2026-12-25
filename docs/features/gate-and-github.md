@@ -372,7 +372,8 @@ the later of the PR's creation and its last commit.
   focus, it waits for the next read of the queue. A click raises the window and opens nothing.
 - Autopilot on the Machine with `serve` sends the same text once before it stops for want of a Wave.
 
-The queue is read at most once per 5 minutes per Project, and on a failure of gh the interval doubles up to 30 minutes. At most
+The queue is read at most once per 5 minutes per Project, and on a failure of gh the interval doubles up to 30 minutes. A Profile
+whose `github.account` could not be read counts as such a failure: without the account no red report would count. At most
 100 labelled PRs are read. The skill does the work in a Session: worfy never comments, merges or edits a label.
 
 #### On a Linked machine
@@ -735,7 +736,8 @@ the Project root in every case. In Silent mode a Ticket's `Branch:` line ties it
 **The GitHub account.** When the Profile names `github.account`, every gh call of a read runs as that account, and the global gh account
 is never switched. Without an account, or with a value that is not a GitHub login, gh runs with the account of the login shell. An account
 that gh has no sign-in for gives the `GitHub sign-in` chip, whose card names it, and never falls back to another
-account. An edited Profile counts from the next read that runs gh.
+account. An edited Profile counts from the next read that runs gh. A Profile that could not be read (`bin/profile` gave no answer
+within 15 s, or failed) is a failed read, as of a gh that failed, with that reason in the card: gh does not run, and the next good read brings the PRs back.
 
 **Review threads.** The chips `N open threads` and `changes requested` come from the Project's PR inbox snapshot, not
 from `checks.get`, and the badge runs no gh of its own. A thread counts by the rule of the group Needs my answer: it is
@@ -938,7 +940,7 @@ show. A feature tells the same failure once; its first answer after it takes the
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the
 icon and the line at the place of the failure.
 
-A Profile that cannot be read leaves gh going as without an account; when gh works so, the warn row says the Profile could not be read, and offers no `Use <login>`. A row of a Project never opens First
+For this check a Profile that cannot be read leaves gh going as without an account; when gh works so, the warn row says the Profile could not be read, and offers no `Use <login>`. A row of a Project never opens First
 run at the start; the Health check icon tells about it.
 
 **Use \<login\>.** A click writes the Project's `github.account` — one field, through the Harness's

@@ -531,6 +531,326 @@ describe('the drafts of a PR', () => {
 })
 
 // worfy-ui-kit ticket 07: the dialog of Send all is a modal window of the kit (theme/kit/Dialog.tsx).
+// The pane goes away with the field still typed in: the PR left the list, another Project (worfy-polish 429).
+describe('a reply typed when its field goes away', () => {
+  const saves = (): unknown[] => main.calls.filter((call) => call.channel === 'prInbox.saveDraft').map((call) => call.input)
+  const toastsNow = async () => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts
+  const typeIn = (index: number, value: string): void => void fireEvent.change(field(index), { target: { value } })
+
+  it('is kept in the draft file, each reply by its thread, and a toast says so; one not typed in is not written', async () => {
+    await drafts([item(0), item(1), item(2)])
+    typeIn(0, 'Typed over zero')
+    typeIn(2, 'Typed over two')
+    cleanup()
+    await flush()
+    const pull = { projectId: PROJECT, repo: API, number: 118 }
+    expect(saves()).toEqual([
+      { ...pull, item: { index: 0, kind: 'thread', threadId: 'T0', base: 'Draft 0' }, body: 'Typed over zero' },
+      { ...pull, item: { index: 2, kind: 'thread', threadId: 'T2', base: 'Draft 2' }, body: 'Typed over two' },
+    ])
+    expect((await toastsNow()).map((toast) => toast.text)).toEqual([`Your reply to ${API}#118 is kept in its draft`])
+    expect(sends()).toEqual([])
+  })
+
+  it('nothing is written when nothing is left to keep: no text typed, the text of the draft typed back, a text a blur kept', async () => {
+    await drafts([item(0), item(1)])
+    typeIn(0, 'Changed')
+    typeIn(0, 'Draft 0')
+    typeIn(1, 'Kept on blur')
+    fireEvent.blur(field(1))
+    await flush()
+    expect(saves()).toHaveLength(1)
+    cleanup()
+    await flush()
+    expect(saves()).toHaveLength(1)
+    expect(await toastsNow()).toEqual([])
+  })
+
+  it.each([
+    ['a blur', 'prInbox.saveDraft', () => fireEvent.blur(field(0))],
+    ['a Send', 'prInbox.send', () => fireEvent.click(sendButton(0))],
+    ['a Discard', 'prInbox.discard', () => fireEvent.click(within(draftAt(0)).getByTestId('pr-draft-discard'))],
+  ])('a text %s has just taken to main is not sent there again', async (_name, channel, act_) => {
+    await drafts([item(0)])
+    typeIn(0, 'On its way')
+    act_()
+    cleanup()
+    await flush()
+    expect(main.calls.filter((call) => ['prInbox.saveDraft', 'prInbox.send', 'prInbox.discard'].includes(call.channel)).map((call) => call.channel)).toEqual([channel])
+  })
+
+  it('a text typed after the blur that took the older one is kept', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'First')
+    fireEvent.blur(field(0))
+    typeIn(0, 'First and more')
+    cleanup()
+    await flush()
+    expect(saves().map((input) => (input as { body: string }).body)).toEqual(['First', 'First and more'])
+  })
+
+  it('a text whose save on blur main refused is tried again, so its loss is not silent', async () => {
+    await drafts([item(0)])
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = { ...bridge, invoke: (channel, input) => (channel === 'prInbox.saveDraft' ? (main.calls.push({ channel, input }), Promise.resolve({ ok: false, error: 'disk full' } as never)) : bridge.invoke(channel, input)) }
+    typeIn(0, 'Refused twice')
+    fireEvent.blur(field(0))
+    await flush()
+    cleanup()
+    await flush()
+    expect(saves()).toHaveLength(2)
+    expect((await toastsNow()).map((toast) => toast.text)).toEqual([`Your reply to ${API}#118 was not kept: disk full`])
+  })
+
+  it('a text main refuses is said with the reason and can be copied', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'Typed too late')
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = { ...bridge, invoke: () => Promise.resolve({ ok: false, error: 'prInbox.saveDraft failed: This reply is sent: it is not edited any more' } as never) }
+    cleanup()
+    await flush()
+    const [toast] = await toastsNow()
+    expect(toast?.text).toBe(`Your reply to ${API}#118 was not kept: This reply is sent: it is not edited any more`)
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    toast?.actions?.[0].run()
+    vi.unstubAllGlobals()
+    expect(copied).toHaveBeenCalledWith('Typed too late')
+  })
+})
+
+// PR #3441, review round 1: what a call under way, or a read without the draft, made of a typed text was not said.
+describe('a typed text whose field is gone and that no file holds', () => {
+  const REWRITTEN = 'The drafts changed meanwhile (the Session wrote new ones): look at them again'
+  const toastsNow = async () => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts
+  const texts = async () => (await toastsNow()).map((toast) => toast.text)
+  const typeIn = (index: number, value: string): void => void fireEvent.change(field(index), { target: { value } })
+  const notKept = (reason: string): string => `Your reply to ${API}#118 was not kept: ${reason}`
+
+  /** From now on main answers these channels only when the test says so, and with what it says. */
+  function hold(...channels: string[]): Record<string, (answer: IpcResult<unknown>) => Promise<void>> {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const waiting: Record<string, ((answer: IpcResult<unknown>) => void)[]> = {}
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...bridge,
+      invoke: (channel, input) => {
+        if (!channels.includes(channel)) return bridge.invoke(channel, input)
+        main.calls.push({ channel, input })
+        return new Promise((resolve) => (waiting[channel] ??= []).push(resolve as never))
+      },
+    }
+    return Object.fromEntries(
+      channels.map((channel) => [
+        channel,
+        async (answer: IpcResult<unknown>) => {
+          waiting[channel]!.shift()!(answer)
+          await flush()
+        },
+      ]),
+    )
+  }
+  const refusal = (channel: string, reason: string): IpcResult<unknown> => ({ ok: false, error: `${channel} failed: ${reason}` })
+  const made = (channel: string): number => main.calls.filter((call) => call.channel === channel).length
+
+  it.each([
+    ['a save on blur', 'prInbox.saveDraft', () => fireEvent.blur(field(0))],
+    ['a Send', 'prInbox.send', () => fireEvent.click(sendButton(0))],
+    ['a Discard', 'prInbox.discard', () => fireEvent.click(within(draftAt(0)).getByTestId('pr-draft-discard'))],
+  ])('%s refused after the panel went: one toast with the reason, and the text can be copied', async (_name, channel, press) => {
+    await drafts([item(0)])
+    const answer = hold(channel)
+    typeIn(0, 'Typed over the old draft')
+    press()
+    cleanup()
+    await flush()
+    expect(await texts()).toEqual([])
+    await answer[channel]!(refusal(channel, REWRITTEN))
+    expect(await texts()).toEqual([notKept(REWRITTEN)])
+    expect(made(channel)).toBe(1)
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    ;(await toastsNow())[0]?.actions?.[0].run()
+    vi.unstubAllGlobals()
+    expect(copied).toHaveBeenCalledWith('Typed over the old draft')
+  })
+
+  it('a save on blur and the Send of the same text, both refused: said once, after the last of them', async () => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.saveDraft', 'prInbox.send')
+    typeIn(0, 'Typed')
+    fireEvent.blur(field(0))
+    fireEvent.click(sendButton(0))
+    cleanup()
+    await answer['prInbox.saveDraft']!(refusal('prInbox.saveDraft', REWRITTEN))
+    expect(await texts()).toEqual([])
+    await answer['prInbox.send']!(refusal('prInbox.send', 'no account'))
+    expect(await texts()).toEqual([notKept('no account')])
+  })
+
+  it.each([
+    ['the save kept it, then the Send was refused', ['prInbox.saveDraft', 'prInbox.send']],
+    ['the Send was refused, then the save kept it', ['prInbox.send', 'prInbox.saveDraft']],
+  ])('%s: the text is not said to be lost, only that it was not sent', async (_name, order) => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.saveDraft', 'prInbox.send')
+    typeIn(0, 'Typed')
+    fireEvent.blur(field(0))
+    fireEvent.click(sendButton(0))
+    cleanup()
+    for (const channel of order) await answer[channel]!(channel === 'prInbox.send' ? refusal(channel, 'Not sent: no account') : { ok: true, value: draftsOf([item(0, { body: 'Typed', edited: true })]) })
+    expect(await texts()).toEqual([`Your reply to ${API}#118 was not sent: no account`])
+  })
+
+  it.each<[string, string, PrReplyItem, string[]]>([
+    ['the reply is refused and the file holds another text', 'refused', item(0, { body: 'New from the Session' }), [notKept(REWRITTEN)]],
+    ['GitHub failed and the file holds the text', 'failed', item(0, { body: 'Typed', edited: true }), []],
+    ['the reply is on GitHub, though the file does not say so', 'sent', item(0), []],
+    ['the reply was on GitHub already', 'already-sent', item(0), []],
+  ])('a Send answered after the panel went, %s', async (_name, outcome, after, said) => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.send')
+    typeIn(0, 'Typed')
+    fireEvent.click(sendButton(0))
+    cleanup()
+    await answer['prInbox.send']!({ ok: true, value: { results: [{ index: 0, outcome, reason: REWRITTEN, sentUrl: null }], drafts: draftsOf([after]) } })
+    expect(await texts()).toEqual(said)
+  })
+
+  it('Send all refused after the panel went, its texts as the file has them: one toast with the reason', async () => {
+    await drafts([item(0), item(1)])
+    const answer = hold('prInbox.send')
+    fireEvent.click(screen.getByTestId('pr-drafts-send-all'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByTestId('pr-send-all-confirm'))
+    cleanup()
+    await answer['prInbox.send']!(refusal('prInbox.send', 'Not sent: no account'))
+    expect(await texts()).toEqual([`Your replies to ${API}#118 were not sent: no account`])
+  })
+
+  it('a Send refused while its panel is shown says so under the reply only', async () => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.send')
+    fireEvent.click(sendButton(0))
+    await act(async () => answer['prInbox.send']!(refusal('prInbox.send', 'Not sent: no account')))
+    expect(draftAt(0).textContent).toContain('Not sent: no account')
+    expect(await texts()).toEqual([])
+  })
+
+  it('an older text whose save is refused is not said: the newer one is kept', async () => {
+    await drafts([item(0)])
+    const answer = hold('prInbox.saveDraft')
+    typeIn(0, 'First')
+    fireEvent.blur(field(0))
+    typeIn(0, 'First and more')
+    cleanup()
+    await answer['prInbox.saveDraft']!(refusal('prInbox.saveDraft', 'disk full'))
+    expect(await texts()).toEqual([])
+    await answer['prInbox.saveDraft']!({ ok: true, value: draftsOf([item(0, { body: 'First and more' })]) })
+    expect(await texts()).toEqual([`Your reply to ${API}#118 is kept in its draft`])
+  })
+
+  const talk = (body: string): PrReplyItem => item(0, { kind: 'conversation', threadId: null, body })
+  it.each<[string, PrReplyItem, () => Promise<void>]>([
+    ['the last read failed and has no draft', item(0, { body: 'Old draft' }), async () => {
+      main.drafts = { ...draftsOf([]), problem: 'The Project has no Profile folder' }
+      await act(async () => void window.dispatchEvent(new Event('focus')))
+      await waitFor(() => expect(screen.queryAllByTestId('pr-draft')).toEqual([]))
+    }],
+    ['the Session rewrote the reply in the conversation', talk('Old draft'), async () => {
+      await reread([talk('New from the Session')])
+      await waitFor(() => expect(field(0).value).toBe('New from the Session'))
+    }],
+  ])('%s: main is asked for the draft it was typed over; refused, the text is said once and can be copied', async (_name, before, change) => {
+    await drafts([before])
+    typeIn(0, 'Typed over the old draft')
+    await change()
+    const answer = hold('prInbox.saveDraft')
+    cleanup()
+    await flush()
+    expect(main.calls.at(-1)).toEqual({ channel: 'prInbox.saveDraft', input: { projectId: PROJECT, repo: API, number: 118, item: { index: 0, kind: before.kind, threadId: before.threadId, base: 'Old draft' }, body: 'Typed over the old draft' } })
+    await answer['prInbox.saveDraft']!(refusal('prInbox.saveDraft', REWRITTEN))
+    expect(await texts()).toEqual([notKept(REWRITTEN)])
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    ;(await toastsNow())[0]?.actions?.[0].run()
+    vi.unstubAllGlobals()
+    expect(copied).toHaveBeenCalledWith('Typed over the old draft')
+  })
+
+  it('the same text typed over two drafts, both gone: refused twice, said once', async () => {
+    await drafts([talk('Old draft')])
+    typeIn(0, 'Typed')
+    await reread([talk('New from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('New from the Session'))
+    typeIn(0, 'Typed')
+    await reread([talk('Newest from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('Newest from the Session'))
+    const answer = hold('prInbox.saveDraft')
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(2)
+    for (let left = made('prInbox.saveDraft'); left > 0; left -= 1) await answer['prInbox.saveDraft']!(refusal('prInbox.saveDraft', REWRITTEN))
+    expect(await texts()).toEqual([notKept(REWRITTEN)])
+  })
+
+  it('a character typed and removed, the reply of the thread rewritten meanwhile: the new text of the Session stays', async () => {
+    await drafts([item(0, { body: 'Old draft' })])
+    typeIn(0, 'Old draft!')
+    typeIn(0, 'Old draft')
+    await reread([item(0, { body: 'New from the Session' })])
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(0)
+    expect(main.drafts.items[0]!.body).toBe('New from the Session')
+    expect(await texts()).toEqual([])
+  })
+
+  it('a text the file holds already is not written again', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'The very words')
+    await reread([item(0, { body: 'The very words' })])
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(0)
+    expect(await texts()).toEqual([])
+  })
+
+  it('the same words typed again over the rewritten reply of the conversation: written once, over the new one, and said to be kept', async () => {
+    await drafts([talk('Old draft')])
+    typeIn(0, 'Typed')
+    await reread([talk('New from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('New from the Session'))
+    typeIn(0, 'Typed')
+    // As main does: a save over a draft the file does not have is refused.
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const inFile = (input: unknown): boolean => main.drafts.items.some((each) => [(input as { item: { base: string } }).item.base, (input as { body: string }).body].includes(each.body))
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...bridge,
+      invoke: (channel, input) => {
+        if (channel !== 'prInbox.saveDraft' || inFile(input)) return bridge.invoke(channel, input)
+        main.calls.push({ channel, input })
+        return Promise.resolve(refusal(channel, REWRITTEN) as never)
+      },
+    }
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(1)
+    expect(main.drafts.items[0]!.body).toBe('Typed')
+    expect(await texts()).toEqual([`Your reply to ${API}#118 is kept in its draft`])
+  })
+
+  it('the draft typed back, then gone from the file: there is nothing to keep', async () => {
+    await drafts([talk('Old draft')])
+    typeIn(0, 'Typed')
+    typeIn(0, 'Old draft')
+    await reread([talk('New from the Session')])
+    await waitFor(() => expect(field(0).value).toBe('New from the Session'))
+    cleanup()
+    await flush()
+    expect(made('prInbox.saveDraft')).toBe(0)
+    expect(await texts()).toEqual([])
+  })
+})
+
 describe('the dialog of Send all as a window of the kit', () => {
   it('takes the focus on opening, keeps Tab inside, and gives the focus back to Send all… on Esc and on Cancel', async () => {
     await drafts([item(0), item(1)])

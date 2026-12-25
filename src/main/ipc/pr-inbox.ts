@@ -26,7 +26,7 @@ import { prInboxSetting } from '../projects/pr-inbox-state'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
-import { HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
+import { accountForGh, HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The drafts of replies of a Project's PRs and their Send, by the Project's id. */
@@ -38,7 +38,7 @@ export interface PrReplyDraftsAccess {
 
 /** The handlers over a reader, the drafts and the morning digest; tests pass their own. */
 export function prInboxHandlers(
-  inbox: () => Pick<PrInbox, 'ensureRead' | 'readOnOpen' | 'snapshot' | 'markSeen'>,
+  inbox: () => Pick<PrInbox, 'ensureRead' | 'readOnOpen' | 'snapshot' | 'markSeen' | 'refresh'>,
   drafts: PrReplyDraftsAccess = sharedDrafts,
   digest: () => Pick<PrInboxDigest, 'ask'> = sharedPrInboxDigest,
 ): HandlerModule {
@@ -54,7 +54,17 @@ export function prInboxHandlers(
     defineHandler(prInboxDrafts, ({ projectId, repo, number }) => drafts.sender().drafts(drafts.root(projectId), repo, number)),
     defineHandler(prInboxSaveDraft, ({ projectId, repo, number, item, body }) => drafts.sender().save(drafts.root(projectId), repo, number, item, body)),
     defineHandler(prInboxDiscard, ({ projectId, repo, number, item, body }) => drafts.sender().discard(drafts.root(projectId), repo, number, item, body)),
-    defineHandler(prInboxSend, ({ projectId, repo, number, items }) => drafts.sender().send(drafts.root(projectId), repo, number, items)),
+    defineHandler(prInboxSend, async ({ projectId, repo, number, items }) => {
+      const answer = await drafts.sender().send(drafts.root(projectId), repo, number, items)
+      // GitHub has a reply the inbox does not: this PR is read again now, once per Send (worfy-polish 429), not at the
+      // next search. The answer of Send does not wait for it.
+      if (answer.results.some(({ outcome }) => outcome === 'sent' || outcome === 'already-sent')) {
+        void inbox()
+          .refresh(repo, number)
+          .catch((error: unknown) => console.warn(`[pr-inbox] ${repo}#${number} was not read again after Send`, error))
+      }
+      return answer
+    }),
   ]
 }
 
@@ -84,12 +94,16 @@ function appGh(): GhRunner {
 
 /**
  * The Project's GitHub account, read again on each call (`read`); the reason for none goes to `log` once per Project
- * until it changes (worfy-auth-check ticket 07), not on every read of the PR inbox and not never.
+ * until it changes (worfy-auth-check ticket 07), not on every read of the PR inbox and not never. Rejects when the
+ * Profile could not be read (worfy-polish 429): that read of the inbox failed, and gh's own account does not take the
+ * place of the one the Profile may name.
  */
 export function accountOncePerProject(read: (root: string) => Promise<GithubAccount>, log: (message: string) => void = (message) => console.warn(message)): (root: string) => Promise<string | null> {
   const last = new Map<string, string | null>()
   return async (root) => {
-    const { account, reason } = await read(root)
+    const answer = await read(root)
+    const account = accountForGh(answer)
+    const { reason } = answer
     if (last.get(root) !== reason) {
       last.set(root, reason)
       if (reason !== null) log(`[pr-inbox] ${root}: the PR inbox reads with gh's own account, because ${reason}`)

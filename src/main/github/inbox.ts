@@ -6,7 +6,8 @@
 //   is on github.com. Another repository of the same account is never named in a call.
 // - Account: the Project's GitHub account (readGithubAccount → accountAuth): GH_TOKEN only in the environment of
 //   the gh child. The global gh account is never switched. Every call goes through a GhRunner, which takes WORFY_GH,
-//   so tests run a stand-in.
+//   so tests run a stand-in. A Profile that could not be read is a failed read (worfy-polish 429): the rows stay, gh is
+//   not asked, and the next search comes at the usual interval.
 // - Search: one `gh api graphql` call with two `search(type: ISSUE)` fields, `review-requested:@me` and
 //   `involves:@me`, over `repo:` of every repository; one page, only number, updatedAt, headRefOid and the
 //   repository of each PR; with them the viewer's login and the rate limit. The snapshot names every PR it found and
@@ -472,7 +473,7 @@ export interface PrInboxOptions {
   projects: () => readonly PrInboxProject[]
   /** Whether the Project's settings let the inbox read (prInboxSetting of src/main/projects/pr-inbox-state.ts). */
   enabled: (project: PrInboxProject) => boolean
-  /** The Project's GitHub account (readGithubAccount); null — gh's own account. */
+  /** The Project's GitHub account (readGithubAccount); null — gh's own account. A rejection is a failed read: the rows and the account of the read before stay. */
   account: (root: string) => Promise<string | null>
   /** The Project's repositories on GitHub, `owner/name` (remoteRepos). */
   repos: (root: string) => Promise<readonly string[]>
@@ -658,7 +659,8 @@ export class PrInbox {
     const byAccount = new Map<string, { project: PrInboxProject; state: ProjectState }[]>()
     for (const project of this.options.projects()) {
       const state = this.states.get(project.id)
-      if (state === undefined || !state.enabled || !this.options.enabled(project)) continue
+      // Not read yet: its account may not be known either, and gh's own must not stand in for it (worfy-polish 429).
+      if (state === undefined || !state.enabled || state.readAt === null || !this.options.enabled(project)) continue
       if (!state.repos.some((each) => each.toLowerCase() === repo.toLowerCase())) continue
       const account = state.account ?? ''
       byAccount.set(account, [...(byAccount.get(account) ?? []), { project, state }])
@@ -907,7 +909,8 @@ export class PrInbox {
       }
     } catch (error) {
       this.failed(project, state, error)
-      state.intervalMs = Math.min(state.intervalMs * 2, this.max)
+      // Without a cache the account did not read, and GitHub was not asked: no backoff towards it.
+      if (cache !== undefined) state.intervalMs = Math.min(state.intervalMs * 2, this.max)
     }
     state.nextAt = Math.max(now + state.intervalMs, cache?.pausedUntil ?? -Infinity)
     this.prune()

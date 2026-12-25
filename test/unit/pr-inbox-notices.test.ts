@@ -291,6 +291,47 @@ describe('installPrInboxNotifications', () => {
   })
 })
 
+// A Project removed from worfy's list is read no more: what it saw last must not silence the others (worfy-polish 429).
+describe('a Project removed from the list', () => {
+  /** PROJECT and OPS read one repository and both hold the request #5; then the person reviews and the author asks again. */
+  function play(removed: boolean, back = false): string[] {
+    const snapshots = new Map<string, PrInboxSnapshot>()
+    let listener: (projectId: string) => void = () => undefined
+    let listed = [PROJECT, OPS]
+    const shown: PrInboxNote[] = []
+    installPrInboxNotifications(
+      { snapshot: (id) => snapshots.get(id)!, onChange: (each) => ((listener = each), () => undefined) },
+      () => listed,
+      () => true,
+      { focused: () => false, show: (note) => void shown.push(note), open: () => undefined },
+    )
+    const change = (id: string, rows: PrInboxRow[]): void => {
+      snapshots.set(id, snapshot({ 'needs-review': rows }, { projectId: id }))
+      listener(id)
+    }
+    change(PROJECT.id, [asked(5)])
+    change(OPS.id, [asked(5)])
+    if (removed) listed = [PROJECT]
+    else change(OPS.id, [])
+    change(PROJECT.id, [])
+    if (back) {
+      listed = [PROJECT, OPS]
+      change(OPS.id, [asked(5), asked(6)])
+    }
+    change(PROJECT.id, [asked(5)])
+    return shown.map((note) => `${note.title} ${note.body}`)
+  }
+
+  it('a request asked again in the other Project of its repository notifies, as with both in the list', () => {
+    expect(play(false)).toHaveLength(1)
+    expect(play(true)).toEqual(play(false))
+  })
+
+  it('added again, it starts from a first read: what that read holds gives nothing', () => {
+    expect(play(true, true)).toEqual([])
+  })
+})
+
 describe('openNote of a PR inbox note', () => {
   it('raises the window and leaves the PR for its renderer to open in the Pull requests view', async () => {
     const { BrowserWindow } = await import('electron')
