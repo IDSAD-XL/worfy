@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProjectSettings } from '../../src/renderer/shell/ProjectSettings'
 import { flush } from './kit-window'
 
@@ -85,4 +85,80 @@ it('asks for the accounts once, and its open list stays open while the dialog lo
   expect(screen.getByRole('option', { name: 'Personal' })).toBe(personal)
   fireEvent.click(personal)
   expect(screen.getByTestId('project-account-claude').getAttribute('data-value')).toBe('claude-first')
+})
+
+describe('an account picked and not changed (worfy-polish ticket 448)', () => {
+  const LEFT = 'The rest is saved. Claude account did not change: press “Change account” next to it, or pick the account in use again.'
+  const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })))
+  const account = () => screen.getByTestId('project-account-claude').getAttribute('data-value')
+  const pick = (label: string) => {
+    fireEvent.click(screen.getByTestId('project-account-claude'))
+    fireEvent.click(screen.getByRole('option', { name: label }))
+  }
+  async function opened() {
+    const onClose = vi.fn()
+    render(<ProjectSettings project={{ id: 'alpha-0000000a', name: 'alpha' }} machine={null} onClose={onClose} />)
+    await flush()
+    for (const release of [...main.held.values()]) release()
+    await flush()
+    return onClose
+  }
+  beforeEach(() => {
+    main.answers['projects.settings.set'] = { ok: true, value: { actionTemplates: TEMPLATES } }
+    main.answers['projects.accounts.set'] = { ok: true, value: { status: 'changed', settings: { actionTemplates: TEMPLATES, vendorAccounts: { claude: 'claude-first' } } } }
+  })
+
+  it('Save saves the rest, keeps the window and says what to press; "Change account" then lets it close', async () => {
+    const onClose = await opened()
+    pick('Personal')
+    expect(screen.queryByTestId('project-settings-account-left')).toBeNull()
+    await press('Save')
+    expect(main.calls).toContain('projects.settings.set')
+    expect(main.calls).not.toContain('projects.accounts.set')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByTestId('project-settings-account-left').textContent).toBe(LEFT)
+    await press('Change account')
+    expect(screen.queryByTestId('project-settings-account-left')).toBeNull()
+    await press('Save')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('the account in use picked again leaves nothing to say, and Save closes', async () => {
+    const onClose = await opened()
+    pick('Personal')
+    await press('Save')
+    pick('Work')
+    expect(screen.queryByTestId('project-settings-account-left')).toBeNull()
+    await press('Cancel')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('Esc and Cancel ask first, a press beside the window leaves it, and the choice stays through the Integrations tab', async () => {
+    const onClose = await opened()
+    pick('Personal')
+    fireEvent.keyDown(screen.getByTestId('project-settings'), { key: 'Escape' })
+    expect(screen.getByRole('alertdialog').textContent).toContain('Close without saving your edits?')
+    await press('Keep editing')
+    fireEvent.mouseDown(screen.getByTestId('project-settings').parentElement!)
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('project-settings-tab-integrations'))
+    fireEvent.click(screen.getByTestId('project-settings-tab-general'))
+    await flush()
+    expect(account()).toBe('claude-first')
+    await press('Cancel')
+    await press('Discard edits')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(main.calls).not.toContain('projects.accounts.set')
+  })
+
+  it('a changed account shows as the one in use after the Integrations tab', async () => {
+    await opened()
+    pick('Personal')
+    await press('Change account')
+    fireEvent.click(screen.getByTestId('project-settings-tab-integrations'))
+    fireEvent.click(screen.getByTestId('project-settings-tab-general'))
+    await flush()
+    expect(account()).toBe('claude-first')
+    expect(screen.queryByRole('button', { name: 'Change account' })).toBeNull()
+  })
 })

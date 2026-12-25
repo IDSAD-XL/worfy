@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountsToChoose } from '../../src/renderer/projects/add-project'
+import { accountsToChoose, type ProjectAccounts } from '../../src/renderer/projects/add-project'
 import { AddProjectAccounts, ProjectAccountField } from '../../src/renderer/projects/ProjectAccount'
 import { isTicked } from './own-fields'
 
@@ -100,8 +101,18 @@ describe('the account step of "Add project"', () => {
   })
 })
 
-async function field(props: { vendorAccounts?: Record<string, string>; readOnly?: boolean; machine?: string | null } = {}) {
-  render(<ProjectAccountField project={PROJECT} vendorAccounts={props.vendorAccounts} readOnly={props.readOnly ?? false} {...(props.machine === undefined ? {} : { machine: props.machine })} />)
+interface FieldOf {
+  vendorAccounts?: Record<string, string>
+  readOnly?: boolean
+  machine?: string | null
+}
+/** The field with the accounts its window holds. */
+function Held({ vendorAccounts, readOnly = false, ...rest }: FieldOf) {
+  const [accounts, setAccounts] = useState<ProjectAccounts>({ used: vendorAccounts ?? {}, picked: {} })
+  return <ProjectAccountField project={PROJECT} accounts={accounts} onAccounts={setAccounts} readOnly={readOnly} {...rest} />
+}
+async function field(props: FieldOf = {}) {
+  render(<Held {...props} />)
   await act(async () => {})
 }
 const pick = (vendor: string, label: string): void => {
@@ -157,6 +168,18 @@ describe('the Vendor account in Project settings', () => {
     expect(screen.queryByTestId('project-account-confirm')).toBeNull()
     expect(screen.getByTestId('project-account-claude').getAttribute('data-value')).toBe(WORK)
     expect(screen.getByTestId('project-account-notice').textContent).toContain('Work')
+  })
+
+  it('a change of one Vendor keeps the account picked for another (worfy-polish 448)', async () => {
+    main.answers['projects.accounts.choices'] = { ok: true, value: { vendors: [TWO_CLAUDE.vendors[0], { vendor: 'codex', accounts: [{ id: 'codex-first', label: 'Home' }, { id: CLIENT, label: 'Client' }] }] } }
+    main.answers['projects.accounts.set'] = { ok: true, value: { status: 'changed', settings: { actionTemplates: TEMPLATES, vendorAccounts: { claude: WORK } } } }
+    await field()
+    pick('codex', 'Client')
+    pick('claude', 'Work')
+    await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: 'Change account' })[0]!))
+    expect(calls('projects.accounts.set')).toEqual([{ id: PROJECT.id, vendor: 'claude', accountId: WORK }])
+    expect(screen.getByTestId('project-account-codex').getAttribute('data-value')).toBe(CLIENT)
+    expect(screen.getAllByRole('button', { name: 'Change account' })).toHaveLength(1)
   })
 
   it('Cancel of the confirmation stops nothing and keeps the account', async () => {
