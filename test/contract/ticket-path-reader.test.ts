@@ -290,6 +290,25 @@ describe('the path of one Ticket', () => {
     expect(state.path.stages.map((stage) => stage.id)).toContain('implementing')
   })
 
+  // worfy-polish ticket 460: gh's own account does not read in the place of the Project's.
+  it("runs no gh when the Project's account could not be read, says why, and does not take the Ticket for one without a PR", async () => {
+    const accountUnread = "the Project's GitHub account could not be read from its Profile: registry is broken"
+    const w = world([ticket(4, 'work')], { profile: { ...FULL, account: null, accountReason: 'registry is broken', accountUnread } })
+    const problems = [`GitHub did not answer: ${accountUnread}`]
+    const state = await w.reader.read(PROJECT, ticket(4, 'work'))
+    expect(state).toMatchObject({ state: 'read', problems })
+    expect(readPath(state).stages.map((stage) => stage.id)).toContain('implementing')
+    // The summary of its Epic: no search either.
+    const epic = world([ticket(3, 'done'), ticket(4, 'work')], { profile: { ...FULL, account: null, accountReason: 'registry is broken', accountUnread } })
+    const paths = await epic.reader.readEpic(PROJECT, EPIC)
+    expect(paths.map((item) => item.state)).toEqual([expect.objectContaining({ state: 'read', problems }), expect.objectContaining({ state: 'read', problems })])
+    for (const each of [w, epic]) {
+      expect(each.gh).toEqual([])
+      // Neither the reflog of the branch nor the remote: they are read for a Ticket known to have no PR.
+      expect(each.git.filter((call) => call.args.includes('-g') || call.args.includes('remote'))).toEqual([])
+    }
+  })
+
   it('finds a Ticket of the workflow model by its Epic and number', async () => {
     const w = world([ticket(2, 'work'), ticket(3, 'done')])
     expect(await w.reader.lookup(PROJECT, EPIC, 3)).toEqual(ticket(3, 'done'))

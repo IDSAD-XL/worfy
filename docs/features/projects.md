@@ -183,8 +183,8 @@ team's reviewers left 30 substantive comments in the last 12 months (`voice: yes
 "Build a reviewer in your team's style?" with "Build" and "Later". "Build" opens a new [Session](sessions.md) in the
 Project's root on Claude Code, whose first message is `/worfy:human-review-setup`. "Later", or closing the toast, saves
 `humanReview.offer: "later"` in the Project's settings, and the offer is not made again, after a restart or a new add
-alike. `voice: no`, no `origin` on GitHub, no gh, a failure or the time limit show nothing; the log gets one line. A Project
-whose reviewer is built already gets no offer. What the reviewer is, how it is built and checked, and who gets it:
+alike. `voice: no`, no `origin` on GitHub, no gh, a failure or the time limit show nothing; the log gets one line. When
+the Profile's account could not be read, the probe does not run, and that line says why. A Project whose reviewer is built already gets no offer. What the reviewer is, how it is built and checked, and who gets it:
 [Team reviewer](human-review.md).
 
 **The reminder to update the team reviewer.** Each time a window makes a Project active, it asks main whether the

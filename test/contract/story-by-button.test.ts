@@ -181,6 +181,15 @@ describe('the story of a PR made by the button', () => {
     expect(readFileSync(storiesPath(dataDir), 'utf8')).not.toContain(COLLEAGUE_TEXT)
   })
 
+  // worfy-polish ticket 460: an account that could not be read is not «no account».
+  it("the Project's account could not be read: no request starts and nothing is kept, for that reason", async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const made = await make(new StoryMaker({ ...world, account: () => Promise.reject(new Error("the Project's GitHub account could not be read from its Profile: registry is broken")) }), PR)
+    expect(made.outcome).toEqual({ status: 'failed', reason: "The story of PR #212 was not made: the Project's GitHub account could not be read from its Profile: registry is broken" })
+    expect(requests).toEqual([])
+    expect(existsSync(storiesPath(dataDir))).toBe(false)
+  })
+
   it('Stop during the build keeps nothing', async () => {
     next.hold = true
     const maker = new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} }))

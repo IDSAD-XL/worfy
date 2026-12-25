@@ -925,6 +925,11 @@ log, against `test/fixtures/gh/gh-stub.mjs`.
 3. The Health check rows `gh` and `GitHub accounts` and the gh calls of Add project that are not about one account never pass
    the Project's account, so a variable of the environment wins there even when `github.account` is set.
 
+A Profile that could not be read is not the second case: it may name an account, so a feature that goes as the Project's
+account does not run gh as another one. The PR inbox, the PR badges, Run history and the path of a Ticket show a read that
+failed, with that reason; the probe of the review offer does not run; a Codex Session starts without the token and says so
+([Vendors](vendors.md)). A Harness with no registry yet has no Profile, and gh goes as in the second case.
+
 The environment is the login shell's on macOS and the one built from the registry on Windows. On macOS a variable set with
 `launchctl setenv` reaches gh only when a shell startup file exports it; on Windows a `setx GH_TOKEN …` reaches it after the
 next "Check again" or a restart of worfy. One exception: the `codex app-server` process of a Codex Session starts with worfy's own

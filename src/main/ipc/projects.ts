@@ -74,7 +74,7 @@ import { assistDir } from '../terminal-ai/options'
 import { claudeOneShotOver } from '../vendors/claude/one-shot'
 import type { OneShot } from '../vendors/one-shot'
 import { vendorDriver } from '../vendors/registry'
-import { profileRunner, readGithubAccount } from '../workflow/profile'
+import { accountForGh, profileRunner, readGithubAccount } from '../workflow/profile'
 import { appInstaller } from './harness'
 import { appProjectAccounts } from './project-accounts'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
@@ -193,10 +193,10 @@ function connector(): ProjectConnector {
 /** The Profile folder of the Project at `root`, through the Harness on the machine. */
 const appProfileDir = async (root: string): Promise<string> => readProfileDir(profileRunner(claudeHome(), await harnessScriptEnv()), root)
 
-/** GH_TOKEN of the Profile's GitHub account, as the PR badges take it; none when the Profile names no account. */
+/** GH_TOKEN of the Profile's GitHub account, as the PR badges take it; none when the Profile names no account, and no probe when it could not be read. */
 async function reviewGhEnv(root: string): Promise<Record<string, string>> {
   const env = await harnessScriptEnv()
-  const account = async (folder: string): Promise<string | null> => (await readGithubAccount({ root: folder, claudeHome: claudeHome(), env, log: () => undefined })).account
+  const account = async (folder: string): Promise<string | null> => accountForGh(await readGithubAccount({ root: folder, claudeHome: claudeHome(), env, log: () => undefined }))
   const token = await accountAuth({ account, run: ghRunner(appGh()) })(root)
   return token.GH_TOKEN === undefined ? {} : { GH_TOKEN: token.GH_TOKEN }
 }

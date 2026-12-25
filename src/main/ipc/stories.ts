@@ -80,7 +80,7 @@ import type { OneShot } from '../vendors/one-shot'
 import { vendorDriver } from '../vendors/registry'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
 import { refTree, resolveSource, runGit, type RefGitRunner } from '../workflow/main-ref'
-import { profileRunner, readGithubAccount } from '../workflow/profile'
+import { accountForGh, profileRunner, readGithubAccount } from '../workflow/profile'
 import { readWorkflow } from '../workflow/reader'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces, type ResolveOptions } from './shell'
@@ -233,7 +233,7 @@ const appMaker = (): StoryMaker =>
     diff: (repo, number) => repoGh(repo, ['pr', 'diff', String(number)]),
     checkout: async (repo, branch) => (branch === null ? null : await worktreeOf(repo.folder, branch)) ?? repo.folder,
     viewer: async (projectId) => (await import('./pr-inbox')).sharedPrInbox().snapshot(projectId).viewer,
-    account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account,
+    account: projectAccount,
     language: async (root) => {
       const run = await profileRunner(claudeHome(), await harnessScriptEnv())(root, ['-C', root, '--field', 'language'])
       return run.code === 0 ? profileLanguage(run.stdout) : 'en'
@@ -324,8 +324,8 @@ const asker = (): StoryAsker =>
     save: (dataDir, key, answer) => addStoryAnswer(dataDir, key, answer),
   }))
 
-/** The Project's GitHub account (its profile's github.account): the author of its review verdicts. */
-const projectAccount = async (root: string): Promise<string | null> => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+/** The Project's GitHub account (its profile's github.account): the author of its review verdicts; throws when the Profile could not be read. */
+const projectAccount = async (root: string): Promise<string | null> => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
 
 /** The commit at the HEAD of `folder`; null when git cannot say. */
 async function headOf(folder: string): Promise<string | null> {

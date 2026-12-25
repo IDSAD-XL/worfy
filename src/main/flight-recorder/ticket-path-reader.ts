@@ -252,7 +252,7 @@ export class TicketPathReader {
         const profile = await this.options.profile(root)
         // No search in the root of a Project over several repositories either: it is none itself.
         const several = await this.several(root)
-        shared = { profile, several, github: !several && asksGithub(profile) ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/`, retry: unread.some((ref) => this.moved(projectId, ref)) }) : null }
+        shared = { profile, several, github: !several && asksGithub(profile) && profile.accountUnread === undefined ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/`, retry: unread.some((ref) => this.moved(projectId, ref)) }) : null }
       } catch {
         // Each Ticket's read asks the Profile again and fails with the reason.
       }
@@ -483,7 +483,7 @@ export class TicketPathReader {
         problems.push(SEVERAL_REPOS)
         withPr = null
       } else if (asksGithub(profile)) {
-        const read = await (shared?.github ?? this.github.read(root, [branch], { retry }))
+        const read = profile.accountUnread === undefined ? await (shared?.github ?? this.github.read(root, [branch], { retry })) : { answer: null, error: profile.accountUnread }
         if (read.answer === null) {
           problems.push(`GitHub did not answer: ${read.error}`)
           withPr = null

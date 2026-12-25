@@ -16,6 +16,7 @@ import type { StoryInput } from '../../src/shared/ipc/stories'
 import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema'
 import type { Ticket } from '../../src/shared/workflow/types'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
+import type { GithubAccount } from '../../src/main/workflow/profile'
 import { ms } from '../time-scale'
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   waiting: [] as { args: string[]; answer: (out: string) => void }[],
   /** The events every client of the app got (src/main/broadcast.ts stood in): two windows, by their id. */
   clients: [] as { id: number; got: { channel: string; payload: unknown }[] }[],
+  /** What the read of the Profile's `github.account` answers. */
+  account: { account: null, reason: 'no Profile' } as GithubAccount,
 }))
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
@@ -70,6 +73,12 @@ vi.mock('../../src/main/ipc/checks', () => ({
       return new Promise<string>((resolve) => mocks.waiting.push({ args, answer: resolve }))
     },
   }),
+}))
+
+// The Profile's GitHub account, as bin/profile answers it: none by default, and no script of this Machine is asked.
+vi.mock('../../src/main/workflow/profile', async (original) => ({
+  ...(await original<object>()),
+  readGithubAccount: () => Promise.resolve(mocks.account),
 }))
 
 const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } = await import('../../src/main/ipc/stories')
@@ -111,6 +120,7 @@ beforeEach(async () => {
   mocks.clients = []
   mocks.structured = undefined
   mocks.waiting = []
+  mocks.account = { account: null, reason: 'no Profile' }
   mkdirSync(mocks.root, { recursive: true })
   git(mocks.root, 'init', '-q', '-b', 'main')
   writeFileSync(join(mocks.root, 'a.txt'), 'a')
@@ -453,6 +463,23 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(unknown.status).toBe('failed')
     expect(unknown.reason).toMatch(/not known/u)
     expect(mocks.requests).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 460: whose comments are the verdicts is not known, which is not the same as «no account».
+  it("a Profile whose GitHub account could not be read: the story is not made, and the question goes with the reason", async () => {
+    git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
+    mocks.account = { account: null, reason: 'registry is broken', unread: true }
+    const why = "the Project's GitHub account could not be read from its Profile: registry is broken"
+    const made = (await answering(handle('stories.make', { storyId: 'build-2', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } }) as Promise<unknown>, ofBuild)) as { outcome: unknown }
+    expect(made.outcome).toEqual({ status: 'failed', reason: `The story of PR #212 was not made: ${why}` })
+    expect(mocks.requests).toEqual([])
+
+    mocks.structured = { answer: 'Cents keep the sum exact.', source: 'story', lines: [] }
+    const ask = { questionId: 'question-4', projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
+    expect(await answering(handle('stories.ask', ask) as Promise<unknown>, () => true)).toMatchObject({ status: 'answer' })
+    expect(mocks.requests).toHaveLength(1)
+    expect(mocks.requests[0]!.prompt).toContain(`No comment of the PR is taken as a review verdict: ${why}`)
+    expect(mocks.requests[0]!.prompt).not.toContain('names no GitHub account')
   })
 })
 

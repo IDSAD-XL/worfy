@@ -1319,9 +1319,9 @@ describe('the team reviewer (worfy-human-review ticket 09)', () => {
   /**
    * `bin/profile`: `--dir` prints the Profile folder of the `-C` folder (or fails with `dirCode`),
    * `--json` a known folder, `--field github.account` prints `account` (absent, exit 4, without one),
-   * any other field is absent (exit 4).
+   * or fails with exit 1 and `accountFails`; any other field is absent (exit 4).
    */
-  function harnessStubs(options: { dirCode?: number; account?: string } = {}): void {
+  function harnessStubs(options: { dirCode?: number; account?: string; accountFails?: string } = {}): void {
     const json = JSON.stringify({ _resolved: { mode: 'full', workflow_folder: scratch, workspace: null, repos: [] } })
     const account = options.account ?? ''
     writeFileSync(
@@ -1333,6 +1333,7 @@ describe('the team reviewer (worfy-human-review ticket 09)', () => {
           `if (args.includes('--dir')) { if (${options.dirCode ?? 0} === 0) process.stdout.write(${JSON.stringify(join(profiles, '-').slice(0, -1))} + name + '\\n'); else { process.stderr.write('profile: no project\\n'); process.exitCode = ${options.dirCode ?? 0} } }`,
           `else if (args.includes('--json')) process.stdout.write(${JSON.stringify(`${json}\n`)})`,
           `else if (args.includes('github.account') && ${JSON.stringify(account)} !== '') process.stdout.write(${JSON.stringify(`${account}\n`)})`,
+          ...(options.accountFails === undefined ? [] : [`else if (args.includes('github.account')) { process.stderr.write(${JSON.stringify(`${options.accountFails}\n`)}); process.exitCode = 1 }`]),
           'else process.exitCode = 4',
         ].join('\n'),
       ),
@@ -1599,6 +1600,26 @@ describe('the team reviewer (worfy-human-review ticket 09)', () => {
     await addKnown(makeRepo('shop'))
     expect(JSON.parse(readFileSync(probeEnv, 'utf8'))).toEqual({ GH_TOKEN: 'gho_alice_TEST', REVIEW_HISTORY_GH: gh.command })
     expect(gh.calls()).toContainEqual(['auth', 'token', '-u', 'alice'])
+  })
+
+  // worfy-polish ticket 460: the probe would read the repository as gh's own account.
+  it("a Profile whose GitHub account could not be read: the probe does not run, no offer, and the log says why", async () => {
+    const { ghWorld } = await import('./gh-world')
+    const gh = ghWorld(join(scratch, 'gh'), { accounts: [{ login: 'bob', token: 'gho_bob_TEST', active: true }] })
+    vi.stubEnv('WORFY_GH', gh.command)
+    for (const [key, val] of Object.entries(gh.env)) vi.stubEnv(key, val)
+    // A registry on disk: without one there is no Profile to name an account.
+    const registry = join(scratch, 'gate-config.json')
+    writeFileSync(registry, '{}')
+    vi.stubEnv('CLAUDE_GATE_CONFIG', registry)
+    harnessStubs({ accountFails: 'registry is broken' })
+    stubProbe(VOICE_YES)
+    await addKnown(makeRepo('shop'))
+    expect(probes()).toEqual([])
+    expect(offers()).toEqual([])
+    expect(gh.calls()).toEqual([])
+    const lines = vi.mocked(console.warn).mock.calls.map((args) => String(args[0])).filter((line) => line.startsWith('[review-offer]'))
+    expect(lines).toEqual([expect.stringContaining("no team reviewer offer, because the Project's GitHub account could not be read from its Profile: the profile script failed with exit code 1: registry is broken")])
   })
 
   it('deleteTeamReviewer refuses a Profile folder that is not an absolute path and removes nothing', async () => {
