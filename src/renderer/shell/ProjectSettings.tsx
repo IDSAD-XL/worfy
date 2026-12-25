@@ -166,6 +166,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   const [loadedWords, setLoadedWords] = useState<readonly string[]>()
   const [wordsText, setWordsText] = useState('')
   const [wordsFailure, setWordsFailure] = useState<string>()
+  // The list was lost with its file: the empty field is not what the Project has until it is saved (worfy-polish ticket 437).
+  const [wordsLost, setWordsLost] = useState(false)
   // The list in plain text is read and written only on the Machine of the Project (`local` channels).
   const remote = (machine === undefined ? windowMachine() : machine) !== null
   // The fields as loaded: "Build" of the team reviewer closes the window only when none was edited since.
@@ -226,6 +228,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         if (result.ok) {
           setLoadedWords(result.value.words)
           setWordsText(result.value.words.join('\n'))
+          setWordsFailure(result.value.lost)
+          setWordsLost(result.value.lost !== undefined)
         } else setWordsFailure(result.error)
       })
     // No answer, or a failure, leaves the list empty: the field is not shown.
@@ -302,9 +306,13 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     setLoadedInbox(inbox)
     setLoadedMasking(masking)
     // The own word list goes on its own `local` channel to the Masking store, never with the settings.
-    const wordsSaved = wordsEdited ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
+    const wordsSaved = wordsEdited || wordsLost ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
     setSaving(false)
-    if (wordsSaved?.ok === true) setLoadedWords(words)
+    if (wordsSaved?.ok === true) {
+      setLoadedWords(words)
+      setWordsLost(false)
+      setWordsFailure(undefined)
+    }
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
     // Only "Change account" moves the Project to another account: it may stop its Sessions, and asks first.
     else if (unappliedAccounts(accountsNow.current).length > 0) setAccountLeft(true)
@@ -615,7 +623,7 @@ interface MaskingSectionProps {
   onChange: (masking: ProjectMasking) => void
   /**
    * The own word list's field; null on a Linked machine, where the list in plain text is never sent. `failure`: why the
-   * list could not be read (the field is then not shown).
+   * list could not be read (the field is then not shown) or was lost (the field is empty).
    */
   words: { text: string; loaded: boolean; failure: string | undefined } | null
   onWordsChange: (text: string) => void
@@ -688,7 +696,7 @@ function MaskingSection({ masking, onChange, words, onWordsChange, readOnly }: M
             <textarea id={wordsId} rows={4} spellCheck={false} style={{ ...styles.input, height: 'auto', padding: 'var(--space-2)' }} value={words.text} disabled={disabled} onChange={(event) => onWordsChange(event.target.value)} />
           ) : null}
           <span style={styles.hint}>Clients, companies, projects, internal hosts: one a line. Kept on this machine only, not in the Project&apos;s settings file.</span>
-          {/* A list that cannot be read is no error of the dialog: the rest saves as before, the field is not shown. */}
+          {/* A list that cannot be read is no error of the dialog: the rest saves as before, the field is not shown, or empty for a lost list. */}
           {words.failure === undefined ? null : <span style={styles.hint}>Own words cannot be read: {words.failure}</span>}
         </>
       )}

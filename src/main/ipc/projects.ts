@@ -44,6 +44,7 @@ import {
   type ProjectsState,
 } from '../../shared/ipc/projects'
 import type { InvokeOutput } from '../../shared/ipc/channels'
+import { OwnWordsLost } from '../../shared/masking/unreadable'
 import { defaultProjectSettings } from '../../shared/projects/action-templates'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
@@ -599,7 +600,15 @@ export default [
   }),
 
   // The own word list of Masking, in plain text: `local` channels, kept in the word store and never in settings.json.
-  defineHandler(projectsMaskingWordsGet, ({ id }) => ({ words: projectWords().words(store.get(id).id) })),
+  defineHandler(projectsMaskingWordsGet, ({ id }) => {
+    try {
+      return { words: projectWords().words(store.get(id).id) }
+    } catch (error) {
+      // Lost for good, and said so: a Save starts the list again. A file that cannot be opened now may be read later.
+      if (error instanceof OwnWordsLost) return { words: [], lost: error.message }
+      throw error
+    }
+  }),
 
   defineHandler(projectsMaskingWordsSet, ({ id, words }) => ({ words: writeProjectWords(projectWords(), store.get(id).id, words) })),
 

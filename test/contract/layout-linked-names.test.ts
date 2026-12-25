@@ -312,7 +312,7 @@ describe('what is masked again', () => {
     expect(await seenBy(linked, 's2')).toMatch(/^Mail ‹/)
     expect(text).not.toHaveBeenCalled()
     store.apply(PROJECT, { op: 'patchData', id: 'session:s2', data: { name: `Write to ${HIDDEN}` } })
-    expect(text.mock.calls).toEqual([[`Write to ${HIDDEN}`]])
+    expect(text.mock.calls.map(([each]) => each)).toEqual([`Write to ${HIDDEN}`])
     expect(nameOf(lastOf(atLinked).layout, 's2')).toMatch(/^Write to ‹/)
   })
 

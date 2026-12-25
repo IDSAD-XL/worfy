@@ -502,7 +502,8 @@ time with Back and Next. The options are buttons with descriptions, or switches 
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
 refuses the call. The card has no "Always allow". What is picked and typed in the card stays until the question is answered
 or cancelled: it is there after a Subagent's window, another view or another Session, and the chat and Needs you show the
-same. A window that reloads starts the card empty.
+same. A window that reloads starts the card empty. When Masking could not check what was typed, the answer does not go, and
+the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it

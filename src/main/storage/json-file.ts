@@ -17,7 +17,7 @@
 // The calls are synchronous on purpose: the files are small, the main process reads them on
 // startup and on user actions, and a window position has to be saved inside a 'close' handler.
 // A synchronous read-modify-write also cannot interleave with another one in the same process.
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { removeFile, sleep } from './remove'
@@ -62,8 +62,11 @@ export function setAsidesOf(file: string): string[] {
 /** The pauses before each further try of readAgain, in ms: 150 in all, for main stands still meanwhile. */
 const AGAIN_MS = [10, 20, 40, 80]
 
-/** Whether the system refused a file (EBUSY, EPERM, EMFILE), which may pass; an error about what stands in it has no code. */
-export const refusedBySystem = (error: unknown): boolean => error instanceof Error && 'code' in error && typeof error.code === 'string' && !isMissing(error)
+/**
+ * Whether the system refused a file (EBUSY, EPERM, EMFILE), which may pass; an error about what stands in it has no code.
+ * Such a refusal may be the `cause` of an error in other words, as of the secrets files (src/main/link/secrets.ts).
+ */
+export const refusedBySystem = (error: unknown): boolean => error instanceof Error && (('code' in error && typeof error.code === 'string' && !isMissing(error)) || refusedBySystem(error.cause))
 
 /**
  * What `read` gives, tried again a few times with short pauses while the system refuses a file: on Windows an antivirus
@@ -82,13 +85,24 @@ export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } 
   return read()
 }
 
-/** Renames an unreadable file next to itself under a name that is not taken yet; returns it. */
-function setAside(file: string, now: Date): string {
+/** A name for `file` set aside as unreadable that is not taken yet. */
+function asideName(file: string, now: Date): string {
   const base = `${file}.unreadable-${fileTime(now)}`
   let target = base
   for (let n = 1; existsSync(target); n++) target = `${base}-${n}`
+  return target
+}
+
+/** Renames an unreadable file next to itself; returns its new name. */
+function setAside(file: string, now: Date): string {
+  const target = asideName(file, now)
   renameSync(file, target)
   return target
+}
+
+/** Keeps a copy of `file` as if it was set aside: a part of it cannot be read, and the next write would lose it. */
+export function copyAside(file: string): void {
+  copyFileSync(file, asideName(file, new Date()))
 }
 
 /**

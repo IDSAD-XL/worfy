@@ -29,7 +29,7 @@ import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import type { EventSink, Session, SessionRegistry } from './session'
-import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsToShow, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
+import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsForLinked, type HistoryMasker, type HistoryMasking, type HistoryShape, type MaskText, type SessionMasking } from './session/masking'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -118,7 +118,7 @@ export interface TextOwner {
 }
 
 /** Words of worfy's own around a text of someone else, which goes through `mask`. */
-export type Words = (mask: (text: string) => string) => string
+export type Words = (mask: MaskText) => string
 
 /**
  * What masks a text of `owner`. A live Session's is masked as its events are, by the table in memory too while the
@@ -136,7 +136,7 @@ export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking },
   let { settings } = sessions.masking
   if (id === null) {
     // Read here, where a failure is a failure: the masker of historyMaskers would answer NOT_SHOWN for each text.
-    const own = settingsToShow(cwd, () => settings(cwd))
+    const own = settingsForLinked(cwd, () => settings(cwd))
     settings = () => own
   }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
@@ -152,7 +152,7 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
   try {
     if (!masks(sessions)) return words((text) => text)
     const masker = maskerOf(sessions, owner)
-    const text = words((each) => masker.text(each))
+    const text = words((each, name) => masker.text(each, name))
     masker.save()
     return text
   } catch (error) {
@@ -190,7 +190,7 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
           let masker = maskers.get(key)
           if (masker === undefined) maskers.set(key, (masker = maskerOf(sessions, owner)))
           const own = masker
-          return words((each) => own.text(each))
+          return words((each, name) => own.text(each, name))
         } catch (error) {
           refused = true
           return failed(error)

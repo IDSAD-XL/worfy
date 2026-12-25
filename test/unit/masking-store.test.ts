@@ -58,6 +58,9 @@ describe('MaskingStore: a file that cannot be read', () => {
     expect(store.table(SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
     expect(store.table({ vendor: 'codex', id: 'made-up-thread-0002' }).valueOf('‹EMAIL_1›')).toBe('made-up@example.com')
     expect(store.words('repo-0a1b2c3d')).toEqual(['Zorblax'])
+    // No list is known: an empty one would let the words through (worfy-polish ticket 437).
+    expect(() => store.words('repo-broken')).toThrow('the own words in masking/store.json could not be read. Check Own words in Project settings and press Save')
+    store.setWords('repo-broken', [])
     expect(store.words('repo-broken')).toEqual([])
     expect(store.setAside).toBeNull()
   })
