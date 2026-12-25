@@ -334,7 +334,12 @@ says the message was not sent again.
 
 **After the run.** Needs you hands the Session to a person as it is, in its worktree, with its background tasks and its
 queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
-Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
+Session, not a scheduled run. The agent's process still has the variables of a run without a person
+(`WORFY_SCHEDULED_RUN`, `WORFY_UNATTENDED`), by which the Harness's guard refuses a push on Codex and asks nobody on
+Claude Code. So your first message in the Session goes to a new process without them, which resumes the same
+conversation; that takes as long as the old process needs to exit, a few seconds at most. While background tasks of the
+run still live, the old process answers with its limits, and a line in the chat says so; your first message after they
+end starts the new one. Nothing changes before the Session is yours. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
 says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A branch with
 commits is never deleted, not even when its line leaves the 50.
