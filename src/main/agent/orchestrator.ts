@@ -161,6 +161,8 @@ export class CostCounter {
 
   /** A turn's `result`; answers the new total. */
   result(costUsd: number): number {
+    // One that told no cost (a turn interrupted before its agent started) keeps the last total, or the next one counts whole.
+    if (costUsd === 0 && this.totalValue > 0) return this.totalValue
     // shortcut: without a saved report, the first result's own turn is not added (its share of the restored total is
     // unknown); a Node saved by this build always has the report.
     if (!this.adopt) this.totalValue += costSinceLast(this.last, costUsd)

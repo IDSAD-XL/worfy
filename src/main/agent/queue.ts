@@ -102,10 +102,16 @@ export class MessageQueue {
     return taken
   }
 
-  /** Puts messages taken from another queue (takeAll) before this one's, held as they were there. */
-  adopt(taken: { items: readonly QueueEntry[]; paused: boolean }): void {
+  /** The entries in the queue now, for adopt(). */
+  ids(): ReadonlySet<string> {
+    return new Set(this.items.map((item) => item.id))
+  }
+
+  /** Puts messages taken from another queue (takeAll) before this one's, but behind its entries of `after`; held as they were there. */
+  adopt(taken: { items: readonly QueueEntry[]; paused: boolean }, after: ReadonlySet<string> = new Set()): void {
     if (taken.items.length === 0) return
-    this.items = [...taken.items, ...this.items]
+    const at = this.items.findLastIndex((item) => after.has(item.id)) + 1
+    this.items = [...this.items.slice(0, at), ...taken.items, ...this.items.slice(at)]
     this.held = this.held || taken.paused
     this.changed()
   }

@@ -210,7 +210,8 @@ request worfy cannot match to a Subagent stops the count in the turn it was aske
 While the mark is shown, a line over the input field says `No sign of life for N min: no events, no hook, no output.` with
 two buttons. **Interrupt** is the same as the Session's own Interrupt. **Restart** interrupts the turn, waits for the old
 process to exit and starts a new one that continues the same conversation in the same Session, under the same id. The new
-process takes no message by itself, and a held queue stays held. While background tasks of the Session live, Restart does
+process takes no message by itself, and what was in the queue stays held; a message sent while Restart waits goes to the
+new process once it is up, or after the held ones. While background tasks of the Session live, Restart does
 nothing, because closing the process would end them; the line shows the reason instead of its text: `1 background task of
 this Session is still running, and a Restart would end it. Try again once it finishes.` Restart is refused for an
 unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
@@ -295,17 +296,20 @@ Interrupt: on a read-only screen it shows inactive and says why.
 **Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
 closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, only closes the popup and
 leaves the turn running; the next Esc in the field interrupts. Interrupt holds
-the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn.
+the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
+has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
+agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
+stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
 message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
 to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
-began. worfy does not send it again by itself. The same holds for a person's message in an Autopilot run: it stands in the
-Session the person gets back after the run. worfy's own message ("continue", the Wave command of an Autopilot run, its
-continuation after a wait) that the process had taken does not go back to the queue: a notice line says that it was
-not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
+began before the Restart. worfy does not send it again by itself. The same holds for a person's message to an Orchestrator
+at Start now, at Force stop and in an Autopilot run: it stands, held, in the Session the person gets back after the run.
+worfy's own message ("continue", the Wave command of an Autopilot run, its continuation after a wait) that the process had
+taken does not go back to the queue: a notice line says that it was not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
 An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.

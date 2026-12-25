@@ -484,6 +484,20 @@ describe('live background tasks keep the process (ADR-0029, worfy-mcp-live ticke
     expect(h.starts[1]?.managedSettings?.deniedMcpServers?.map((each) => each.serverName) ?? []).not.toContain('example-notes')
   })
 
+  it('a message sent while a Restart waits for the turn goes on in the process the task keeps, once (worfy-polish ticket 443)', async () => {
+    const h = harness(LIST, () => 'mcp-restart-long-tasks')
+    await vi.waitFor(() => expect(h.session.state).toBe('idle'))
+    h.session.send('long')
+    await vi.waitFor(() => expect(h.ofType('init')).toHaveLength(1))
+    const restart = h.session.restart()
+    expect(h.session.send('and check X')).toBe('queued')
+    expect(await restart).toEqual({ restarted: false, reason: restartWouldEndTasks(1) })
+    const texts = () => h.calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
+    await vi.waitFor(() => expect(texts()).toEqual(['long', 'and check X']))
+    expect(h.processStarts()).toHaveLength(1)
+    expect(h.session.queued()).toEqual({ items: [], paused: false })
+  })
+
   it('the reason counts the tasks', () => {
     expect(restartWouldEndTasks(1)).toBe('1 background task of this Session is still running, and a Restart would end it. Try again once it finishes.')
     expect(restartWouldEndTasks(3)).toBe('3 background tasks of this Session are still running, and a Restart would end them. Try again once they finish.')

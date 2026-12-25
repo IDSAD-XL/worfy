@@ -1039,6 +1039,18 @@ describe('CostCounter', () => {
     expect(second.result(0.3)).toBeCloseTo(1.3, 10)
   })
 
+  // worfy-polish ticket 443: a turn interrupted before its agent started has a `result` of worfy's own, with no cost.
+  it('a result that tells no cost keeps the last total, so the next one counts its own turn alone', () => {
+    const cost = new CostCounter(1, 1)
+    expect(cost.result(0)).toBe(1)
+    expect(cost.reported).toBe(1)
+    expect(cost.result(1.5)).toBe(1.5)
+    // A Node saved before reportedUsd: the restored total is still to come.
+    const old = new CostCounter(1)
+    expect(old.result(0)).toBe(1)
+    expect(old.result(1.25)).toBe(1)
+  })
+
   it('a new conversation counts its first result in full', () => {
     const cost = new CostCounter(0)
     expect(cost.result(0.4)).toBe(0.4)
