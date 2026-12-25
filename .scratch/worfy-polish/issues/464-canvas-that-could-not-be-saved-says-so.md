@@ -1,7 +1,8 @@
 # 464 — Canvas, который не записался на диск, говорит об этом и записывается сам
 
 Type: task
-Status: claimed 2026-12-25T19:18Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/464
 Blocked by: None
 Source: остаток scan-а Canvas от 2026-12-24, перечитан в коде 053d5a4f8; test-а ещё нет
@@ -28,6 +29,7 @@ Source: остаток scan-а Canvas от 2026-12-24, перечитан в к�
 - [x] `docs/features/canvas.md` и `docs/features/storage-and-diagnostics.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/feature-docs-lag.test.ts` exit 0; canvas.md, storage-and-diagnostics.md and projects.md read against the code · mac - · 778dc6ff21494dc32759b3dc787e11c192a595a1
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3471 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

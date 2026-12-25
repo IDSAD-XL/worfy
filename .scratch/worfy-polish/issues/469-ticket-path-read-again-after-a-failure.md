@@ -1,7 +1,8 @@
 # 469 — Путь Ticket-а, прочитанный при сбое GitHub, читается снова
 
 Type: task
-Status: claimed 2026-12-25T19:21Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/469
 Blocked by: None
 Source: остатки ticket-ов 456 и 460, 2026-12-25, перечитаны в коде 053d5a4f8; test-а ещё нет
@@ -26,6 +27,7 @@ GitHub не ответил, когда worfy читал путь Ticket-а в Do
 - [x] Прежние test-ы пути и Returns зелёные, mutant-ы красные. `docs/features/workflow.md` и `docs/features/epic-overview.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/unit/ticket-path.test.ts test/unit/ticket-stepper.test.tsx test/unit/ticket-returns-start.test.tsx test/unit/pipeline-board.test.tsx` exit 0 · mac - · 303775637096cb3bf73d5f775a754a6cbe839621
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3472 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

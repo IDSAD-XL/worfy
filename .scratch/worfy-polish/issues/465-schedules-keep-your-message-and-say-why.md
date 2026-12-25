@@ -1,7 +1,8 @@
 # 465 — Schedules: сообщение в Session run-а не пропадает, а History называет настоящую причину
 
 Type: task
-Status: claimed 2026-12-25T19:20Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Blocked by: None
 Source: остатки review 396 и 430 и scan-а Schedules, 2026-12-24 и 2026-12-25, перечитаны в коде 053d5a4f8; test-ов ещё нет
 
@@ -23,6 +24,7 @@ Source: остатки review 396 и 430 и scan-а Schedules, 2026-12-24 и 202
 - [x] Прежние test-ы Schedules зелёные, старая история читается, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код (в том числе строки 183 и 495).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 48 test files of the module exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · eafb7a8cfaf69166832eb103ac06421e5e98d3d7
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3473 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

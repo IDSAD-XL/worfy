@@ -1,7 +1,8 @@
 # 470 — Удалённая Integration не оставляет работающий сервер
 
 Type: task
-Status: claimed 2026-12-25T19:20Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/470
 Blocked by: None
 Source: остатки ticket-ов 440 и 460, 2026-12-25, перечитаны в коде 053d5a4f8; не запускалось
@@ -28,6 +29,7 @@ Source: остатки ticket-ов 440 и 460, 2026-12-25, перечитаны 
 - [x] Прежние test-ы Integrations зелёные, mutant-ы красные. `docs/features/integrations.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 31 files (Integrations and the source rules) exit 0; 11 mutants red · mac - · 6588b469dac941ef86e6bb7dc2876de778b0adfb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3475 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

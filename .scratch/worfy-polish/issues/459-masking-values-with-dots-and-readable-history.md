@@ -1,7 +1,8 @@
 # 459 — Masking: пароль с точкой или скобкой, читаемая история и остатки после 426, 427 и 437
 
 Type: task
-Status: claimed 2026-12-25T19:11Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/459
 Blocked by: 426, 437
 Source: review 426 (раунды 2–4), 427, 437 и implementer 439, 2026-12-25
@@ -23,9 +24,12 @@ Source: review 426 (раунды 2–4), 427, 437 и implementer 439, 2026-12-25
 
 - [ ] Test-ы на каждый пункт, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 9 changed test files and linked-texts.test.ts exit 0; the same tests against the code of main: exit 1, 51 failed · mac - · b744c106223f617b0d7b3c70dd9fe0194ad277b2
+  - evidence: review pass · PR #3478 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 - [ ] Прежние test-ы Masking зелёные, mutant-ы красные. Время на длинных текстах не выросло. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 150 test files that touch Masking and Needs you exit 0, 6973 passed; 60 of 61 mutants red, the other one is equivalent; `pnpm typecheck` exit 0 · mac - · b744c106223f617b0d7b3c70dd9fe0194ad277b2
+  - evidence: review pass · PR #3478 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3478 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

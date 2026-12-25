@@ -1,7 +1,8 @@
 # 463 — Autopilot не пишет в `.scratch`, когда в пути Project-а есть «й», и остатки батча 41
 
 Type: task
-Status: claimed 2026-12-25T19:15Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/463
 Blocked by: 442
 Source: review 442 и сборка батча 40, 2026-12-25
@@ -22,6 +23,7 @@ Source: review 442 и сборка батча 40, 2026-12-25
 - [x] Прежние test-ы политики и guard-а зелёные, mutant-ы красные. `docs/features/auto-approval.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 12 neighbour test files with guard-policy-parity exit 0; `bash harness/hooks/tests/guard-areas.test.sh` exit 0; `pnpm typecheck` exit 0; 15 mutants red · mac - · 42267165ddc30a4fb3aaf25b209eb7a380f03d67
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3481 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

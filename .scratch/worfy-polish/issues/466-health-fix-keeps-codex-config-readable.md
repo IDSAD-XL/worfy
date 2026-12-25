@@ -1,7 +1,8 @@
 # 466 — Health check: Fix не портит config.toml Codex, и строки говорят причину один раз
 
 Type: task
-Status: claimed 2026-12-25T19:19Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/466
 Blocked by: None
 Source: остатки review 357, 388 и 452, 2026-12-24 и 2026-12-25, перечитаны в коде 053d5a4f8; test-ов ещё нет
@@ -34,6 +35,7 @@ Source: остатки review 357, 388 и 452, 2026-12-24 и 2026-12-25, пер�
 - [x] Прежние test-ы папок аккаунтов и Health check зелёные, mutant-ы красные. `docs/features/vendors.md` и `docs/features/onboarding.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 55 test files of the touched modules exit 0, 13 mutants red · mac - · 8699e8e04f865481bc07bd159a998e3bf31ed280
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3470 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

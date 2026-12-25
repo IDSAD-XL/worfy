@@ -1,7 +1,8 @@
 # 468 — Два подключения сразу не теряют поиск одного из Project-ов
 
 Type: task
-Status: claimed 2026-12-25T19:20Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/468
 Blocked by: None
 Source: остатки scan-а First run и ticket-а 387, 2026-12-24, перечитаны в коде 053d5a4f8; test-а ещё нет
@@ -27,7 +28,9 @@ Source: остатки scan-а First run и ticket-а 387, 2026-12-24, пере�
 - [ ] Прежние test-ы qmd зелёные на Mac, Linux и Windows, mutant-ы красные. Lock, оставленный убитым процессом, не держит следующий запуск. `docs/features/harness.md` говорит то же, что код.
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh` and `project-connect.test.sh` exit 0 on the Mac; `pnpm typecheck` exit 0; 14 mutants red; Linux and Windows are left to CI · mac - · a84232da931326736e755001c9811c814c964dd8
   - evidence: test-run pass · after review: `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` and `plugin-neutral.test.sh` exit 0 on the Mac; `pnpm typecheck` exit 0; eslint of the changed files exit 0 · mac - · e00426becb65b127e92b01503950a9ede08384e8
+  - evidence: review pass · PR #3476 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3476 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

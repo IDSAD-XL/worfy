@@ -1,7 +1,8 @@
 # 467 — «Add project» в окне Linked machine переживает обрыв связи
 
 Type: task
-Status: claimed 2026-12-25T19:21Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/467
 Blocked by: None
 Source: остаток ticket-а 435, 2026-12-25 («исправление — отдельный ticket»), перечитан в коде 053d5a4f8
@@ -28,6 +29,7 @@ Source: остаток ticket-а 435, 2026-12-25 («исправление — �
 - [x] Прежние test-ы «Add project» и связи зелёные, mutant-ы красные. `docs/features/link.md` и `docs/features/projects.md` больше не называют это пределом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 143 test files of the touched modules: 142 green, add-project-machine.test.tsx green after its storage is cleared between tests (exit 0); 28 mutants red, `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 82fb0a778f2f0aef1f9bd6a4abff2239a8fefa31
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3474 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

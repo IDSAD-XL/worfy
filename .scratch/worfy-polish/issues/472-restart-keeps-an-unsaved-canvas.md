@@ -1,7 +1,8 @@
 # 472 — Перезапуск ради Update не теряет Canvas, который не записался
 
 Type: task
-Status: claimed 2026-12-25T20:07Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/472
 Blocked by: 464
 Source: review ticket-а 464 (PR #3471), прочитано в коде 053d5a4f8; test-а ещё нет
@@ -28,6 +29,7 @@ Source: review ticket-а 464 (PR #3471), прочитано в коде 053d5a4f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 187 test files of the touched modules exit 0; 22 mutants red; `pnpm typecheck` exit 0; updates.md, canvas.md and storage-and-diagnostics.md read against the code · mac - · 9b6c07d54456e43af9d7333e9869eb6e4912c9b1
   - evidence: test-run pass · after review round 1: 187 test files of the touched modules, 6786 passed and 1 red under load (docs-folder-later.test.ts, a folder watcher outside this change; 6 of 6 green alone); the changed tests ten times exit 0; 23 more mutants red; typecheck and eslint exit 0 · mac - · bcf5e837629e4797a412f2c88a3c38995fcfb4b7
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3480 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 473 — Окно не повторяет слова, не ведёт на чужой PR и не теряет место
 
 Type: task
-Status: claimed 2026-12-25T20:13Z
+Status: done 2026-12-25T22:21Z
+PR: #3482
 Branch: worfy-polish/473
 Blocked by: 469
 Source: остатки review ticket-ов 452, 458, 465, 466, 469 и 471, перечитаны в коде 053d5a4f8 и в ветке worfy-polish/469; test-ов ещё нет
@@ -27,6 +28,7 @@ Source: остатки review ticket-ов 452, 458, 465, 466, 469 и 471, пер
 - [x] Прежние test-ы этих окон зелёные, mutant-ы красные; изменённые тексты сверены с `test/e2e` и `docs/features`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance test/unit/adr-section test/unit/epic-overview test/unit/epic-returns test/unit/health test/unit/palette test/unit/settings-health test/unit/sidebar test/unit/ticket-path test/unit/assistant-summary test/unit/assistant-schedule test/contract/first-run-checks test/contract/health` exit 0 · mac - · 44af651454a4bbcaba842553f4b1b2f314ac38e9
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3477 · - - · 107d5c6e28b7571157e68f3e491dc733311350c6
 
 ## Где в коде
 
