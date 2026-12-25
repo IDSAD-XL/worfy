@@ -155,8 +155,8 @@ export const updateStateSchema = z.object({
    * The continuations after a restart at a Wave boundary that wait for the lift of their Project's pause (worfy-polish
    * ticket 183), one per Project: the Epic, and the version and the time (ms) of the restart that caused them. `settled`:
    * it will not go (a person worked in the Orchestrator meanwhile); kept so that its restart does not bring it back.
-   * `failed`: that restart did not install the Update, or the build that replaced it failed and no restart came (`at`:
-   * when that was seen); the continuation says so (worfy-polish ticket 447).
+   * `failed`: that restart did not install the Update, or no restart came, as WaveBoundary.letGo of
+   * src/main/update/wave-boundary.ts has it (`at`: when that was seen); the continuation says so (worfy-polish ticket 447).
    */
   waveHeld: z
     .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative(), settled: z.literal(true).optional(), failed: z.literal(true).optional() }))

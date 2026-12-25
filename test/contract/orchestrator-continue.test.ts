@@ -1198,6 +1198,32 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
       expect(next.messages()[0]).toMatch(/^Continue from where you stopped/u)
     })
 
+    it('a paused Project: nothing is opened, and no previous process looked for, until the lift; another Update meanwhile keeps the wait (worfy-polish ticket 447, review)', async () => {
+      const sessionId = await quitWaiting(true)
+      const first = await startAgain()
+      const paused = async (value: boolean): Promise<void> => {
+        const { projectStore } = await import('../../src/main/projects/store')
+        projectStore().setPaused(PROJECT, value)
+      }
+      await paused(true)
+      await first.wiring.continueAfterRestart()
+      expect(first.wiring.sharedOrchestrators().liveSession(PROJECT)).toBeNull()
+      const { setAppQuitGrace } = await import('../../src/main/quit-grace')
+      setAppQuitGrace({ leave: () => Promise.resolve() } as never)
+      const { quitForUpdate } = await import('../../src/main/ipc/update')
+      quitForUpdate()
+
+      const next = await startAgain()
+      await next.wiring.continueAfterRestart()
+      expect(next.wiring.sharedOrchestrators().liveSession(PROJECT)).toBeNull()
+      expect(next.wait()).toBeNull()
+      await paused(false)
+      await until(() => next.wait() !== null, 'the wait after the lift')
+      expect(next.wait()).toEqual({ kind: 'limits', window: 'seven_day', until: RESET_MS + RESUME_MARGIN_MS })
+      expect(next.wiring.sharedOrchestrators().liveSession(PROJECT)?.sdkId).toBe(sessionId)
+      expect(next.messages()).toEqual([])
+    })
+
     it('a person who quits ends the wait; so do an hour before the next start, Auto-continue turned off, and another session by then', async () => {
       const sessionId = await quitWaiting(false)
       const { changeUpdateState, readUpdateState, updateStateFile } = await import('../../src/main/update/state')

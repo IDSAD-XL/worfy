@@ -60,10 +60,10 @@ import { claudeHome } from '../storage/paths'
 import { claudeHomes, homesKnown } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
-import { keepsLimitsWaits, takeLimitsWaits } from '../update/limits-waits'
+import { keepsLimitsWaits, takeLimitsWaits, type KeptLimitsWait } from '../update/limits-waits'
 import { restartFile, restartRecordSchema, sameCommit } from '../update/restart'
 import { updateDir, updateStateFile } from '../update/state'
-import { boundaryMessageOver, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
+import { boundaryMessageOver, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
 import { harnessScriptCommand } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
 import type { WorkflowHub } from '../workflow/watch'
@@ -381,12 +381,13 @@ export function sharedOrchestratorContinue(): OrchestratorContinue {
     })
     app.on('will-quit', () => made.stop())
     // What a restart of worfy into an Update keeps, by the Vendor's id of the session: worfy's own ends with this run.
-    keepsLimitsWaits(() =>
-      made.limitsWaits().flatMap((wait) => {
+    keepsLimitsWaits(() => {
+      const now = made.limitsWaits().flatMap((wait) => {
         const sessionId = sharedRegistry().get(wait.sessionId).sdkId
         return sessionId === null ? [] : [{ ...wait, sessionId }]
-      }),
-    )
+      })
+      return [...now, ...pausedLimitsWaits.filter((wait) => !now.some(({ projectId }) => projectId === wait.projectId))]
+    })
     continuer = made
   }
   return continuer
@@ -648,6 +649,7 @@ export async function continueAfterRestart(): Promise<void> {
       restart: async () => waveRestart(updateDir(), (await import('../ipc/update')).appRunning().commit),
       continued: (projectId, now) => waveContinuedOf(updateStateFile(), projectId, now),
       note: (projectId, at) => noteWaveContinued(updateStateFile(), projectId, at),
+      forget: (projectId, at) => forgetWaveContinued(updateStateFile(), projectId, at),
       held: () => heldWaves(updateStateFile()),
       hold: (held) => {
         holdWave(updateStateFile(), held)
@@ -682,6 +684,11 @@ export async function continueAfterRestart(): Promise<void> {
   const follow = (): (() => void)[] => [
     observe(),
     projects.onChange(() => {
+      const waits = takeLiftedLimitsWaits()
+      if (waits.length > 0) {
+        working += 1
+        void waitOnForLimits(waits, hasWorked).finally(settle)
+      }
       for (const projectId of continuity.heldProjects()) lift(projectId)
     }),
   ]
@@ -690,15 +697,16 @@ export async function continueAfterRestart(): Promise<void> {
   /** Nothing is held any more: they are followed no longer. */
   const settle = (): void => {
     working -= 1
-    if (working > 0 || continuity.heldProjects().length > 0) return
+    if (working > 0 || continuity.heldProjects().length > 0 || pausedLimitsWaits.length > 0) return
     finishing.clear()
     for (const unfollow of followed.splice(0)) unfollow()
   }
+  const hasWorked = (projectId: string): boolean => worked.has(projectId)
   const run = async (): Promise<void> => {
     try {
       report(await continuity.run())
     } finally {
-      await waitOnForLimits((projectId) => worked.has(projectId))
+      await waitOnForLimits(takeLimitsWaits(updateStateFile(), appNow() - CONTINUE_WITHIN_MS), hasWorked)
     }
   }
   const ran = run()
@@ -723,20 +731,38 @@ export async function continueAfterRestart(): Promise<void> {
   }
 }
 
+/** The waits for the Limits of paused Projects (waitOnForLimits); a restart into an Update before the lift keeps them again. */
+let pausedLimitsWaits: readonly KeptLimitsWait[] = []
+
+/** Takes those whose Project is paused no more. */
+function takeLiftedLimitsWaits(): readonly KeptLimitsWait[] {
+  const all = pausedLimitsWaits
+  const paused = (wait: KeptLimitsWait): boolean => projectStore().find(wait.projectId) !== undefined && projectStore().paused(wait.projectId)
+  pausedLimitsWaits = all.filter(paused)
+  return all.filter((wait) => !pausedLimitsWaits.includes(wait))
+}
+
 /**
  * The Orchestrators that waited for the Limits when worfy restarted itself into an Update wait on (worfy-polish ticket
  * 447): each is opened, as it was before the restart, and gets its continuation at the time it waited for. Not one that
  * `worked` since — the end of that turn decides —, whose Wave the pause holds, or that opens on another session; nor any
- * when the restart was more than an hour ago, as for a turn cut off.
+ * when the restart was more than an hour ago, as for a turn cut off (takeLimitsWaits). In a paused Project nothing is
+ * opened, and the previous process of the Session neither waited for nor stopped, until the lift.
  */
-async function waitOnForLimits(worked: (projectId: string) => boolean): Promise<void> {
+async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projectId: string) => boolean): Promise<void> {
   const projects = projectStore()
-  for (const wait of takeLimitsWaits(updateStateFile(), appNow() - CONTINUE_WITHIN_MS)) {
+  for (const wait of waits) {
     const { projectId, sessionId, vendor } = wait
     try {
       const project = projects.find(projectId)
       if (project === undefined || worked(projectId) || !autoContinueOn(projectId)) continue
       if (heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.settled !== true)) continue
+      if (projects.paused(projectId)) {
+        pausedLimitsWaits = [...pausedLimitsWaits, wait]
+        // Made by now, so that a quit for an Update asks for them (keepsLimitsWaits).
+        sharedOrchestratorContinue()
+        continue
+      }
       const record: LiveSession = { nodeId: ORCHESTRATOR_KIND, kind: 'orchestrator', vendor, vendorSessionId: sessionId, state: 'idle', queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }
       const reason = await allPreviousGone(restartCheckParts(), record, { id: projectId, root: project.path, dataDir: projects.dataDir(projectId) })
       const session = reason === null ? await sharedOrchestrators().openSession(projectId) : null

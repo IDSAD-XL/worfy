@@ -217,6 +217,13 @@ describe('appUpdate()', { shuffle: false }, () => {
       await vi.waitFor(() => expect(waves.wentOn).toEqual(['alpha', 'beta']))
     })
 
+    it('a build set aside makes the wait look: the Orchestrators told of it go on (worfy-polish ticket 447)', () => {
+      const look = vi.spyOn(appUpdate(), 'checkWaveBoundary').mockImplementation(() => undefined)
+      restartsOptions().onDiscard?.()
+      expect(look).toHaveBeenCalledTimes(1)
+      look.mockRestore()
+    })
+
     it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {
       // The run is accepted and waits for its Orchestrator: running() is true, isUnattended() still false.
       seen.runs.set('alpha', { status: 'waiting', waitingFor: 'orchestrator', stopping: false })

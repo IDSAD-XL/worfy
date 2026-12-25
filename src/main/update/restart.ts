@@ -154,6 +154,8 @@ export function settleLastRestart({
   let lastRestart: NonNullable<UpdateState['lastRestart']> | undefined
   /** The helper said ok to an install, but another commit runs: the install did not take effect. */
   let noEffect = false
+  /** The copy that runs by its number where it has one (ticket 14), else its build version or short SHA. */
+  const runs = running === undefined ? '' : running.version === '' ? running.commit.slice(0, 7) : numberedVersion(running.version, running.number)
   if (existsSync(resultPath)) {
     let parsed: z.infer<typeof resultSchema> | undefined
     try {
@@ -170,8 +172,7 @@ export function settleLastRestart({
       lastRestart = { ok: parsed.ok, action: parsed.action, version, ...(parsed.ok || parsed.reason === undefined ? {} : { reason: parsed.reason }), ...(ours ? { at: record.at } : {}) }
       if (ours && parsed.ok && record.action === 'install' && running !== undefined && running.commit !== '' && !sameCommit(running.commit, record.sha)) {
         noEffect = true
-        // The copy that runs by its number where it has one (ticket 14), else its build version or short SHA.
-        const reason = `${running.version === '' ? running.commit.slice(0, 7) : numberedVersion(running.version, running.number)} runs instead: the new copy did not start, or was rolled back by hand`
+        const reason = `${runs} runs instead: the new copy did not start, or was rolled back by hand`
         lastRestart = { ok: false, action: 'install', version: record.version, reason, at: record.at }
       }
     }
@@ -182,6 +183,18 @@ export function settleLastRestart({
       ...state,
       previous: previous === null ? null : { version: previous.version, ...(previous.number === undefined ? {} : { number: previous.number }) },
     }
+    const wave = next.waveBoundary
+    // The wait of the Orchestrators told of this install ends with it, whatever came of it: restart.json carries their
+    // continuation, and neither a quiet nor the end of a later build is to act for this one again (worfy-polish ticket 447).
+    if (record?.action === 'install' && wave !== null && sameCommit(wave.sha, record.sha) && Date.parse(wave.at) <= Date.parse(record.at)) {
+      const known = running !== undefined && running.commit !== ''
+      if (lastRestart?.ok === true || noEffect || (known && sameCommit(running.commit, record.sha))) next = { ...next, waveBoundary: null }
+      else if (!wave.expired && (lastRestart !== undefined || known)) {
+        next = { ...next, waveBoundary: { ...wave, expired: true, failed: true } }
+        // The power went, or worfy was opened by hand before the helper was done.
+        lastRestart ??= { ok: false, action: 'install', version: record.version, reason: `the restart left no result, and ${runs} runs`, at: record.at }
+      }
+    }
     if (lastRestart === undefined) return next
     next = { ...next, lastRestart }
     if (record === undefined || (!noEffect && (!lastRestart.ok || record.action !== lastRestart.action))) return next
@@ -189,9 +202,7 @@ export function settleLastRestart({
     const done = record.action === 'install' ? record.sha : record.from.sha
     if (next.build.sha !== undefined && sameCommit(next.build.sha, done)) next = { ...next, build: { phase: 'idle' } }
     if (record.action === 'install' && !noEffect) {
-      // The Projects told of it get their continuation from restart.json: they are not told of the next Update by this one's record.
-      const waveBoundary = next.waveBoundary !== null && sameCommit(next.waveBoundary.sha, record.sha) ? null : next.waveBoundary
-      return { ...next, waveBoundary, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
+      return { ...next, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
     }
     // Spec R8: the commit rolled back from, or the one that did not take effect, is quiet until the next one.
     const available = next.available !== null && sameCommit(next.available.sha, done) ? { ...next.available, quiet: true } : next.available
@@ -257,6 +268,8 @@ export interface RestartsOptions {
   platform?: NodeJS.Platform
   /** Hears a change of `pending` and of `refused`. */
   onChange?: () => void
+  /** Hears that a ready build was set aside (`discarded` of the state): its restart does not come. */
+  onDiscard?: () => void
   now?: () => Date
   /** Calls `run` once after `ms`; answers its cancel (setTimeout by default): the pause of a wish. */
   timer?: RestartTimer
@@ -443,6 +456,7 @@ export class Restarts {
       console.warn('[update] the build that is not ahead could not be set aside', error)
     }
     this.options.onChange?.()
+    this.options.onDiscard?.()
     return { outcome: 'refused', reason }
   }
 

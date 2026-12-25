@@ -452,6 +452,7 @@ export function appUpdate(): UpdateService {
       // `update`, after the grace for the external calls; the restart helper waits for worfy's exit meanwhile.
       quit: () => appUpdate().restartBegan(() => quitForUpdate()),
       onChange: () => broadcast(appUpdate().snapshot()),
+      onDiscard: () => appUpdate().checkWaveBoundary(),
     })
     const waveBoundary = appWaveBoundary(restarts, idle)
     /** The snapshot to the windows, then the look of the wait for a Wave boundary: a build may have become ready. */

@@ -106,7 +106,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   or at a Wave boundary, or a roll back, keeps a wait for the Limits: the next start opens the Orchestrator, shows the
   line and the countdown again, asks nothing, and sends the continuation once, at the time it waited for, or at once when that has passed. It
   does not wait on when that start comes more than an hour after the restart, when Auto-continue is off by then, or when
-  the Orchestrator has worked since or runs another session. A wait to retry after an API error is not kept. While an Autopilot run owns the Orchestrator, only the run
+  the Orchestrator has worked since or runs another session. In a paused Project the Orchestrator is opened, and the wait goes on, once
+  the pause is lifted. A wait to retry after an API error is not kept. While an Autopilot run owns the Orchestrator, only the run
   retries. Outside a run worfy does not keep the Mac awake for the wait: a Mac that sleeps through the time continues
   when it wakes. With Auto-continue off a turn outside a run stops on an API error or the Limits as before.
 - In a [paused Project](projects.md#the-pause-of-a-project) a wait outside a run still counts down, but when its time comes nothing is
