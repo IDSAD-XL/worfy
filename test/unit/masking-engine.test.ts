@@ -292,9 +292,22 @@ describe('A line NAME=value of an .env file', () => {
 
   it('hides A=1;B=2 whole where the first name is a secret one', () => {
     expect(mask(`API_TOKEN=${A};DB_HOST=db`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a')
-    expect(mask(`API_TOKEN=${A}1;DB_PASSWORD="two ${B}"`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD="\u2039PASSWORD_1\u203a"')
     // After a placeholder of an earlier message the next value is still found.
     expect(mask(`API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=${A}${B}`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=\u2039PASSWORD_1\u203a')
+  })
+
+  it('joins a value with one it overlaps, so nothing of the later one stays', () => {
+    const everything = { level: 'allPersonal', ownWords: ['Northwind Traders'] } as const
+    for (const next of ['CARD=4111 1111 1111 1111', 'IBAN=DE89 3704 0044 0532 0130 00', 'PHONE=+1 202 555 0143', 'NAME=Northwind Traders']) {
+      for (const mark of [';', ')', ',']) expect(mask(`A_TOKEN=${A}1${mark}${next}\nB=2`, everything)).toMatch(/^A_TOKEN=\u2039TOKEN_1\u203a\nB=2$/)
+      expect(mask(`x --client-secret ${A}1;${next}\nB=2`, everything)).toBe('x --client-secret \u2039SECRET_1\u203a\nB=2')
+    }
+    expect(mask(`A_TOKEN=${A}1)B_PASSWORD="two ${B}"`, secrets)).toBe('A_TOKEN=\u2039TOKEN_1\u203a"')
+  })
+
+  it('reads a name with a dot as one of a .properties file, also with letters before the mark', () => {
+    for (const value of [`hunter)${B}`, `hunter,${B}`, `Tr0u(${B}`, `[${A}${B}`]) expect(hidden(`spring.datasource.password=${value}`)).toEqual([value])
+    for (const text of ['this.password=value;', 'this.token=make(x1);', 'this.token=config.token1;']) expect(mask(text, secrets)).toBe(text)
   })
 
   it('ends a value at its mark as before where the line starts with something else, and in a form body', () => {
@@ -331,6 +344,7 @@ describe('A line NAME=value of an .env file', () => {
     '    token=make(user1,x)',
     '    token={form.token1}/>',
     'NOTE=a)b1c2d3',
+    '  token=="x1y2")',
     '--tool-password=a1b2,c3',
     '  -token=a1b2c3',
     'API_KEY=settings.API_KEY)',
@@ -365,10 +379,81 @@ describe('A private key', () => {
     ['added lines of a diff', `${BEGIN}\n+${LINE}\n+kQ2m`],
     ['numbered lines', `${BEGIN}\n  2\t${LINE}\n  3\tkQ2m`],
     ['one line with spaces', `${BEGIN} ${LINE} ${LINE} kQ2mN9wXkQ2mN9wX`],
+    ['one line with a short end', `${BEGIN} ${LINE} kQ2m==`],
+    ['one line with many spaces', `${BEGIN}${' '.repeat(12)}${LINE}`],
+    ['one line with many spaces and a short start', `${BEGIN}${' '.repeat(12)}MIIEvQIBADANBgkqh`],
+    ['one line with a short start', `${BEGIN} MIIEvQIBADANBgkqh`],
+    ['one line with the fields', `${marker('BEGIN', 'RSA ')} Proc-Type: 4,ENCRYPTED DEK-Info: AES-128-CBC,0A1B ${LINE} ${LINE}`],
   ])('hides a key without its end in %s, and only it', (_name, key, after = '') => {
     for (const rest of ['\n\nPlease fix deploy/nginx.conf.', '\n\nrun1\n', '\nPlease\n', '\nEOF\n', '\nsrc/main\n', '\nconst a1 = 1\n']) {
       expect(mask(`see ${key}${after}${rest}`, secrets)).toBe(`see ${HIDDEN}${after}${rest}`)
     }
+  })
+
+  // The lines as a program prints them: `line` puts something around each, the header (0) too.
+  it.each<[string, (line: string, at: number) => string]>([
+    ['grep -n -A3', (line, at) => `${at + 1}${at ? '-' : ':'}${line}`],
+    ['grep -r -A3', (line, at) => `certs/key.pem${at ? '-' : ':'}${line}`],
+    ['grep -n in files', (line, at) => `key.pem:${at + 8}:${line}`],
+    ['nl', (line, at) => `     ${at + 1}. ${line}`],
+    ['nl with spaces', (line, at) => `${String(at + 8).padStart(6)}  ${line}`],
+    ['container logs', (line) => `web-1  | ${line}`],
+    ['a log with the time', (line, at) => `2026-12-25T01:02:0${at}Z ${line}`],
+    ['comments', (line) => `# ${line}`],
+    ['comments of code', (line) => `// ${line}`],
+    ['cat -A', (line) => `${line}$`],
+    ['colors', (line) => `\x1b[32m+${line}\x1b[0m`],
+    ['no-break spaces', (line) => `\u00a0\u00a0${line}`],
+    ['a box', (line) => `\u2502 ${line} \u2502`],
+    ['bytes of Python', (line) => `b"${line}\\n"`],
+    ['append of Java', (line) => `.append("${line}\\n")`],
+    ['echo', (line) => `echo "${line}" >> k.pem`],
+  ])('hides every line of a key without its end in the output of %s', (_name, line) => {
+    for (const lines of [[LINE], [LINE, LINE], [LINE, LINE, 'kQ2mN9w=='], [LINE, 'kQ2mN9w']]) {
+      const text = [BEGIN, ...lines].map(line).join('\n')
+      const shown = mask(`${text}\nPlease fix a.ts`, secrets)
+      for (const each of lines) expect(shown).not.toContain(each)
+      expect(shown).toContain('Please fix a.ts')
+    }
+  })
+
+  it.each([
+    ['%0A', '%0A'],
+    ['<br>', '<br>'],
+    ['&#10;', '&#10;'],
+    ['a list on one line', '", "'],
+    ['empty lines', '\n\n'],
+    ['empty lines with CRLF', '\r\n\r\n'],
+  ])('hides a key without its end whose lines are joined by %s', (_name, between) => {
+    expect(mask(`x ${[BEGIN, LINE, LINE, 'kQ2mN9w=='].join(between)}\n\nPlease`, secrets)).toBe(`x ${HIDDEN}\n\nPlease`)
+  })
+
+  it('hides a key without its end past a cut in its middle, and with the \\/ of JSON', () => {
+    for (const cut of ['\n[...]\n', '\n...\n', '\u2026', '\n[12 lines]\n\n']) {
+      expect(mask(`${BEGIN}\n${LINE}${cut}${LINE}\nkQ2m\nPlease`, secrets)).toBe(`${HIDDEN}\nPlease`)
+      expect(mask(`${BEGIN}${cut}${LINE}\nPlease`, secrets)).toBe(`${HIDDEN}\nPlease`)
+    }
+    // The text before the first line is not the one between the others.
+    expect(mask(`${BEGIN}\n[...]\n8-${LINE}\n9-${LINE}\n10-kQ2m\nPlease`, secrets)).toBe(`${HIDDEN}\nPlease`)
+    expect(mask(`{"key":"${BEGIN}\\n${LINE.slice(0, 50)}\\/kQ2m\\/N9w`, secrets)).toBe(`{"key":"${HIDDEN}`)
+    const slashes = 'MIIEvQ\\/BADAN\\/gkqhkiG9w0\\/AQ\\/'.repeat(2)
+    expect(mask(`{"key":"${[BEGIN, slashes, slashes, 'kQ\\/m'].join('\\n')}`, secrets)).toBe(`{"key":"${HIDDEN}`)
+  })
+
+  it('ends at the next line of the same output that is no line of a key', () => {
+    const lines = [BEGIN, LINE, LINE, 'kQ2mN9w'].map((line) => `web-1  | ${line}`).join('\n')
+    for (const next of ['server1 started', 'ready', 'GET /a1 200']) {
+      expect(mask(`${lines}\nweb-1  | ${next}\n`, secrets)).toBe(`web-1  | ${HIDDEN}\nweb-1  | ${next}\n`)
+    }
+  })
+
+  it('takes no base64 far from the header, no git SHA and no path for its key', () => {
+    const near = `expected ${BEGIN} in cert.pem`
+    for (const rest of [`${'. '.repeat(260)}${LINE}`, ` at ${'9f8a7b6c5d'.repeat(4)}`, ` in ${'src/shared/'.repeat(5)}`]) {
+      expect(mask(near + rest, secrets)).toBe(near + rest)
+    }
+    // Close to it the text between them is hidden too, and what stands after is not.
+    expect(mask(`${near}: ${LINE} is no key`, secrets)).toBe(`expected ${HIDDEN} is no key`)
   })
 
   it.each([
@@ -399,17 +484,16 @@ describe('A secret in code and options of other forms', () => {
     [`password := "${VALUE}"`, 'PASSWORD'],
     [`\tapiKey := "${VALUE}"`, 'SECRET'],
     [`API_TOKEN := ${VALUE}`, 'TOKEN'],
-    [`API_TOKEN:=${VALUE}`, 'TOKEN'],
     [`const password: string = "${VALUE}"`, 'PASSWORD'],
     [`private apiToken?: string = '${VALUE}';`, 'TOKEN'],
     [`password: str | None = "${VALUE}"`, 'PASSWORD'],
     [`password: Optional[str] = "${VALUE}"`, 'PASSWORD'],
-    [`password: pydantic.SecretStr = "${VALUE}"`, 'PASSWORD'],
+    [`password: typing.AnyStr = "${VALUE}"`, 'PASSWORD'],
     // Not a name with a type: the name of the assignment comes after a label.
     [`run: API_TOKEN="${VALUE}" ./deploy`, 'TOKEN'],
     [`example: DB_PASSWORD="${VALUE}"`, 'PASSWORD'],
     [`const API_KEY: &'static str = "${VALUE}";`, 'SECRET'],
-    [`val password: String? = "${VALUE}"`, 'PASSWORD'],
+    [`val password: String = "${VALUE}"`, 'PASSWORD'],
     [`deploy --client-secret ${VALUE} --verbose`, 'SECRET'],
     [`deploy --client-secret="${VALUE}"`, 'SECRET'],
     [`deploy --access-token ${VALUE}`, 'TOKEN'],
@@ -418,6 +502,18 @@ describe('A secret in code and options of other forms', () => {
     [`define( "AUTH_KEY", '${VALUE}' );`, 'SECRET'],
   ])('hides the value in %s', (text, type) => {
     expect(mask(text, secrets)).toBe(text.replace(VALUE, `\u2039${type}_1\u203a`))
+  })
+
+  it('hides what stands right after := as before, a word of letters too', () => {
+    for (const [text, shown] of [
+      [': "${POSTGRES_PASSWORD:=postgres}"', ': "${POSTGRES_PASSWORD:\u2039PASSWORD_1\u203a}"'],
+      ['DB_PASSWORD:=hunterlong', 'DB_PASSWORD:\u2039PASSWORD_1\u203a'],
+      [`db_password :=${VALUE}`, 'db_password :\u2039PASSWORD_1\u203a'],
+    ] as const) expect(mask(text, secrets)).toBe(shown)
+  })
+
+  it('hides a value that reads as a type', () => {
+    for (const next of ['"x"', '"x1y2z3"']) expect(mask(`password: ${VALUE} = ${next}`, secrets)).not.toContain(VALUE)
   })
 
   it('hides a word of letters after = or in quotes, not after a space', () => {

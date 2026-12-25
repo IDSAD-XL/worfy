@@ -42,15 +42,21 @@ inline code is a part of the password, and so is one at the end when the passwor
 
 **A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
 goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start, in the
-middle and at its end, and so are `>` and `/` at its end. `export`, spaces and the mark of a diff, a list, a comment or a quotation may stand before the
-name. A quote, a backtick or `…` at the end stays in the text. `A_TOKEN=1234;B=2` is hidden whole; for a name in lower
-case, as in a form body, `password=…&user=bob` ends before `&user=`. References and code stay: `TOKEN=$X;export TOKEN`,
+middle and at its end, and so are `>` and `/` at its end. `export`, spaces and the mark of a diff, a list, a comment or a
+quotation may stand before the name. A quote, a backtick or `…` at the end stays in the text. `A_TOKEN=1234;B=2` is hidden whole, and so is a value that
+starts inside it and goes on after a space, such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a
+form body, `password=…&user=bob` ends before `&user=`; and as such a line may be code, the value is not hidden when it has
+letters only before the first mark (`password=value,other)`) or a bracket that opens. A name with a dot, as in a
+`.properties` file, has the first of these two rules only. References and code stay: `TOKEN=$X;export TOKEN`,
 `API_KEY=os.environ["API_KEY"]`. Anywhere else a value without quotes after a name ends at the first of those marks.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
-the lines after it that read as a key: base64 and the fields of an encrypted key, also in a string with `\n`, in a diff
-and with line numbers. The text after them stays, and so does a header named in a sentence or in code with no key after
-it.
+the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
+base64 of 40 characters or more, whatever stands before it (the `2-` of `grep -n`, the name of a container, a time,
+`[...]`), as long as that piece starts within 500 characters of the header or of the piece before it, and before the next
+`-----BEGIN`. The price: the text between them is hidden too, so a sentence that names the header and has such base64
+close after it loses the words between the two. A git SHA is no such piece. The text after the key stays, and so does a
+header with no key after it.
 
 **A secret in code and in options.** Also hidden: a quoted value after `:=` (`password := "…"`) and after a type
 (`password: string = "…"`), the value of PHP's `define('DB_PASSWORD', '…')`, and of `--client-secret`, `--db-password`,

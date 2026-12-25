@@ -818,6 +818,7 @@ describe('Masking time on long lines', () => {
     ['types with no value', 'token: A<A<A'],
     ['defines', "define('A_TOKEN', '\\'"],
     ['private key headers', `-----BEGIN ${'PRIV'}ATE KEY-----\\n`],
+    ['private key headers with a prefixed body', `-----BEGIN ${'PRIV'}ATE KEY-----\n2-${'MIIEvQ'.repeat(8)}\n`],
     ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
@@ -841,7 +842,11 @@ describe('Masking time on long lines', () => {
     ['a value of names after commas', 'a_token=x1', ',a.a'],
     ['a dotted value', 'A_TOKEN=a', '.a'],
     ['a call', 'A_TOKEN=a(', 'a,'],
+    ['zeros of a printf conversion', 'A_TOKEN=%', '0'],
+    ['zeros after an option', '--token %', '0'],
     ['a body of a private key', `-----BEGIN ${'PRIV'}ATE KEY-----\n`, `${'MIIEvQ'.repeat(10)}\n`],
+    ['pieces of a private key', `-----BEGIN ${'PRIV'}ATE KEY-----`, `\n2-${'MIIEvQ'.repeat(10)}`],
+    ['escaped slashes after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\\/'],
     ['a body on one line', `-----BEGIN ${'PRIV'}ATE KEY-----\n`, 'MIIEvQ'],
     ['empty lines after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\n'],
     ['backslashes after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\\'],
