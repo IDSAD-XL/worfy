@@ -26,8 +26,10 @@ Source: глубокий review окон (Opus, Fable; пункты 1 и 3 на�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления. Черновик одного Project-а, Ticket-а и Machine не виден в другом.
-- [ ] Прежние test-ы окон зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления. Черновик одного Project-а, Ticket-а и Machine не виден в другом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 15 changed test files: 571 of 572 green; the one red, "the store keeps the live summary" in product-transcript.test.tsx, is an older test that keeps its state between repeats; each of the 8 points red before its fix · mac - · 1dd9f94992437017d0f72506fe2fac7f2ce5f57e
+- [x] Прежние test-ы окон зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 230 test files of the touched modules: 5357 tests, exit 0; 65 of 66 mutants red, one equivalent; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1dd9f94992437017d0f72506fe2fac7f2ce5f57e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -38,3 +40,30 @@ Source: глубокий review окон (Opus, Fable; пункты 1 и 3 на�
 
 - Пункт 3: Settings закрывает без вопроса ещё один путь, Help ▸ worfy Guide (`src/renderer/guide/store.ts:39-42`, `:81`): вопрос о правках Pipeline нужен и там.
 - Пункт 1, Acceptance: слова владельца держит ticket 457 (по тексту пункта, не по одному номеру). Возьми его ветку, если она уже есть, и не меняй её правило.
+
+## Итог
+
+Все восемь пунктов подтвердились красными test-ами и исправлены.
+
+1. **Acceptance.** Слова решения лежат в store окна по Project, Epic и номеру Ticket-а, внутри по тексту пункта (правило ticket-а 457 не изменилось). Они переживают другую строку, свёрнутую группу и уход строки в другую группу и
+   уходят, когда main принял решение, если за это время их не меняли. В списке у отвергнутой строки стоит «Refused», причина в tooltip.
+2. **Assistant.** Форма карточки нового Schedule одна на Waits и Chat, пока предложение ждёт.
+3. **Settings → Pipeline.** Esc, Close, другой раздел, Help ▸ worfy Guide и Keyboard Shortcuts спрашивают «Close without saving your edits?». Набранное во время Save остаётся, «Saved.» видно только над записанной формой, «Try again»
+   пишет форму, какой она стоит сейчас. Reload после конфликта по-прежнему выбрасывает правки: это явная кнопка.
+4. **Project settings.** Выбранный и не применённый Vendor account считается правкой: Save сохраняет остальное, оставляет окно открытым и говорит, что нажать; Esc спрашивает; вкладка Integrations выбор не теряет.
+5. **Epic overview.** Набранное, пока идёт «Done», остаётся в открытом разделе над только что записанной версией. Если записанный текст разделился на несколько разделов, поздний текст показан рядом как `Your text`.
+6. **Add integration.** Щелчок мимо ничего не делает, Esc, Cancel и «← Catalogue» спрашивают; так же Rename, Choose tools и окно token. Token остаётся в состоянии формы. Пока main добавляет Integration, Esc и Cancel закрывают окно без
+   вопроса, как раньше.
+7. **Сообщения.** Edit profile при отказе gh говорит, что ничего не меняется; строка о конфликте Profile уходит после Reload; отказ открыть Orchestrator из Project panel — toast.
+8. **Чат.** Отказы «Send queued», «×», Hide, Show hidden Subagents и «Remove binding» в rail — toast. «Remove binding» на экране read-only неактивна с подсказкой. Неудачный `agent.controls` повторяется через 1 s, потом вдвое реже, до раза
+   в минуту.
+
+Что стоит знать:
+
+- Черновики пунктов 1 и 2 живут в памяти окна: закрытие и перезагрузка их стирают. На диск ничего нового не пишется.
+- Не менялись, потому что ticket их не называет: отказы Pull requests и Pipeline из Project panel и отказ «Remove binding» в меню Canvas по-прежнему только в console; неудачная загрузка MCP не повторяется.
+- Вне списка файлов поручения, но названы в пунктах 7 и 8: `src/renderer/project-panel/` и `src/renderer/claude-home/subagents.ts`.
+
+Проверено: 230 файлов test-ов затронутых модулей (5357 test-ов) зелёные; 15 изменённых файлов с `--repeats 9` зелёные, кроме одного прежнего test-а в `test/unit/product-transcript.test.tsx` («the store keeps the live summary…»): он пишет в
+общий store под постоянным id, и каждый повтор видит события прошлого. 66 mutant-ов: 65 красные, один равносилен исходному коду. `pnpm typecheck`, eslint изменённых файлов и `node scripts/check-feature-docs.mjs` — exit 0. Вид проверен на
+снимках настоящих компонентов в headless Chromium, в светлой и тёмной теме. Не проверялись окно Electron, e2e, настоящая Linked machine, настоящие Claude Code и Codex, Windows. gate fast не запускался: полный run делает CI.
