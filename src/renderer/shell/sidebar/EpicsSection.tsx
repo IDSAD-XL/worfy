@@ -9,10 +9,12 @@ import { useNow } from '../../limits/useLimits'
 import { ageText } from '../../pr-inbox/usePrInbox'
 import { readableReason, windowMachine } from '../../ipc'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
+import { setView, useNavigation } from '../../session/navigation'
 import { setAppSettings, useAppSettings } from '../../settings/useAppSettings'
 import { Chip } from '../../theme/Chip'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { projectsInScope, useSidebarScope } from '../sidebar-scope'
+import type { ShellView } from '../Toolbar'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
 import { arrangeEpics, olderFoldKey, type EpicRow } from './epics-order'
 import '../../canvas/epic-frame.css'
@@ -143,12 +145,12 @@ function useOlderFold(projectId: string | undefined): [boolean, () => void] {
   return [folded, toggle]
 }
 
-function EpicButton({ row, now, onFocus, onOpen }: { row: EpicRow; now: number; onFocus: () => void; onOpen: () => void }) {
+function EpicButton({ row, now, onFocus, onOpen }: { row: EpicRow; now: number; onFocus: (press: number) => void; onOpen: () => void }) {
   const { epic, tickets, lastWork } = row
   const progress = progressOf(tickets)
   const when = lastWork === null ? null : new Date(lastWork)
   return (
-    <button type="button" className="w-row" style={styles.row} data-testid="sidebar-epic" data-epic={epic.epic} title={epic.title ?? epic.epic} onClick={onFocus} onDoubleClick={onOpen}>
+    <button type="button" className="w-row" style={styles.row} data-testid="sidebar-epic" data-epic={epic.epic} title={epic.title ?? epic.epic} onClick={(event) => onFocus(event.detail)} onDoubleClick={onOpen}>
       <span className="w-mono" style={styles.name}>
         {epic.epic}
       </span>
@@ -199,7 +201,8 @@ interface ProjectEpicsProps {
   active: boolean
   /** Under «All» with more than one Project: the Project's name above its Epics. */
   named: boolean
-  onFocus: (project: ProjectView, epic: string) => void
+  /** A click on the row; `press` counts the clicks of one double click (`event.detail`), 0 from the keyboard. */
+  onFocus: (project: ProjectView, epic: string, press: number) => void
   /** A double click on the row: the Epic overview (worfy-epic-overview ticket 05). */
   onOpen: (project: ProjectView, epic: string) => void
 }
@@ -225,7 +228,7 @@ function ProjectEpics({ project, active, named, onFocus, onOpen }: ProjectEpicsP
     const { recent, older } = arrangeEpics(model.epics, model.tickets, now, after)
     const item = (row: EpicRow) => (
       <li key={row.epic.epic}>
-        <EpicButton row={row} now={now} onFocus={() => onFocus(project, row.epic.epic)} onOpen={() => onOpen(project, row.epic.epic)} />
+        <EpicButton row={row} now={now} onFocus={(press) => onFocus(project, row.epic.epic, press)} onOpen={() => onOpen(project, row.epic.epic)} />
       </li>
     )
     list = (
@@ -266,32 +269,44 @@ export default function EpicsSection() {
   const project = activeProject(state)
   const scope = useSidebarScope((store) => store.scope)
   const [failure, setFailure] = useState<string | null>(null)
+  /** The view on screen before the first click of a double click: that click shows the Canvas. */
+  const viewBefore = useRef<ShellView>('canvas')
   const onFocus = useCallback(
-    (of: ProjectView, epic: string) => {
+    (of: ProjectView, epic: string, press: number) => {
       setFailure(null)
-      if (of.id === project?.id) {
+      if (press < 2) viewBefore.current = useNavigation.getState().view
+      // The Epic is on the Canvas, and the window may show another view (worfy-polish ticket 451).
+      const show = () => {
+        setView('canvas')
         focusEpic(of.id, epic)
+      }
+      if (of.id === project?.id) {
+        show()
         return
       }
       // The Canvas of the other Project takes the request once it shows (canvas/sources/epics.ts).
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) focusEpic(of.id, epic)
+        if (refused === undefined) show()
         else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],
   )
-  // The Epic overview over the main area, after opening the Project when it is another one: both clicks of the double
-  // click have already asked the Canvas to centre on the Epic, so Esc goes back to it.
+  // The Epic overview over the main area, after opening the Project when it is another one. Both clicks of the double
+  // click have shown the Canvas; Esc goes back to the view before them, where the person was.
   const onOpen = useCallback(
     (of: ProjectView, epic: string) => {
       setFailure(null)
-      if (of.id === project?.id) {
+      const open = () => {
+        setView(viewBefore.current)
         openEpicOverview(of.id, epic)
+      }
+      if (of.id === project?.id) {
+        open()
         return
       }
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) openEpicOverview(of.id, epic)
+        if (refused === undefined) open()
         else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },

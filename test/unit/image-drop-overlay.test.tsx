@@ -150,6 +150,22 @@ describe('a paste on the Canvas', () => {
   })
 })
 
+describe('a paste under focus mode (worfy-polish ticket 451)', () => {
+  it('is not the Canvas\'s while the layer covers it; it is again once focus mode is left', async () => {
+    const { setFocusActive } = await import('../../src/renderer/focus/focus-state')
+    render(<ImageDrop />)
+    setFocusActive(true)
+    try {
+      expect(paste(document.body).defaultPrevented).toBe(false)
+      expect(env.added).toEqual([])
+    } finally {
+      setFocusActive(false)
+    }
+    expect(paste(document.body).defaultPrevented).toBe(true)
+    expect(env.added).toHaveLength(1)
+  })
+})
+
 describe('a drop on the Canvas', () => {
   it('on the empty plane makes the Nodes where the files were let go', () => {
     render(<ImageDrop />)

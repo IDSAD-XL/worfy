@@ -28,7 +28,7 @@
 // does not keep (`done-shelf`, ../nodes/DoneShelfNode.tsx). A click on the chip opens the frame, as
 // its collapse button does, and the frame goes to the end of the strip's order.
 import { useEffect, useMemo, useRef } from 'react'
-import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { useReactFlow, useStore, useStoreApi } from '@xyflow/react'
 import { create } from 'zustand'
 import { DONE_SHELF_ID, DONE_SHELF_KIND, EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_KIND, EPIC_FRAME_KIND, TICKET_KIND, epicNodeId, onThePlane, ticketNodeId } from '../../../shared/layout/derived'
 import { ZOOM_MAX, ZOOM_MIN, type Layout, type LayoutNode, type LayoutOpInput } from '../../../shared/layout/types'
@@ -773,22 +773,30 @@ export function epicPlace(nodes: readonly CanvasFlowNode[], epic: string): Rect 
   return shelf === undefined ? undefined : shelfChipRect(epicNodeId(epic), { x: shelf.position.x, y: shelf.position.y, data: shelf.data })
 }
 
-/** Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. */
+/** The requests of focusEpic already carried out: a Canvas drawn anew, back in its Project, does not repeat the last one. */
+const carriedOut = new WeakSet<object>()
+
+/**
+ * Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. A request
+ * waits until the Canvas has a size and the Epic a place: a Canvas shown with the request, or of a Project opened for
+ * it, gets both a moment later (worfy-polish ticket 451).
+ */
 function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): void {
   const flow = useReactFlow()
   const store = useStoreApi()
   const focus = useEpicsUi((state) => state.focus)
+  const sized = useStore((state) => state.width > 0 && state.height > 0)
   useEffect(() => {
-    if (!focus || focus.projectId !== projectId) return
+    if (!focus || focus.projectId !== projectId || !sized || carriedOut.has(focus)) return
     const place = epicPlace(nodes, focus.epic)
+    if (!place) return
+    carriedOut.add(focus)
     const { width, height } = store.getState()
-    if (!place || !width || !height) return
     const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
     void flow.setCenter(place.x + place.w / 2, place.y + place.h / 2, { zoom, duration: 250 })
-    // Only a new request moves the Canvas; Nodes that change later must not pull it back.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus, projectId])
+    // Only a new request moves the Canvas (carriedOut); Nodes that change later must not pull it back.
+  }, [focus, projectId, sized, nodes, flow, store])
 }
 
 const NO_TICKETS: readonly Ticket[] = []

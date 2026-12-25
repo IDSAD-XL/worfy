@@ -90,9 +90,9 @@ drawn only when both Tickets have a card on the Canvas.
 **The sidebar and the palette.** The Epics section lists the Epics of the active Project — under "All Projects" of the
 sidebar's Project switcher, then those of every other Project with Epics, each under its name (see
 [App shell](app-shell.md#sidebar)) — with their progress, `N in
-work` and how long ago their last work was ("2h", "3d"); a click centres the frame, and a double click opens the
+work` and how long ago their last work was ("2h", "3d"); a click shows the Canvas and centres the frame, and a double click opens the
 [Epic overview](epic-overview.md): one Epic over the whole main area, with the tabs Overview, Spec, Tickets, Materials
-and Work; Esc or **Back** goes back. The Command palette's "Open epic overview" opens it from the keyboard, one row per
+and Work; Esc or **Back** goes back to the view before the double click. The Command palette's "Open epic overview" opens it from the keyboard, one row per
 Epic, closed Epics too. An Epic's last work is the newest
 status change among its Tickets (the time of the `Status:` line: claim, block, done). An Epic none of whose Tickets has
 changed status yet takes the time its `spec.md` was last written. Epics with a Ticket in work come first, then the rest
@@ -637,7 +637,7 @@ line. The line of a working agent (a live Session, a running Subagent) is always
 or target is hovered or selected, or both are in the lit Family. A pinned, hidden or archived Node has no line.
 
 **By hand.** Drag one Session, Orchestrator or Subagent Node over a Ticket or a frame: the target is outlined with "Bind to …".
-On the drop the agent is bound and its Node goes back to where it was, so nothing moves. A Ticket beats the frame around it. A
+On the drop the agent is bound and its Node goes back to where it was, so nothing moves and ⌘Z has no step of it. A Ticket beats the frame around it. A
 selection dragged together does not bind. Binding an agent again replaces its manual Binding.
 
 **Removing.** Right-click a Node bound by hand and choose "Remove binding", or use the button of the same name in the Session

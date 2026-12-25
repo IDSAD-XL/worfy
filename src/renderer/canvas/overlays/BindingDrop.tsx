@@ -1,7 +1,7 @@
 // The manual Binding on the Canvas (ticket 16): drag a Session's (or the Orchestrator's) Node or a
 // Subagent's Node and drop it on a Ticket or on an Epic's frame — the agent is bound there by hand
 // (bindings.json in the Project's data folder, src/main/layout/bindings.ts), and its Node goes back
-// to where the drag started, so the gesture binds without moving anything. While the pointer is
+// to its place, so the gesture binds without moving anything. While the pointer is
 // over a target, the target is outlined with "Bind to …". Right-clicking a Node bound by hand
 // opens a menu with "Remove binding", after which its automatic Binding applies again. The menu is the
 // kit's ContextMenu (theme/kit/ContextMenu.tsx, worfy-ui-kit ticket 12): named, it takes the focus and
@@ -10,9 +10,9 @@
 // (worfy-polish ticket 423).
 //
 // The overlay draws only the outline and the menu. It learns of drags from React Flow's store and
-// of the pointer from the window: the Canvas still saves the move of a Layout Node as for any drag
-// (Canvas.tsx), and the overlay moves it back right after. A Subagent's Node keeps no place of its
-// own: the Canvas puts it back on the drop (ADR-0037).
+// of the pointer from the window; at the drop the Canvas asks it first (binding/drop-taker.ts), and a
+// drop it takes is saved as no move and is no step of ⌘Z: the Canvas puts the Node back
+// (worfy-polish ticket 451).
 //
 // On a read-only screen (worfy-link ticket 25) no Node is dragged (overlays/ReadOnlyCanvas.tsx), so
 // nothing is bound, and "Remove binding" is inactive, saying why.
@@ -22,6 +22,7 @@ import { bindingTargetLabel } from '../../../shared/binding/resolve'
 import type { BindingAgent } from '../../../shared/ipc/bindings'
 import { EPIC_FRAME_KIND, TICKET_KIND } from '../../../shared/layout/derived'
 import { agentOfNode, dropTargetAt, type DropCandidate } from '../../binding/drop'
+import { takeBindingDrops } from '../../binding/drop-taker'
 import { bindManually, manualOf, removeManualBinding, useManualBindings } from '../../binding/store'
 import { writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
@@ -47,8 +48,6 @@ interface Drag {
   nodeId: string
   agent: BindingAgent
   subagent: SubagentNodeData | null
-  /** Where the Node was when the button went down (relative to its parent). */
-  start: { x: number; y: number }
 }
 
 const styles = {
@@ -89,7 +88,7 @@ function BindingDropFor({ projectId }: { projectId: string }) {
   })
 
   useEffect(() => {
-    let pressed: { nodeId: string; start: { x: number; y: number } } | null = null
+    let pressed: string | null = null
     let drag: Drag | null = null
     let pointer: { x: number; y: number } | null = null
     let shown = ''
@@ -115,44 +114,47 @@ function BindingDropFor({ projectId }: { projectId: string }) {
     const onDown = (event: MouseEvent) => {
       const element = event.target instanceof Element ? event.target.closest('.react-flow__node') : null
       const id = element?.getAttribute('data-id')
-      const node = id ? flow.getNode(id) : undefined
-      pressed = node ? { nodeId: node.id, start: { ...node.position } } : null
+      pressed = (id ? flow.getNode(id)?.id : undefined) ?? null
     }
     const onMove = (event: MouseEvent) => {
       pointer = { x: event.clientX, y: event.clientY }
       if (drag) show(targetUnderPointer())
     }
 
-    const goBack = async (done: Drag) => {
-      // A Subagent's Node keeps no place of its own: the Canvas has already put it back (ADR-0037).
-      if (done.subagent) return
-      await applyLayoutOp(projectId, { op: 'move', id: done.nodeId, x: done.start.x, y: done.start.y })
-    }
+    /** The Canvas's question at the drop of a Node dragged alone: over a target, its agent is bound there. */
+    const stopTaking = takeBindingDrops((nodeId) => {
+      if (drag?.nodeId !== nodeId) return false
+      const done = drag
+      const target = targetUnderPointer()
+      drag = null
+      pressed = null
+      show(null)
+      if (target === null) return false
+      void bindManually(projectId, done.agent, target.target).then((error) => {
+        if (error !== undefined) console.error('bindings.set failed:', error)
+      })
+      // The drop is the user's work with the Node (ADR-0076, point 2). A Subagent's Node is not in the Layout (ADR-0037).
+      if (done.subagent === null) void applyLayoutOp(projectId, { op: 'touch', id: nodeId })
+      return true
+    })
 
     const unsubscribe = store.subscribe((state) => {
       const dragging = state.nodes.filter((node) => node.dragging === true)
       if (drag === null) {
         // One agent Node dragged alone; a selection dragged together does not bind.
         const [node] = dragging
-        if (dragging.length !== 1 || !node || pressed?.nodeId !== node.id) return
+        if (dragging.length !== 1 || !node || pressed !== node.id) return
         const found = agentOfNode(node)
         if (found) {
-          drag = { nodeId: node.id, ...found, start: pressed.start }
+          drag = { nodeId: node.id, ...found }
           show(targetUnderPointer())
         }
         return
       }
       if (dragging.some((node) => node.id === drag!.nodeId)) return
-      const done = drag
-      const target = targetUnderPointer()
+      // Ended without a drop: the Node left the Canvas meanwhile.
       drag = null
       show(null)
-      if (!target) return
-      void bindManually(projectId, done.agent, target.target).then((error) => {
-        if (error !== undefined) console.error('bindings.set failed:', error)
-      })
-      // After the Canvas has sent its own save of the drop (Canvas.tsx, onNodeDragStop).
-      setTimeout(() => void goBack(done), 0)
     })
 
     const onContextMenu = (event: MouseEvent) => {
@@ -169,6 +171,7 @@ function BindingDropFor({ projectId }: { projectId: string }) {
     window.addEventListener('mousemove', onMove, true)
     window.addEventListener('contextmenu', onContextMenu, true)
     return () => {
+      stopTaking()
       unsubscribe()
       window.removeEventListener('mousedown', onDown, true)
       window.removeEventListener('mousemove', onMove, true)

@@ -58,6 +58,8 @@ import { EPIC_FRAME_KIND, SUBAGENT_KIND } from '../../shared/layout/derived'
 import { isParticipant, obstaclesFor, type Rect } from '../../shared/layout/free-place'
 import { ZOOM_MAX, ZOOM_MIN, type Layout, type LayoutOpInput, type LayoutState, type Viewport } from '../../shared/layout/types'
 import { SHORTCUTS } from '../../shared/shortcuts'
+import { dropBinds } from '../binding/drop-taker'
+import { useCanvasRequests } from '../find/canvas-requests'
 import { invoke, windowMachine } from '../ipc'
 import { isMac } from '../platform'
 import { useReadOnly } from '../projects/useProjects'
@@ -186,19 +188,21 @@ function Flow({ projectId, state, opening }: FlowProps) {
     setActiveNodeId(id)
   }, [])
   const derived = useSourceNodes(projectId, state.layout)
-  const [nodes, setNodes] = useState<CanvasFlowNode[]>(() => toFlowNodes(state.layout.nodes, derived.nodes, []))
-  const [shown, setShown] = useState({ layout: state.layout, derived: derived.nodes })
-  // The latest Layout and source Nodes for callbacks, which outlive the render they were made in.
-  const latest = useRef({ layout: state.layout, derived })
+  // "Show only tag" of this Project: the Nodes it hides are not selectable (toFlowNodes).
+  const filter = useCanvasRequests((requests) => (requests.tagFilter?.projectId === projectId ? requests.tagFilter : null))
+  const [nodes, setNodes] = useState<CanvasFlowNode[]>(() => toFlowNodes(state.layout.nodes, derived.nodes, [], filter))
+  const [shown, setShown] = useState({ layout: state.layout, derived: derived.nodes, filter })
+  // The latest Layout, source Nodes and tag filter for callbacks, which outlive the render they were made in.
+  const latest = useRef({ layout: state.layout, derived, filter })
   useEffect(() => {
-    latest.current = { layout: state.layout, derived }
-  }, [state.layout, derived])
+    latest.current = { layout: state.layout, derived, filter }
+  }, [state.layout, derived, filter])
 
-  // A new Layout from main or new Nodes from a source: rebuild the Nodes during render, not in an
-  // effect, so the screen never shows the old Layout for a frame.
-  if (shown.layout !== state.layout || shown.derived !== derived.nodes) {
-    setShown({ layout: state.layout, derived: derived.nodes })
-    setNodes((current) => toFlowNodes(state.layout.nodes, derived.nodes, current))
+  // A new Layout from main, new Nodes from a source or another tag filter: rebuild the Nodes during
+  // render, not in an effect, so the screen never shows the old Layout for a frame.
+  if (shown.layout !== state.layout || shown.derived !== derived.nodes || shown.filter !== filter) {
+    setShown({ layout: state.layout, derived: derived.nodes, filter })
+    setNodes((current) => toFlowNodes(state.layout.nodes, derived.nodes, current, filter))
   }
 
   const edges = useMemo(
@@ -213,8 +217,8 @@ function Flow({ projectId, state, opening }: FlowProps) {
       (channel ??= screenChannel(projectId, {
         // Refused: put the Nodes back where main has them.
         onRefused: () => {
-          const { layout, derived } = latest.current
-          setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current.map((node) => ({ ...node, dragging: false, resizing: false }))))
+          const { layout, derived, filter } = latest.current
+          setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current.map((node) => ({ ...node, dragging: false, resizing: false })), filter))
         },
         fallback: () => latest.current.layout,
       }))
@@ -360,6 +364,14 @@ function Flow({ projectId, state, opening }: FlowProps) {
 
   const onNodeDragStop: OnNodeDrag<CanvasFlowNode> = useCallback(
     (event, lead, released) => {
+      // Dropped on a Ticket or an Epic frame to bind it: no move, the Node goes back to its place.
+      if (released.length === 1 && dropBinds(lead.id)) {
+        dragScene.current = null
+        clearSnapGuides()
+        const { layout, derived, filter } = latest.current
+        setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current.map((node) => ({ ...node, dragging: false })), filter))
+        return
+      }
       const plan = planFor(lead, released, held(event, SHORTCUTS.dragFree))
       dragScene.current = null
       clearSnapGuides()
@@ -455,6 +467,12 @@ function Flow({ projectId, state, opening }: FlowProps) {
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [activate])
+
+  // An active Node a new tag filter hides has lost its selection, and is active no more.
+  useEffect(() => {
+    const active = activeRef.current
+    if (filter !== null && active !== null && flow.getNode(active)?.selectable === false) activate(null)
+  }, [filter, flow, activate])
 
   // The wheel over a Node goes to the Canvas unless the Node is active (wheel-router.ts).
   useEffect(() => {

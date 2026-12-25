@@ -6,7 +6,8 @@
 //   nowhere, never in a place to type: a text field, a Terminal (xterm's own textarea), the input
 //   of a Session. A Browser's or a Card's page is another document, whose paste never reaches
 //   this window. The image lands under the pointer when the pointer is over the Canvas, else in
-//   the middle of what the Canvas shows.
+//   the middle of what the Canvas shows. Under focus mode, whose layer covers the Canvas, it is not
+//   the Canvas's, as no key is (SelectionToolbar.tsx, worfy-polish ticket 451).
 // - A drop is the Canvas's on the empty plane only: a file dropped on a Node is that Node's (a
 //   Session Node takes it as an attachment). Each file lands where it was dropped, the next ones
 //   cascading right and down.
@@ -15,6 +16,7 @@
 //   cannot show it yet (worfy-canvas ticket 24); main refuses such a call through the link as well.
 import { useEffect } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { focusModeActive } from '../../focus/focus-state'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { invoke, windowMachine } from '../../ipc'
 import { isTextTarget } from '../../shortcuts/match'
@@ -75,7 +77,7 @@ export default function ImageDrop() {
       pointer = { x: event.clientX, y: event.clientY }
     }
     const onPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || isTextTarget(event.target)) return
+      if (event.defaultPrevented || isTextTarget(event.target) || focusModeActive()) return
       // Only while this Canvas is on screen, with the focus on it or nowhere.
       const canvas = canvasNow()
       if (canvas === null || (event.target !== document.body && !inside(canvas, event.target))) return

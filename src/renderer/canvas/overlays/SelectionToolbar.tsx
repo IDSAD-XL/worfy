@@ -1,6 +1,7 @@
 // The toolbar above the selected Nodes (ticket 29). It is a row of sections; each section gets
 // the selected Nodes' Layout entries and sends its own operations to main. Ticket 29 brings Pin
-// and Tags, ticket 30 Delete: the selection goes to the Project's trash (src/shared/ipc/trash.ts),
+// and Tags, for the Layout's own Nodes only (a Ticket and an Epic frame are drawn from the workflow),
+// ticket 30 Delete: the selection goes to the Project's trash (src/shared/ipc/trash.ts),
 // from where the Trash popover (TrashPopover.tsx) or ⌘Z brings it back.
 //
 // The Canvas's keys of ticket 30 live here too, active while the Canvas is on screen and the focus
@@ -23,7 +24,8 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type KeyboardEvent } from 'react'
 import { useNodes, useReactFlow, useStore, useStoreApi, ViewportPortal, type ReactFlowState } from '@xyflow/react'
 import { create } from 'zustand'
-import type { LayoutNode } from '../../../shared/layout/types'
+import { SOURCE_NODE_KINDS } from '../../../shared/layout/derived'
+import { EMPTY_LAYOUT, type LayoutNode } from '../../../shared/layout/types'
 import { SHORTCUTS } from '../../../shared/shortcuts'
 import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
 import { focusModeActive } from '../../focus/focus-state'
@@ -32,7 +34,7 @@ import { activeProject, useProjects, useReadOnly } from '../../projects/useProje
 import { isFieldTarget, matches } from '../../shortcuts/match'
 import { useEdgeFocus } from '../edge-focus'
 import { familyOf } from '../family'
-import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash } from '../history'
+import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash, named } from '../history'
 import type { CanvasFlowNode } from '../nodes'
 import {
   canvasSizeOf,
@@ -53,7 +55,7 @@ import { escapeFoldsDoneStack, foldLastDoneStack } from '../sources/epics'
 import { BINDING_ANCHOR_KIND } from '../sources/workflow-bindings'
 import { addTagOps, normalizeTag, removeTagOps, selectionTags } from '../tags'
 import { useElementSize } from '../use-element-size'
-import { screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
+import { currentLayout, screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
 import './selection-toolbar.css'
 
 export const order = 20
@@ -63,11 +65,24 @@ export interface SelectionSectionProps {
   nodes: readonly LayoutNode[]
 }
 
-/** Sends operations one after another, so main applies them in the order they were made; one step of the history. */
-async function applyAll(ops: LayoutOps, list: readonly Parameters<LayoutOps['apply']>[0][]): Promise<void> {
+/** The selected Nodes the Layout holds: the ones Pin and tags change. The others are drawn from the workflow. */
+const layoutNodesOf = (nodes: readonly LayoutNode[]): LayoutNode[] => nodes.filter((node) => !SOURCE_NODE_KINDS.includes(node.kind))
+
+/**
+ * Sends operations on the selection one after another, so main applies them in the order they were made; one step of the
+ * history. What main refused shows in the toolbar while `selection` stays selected, each reason once.
+ */
+async function applyAll(ops: LayoutOps, selection: readonly LayoutNode[], list: readonly Parameters<LayoutOps['apply']>[0][]): Promise<void> {
+  const refusals = new Set<string>()
   await grouped(async (group) => {
-    for (const op of list) await ops.apply(op, group)
+    for (const op of list) {
+      const refusal = await ops.apply(op, group)
+      if (typeof refusal !== 'string') continue
+      const { projectId } = ops
+      refusals.add(projectId === undefined ? refusal : named(refusal, op, currentLayout(projectId) ?? EMPTY_LAYOUT, screenChannel(projectId)))
+    }
   })
+  useRefusals.setState({ refusals: [...refusals], key: selectionKey(selection) })
 }
 
 /** Delete / Backspace, ⌘Z, ⇧⌘Z and Esc on the Canvas of `projectId`. */
@@ -125,45 +140,53 @@ function useCanvasKeys(projectId: string | undefined): void {
   }, [flow, store, projectId])
 }
 
-/** Pin: keeps the selection at its place on the screen; Unpin puts it back on the plane. */
+/**
+ * Pin: keeps the selection at its place on the screen; Unpin puts it back on the plane. Unavailable, as Delete is, when
+ * the Layout holds nothing of the selection; of a mixed one it takes the Layout's Nodes.
+ */
 export function PinSection({ nodes }: SelectionSectionProps) {
   const ops = useLayoutOps()
   const flow = useReactFlow()
   const store = useStoreApi()
   const readOnly = useReadOnly()
-  const allPinned = nodes.every((node) => node.pinned)
+  const own = layoutNodesOf(nodes)
+  const allPinned = own.length > 0 && own.every((node) => node.pinned)
   const pin = () => {
     // Converted through the viewport and the Canvas size of this moment (pinning.ts).
     const viewport = flow.getViewport()
     const size = canvasSizeOf(store.getState())
-    const list = allPinned ? nodes.map((node) => unpinOp(node, viewport, size)) : nodes.filter((node) => !node.pinned).map((node) => pinOp(node, viewport, size))
-    void applyAll(ops, list)
+    const list = allPinned ? own.map((node) => unpinOp(node, viewport, size)) : own.filter((node) => !node.pinned).map((node) => pinOp(node, viewport, size))
+    void applyAll(ops, nodes, list)
   }
   return (
     <button
       type="button"
       className="w-selection-toolbar__button"
       aria-pressed={allPinned}
-      {...writeAction(readOnly, pin, allPinned ? 'Put the selection back on the canvas' : 'Keep the selection at its place on the screen')}
+      disabled={own.length === 0}
+      {...(own.length === 0
+        ? { title: 'This cannot be pinned' }
+        : writeAction(readOnly, pin, allPinned ? 'Put the selection back on the canvas' : 'Keep the selection at its place on the screen'))}
     >
       {allPinned ? 'Unpin' : 'Pin'}
     </button>
   )
 }
 
-/** The tags of the selection, each removable from all of it, and a field that adds one to all of it. */
+/** The tags of the selection, each removable from all of it, and a field that adds one to every Node of it the Layout holds. */
 export function TagsSection({ nodes }: SelectionSectionProps) {
   const ops = useLayoutOps()
   const readOnly = useReadOnly()
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
-  const tags = selectionTags(nodes)
+  const own = layoutNodesOf(nodes)
+  const tags = selectionTags(own)
 
   const submit = () => {
     const tag = normalizeTag(draft)
     if (tag === undefined) return
     setDraft('')
-    void applyAll(ops, addTagOps(nodes, tag))
+    void applyAll(ops, nodes, addTagOps(own, tag))
   }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -182,7 +205,7 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
         <span key={tag} className="w-selection-toolbar__tag" title={`${count} of ${nodes.length} selected`}>
           {tag}
           {count < nodes.length ? <span className="w-selection-toolbar__tag-count">{count}</span> : null}
-          <button type="button" className="w-selection-toolbar__tag-remove" aria-label={`Remove tag ${tag}`} {...writeAction(readOnly, () => void applyAll(ops, removeTagOps(nodes, tag)))}>
+          <button type="button" className="w-selection-toolbar__tag-remove" aria-label={`Remove tag ${tag}`} {...writeAction(readOnly, () => void applyAll(ops, nodes, removeTagOps(own, tag)))}>
             ×
           </button>
         </span>
@@ -204,7 +227,12 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
           }}
         />
       ) : (
-        <button type="button" className="w-selection-toolbar__button" {...writeAction(readOnly, () => setAdding(true))}>
+        <button
+          type="button"
+          className="w-selection-toolbar__button"
+          disabled={own.length === 0}
+          {...(own.length === 0 ? { title: 'This cannot be tagged' } : writeAction(readOnly, () => setAdding(true)))}
+        >
           Add tag
         </button>
       )}
@@ -212,33 +240,33 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
   )
 }
 
-interface DeleteState {
-  /** What main refused at the last delete, for the selection it was made on. */
+interface RefusalState {
+  /** What main refused at the last action of the toolbar, for the selection it was made on. */
   refusals: readonly string[]
   /** The selection those refusals belong to; another selection hides them. */
   key: string
 }
 
-/** The refusals of the last delete, shared by the Delete button and the Delete key. */
-const useDeleteRefusals = create<DeleteState>(() => ({ refusals: [], key: '' }))
+/** The refusals of the last delete, pin or tag, shared by the toolbar's buttons and the Delete key. */
+const useRefusals = create<RefusalState>(() => ({ refusals: [], key: '' }))
 
 const selectionKey = (nodes: readonly LayoutNode[]): string => nodes.map((node) => node.id).join('\n')
 
 /** Deletes and keeps main's refusals for the Delete section of this selection. */
 function deleteSelection(projectId: string, nodes: readonly LayoutNode[]): void {
   const key = selectionKey(nodes)
-  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) }).then((refusals) => useDeleteRefusals.setState({ refusals, key }))
+  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) }).then((refusals) => useRefusals.setState({ refusals, key }))
 }
 
 /**
  * Delete: sends what may be deleted of the selection to the trash. Unavailable when nothing of it
  * may be (the Orchestrator, HANDOFF, Tickets, Epic frames); a Session that runs is refused by main
- * and the reason is shown.
+ * and the reason is shown, here at the end of the actions, as is one of Pin and of the tags.
  */
 export function DeleteSection({ nodes }: SelectionSectionProps) {
   const projectId = activeProject(useProjects())?.id
   const readOnly = useReadOnly()
-  const state = useDeleteRefusals()
+  const state = useRefusals()
   const deletable = deletableNodes(nodes)
   const key = selectionKey(nodes)
   const refusals = state.key === key ? state.refusals : []

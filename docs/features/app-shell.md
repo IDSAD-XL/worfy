@@ -104,7 +104,8 @@ about a new red row: only the dot.
 
 - **All Projects** mixes the Projects in Sessions, Pull requests, Acceptance, Pipeline, Epics and ADR. Each of Sessions, Epics and
   ADR shows the open Project's list first, then the list of every other Project that has one, each under its name. A
-  click on an Epic of another Project opens that Project and centres the Epic on its Canvas. A click on a Session of
+  click on an Epic shows the Canvas, whatever view was on screen, and centres the Epic on it; an Epic of another Project
+  opens that Project first. A click on a Session of
   another Project opens that Project, then the Session as a click in its own list does, once its Node is on the Canvas
   (within 15 seconds). A click on an ADR of another Project opens that Project, then the ADR.
 - **One Project** opens that Project, as its row in the Projects section does, and the sections show it alone once it is

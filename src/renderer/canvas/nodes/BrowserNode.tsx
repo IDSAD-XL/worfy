@@ -77,9 +77,10 @@ export const createLabel = 'New browser'
  * The address bar: it shows the address the Node keeps in `data.url` and, on Enter, sends the page
  * to the typed address and keeps it there. The address goes into the Node's data as a `patchData`
  * that is not a step of ⌘Z (history.ts): typing an address is not a gesture over the Node. A new
- * Browser has no address and shows an empty page.
+ * Browser has no address and shows an empty page. An Asleep Browser wakes on Enter (`asleepIn` — its
+ * Project), also on the address it has: its page opens the Node's address, so that is written first.
  */
-function AddressBar({ id, url, noProfile, framesOf }: { id: string; url: string | null; noProfile: boolean; framesOf: string | null }) {
+function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; url: string | null; noProfile: boolean; framesOf: string | null; asleepIn: string | null }) {
   const ops = useLayoutOps()
   // On a read-only screen (worfy-link ticket 25) the address is shown and cannot be changed. Nor
   // while the Browser has no profile: there is no page to send, and an address kept in the Node
@@ -105,7 +106,11 @@ function AddressBar({ id, url, noProfile, framesOf }: { id: string; url: string 
     // The page is drawn elsewhere: main sends it there (`framesOf` — its Project).
     if (framesOf !== null) navigateBrowserFrames(framesOf, id, next)
     else navigateBrowserPage(id, next)
-    if (next !== url) void ops.apply({ op: 'patchData', id, data: { url: next } })
+    const kept = next === url ? Promise.resolve() : ops.apply({ op: 'patchData', id, data: { url: next } })
+    void kept.then((refused) => {
+      // An address main refused is not in the Node: awake, the page would open the old one.
+      if (asleepIn !== null && typeof refused !== 'string') wakeBrowser(asleepIn, id)
+    })
   }
 
   return (
@@ -566,7 +571,7 @@ export default function BrowserNode({ id, data, selected }: CanvasNodeProps) {
         {readOnly !== null ? null : (
           <>
             <NavButtons id={id} />
-            <AddressBar id={id} url={url} noProfile={choice.kind !== 'use'} framesOf={frames ? projectId : null} />
+            <AddressBar id={id} url={url} noProfile={choice.kind !== 'use'} framesOf={frames ? projectId : null} asleepIn={asleep ? projectId : null} />
             <SidebarButton open={sidebar} onToggle={() => setSidebar(!sidebar)} />
             {life?.live === true ? <LifeMarks unsaved={life.unsaved} overLimit={life.overLimit} /> : null}
             {control !== null && projectId !== undefined && choice.kind !== 'choose' ? <DriveBadge projectId={projectId} id={id} mode={control} /> : null}
