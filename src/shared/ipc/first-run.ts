@@ -202,6 +202,15 @@ export function checkState(check: Pick<Check, 'status' | 'actions'>): CheckState
   return check.actions.some((each) => each.safe === true) ? 'fixable' : 'needs-user'
 }
 
+/**
+ * What a row that could not be checked says, wherever it is shown: "Couldn't check: <reason>". Many checks begin their
+ * `detail` with these words already, for the printed rows that show it alone; they are said once.
+ */
+export function uncheckedText({ detail }: Pick<Check, 'detail'>): string {
+  const reason = detail.replace(/^Couldn't check:/u, '').trim()
+  return `Couldn't check: ${reason === '' ? 'no answer' : reason}`
+}
+
 export const firstRunReportSchema = z.object({
   checks: z.array(checkSchema),
   /** ISO time the checks finished. */

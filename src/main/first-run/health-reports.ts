@@ -12,8 +12,8 @@
 //   whichever ends last (worfy-polish 388). A full check reads the Harness at its start and ends with its slowest row, and
 //   the Harness may be installed in between.
 // - A row of a Project, a row checked over the network and a row a message made never open First
-//   run at the start (owner's decision Q7): the network rows are not even in the report the start
-//   decides by — checkNetwork() adds them after it.
+//   run at the start (owner's decision Q7): the start does not wait for the network rows —
+//   checkNetwork() adds them after it.
 // - On the focus of a worfy window (Q8) only rows not in `ok`, last checked over 5 minutes ago, are
 //   checked again, each through its registered re-check. No timer, no polling.
 //

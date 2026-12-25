@@ -1576,8 +1576,20 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
       writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
       const w = await world(() => void w.health.recheckNow('harness', undefined, () => Promise.resolve(harness('ok', 'installed'))))
       w.arm()
-      const started = (await w.app.startup()) as { report: FirstRunReport }
+      const started = (await w.app.startup()) as { show: boolean; report: FirstRunReport }
       expect(started.report.checks.map((check) => check.detail)).toEqual(['installed'])
+      // The row the screen would show passes: nothing to open for (worfy-polish 466).
+      expect(started.show).toBe(false)
+    })
+
+    it('a row that fails when it is checked again during the checks of the start opens the screen (worfy-polish 466)', async () => {
+      writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
+      const { healthReports } = await import('../../src/main/first-run/health-reports')
+      const app = await handlers(() => 'ok', () => {
+        void healthReports().recheckNow('harness', undefined, () => Promise.resolve(harness('fail', 'gone')))
+        return [harness('ok', 'old')]
+      })
+      expect(await app.startup()).toMatchObject({ show: true, report: { checks: [{ detail: 'gone' }] } })
     })
 
     it('the Harness installed from the version popover during the checks after an action: the row keeps the new answer', async () => {

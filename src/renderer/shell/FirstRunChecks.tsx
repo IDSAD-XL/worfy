@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { create } from 'zustand'
 import '../canvas/actions/actions.css'
 import { failureReason } from '../../shared/ipc/channels'
-import { checkState, type Check, type CheckGroup, type CheckStatus, type FirstRunAction } from '../../shared/ipc/first-run'
+import { checkState, uncheckedText, type Check, type CheckGroup, type CheckStatus, type FirstRunAction } from '../../shared/ipc/first-run'
 import { applyLayoutOp } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
 import MigrationForm from '../harness/MigrationForm'
@@ -264,7 +264,7 @@ function CheckRow({ check, busy, since, checking, locked, projectName, onAction 
   const fixable = checkState(check) === 'fixable'
   const rank = rowRank(check)
   // What could not be checked says why (Q2), in place of what was found.
-  const detail = check.status === 'unknown' ? `Couldn't check: ${check.detail === '' ? 'no answer' : check.detail}` : check.detail
+  const detail = check.status === 'unknown' ? uncheckedText(check) : check.detail
   return (
     <li
       style={styles.row}

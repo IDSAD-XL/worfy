@@ -14,7 +14,7 @@
 //
 // Health check (worfy-auth-check ticket 03): every report goes through the app's HealthReports
 // (src/main/first-run/health-reports.ts), which merges in the features' messages of a failure or a
-// success and the rows checked over the network. The start decides on the local rows alone and
+// success and the rows checked over the network. The start decides on the merged rows it shows and
 // does not wait for the network rows: they come after, in `firstRun.reportChanged`, as every
 // change of the report does. The focus of a worfy window checks again the rows not in `ok` whose
 // last check is over 5 minutes old (Q8).
@@ -370,11 +370,10 @@ health.registerRecheck('github-access', async (project) => {
  */
 const opensAtStart = (check: Check): boolean => check.status === 'fail' && check.opensFirstRun !== false && check.project === undefined
 
-/** Runs the local checks (with the failures of the last actions) and hands them to the Health check report. */
-async function localReport(): Promise<{ local: FirstRunReport; merged: FirstRunReport }> {
+/** Runs the local checks (with the failures of the last actions) and hands them to the Health check report; the answer is that report. */
+async function localReport(): Promise<FirstRunReport> {
   const began = health.begin()
-  const local = await appActions().report()
-  return { local, merged: health.setChecks(local, began) }
+  return health.setChecks(await appActions().report(), began)
 }
 
 const remember = (report: FirstRunReport): FirstRunReport => {
@@ -411,11 +410,11 @@ export default [
     // a cause fixed outside worfy does not open the screen. "worfy version" and the Harness behind
     // this build (opensFirstRun: false) do not either: their signal at the start is a toast
     // (worfy-update spec R9). Nor do the rows of a Project and of a feature's message (Q7); the
-    // rows checked over the network are not even here: they are added after, and the start does
-    // not wait for the network.
-    const { local, merged } = await localReport()
-    const report = remember(merged)
-    const fresh = local.checks.some((check) => opensAtStart(check) && !mark.failing.includes(check.id))
+    // rows checked over the network are added after, and the start does not wait for the network.
+    // The rows are the ones the screen shows: a row checked again while these checks ran — the
+    // Harness installed meanwhile — counts by its newer answer (worfy-polish 466).
+    const report = remember(await localReport())
+    const fresh = report.checks.some((check) => opensAtStart(check) && !mark.failing.includes(check.id))
     void health.checkNetwork()
     return { show: fresh, firstTime: false, report }
   }),
@@ -428,7 +427,7 @@ export default [
   // "Check again" waits for the network rows too: the user asked for every row.
   defineHandler(firstRunChecks, async () => {
     await recaptureForCheckAgain(workflowHub)
-    const { merged } = await localReport()
+    const merged = await localReport()
     await health.checkNetwork()
     return remember(health.current() ?? merged)
   }),
@@ -436,7 +435,7 @@ export default [
   // "Run again" of a row "Harness on Claude Code": that row's copy runs the set anew, whatever the cache holds.
   defineHandler(firstRunHarnessClaude, async ({ id }) => {
     if (harnessClaude !== null) await harnessClaude.row(copyOfRow(id), { again: true })
-    return remember(health.current() ?? (await localReport()).merged)
+    return remember(health.current() ?? (await localReport()))
   }),
   defineHandler(firstRunRun, async ({ action, projectName, projectId, login }, { event }) => {
     asking = BrowserWindow.fromWebContents(event.sender)

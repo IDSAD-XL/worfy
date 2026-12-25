@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   accountFolderName,
   CODEX_MCP_OAUTH_FILE_STORE,
+  codexMcpStoreIsFile,
   copyAccountSettings,
   createAccountFolder,
   newAccountFolder,
@@ -281,5 +282,74 @@ describe('the Fix of the shared MCP sign-ins whose write fails', () => {
     await expect(useCodexMcpFileStore(folder)).rejects.toThrow('rename refused')
     expect(files(folder)).toEqual(['config.toml'])
     expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe('model = "x"\n')
+  })
+})
+
+// worfy-polish ticket 466: a line that starts with `[` inside a value is not the first table, and a key set twice is a
+// config.toml Codex does not start with. The texts were read once by a TOML parser; no parser is among the dependencies.
+describe('the Fix of the shared MCP sign-ins and the values of several lines', () => {
+  const FILE = CODEX_MCP_OAUTH_FILE_STORE
+  const KEYRING = 'mcp_oauth_credentials_store = "keyring"'
+  const BASIC = 'developer_instructions = """\n[Style] short "answers"\nmcp_oauth_credentials_store = "in the text"\n[tail] \\""" and ""quotes"""""\n'
+  const LITERAL = "compact_prompt = '''\n[Style] it's \\\n[a \"\"\" b]'''\n"
+  const ARRAY = 'notify = [\n  # it\'s a [comment\n  "a ] b", \'c [\',\n[ "nested", { x = "}" } ],\n]\n'
+  const TABLE = '\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\nmcp_oauth_credentials_store = "keyring"\n'
+
+  async function fixed(text: string): Promise<string> {
+    const folder = tempRoot()
+    const file = join(folder, 'config.toml')
+    writeFileSync(file, text)
+    await useCodexMcpFileStore(folder)
+    expect(files(folder)).toEqual(['config.toml'])
+    return readFileSync(file, 'utf8')
+  }
+
+  const CASES: [name: string, before: string, after: string][] = [
+    ['a string of several lines before the key', `${BASIC}${KEYRING}\n${TABLE}`, `${BASIC}${FILE}\n${TABLE}`],
+    ['a literal string of several lines before the key', `${LITERAL}${KEYRING}\n${TABLE}`, `${LITERAL}${FILE}\n${TABLE}`],
+    ['a nested array before the key', `${ARRAY}${KEYRING}\n${TABLE}`, `${ARRAY}${FILE}\n${TABLE}`],
+    ['the key before those values', `${KEYRING} # shared\n${BASIC}${ARRAY}${TABLE}`, `${FILE}\n${BASIC}${ARRAY}${TABLE}`],
+    ['those values and no key', `${BASIC}${LITERAL}${ARRAY}${TABLE}`, `${FILE}\n${BASIC}${LITERAL}${ARRAY}${TABLE}`],
+    ['a key in quotes', `model = ""\n"mcp_oauth_credentials_store" = "keyring"\n${TABLE}`, `model = ""\n${FILE}\n${TABLE}`],
+    ['dotted and quoted keys before the key', `"a=b".'c [' . d = 1\n${KEYRING}`, `"a=b".'c [' . d = 1\n${FILE}`],
+    ['tables alone', TABLE, `${FILE}\n${TABLE}`],
+    ['a value of the key on several lines', `mcp_oauth_credentials_store = """\nkeyring"""\n${TABLE}`, `${FILE}\n${TABLE}`],
+  ]
+  const crlf = (text: string): string => text.replaceAll('\n', '\r\n')
+  it.each(CASES)('%s: the key is set once and every other line stays, with LF, CRLF and a BOM; a second run changes nothing', async (_name, before, after) => {
+    for (const [from, to] of [
+      [before, after],
+      [crlf(before), crlf(after)],
+      [`\uFEFF${crlf(before)}`, `\uFEFF${crlf(after)}`],
+    ] as const) {
+      expect(codexMcpStoreIsFile(from)).toBe(false)
+      expect(await fixed(from)).toBe(to)
+      expect(codexMcpStoreIsFile(to)).toBe(true)
+      expect(await fixed(to)).toBe(to)
+    }
+  })
+
+  // The key again, or a value that never ends: the line is named, and nothing of the file is in the words.
+  it.each([
+    ['the key twice', `${KEYRING}\n${ARRAY}${FILE}\n`, 7, 'sets mcp_oauth_credentials_store once more'],
+    ['the key twice, both "file"', `${FILE}\n${BASIC}${FILE}\n`, 6, 'sets mcp_oauth_credentials_store once more'],
+    ['a string of several lines that does not end', `model = "x"\nsecret = """\n[Style]\n${KEYRING}\n`, 2, 'cannot be read'],
+    ['a string that does not end on its line', `${KEYRING}\nsecret = "x\n`, 2, 'cannot be read'],
+    ['an array that does not end', `${KEYRING}\nsecret = [\n  "x",\n${TABLE}`, 2, 'cannot be read'],
+    ['a bracket of another kind', `${KEYRING}\nsecret = [\n  "x" }\n`, 3, 'cannot be read'],
+    ['a line that is no key', `${KEYRING}\n\nsecret\n`, 3, 'cannot be read'],
+  ])('a config.toml with %s is left as it was, and the refusal names the line to correct', async (_name, text, line, reason) => {
+    const folder = tempRoot()
+    const file = join(folder, 'config.toml')
+    writeFileSync(file, `\uFEFF${text}`)
+    const refusal = await useCodexMcpFileStore(folder).then(
+      () => 'written',
+      (error: unknown) => (error as Error).message,
+    )
+    expect(refusal).toContain(`line ${line} of config.toml ${reason}`)
+    expect(refusal).not.toMatch(/secret|Style|keyring/u)
+    expect(files(folder)).toEqual(['config.toml'])
+    expect(readFileSync(file, 'utf8')).toBe(`\uFEFF${text}`)
+    expect(codexMcpStoreIsFile(text)).toBe(false)
   })
 })
