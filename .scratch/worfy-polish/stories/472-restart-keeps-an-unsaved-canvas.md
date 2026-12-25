@@ -134,7 +134,7 @@ Code: `src/main/quit-grace.ts:256-272` · key lines: 261, 263, 264, 270
 
 ## 7. Update не считает вопрос выходом
 
-Code: `src/main/ipc/update.ts:523-533` · key lines: 528
+Code: `src/main/ipc/update.ts:526-536` · key lines: 531
 
 ```ts
 export function startUpdateChecks(): () => void {
