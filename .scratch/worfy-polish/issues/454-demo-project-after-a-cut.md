@@ -19,9 +19,9 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
 ## Готово, когда
 
 - [x] Test-ы на каждый пункт, красные без исправления: для 1 и 2 с временным Harness home и настоящим `project-connect`, обрыв до и после каждого шага; для 1 ещё чужой Profile с тем же именем и файл человека в папке.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-remove, -demo and -quit-wiring.test.ts: exit 0; the new tests red without the fix · mac - · a3c53af837716dd037112874b29e10b6725f7204
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-remove, -demo and -quit-wiring.test.ts: exit 0; 28 of the new tests red without the fix, all three items among them · mac - · a3c53af837716dd037112874b29e10b6725f7204
 - [x] Прежние test-ы Getting started зелёные, mutant-ы красные. `docs/features/onboarding.md` говорит то же, что код.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 10 more test files of Getting started and Remove project: exit 0; 34 mutants red, `pnpm typecheck` and `pnpm lint` exit 0 · mac - · a3c53af837716dd037112874b29e10b6725f7204
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0; 34 mutants red, `pnpm typecheck` and `pnpm lint` exit 0 · mac - · a3c53af837716dd037112874b29e10b6725f7204
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
