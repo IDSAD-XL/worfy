@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { readJsonFile, writeJsonFile } from '../../src/main/storage/json-file'
+import { readJsonFile, setAsideOf, writeJsonFile } from '../../src/main/storage/json-file'
 import { removeTestTree } from '../remove'
 
 // node:fs as it is, except that writeFileSync is a spy: one test makes a write stop halfway.
@@ -98,6 +98,21 @@ describe('readJsonFile', () => {
   it('returns the parsed value, without keys the schema does not declare', () => {
     writeFileSync(file, JSON.stringify({ name: 'x', count: 2, secret: 'kept-out' }))
     expect(readJsonFile(file, schema)).toStrictEqual({ name: 'x', count: 2 })
+  })
+})
+
+describe('setAsideOf', () => {
+  it('names the last file that was set aside, whatever stands in its place by now; none for another file or a missing folder', () => {
+    expect(setAsideOf(file)).toBeNull()
+    writeFileSync(file, 'first')
+    readJsonFile(file, schema, { now })
+    expect(setAsideOf(file)).toBe(ASIDE)
+    writeFileSync(file, 'second')
+    readJsonFile(file, schema, { now: () => new Date('2026-10-06T07:08:09.010Z') })
+    writeJsonFile(file, schema, { name: 'x', count: 1 })
+    expect(setAsideOf(file)).toBe('state.json.unreadable-2026-10-06T07-08-09-010Z')
+    expect(setAsideOf(join(dir, 'other.json'))).toBeNull()
+    expect(setAsideOf(join(dir, 'gone', 'state.json'))).toBeNull()
   })
 })
 

@@ -43,6 +43,27 @@ inline code is a part of the password, and so is one at the end when the passwor
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.
 
+**Settings that cannot be read.** When the Project's settings file is damaged or cannot be opened, nothing says what to
+hide, and no message goes to the agent as if there were nothing. The refusal starts with `Not sent: worfy could not read
+the Masking settings of the Project` and gives the reason. A Project that never saved a choice is not this case: it goes
+by its default.
+
+- **A message from the input field** comes back into the field, under the refusal and a «Send as is» button. The button
+  sends that whole message without Masking; a placeholder in it stays closed unless the person had opened it. The next
+  message is refused again. A message whose level, chosen on the shield before, needs no own words goes too, such as
+  one at Off: the settings have nothing to add to it. The preview and an answer typed into "Other" of a question say the refusal, without the button.
+- **A queued message** was masked when it was queued, but does not go either: the queue is held, the chat says why, and
+  "Send queued" tries again.
+- **A turn worfy sends itself** does not go: nobody is there to press the button. The chat of the Session says why. An
+  Autopilot run stops with the reason, the continuation after a Limits wait is not sent, and a run of a Schedule fails
+  with the reason and closes the Session it had started.
+- **A Linked machine** reads «Not shown here: worfy could not mask this text» in place of every text of a Session, and
+  of its own refused message only the first words, without the reason. The windows of this Machine show the history as before.
+
+worfy sets a damaged settings file aside as `settings.json.unreadable-<time>`, beside its place, and the choice in it is
+lost until the person looks at Masking in Project settings and presses Save. Until then the messages of that Project do
+not go, after a restart of worfy too. What worfy itself writes into the settings meanwhile is no such choice.
+
 **Mask and Detect only.** Mask replaces what it finds. Detect only shows what Masking would hide and sends the text as
 it is.
 
@@ -105,6 +126,9 @@ Codex Session and the Flight Recorder's search for a Wave's prompt leave it out.
 end of the message, or ending a message with no placeholder and no attached file, is the person's own and stays. An
 answer to a question never carries the line.
 
+`/clear` begins another conversation, whose model has not read the line: the next message with a placeholder has it again,
+also when worfy restarted in between. A value keeps its placeholder there.
+
 A resumed Session does not get the line again. It gets it when its table was filled before any message with a
 placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, the table came
 from the Node's last Session, or a Linked machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
@@ -119,7 +143,7 @@ placeholders. A shield on the Send button counts the masked values; its menu cho
 Detect only for this message only, shows Preview for the model, and ends with two lines: «Masking does not cover what
 the agent reads itself» and «Masking can miss things». A paste of 300 characters or more opens a review sheet: the
 original with every find marked beside the text for the model, «Insert masked» and «Insert as is». A click on a
-placeholder offers «Send as is» for that value in this message and «Always mask», which puts the value on the Project's
+placeholder offers «Send as is» for that value in this message, in every spelling it has there, and «Always mask», which puts the value on the Project's
 own word list; a selection offers «Mask». The details are in [Sessions](sessions.md), "Masking in the input field" and
 "Review sheet of a long paste".
 
@@ -261,7 +285,10 @@ when it is shorter than eight characters.
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»
   and then put on the own word list, with «Always mask» or in Project settings, keeps the placeholder of «Mask» in any
-  letter case; «Mask» on a value that has a placeholder already gives that one. Values the detectors find by different
+  letter case; «Mask» on a value that has a placeholder already gives that one. In the input field two spellings of a
+  value, such as `Acme` and `ACME` of the own word list, an email in two letter cases or a card number with other
+  separators, have a placeholder each, so «Insert as is» and «Send as is» give the model the very text that was pasted.
+  What stays masked goes to the model under the first placeholder of the value, and the shield counts the value once. Values the detectors find by different
   categories stay apart: a password that is an own word too has a placeholder of each. The one exception is a value
   found as `‹SECRET_N›`: the table does not tell it from one hidden by hand, so an own word shares it.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
@@ -273,7 +300,8 @@ when it is shorter than eight characters.
   keeps such tables, for when it comes back.
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
-  connected before the default changed gets it with nothing rewritten on disk.
+  connected before the default changed gets it with nothing rewritten on disk. After a damaged file was set aside a Save
+  in Project settings writes the default out: that tells a choice from a lost one.
 - **Forms of a command line.** Beside the detectors, a few patterns shared with Terminal AI find a password in a URL
   with no user (`redis://:…@host`), in `curl -uuser:…`, `curl -su user:…` and in quotes after `curl -u user:` or
   `mysql -p`, the word after a scheme such as `Authorization: ApiKey …`, and a value with an escaped character
@@ -288,6 +316,7 @@ when it is shorter than eight characters.
 |---|---|
 | Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
+| Settings that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`setAsideOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
@@ -313,6 +342,7 @@ detectors in `test/unit/masking-engine.test.ts`; the forms of a command line in 
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;
+settings that cannot be read in `test/contract/masking-unreadable.test.ts`;
 the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of

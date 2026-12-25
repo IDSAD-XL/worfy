@@ -4,6 +4,7 @@ import { invoke, readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
+import { NOTHING_TO_INTERRUPT } from '../interrupt'
 import { useQuietMinutes, useQuietSince } from '../store'
 import type { ComposerItemProps } from './index'
 
@@ -41,6 +42,7 @@ function Line({ sessionId, minutes }: { sessionId: string; minutes: number }) {
       setActing(false)
       if (!result.ok) setReason(`${channel === 'agent.restart' ? 'Restart' : 'Interrupt'} did not go through: ${readableReason(failureReason(channel, result.error))}`)
       else if ('reason' in result.value) setReason(result.value.reason)
+      else if (!result.value.interrupted) setReason(NOTHING_TO_INTERRUPT)
     })
   }
 

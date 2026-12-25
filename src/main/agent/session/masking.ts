@@ -20,6 +20,7 @@
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session with a table has had it, unless the table
 //   says it is due (MaskingStore.lineDue): a fork's, or one a paste or a history read filled before any such message.
+//   Another conversation (/clear) has not had it: the line is due again, in the table under the new id too.
 //   The line counts as given once the turn of its message began: an agent that stopped before, or refused the message, may not have taken it.
 //   The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
@@ -30,14 +31,17 @@
 //   BOM) goes as it is, and so does a file that cannot be read: Masking does not cover what the agent reads itself. A
 //   text file is masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be
 //   written, is left out of the message with a notice, and the message goes without it: its real values never go.
-// - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
-//   before, and the store is not touched. A live Session whose Project left the list, and a resumed one with a table in
+// - Masking off (level `off`) or a cwd in no Project: the text goes as it did before, and the store is not written.
+//   Settings that cannot be read: the text does not go (MaskingUnreadable, worfy-polish ticket 427), unless the person
+//   sends it as it is, which is level `off` for that message. A Project with no settings saved has its default. A live Session whose Project left the list, and a resumed one with a table in
 //   a folder of no Project, are masked still: MaskingMemory (worfy-polish ticket 301).
 // - The input field (ticket 06) masks a paste into the same table at once (paste), and a selection by hand
 //   (maskPiece); a message may carry the person's choices (MessageMasking): the shield's level, categories and mode in
 //   place of the Project's — never written to them —, and placeholders to send as is, whose real values the agent
 //   gets. The preview is what the driver would get, on a copy of the table. «Always mask» puts a value on the
-//   Project's own word list (addOwnWord).
+//   Project's own word list (addOwnWord). A paste gives each spelling of a value a placeholder of its own
+//   (PlaceholderTable.spelled), so that Send as is opens the text as it was pasted; message() then puts the value's first
+//   placeholder in place of the others that stay closed, and the model knows it as one value (worfy-polish ticket 427).
 // - The history a chat reads from the agent's own transcript holds what the model got: a value opened by Send as is,
 //   a key in a tool's result. Read by a Linked machine (ticket 10), it goes through a HistoryMasker: each value of the
 //   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
@@ -51,6 +55,7 @@ import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory,
 import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
+import { NOT_MASKED } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
@@ -65,6 +70,17 @@ export { MODEL_LINE }
  * the limit keeps that under the worfy-perf budget of 200 ms for a block of the main thread: about 40 ms a MB.
  */
 export const MASKED_FILE_LIMIT_BYTES = 4 * 2 ** 20
+
+/** The Masking settings a text for the agent goes by cannot be read: it does not go. The message is the person's. */
+export class MaskingUnreadable extends Error {
+  constructor(cause: unknown) {
+    super(`${NOT_MASKED}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+    this.name = 'MaskingUnreadable'
+  }
+}
+
+/** What a Linked machine reads in place of a text that could not be masked. */
+export const NOT_SHOWN = 'Not shown here: worfy could not mask this text'
 
 /** The notice of an attached file left out of a message, its real values not to reach the agent. */
 export const leftOut = (name: string, why: string): string => `worfy: ${name} was left out of the message: ${why}`
@@ -98,7 +114,7 @@ export const newMaskingMemory = (hadTable: boolean): MaskingMemory => ({ project
 export interface SessionMasking {
   /**
    * The Masking settings of the Project the Session's `cwd` is in, read at each message; null when the cwd is in
-   * no Project. May throw: the message then goes as it is. With the `memory` of the Session that asks, a Project that
+   * no Project. Throws when they cannot be read: the message then does not go (MaskingUnreadable). With the `memory` of the Session that asks, a Project that
    * left the list does not turn its Masking off; without it the folder alone decides.
    */
   settings(cwd: string, memory?: MaskingMemory): MaskingSettings | null
@@ -152,15 +168,22 @@ export interface CarriedMasking extends MessageMasking {
 /** The type of a piece the person masked by hand (Mask on a selection): a secret of no known format. */
 const MANUAL_TYPE = 'SECRET'
 
-/** `text` with each placeholder of `reveal` that `table` has a value for replaced by that value. */
+/** Whether Send as is opens a placeholder by `reveal`: every spelling of a value the person chose it for. */
+function opens(reveal: readonly string[] | undefined, table: PlaceholderTable): (placeholder: string) => boolean {
+  const opened = new Set((reveal ?? []).map((placeholder) => table.first(placeholder)))
+  return (placeholder) => opened.has(table.first(placeholder))
+}
+
+/** `text` with the first placeholder of its value in place of each one that `reveal` leaves closed: the model knows one value by one. */
+function firstOnes(text: string, reveal: readonly string[] | undefined, table: PlaceholderTable): string {
+  const open = opens(reveal, table)
+  return text.replace(PLACEHOLDER, (placeholder) => (open(placeholder) ? placeholder : table.first(placeholder)))
+}
+
+/** `text` with each placeholder `reveal` opens as the value `table` has for it, in its own spelling. */
 function revealIn(text: string, reveal: readonly string[] | undefined, table: PlaceholderTable): string {
-  let opened = text
-  for (const placeholder of reveal ?? []) {
-    const value = table.valueOf(placeholder)
-    // A replacer function: a replacement string would read `$$`, `$&`, `` $` `` and `$'` in the value as patterns.
-    if (value !== undefined) opened = opened.replaceAll(placeholder, () => value)
-  }
-  return opened
+  const open = opens(reveal, table)
+  return text.replace(PLACEHOLDER, (placeholder) => (open(placeholder) ? (table.valueOf(placeholder) ?? placeholder) : placeholder))
 }
 
 /** What a Session gives its agent: the text and the attachments, masked. */
@@ -201,14 +224,15 @@ const NEVER_A_COMMAND: ReadonlySet<string> = new Set(['secrets', 'finance'])
 /**
  * Masks `text` as a whole, into the table, and leaves as it is only a value found entirely inside a kept span: a
  * kept name inside a longer value (an Epic `api` inside a key) keeps nothing of it. `command`: the text is a message,
- * whose leading slash command's name is kept, but never a secret or a finance value in it (`/x:<key>`).
+ * whose leading slash command's name is kept, but never a secret or a finance value in it (`/x:<key>`). `spelled`: each
+ * spelling of a value gets a placeholder of its own (PlaceholderTable.spelled).
  */
-function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
+function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean, spelled = false): string {
   if (settings.mode === 'detect') return text
   let masked = ''
   let from = 0
   for (const value of valuesAround(text, keep, settings, table, command)) {
-    masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
+    masked += text.slice(from, value.start) + (spelled ? table.spelled(value.type, value.value) : table.placeholderFor(value.type, value.value))
     from = value.end
   }
   return masked + text.slice(from)
@@ -514,7 +538,7 @@ interface KnownValue {
  *   or reads as a word is left to the detectors (reach).
  * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
  *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
- *   Settings that cannot be read mask at level `secrets`: a broken settings file gives a Linked machine no more.
+ *   With settings that cannot be read no text is shown (NOT_SHOWN): nothing says what to hide, the own words among it.
  * - The Project's path is kept, as Session.send keeps the Session's cwd: from the detectors and from another spelling of
  *   a value. A value of the table as it stands is masked there too.
  * - The table is read once, when the masker is made, and saved by save(): make it, mask and save with no await between,
@@ -535,14 +559,15 @@ export class HistoryMasker {
     private readonly store: HistoryMasking['store'],
     private readonly session: MaskedSession,
     cwd: string,
-    /** The detectors' settings, in Mask; null: the table alone. */
-    private readonly settings: MaskingSettings | null,
+    /** The detectors' settings, in Mask; null: the table alone; `unreadable`: no text is shown. */
+    private readonly settings: MaskingSettings | null | 'unreadable',
   ) {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
     const known: KnownValue[] = []
-    for (const [placeholder, value] of Object.entries(this.table.snapshot().values)) {
-      const type = parsePlaceholder(placeholder)?.type
+    for (const [own, value] of Object.entries(this.table.snapshot().values)) {
+      const type = parsePlaceholder(own)?.type
+      const placeholder = this.table.first(own)
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of [value, collapsed(value)]) {
         if (spelling === '' || this.exact.has(spelling)) continue
@@ -560,6 +585,7 @@ export class HistoryMasker {
 
   /** `text` with each value of the table as its placeholder, and what the detectors find masked. */
   text(text: string): string {
+    if (this.settings === 'unreadable') return text.trim() === '' ? text : NOT_SHOWN
     // The normalized forms of the text, each made once. A value masked since still stands in them: its pattern finds nothing.
     const forms = new Map<ValueType, string>()
     const has = ({ as, form }: Spellings): boolean => {
@@ -640,8 +666,8 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
   try {
     settings = deps.settings(cwd)
   } catch (error) {
-    console.warn('[masking] could not read the Masking settings; the history is masked at level secrets', error)
-    settings = { level: 'secrets' }
+    console.warn('[masking] could not read the Masking settings; a Linked machine is shown no text', error)
+    return (session) => new HistoryMasker(deps.store, session, cwd, 'unreadable')
   }
   const detect = settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : { ...settings, mode: 'mask' as const }
   return (session) => new HistoryMasker(deps.store, session, cwd, detect)
@@ -704,14 +730,16 @@ export class SessionMasker {
    * The text and attachments masked, as worfy's queue, `prompt` event and draft keep them; `id` is the
    * Vendor's id of the Session, null while unknown. `choice.override` masks by the shield's level instead of the
    * Project's; Send as is stays closed here: only the driver gets its values (forDriver).
-   * Attachments that are not text files, or that nothing was found in, stay as they are.
+   * Attachments that are not text files, or that nothing was found in, stay as they are. Throws MaskingUnreadable.
    */
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
-    if (settings === null) return { text, attachments: [...attachments], notices: [] }
+    if (settings === null) return { text: this.firstOnesOf(text, choice.reveal, id), attachments: [...attachments], notices: [] }
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
-    const masked: MaskedMessage = { text: maskAround(text, this.keep, settings, table, true), attachments: [], notices: [] }
+    // A value typed beside one sent as is goes as it was typed too: it needs a placeholder of its own spelling.
+    const spelled = (choice.reveal ?? []).length > 0
+    const masked: MaskedMessage = { text: firstOnes(maskAround(text, this.keep, settings, table, true, spelled), choice.reveal, table), attachments: [], notices: [] }
     for (const each of attachments) {
       const file = this.maskedFile(each, settings, table)
       if (typeof file === 'string') masked.notices.push(file)
@@ -730,16 +758,21 @@ export class SessionMasker {
    */
   forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
     const { maskedIn } = choice
-    const reveal = maskedIn === undefined ? undefined : choice.reveal?.filter((placeholder) => this.sameValue(placeholder, id, maskedIn))
-    const opened = this.revealed(text, reveal, id)
+    const reveal = maskedIn === undefined ? [] : (choice.reveal ?? []).filter((placeholder) => this.sameValue(placeholder, id, maskedIn))
+    // The table is read only when there is something to open.
+    const opened = reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
     return this.withModelLine(opened, attachments, choice.override)
   }
 
-  /** A turn of the messages given to the driver has begun: a line sent with one is given, in the store too. */
-  turnBegan(id: string | null): void {
-    if (this.line !== 'sent') return
-    this.line = 'given'
-    if (id !== null) this.noteLineGiven(id)
+  /**
+   * A turn of the messages given to the driver has begun: a line sent with one is given, in the store too. `another`: in
+   * another conversation than the one before it (/clear), whose model has had no line but that one. rekey then keeps so.
+   */
+  turnBegan(id: string | null, another = false): void {
+    if (this.line === 'sent') {
+      this.line = 'given'
+      if (id !== null && !another) this.noteLineGiven(id)
+    } else if (another) this.line = 'due'
   }
 
   /** The process went, or gave a result, and no turn of the messages it was given began: a line sent with one is due again. */
@@ -762,14 +795,29 @@ export class SessionMasker {
   /**
    * A paste into the input field (ticket 06), masked into the Session's table at once: by the Project's settings, or
    * by `override`, the level, categories and mode the shield's menu chose for this message, which the Project's
-   * settings never take. Detect only and Masking off give the text as it is.
+   * settings never take. Detect only and Masking off give the text as it is, and so do settings that cannot be read: the
+   * text stays in the field then, and its send is refused. Each spelling of a value has a placeholder of its own.
    */
   paste(text: string, id: string | null, override?: MaskingOverride): string {
-    const settings = this.settingsNow(override)
-    if (settings === null) return text
+    let settings: MaskingSettings | null
+    try {
+      settings = this.settingsNow(override)
+    } catch {
+      return text
+    }
+    return settings === null ? text : this.maskedPiece(text, id, settings, true)
+  }
+
+  /** What is typed into "Other" of a question, masked for the agent, which gets it at once. Throws MaskingUnreadable. */
+  answer(text: string, id: string | null): string {
+    const settings = this.settingsNow()
+    return settings === null ? text : this.maskedPiece(text, id, settings, false)
+  }
+
+  private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean): string {
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
-    const masked = maskAround(text, this.keep, settings, table, false)
+    const masked = maskAround(text, this.keep, settings, table, false, spelled)
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
     return masked
   }
@@ -791,13 +839,15 @@ export class SessionMasker {
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
     const settings = this.settingsNow(choice.override)
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
-    const masked = revealIn(settings === null ? text : maskAround(text, this.keep, settings, table, true), choice.reveal, table)
+    const found = settings === null ? text : maskAround(text, this.keep, settings, table, true, (choice.reveal ?? []).length > 0)
+    const masked = revealIn(firstOnes(found, choice.reveal, table), choice.reveal, table)
     return this.modelLineFor(masked, [], choice.override)
   }
 
   /**
    * The review sheet of a long paste (ticket 07): the values of `text` of every category, where each stands, and those
-   * of `categories` with the placeholder paste(text, id, exactlyCategories(categories)) gives each now. As the paste,
+   * of `categories` with the placeholder the model gets for it once paste(text, id, exactlyCategories(categories)) put it
+   * into the field and it is sent. As the paste,
    * the Project's own words count and its kept names stay; a copy of the table takes the values: nothing is written.
    */
   review(text: string, id: string | null, categories: readonly MaskingCategory[]): PasteReview {
@@ -807,7 +857,8 @@ export class SessionMasker {
     const place = ({ start, end, category }: MaskedValue): ReviewedValue => ({ start, end, category })
     return {
       found: all === null ? [] : valuesAround(text, this.keep, all, table, false).map(place),
-      planned: chosen === null ? [] : valuesAround(text, this.keep, chosen, table, false).map((value) => ({ ...place(value), placeholder: table.placeholderFor(value.type, value.value) })),
+      // Numbered as the paste numbers them, each spelling, and shown by the first one of the value.
+      planned: chosen === null ? [] : valuesAround(text, this.keep, chosen, table, false).map((value) => ({ ...place(value), placeholder: table.first(table.spelled(value.type, value.value)) })),
     }
   }
 
@@ -833,7 +884,7 @@ export class SessionMasker {
 
   /** `text` as withModelLine would give it, the line not counted as sent. */
   private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
-    if (this.line !== 'due' || this.settingsNow(override) === null) return text
+    if (this.line !== 'due' || this.maskingOff(override)) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.isMaskedCopy(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
@@ -847,9 +898,15 @@ export class SessionMasker {
     return dirname(dirname(path)) === this.deps.copiesDir
   }
 
-  /** `text` with the placeholders of Send as is opened; the table is read only when there are some. */
-  private revealed(text: string, reveal: readonly string[] | undefined, id: string | null): string {
-    return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
+  /** firstOnes by the Session's table, read only for a text with a placeholder; one that cannot be read leaves the text as it is. */
+  private firstOnesOf(text: string, reveal: readonly string[] | undefined, id: string | null): string {
+    if (!hasPlaceholder(text)) return text
+    try {
+      return firstOnes(text, reveal, this.tableFor(id))
+    } catch (error) {
+      console.warn('[masking] could not read the table of the Session; the placeholders of the message stay', error)
+      return text
+    }
   }
 
   /** Whether `placeholder` of a message masked in another Session, or in this one, stands for the same value here. */
@@ -882,15 +939,15 @@ export class SessionMasker {
 
   /**
    * The settings a text is masked by: the Project's, or `override` in place of their level, categories and mode, the
-   * own word list kept. Null when they turn no category on, or cannot be read and nothing overrides them.
+   * own word list kept. Null when they turn no category on. Throws MaskingUnreadable when they cannot be read, but for an
+   * `override` that hides no own words, as Send as is of the whole message does: the Project says nothing it lacks.
    */
   private settingsNow(override?: MaskingOverride): MaskingSettings | null {
     let settings: MaskingSettings | null
     try {
       settings = this.deps.settings(this.cwd, this.memory)
     } catch (error) {
-      console.warn('[masking] could not read the Masking settings; the message goes as it is', error)
-      if (override === undefined) return null
+      if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
     }
     if (override !== undefined) {
@@ -898,6 +955,25 @@ export class SessionMasker {
       settings = { level, mode, ...(categories === undefined ? {} : { categories }), ...(settings?.ownWords === undefined ? {} : { ownWords: settings.ownWords }) }
     }
     return settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : settings
+  }
+
+  /** Why a message with `override`, masked before, does not go now: the settings cannot be read any more; null when it may. */
+  unreadable(override?: MaskingOverride): string | null {
+    try {
+      this.settingsNow(override)
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  /** Whether Masking is off for a message with `override`; settings that cannot be read do not say so. */
+  private maskingOff(override?: MaskingOverride): boolean {
+    try {
+      return this.settingsNow(override) === null
+    } catch {
+      return false
+    }
   }
 
   private tableOf(id: string): PlaceholderTable {

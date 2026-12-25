@@ -186,11 +186,11 @@ async function pasteImage(field: HTMLElement) {
 async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', draft = DRAFT_KEY, until, comments = 0, shielded = true }: Field = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const { flushDrafts } = await import('../../src/renderer/session/drafts')
-  const element = ({ sessionId, conversation }: Field) => (
+  const element = ({ sessionId, conversation, draft: at = draft }: Field) => (
     <MessageInput
       sessionId={sessionId ?? 's'}
       {...(conversation === undefined ? {} : { conversation })}
-      draft={draft}
+      draft={at}
       busy={false}
       history={[]}
       recipient={recipient}
@@ -471,6 +471,105 @@ describe('a masked piece and a selection', () => {
       fireEvent.click(screen.getByTestId('masking-mask-selection'))
     })
     await vi.waitFor(() => expect(field.value).toBe('see ‹API_KEY_1› and ‹SECRET_1› here'))
+  })
+})
+
+describe('the spellings of one value (worfy-polish ticket 427)', () => {
+  it('count as one, and Send as is on one of them sends all of them as is; clicked again on another, none', async () => {
+    // What main gives a paste of `Zorblax` and `ZORBLAX`: a placeholder for each spelling.
+    for (const spelling of ['Zorblax', 'ZORBLAX']) table.spelled('WORD', spelling)
+    const { type, asIs, send } = await mount()
+    await type('ask ‹WORD_1› and ‹WORD_2›')
+    expect(count()).toBe('1')
+    await asIs('‹WORD_2›')
+    expect(screen.queryByTestId('masking-count')).toBeNull()
+    await asIs('‹WORD_1›')
+    expect(count()).toBe('1')
+    await asIs('‹WORD_1›')
+    await send()
+    expect(sent.map((each) => each.masking)).toEqual([{ reveal: ['‹WORD_1›'] }])
+  })
+})
+
+describe('a message main refused as the Masking settings cannot be read (worfy-polish ticket 427)', () => {
+  const REFUSED = 'Not sent: worfy could not read the Masking settings of the Project: settings.json was damaged'
+  const button = () => screen.queryByTestId('input-send-as-is')
+
+  it('is back in the field with the reason and «Send as is», which sends all of it unmasked, that message alone', async () => {
+    const { field, type, send, shield } = await mount([REFUSED])
+    await type(`deploy with ${KEY}`)
+    expect(button()).toBeNull()
+    await send()
+    expect(field.value).toBe(`deploy with ${KEY}`)
+    expect(screen.getByTestId('input-error').textContent).toBe(`${REFUSED}Send as is`)
+    expect(button()!.textContent).toBe('Send as is')
+    await act(async () => {
+      fireEvent.click(button()!)
+    })
+    expect(sent.map(({ text, masking }) => ({ text, masking }))).toEqual([
+      { text: `deploy with ${KEY}`, masking: undefined },
+      { text: `deploy with ${KEY}`, masking: { override: { level: 'off', mode: 'mask' }, reveal: [] } },
+    ])
+    expect(field.value).toBe('')
+    expect(screen.queryByTestId('input-error')).toBeNull()
+    expect(button()).toBeNull()
+    // The next message goes by the Project again.
+    expect(shield()).toBe(BY_PROJECT)
+    await type('hello')
+    await send()
+    expect(sent[2]?.masking).toBeUndefined()
+  })
+
+  it('refused again, for another reason: the text is back under that one, without the button, and Enter goes by the Project', async () => {
+    const { field, type, send, shield } = await mount([REFUSED, 'Session is not running'])
+    await type('hello')
+    await send()
+    await act(async () => {
+      fireEvent.click(button()!)
+    })
+    expect(sent).toHaveLength(2)
+    expect(field.value).toBe('hello')
+    expect(screen.getByTestId('input-error').textContent).toBe('Session is not running')
+    expect(button()).toBeNull()
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(sent[2]?.masking).toBeUndefined()
+  })
+
+  it('a value pasted before stays closed unless the person opened it', async () => {
+    const { field, paste, send } = await mount([REFUSED])
+    await paste(LOG)
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    await send()
+    await act(async () => {
+      fireEvent.click(button()!)
+    })
+    expect(sent[1]?.text).toContain('‹API_KEY_1›')
+    expect(sent[1]?.text).not.toContain(KEY)
+    expect(sent[1]?.masking).toEqual({ override: { level: 'off', mode: 'mask' }, reveal: [] })
+  })
+
+  it('comes back into the draft it was sent from: a field that shows another one by then has no «Send as is» for its text', async () => {
+    const { until, settle } = held()
+    const { field, type, send, become } = await mount([REFUSED], { until })
+    await type('hello')
+    await send()
+    await become({ draft: 'chat:p-00000001/node-2' })
+    await type('for another Session')
+    await settle()
+    expect(screen.getByTestId('input-error').textContent).toBe(REFUSED)
+    expect(button()).toBeNull()
+    await become({ draft: DRAFT_KEY })
+    expect(field.value).toBe('hello')
+    expect(button()).not.toBeNull()
+  })
+
+  it('any other failure has no «Send as is»', async () => {
+    const { type, send } = await mount(['Session is not running'])
+    await type('hello')
+    await send()
+    expect(screen.getByTestId('input-error').textContent).toBe('Session is not running')
+    expect(button()).toBeNull()
   })
 })
 
@@ -1334,6 +1433,16 @@ describe('a window on a Linked machine (worfy-polish ticket 309)', () => {
     expect(screen.queryByTestId('masking-shield')).toBeNull()
     await send()
     expect(sent.map((each) => [each.text, each.masking])).toEqual([['typed before', undefined]])
+  })
+
+  it('says why a message was refused, with no «Send as is», which main would refuse (worfy-polish ticket 427)', async () => {
+    window.history.replaceState(null, '', '/?machine=machine-a')
+    const { field, type, send } = await mount(['Not sent: worfy could not read the Masking settings of the Project'], { shielded: false })
+    await type('hello')
+    await send()
+    expect(field.value).toBe('hello')
+    expect(screen.getByTestId('input-error').textContent).toBe('Not sent: worfy could not read the Masking settings of the Project')
+    expect(screen.queryByTestId('input-send-as-is')).toBeNull()
   })
 })
 

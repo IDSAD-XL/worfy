@@ -439,6 +439,26 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     }
   })
 
+  it('a scheduled run whose message is not sent, as the Masking settings cannot be read, leaves no Session behind and says why (worfy-polish ticket 427)', async () => {
+    let broken = true
+    // Read at each message, as the settings of the Project are.
+    const h = app(vendor, {
+      get masking(): MaskingSettings {
+        if (broken) throw new Error('settings.json cannot be read')
+        return CONTACTS
+      },
+    })
+    const start = { cwd: repo, vendor, model: 'default', launch: ATTENDED, text: `nightly check of ${ALICE}`, events: () => undefined }
+    const refused = 'Not sent: worfy could not read the Masking settings of the Project: settings.json cannot be read'
+    expect(() => h.nodes.startScheduled(PROJECT, start)).toThrow(refused)
+    expect(h.nodes.list(PROJECT)).toEqual([expect.objectContaining({ state: 'closed', error: refused })])
+    await vi.waitFor(() => expect(h.registry.list()).toEqual([]), WAIT)
+    expect(h.given()).toEqual([])
+    broken = false
+    h.nodes.startScheduled(PROJECT, start)
+    await vi.waitFor(() => expect(h.given()).toEqual([withLine('nightly check of ‹EMAIL_1›')]), WAIT)
+  })
+
   it('a Node where nothing was masked starts its next Session as before: nothing is saved', async () => {
     const h = app(vendor)
     await h.orchestrators.open(PROJECT)

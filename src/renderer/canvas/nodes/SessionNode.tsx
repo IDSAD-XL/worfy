@@ -32,6 +32,7 @@ import { ApartMessages } from '../../session/ApartMessage'
 import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
+import { interruptTurn } from '../../session/interrupt'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
@@ -738,7 +739,7 @@ function LiveSessionNode({
   const resume = () => act(() => invoke('sessions.start', { projectId: project.id, nodeId: id }))
   const primary: HeaderTool[] = running
     ? [
-        ...(busy ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: () => act(() => invoke('agent.interrupt', { sessionId: view.sessionId })) }] : []),
+        ...(busy ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: () => act(() => interruptTurn(view.sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))) }] : []),
         {
           label: 'Close',
           testId: 'session-node-close',

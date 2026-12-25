@@ -1418,6 +1418,24 @@ describe('SessionPanel', () => {
     expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
   })
 
+  it('says that nothing was interrupted when main found no turn, and why an Interrupt failed (worfy-polish ticket 443)', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const shown = () => toasts.getState().toasts.filter((toast) => toast.id === 'interrupt').map(({ kind, text }) => ({ kind, text }))
+    answers['orchestrator.view'] = () => ({ view: view({ state: 'busy' }) })
+    await mountPanel()
+    const press = () => act(async () => void fireEvent.click(screen.getByTestId('session-interrupt')))
+    await press()
+    expect(shown()).toEqual([])
+    answers['agent.interrupt'] = () => ({ interrupted: false })
+    await press()
+    expect(shown()).toEqual([{ kind: 'info', text: 'Nothing to interrupt: no turn runs any more' }])
+    answers['agent.interrupt'] = () => {
+      throw new Error('agent.interrupt failed: Session pending-1 is gone')
+    }
+    await press()
+    expect(shown()).toEqual([{ kind: 'error', text: 'Interrupt did not go through: Session pending-1 is gone' }])
+  })
+
   // mutation-2026-12-13-r11 ticket 06: a turn waiting for a permission answer still runs, and the
   // chat's own line points at Interrupt — so the header's Interrupt stays enabled and stops the turn.
   it('interrupts from the header while the Session waits for a permission answer this window cannot show', async () => {

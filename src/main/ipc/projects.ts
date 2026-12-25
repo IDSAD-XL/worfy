@@ -64,7 +64,7 @@ import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../pr
 import { projectHolds } from '../projects/holds'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
-import { readProjectSettings, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
+import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
@@ -578,7 +578,8 @@ export default [
   defineHandler(projectsSettingsDefaults, () => defaultProjectSettings(currentHarness().kind)),
 
   defineHandler(projectsSettingsSet, ({ id, settings }) => {
-    const saved = writeProjectSettings(store.dataDir(store.get(id).id), settings)
+    const dataDir = store.dataDir(store.get(id).id)
+    const saved = writeProjectSettings(dataDir, savedByHand(dataDir, settings))
     toEveryWindow((client) => emit(client, projectsSettingsChanged, { id, settings: saved }))
     return saved
   }),

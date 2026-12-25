@@ -23,12 +23,13 @@ import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
+import { isNotMasked, NOT_MASKED } from '../../shared/masking/unreadable'
 import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import type { EventSink, Session, SessionRegistry } from './session'
-import { EVENT_SHAPE, historyMaskers, newMaskingMemory, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
+import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -106,8 +107,7 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
   return masked
 }
 
-/** What a Linked machine reads in place of a text that could not be masked. */
-export const NOT_SHOWN = 'Not shown here: worfy could not mask this text'
+export { NOT_SHOWN }
 
 /** Whose text it is: the Session's id, null for a text of no Session, and its folder, which names the Project; null when not known. */
 export interface TextOwner {
@@ -133,7 +133,7 @@ export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking },
   const { store } = sessions.masking
   let { settings } = sessions.masking
   if (id === null) {
-    // Read here, where a failure is a failure: historyMaskers would go on by the level of secrets.
+    // Read here, where a failure is a failure: the masker of historyMaskers would answer NOT_SHOWN for each text.
     const own = settings(cwd)
     settings = () => own
   }
@@ -241,9 +241,11 @@ function inProject(sessions: MaskedSessions, path: string): boolean {
 /**
  * The error of a call from a Linked machine, as it gets it: masked by the Session the call's input names, else by the
  * Project it names. A call that names neither (`schedules.pause`), or a folder of no Project (a relative one names none),
- * may fail with a text of any of `projects`: it is masked by each in turn.
+ * may fail with a text of any of `projects`: it is masked by each in turn. That a message did not go, as the Masking
+ * settings cannot be read, is worfy's own to say: without the reason, which names a file of this Machine.
  */
 export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
+  if (isNotMasked(error)) return NOT_MASKED
   const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
   const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))

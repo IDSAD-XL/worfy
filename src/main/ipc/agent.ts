@@ -462,7 +462,8 @@ export function agentHandlers(
     }),
     defineHandler(agentInterrupt, async ({ sessionId }) => {
       const session = registry().get(sessionId)
-      registry().noteInput(sessionId, 'interrupted the turn')
+      // Told before the turn ends, as each input is; a press that finds no turn interrupts nothing (worfy-polish ticket 443).
+      if (session.interruptible) registry().noteInput(sessionId, 'interrupted the turn')
       return { interrupted: await session.interrupt() }
     }),
     defineHandler(agentMoveToBackground, async ({ sessionId, toolUseId }) => {
