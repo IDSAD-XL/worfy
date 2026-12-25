@@ -738,8 +738,9 @@ it is refused.
   `src/main/ipc/profile-edit.ts`, `src/shared/ipc/profile-edit.ts`: `profileEdit.read`, `profileEdit.check` and
   `profileEdit.write`, over `bin/profile-set --field`: the read and the check are `project` read channels, the write is
   `local`, as `pipeline.write`, so a Linked machine reads a Profile and never writes it. `profileEdit.move`, also `local`,
-  checks the Sessions at work and runs `bin/profile-set --move`; `src/renderer/projects/MoveWorkflow.tsx` is its button
-  and confirmation. `harness/lib/workflow-move.cjs`: the plan, the checks, the copy, the commits and the rollback of a move.
+  checks the Sessions and the unsaved edits of the Epic overview, runs `bin/profile-set --move` and says when the main
+  branch lacks the commit; `src/renderer/projects/MoveWorkflow.tsx` is its button and confirmation.
+  `harness/lib/workflow-move.cjs`: the plan, the checks, the copy, the commits and the rollback of a move.
 - `src/renderer/palette/commands.ts`: "Switch to project". `src/renderer/pipeline/open.ts`,
   `src/renderer/canvas/overlays/NotificationTarget.tsx`: the other routes to `openProject`.
 

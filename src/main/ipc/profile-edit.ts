@@ -299,11 +299,14 @@ export function moveSessionsOf(registry: Pick<SessionRegistry, 'list' | 'get'>):
   return registry.list().map(({ sessionId, cwd, state }) => ({ cwd, state, backgroundTasks: registry.get(sessionId).backgroundTasks().length }))
 }
 
-/** The ids of the Projects of the app at `root`: their data folders and documents watches go by id. */
+/**
+ * The ids of the Projects of the app at `root`: their data folders and documents watches go by id. By real paths: a move
+ * has the real one, and the list may keep a path through a link.
+ */
 const projectIdsAt = (root: string): string[] =>
   projectStore()
     .list()
-    .filter((project) => resolve(project.path) === resolve(root))
+    .filter((project) => realpathOrSelf(resolve(project.path)) === realpathOrSelf(resolve(root)))
     .map((project) => project.id)
 
 /** The edits of the Epic overview kept for the Project at `root` that main does not have (src/main/ipc/epic.ts). */
@@ -314,8 +317,9 @@ async function appUnsavedEdits(root: string, layouts: Pick<LayoutCache, 'get'>):
 }
 
 /**
- * After a move to Full mode: the branch of the repository at `root` that got the move's commit and the main branch the
- * window shows the Tickets from, when that one does not have the commit; null when it does, or the folder is shown.
+ * After a move, to Full mode: the branch of the repository at `root` that got the move's commit and the main branch the
+ * window shows the Tickets from, when that one does not have the commit; null when it does, or when files on disk are
+ * shown: the folder, or the Workflow folder of Silent mode.
  */
 async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<{ branch: string; main: string } | null> {
   const source = await resolveSource(root, await layouts.get(root), { details: false })
@@ -478,7 +482,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         recovered: report.recovered === 'finished' || report.recovered === 'rolled-back' ? report.recovered : null,
         qmd: stringsOf(report.qmd),
         // The files have moved: a check that fails must not make an error of it.
-        notInMain: to === 'full' ? await moveNotInMain(checked, layouts).catch(() => null) : null,
+        notInMain: await moveNotInMain(checked, layouts).catch(() => null),
       }
     }),
   ]

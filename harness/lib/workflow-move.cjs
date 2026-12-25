@@ -205,7 +205,7 @@ function atPlaceOf(root, file) {
 }
 
 /**
- * The main branch worfy shows a Full mode project from, as src/main/workflow/main-ref.ts picks it: `origin/HEAD`, else
+ * The main branch worfy shows a Full mode project from, picked as the app picks it: `origin/HEAD`, else
  * `origin/<main>`; the local `<main>` with workflow.finish "local-green". `<main>` is worktree.base, else `main`.
  * { sha, name, bring }: its commit, its short name and the command that brings it into a folder; null when there is none.
  */
@@ -241,8 +241,8 @@ function filesAt(repo, sha, rels) {
  */
 function versionsIn(repo, range, rels, own) {
     // The person's log.* settings would change what is printed.
-    const settings = ["-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.diffMerges=separate"]
-    const printed = ["--format=", "--raw", "-m", "-z", "--no-abbrev", "--no-renames", "--full-history", ...(own ? ["--first-parent"] : [])]
+    const settings = ["-c", "log.showSignature=false", "-c", "log.diffMerges=separate"]
+    const printed = ["--format=", "--raw", "-m", "-z", "--no-abbrev", "--no-renames", ...(own ? ["--first-parent"] : [])]
     const parts = must(git(repo, ["--literal-pathspecs", ...settings, "log", ...printed, range, "--", ...rels]), `git log in ${repo}`).split("\0")
     const versions = new Map()
     for (let i = 0; i < parts.length; i++) {
@@ -259,7 +259,7 @@ function versionsIn(repo, range, rels, own) {
 /**
  * The files under `rels` of which the main branch has a version the branch checked out in `repo` never had, or left
  * behind: { main, files }, null without a main branch. The move takes the files of the checkout, and Full mode shows
- * those of main (ADR-0107). A file that is the same in both is not behind. One that differs is not either when
+ * those of main. A file that is the same in both is not behind. One that differs is not either when
  *   - main's version is in this branch's past (at the merge base, or in a commit since: a branch merged by squash and
  *     continued), so the difference is this branch's own work, not merged yet,
  *   - and the version here is not one main itself had since the merge base and changed again (a squashed ticket whose

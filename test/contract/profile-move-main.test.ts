@@ -84,7 +84,7 @@ beforeEach(() => {
   git(repo, 'push', '-q', 'origin', 'main')
   git(scratch, 'clone', '-q', origin, other)
   // Settings of a person that change what git log prints.
-  for (const [name, value] of [['log.follow', 'true'], ['log.diffMerges', 'off'], ['log.showSignature', 'true']]) git(repo, 'config', name!, value!)
+  for (const [name, value] of [['log.diffMerges', 'off'], ['log.showSignature', 'true']]) git(repo, 'config', name!, value!)
 })
 
 afterEach(() => {
@@ -149,6 +149,14 @@ describe('a checkout with work of its own', () => {
     expect(problems()).toEqual([])
   })
 
+  it('a file renamed on the branch, merged by squash and changed after it, is no lag', () => {
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    commit(repo, { [ADR]: null, 'docs/adr/0002-a.md': 'a\n' })
+    onMain({ [ADR]: null, 'docs/adr/0002-a.md': 'a\n' })
+    commit(repo, { 'docs/adr/0002-a.md': 'a, and more\n' })
+    expect(problems()).toEqual([])
+  })
+
   it('a squash of what a merge commit of this branch made is known here too', () => {
     git(repo, 'checkout', '-q', '-b', 'part')
     commit(repo, { [ONE]: 'part\n' })
@@ -182,10 +190,10 @@ describe('a checkout with work of its own', () => {
 
   it('a merged Ticket main took back is refused: the checkout still has the version main left, though main is as at the merge base', () => {
     git(repo, 'checkout', '-q', '-b', 'epic-a/01')
-    commit(repo, { [ONE]: 'done\n', [TWO]: 'open\n' })
-    onMain({ [ONE]: 'done\n', [TWO]: 'open\n' })
-    onMain({ [ONE]: 'open\n', [TWO]: null })
-    expect(problems()).toEqual([expect.stringContaining('2 workflow files have')])
+    commit(repo, { [ONE]: 'done\n', [TWO]: 'open\n', [ADR]: null })
+    onMain({ [ONE]: 'done\n', [TWO]: 'open\n', [ADR]: null })
+    onMain({ [ONE]: 'open\n', [TWO]: null, [ADR]: 'a\n' })
+    expect(problems()).toEqual([expect.stringContaining('3 workflow files have')])
   })
 })
 

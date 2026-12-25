@@ -684,12 +684,19 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
     expect(await shownNow()).toEqual(['1 open'])
   })
 
-  it('a move with no file to commit has nothing main lacks', async () => {
-    withOrigin()
+  it('a move with no file to commit has nothing main lacks, and one to Full mode does not ask for the newest main', async () => {
+    const other = join(scratch, 'other')
+    const origin = withOrigin()
     git(repo, 'rm', '-r', '-q', '--', ...WORKFLOW_FILES)
     git(repo, 'commit', '-q', '-m', 'none')
     git(repo, 'push', '-q', 'origin', 'main')
     expect(await move(handlers(), 'silent')).toMatchObject({ status: 'moved', files: 0 })
+    git(scratch, 'clone', '-q', origin, other)
+    writeFileSync(join(other, 'HANDOFF.md'), '# theirs\n')
+    git(other, 'add', '-A')
+    git(other, 'commit', '-q', '-m', 'theirs')
+    git(other, 'push', '-q', 'origin', 'main')
+    git(repo, 'fetch', '-q', 'origin')
     expect(await move(handlers(), 'full')).toMatchObject({ status: 'moved', files: 0, notInMain: null })
   })
 
@@ -741,6 +748,25 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
       expect(readFileSync(join(own, 'epic-edits.json'), 'utf8')).toBe(kept)
       // Silent mode keeps no edit over main: what is left in the data folder holds nothing back.
       expect(await move(app(), 'full')).toMatchObject({ status: 'moved' })
+    } finally {
+      process.env.WORFY_DATA_DIR = given
+    }
+  })
+
+  it('the edits of a Project the list keeps by a path through a link are found too', async () => {
+    const dataDir = join(scratch, 'data')
+    const own = join(dataDir, 'demo-00000001')
+    mkdirSync(own, { recursive: true })
+    symlinkSync(repo, join(scratch, 'alias'), 'junction')
+    writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: 'demo-00000001', name: 'demo', path: join(scratch, 'alias') }], activeId: null }))
+    writeFileSync(join(own, 'epic-edits.json'), JSON.stringify({ edits: [{ path: join(repo, TICKET_ONE), repoPath: TICKET_ONE, base: '0'.repeat(40), text: 'mine\n', at: '2026-12-25T00:00:00.000Z' }], kept: [] }))
+    const given = process.env.WORFY_DATA_DIR
+    process.env.WORFY_DATA_DIR = dataDir
+    vi.resetModules()
+    try {
+      const { profileEditHandlers: ofApp } = await import('../../src/main/ipc/profile-edit')
+      const app = ofApp({ projects: () => [{ path: join(scratch, 'alias') }], profileSet, layouts: layoutCache(), sessions: () => Promise.resolve([]), holdWatches: () => Promise.resolve(() => Promise.resolve()) })
+      expect(((await move(app, 'silent')) as { reason: string }).reason).toContain('the Epic overview has 1 edit that is not in the main branch')
     } finally {
       process.env.WORFY_DATA_DIR = given
     }
