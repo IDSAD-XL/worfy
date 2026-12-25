@@ -43,12 +43,14 @@ import {
   projectsSettingsSet,
   type ProjectsState,
 } from '../../shared/ipc/projects'
+import type { InvokeOutput } from '../../shared/ipc/channels'
 import { defaultProjectSettings } from '../../shared/projects/action-templates'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
 import { fakeQueryFactory } from '../agent/fake-query'
 import { toEveryWindow } from '../broadcast'
 import { clientOf, type Client } from '../clients'
+import { FollowedCalls } from '../followed-calls'
 import { signInBlock, signInRegistry, type GhProgram } from '../github/accounts'
 import { appGithubHealth } from '../github/github-health'
 import { readGateConfig } from '../gate/state'
@@ -375,6 +377,9 @@ function watchSignIn(client: Client): void {
   client.once('destroyed', () => void signIns().leave(client).catch((error: unknown) => console.warn('[projects] ending the gh sign-in of a closed window failed', error)))
 }
 
+/** The writes of Connect, for the dialog of a Linked machine whose wait for one the link gave up (worfy-polish ticket 435). */
+const writes = new FollowedCalls<InvokeOutput<'projects.connect.write'>>()
+
 /** The list after an add, with the added Project's view. */
 async function addedView(projectId: string, notice: string | null, event: { readonly sender?: unknown }) {
   // A folder that names a Project local to this Machine in a way the link adapter did not catch
@@ -471,23 +476,32 @@ export default [
     return view
   }),
 
-  defineHandler(projectsConnectDraft, (input, { event }) =>
-    connector().draft(input, (text) => toSender(event.sender, (target) => emit(target, projectsConnectActivity, { draftId: input.draftId, text }))),
+  // `follow`: the link lost the answer to the window (worfy-polish ticket 435); the end of the same draft, and no second one.
+  defineHandler(projectsConnectDraft, async (input, { event }) =>
+    'follow' in input
+      ? ((await connector().followDraft(input.draftId)) ?? { status: 'unknown' as const })
+      : connector().draft(input, (text) => toSender(event.sender, (target) => emit(target, projectsConnectActivity, { draftId: input.draftId, text }))),
   ),
 
   defineHandler(projectsConnectStop, ({ draftId }) => ({ stopped: connector().stop(draftId) })),
 
   defineHandler(projectsConnectCheck, async ({ draft }) => ({ issues: await connector().check(draft) })),
 
-  defineHandler(projectsConnectWrite, async ({ root, draft, vendorAccounts }, { event }) => {
-    const before = listedIds()
-    const written = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => connector().write(root, draft, { keepActive }), (result) =>
-      result.status === 'added' ? result.projectId : null,
-    )
-    if (written.status !== 'added') return written
-    const view = await addedView(written.projectId, written.notice, event)
-    offerAfterAdd(written.projectId, before)
-    return view
+  defineHandler(projectsConnectWrite, async (input, { event }) => {
+    if ('follow' in input) return (await writes.follow(input.writeId)) ?? { status: 'unknown' as const }
+    const { root, draft, vendorAccounts, writeId } = input
+    const write = async () => {
+      const before = listedIds()
+      const written = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => connector().write(root, draft, { keepActive }), (result) =>
+        result.status === 'added' ? result.projectId : null,
+      )
+      if (written.status !== 'added') return written
+      const view = await addedView(written.projectId, written.notice, event)
+      offerAfterAdd(written.projectId, before)
+      return view
+    }
+    // An older worfy on a Linked machine names no writeId.
+    return writeId === undefined ? write() : writes.run(writeId, write)
   }),
 
   defineHandler(projectsConnectAccounts, ({ root }) => connector().accounts(root)),

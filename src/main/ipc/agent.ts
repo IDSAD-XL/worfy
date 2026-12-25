@@ -38,10 +38,11 @@ import { attach, attachmentImagesDir, recheck, type AttachTarget } from '../agen
 import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
 import { dropDraftImages, keepDraftImage, keepImages } from '../agent/draft-images'
 import { closeRefusal } from '../agent/resume'
-import type { Session, SessionRegistry } from '../agent/session'
+import type { McpActionAnswer, Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
+import { FollowedCalls } from '../followed-calls'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, setErrorMasking, setSessionFolders } from '../link/caller'
 import { appMaskingStore, type MaskingStore } from '../masking/store'
@@ -99,6 +100,9 @@ import { profileSetRunner, type ProfileSetRunner } from './pipeline'
 import { allowMcpServer, allowMcpServers } from './profile-edit'
 
 export { everyClientSink, type Broadcast }
+
+/** What a followed action on an MCP server answers when main knows none under its id. */
+export const MCP_ACTION_UNKNOWN = 'how it ended is not known: worfy was started again meanwhile'
 
 /** Why the input field's Masking refuses a Linked machine (worfy-prompt-privacy ticket 06). */
 export const MASKING_STAYS_HERE = 'the real values of a Session stay on this Machine'
@@ -297,6 +301,8 @@ export function agentHandlers(
       throw new Error(maskedForLinked(registry(), session, error instanceof Error ? error.message : String(error), TEXT_SHAPE), { cause: error })
     }
   }
+  /** The actions on MCP servers, for a window on a Linked machine whose wait for one the link gave up (worfy-polish ticket 435). */
+  const mcpActions = new FollowedCalls<McpActionAnswer>()
   /** The MCP servers a caller names, as the Session has them: a Linked machine was shown their names masked. */
   const serversOf = async (event: { readonly sender?: unknown }, session: Session, names: readonly string[]): Promise<readonly string[]> =>
     isRemoteCall(event) ? serversFromLinked(registry(), session, names) : names
@@ -506,8 +512,17 @@ export function agentHandlers(
       const session = registry().get(sessionId)
       return forCaller(event, session, { servers: await session.mcp({ pickUp: pickUp === true }) }, MCP_ANSWER_SHAPE)
     }),
-    defineHandler(agentMcpAction, async ({ sessionId, name, action }, { event }) => {
+    defineHandler(agentMcpAction, async (input, { event }) => {
+      const { sessionId, actionId } = input
       const session = registry().get(sessionId)
+      // The link lost the answer to the window: the end of the same action, and no second one.
+      if ('follow' in input) {
+        return refusedForCaller(event, session, async () => {
+          const answer = (await mcpActions.follow(input.actionId)) ?? { servers: await session.mcp(), error: MCP_ACTION_UNKNOWN }
+          return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
+        })
+      }
+      const { name, action } = input
       // The server's name is the user's own: the journal of an Autopilot run gets the action alone.
       registry().noteInput(sessionId, `asked for ${action} of an MCP server`)
       // Allow writes the Profile's list of the Session's Project through bin/profile-set (worfy-mcp-live ticket 05);
@@ -515,7 +530,8 @@ export function agentHandlers(
       const project = allowQueueKey(session.cwd, projects())
       return refusedForCaller(event, session, async () => {
         const [server = name] = await serversOf(event, session, [name])
-        const answer = await session.mcpAction(server, action, { allow: (one) => allowMcpServer(profileSet(), session.cwd, one, project) })
+        const act = (): Promise<McpActionAnswer> => session.mcpAction(server, action, { allow: (one) => allowMcpServer(profileSet(), session.cwd, one, project) })
+        const answer = await (actionId === undefined ? act() : mcpActions.run(actionId, act))
         return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
       })
     }),

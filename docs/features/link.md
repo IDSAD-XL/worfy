@@ -326,7 +326,11 @@ Session reads as its own reason.
 
 **Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
-added over there without changing its active Project. A Machine that cannot be chosen says why: its certificate
+added over there without changing its active Project. A draft of the Profile, or a write of it, longer than the 30 seconds
+the link waits is shown as running until it ends, and Stop ends the draft. A connection lost meanwhile is told, and
+"Try again" or Connect first asks how the same one ended. That holds while the window stays: "Add project" opened in a
+window of the Linked machine itself goes when the link is away for more than 10 seconds, because that window loads again.
+A draft then runs to its end over there unseen, and a write may have added the Project all the same. A Machine that cannot be chosen says why: its certificate
 changed, it is asleep, it is not online, it does not let Linked machines work with its Projects, or it gives read-only
 access.
 

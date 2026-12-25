@@ -165,7 +165,8 @@ of each Vendor the step is not shown, and nothing else changes.
 3. **Harness.** The Harness plugin must be installed, enabled and of this build's version. Otherwise the dialog names the
    reason and offers "First-run checks…".
 4. **Draft.** A Claude Code Session reads the folder and proposes the Profile. The dialog shows its last action. Stop ends
-   the Session and goes back to Mode with "Stopped: no draft was written." A failure shows the reason with "Back" and
+   the Session and goes back to Mode with "Stopped: no draft was written."; pressed while git or the Harness is still
+   asked, it lets no Session start. A failure shows the reason with "Back" and
    "Try again".
 5. **Review.** A form over the draft: the GitHub account, the name, the commands, the Gate commands, the Ticket branch, the
    finish, the review lenses, the MCP servers, the languages, the attribution and `rules.md`. The mode and the Workflow
@@ -314,6 +315,12 @@ starts in the home folder of that Machine, has "Up" and "Show hidden folders", a
 name. Every step then runs on that Machine, and the dialog says so. It offers no gh sign-in and no first-run screen. The
 Project joins the list there without changing that Machine's active Project, and this window opens it.
 
+The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
+ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
+write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
+In a window of the Linked machine itself the dialog does not outlive a cut of the link longer than 10 seconds: that window
+loads again without it. A draft then runs to its end over there unseen, and a write may have added the Project all the same.
+
 ### How it works
 
 - **worfy is a view over the workflow** ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)). It asks the Harness
@@ -391,6 +398,7 @@ Project joins the list there without changing that Machine's active Project, and
 
 **Main tests.**
 
+- `test/contract/connect-over-link.test.tsx`: "Add project" over a real link that waits less than the draft and the write take.
 - `test/contract/projects-connect.test.ts`: the steps with stand-ins and with the real scripts, the tools of the draft
   Session, the time limits, the attribution held to `bin/profile`.
 - `test/contract/profile-draft-session.test.ts`: after the draft and Connect, the Project has no live and no history
