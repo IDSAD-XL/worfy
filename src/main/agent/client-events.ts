@@ -136,7 +136,7 @@ export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking },
   let { settings } = sessions.masking
   if (id === null) {
     // Read here, where a failure is a failure: the masker of historyMaskers would answer NOT_SHOWN for each text.
-    const own = settingsForLinked(() => settings(cwd))
+    const own = settingsForLinked(cwd, () => settings(cwd))
     settings = () => own
   }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))

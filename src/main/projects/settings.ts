@@ -181,8 +181,8 @@ export function writeProjectWords(store: ProjectWordStore, projectId: string, wo
 }
 
 /**
- * The set-aside settings.json a choice of Masking may be lost with, by its name: one that is no JSON, so nobody can say
- * what stood there, or one with a `masking` field. Null when none lies there: a file set aside for another reason, with
+ * The set-aside settings.json a choice of Masking may be lost with, by its name: one that is no JSON object, so nobody can
+ * say what stood there, or one with a `masking` field. Null when none lies there: a file set aside for another reason, with
  * no choice in it, loses none.
  */
 function lostChoice(projectDataDir: string): string | null {
@@ -190,7 +190,7 @@ function lostChoice(projectDataDir: string): string | null {
     const text = readFileSync(join(projectDataDir, name), 'utf8')
     try {
       const saved: unknown = JSON.parse(text)
-      return typeof saved === 'object' && saved !== null && 'masking' in saved
+      return typeof saved !== 'object' || saved === null || Array.isArray(saved) || 'masking' in saved
     } catch {
       return true
     }

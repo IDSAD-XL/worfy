@@ -64,7 +64,7 @@ const AGAIN_MS = [10, 20, 40, 80]
  * Whether the system refused a file (EBUSY, EPERM, EMFILE), which may pass; an error about what stands in it has no code.
  * Such a refusal may be the `cause` of an error in other words, as of the secrets files (src/main/link/secrets.ts).
  */
-const refusedBySystem = (error: unknown): boolean => error instanceof Error && (('code' in error && typeof error.code === 'string' && !isMissing(error)) || refusedBySystem(error.cause))
+export const refusedBySystem = (error: unknown): boolean => error instanceof Error && (('code' in error && typeof error.code === 'string' && !isMissing(error)) || refusedBySystem(error.cause))
 
 /**
  * What `read` gives, tried again a few times with short pauses while the system refuses a file: on Windows an antivirus

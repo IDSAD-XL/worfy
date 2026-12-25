@@ -61,7 +61,7 @@ import { NOT_MASKED, type ReadMaskingSettings } from '../../../shared/masking/un
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
-import { readAgain } from '../../storage/json-file'
+import { readAgain, refusedBySystem } from '../../storage/json-file'
 import type { WorktreeMemory } from '../../projects/project-of-folder'
 
 // MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
@@ -835,23 +835,33 @@ export class HistoryMasker {
   }
 }
 
-/** For this long after a read that failed for good no other one for a Linked machine waits: each event asks for one. */
+/** For this long after the system refused the settings for good no other read of settingsToShow for that folder waits. */
 const NO_WAIT_MS = 5_000
-/** When a read of settingsForLinked last failed for good, by performance.now(). */
-let gaveUpAt = -Infinity
+/** When the system last refused the settings of a folder to settingsToShow for good, by performance.now(). */
+const gaveUpAt = new Map<string, number>()
 
 /**
- * The settings `read` gives for a text of a Linked machine, tried again while the system refuses the file (readAgain).
- * Throws when they hide own words that are lost, too: such a text is hidden in Mask whatever the mode.
+ * The settings `read` gives for the folder `cwd`, for a text that is only shown: on a Linked machine, or in the preview of
+ * the input field. Tried again while the system refuses the file (readAgain), but not waited for over and over: each event
+ * and each character typed asks for them. By the folder, so a file of one Project does not hurry the read of another's.
  */
-export function settingsForLinked(read: () => ReadMaskingSettings | null): MaskingSettings | null {
-  let settings: ReadMaskingSettings | null
+function settingsToShow<T>(cwd: string, read: () => T): T {
   try {
-    settings = readAgain(read, { wait: performance.now() - gaveUpAt >= NO_WAIT_MS })
+    const settings = readAgain(read, { wait: performance.now() - (gaveUpAt.get(cwd) ?? -Infinity) >= NO_WAIT_MS })
+    gaveUpAt.delete(cwd)
+    return settings
   } catch (error) {
-    gaveUpAt = performance.now()
+    if (refusedBySystem(error)) gaveUpAt.set(cwd, performance.now())
     throw error
   }
+}
+
+/**
+ * The settings `read` gives for a text of a Linked machine from the folder `cwd` (settingsToShow). Throws when they hide
+ * own words that are lost, too: such a text is hidden in Mask whatever the mode. No wait passes that by, so none is noted.
+ */
+export function settingsForLinked(cwd: string, read: () => ReadMaskingSettings | null): MaskingSettings | null {
+  const settings = settingsToShow(cwd, read)
   const missing = settings === null ? null : wordsMissing(settings)
   if (missing !== null) throw new Error(missing)
   return settings
@@ -861,7 +871,7 @@ export function settingsForLinked(read: () => ReadMaskingSettings | null): Maski
 export function historyMaskers(deps: HistoryMasking, cwd: string): (session: MaskedSession) => HistoryMasker {
   let settings: MaskingSettings | null
   try {
-    settings = settingsForLinked(() => deps.settings(cwd))
+    settings = settingsForLinked(cwd, () => deps.settings(cwd))
   } catch (error) {
     console.warn('[masking] could not read the Masking settings; a Linked machine is shown no text', error)
     return (session) => new HistoryMasker(deps.store, session, cwd, 'unreadable')
@@ -1034,11 +1044,11 @@ export class SessionMasker {
    * written. The text only: an attachment's masked copy is made at the send.
    */
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
-    const settings = this.settingsNow(choice.override)
+    const settings = this.settingsNow(choice.override, true)
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
     const found = settings === null ? text : maskAround(text, this.keep, settings, table, true, (choice.reveal ?? []).length > 0)
     const masked = revealIn(firstOnes(found, choice.reveal, table), choice.reveal, table)
-    return this.modelLineFor(masked, [], choice.override)
+    return this.modelLineFor(masked, [], choice.override, true)
   }
 
   /**
@@ -1080,8 +1090,8 @@ export class SessionMasker {
   }
 
   /** `text` as withModelLine would give it, the line not counted as sent. */
-  private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
-    if (this.line !== 'due' || this.maskingOff(override)) return text
+  private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride, shown = false): string {
+    if (this.line !== 'due' || this.maskingOff(override, shown)) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.isMaskedCopy(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
@@ -1139,11 +1149,13 @@ export class SessionMasker {
    * own word list kept. Null when they turn no category on. Throws MaskingUnreadable when they cannot be read, but for an
    * `override` that hides no own words, as Send as is of the whole message does: the Project says nothing it lacks. So
    * they are when they hide own words and those were lost (wordsMissing).
+   * `shown`: for a text that goes nowhere (settingsToShow).
    */
-  private settingsNow(override?: MaskingOverride): MaskingSettings | null {
+  private settingsNow(override?: MaskingOverride, shown = false): MaskingSettings | null {
+    const read = (): ReadMaskingSettings | null => this.deps.settings(this.cwd, this.memory)
     let settings: ReadMaskingSettings | null
     try {
-      settings = readAgain(() => this.deps.settings(this.cwd, this.memory))
+      settings = shown ? settingsToShow(this.cwd, read) : readAgain(read)
     } catch (error) {
       if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
@@ -1168,9 +1180,9 @@ export class SessionMasker {
   }
 
   /** Whether Masking is off for a message with `override`; settings that cannot be read do not say so. */
-  private maskingOff(override?: MaskingOverride): boolean {
+  private maskingOff(override?: MaskingOverride, shown = false): boolean {
     try {
-      return this.settingsNow(override) === null
+      return this.settingsNow(override, shown) === null
     } catch {
       return false
     }

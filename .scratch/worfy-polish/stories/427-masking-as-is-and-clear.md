@@ -51,7 +51,7 @@ function firstOnes(text: string, reveal: readonly string[] | undefined, table: P
 
 ## 4. Другая беседа снова получает строку
 
-Code: `src/main/agent/session/masking.ts:796-801` · key lines: 799, 800
+Code: `src/main/agent/session/masking.ts:802-807` · key lines: 805, 806
 
 ```ts
   turnBegan(id: string | null, another = false): void {
@@ -70,13 +70,14 @@ Code: `src/main/agent/session/masking.ts:796-801` · key lines: 799, 800
 
 ## 5. Настройки не читаются — текст не уходит
 
-Code: `src/main/agent/session/masking.ts:970-983` · key lines: 973, 975
+Code: `src/main/agent/session/masking.ts:977-991` · key lines: 981, 983
 
 ```ts
-  private settingsNow(override?: MaskingOverride): MaskingSettings | null {
+  private settingsNow(override?: MaskingOverride, shown = false): MaskingSettings | null {
+    const read = (): MaskingSettings | null => this.deps.settings(this.cwd, this.memory)
     let settings: MaskingSettings | null
     try {
-      settings = readAgain(() => this.deps.settings(this.cwd, this.memory))
+      settings = shown ? settingsToShow(this.cwd, read) : readAgain(read)
     } catch (error) {
       if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
@@ -117,7 +118,7 @@ export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } 
 - Почему здесь: на Windows антивирус держит файл доли секунды; `src/main/settings/store.ts` по той же причине не считает такой файл испорченным и читает его снова при следующем вызове. Общий код чтения JSON лежит здесь.
 - Без него: одно неудачное чтение останавливало бы Autopilot и держало бы очередь, хотя следующее прошло бы.
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: паузы синхронные, main в это время стоит, до 150 ms. Для событий Linked machine после неудачи пауз нет 5 секунд.
+- Риски и пробелы test-ов: паузы синхронные, main в это время стоит, до 150 ms. Для событий Linked machine и preview в поле после неудачи пауз нет 5 секунд, счёт свой у каждой папки (`settingsToShow`).
 
 ## 7. Потерянный выбор не превращается в настройки по умолчанию
 
@@ -129,7 +130,7 @@ function lostChoice(projectDataDir: string): string | null {
     const text = readFileSync(join(projectDataDir, name), 'utf8')
     try {
       const saved: unknown = JSON.parse(text)
-      return typeof saved === 'object' && saved !== null && 'masking' in saved
+      return typeof saved !== 'object' || saved === null || Array.isArray(saved) || 'masking' in saved
     } catch {
       return true
     }
@@ -152,11 +153,11 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
 }
 ```
 
-- Что делает: если выбора Masking в файле нет, а рядом лежит отложенный `settings.json`, где не JSON или есть поле `masking`, считает выбор потерянным и называет файл.
+- Что делает: если выбора Masking в файле нет, а рядом лежит отложенный `settings.json`, где не JSON-объект или есть поле `masking`, считает выбор потерянным и называет файл.
 - Почему здесь: ticket просит отличать повреждённый файл. Чтение JSON откладывает такой файл само и отвечает «ничего не сохранено», поэтому до `settingsNow` ошибка не доходила.
 - Без него: Project с уровнем «All personal» после повреждения файла молча работал бы на «Secrets».
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: отложенный файл, где не JSON, остановит сообщения и тогда, когда выбора в нём не было: сказать это по нему уже нельзя.
+- Риски и пробелы test-ов: отложенный файл, где не JSON-объект, остановит сообщения и тогда, когда выбора в нём не было: сказать это по нему уже нельзя.
 
 ## 8. Очередь ждёт, а не теряет сообщение
 
@@ -261,7 +262,7 @@ Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 ## 14. Как проверено
 
 - 71 test-файл изменённых модулей: exit 0. Изменённые test-ы с `--repeats 9`: exit 0. `pnpm typecheck`, `pnpm lint`: exit 0.
-- 33 mutant-а, все красные.
+- 40 mutant-ов, все красные.
 - e2e, окно приложения, настоящие Claude Code и Codex и Windows не проверялись. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
@@ -276,4 +277,4 @@ Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 
 ### 3. Первое сообщение после `/clear` само несёт placeholder и строку. Почему прежней беседе строка не засчитывается?
 Ответ: она ушла в новую беседу. Если прежнюю продолжат, её модель строки не видела.
-Строки: `src/main/agent/session/masking.ts:796-801`
+Строки: `src/main/agent/session/masking.ts:802-807`
