@@ -28,8 +28,9 @@ export class ServerFailed extends Error {}
 
 /**
  * Whether `words`, all git wrote to its stderr, say that the server failed: an HTTP status of 5xx or 429, or a connection
- * the server took and then broke or left without an answer. The words are those of curl and ssh, which have no translations,
- * and the status line of git, which has none either. A refusal (401, 403, 404, `Permission denied`, a host key) has none of them.
+ * the server took and then broke or, as curl or ssh says, left without an answer. The words are those of curl and ssh,
+ * which have no translations, and the status line of git, which has none either. A refusal (401, 403, 404, `Permission
+ * denied`, a host key) has none of them, nor has a command that worfy stopped at its limit while it waited in silence.
  */
 // shortcut: a failure told in other words, git's own translated ones among them, reads as a refusal and counts toward the
 // three; add its words here when a server fails so.

@@ -91,10 +91,32 @@ export function readProfileRepositories(root: string, home: string, envOf: (fres
   })
 }
 
+/** A branch on the server of a remote. */
+export interface BasePlace {
+  remote: string
+  branch: string
+}
+
+/**
+ * The branches `base`, a `worktree.base`, may stand for in a clone with `remotes`: `origin/develop` and `develop` are the one
+ * of origin. `upstream/dev`, with a remote `upstream`, is a branch of origin with that whole name or else `dev` of upstream, in
+ * this order (`harness/bin/land` takes the remote alone). Of two remotes that fit, the longer name.
+ */
+export function basePlaces(base: string, remotes: readonly string[]): [BasePlace, BasePlace?] {
+  const own: BasePlace = { remote: 'origin', branch: localName(base) }
+  const name = base.trim().replace(/^refs\/remotes\//u, '')
+  const [remote] = remotes.filter((each) => name.startsWith(`${each}/`) && name.length > each.length + 1).sort((a, b) => b.length - a.length)
+  if (remote === undefined || remote === 'origin') return [own]
+  const other: BasePlace = { remote, branch: name.slice(remote.length + 1) }
+  // Written in full it is that remote's, and no branch of origin.
+  return name === base.trim() ? [own, other] : [other]
+}
+
 /**
  * The branch a run in the Project of one repository at `root` starts from by its Profile (worfy-polish ticket 430):
- * `worktree.base`, `origin/develop` and `develop` alike; null when the Profile names none, and where there is no Profile, no
- * Harness among them. Rejects when the Profile is there and could not be read: which branch it names is then not known.
+ * `worktree.base` as it is written, which basePlaces reads by the remotes of the clone; null when the Profile names no
+ * branch, and where there is no Profile, no Harness among them. Rejects when the Profile is there and could not be read:
+ * which branch it names is then not known.
  */
 export async function readBaseBranch(root: string, home: string, envOf: (fresh: boolean) => Promise<ProfileEnv>, runner: typeof profileRunner = profileRunner): Promise<string | null> {
   const answer = await profileBy(async (fresh) => {
@@ -105,7 +127,8 @@ export async function readBaseBranch(root: string, home: string, envOf: (fresh: 
     if (answer.miss === 'none') return null
     throw new Error(`the Profile, which may name the branch to start from, could not be read: ${answer.reason}`)
   }
-  return localName(answer.profile.mainBranch ?? '') || null
+  const base = answer.profile.mainBranch?.trim() ?? ''
+  return localName(base) === '' ? null : base
 }
 
 /** The repositories of a run, or why there is no run: `gone` — the Project has none to run in, and its Schedule pauses. */

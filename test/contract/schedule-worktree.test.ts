@@ -371,7 +371,7 @@ describe('the worktree of a scheduled run', () => {
         expect(await errorOf(against(await answering(403), (args) => args.includes('fetch')))).not.toBeInstanceOf(ServerFailed)
       })
 
-      it('so is a server that takes the connection and never answers; a fetch alone that never ends may be a large one', async () => {
+      it('a command that worfy stopped at its limit says nothing of the server: neither a question nor a fetch (round 2)', async () => {
         const taken: Socket[] = []
         const port = await listen(createServer((socket) => void taken.push(socket.on('error', () => undefined))))
         const url = `http://127.0.0.1:${port}/demo.git`
@@ -380,9 +380,23 @@ describe('the worktree of a scheduled run', () => {
         git(project, 'remote', 'set-url', 'origin', origin)
         const fetchOnly = await errorOf(against(url, (args) => args.includes('fetch'), 500))
         for (const socket of taken) socket.destroy()
-        expect(silent).toBeInstanceOf(ServerFailed)
-        expect(fetchOnly).toBeInstanceOf(Error)
-        expect(fetchOnly).not.toBeInstanceOf(ServerFailed)
+        for (const error of [silent, fetchOnly]) {
+          expect(error).toBeInstanceOf(Error)
+          expect((error as Error).message).toMatch(/\bmain\b/u)
+          expect(error).not.toBeInstanceOf(ServerFailed)
+        }
+      })
+
+      it('nor does a credential helper that waits for a person: it counts, so the Schedule pauses (round 2)', async () => {
+        const port = await listen(createHttpServer((_request, response) => void response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="demo"' }).end()))
+        const url = `http://127.0.0.1:${port}/demo.git`
+        git(project, 'remote', 'set-url', 'origin', url)
+        git(project, 'config', 'credential.helper', `!f() { : > "${join(scratch, 'asked').replaceAll('\\', '/')}"; sleep 3; }; f`)
+        const error = await errorOf(against(url, talk, 2_000))
+        expect(existsSync(join(scratch, 'asked'))).toBe(true)
+        expect(error).toBeInstanceOf(Error)
+        expect((error as Error).message).toMatch(/\bmain\b/u)
+        expect(error).not.toBeInstanceOf(ServerFailed)
       })
     })
 

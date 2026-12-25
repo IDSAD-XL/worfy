@@ -249,12 +249,19 @@ branch its Profile names (`worktree.base`), else from the default branch:
   Error that names the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
   behind a proxy, and one of a server whose ssh alias stands only in a config file that your own `core.sshCommand` names
   (`ssh -F`);
+- the fetch writes `origin/<branch>` of your clone, also in a clone made with `--depth` or `--single-branch`, which would leave
+  an old commit there. When another fetch holds that name at the same moment, worfy fetches again and takes the commit the
+  server names;
 - with `worktree.base` in the Profile, everything above goes for that branch, `origin/develop` and `develop` alike, and no
   other takes its place: a branch the server does not have is the Error "origin has no branch develop, which worktree.base
   of the Profile names". worfy reads the Profile at each start, so a Schedule accepted earlier follows it too. A Project
   without a Profile, or with one that names no branch, starts from the default branch; a Profile that is there and cannot be
   read is an Error. A push of the run to that branch is refused at once, as one to the default branch is. In a Project
   [over several repositories](#a-project-over-several-repositories) `worktree.base` is not read.
+- `upstream/dev` in `worktree.base`, in a clone with a remote `upstream`, is `dev` of that remote, unless `origin` has a branch
+  with the whole name `upstream/dev`: that one goes first. When `origin` does not answer, it goes first only where your clone
+  has it. Offline, `dev` of `upstream` is the last one fetched, never your own local `dev`. The run may push to `dev` of no
+  remote.
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
@@ -462,10 +469,11 @@ in the History, the notification, and a search for `owner/name#41` lead to it.
   that ended before it no longer count.
 - **A failure of the git server is none of the three.** It is an Error in the History, with its reason and a notification, but
   it neither counts nor ends the row, so an hourly Schedule goes on by itself once the server is back. A failure is an
-  answer of 5xx or 429, a connection the server breaks, and no answer to the question which branches it has. A refusal
-  counts: no rights, no such repository, a host key that does not fit. So does what worfy cannot tell for sure: an expired
-  certificate, a failure the server puts in other words, a fetch that does not end in its two minutes though the server said
-  what it has. In a Project over several repositories a repository that fails for another reason makes the run count.
+  answer of 5xx or 429, or a connection the server breaks, by the words of git. A refusal counts: no rights, no such
+  repository, a host key that does not fit. So does what worfy cannot tell for sure: an expired certificate, a failure the
+  server puts in other words, and a git command that worfy stopped at its limit while it said nothing. That may be a silent
+  server, and as well a credential helper or an ssh agent that waits for you, which does not pass by itself. In a Project
+  over several repositories a repository that fails for another reason makes the run count.
 - A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
   "Skipped: Project is paused". Run now goes.
 - While a run goes, worfy keeps the Machine from sleeping; between runs it does not.
@@ -628,7 +636,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
-| The branch the Profile names; whether the server of `origin` is there, and whether it failed | `readBaseBranch` in `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
+| The branch the Profile names; whether the server of `origin` is there, and whether it failed | `readBaseBranch` and `basePlaces` in `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
 | The line on MCP tools of a run on Codex | `codexToolsLine` in `src/shared/schedules/acceptance.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
 | The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts`; on Codex `harness/hooks/guard.mjs` with `harness/lib/scheduled-run-command.mjs` |
