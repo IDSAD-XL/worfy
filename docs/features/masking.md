@@ -40,6 +40,23 @@ without quotes ends at the backtick that closes its inline code, and before a `|
 the mark stays in the text, and the table holds the password alone. A mark in the middle, inside quotes or inside the
 inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
+**A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
+goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start, in the
+middle and at its end, and so are `>` and `/` at its end. `export`, spaces and the mark of a diff, a list, a comment or a quotation may stand before the
+name. A quote, a backtick or `…` at the end stays in the text. `A_TOKEN=1234;B=2` is hidden whole; for a name in lower
+case, as in a form body, `password=…&user=bob` ends before `&user=`. References and code stay: `TOKEN=$X;export TOKEN`,
+`API_KEY=os.environ["API_KEY"]`. Anywhere else a value without quotes after a name ends at the first of those marks.
+
+**A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
+the lines after it that read as a key: base64 and the fields of an encrypted key, also in a string with `\n`, in a diff
+and with line numbers. The text after them stays, and so does a header named in a sentence or in code with no key after
+it.
+
+**A secret in code and in options.** Also hidden: a quoted value after `:=` (`password := "…"`) and after a type
+(`password: string = "…"`), the value of PHP's `define('DB_PASSWORD', '…')`, and of `--client-secret`, `--db-password`,
+`--access-token`, `--api-token` and `--auth-token`. A word of letters after one of these five options and a space is read
+as text: `the --client-secret option`.
+
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.
 

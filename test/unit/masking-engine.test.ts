@@ -256,6 +256,212 @@ describe('Secrets in assignments and options', () => {
   })
 })
 
+describe('A line NAME=value of an .env file', () => {
+  const secrets = { level: 'secrets' } as const
+  // Made up, and put together here.
+  const [A, B] = [['Tr0u', 'Kq'].join(''), ['N9w', 'Xe2'].join('')]
+  const hidden = (text: string): string[] => maskText(text, secrets, new PlaceholderTable()).found.map((found) => found.value)
+
+  describe.each([')', '&', ',', ';', '|', '}'])('with %s in the value', (mark) => {
+    it.each([
+      ['at its start', `${mark}${A}${B}`],
+      ['among its first characters', `T0${mark}${A}${B}`],
+      ['in the middle', `${A}${mark}${B}`],
+      ['at its end', `${A}${B}${mark}`],
+      ['twice', `${mark}${A}${mark}${mark}${B}`],
+    ])('hides the value whole with the mark %s', (_where, value) => {
+      for (const name of ['DB_PASSWORD', 'export DB_PASSWORD', '  DB_PASSWORD', '+DB_PASSWORD', '-DB_PASSWORD', '      - DB_PASSWORD', '#DB_PASSWORD', 'spring.datasource.password']) {
+        const text = (shown: string): string => `DB_HOST=db\n${name}=${shown}\nDB_USER=app\n`
+        expect(hidden(text(value))).toEqual([value])
+        expect(mask(text(value), secrets)).toBe(text('\u2039PASSWORD_1\u203a'))
+        expect(hidden(text(value).replaceAll('\n', '\r\n'))).toEqual([value])
+      }
+      expect(hidden(`DB_PASSWORD=${value} # the old one`)).toEqual([value])
+      expect(hidden(`DB_PASSWORD=${value} ./run`)).toEqual([value])
+    })
+  })
+
+  it('hides a quote or a bracket inside the value too, and not a quote or an ellipsis after it', () => {
+    for (const value of [`${A}'${B}`, `${A}"${B})`, `${A}\`${B}`, `${A}(${B}`, `{${A}${B}`, `$ecr3t)${B}`, `${A}.${B};x9`, `${A}.${B};run`, `${A}${B}>/`]) expect(hidden(`DB_PASSWORD=${value}\nA=1`)).toEqual([value])
+    // A comment after it is no second argument of a call.
+    expect(hidden(`DB_PASSWORD=${A}(${B} # the old one`)).toEqual([`${A}(${B}`])
+    expect(hidden(`"A=1\nDB_PASSWORD=${A}${B}",`)).toEqual([`${A}${B}`])
+    expect(hidden(`\`A=1\nDB_PASSWORD=${A}${B}\`, then`)).toEqual([`${A}${B}`])
+    expect(hidden(`DB_PASSWORD=${A})${B}\u2026`)).toEqual([`${A})${B}`])
+  })
+
+  it('hides A=1;B=2 whole where the first name is a secret one', () => {
+    expect(mask(`API_TOKEN=${A};DB_HOST=db`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a')
+    expect(mask(`API_TOKEN=${A}1;DB_PASSWORD="two ${B}"`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD="\u2039PASSWORD_1\u203a"')
+    // After a placeholder of an earlier message the next value is still found.
+    expect(mask(`API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=${A}${B}`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=\u2039PASSWORD_1\u203a')
+  })
+
+  it('ends a value at its mark as before where the line starts with something else, and in a form body', () => {
+    expect(mask(`curl https://x.dev/?token=${A}${B}&page=2`, secrets)).toBe('curl https://x.dev/?token=\u2039TOKEN_1\u203a&page=2')
+    expect(mask(`password=${A}${B}&user=bob`, secrets)).toBe('password=\u2039PASSWORD_1\u203a&user=bob')
+    expect(mask(`password=${A}${B},timeout=3)`, secrets)).toBe('password=\u2039PASSWORD_1\u203a,timeout=3)')
+    expect(mask(`password = ${A}${B};`, secrets)).toBe('password = \u2039PASSWORD_1\u203a;')
+  })
+
+  it.each([
+    'TOKEN=$X;export TOKEN',
+    'TOKEN=$X&&run',
+    'PASSWORD=${A:-x}|cat',
+    'PASSWORD=$DB_PASSWORD;',
+    'TOKEN=null;',
+    'TOKEN=true;B=2',
+    'PWD=/srv/app;ls',
+    'API_KEY=os.environ["API_KEY"]',
+    "API_KEY=os.getenv('A','b1c2')",
+    'API_KEY=config["key1"]+suffix2',
+    'API_TOKEN=tokens[0];',
+    'API_TOKEN=issue(a1, b2)',
+    'SECRETS=(alpha beta)',
+    'SECRET_KEY=settings.SECRET_KEY,',
+    'PASSWORD=<your-password>,',
+    'TOKEN={token}',
+    'PASSWORD=(none)',
+    'PASSWORD=[REDACTED],',
+    'token=f"{prefix}{id}",',
+    '    password=password,',
+    '    password=pw,',
+    '    token=self.token)',
+    '    token=self.token1,x',
+    '    token=make(user1,x)',
+    '    token={form.token1}/>',
+    'NOTE=a)b1c2d3',
+    '--tool-password=a1b2,c3',
+    '  -token=a1b2c3',
+    'API_KEY=settings.API_KEY)',
+    'PASSWORD=$DB_PASSWORD)',
+    '    password=value,other)',
+  ])('leaves %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+})
+
+describe('A private key', () => {
+  const secrets = { level: 'secrets' } as const
+  const marker = (edge: string, kind = ''): string => `-----${edge} ${kind}${'PRIV'}${'ATE KEY'}-----`
+  const [BEGIN, END] = [marker('BEGIN'), marker('END')]
+  const LINE = 'MIIEvQIBADANBgkqhkiG9w0BAQ'.repeat(3).slice(0, 64)
+  const HIDDEN = '\u2039PRIVATE_KEY_1\u203a'
+
+  it('hides a whole key and nothing after it', () => {
+    expect(mask(`see\n${BEGIN}\n${LINE}\nab9Z==\n${END}\nPlease fix a.ts`, secrets)).toBe(`see\n${HIDDEN}\nPlease fix a.ts`)
+    expect(mask(`{"key":"${BEGIN}\\n${LINE}\\n${END}\\n","id":1}`, secrets)).toBe(`{"key":"${HIDDEN}\\n","id":1}`)
+  })
+
+  it.each([
+    ['lines', `${BEGIN}\n${LINE}\n${LINE}\nkQ2mN9w`],
+    ['lines with CRLF', `${BEGIN}\r\n${LINE}\r\nkQ2mN9w`],
+    ['one short line', `${BEGIN}\nMIIEow`],
+    ['a line cut with a mark', `${BEGIN}\n${LINE}\nMIIEvQIBADANBgkqh`, ' [cut]'],
+    ['the fields of an encrypted key', `${marker('BEGIN', 'RSA ')}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\n${LINE}\nkQ2m`],
+    ['a PGP block', `${marker('BEGIN', 'PGP ').replace('KEY', 'KEY BLOCK')}\nVersion: GnuPG v2\n\n${LINE}\nkQ2m`],
+    ['a string of JSON', `${BEGIN}\\n${LINE}\\nkQ2m`],
+    ['strings joined in code', `${BEGIN}\\n' +\n  '${LINE}\\n' +\n  'kQ2m`, "'"],
+    ['added lines of a diff', `${BEGIN}\n+${LINE}\n+kQ2m`],
+    ['numbered lines', `${BEGIN}\n  2\t${LINE}\n  3\tkQ2m`],
+    ['one line with spaces', `${BEGIN} ${LINE} ${LINE} kQ2mN9wXkQ2mN9wX`],
+  ])('hides a key without its end in %s, and only it', (_name, key, after = '') => {
+    for (const rest of ['\n\nPlease fix deploy/nginx.conf.', '\n\nrun1\n', '\nPlease\n', '\nEOF\n', '\nsrc/main\n', '\nconst a1 = 1\n']) {
+      expect(mask(`see ${key}${after}${rest}`, secrets)).toBe(`see ${HIDDEN}${after}${rest}`)
+    }
+  })
+
+  it.each([
+    ['a sentence', `nginx says: expected ${BEGIN} in cert.pem.\n\nPlease fix deploy/nginx.conf.`],
+    ['a sentence that ends with it', `The file starts with\n${BEGIN}\n\nPlease fix deploy/nginx.conf.\nThanks`],
+    ['a line of its own', `${BEGIN}\nk8s has no such file\n`],
+    ['inline code', `\`${BEGIN}\`\n\nThanks`],
+    ['a check in code', `if (!pem.startsWith('${BEGIN}')) throw new Error('no key')\n\nexport function add1() {}\n`],
+    ['a constant', `const HEADER = '${BEGIN}'\nexport const x1 = 1\n`],
+    ['a list in code', `const HEADERS = [\n  '${BEGIN}',\n  '${marker('BEGIN', 'RSA ')}',\n]\nrun1()\n`],
+    ['a field after it that is a sentence', `${BEGIN}\nComment: this one is missing in cert.pem\n`],
+  ])('leaves a header in %s and the text after it as they are', (_name, text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  it('does not join a header, or a key without its end, with the key after it', () => {
+    const key = `${BEGIN}\n${LINE}\n${END}`
+    expect(mask(`expected ${BEGIN} in a.pem, got:\n${key}\ndone`, secrets)).toBe(`expected ${BEGIN} in a.pem, got:\n${HIDDEN}\ndone`)
+    expect(mask(`${BEGIN}\n${LINE}\nand then\n${key.replace('MIIE', 'MIIF')}\ndone`, secrets)).toBe(`${HIDDEN}\nand then\n\u2039PRIVATE_KEY_2\u203a\ndone`)
+  })
+})
+
+describe('A secret in code and options of other forms', () => {
+  const secrets = { level: 'secrets' } as const
+  const VALUE = ['Tr0uKq', 'N9wXe2'].join('')
+
+  it.each([
+    [`password := "${VALUE}"`, 'PASSWORD'],
+    [`\tapiKey := "${VALUE}"`, 'SECRET'],
+    [`API_TOKEN := ${VALUE}`, 'TOKEN'],
+    [`API_TOKEN:=${VALUE}`, 'TOKEN'],
+    [`const password: string = "${VALUE}"`, 'PASSWORD'],
+    [`private apiToken?: string = '${VALUE}';`, 'TOKEN'],
+    [`password: str | None = "${VALUE}"`, 'PASSWORD'],
+    [`password: Optional[str] = "${VALUE}"`, 'PASSWORD'],
+    [`password: pydantic.SecretStr = "${VALUE}"`, 'PASSWORD'],
+    // Not a name with a type: the name of the assignment comes after a label.
+    [`run: API_TOKEN="${VALUE}" ./deploy`, 'TOKEN'],
+    [`example: DB_PASSWORD="${VALUE}"`, 'PASSWORD'],
+    [`const API_KEY: &'static str = "${VALUE}";`, 'SECRET'],
+    [`val password: String? = "${VALUE}"`, 'PASSWORD'],
+    [`deploy --client-secret ${VALUE} --verbose`, 'SECRET'],
+    [`deploy --client-secret="${VALUE}"`, 'SECRET'],
+    [`deploy --access-token ${VALUE}`, 'TOKEN'],
+    [`deploy --db-password '${VALUE}'`, 'PASSWORD'],
+    [`define('DB_PASSWORD', '${VALUE}');`, 'PASSWORD'],
+    [`define( "AUTH_KEY", '${VALUE}' );`, 'SECRET'],
+  ])('hides the value in %s', (text, type) => {
+    expect(mask(text, secrets)).toBe(text.replace(VALUE, `\u2039${type}_1\u203a`))
+  })
+
+  it('hides a word of letters after = or in quotes, not after a space', () => {
+    expect(mask('deploy --auth-token=lettersonly --client-secret "lettersonly"', secrets)).toBe('deploy --auth-token=\u2039TOKEN_1\u203a --client-secret "\u2039TOKEN_1\u203a"')
+    expect(mask('deploy --auth-token lettersonly', secrets)).toBe('deploy --auth-token lettersonly')
+  })
+
+  it('hides a value of define() with spaces, brackets and an escaped quote whole', () => {
+    expect(mask(`define('AUTH_KEY', '${VALUE} (x)\\' ;|');`, secrets)).toBe("define('AUTH_KEY', '\u2039SECRET_1\u203a');")
+  })
+
+  it.each([
+    'password := os.Getenv("DB_PASSWORD")',
+    'token := token2',
+    'token, err := issue(user1)',
+    'password := ""',
+    'password := "password"',
+    'passwordHint := "At least 12 characters"',
+    'name := "service1"',
+    'const password: string = getPassword(user1)',
+    'const password: string = ""',
+    'const passwordHint: string = "At least 12 characters"',
+    'const title: string = "service1"',
+    'function login(token: string, mode = "strict1") {}',
+    'if token: mode = "strict1"',
+    'const ok = password ? token : mode == "strict1"',
+    'the --client-secret option, see the docs',
+    'the `--client-secret option`, see the docs',
+    'deploy --client-secret CLIENT_SECRET',
+    'deploy --client-secret $CLIENT_SECRET',
+    'deploy --client-secret --verbose',
+    'deploy --client-secret <secret> --access-token <token>',
+    'deploy --client-secret-file app1.txt',
+    'gcloud auth --access-token-file token1',
+    "define('DB_PASSWORD', getenv('DB_PASSWORD'));",
+    "define('PASSWORD_MIN_LENGTH', 1200);",
+    "define('DB_NAME', 'service1');",
+    "define('token', 'the caption of a field 1');",
+    "undefine('DB_PASSWORD', 'service1')",
+  ])('leaves %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+})
+
 describe('Contacts, Network and People', () => {
   it('masks emails and phones from level Secrets + contacts on', () => {
     const text = 'Mail jane@example.com or call +1 202 555 0143.'
