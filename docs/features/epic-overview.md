@@ -117,7 +117,12 @@ back on its **Edit**. Esc in the editor keeps the text and the overview open and
 one section in the editor at a time; while it is open, the file's other sections have no **Edit**. The text typed is
 kept until **Done** or **Discard your text**: switching the tab, collapsing the Ticket or closing the overview and
 opening it again brings the section back in the editor with that text, and a section that a new read took away shows
-the text as `Your text`. It is kept in the window only, not across a restart of worfy.
+the text as `Your text`. The window also stores it on this Machine, by the Project's Machine, the Project and the file, so
+it is there again after the window loads again or worfy restarts: the section is open with that text. **Done** then goes
+by the version the section was opened on, so a file changed meanwhile shows both versions, as for any edit; when the file
+has the typed text already (the answer of the first **Done** was lost with the link), the section closes as written.
+**Discard your text** beside **Done** puts the typed text away, also with read-only access. After
+**Done** or **Discard your text** nothing stays. Two windows with one file open keep one text, that of the last one typed in.
 
 - **Full mode.** **Done** keeps the edit in worfy's data folder; the repository and its checkout are not written. The
   section shows `not in main yet`, the file `<name> has an unsaved edit`, and the header has **Save** with the number of
@@ -179,7 +184,8 @@ read from GitHub is the summary of returns, and only when **Read returns** is pr
 #### On a Linked machine
 
 The overview reads on the Machine of the Project. With Full access the edit, **Undo** and **Save** go there too. With
-Read only access there is no **Edit** and no **Save**. A PDF keeps **Open in default app** and does not open in place. A
+Read only access there is no **Edit** and no **Save**. The window loads again by itself when the Machine comes back after
+more than 10 seconds; a section open in the editor is open again with its text. A PDF keeps **Open in default app** and does not open in place. A
 prototype runs in this Machine's prototype viewer, without the files beside it.
 
 ### How it works
@@ -255,7 +261,9 @@ mode) or writes the file after the version check (Silent mode); **Save** goes th
   `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, an Epic of 210 Tickets drawn in parts;
   `test/unit/epic-overview-materials.test.tsx`: the Materials tab; `test/unit/epic-overview-work.test.tsx`: the Work
   tab, with no call when it opens; `test/unit/epic-overview-edit.test.tsx`: **Edit**, **Done**, both versions, **Undo**,
-  an edit whose file is gone, the read-only cases, the keyboard and axe.
+  an edit whose file is gone, the read-only cases, the keyboard and axe; `test/unit/epic-overview-unsaved.test.tsx`: the
+  text typed, stored by Machine, Project and file; `test/contract/epic-edit-over-link.test.tsx`: the same over a real link
+  that breaks off, with a file changed meanwhile.
 - `test/contract/prototype-viewer.test.ts`, `test/e2e/results-prototype-viewer.spec.ts`: a prototype of the materials in
   the viewer with the files beside it.
 - `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; a section of the

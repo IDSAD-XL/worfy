@@ -1233,6 +1233,79 @@ describe('the draft Session (step 4)', () => {
     expect(run.requests).toHaveLength(0)
   })
 
+  it.each([
+    ['answers', () => Promise.resolve(installed)],
+    ['cannot be read', () => Promise.reject(new Error('no answer'))],
+  ])('Stop while the Harness is asked ends the draft before any Session, when the Harness %s', async (_name, answer) => {
+    const repo = makeRepo(join(scratch, 'shop'))
+    let release: () => void = () => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let asked: () => void = () => undefined
+    const askedNow = new Promise<void>((resolve) => (asked = resolve))
+    const run = connectorWith({
+      harness: async () => {
+        asked()
+        await released
+        return answer()
+      },
+    })
+    const outcome = run.connector.draft({ draftId: 'd1', root: repo, mode: 'silent', workflowFolder: null }, () => undefined)
+    await askedNow
+    const stopped = run.connector.stop('d1')
+    release()
+    expect({ stopped, outcome: await outcome, sessions: run.requests.length }).toEqual({ stopped: true, outcome: { status: 'stopped' }, sessions: 0 })
+  })
+
+  it('Stop at once, before git has answered, ends the draft before the Harness is asked', async () => {
+    const repo = makeRepo(join(scratch, 'shop'))
+    let asked = 0
+    const run = connectorWith({
+      harness: () => {
+        asked++
+        return Promise.resolve(installed)
+      },
+    })
+    const outcome = run.connector.draft({ draftId: 'd1', root: repo, mode: 'silent', workflowFolder: null }, () => undefined)
+    expect(run.connector.stop('d1')).toBe(true)
+    expect(await outcome).toEqual({ status: 'stopped' })
+    expect(asked).toBe(0)
+    expect(run.connector.stop('d1')).toBe(false)
+  })
+
+  it('Stop while the written draft is checked ends the draft too; followDraft tells how it ended', async () => {
+    const repo = makeRepo(join(scratch, 'shop'))
+    const checked = connectorWith({
+      connect: (args, stdin) => {
+        if (args[0] === '--check') checked.connector.stop('d2')
+        return runScript('project-connect', args, stdin)
+      },
+    })
+    expect(await checked.connector.draft({ draftId: 'd2', root: repo, mode: 'silent', workflowFolder: null }, () => undefined)).toEqual({ status: 'stopped' })
+    expect(checked.requests).toHaveLength(1)
+    expect(checked.connector.followDraft('d1')).toBeNull()
+    expect(await checked.connector.followDraft('d2')).toEqual({ status: 'stopped' })
+  })
+
+  it.each(
+    (['--facts', '--schema-only', '--check'] as const).flatMap((step) => [
+      [step, 'refuses', () => Promise.resolve({ code: 1, stdout: '{"ok":false,"errors":[{"path":"","kind":"value","message":"no"}]}', stderr: '' })] as const,
+      [step, 'cannot be run', () => Promise.reject(new Error('killed'))] as const,
+    ]),
+  )('Stop during the script with %s, which then %s: the draft is stopped, not failed', async (step, _how, end) => {
+    const repo = makeRepo(join(scratch, 'shop'))
+    const run = connectorWith({
+      connect: (args, stdin) => {
+        if (args[0] !== step) return runScript('project-connect', args, stdin)
+        run.connector.stop('d1')
+        return end()
+      },
+    })
+    expect(await run.connector.draft({ draftId: 'd1', root: repo, mode: 'silent', workflowFolder: null }, () => undefined)).toEqual({ status: 'stopped' })
+    // A window behind a link that asks for the end hears the same.
+    expect(await run.connector.followDraft('d1')).toEqual({ status: 'stopped' })
+    expect(run.requests).toHaveLength(step === '--facts' ? 0 : 1)
+  })
+
   it('the facts of the folder that cannot be read stop the draft before any Session', async () => {
     const repo = makeRepo(join(scratch, 'shop'))
     const run = connectorWith({ connect: (args, stdin) => (args[0] === '--facts' ? Promise.resolve({ code: 1, stdout: '{"ok":false,"errors":[{"path":"","kind":"value","message":"cannot read"}]}', stderr: '' }) : runScript('project-connect', args, stdin)) })

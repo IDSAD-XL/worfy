@@ -21,7 +21,7 @@ const ipc = vi.hoisted(() => ({
   subscribe: vi.fn(() => () => undefined),
   hasPreloadBridge: () => (globalThis as { worfy?: unknown }).worfy !== undefined,
 }))
-vi.mock('../../src/renderer/ipc', () => ipc)
+vi.mock('../../src/renderer/ipc', async (importOriginal) => ({ ...ipc, followed: (await importOriginal<typeof import('../../src/renderer/ipc')>()).followed }))
 
 const { CHECK_DELAY_MS, ConnectProject } = await import('../../src/renderer/projects/ConnectProject')
 const { GithubAccount } = await import('../../src/renderer/projects/GithubAccount')

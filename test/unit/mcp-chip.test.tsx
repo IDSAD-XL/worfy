@@ -24,7 +24,8 @@ const main = vi.hoisted(() => ({
   dismissed: [] as string[],
   readOnly: null as string | null,
 }))
-vi.mock('../../src/renderer/ipc', () => ({
+vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
+  followed: (await importOriginal<typeof import('../../src/renderer/ipc')>()).followed,
   invoke: (channel: string, input?: unknown) => {
     main.calls.push({ channel, input })
     const answer = main.answers[channel]
@@ -196,7 +197,7 @@ describe('the popover', () => {
     const button = within(rowOf(popover, 'example-tracker')).getByRole('button', { name: 'Reconnect' })
     fireEvent.click(button)
     const actions = () => main.calls.filter((call) => call.channel === 'agent.mcpAction')
-    expect(actions()).toEqual([{ channel: 'agent.mcpAction', input: { sessionId: 's', name: 'example-tracker', action: 'reconnect' } }])
+    expect(actions()).toEqual([{ channel: 'agent.mcpAction', input: { sessionId: 's', name: 'example-tracker', action: 'reconnect', actionId: expect.any(String) } }])
     expect(button.getAttribute('aria-disabled')).toBe('true')
     // A second click while it runs sends nothing.
     fireEvent.click(button)
@@ -466,7 +467,7 @@ describe('the group «not started»', () => {
     const restart = () => within(groupOf(popover)).getByRole('button', { name: 'Restart Session' })
     expect(restart().getAttribute('aria-description')).toBe('Restarts the Session with the same conversation, so Claude Code starts again with the list')
     fireEvent.click(restart())
-    expect(restarts()).toEqual([{ channel: 'agent.mcpAction', input: { sessionId: 'r', name: 'claude.ai Example Notebook', action: 'restart' } }])
+    expect(restarts()).toEqual([{ channel: 'agent.mcpAction', input: { sessionId: 'r', name: 'claude.ai Example Notebook', action: 'restart', actionId: expect.any(String) } }])
     expect(restart().getAttribute('aria-disabled')).toBe('true')
     expect(restart().getAttribute('aria-busy')).toBe('true')
     fireEvent.click(restart())
@@ -805,6 +806,23 @@ describe('the rows of Integrations', () => {
     expect(main.dismissed).toEqual(['mcp:s:jira-client-a:sign-in'])
   })
 
+  it('why a sign-in failed stays, with its toast, while only another server is connected (worfy-polish ticket 435)', async () => {
+    const own = (name: string) => row(name, { status: 'needs-auth', tools: null, actions: ['sign-in'] })
+    main.answers['agent.mcpAction'] = () => ({ ok: true, value: { servers: [own('github'), own('linear')], error: 'access_denied' } })
+    const chip = (rows: McpServerRow[]) => <McpChip sessionId="s" projectId="alpha-0000000a" rows={rows} autopilot={false} />
+    const { rerender } = render(chip([own('github'), own('linear')]))
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'github')).getByRole('button', { name: 'Sign in' })))
+    const reason = () => within(rowOf(popover, 'github')).queryByRole('alert')?.textContent
+    expect(reason()).toBe('Sign in failed: access_denied')
+    rerender(chip([own('github'), { ...own('linear'), status: 'connected', tools: 2, actions: [] }]))
+    expect(reason()).toBe('Sign in failed: access_denied')
+    expect(main.dismissed).not.toContain('mcp:s:github:sign-in')
+    rerender(chip([{ ...own('github'), status: 'connected', tools: 2, actions: [] }, own('linear')]))
+    expect(reason()).toBeUndefined()
+    expect(main.dismissed).toContain('mcp:s:github:sign-in')
+  })
+
   // worfy-polish ticket 364, review round 2.
   it('a Turn off of a connected Integration that main refuses keeps its reason and its toast, though the rows come anew with it', async () => {
     const reason = '2 background tasks of this Session are still running, and a Restart would end them. Try again once they finish.'
@@ -928,7 +946,7 @@ describe('the rows of Integrations', () => {
     expect(within(group).getByRole('heading').textContent).toBe('Enabled in this Project after this Session started.')
     expect(within(rowOf(group, 'linear')).getByTestId('mcp-row-name').textContent).toBe('Linear')
     await act(async () => fireEvent.click(within(group).getByTestId('mcp-restart')))
-    expect(main.calls.find((call) => call.channel === 'agent.mcpAction')?.input).toEqual({ sessionId: 's', name: 'linear', action: 'restart' })
+    expect(main.calls.find((call) => call.channel === 'agent.mcpAction')?.input).toEqual({ sessionId: 's', name: 'linear', action: 'restart', actionId: expect.any(String) })
   })
 
   it('an Integration’s server that replaces a server of the user’s config says so under its row', () => {

@@ -12,10 +12,10 @@
 // the model nothing again; Stop still ends it. A connection lost puts the field back with the question in it, and says so.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
-import { LINK_NO_ANSWER, LINK_UNREACHABLE } from '../../shared/ipc/linked'
+import { LINK_UNREACHABLE } from '../../shared/ipc/linked'
 import { STORY_QUESTION_MAX_CHARS, type StoryAnswer, type StoryAnswerSource, type StoryQuestionLines } from '../../shared/ipc/stories'
 import { storyLabels, type StoryFile, type StoryLabels, type StoryLanguage } from '../../shared/stories/schema'
-import { invoke, subscribe } from '../ipc'
+import { followed, invoke, subscribe } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
@@ -78,9 +78,12 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
     // A story made by the button: the key it was kept under, so the answer and the PR's material are its repository's.
     const key = madeStoryKey(story)
     const input = { questionId, projectId, story, about, code, question: text, ...(key === undefined ? {} : { key }) }
-    let result = await invoke('stories.ask', input)
     // The link stopped waiting, and the question goes on there: wait for the same one again, as long as the field is shown.
-    while (!result.ok && LINK_NO_ANSWER.test(result.error) && live.current) result = await invoke('stories.ask', { ...input, follow: true })
+    const result = await followed(
+      invoke('stories.ask', input),
+      () => invoke('stories.ask', { ...input, follow: true }),
+      () => live.current,
+    )
     onBusy?.(false)
     if (!result.ok) {
       const machine = LINK_UNREACHABLE.exec(result.error)?.[1]

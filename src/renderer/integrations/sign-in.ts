@@ -39,7 +39,7 @@ export function integrationReason(channel: string, error: string): string {
 }
 
 /** The same of a sign-in: one whose answer the link lost may go on there. */
-function signInReason(channel: string, error: string): string {
+export function signInReason(channel: string, error: string): string {
   const reason = integrationReason(channel, error)
   return LINK_LOST_ANSWER.test(error) ? `${reason} The sign-in may still go on there.` : reason
 }

@@ -13,6 +13,10 @@
 // FolderBrowser over its folders, and the first-run screen and the gh sign-in of this Machine are
 // not offered for it.
 //
+// The draft and the write may take longer than the link waits for an answer (worfy-polish ticket 435): they go on there,
+// so the dialog asks for the end of the same one (`followed`) and shows it as running. When the connection itself breaks
+// off, the dialog says so, and "Try again" or "Connect" first asks how the one before ended.
+//
 // The look follows the first-run screen (docs/design/F-SPEC.md, "First run"): a dialog over the
 // window on a backdrop of black at 25%, header, scrolling body, footer with the shared action
 // buttons; colours only from the token roles.
@@ -27,11 +31,12 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import '../canvas/actions/actions.css'
 import './connect-project.css'
 import { failureReason } from '../../shared/ipc/channels'
+import { LINK_NO_ANSWER, LINK_UNREACHABLE, NOT_KNOWN_THERE } from '../../shared/ipc/linked'
 import { PROFILE_COMMANDS } from '../../shared/ipc/profile-edit'
 import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView } from '../../shared/ipc/projects'
 import { TEMP_FOLDER_LABEL, TEMP_FOLDER_WARNING } from '../../shared/temp-folder'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
+import { followed, invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
 import { Chip, type ChipVariant } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
@@ -74,7 +79,8 @@ type Step =
   | { kind: 'mode' }
   | { kind: 'drafting'; draftId: string; activity: string; stopping: boolean }
   | { kind: 'harness'; reason: string }
-  | { kind: 'failed'; reason: string; issues: DraftIssue[] }
+  /** `lost`: the connection went while this draft was written; it may go on there. */
+  | { kind: 'failed'; reason: string; issues: DraftIssue[]; lost?: string }
   | { kind: 'form' }
 
 const styles = {
@@ -203,6 +209,17 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
   const titleId = useId()
   const drafting = step.kind === 'drafting' ? step.draftId : null
+  /** The write whose end the connection lost: Connect asks for it before it writes again. */
+  const lostWrite = useRef<string | null>(null)
+  // Whether the dialog is still on screen: a draft the link lost is followed only while it is. A write is to its end: the
+  // Project it adds is opened all the same (worfy-polish ticket 402).
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
   // The edit the last check was asked for: an older answer that arrives later is dropped.
   const checkSeq = useRef(0)
 
@@ -225,8 +242,13 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     void call('projects.connect.stop', { draftId: step.draftId })
   }
 
+  /** The draft that runs, or may still run on a Machine whose connection was lost. */
+  const stopDraft = (): void => {
+    const draftId = step.kind === 'drafting' ? step.draftId : step.kind === 'failed' ? step.lost : undefined
+    if (draftId !== undefined) void call('projects.connect.stop', { draftId })
+  }
   const stopAndClose = (): void => {
-    if (step.kind === 'drafting') void call('projects.connect.stop', { draftId: step.draftId })
+    stopDraft()
     onClose()
   }
   const answered = mode !== 'silent' || workflowFolder !== null
@@ -241,13 +263,23 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     if (!writing) leave(onFirstRun)
   }
 
-  const startDraft = async (): Promise<void> => {
+  /** Writes a draft; with `lost` the end of that one first, and a new one only when it is not known there any more. */
+  const startDraft = async (lost?: string): Promise<void> => {
     setMessage(null)
-    const draftId = crypto.randomUUID()
-    setStep({ kind: 'drafting', draftId, activity: 'Checking the Harness…', stopping: false })
-    const result = await call('projects.connect.draft', { draftId, root: folder.root, mode, workflowFolder })
+    const draftId = lost ?? crypto.randomUUID()
+    setStep({ kind: 'drafting', draftId, activity: lost === undefined ? 'Checking the Harness…' : 'Asking for the draft…', stopping: false })
+    const follow = () => call('projects.connect.draft', { draftId, follow: true })
+    const result = await followed(lost === undefined ? call('projects.connect.draft', { draftId, root: folder.root, mode, workflowFolder }) : follow(), follow, () => live.current)
+    if (!live.current) return
     if (!result.ok) {
-      setStep({ kind: 'failed', reason: failureReason('projects.connect.draft', result.error), issues: [] })
+      const machineLost = LINK_UNREACHABLE.exec(result.error)?.[1]
+      if (machineLost !== undefined) {
+        setStep({ kind: 'failed', reason: `The connection to ${machineLost} was lost, and the draft may still be written there. "Try again" asks for the same draft.`, issues: [], lost: draftId })
+      } else if (LINK_NO_ANSWER.test(result.error) || NOT_KNOWN_THERE.test(result.error)) {
+        // Nobody can get this draft any more.
+        void call('projects.connect.stop', { draftId })
+        setStep({ kind: 'failed', reason: `The draft takes longer than the link waits, and ${otherName} runs an older worfy that cannot hand it over later. Update worfy there, then try again.`, issues: [] })
+      } else setStep({ kind: 'failed', reason: failureReason('projects.connect.draft', result.error), issues: [] })
       return
     }
     const answer = result.value
@@ -270,6 +302,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
         return
       case 'failed':
         setStep({ kind: 'failed', reason: answer.reason, issues: answer.issues })
+        return
+      case 'unknown':
+        if (lost !== undefined) await startDraft()
+        else setStep({ kind: 'failed', reason: `worfy was started again on ${otherName} while the draft was written: it is lost.`, issues: [] })
     }
   }
 
@@ -329,15 +365,35 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     if (draft === null || writing || checking || readingAccounts || checkError !== null || issues.length > 0) return
     setWriting(true)
     setMessage(null)
-    const result = await call('projects.connect.write', { root: folder.root, draft, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
+    let writeId = lostWrite.current ?? crypto.randomUUID()
+    const follow = () => call('projects.connect.write', { writeId, follow: true })
+    const write = () => followed(call('projects.connect.write', { root: folder.root, draft, writeId, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), follow, () => true)
+    let result = await (lostWrite.current === null ? write() : followed(follow(), follow, () => true))
+    // The one before never came there, or worfy was started again since.
+    if (lostWrite.current !== null && result.ok && result.value.status === 'unknown') {
+      writeId = crypto.randomUUID()
+      result = await write()
+    }
+    lostWrite.current = null
     setWriting(false)
     if (!result.ok) {
-      setMessage({ error: true, text: failureReason('projects.connect.write', result.error) })
+      const machineLost = LINK_UNREACHABLE.exec(result.error)?.[1]
+      if (machineLost !== undefined) lostWrite.current = writeId
+      setMessage({
+        error: true,
+        text:
+          machineLost !== undefined
+            ? `The connection to ${machineLost} was lost: the Project may have been connected there all the same. "Connect" asks how it ended.`
+            : LINK_NO_ANSWER.test(result.error) || NOT_KNOWN_THERE.test(result.error)
+              ? `${otherName} runs an older worfy that cannot say later how this ended: the Project may be connected there already. Look for it in the list of its Projects.`
+              : failureReason('projects.connect.write', result.error),
+      })
       return
     }
     const answer = result.value
     if (answer.status === 'added') onConnected({ project: answer.project, notice: answer.notice, state: answer.state })
     else if (answer.status === 'refused') setIssues(answer.issues)
+    else if (answer.status === 'unknown') setMessage({ error: true, text: `worfy was started again on ${otherName} meanwhile: whether the Project was connected is not known. Look for it in the list of its Projects.` })
     else setMessage({ error: true, text: answer.reason })
   }
 
@@ -564,10 +620,18 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       footer = (
         <>
           {footerText}
-          <button ref={cancelButton} type="button" className="w-action" onClick={() => setStep({ kind: 'mode' })}>
+          <button
+            ref={cancelButton}
+            type="button"
+            className="w-action"
+            onClick={() => {
+              stopDraft()
+              setStep({ kind: 'mode' })
+            }}
+          >
             Back
           </button>
-          <button type="button" className="w-action w-action--primary" onClick={() => void startDraft()}>
+          <button type="button" className="w-action w-action--primary" onClick={() => void startDraft(step.lost)}>
             Try again
           </button>
         </>

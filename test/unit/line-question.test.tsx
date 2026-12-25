@@ -16,7 +16,7 @@ const ipc = vi.hoisted(() => ({
   hasPreloadBridge: () => false,
   windowMachine: () => null,
 }))
-vi.mock('../../src/renderer/ipc', () => ipc)
+vi.mock('../../src/renderer/ipc', async (importOriginal) => ({ ...ipc, followed: (await importOriginal<typeof import('../../src/renderer/ipc')>()).followed }))
 
 const { StoryView } = await import('../../src/renderer/stories/StoryView')
 const { LineAnswer } = await import('../../src/renderer/stories/LineQuestion')

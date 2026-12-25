@@ -200,7 +200,9 @@ signs in to and keeps on this Machine; the whole Feature is on [Integrations](in
 - With read-only access the chip and the popover show the rows of the Machine that runs the Session, and each action
   button is inactive, with a tooltip that says why; that Machine refuses the action too. Opening the popover still asks
   for the rows as a person does: on the Session's Machine main may take in a new server and runs the inventory.
-- Sign in opens the sign-in page in the browser of the Machine that runs the Session.
+- Sign in opens the sign-in page in the browser of the Machine that runs the Session. An action longer than the 30 seconds
+  the link waits is waited for to its end. When the connection is lost, or an older worfy there cannot be asked, the row
+  says "The sign-in may still go on there."; that goes once the server is connected.
 - Edit profile of a Project of a Linked machine shows no status beside the names.
 
 ### How it works
@@ -285,6 +287,7 @@ and `agent.mcpAllowAll` write channels, so read-only access on a Linked machine 
 | `test/contract/claude-mcp-addresses.test.ts` | The addresses kept in main only, a Session's start taking them, the list by address, the reason of a row not started. |
 | `test/contract/claude-mcp-allow.test.ts` | Allow and Allow all through a stub `bin/profile-set`: two Allows at once, a list changed in between, a refused write, a server the restarted process does not have, the queue key of a worktree, a Turn off of worfy-canvas refused over IPC. |
 | `test/contract/claude-mcp-sign-in.test.ts` | Sign in, the claude.ai connector, nothing logged, a Claude Code without the sign-in. |
+| `test/contract/mcp-over-link.test.tsx` | Sign in and Restart Session over a real link that waits less than they take: one page, the end of the same action, a lost connection, an older worfy, worfy started again. |
 | `test/contract/codex-mcp-status.test.ts` | A Codex Session on the fake app-server: notifications, the list, Reconnect, Sign in, the refused actions. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server: their keys in `thread/start`, two on one address answering each with its own data, the tools filter on `tools/list` and `tools/call` of the endpoint, Autopilot, outside a Project, their rows, the service's token nowhere Codex or a log sees it. |
 | `test/contract/sdk-compat.test.ts` | The SDK still has the sign-in method worfy calls. |

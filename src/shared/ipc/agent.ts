@@ -301,10 +301,17 @@ export const agentMcp = invokeChannel('agent.mcp', z.object({ sessionId, pickUp:
  * Does `action` on the MCP server `name` of the Session: one its row offers. Ticket 02 does
  * `reconnect`; any other action is refused with an error, and an action the schema does not know is
  * no valid input. Answers the rows after it and, when the agent refused the action, its `error`.
+ *
+ * With `follow` (worfy-polish ticket 435) nothing is done: the call answers how the action asked for before under
+ * `actionId` ends, or ended. A window on a Linked machine sends it once the link stopped waiting for the answer: a sign-in
+ * takes up to 10 minutes. That input has no `action`, so an older worfy refuses it and opens no second page.
  */
 export const agentMcpAction = invokeChannel(
   'agent.mcpAction',
-  z.object({ sessionId, name: z.string().min(1), action: mcpServerActionSchema }),
+  z.union([
+    z.object({ sessionId, actionId: z.string().min(1).max(100), follow: z.literal(true) }),
+    z.object({ sessionId, name: z.string().min(1), action: mcpServerActionSchema, actionId: z.string().min(1).max(100).optional() }),
+  ]),
   z.object({ servers: mcpServers, error: z.string().nullable() }),
   'project',
   'write',

@@ -31,6 +31,8 @@ export const noAnswer = (channel: string, machineName: string): string => `${cha
 export const LINK_NO_ANSWER = /^[\w.]+: .+ did not answer in time$/
 /** The first of the two, as a call answers it; the Machine's name is its first group. */
 export const LINK_UNREACHABLE = /^[\w.]+: (.+) is unreachable$/
+/** A Linked machine refused the input itself, before any handler ran: its worfy is older and does not know a field of it. */
+export const NOT_KNOWN_THERE = /^[\w.]+: invalid input\n/
 /** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
 export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
 

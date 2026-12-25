@@ -791,6 +791,24 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki']])
     })
 
+    it('the end of an action asked for again from a Linked machine is masked too, also of an action not known there', async () => {
+      const { b, got } = await withServers('acme-jira', 'wiki')
+      const actionId = '11111111-1111-4111-8111-111111111111'
+      const first = await b.linked('agent.mcpAction', { sessionId: SESSION.id, name: '‹WORD_1›-jira', action: 'sign-in', actionId })
+      const end = await b.linked('agent.mcpAction', { sessionId: SESSION.id, actionId, follow: true })
+      expect(end).toEqual(first)
+      expect(JSON.stringify(end)).toContain(`did not start: used ${keyPlaceholder}`)
+      const unknown = await b.linked('agent.mcpAction', { sessionId: SESSION.id, actionId: '22222222-2222-4222-8222-222222222222', follow: true })
+      for (const answer of [end, unknown]) {
+        expect(answer).toMatchObject({ ok: true, value: { servers: [{ name: '‹WORD_1›-jira' }, { name: 'wiki' }] } })
+        expect(JSON.stringify(answer)).not.toMatch(/acme/iu)
+        expect(leaks([answer])).toEqual([])
+        expect(JSON.stringify(answer)).not.toContain(TOKEN)
+      }
+      expect(got).toEqual([['acme-jira']])
+      expect(await b.window('agent.mcpAction', { sessionId: SESSION.id, actionId, follow: true })).toMatchObject({ ok: true, value: { servers: [{ name: 'acme-jira' }, { name: 'wiki' }] } })
+    })
+
     it('from a window goes by the names as they are, and so does the answer', async () => {
       const { b, got } = await withServers('acme-jira', 'wiki')
       for (const [channel, input] of calls(['acme-jira', 'wiki'])) {
