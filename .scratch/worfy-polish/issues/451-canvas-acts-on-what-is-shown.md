@@ -21,9 +21,40 @@ Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показан
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления; пункт 1 также для ⌘A, перетаскивания, Pin и focus mode; пункт 2 в e2e, который стартует не на Canvas.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/canvas.test.tsx -t 451` exit 0; the e2e has not run yet · mac - · 5a196bee8f72717ec613a8612819495a02b6007f
 - [ ] Прежние test-ы Canvas зелёные, mutant-ы красные, frame budget не хуже. `docs/features/canvas.md`, `app-shell.md`, `browser.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas.test.tsx` exit 0; 24 mutants red; the frame budget is not measured · mac - · 5a196bee8f72717ec613a8612819495a02b6007f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/canvas/`, `src/renderer/find/`, `src/renderer/shell/sidebar/EpicsSection.tsx`
+
+## Итог
+
+Подтвердились все шесть пунктов, кроме ⌘A: на Canvas такой клавиши нет, выделить всё можно только рамкой.
+
+1. **Фильтр.** Спрятанный Node нельзя выделить, а включение фильтра снимает с него выделение и активность. Правило одно, в `src/renderer/canvas/flow-nodes.ts`, поэтому ему следуют Delete, Pin, теги, перетаскивание и focus mode. Клик по
+   Session в Sidebar спрятанный Node тоже не выделяет. «Show all» снятое выделение не возвращает.
+2. **Epic в Sidebar.** Клик показывает Canvas и центрирует Epic, своего Project-а и другого. Просьба ждёт, пока у Canvas есть размер, а у Epic-а место, и выполняется один раз. Двойной щелчок открывает overview, Esc ведёт туда, где человек был до
+   щелчка.
+3. **Pin и Add tag** неактивны, когда выделены только Ticket-ы или рамки Epic-ов: «This cannot be pinned», «This cannot be tagged». В смешанном выделении берут остальные Node-ы. Отказ main виден в toolbar, с названием Node вместо id.
+4. **Binding броском** не пишет ни места, ни шага ⌘Z, принят он или нет. Canvas спрашивает о нём до записи (`src/renderer/binding/drop-taker.ts`).
+5. **Спящий Browser.** Enter пишет адрес и будит страницу, тот же адрес тоже. Адрес, который main не принял, не будит.
+6. **⌘V в focus mode** картинку на Canvas не кладёт.
+
+Осталось:
+
+- Browser, разбуженный на новом адресе, main прокрутит туда, где была прежняя страница: `src/main/browser/live.ts` возвращает прокрутку, не сравнивая адреса. Файл вне этого ticket-а, поэтому не тронут.
+- При двойном щелчке по Epic-у не с Canvas на миг виден Canvas: его показывает первый щелчок.
+
+Проверено:
+
+- До исправления красными показаны пункты 1, 2 (Canvas без размера) и 4. Test-ы остальных написаны вместе с исправлением, их держат mutant-ы: 24, все красные.
+- Изменённые test-файлы с `--repeats 9` зелёные, кроме десяти прежних test-ов в `canvas.test.tsx`: они так же красные на базе, потому что Layout Project-а остаётся от прошлого повтора.
+- 67 test-файлов Canvas, Sidebar, focus mode, Browser и документов. На последнем коде 14 из них под нагрузкой не уложились в 15 s. В повторе прошли 13, а `note-unsaved.test.tsx` прошёл только с пределом 90 s; раньше, до последней мелкой правки
+  кода, он проходил и с обычным.
+- `pnpm typecheck` и eslint изменённых файлов: exit 0.
+
+Не проверено: e2e (новый test в `test/e2e/epic-overview.spec.ts` ещё ни разу не запускался), frame budget, окно Electron, Windows. На каждом кадре перетаскивания новой работы нет: фильтр применяется, только когда меняются Layout, источники Node-ов
+или сам фильтр. Поэтому первые два пункта «Готово, когда» не отмечены: их закрывает CI.
