@@ -13,6 +13,8 @@
 // - Reset to default asks first, then removes the field.
 // - The write goes ahead only over the Pipeline the section read; otherwise a line and Reload.
 // - A commit that failed in the Harness home's git leaves the write: a warning with its reason.
+// - What the person edits while a write goes on stays in the form, unsaved; "Try again" writes the form as it stands.
+// - The Settings window asks before edits are lost (useUnsavedEdits, settings-window.ts).
 // - A Harness without bin/profile-set: a line and the Harness line with its Update (harness/HarnessStatus.tsx).
 // - Only this Machine writes. A window that shows a Linked machine shows its Pipeline read-only
 //   and says where to edit it.
@@ -27,6 +29,7 @@ import { usePipeline } from '../pipeline/usePipeline'
 import { activeProject, useProjects } from '../projects/useProjects'
 import { Select, type SelectOption } from '../theme/Select'
 import type { SettingsGroup, SettingsIconName } from './sections'
+import { useUnsavedEdits } from './settings-window'
 
 export const order = 70
 export const title = 'Pipeline'
@@ -147,7 +150,7 @@ const styles = {
 type Confirm = { kind: 'remove'; key: number; title: string; tickets: number } | { kind: 'rename'; titles: string; tickets: number } | { kind: 'reset' }
 
 /** What came back from the last write, shown under the buttons. */
-type Outcome = { kind: 'saved'; warning: string | null } | { kind: 'conflict' } | { kind: 'busy'; pipeline: PipelineStage[] | null } | { kind: 'invalid'; reason: string } | { kind: 'failed'; reason: string } | null
+type Outcome = { kind: 'saved'; warning: string | null } | { kind: 'conflict' } | { kind: 'busy'; pipeline: PipelineStage[] | null; rows: Row[] } | { kind: 'invalid'; reason: string } | { kind: 'failed'; reason: string } | null
 
 interface FieldProps {
   row: Row
@@ -218,6 +221,10 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
     }
   }, [root, generation])
 
+  const stages = rows.map(stageOf)
+  const changed = read !== undefined && 'available' in read && read.available && linkedMachine === null && JSON.stringify(stages) !== JSON.stringify(read.pipeline)
+  useUnsavedEdits(changed ? rows : null)
+
   if (read === undefined) return <p style={styles.lead}>Reading the Pipeline…</p>
   if ('error' in read) {
     return (
@@ -256,10 +263,8 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
 
   const errors = new Map(rows.map((row) => [row.key, fieldErrors(row)]))
   const fieldsFine = [...errors.values()].every((found) => Object.keys(found).length === 0)
-  const stages = rows.map(stageOf)
   const whole = fieldsFine ? pipelineSchema.safeParse(stages) : null
   const listErrors = whole === null || whole.success ? [] : [...new Set(whole.error.issues.map((issue) => issue.message))]
-  const changed = JSON.stringify(stages) !== JSON.stringify(read.pipeline)
   const conflict = outcome?.kind === 'conflict'
   const canSave = changed && fieldsFine && listErrors.length === 0 && !busy && !conflict
   const addable = addableKinds(rows)
@@ -311,7 +316,9 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
       case 'saved': {
         const now = pipeline ?? [...DEFAULT_PIPELINE]
         setRead({ available: true, custom: pipeline !== null, pipeline: now, fingerprint: answer.fingerprint })
-        setRows(now.map((stage) => rowOf(stage, true)))
+        // `rows` are those of the click that wrote. Edited since, the form stays as it stands, over the Profile as it is now.
+        const wrote = new Map(pipeline === null ? [] : rows.filter((row) => row.kind === 'check').map((row) => [row.key, row.name]))
+        setRows((current) => (current === rows ? now.map((stage) => rowOf(stage, true)) : current.map((row) => ({ ...row, origin: wrote.get(row.key) ?? null }))))
         setOutcome({ kind: 'saved', warning: answer.warning })
         return
       }
@@ -319,7 +326,7 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
         setOutcome({ kind: 'conflict' })
         return
       case 'busy':
-        setOutcome({ kind: 'busy', pipeline })
+        setOutcome({ kind: 'busy', pipeline, rows })
         return
       case 'invalid':
         setOutcome({ kind: 'invalid', reason: answer.reason })
@@ -328,6 +335,12 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
         setRead({ available: false, reason: 'this Harness has no bin/profile-set' })
         return
     }
+  }
+
+  /** "Try again": the reset, or the form as it stands now; edited since, it goes by the rules of Save. */
+  const retry = (busyWrite: { pipeline: PipelineStage[] | null; rows: Row[] }): void => {
+    if (busyWrite.pipeline === null || busyWrite.rows === rows) void write(busyWrite.pipeline)
+    else save()
   }
 
   const reload = (): void => {
@@ -428,13 +441,13 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
         </div>
       )}
       {outcome?.kind === 'saved' ? (
-        outcome.warning === null ? (
+        outcome.warning !== null ? (
+          <p style={styles.warning} role="status" data-testid="pipeline-commit-warning">
+            {changed ? 'The last save is not committed' : 'Saved, but not committed'} in the Harness history: {outcome.warning}
+          </p>
+        ) : changed ? null : (
           <p style={styles.note} role="status" data-testid="pipeline-saved">
             Saved.
-          </p>
-        ) : (
-          <p style={styles.warning} role="status" data-testid="pipeline-commit-warning">
-            Saved, but not committed in the Harness history: {outcome.warning}
           </p>
         )
       ) : null}
@@ -449,7 +462,7 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
       {outcome?.kind === 'busy' ? (
         <div style={styles.actions} role="alert" data-testid="pipeline-busy">
           <span style={{ ...styles.problem, margin: 0 }}>{WRITE_IN_PROGRESS}</span>
-          <button type="button" className="w-action" disabled={busy} onClick={() => void write(outcome.pipeline)} data-testid="pipeline-retry">
+          <button type="button" className="w-action" disabled={busy || (outcome.pipeline !== null && !canSave)} onClick={() => retry(outcome)} data-testid="pipeline-retry">
             Try again
           </button>
         </div>

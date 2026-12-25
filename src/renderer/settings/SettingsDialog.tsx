@@ -9,14 +9,18 @@
 // back where it was. The window is modal, the Dialog of the kit (theme/kit/Dialog.tsx): while it is
 // open the app behind it gets neither keys nor the focus, so Esc closes this window and not focus
 // mode or a popover under it, and ⌘K, ⌘F and ⌘↩ do nothing. A press on the backdrop leaves it open.
-import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+// Over the unsaved edits of a section (Pipeline) every way out of it asks first, in the footer (projects/
+// useDiscardQuestion.ts; worfy-polish ticket 448).
+import { useEffect, useEffectEvent, useId, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import '../canvas/actions/actions.css'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
+import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { Dialog } from '../theme/kit/Dialog'
 import { ListRow } from '../theme/primitives'
 import './settings.css'
 import { SettingsIcon } from './icons'
 import { groupSections, settingsSections, type SettingsSection } from './sections'
-import { closeSettings, followMenuCommands, selectSection, useSettingsWindow } from './settings-window'
+import { askBeforeLeaving, closeSettings, followMenuCommands, selectSection, useSettingsWindow } from './settings-window'
 
 export interface SettingsDialogViewProps {
   sections: readonly SettingsSection[]
@@ -24,7 +28,7 @@ export interface SettingsDialogViewProps {
 
 /** The window over the given sections; open and closed by settings-window.ts. */
 export function SettingsDialogView({ sections: given }: SettingsDialogViewProps) {
-  const { open, section } = useSettingsWindow()
+  const { open, section, unsaved } = useSettingsWindow()
   const titleId = useId()
   const headingId = useId()
   const groupId = useId()
@@ -38,6 +42,22 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
     sections.findIndex((each) => each.id === section),
   )
   const shown = sections[index]
+
+  // Close, Esc, another section, and what closes the window from outside (Help ▸ worfy Guide) come to `leave` with their
+  // way out (settings-window.ts).
+  const { asking, leave, discard, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited: unsaved !== null, onClose: closeSettings })
+  useEffect(() => {
+    return askBeforeLeaving(leave)
+  })
+  // A further edit answers the question, and so does a Save that leaves nothing to lose.
+  const answered = useEffectEvent(answerByEdit)
+  useEffect(() => {
+    answered()
+  }, [unsaved])
+  // "Discard edits" takes its button off the window as another section shows: the keyboard goes on in the list.
+  useEffect(() => {
+    if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus()
+  }, [section])
 
   const moveTo = (next: number): void => {
     const target = sections[next]
@@ -55,7 +75,7 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
   return (
     <Dialog
       open={open}
-      onClose={closeSettings}
+      onClose={asking ? keep : closeSettings}
       labelledBy={titleId}
       className="w-settings"
       backdropClassName="w-settings__backdrop"
@@ -97,9 +117,13 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
         ) : null}
       </div>
       <div className="w-settings__footer">
-        <button type="button" className="w-action w-action--primary" data-testid="settings-close" onClick={closeSettings}>
-          Close
-        </button>
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={discard} />
+        ) : (
+          <button ref={cancelButton} type="button" className="w-action w-action--primary" data-testid="settings-close" onClick={closeSettings}>
+            Close
+          </button>
+        )}
       </div>
     </Dialog>
   )

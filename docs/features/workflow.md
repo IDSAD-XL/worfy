@@ -467,7 +467,12 @@ that every Stage will be computed again. A change is never blocked by Tickets in
 - Saving such a Check renamed.
 - "Reset to default", which removes the Project's own Pipeline.
 
-A Pipeline changed elsewhere since the read saves nothing and offers Reload. Another write in progress offers "Try again". A
+Close, Esc, another section, and Help ▸ worfy Guide or Keyboard Shortcuts over unsaved edits ask first, in the footer of
+the window: "Close without saving your edits?", with "Keep editing" and "Discard edits". What is edited while a Save goes on
+stays in the form, unsaved, and "Saved." shows only while the form is what was saved.
+
+A Pipeline changed elsewhere since the read saves nothing and offers Reload. Another write in progress offers "Try again",
+which writes the form as it stands then. A
 Harness without the editor's script shows the Harness line with its Update, as the version popover of the footer does. A commit that failed in the Harness home's git
 leaves the write in place, with a warning.
 
