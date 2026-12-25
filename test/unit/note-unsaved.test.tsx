@@ -15,6 +15,8 @@ const CHANGED = 'The note was changed elsewhere meanwhile'
 /** The main that has the note: on Linked machine M, or this Machine's own. */
 class Main {
   text = 'saved'
+  /** What the last write of a window of a Linked machine named itself; it stays when an agent changes the text. */
+  textWrite: string | undefined
   revision = 1
   gone = false
   /** Why every call fails; the Machine is out of reach when it says so. */
@@ -25,6 +27,9 @@ class Main {
   refusesNext: string | null = null
   /** The next write is done, and its answer is lost. */
   losesAnswer = false
+  /** The window closes as soon as its next write is done: neither that nor a later call of it is answered. */
+  closes = false
+  closed = false
   /** Runs once, right before the next write. */
   beforeWrite: (() => void) | null = null
   /** A worfy that does not know `textOver`: it writes whatever the note has. */
@@ -33,15 +38,18 @@ class Main {
   held: (() => void)[] | null = null
   readonly calls: string[] = []
   readonly written: unknown[] = []
+  /** The data of the last write, as it was sent. */
+  sent: unknown
   readonly handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
 
   state() {
-    const note = { id: 'n', kind: 'note', x: 0, y: 0, w: 200, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: { text: this.text } }
+    const note = { id: 'n', kind: 'note', x: 0, y: 0, w: 200, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: { text: this.text, textWrite: this.textWrite } }
     return { projectId: PROJECT, revision: this.revision, layout: { nodes: this.gone ? [] : [note], viewport: { x: 0, y: 0, zoom: 1 } } }
   }
 
   async answer(channel: string, input: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
     if (channel === 'layout.get' || channel === 'layout.apply') this.calls.push(channel)
+    if (this.closed) await new Promise(() => undefined)
     if (this.held !== null) await new Promise<void>((resolve) => this.held?.push(resolve))
     if (this.refusal !== null) return { ok: false, error: `${channel}: ${this.refusal}` }
     if (channel === 'layout.get') return { ok: true, value: this.state() }
@@ -52,15 +60,21 @@ class Main {
       this.refusesNext = null
       return { ok: false, error }
     }
-    const { op } = input as { op: { op: string; data: { text: string }; textOver?: string[] } }
+    const { op } = input as { op: { op: string; data: { text: string; textWrite?: string }; textOver?: string[] } }
     expect(op.op).toBe('patchData')
+    this.sent = op.data
     this.beforeWrite?.()
     this.beforeWrite = null
     // As src/main/layout/store.ts does (test/contract/layout-store.test.ts).
     if (!this.old && op.textOver !== undefined && replacesUnseen(this.text, op.data.text, op.textOver)) return { ok: false, error: CHANGED }
     this.written.push(op.data.text)
     this.text = op.data.text
+    if (op.data.textWrite !== undefined) this.textWrite = op.data.textWrite
     this.revision += 1
+    if (this.closes) {
+      this.closed = true
+      await new Promise(() => undefined)
+    }
     if (this.losesAnswer) {
       this.losesAnswer = false
       return { ok: false, error: `${channel}: Mini is unreachable` }
@@ -117,6 +131,7 @@ const linked = (online: boolean, epoch: number, revision: number) => ({ revision
 async function load() {
   cleanup()
   main.handlers.clear()
+  main.closes = main.closed = false
   vi.resetModules()
   const projects = await import('../../src/renderer/projects/useProjects')
   const { toasts, pressToastAction, dismissToast } = await import('../../src/renderer/toast/toasts')
@@ -704,6 +719,163 @@ describe('a note of a Linked machine whose link breaks', () => {
     expect(storedNotes()).toEqual([])
   })
 
+  it.each([
+    ['added to', 'typed just before\n\nthe agent’s line'],
+    ['rewrote', 'the agent’s own text'],
+    ['put back the earlier text of', 'saved'],
+  ])('a text main took before the window closed is saved, also when an agent %s the note since', async (_what, now) => {
+    await load()
+    main.closes = true
+    fireEvent.change(field(), { target: { value: 'typed just before' } })
+    fireEvent(window, new Event('beforeunload'))
+    await pass(0)
+    expect(main.text).toBe('typed just before')
+    expect(storedText()).toBe('typed just before')
+    main.other(now)
+    main.written.length = 0
+    await load()
+    await pass(RESEND_MS)
+    expect(field().value).toBe(now)
+    expect(mark()).toBeNull()
+    expect(screen.queryByTestId('note-elsewhere')).toBeNull()
+    expect(storedNotes()).toEqual([])
+    expect(main.written).toEqual([])
+  })
+
+  it('a text that did not reach main is not saved by the one before it, which did', async () => {
+    await load()
+    await type('one')
+    main.refusal = 'Mini is unreachable'
+    fireEvent.change(field(), { target: { value: 'one two' } })
+    fireEvent(window, new Event('beforeunload'))
+    main.other('one, and theirs')
+    main.refusal = null
+    await load()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one, and theirs')
+    expect(field().value).toBe('one two')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+    expect(storedText()).toBe('one two')
+  })
+
+  it('nor is what was typed over a text whose answer was lost', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('one')
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    expect(main.text).toBe('one')
+    await type('one two')
+    main.refusal = 'Mini is unreachable'
+    main.release()
+    await pass(0)
+    main.other('one, and theirs')
+    main.refusal = null
+    await load()
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one, and theirs')
+    expect(field().value).toBe('one two')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+  })
+
+  it('nor is what is typed in the pause while main tells that it has the text before', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('one')
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    expect(mark()?.textContent).toBe('Not saved')
+    fireEvent.change(field(), { target: { value: 'one two' } })
+    main.held = null
+    main.other('one, and theirs')
+    act(() => main.tell())
+    await pass(SEND_MS)
+    expect(main.text).toBe('one, and theirs')
+    expect(field().value).toBe('one two')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+  })
+
+  it('nor is what was typed after it, when worfy stops before the pause ends', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('one')
+    fireEvent.change(field(), { target: { value: 'one two' } })
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    expect(storedText()).toBe('one two')
+    // Nothing of the window runs any more: the next one finds what the storage has now.
+    const [name] = storedNotes()
+    const left = localStorage.getItem(name!)!
+    cleanup()
+    localStorage.setItem(name!, left)
+    main.held = null
+    main.other('one, and theirs')
+    await load()
+    await pass(RESEND_MS)
+    expect(field().value).toBe('one two')
+    expect(screen.getByTestId('note-elsewhere')).toBeTruthy()
+  })
+
+  it('a repeat does not write a text main took over the earlier one an agent put back', async () => {
+    await load()
+    main.losesAnswer = true
+    main.held = []
+    await type('mine')
+    const answered = main.held
+    main.held = []
+    answered[0]!()
+    await pass(0)
+    main.other('saved')
+    main.release()
+    await pass(RESEND_MS)
+    expect(main.written).toEqual(['mine'])
+    expect(field().value).toBe('saved')
+    expect(mark()).toBeNull()
+  })
+
+  it('a text sent again and taken before the window closed is saved too', async () => {
+    await load()
+    main.refusesWrites = 'the disk is full'
+    await type('mine')
+    // Typed while the one before waits: only the repeat sends it.
+    await type('mine, longer')
+    main.refusesWrites = null
+    main.closes = true
+    await pass(RESEND_MS)
+    expect(main.text).toBe('mine, longer')
+    main.other('theirs')
+    await load()
+    expect(field().value).toBe('theirs')
+    expect(mark()).toBeNull()
+    expect(storedNotes()).toEqual([])
+  })
+
+  it('a text saved on a Machine whose worfy started again is not asked about when an agent changed the note before the window loads', async () => {
+    main.revision = 50
+    await load()
+    main.refusal = 'Mini is unreachable'
+    await type('one')
+    main.revision = 1
+    main.refusal = null
+    await pass(RESEND_MS)
+    expect(main.text).toBe('one')
+    main.other('theirs')
+    await pass(RESEND_MS)
+    expect(field().value).toBe('one')
+    await load()
+    expect(field().value).toBe('theirs')
+    expect(mark()).toBeNull()
+  })
+
   it('a note deleted meanwhile offers its unsaved text to copy', async () => {
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -770,6 +942,8 @@ describe('a note of this Machine', () => {
     main.calls.length = 0
     await type('typed')
     expect(main.calls).toEqual(['layout.apply'])
+    // No id of the write beside the text: only the window of a Linked machine sends one.
+    expect(main.sent).toStrictEqual({ text: 'typed' })
     expect(mark()).toBeNull()
     fireEvent.change(field(), { target: { value: 'typed just before' } })
     fireEvent(window, new Event('pagehide'))

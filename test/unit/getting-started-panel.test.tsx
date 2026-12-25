@@ -476,11 +476,11 @@ describe('the Getting started panel', () => {
     expect(within(again).queryByTestId('getting-started-vendor')).toBeNull()
   })
 
-  it('the Projects section answers the request with its own "Add project": the folder picker, as "+" opens it', async () => {
+  it('the windows of the Projects section answer the request with "Add project": the folder picker, as "+" opens it', async () => {
     preload(twoDone())
     const { requestAddProject } = await import('../../src/renderer/projects/add-project')
-    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
-    const { unmount } = render(<ProjectsSection />)
+    const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    const { unmount } = render(<><ProjectsSection /><ProjectWindows /></>)
     const picks = () => main.calls.filter((call) => call.channel === 'projects.pickFolder').map((call) => call.input)
     // One account of each Vendor (worfy-accounts ticket 05): "Add project" asks no account, the folder picker comes next.
     const oneAccountEach = async (count: number): Promise<void> => {
@@ -502,7 +502,7 @@ describe('the Getting started panel', () => {
     await oneAccountEach(2)
     await waitFor(() => expect(picks()).toEqual([{ purpose: 'project' }, { purpose: 'project' }]))
     unmount()
-    // Nothing listens once the section is gone.
+    // Nothing listens once the shell is gone.
     expect(requestAddProject()).toBe(false)
   })
 

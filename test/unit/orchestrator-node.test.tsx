@@ -225,6 +225,35 @@ describe('OrchestratorNode', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('idle, it shows what waits for the person: «Needs permission» and «Waits for answer», under the header; a click opens the Session (worfy-polish ticket 408)', async () => {
+    await mount()
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    await act(async () => answer({ view: view(1, { sessionId: 'sdk-1' }) }))
+    const shown = (): (string | null)[] => screen.queryAllByTestId(/^badge-/u).map((each) => each.textContent)
+    const send = (event: object): void => act(() => acceptAgentEvent({ sessionId: 'sdk-1', event } as never))
+    expect(shown()).toEqual([])
+    send({ type: 'permission_request', requestId: 'r1', subject: 'Bash', toolName: 'Bash', toolUseId: null, input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [] })
+    expect(shown()).toEqual(['Needs permission'])
+    send({ type: 'question_request', requestId: 'q1', toolUseId: null, questions: [{ question: 'Which one?', header: 'h', multiSelect: false, options: [] }] })
+    expect(shown()).toEqual(['Needs permission', 'Waits for answer'])
+    expect(screen.getByTestId('orchestrator-state').textContent).toBe('idle')
+    fireEvent.click(screen.getByTestId('badge-needs-permission'))
+    expect(useNavigation.getState()).toMatchObject({ view: 'session', opened: { 'alpha-0000000a': { nodeId: 'orch' } } })
+    send({ type: 'permission_resolved', requestId: 'r1', decision: 'allow' })
+    send({ type: 'question_resolved', requestId: 'q1', outcome: 'cancelled', answers: {} })
+    expect(shown()).toEqual([])
+  })
+
+  it('a window opened after the request went out asks main for it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    await mount()
+    await act(async () => answer({ view: view(1, { sessionId: 'sdk-1' }) }))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1000)))
+    expect(asked).toContainEqual({ channel: 'agent.requests', input: { sessionId: 'sdk-1' } })
+  })
+
   it("ignores another Node's views", async () => {
     await mount()
     act(() => changed?.(view(2, { nodeId: 'other', statusBlock: BLOCK_NEW })))

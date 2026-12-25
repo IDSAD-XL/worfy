@@ -116,25 +116,30 @@ no Node on the plane overlaps that spot, otherwise under every Node on the plane
 the right of the strip, at the height of its Ticket or of its Epic's header. A Node already on the Canvas is not moved
 there when a Binding shows up later.
 
-**Text of a Note.** It is saved 200 ms after the last key, and when the focus leaves the Note. When main does not take it,
-because a Linked machine cannot be reached or for any other reason, the text stays in the Note, whose header says "Not
-saved", with the reason in a tooltip. worfy sends it again at once and then every 5 seconds until it is saved, while the
-Canvas of its Project is open. The text is kept on this Machine meanwhile, so it is there again after the window loads
-again or worfy restarts. If someone else, a person or an agent, changed the Note while this text was typed or waited,
-nothing is written, also when both windows are connected: the Note shows the text typed here under the line "Changed
-elsewhere", and "Keep both" puts the other text above it, with an empty line between, and saves the two. A Note emptied
-meanwhile has nothing to lose, so the text is written. When the Note was deleted, a toast offers "Copy text". A Linked
-machine with an older worfy does not compare as it writes: there a change this window has not heard of yet is replaced.
+**Text of a Note.** It is saved 200 ms after the last key, and when the focus leaves the Note. When main does not take
+it, because a Linked machine cannot be reached or for any other reason, the text stays in the Note, whose header says
+"Not saved", with the reason in a tooltip. worfy sends it again at once and then every 5 seconds until it is saved,
+while the Canvas of its Project is open. The text is kept on this Machine meanwhile, so it is there again after the
+window loads again or worfy restarts. If someone else, a person or an agent, changed the Note while this text was typed
+or waited, nothing is written, also when both windows are connected: the Note shows the text typed here under the line
+"Changed elsewhere", and "Keep both" puts the other text above it, with an empty line between, and saves the two. A Note
+emptied meanwhile has nothing to lose, so the text is written. When the Note was deleted, a toast offers "Copy text". A
+text typed in a Linked machine's window and saved right before the window closed is not asked about when the Canvas
+opens again, also when an agent or a person on that Machine changed the Note since: the Note shows their text. After a
+write from the window of another Linked machine worfy cannot tell, and asks. A Linked machine with an older worfy does
+not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
 step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
 Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and
-change the rest. A step main refuses, or one none of whose Nodes is left, is dropped with the toast "Undo did not
-finish: …" or "Redo did not finish: …" and the reason, and the next ⌘Z takes the step before it. The reason names a Node
-by the title it shows, or by its kind when it has none; only for a deletion it is main's own text. Note text has its own
-undo inside the Note; a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
+change the rest; the Browsers of a Session that does not come back stay away too. A step main refuses, or one none of
+whose Nodes is left, is dropped with the toast "Undo did not finish: …" or "Redo did not finish: …" and the reason, and
+the next ⌘Z takes the step before it. The reason names a Node by the title it shows, or by its kind when it has none;
+for a deletion it gives both ("Note “Buy milk” is on the Canvas again; delete it, then restore this one from the
+Trash"). Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
+back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
@@ -149,10 +154,16 @@ not pinned and not touched by the user within the threshold, once one of these h
   Canvas. Never turns the rule off.
 - "…and when their Ticket is done" is on (default) and its Ticket is done, an hour after the last record.
 
-A transcript that tells no time counts from the Node's last touch. A toast says "Archived N finished sessions" with
+A transcript that tells no time counts from the Node's last touch. The last record of a Codex Session is the last change
+of its thread, which worfy asks Codex for in the folder of every Vendor account, and only when the rule has a Codex Node
+to decide on. While Codex does not answer within 10 seconds, or cannot be read in one of the folders, its Nodes stay; the
+rule takes the others meanwhile and asks again 10 minutes later. A toast says "Archived N finished sessions" with
 Undo, which brings back that batch alone and is not a step of ⌘Z. "Archive N" next to the Trash lists archived Sessions
 without a Binding, newest first, with a search by title, Restore on each row and "Restore all from today". Those with a
-Binding are in the history of their Ticket or Epic. A Session that resumes comes back. A restored Node returns to its
+Binding are in the history of their Ticket or Epic. A Session that resumes comes back. Codex does not say which
+of its Sessions run, so an archived one comes back when its thread changed after the archive and worfy lists the threads:
+within half a minute while a window shows the Project, for Codex's own folder; a thread in the folder of another Vendor
+account, only when the rule asks Codex about another Node of the Project. A restored Node returns to its
 old place if clear, otherwise to the nearest clear place. The palette's "Archive finished sessions now" is one step of
 ⌘Z, and uses 24 h while the setting is Never. Archive on the line under a Session Node's header archives that Node
 alone, at once, as one step of ⌘Z. It is inactive, saying why, while the Session runs, before it has started, and on a
@@ -227,6 +238,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/main/layout/viewports.ts` | The camera per Project per Machine, in `viewports.json` |
 | `src/main/layout/trash.ts`, `src/shared/ipc/trash.ts` | Trash folders, kinds that can go, refusals, the purge at app start |
 | `src/main/layout/archive.ts` | The archive rule, its timer, and which Projects a tick reads |
+| `src/main/vendors/codex/thread-times.ts` | When each Codex thread last changed, for the archive rule |
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | The IPC of the Layout, and the save on quit |
 | `src/renderer/canvas/Canvas.tsx` | The React Flow surface, gestures and zoom keys |
 | `src/renderer/canvas/useLayout.ts` | The store of the Layout in the window, optimistic operations |
@@ -247,15 +259,19 @@ checks the operation against the schema and its rules, settles the Node with `se
 after 250 ms of quiet, at most 1000 ms after the first change. It broadcasts `layout.changed`, and `acceptLayoutState`
 keeps the highest revision. A refused operation puts the Nodes back at main's places.
 
-**Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps the
-text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
+**Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps
+the text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
 (`layout.get`) and writes only over one of those texts or an empty one, the rule of `textVersion` for agents
 ([Cards](cards.md)). Every write of a Note's text names them in `textOver`, and `LayoutStore.apply` refuses it over any
 other text, so nothing fits between the comparison and the write; `layout.changed` goes out without them. While two
-writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten when main answers that it is
-written, when `layout.get` shows it, or when `layout.changed` brings the text sent last; the window's own copy, which may
-be older than a write whose answer was lost, proves nothing. While a Linked machine is known to be away, and from its return until the window loads again, typing
-goes this way from the start, because a call may wait for the link and run after someone else's change.
+writes of a Note have no answer, the next one waits, and the text typed last goes after an answer. The text is forgotten
+when main answers that it is written, when `layout.get` shows it, or when `layout.changed` brings the text sent last;
+the window's own copy, which may be older than a write whose answer was lost, proves nothing. A write from a Linked
+machine's window also puts an id of its own into the Note's data (`textWrite`), which a later change by an agent or by
+that Machine's window leaves there. The window keeps the id with the text, and a Note that has it had that text, so the
+text is forgotten whatever the Note says now. While a Linked machine is known to be away, and from its return until the
+window loads again, typing goes this way from the start, because a call may wait for the link and run after someone
+else's change.
 
 **Limits.** Coordinates go up to ±10,000,000. A Node id takes up to 200 characters, a kind up to 100. `moveMany`,
 `archive` and `restore` name up to 5000 Nodes.
@@ -269,6 +285,7 @@ goes this way from the start, because a call may wait for the link and run after
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
 - `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
+- `test/contract/codex-thread-times.test.ts`: what Codex tells the archive of its threads, folder by folder.
 - `test/contract/archive-ticks.test.ts`: which Projects a tick of the archive reads, and the same decisions as reading all.
 - `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: the popovers of the Trash, the Archive and a history.
 - `test/unit/pinning.test.tsx`, `test/e2e/pin-tags.spec.ts`: pins and tags.

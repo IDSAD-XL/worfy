@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { z } from 'zod'
 import { create } from 'zustand'
-import { replacesUnseen, type Layout } from '../../../shared/layout/types'
+import { replacesUnseen, type Layout, type LayoutNode } from '../../../shared/layout/types'
 import { invoke, readableReason, windowMachine } from '../../ipc'
 import { showToast } from '../../toast/toasts'
 import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
@@ -16,6 +16,12 @@ import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
 //   replaces only a text it was typed over (`known`) or an empty one. When someone else changed the note meanwhile,
 //   nothing is written, and the note offers to keep both. Every write names the texts it may replace (`textOver`), and
 //   main compares once more as it writes; an older worfy on a Linked machine does not know the field and only writes.
+// - A write of a Linked machine's window carries an id of its own, which main keeps in the note beside the text
+//   (`textWrite`, worfy-polish ticket 407). A note that still has the id of the unsaved text's write had that text, whatever
+//   an agent or a window of that Machine wrote over it since: the text is saved, and nothing is asked or sent. No id, or
+//   another one, proves nothing, and the text stays.
+//   shortcut: the note keeps one id, so a write from a window of another Linked machine since leaves the needless question;
+//   redo with an id per window when that is met.
 // - A note deleted meanwhile has nowhere to show the text: a toast offers it to copy.
 // - Only the notes of the Project on screen are sent; those of another one wait until its Canvas opens.
 // - shortcut: two windows that both hold an unsaved text of one note have one entry in the storage, the later one, redo
@@ -30,6 +36,8 @@ const storedSchema = z.object({
   text: z.string(),
   /** The texts main may have that this one was typed over: what the note showed, and what was sent since without a known end. */
   known: z.array(z.string()),
+  /** The id of the write that sent exactly `text`; absent when it was not sent, or from this Machine's own window. */
+  write: z.string().optional(),
 })
 
 export interface UnsavedNote extends z.output<typeof storedSchema> {
@@ -86,7 +94,7 @@ export function keepUnsaved(key: string, note: UnsavedNote): void {
   try {
     // Only a text typed here since goes over the one of another window.
     if (note.text === written.get(key) && othersEntry(key)) return
-    globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ text: note.text, known: note.known }))
+    globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ text: note.text, known: note.known, write: note.write }))
     written.set(key, note.text)
   } catch (error) {
     console.error('[note] could not keep an unsaved text', error)
@@ -113,6 +121,15 @@ function drop(key: string): void {
  */
 export const toldSaved = (note: UnsavedNote, now: string): boolean => now === note.text && note.known.indexOf(now) === note.known.length - 1
 
+/** The id of a new write of a note's text; undefined in a window of this Machine, whose write is answered while it is there. */
+export const newWrite = (): string | undefined => (windowMachine() === null ? undefined : crypto.randomUUID())
+
+/** What a write puts into the note's data. */
+export const textData = (text: string, write: string | undefined): { text: string; textWrite?: string } => (write === undefined ? { text } : { text, textWrite: write })
+
+/** Whether main took the unsaved text: the note still has the id of its write, whatever its text is now. */
+export const taken = (note: UnsavedNote, node: LayoutNode | undefined): boolean => note.write !== undefined && node?.data.textWrite === note.write
+
 /** main has `text` in the note: it is no longer unsaved, unless more was typed since. */
 export function noteSaved(key: string, text: string): void {
   if (unsavedNote(key)?.text === text) drop(key)
@@ -121,9 +138,11 @@ export function noteSaved(key: string, text: string): void {
 /** Whether the note now has a text of someone else, which the unsaved one would replace unseen. */
 export const changedElsewhere = (note: UnsavedNote, now: string): boolean => replacesUnseen(now, note.text, note.known)
 
+const nodeIn = (layout: Layout | undefined, nodeId: string): LayoutNode | undefined => layout?.nodes.find((each) => each.id === nodeId)
+
 /** A note's text in a Layout; undefined when the note is not there. */
 function textIn(layout: Layout | undefined, nodeId: string): string | undefined {
-  const node = layout?.nodes.find((each) => each.id === nodeId)
+  const node = nodeIn(layout, nodeId)
   if (node === undefined) return undefined
   return typeof node.data.text === 'string' ? node.data.text : ''
 }
@@ -134,15 +153,15 @@ function offerCopy(key: string, text: string): void {
 }
 
 /**
- * main has the text of `note`. The window's copy of the Layout may still have an older text of it: a worfy that started
- * again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The text then
- * stays here till that load, so the screen does not go back, and typing on is known to go over it.
+ * main has the text of `note`, or had it. The window's copy of the Layout may still have an older text of it: a worfy
+ * that started again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The
+ * text then stays here till that load, so the screen does not go back, and typing on is known to go over it.
  */
 function saved(projectId: string, nodeId: string, note: UnsavedNote): void {
   const key = noteKey(projectId, nodeId)
   const here = textIn(currentLayout(projectId), nodeId)
   const left = unsavedNote(key)
-  if (left !== undefined && here !== undefined && here !== note.text && note.known.includes(here)) keepUnsaved(key, { text: left.text, known: [here, note.text] })
+  if (left !== undefined && here !== undefined && here !== note.text && note.known.includes(here)) keepUnsaved(key, { text: left.text, known: [here, note.text], write: left.write })
   else noteSaved(key, note.text)
 }
 
@@ -156,10 +175,11 @@ async function resend(projectId: string, nodeId: string, layout: Layout): Promis
     if (note.text !== '') offerCopy(key, note.text)
     return
   }
-  if (now === note.text) return saved(projectId, nodeId, note)
+  if (now === note.text || taken(note, nodeIn(layout, nodeId))) return saved(projectId, nodeId, note)
   if (changedElsewhere(note, now)) return
-  keepUnsaved(key, { ...note, known: [now, note.text] })
-  const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: { text: note.text }, textOver: [now] })
+  const write = newWrite()
+  keepUnsaved(key, { ...note, known: [now, note.text], write })
+  const refusal = await applyLayoutOp(projectId, { op: 'patchData', id: nodeId, data: textData(note.text, write), textOver: [now] })
   if (refusal === undefined) return saved(projectId, nodeId, note)
   const left = unsavedNote(key)
   if (left !== undefined) keepUnsaved(key, { ...left, reason: refusal })

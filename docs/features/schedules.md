@@ -281,7 +281,9 @@ Bash, and waits when either reading finds a write. A PR comes only when the prom
 push.
 
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
-"Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
+"Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. A request still open at
+the end of the run gives "Bash waited for your answer when the run ended": it ends then too, unless a Subagent in the
+background asked, whose card waits on in the Session. When,
 before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason.
 
 **A run closes its own Attention item only.** The item closes when you answer the request, when the run ends in Error,

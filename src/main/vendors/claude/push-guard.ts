@@ -86,6 +86,7 @@ export function scheduledPushGuard(push: ScheduledPush): ToolUseGuard {
       targets: decision.targets,
       options: PUSH_OPTIONS,
       note: `A scheduled run wants to ${pushes ? 'push' : 'write to GitHub'} (${found}): only the owner decides.`,
+      agent: call.agent ?? null,
       signal: call.signal,
       waits: () => push.active(),
     })

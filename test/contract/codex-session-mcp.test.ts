@@ -646,6 +646,22 @@ describe('profile_propose in a Codex Session asks on the Session\'s own gate', (
     expect(at.sandbox.field('workflow.ci_check')).toBe('ci-ok')
   })
 
+  it('a proposal whose caller is not known outlives the end of a turn, and goes at Interrupt of a later one (worfy-polish ticket 408)', async () => {
+    const at = await proposing()
+    const answer = at.propose()
+    const request = await opened(at)
+    const turns = (): number => at.events.filter((event) => event.type === 'result').length
+    at.session.send('Say hello')
+    await vi.waitFor(() => expect(turns()).toBe(1), { timeout: ANSWER_MS })
+    await vi.waitFor(() => expect(at.session.state).toBe('idle'), { timeout: ANSWER_MS })
+    expect(at.session.openRequests().map((open) => open.requestId)).toEqual([request.requestId])
+    at.session.send('And again')
+    expect(at.session.state).toBe('needs_permission')
+    await at.session.interrupt()
+    expect(at.session.openRequests()).toEqual([])
+    expect(answerText(await answer)).toMatch(/^No answer/u)
+  })
+
   it('Codex lets the call of profile_propose through unasked — that tool only: no other tool and no default of the server is named', async () => {
     const at = await proposing()
     expect(at.canvas.tools).toEqual({ profile_propose: { approval_mode: 'approve' } })

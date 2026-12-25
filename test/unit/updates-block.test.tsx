@@ -140,7 +140,7 @@ describe('Settings → General → Updates (worfy-update ticket 09)', () => {
     await waitFor(() => expect(callsOf('update.restart')).toEqual([{ when: 'idle' }]))
     // The wish waits: the line says when worfy restarts, "Restart when idle" is inactive and "Restart now" is not.
     give(snapshot({ available, idle: false, restartWhenIdle: true, build: { phase: 'ready', sha: available.sha, version: available.version } }))
-    expect(row().textContent).toContain('worfy restarts when no Session is working, no Autopilot Wave or scheduled run is under way and GitHub answers')
+    expect(row().textContent).toContain('worfy restarts when no Session is working, no request waits for you, no Autopilot Wave or scheduled run is under way and GitHub answers')
     expect(disabled(within(row()).getByRole('button', { name: 'Restart when idle' }))).toBe(true)
     expect(disabled(within(row()).getByRole('button', { name: 'Restart now' }))).toBe(false)
   })

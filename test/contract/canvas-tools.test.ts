@@ -317,6 +317,10 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     expect(nodeOf(card.id)?.data).toEqual({ title: 'New' })
     json(await rpc.call('update_node', { id: 'n1', text: 'changed', textVersion: await versionOf(rpc, 'n1') }))
     expect(nodeOf('n1')?.data).toEqual({ text: 'changed' })
+    // The id of the person's last write stays: their window learns by it that main had their text (note-unsaved.ts).
+    store.apply(PROJECT, { op: 'patchData', id: 'n1', data: { text: 'typed', textWrite: 'w1' } })
+    json(await rpc.call('update_node', { id: 'n1', text: 'agent', textVersion: await versionOf(rpc, 'n1') }))
+    expect(nodeOf('n1')?.data).toEqual({ text: 'agent', textWrite: 'w1' })
     expect(lastBroadcast()?.layout).toEqual(store.get(PROJECT).layout)
   })
 

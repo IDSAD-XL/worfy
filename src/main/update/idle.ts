@@ -1,5 +1,6 @@
 // "Nothing works" for "Restart when idle" (worfy-update ticket 04, spec R6, ADR-0089 point 5): no
-// Session in a turn (`busy` or `needs_permission`), no Session with a background task, no scheduled
+// Session in a turn (`busy` or `needs_permission`), no Session with a background task or with a request that
+// waits for the person (a background Subagent's outlives the turn, worfy-polish ticket 408), no scheduled
 // run in flight and no Autopilot run at work. A scheduled run (worfy-polish ticket 396) is work from its
 // date to its end, while no Session of it is in a turn too: its worktree is made, its Session starts or
 // closes, its worktree is put away. Each of those steps has its limit, and the run its 2 hours; one that
@@ -24,6 +25,8 @@ export interface IdleSession {
   state: SessionState
   /** The number of its live background tasks (Session.backgroundTasks()). */
   backgroundTasks: number
+  /** The number of its open permission requests and questions (Session.openRequests()); absent: none. */
+  openRequests?: number
 }
 
 /** What the rule needs of an Autopilot run that goes on (AutopilotState); a start under way, or a stopped run still waiting for its tasks, is `running`. */
@@ -45,7 +48,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 
 /** Nothing works: spec R6. */
 export function idle({ sessions, autopilot }: IdleSources): boolean {
-  if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0)) return false
+  if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0)) return false
   if (scheduledRunsInFlight() > 0) return false
   return autopilot().every(inQuietWait)
 }

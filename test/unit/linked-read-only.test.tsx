@@ -97,7 +97,7 @@ let fake: Fake
 
 /**
  * This Machine's preload. A window on M sends M's `project` channels through `linked.invoke`; they
- * answer from `onM`, the Project list as LIST, anything else with a refusal.
+ * answer from `onM` (an Error there is M's refusal), the Project list as LIST, anything else with a refusal.
  */
 function preload(readOnly: boolean, onM: Record<string, unknown> = {}): Fake {
   const calls: string[] = []
@@ -113,7 +113,8 @@ function preload(readOnly: boolean, onM: Record<string, unknown> = {}): Fake {
         const call = input as { channel: string }
         sent.push(call.channel)
         calls.push(call.channel)
-        const answer = call.channel === 'projects.list' ? { ok: true, value: LIST } : call.channel in onM ? { ok: true, value: onM[call.channel] } : { ok: false, error: `${call.channel}: not in this test` }
+        const refusal = onM[call.channel]
+        const answer = call.channel === 'projects.list' ? { ok: true, value: LIST } : refusal instanceof Error ? { ok: false, error: refusal.message } : call.channel in onM ? { ok: true, value: onM[call.channel] } : { ok: false, error: `${call.channel}: not in this test` }
         return Promise.resolve({ ok: true, value: answer })
       }
       return Promise.resolve({ ok: false, error: `${channel}: not in this test` })
@@ -455,7 +456,7 @@ describe('the Canvas', () => {
   it('read-only: the trash shows its entries and Restore is inactive; Full access: Restore asks M', async () => {
     const entry = { label: 'entry-1', trashedAt: Date.now(), nodeId: 'note-1', kind: 'note', title: 'hi', hasFiles: false }
     const draw = async (readOnly: boolean) => {
-      await windowOn(M, readOnly, { 'trash.list': { entries: [entry] } })
+      await windowOn(M, readOnly, { 'trash.list': { entries: [entry] }, 'trash.restore': new Error('trash.restore failed: Node note-1 is on the Canvas again; delete it') })
       const { default: TrashPopover } = await import('../../src/renderer/canvas/overlays/TrashPopover')
       render(
         <ReactFlowProvider>
@@ -475,6 +476,8 @@ describe('the Canvas', () => {
     expect(active.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(active)
     await waitFor(() => expect(fake.sent).toContain('trash.restore'))
+    // A refusal names the Node as the popover shows it, not by its id.
+    expect((await screen.findByRole('alert')).textContent).toBe('Note “hi” is on the Canvas again; delete it')
   })
 
   it('read-only: a note can be read, not edited', async () => {
@@ -708,6 +711,23 @@ describe('the selection toolbar, the Command palette and Focus mode', () => {
     await waitFor(() => expect(fake.sent).toContain('trash.put'))
     fireEvent.click(full.buttons.add)
     expect(screen.getByRole('textbox', { name: 'New tag' })).toBeTruthy()
+  })
+
+  it('a refused Delete names a Session by the title its Node shows', async () => {
+    const node = { ...TAGGED, id: 'session:s1', kind: 'session', data: { origin: 'external', source: 'terminal', sessionId: 'S-none-1234', cwd: '/repos/shop', name: 'Fix the login' } } as unknown as LayoutNode
+    await windowOn(M, false, {
+      'layout.get': { projectId: PROJECT, layout: { version: 1, nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
+      'browser.control.list': { controls: [] },
+      'trash.put': new Error('trash.put failed: Node session:s1 has a running Session; close it before deleting the Node'),
+    })
+    const toolbar = await import('../../src/renderer/canvas/overlays/SelectionToolbar')
+    render(
+      <ReactFlowProvider>
+        <toolbar.DeleteSection nodes={[node]} />
+      </ReactFlowProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
   })
 
   it('read-only: "Show family" stays active beside the inactive Pin — it only moves the camera', async () => {

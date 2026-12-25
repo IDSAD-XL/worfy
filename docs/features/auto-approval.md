@@ -64,7 +64,9 @@ While a run goes on:
   runs, a denied one is refused with the rule's hint, and a hard deny is always refused. A request only a person can
   decide is parked: it opens on the Orchestrator's Session as a permission card that names the rule and the paths, with
   Allow and Deny but no Always allow, so one answer covers that one request. During the Orchestrator's own turn the
-  Session shows that it needs permission; a background task's parked request leaves an idle Session idle. A
+  Session shows that it needs permission; a background task's parked request leaves an idle Session idle. The end of the
+  turn does not end the park of a Subagent in the background: it waits on for its 60 minutes, through the next turns too,
+  unless that Subagent ends first ([Sessions](sessions.md), "A request of a Subagent in the background"). A
   notification "Parked: `<tool>` in `<folder name>`" goes out, and the other Subagents go on. The owner's answer is
   the answer to the agent; with no answer in 60 minutes, or when the run stops, the request is refused with a hint, and
   while the run is stopping a request is not parked but refused at once. A parked request keeps its background task
@@ -176,6 +178,7 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-run.test.ts` | The policy of a run: its git environment and what it reads of the repository, the context of each request, the command and the targets as the journal keeps them, the Claude driver by mode, and no write into the Project. |
 | `test/unit/auto-approve-park.test.ts` | Park: the wait on the gate, the 60-minute limit, a stop of the run (also while the request is on its way), the notification. |
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
+| `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
 | `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`. |
 | `test/contract/auto-approve-setting.test.ts` | The mode in `app-settings.json`: per Project, garbage read as Off, writes only through its channel, an edit made outside worfy, a Linked machine, the debugging port and the inspector. |

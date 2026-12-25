@@ -496,9 +496,8 @@ describe('agent.requests: the open requests for a window that did not see them g
     expect(await h.ok('agent.requests', { sessionId: id })).toEqual({ requests: [] })
   })
 
-  // The second question of the script carries a Subagent's agentID, as Claude Code gives it; an attended
-  // Session's canUseTool reads no agentID (src/main/vendors/claude/session.ts, claudeCanUseTool), so this is the
-  // same gate as the Session's own question.
+  // The second question of the script carries a Subagent's agentID, as Claude Code gives it: the same gate as the
+  // Session's own question, which an Interrupt clears whole.
   it('answers an open question with answer options; Interrupt leaves none', async () => {
     const h = await harness('product-question')
     const id = await h.start()
@@ -1015,6 +1014,18 @@ describe("the question about a Product Session's write outside its folder", () =
       expect(gate.answer(request?.requestId ?? '', optionId)).toBe(true)
       expect(await answer).toBe(expected)
     }
+  })
+
+  it("a Subagent's question outlives the end of the turn, the main thread's does not (worfy-polish ticket 408)", async () => {
+    const gate = new PermissionGate(() => undefined, () => undefined)
+    const ask = claudeProductWriteAsker({ permissions: gate, unattended: false })
+    const own = ask(question())
+    void ask({ ...question(), agent: 'a1b2' })
+    gate.cancelOf((agent) => agent === null)
+    expect(await own).toBe('cancelled')
+    expect(gate.pending).toBe(1)
+    gate.cancelOf((agent) => agent === 'a1b2')
+    expect(gate.pending).toBe(0)
   })
 
   it('offers no «Always allow» outside a Project, and an Interrupt cancels the question', async () => {

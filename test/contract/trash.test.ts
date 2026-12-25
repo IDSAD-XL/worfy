@@ -14,6 +14,7 @@ import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
 import { CardDataStore } from '../../src/main/cards/data'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { TrashStore } from '../../src/main/layout/trash'
+import { trashReason } from '../../src/renderer/canvas/history'
 import { MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
@@ -388,6 +389,47 @@ describe('trash: what cannot be deleted', () => {
     expect(await call('trash.restore', { projectId: PROJECT, label: entry.label })).toMatchObject({ ok: false })
     expect(existsSync(cardDir('c4'))).toBe(false)
     expect(await list()).toEqual([entry])
+  })
+})
+
+describe('trash: what a refusal says', () => {
+  /** main's refusal, and the same as the window shows it for a Node the person knows by `title`. */
+  const refusal = async (channel: string, input: object, about: Parameters<typeof trashReason>[1]) => {
+    const result = await call(channel, { projectId: PROJECT, ...input })
+    if (result.ok) throw new Error(`${channel} was not refused`)
+    return { main: result.error, shown: trashReason(result.error, about) }
+  }
+
+  it('main names the id, for the log, and the window the kind and the title in its place, with what to do', async () => {
+    create({ id: 'n1', kind: 'note', x: 0, y: 0, w: 220, h: 120, data: { text: 'Buy milk' } })
+    const entry = await put('n1')
+    expect(await refusal('trash.put', { nodeId: 'n1' }, { entry })).toEqual({
+      main: 'trash.put failed: Node n1 is no longer on the Canvas: there is nothing to delete',
+      shown: 'Note “Buy milk” is no longer on the Canvas: there is nothing to delete',
+    })
+    create({ id: 'n1', kind: 'note', x: 0, y: 0, w: 220, h: 120 })
+    expect(await refusal('trash.restore', { label: entry.label }, { entry })).toEqual({
+      main: 'trash.restore failed: Node n1 is on the Canvas again; delete it, then restore this one from the Trash',
+      shown: 'Note “Buy milk” is on the Canvas again; delete it, then restore this one from the Trash',
+    })
+    layout.apply(PROJECT, { op: 'remove', id: 'n1' })
+    await restore(entry.label)
+    expect(await refusal('trash.restore', { label: entry.label }, { entry })).toEqual({
+      main: `trash.restore failed: The Trash no longer has entry ${entry.label}: it was restored, or deleted after 3 days`,
+      shown: 'The Trash no longer has Note “Buy milk”: it was restored, or deleted after 3 days',
+    })
+  })
+
+  it('so do a running Session, a locked Node and a Card written again', async () => {
+    create({ id: 'session:s1', kind: 'session', x: 0, y: 0, w: 300, h: 120, data: { origin: 'worfy', sessionId: 's1' } })
+    sessions.views = [{ projectId: PROJECT, nodeId: 'session:s1', state: 'busy' }]
+    expect((await refusal('trash.put', { nodeId: 'session:s1' }, { node: nodeOf('session:s1'), title: 'Fix the login' })).shown).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
+    create({ id: 'locked', kind: 'note', x: 0, y: 0, w: 220, h: 120, locked: true })
+    expect((await refusal('trash.put', { nodeId: 'locked' }, { node: nodeOf('locked') })).shown).toBe('this Note (note) is locked and cannot be deleted')
+    makeCard('c6')
+    const card = await put('c6')
+    mkdirSync(cardDir('c6'), { recursive: true })
+    expect((await refusal('trash.restore', { label: card.label }, { entry: card })).shown).toBe('Card “Card c6” exists again; delete it before restoring')
   })
 })
 

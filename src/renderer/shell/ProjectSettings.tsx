@@ -278,7 +278,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       setFailure(result.error)
       return
     }
-    // Saved, whatever comes of the word list: what the fields say now is no edit any more.
+    // Saved, whatever comes of the word list: what the fields say now is no edit any more, and an earlier refusal is over.
+    setFailure(undefined)
     setLoadedFields(fieldsKey(templates, terminalShell, vendor, folders, inbox, masking))
     setSavedVendor(vendor === 'none' ? undefined : vendor)
     setLoadedFolders(folders)

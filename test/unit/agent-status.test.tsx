@@ -311,6 +311,20 @@ describe('the end of a turn without a `result`', () => {
     expect(sub([...background, state('idle')], 'task')?.text).toBe('Reading draft.md')
   })
 
+  it('its request waits on after the end of the turn, on its own line, until it is answered (worfy-polish ticket 408)', () => {
+    const waits = [...background, permission('r1', 'inner'), result(), state('idle')]
+    expect(sub(waits, 'task')?.text).toBe('Waiting for your permission')
+    expect(sub([...waits, resolved('r1')], 'task')?.text).toBe('Reading draft.md')
+  })
+
+  it('a request of no call waits on, too: a proposed Profile change does not say who asks (worfy-polish ticket 408)', () => {
+    for (const end of [[result()], [state('idle')], [result(), state('idle')]]) {
+      const waits = [...background, permission('r1', null), ...end]
+      expect(main(waits)?.text).toBe('Waiting for your permission')
+      expect(main([...waits, resolved('r1')])).toBeNull()
+    }
+  })
+
   it.each(['error', 'closed'] as const)('state %s ends the lines of Subagents in the background too', (value) => {
     const events = [...background, state(value)]
     expect(sub(events, 'task')).toBeNull()

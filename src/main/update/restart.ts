@@ -38,7 +38,7 @@ import { changeUpdateState, readUpdateState } from './state'
 
 type Env = Readonly<Record<string, string | undefined>>
 
-const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working, or Autopilot or a scheduled run is under way', busy: true }
+const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working or waits for your answer, or Autopilot or a scheduled run is under way', busy: true }
 /** How a build that is not ahead of the running commit stands to it (aheadOfRunning). */
 const NOT_AHEAD = { behind: 'it is older than', identical: 'it is the same as', diverged: 'it has diverged from' } as const
 const QUITTING: RestartAnswer = { outcome: 'refused', reason: 'worfy is quitting' }

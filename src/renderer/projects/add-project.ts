@@ -1,6 +1,7 @@
 // "Add project" asked for from outside the Projects section (worfy-onboarding ticket 07): "Connect…"
-// of Getting started opens the same thing as "+" of Projects. The Projects section owns that flow —
-// the Machine step, the account step, the folder picker, the connect dialog — and listens here; anything else asks.
+// of Getting started opens the same thing as "+" of Projects. The windows of the Projects section own that flow —
+// the Machine step, the account step, the folder picker, the connect dialog — and listen here, with the Sidebar hidden
+// too (ProjectWindows in shell/sidebar/ProjectsSection.tsx, worfy-polish ticket 406); anything else asks.
 //
 // The account step (worfy-accounts ticket 05, owner's decisions 5 and 14): which Vendors "Add project" asks an account
 // of — those with two accounts or more on the Machine of the Project (`projects.accounts.choices`); none while each
@@ -31,7 +32,7 @@ export function onAddProjectRequest(listener: Listener): () => void {
   }
 }
 
-/** Asks for "Add project", as "+" of Projects does. False when nothing listens (no Projects section). */
+/** Asks for "Add project", as "+" of Projects does. False when nothing listens (no shell on screen). */
 export function requestAddProject(): boolean {
   for (const listener of [...listeners]) listener()
   return listeners.size > 0

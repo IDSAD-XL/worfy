@@ -10,7 +10,7 @@ import { hintProps } from '../../theme/kit/hint'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
-import { changedElsewhere, keepUnsaved, noteKey, noteSaved, resendUnsaved, toldSaved, unsavedNote, useUnsavedNote, whyUnsaved } from './note-unsaved'
+import { changedElsewhere, keepUnsaved, newWrite, noteKey, noteSaved, resendUnsaved, taken, textData, toldSaved, unsavedNote, useUnsavedNote, whyUnsaved, type UnsavedNote } from './note-unsaved'
 
 // A plain text note. It is the debug Node type: a double click on an empty spot of the Canvas
 // creates one, and tests use it to exercise the Layout.
@@ -59,8 +59,13 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // What was typed last, and the texts main may have that it was typed over: main's own and those sent since.
   const last = useRef('')
   const known = useRef<readonly string[]>([text])
+  // The text sent last, with the id of its write.
+  const sent = useRef<{ text: string; write: string | undefined } | undefined>(undefined)
   // The text main last told of, also while the textarea keeps what is typed.
   const told = useRef(text)
+
+  /** What was typed last, as the text main is not known to have. */
+  const unsavedNow = useCallback((): UnsavedNote => ({ text: last.current, known: [...known.current], write: sent.current?.text === last.current ? sent.current.write : undefined }), [])
 
   const send = useCallback((leaving = false) => {
     clearTimeout(timer.current)
@@ -71,7 +76,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     const before = unsavedNote(key)
     // Someone else may have changed the note unseen while its Machine was away: the resend reads it first.
     if (before !== undefined || !followedNow()) {
-      keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)] })
+      keepUnsaved(key, { ...before, text: value, known: [...(before?.known ?? known.current)], write: undefined })
       return
     }
     if (inFlight.current >= UNANSWERED_MAX && !leaving) {
@@ -80,13 +85,15 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     }
     const textOver = [...known.current]
     known.current = [...textOver, value]
+    const write = newWrite()
+    sent.current = { text: value, write }
     inFlight.current += 1
     void ops
-      .apply({ op: 'patchData', id, data: { text: value }, textOver })
+      .apply({ op: 'patchData', id, data: textData(value, write), textOver })
       .catch((error: unknown) => String(error))
       .then((refusal) => {
         inFlight.current -= 1
-        if (typeof refusal === 'string') keepUnsaved(key, { text: last.current, known: [...known.current], reason: refusal })
+        if (typeof refusal === 'string') keepUnsaved(key, { ...unsavedNow(), reason: refusal })
         else {
           // What main had before it is gone. Of a text sent twice the answer may be to the first.
           known.current = known.current.slice(Math.max(0, known.current.indexOf(value)))
@@ -94,7 +101,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
         }
         setSettled((count) => count + 1)
       })
-  }, [ops, id, key])
+  }, [ops, id, key, unsavedNow])
 
   // Typing that is still in its pause has a timer of its own.
   useEffect(() => {
@@ -107,10 +114,11 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
   // A text main did not take stays until it is saved.
   useEffect(() => {
     told.current = text
-    if (kept !== undefined && toldSaved(kept, text)) {
-      // main has it after all: the answer alone was lost.
-      known.current = [text]
-      noteSaved(key, text)
+    if (kept !== undefined && (toldSaved(kept, text) || taken(kept, data.node))) {
+      // main has it after all, or had it before someone else changed the note: the answer alone was lost. What is typed
+      // meanwhile was typed over it, not over their text.
+      known.current = [kept.text]
+      noteSaved(key, kept.text)
       return
     }
     // What the resend sent counts for what is typed meanwhile.
@@ -120,7 +128,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     if (kept === undefined) known.current = [text]
     const shown = kept?.text ?? text
     if (element.value !== shown) element.value = shown
-  }, [text, settled, kept, key])
+  }, [text, settled, kept, key, data.node])
 
   // Typing is sent after a short pause, on blur, and when the window goes away: quitting the app
   // with the focus still in the note fires no blur, and main saves only what it has received.
@@ -129,7 +137,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       send(true)
       // Nobody would be left to hear a refusal: the link may be broken without worfy knowing yet, or someone else changed
       // the note while this was typed.
-      if (inFlight.current > 0 && (windowMachine() !== null || !known.current.includes(told.current))) keepUnsaved(key, { text: last.current, known: [...known.current] })
+      if (inFlight.current > 0 && (windowMachine() !== null || !known.current.includes(told.current))) keepUnsaved(key, unsavedNow())
     }
     window.addEventListener('beforeunload', leave)
     window.addEventListener('pagehide', leave)
@@ -138,7 +146,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
       window.removeEventListener('pagehide', leave)
       send(true)
     }
-  }, [send, key])
+  }, [send, key, unsavedNow])
 
   const elsewhere = kept !== undefined && changedElsewhere(kept, text)
   const keepBoth = () => {

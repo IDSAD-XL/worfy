@@ -46,6 +46,8 @@ export interface Run {
   stderr: string[]
   /** The settings this process runs with: those it started with, then each change that succeeded. */
   applied: SessionSettings
+  /** A background task was seen live in this process: the end of one may start a turn at any time (Session.stopWork). */
+  hadTasks: boolean
 }
 
 /**

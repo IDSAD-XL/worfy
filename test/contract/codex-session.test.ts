@@ -838,6 +838,58 @@ describe('a Codex Session: approvals', () => {
     expect(at.answers()).toEqual([])
   })
 
+  // A Subagent's thread works on after the Session's own turn (worfy-polish ticket 408).
+  const over = (threadId: string, turnId: string) =>
+    `${JSON.stringify({ method: 'turn/completed', params: { threadId, turn: { id: turnId, items: [], status: 'completed', startedAt: 1793000000, completedAt: 1793000003, durationMs: 3000 } } })}\n`
+
+  it('names the Subagent that asks an approval by its thread, and nobody for the Session\'s own', async () => {
+    const own = await live(fake('approval'))
+    await own.handle.send(message('Run the tests'))
+    await eventually(() => own.asks.length === 1, 'the approval')
+    expect(own.asks[0]?.request.agent).toBeNull()
+    const delegated = await live(fake('subagent-approval'))
+    await delegated.handle.send(message('Delegate the docs'))
+    await eventually(() => delegated.asks.length === 1, 'the Subagent\'s approval')
+    expect(delegated.asks[0]?.request.agent).toBe('thr_sub_1')
+  })
+
+  it('withdraws a Subagent\'s approval when the turn it was asked in, or its thread, is over; another turn\'s end leaves it', async () => {
+    const closed = `${JSON.stringify({ method: 'thread/closed', params: { threadId: 'thr_sub_1' } })}\n`
+    for (const end of [over('thr_sub_1', 'turn_sub_1'), closed]) {
+      const at = fake('subagent-approval', { WORFY_TEST_INJECT_AFTER: 'item/fileChange/requestApproval', WORFY_TEST_INJECT: end })
+      const session = await live(at)
+      await session.handle.send(message('Delegate the docs'))
+      await eventually(() => session.asks[0]?.request.signal.aborted === true, 'the request withdrawn')
+      session.handle.close()
+      expect(await session.ended).toBeNull()
+      expect(at.answers()).toEqual([])
+    }
+    const at = fake('subagent-approval', { WORFY_TEST_INJECT_AFTER: 'item/fileChange/requestApproval', WORFY_TEST_INJECT: over('thr_sub_1', 'turn_sub_0') + over('thr_sub_2', 'turn_sub_1') + over('thr_fake_1', 'turn_1') })
+    const session = await live(at)
+    await session.handle.send(message('Delegate the docs'))
+    await session.until(isResult, 'the end of the Session\'s own turn')
+    expect(session.asks[0]?.request.signal.aborted).toBe(false)
+  })
+
+  it('a Session keeps a Subagent\'s approval open after its own turn, and the answer given then goes to Codex', async () => {
+    const at = fake('subagent-approval', { WORFY_TEST_INJECT_AFTER: 'item/fileChange/requestApproval', WORFY_TEST_INJECT: over('thr_fake_1', 'turn_1') })
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const session = new Session(at.root, at.part, () => undefined, () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Delegate the docs')
+      await eventually(() => session.openRequests().length === 1 && session.state === 'idle', 'the turn over, the approval open')
+      expect(at.answers()).toEqual([])
+      session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'accept')
+      await eventually(() => at.answers().length === 1, 'the answer')
+      expect(at.answers()).toEqual([{ id: 1, result: { decision: 'accept' } }])
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
   it('an approval of an item worfy never saw is offered no answer for the Session, so the gate remembers nothing that lets a later one through', async () => {
     const requests: Extract<AgentEvent, { type: 'permission_request' }>[] = []
     const gate = new PermissionGate(

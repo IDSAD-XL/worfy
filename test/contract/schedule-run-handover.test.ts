@@ -309,7 +309,7 @@ describe('a scheduled run whose agent left background tasks', () => {
       expect(told).toEqual(['result', 'permission_resolved', 'busy', 'idle'])
       expect(world.runs.running(SCHEDULE_ID)).toBe(background)
       world.releases.release('tasks')
-      await expectHandedOver(world, 'Bash stopped waiting before you answered')
+      await expectHandedOver(world, background ? 'Bash stopped waiting before you answered' : 'Bash waited for your answer when the run ended')
     })
   }
 

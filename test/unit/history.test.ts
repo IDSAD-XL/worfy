@@ -2,7 +2,7 @@
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
+import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
@@ -337,6 +337,28 @@ describe('history: a Session’s Browsers come back with it (owner decision 2026
       expect(browsers()).toEqual(['a1', 'a2', 'b1', 'mine'])
     })
   }
+
+  const both: LayoutOpInput = { op: 'archive', batch: 'batch-1', nodes: ['session:a', 'session:b'].map((id) => ({ id, rule: 'idle' })) }
+  it.each([
+    ['removed', { op: 'remove', id: 'session:a' }],
+    ['archived again in another batch', { op: 'archive', batch: 'batch-2', nodes: [{ id: 'session:a', rule: 'idle' }] }],
+  ] as [string, LayoutOpInput][])('⌘Z of an archive of two Sessions brings back only the Browsers of the one that comes back, not of the one %s since', async (_what, since) => {
+    takenOver.add('a1').add('b1')
+    store.setBrowserKeeper((_projectId, nodeId) => takenOver.has(nodeId))
+    browser('b2', 'b', 5000, 600)
+    await userOnMain(both)
+    expect(browsers()).toEqual(['a1', 'b1', 'mine'])
+    if (since.op === 'archive') agent({ op: 'restore', ids: ['session:a'] })
+    agent(since)
+
+    expect(await history().undo()).toBe(true)
+    expect(browsers()).toEqual(['a1', 'b1', 'b2', 'mine'])
+    // The one the user keeps gets no Session that is not there, nor its takeover.
+    expect(nodeOf('a1')?.data).not.toHaveProperty('openedBy')
+    expect(nodeOf('b1')?.data).toMatchObject({ openedBy: 'b' })
+    expect(held).toEqual([['b1', 'b']])
+    expect(refusedText()).toBeUndefined()
+  })
 
   it('a Browser main leaves with the user (unsaved changes) loses its Session there; ⌘Z gives it back; ⇧⌘Z keeps the same one though main would not now', async () => {
     let unsaved = true
@@ -988,6 +1010,60 @@ describe('history: deleting to the trash', () => {
     expect(await history().undo()).toBe(true)
     expect(calls).toEqual(['put n1', 'put n2', 'restore 1-000000n2', 'restore 1-000000n1'])
     expect(history().canUndo).toBe(false)
+  })
+
+  /** main's trash (src/main/layout/trash.ts, src/main/ipc/trash.ts) refusing with `reason` once the Node was deleted. */
+  const refusing = (node: LayoutNode, title: string | null, answers: { restore?: string; put?: string }, titleOf?: TrashClient['titleOf']): TrashClient => {
+    const entry: TrashEntry = { label: '1766600000000-0a1b2c3d', trashedAt: 1, nodeId: node.id, kind: node.kind, title, hasFiles: false }
+    const answer = (error: string | undefined): ReturnType<TrashClient['restore']> => Promise.resolve(error === undefined ? { ok: true, value: entry } : { ok: false, error })
+    let puts = 0
+    return {
+      put: () => answer((puts += 1) > 1 ? answers.put : undefined),
+      restore: () => answer(answers.restore),
+      mainNow: () => Promise.resolve({ layout: { ...layout(), nodes: [node] }, takenOver: new Set() }),
+      ...(titleOf === undefined ? {} : { titleOf }),
+    }
+  }
+  const session = layoutNodeOf({ id: 'session:3f2a', kind: 'session', data: { origin: 'worfy', sessionId: '3f2a' } })
+  const milk = layoutNodeOf({ id: '7c1e', kind: 'note', data: { text: '\nBuy milk\nand bread' } })
+  const AGAIN = 'is on the Canvas again; delete it, then restore this one from the Trash'
+  it.each([
+    ['a Session by the title it shows', session, null, (): string => 'Fix the login', `Node session:3f2a ${AGAIN}`, `Session “Fix the login” ${AGAIN}`],
+    ['a Note by its first line', milk, null, undefined, `Node 7c1e ${AGAIN}`, `Note “Buy milk” ${AGAIN}`],
+    ['a Card by the title of its page', layoutNodeOf({ id: 'c1', kind: 'card', data: { title: 'old', cardId: 'plan' } }), 'Plan', undefined, 'A Card with id plan exists again; delete it before restoring', 'Card “Plan” exists again; delete it before restoring'],
+    ['a Node without a title by its kind', layoutNodeOf({ id: 't1', kind: 'terminal' }), null, (): null => null, `Node t1 ${AGAIN}`, `this Terminal ${AGAIN}`],
+    ['an entry that is gone', milk, null, undefined, 'The Trash no longer has entry 1766600000000-0a1b2c3d: it was restored, or deleted after 3 days', 'The Trash no longer has Note “Buy milk”: it was restored, or deleted after 3 days'],
+    ['the Node in the words of an older worfy', milk, null, undefined, 'The Layout has a Node with id 7c1e again; remove it before restoring', 'The Layout has Note “Buy milk” again; remove it before restoring'],
+  ] as const)('the toast of a refused ⌘Z of a deletion names %s, never by its id', async (_what, node, title, titleOf, restore, says) => {
+    await trashRecorded(PROJECT, node.id, refusing(node, title, { restore }, titleOf))
+    expect(await history().undo()).toBe(false)
+    expect(refusedText()).toBe(`Undo did not finish: ${says}`)
+  })
+
+  it('a refused ⇧⌘Z of a deletion and a refused deletion name the Node too', async () => {
+    const put = 'Node 7c1e is no longer on the Canvas: there is nothing to delete'
+    await trashRecorded(PROJECT, milk.id, refusing(milk, null, { put }))
+    expect(await history().undo()).toBe(true)
+    expect(await history().redo()).toBe(false)
+    expect(refusedText()).toBe('Redo did not finish: Note “Buy milk” is no longer on the Canvas: there is nothing to delete')
+    const busy: TrashClient = { ...refusing(session, null, {}, () => 'Fix the login'), put: () => Promise.resolve({ ok: false, error: 'Node session:3f2a has a running Session; close it before deleting the Node' }) }
+    expect(await trashRecorded(PROJECT, session.id, busy)).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
+  })
+
+  it.each([
+    ['The trash has no entry 1766600000000-0a1b2c3d', 'The trash has no such Session', 'The trash has no Session “Fix the login”'],
+    ['The Layout has no Node with id session:3f2a', 'The Layout has no such Session', 'The Layout has no Session “Fix the login”'],
+    ['The Layout has a Node with id session:3f2a again; remove it before restoring', 'The Layout has this Session again; remove it before restoring', 'The Layout has Session “Fix the login” again; remove it before restoring'],
+    ['A Session runs on Node session:3f2a; close the Session before deleting its Node', 'A Session runs on this Node; close the Session before deleting its Node', 'A Session runs on Session “Fix the login”; close the Session before deleting its Node'],
+    ['Node session:3f2a has a running Session; close it before deleting the Node', 'this Node has a running Session; close it before deleting the Node', 'Session “Fix the login” has a running Session; close it before deleting the Node'],
+  ])('a refusal, of an older worfy too, reads right without a title and with one: %s', (reason, untitled, titled) => {
+    const entry: TrashEntry = { label: '1766600000000-0a1b2c3d', trashedAt: 1, nodeId: session.id, kind: 'session', title: null, hasFiles: false }
+    expect(trashReason(reason, { node: session, entry })).toBe(untitled)
+    expect(trashReason(reason, { node: session, entry, title: 'Fix the login' })).toBe(titled)
+  })
+
+  it('the title stands only for the ids of its own Node: another Node a refusal names keeps its id', () => {
+    expect(trashReason('Node other is pinned over Node 7c1e', { node: milk })).toBe('Node other is pinned over Note “Buy milk”')
   })
 
   it('a refused delete is not a step', async () => {

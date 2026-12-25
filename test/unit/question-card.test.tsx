@@ -570,6 +570,14 @@ describe('the "Waits for answer" badge', () => {
     expect(screen.queryByTestId('badge-waits-for-answer')).toBeNull()
   })
 
+  it('stands on an idle Session whose background Subagent asks, alone (worfy-polish ticket 408)', async () => {
+    answers['sessions.views'] = () => ({ views: [nodeView({ state: 'idle' })] })
+    await mountBadges()
+    emit('sdk-7', request())
+    expect(await screen.findByTestId('badge-waits-for-answer')).toBeTruthy()
+    expect(screen.queryByTestId('badge-needs-permission')).toBeNull()
+  })
+
   it('is in the badge slot, in the order of "Needs permission"', async () => {
     const { badges } = await import('../../src/renderer/canvas/badges/index')
     const order = (id: string) => badges.find((each) => each.id === id)?.order

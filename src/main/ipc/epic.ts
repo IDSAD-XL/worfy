@@ -15,8 +15,8 @@
 //
 // With the edit on top (ticket 10; ADR-0123, point 4). In Full mode a person's unsaved edit of a file, kept in worfy's
 // data folder by the edit channel (src/main/ipc/epic-edit.ts), is shown in place of main's text with the mark "not in
-// main yet", and both versions when main changed the file after the edit's version. Every file read carries the
-// version an edit of it is made on.
+// main yet", and both versions when main changed the file after the edit's version. An edit whose file main no longer has
+// is still read, marked `gone`. Every file read carries the version an edit of it is made on.
 //
 // Nothing here writes, and nothing calls a model or GitHub.
 import { createHash } from 'node:crypto'
@@ -229,7 +229,7 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps, dataD
     if (ticket !== undefined) ticket.text = edit.text
   }
   const specFile = files.spec === null ? null : stateOf(await fileOf(reading, epic, specPath, deps.git, dataDir))
-  const edits = unsaved.map(({ edit, conflict }) => ({ path: edit.path, shown: slashed(reading.places.workflowFolder, edit.path), conflict }))
+  const edits = unsaved.map(({ edit, conflict, gone }) => ({ path: edit.path, shown: slashed(reading.places.workflowFolder, edit.path), conflict, ...(gone ? { gone } : {}) }))
 
   const sources: MaterialSource[] = [
     ...(files.spec === null ? [] : [{ path: paths.join(epicDir, 'spec.md'), text: files.spec }]),
@@ -254,9 +254,9 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps, dataD
 
 /**
  * The unsaved edits of the Project that main does not have yet, Full mode only: each with `conflict` when main changed
- * the file after the edit's version (or no longer has it).
+ * the file after the edit's version, and `gone` when it no longer has it.
  */
-async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner | undefined): Promise<{ edit: StoredEdit; conflict: boolean }[]> {
+async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner | undefined): Promise<{ edit: StoredEdit; conflict: boolean; gone: boolean }[]> {
   const { ref } = reading
   if (ref === null) return []
   const edits = readEpicEdits(dataDir).edits.flatMap((edit) => {
@@ -270,7 +270,7 @@ async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner
   )
   return edits.flatMap(({ edit, rel }) => {
     const main = mains.get(rel)
-    return main !== undefined && main.text === edit.text ? [] : [{ edit, conflict: main === undefined || main.blob !== edit.base }]
+    return main !== undefined && main.text === edit.text ? [] : [{ edit, conflict: main === undefined || main.blob !== edit.base, gone: main === undefined }]
   })
 }
 
@@ -284,8 +284,8 @@ export async function readMaterial(root: string, path: string, deps: EpicDeps, e
 /**
  * One file of the boundary as the overview shows it and the editor edits it (ticket 10). Full mode: main's text, or
  * the unsaved edit kept in the data folder over it ("not in main yet"; both versions when main changed the file after
- * the edit's version); the version is the blob of main the text shown is based on. Silent mode: the file on disk, its
- * version the SHA-256 of its bytes and its mtime.
+ * the edit's version; the edit alone when main no longer has the file); the version is the blob of main the text shown
+ * is based on and the hash of the edit. Silent mode: the file on disk, its version the SHA-256 of its bytes and its mtime.
  */
 export async function fileOf(reading: Reading, epic: string, path: string, git: RefGitRunner | undefined, dataDir: string | null): Promise<EpicFile> {
   const outside = (): Error => new Error(`${path} is outside the Tickets root and the Workflow folder`)
@@ -297,11 +297,11 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
     const resolved = paths.resolve(path)
     const rel = repoPathOf(reading, resolved)
     if (rel === null) throw outside()
-    const main = (await mainFiles(ref, [rel], git)).get(rel)
-    if (main === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
-    if (looksBinary(main.text)) throw new Error(`${path} is not a text file`)
-    const readOnly = readOnlyReason(reading, epic, resolved)
+    const main = (await mainFiles(ref, [rel], git)).get(rel) ?? null
     const edit = kept.edits.find((each) => each.path === resolved) ?? null
+    if (main === null && edit === null) throw new Error(notInMain(path))
+    if (main !== null && looksBinary(main.text)) throw new Error(`${path} is not a text file`)
+    const readOnly = readOnlyReason(reading, epic, resolved)
     return { path: resolved, ...overMain(main, edit, readOnly), undo: readOnly === null && kept.kept.some((each) => each.mode === 'full' && each.path === resolved) }
   }
   if (reading.allowed.length === 0) throw outside()
@@ -323,6 +323,8 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
   }
 }
 
+export const notInMain = (path: string): string => `${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`
+
 /** A file of main: its text and its blob. */
 export interface MainFile {
   text: string
@@ -334,7 +336,7 @@ export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefG
   const found = new Map<string, MainFile>()
   if (rels.length === 0) return found
   const texts = await refTree(ref, '', rels, git).texts(rels, EPIC_FILE_MAX)
-  const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref.sha, '--', ...rels]).catch(() => '')
+  const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref.sha, '--', ...rels])
   for (const record of listed.split('\0')) {
     const tab = record.indexOf('\t')
     const oid = tab === -1 ? undefined : record.slice(0, tab).split(' ')[2]
@@ -345,18 +347,25 @@ export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefG
   return found
 }
 
+/** The mark of an unsaved edit in the version of its file: the hash of its text; null for none. */
+export const editMark = (edit: Pick<StoredEdit, 'text'> | null): string | null => (edit === null ? null : sha256(Buffer.from(edit.text, 'utf8')))
+
 /**
  * What the overview shows of a file of main with the unsaved edit kept for it: the edit, marked, when main does not
- * have its text yet; main's text otherwise (an edit main now has is no longer unsaved).
+ * have its text yet; main's text otherwise (an edit main now has is no longer unsaved). `main` is null when main no
+ * longer has the file: the edit is shown as `gone`, and without one there is nothing to show or to edit.
  */
-export function overMain(main: MainFile, edit: StoredEdit | null, readOnly: string | null): Pick<EpicFile, 'text' | 'version' | 'pending' | 'readOnly'> {
-  if (edit === null || edit.text === main.text) return { text: main.text, version: readOnly === null ? { kind: 'main', blob: main.blob } : null, readOnly, pending: null }
-  return {
-    text: edit.text,
-    version: readOnly === null ? { kind: 'main', blob: edit.base } : null,
-    readOnly,
-    pending: { base: edit.base, main: edit.base === main.blob ? null : main },
+export function overMain(main: MainFile | null, edit: StoredEdit | null, readOnly: string | null): Pick<EpicFile, 'text' | 'version' | 'pending' | 'readOnly'> {
+  if (edit !== null && edit.text !== main?.text) {
+    return {
+      text: edit.text,
+      version: readOnly === null ? { kind: 'main', blob: edit.base, edit: editMark(edit) } : null,
+      readOnly,
+      pending: main === null ? { base: edit.base, main: null, gone: true } : { base: edit.base, main: edit.base === main.blob ? null : main },
+    }
   }
+  if (main === null) return { text: '', version: null, readOnly: readOnly ?? 'the main branch has no such file any more', pending: null }
+  return { text: main.text, version: readOnly === null ? { kind: 'main', blob: main.blob, edit: null } : null, readOnly, pending: null }
 }
 
 /** What the editor needs of a file, without its text. */

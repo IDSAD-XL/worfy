@@ -409,4 +409,34 @@ describe('closing Project settings with edits not saved (worfy-polish 400)', () 
     expect(question()).toBeNull()
     expect(onClose).toHaveBeenCalledOnce()
   })
+
+  it.each(['projects.settings.set', 'projects.masking.words.set'])('a Save that went through under "Edit profile…" takes the reason of the refused one before it (%s) away', async (refused) => {
+    const saved = main.answers[refused]!
+    main.answers[refused] = { ok: false, error: 'the disk is full' }
+    const { onClose } = await open({ project: { ...PROJECT, path: '/repos/demo' } })
+    type(words(), OWN)
+    await save()
+    const reason = (): HTMLElement | null => screen.queryByText('the disk is full')
+    expect(reason()).not.toBeNull()
+    main.answers[refused] = saved
+    const answer = hold('projects.settings.set')
+    fireEvent.click(button('Save'))
+    // Not known yet whether this one goes through.
+    expect(reason()).not.toBeNull()
+    await act(async () => void fireEvent.click(button('Edit profile…')))
+    await answer({ ok: true, value: { actionTemplates: TEMPLATES } })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(reason()).toBeNull()
+  })
+
+  it('a refused word list says its reason in place of the one before it', async () => {
+    main.answers['projects.settings.set'] = { ok: false, error: 'the disk is full' }
+    await open()
+    type(words(), OWN)
+    await save()
+    main.answers['projects.settings.set'] = { ok: true, value: { actionTemplates: TEMPLATES } }
+    main.answers['projects.masking.words.set'] = { ok: false, error: 'the word list cannot be saved' }
+    await save()
+    expect(screen.getByRole('alert').textContent).toBe('the word list cannot be saved')
+  })
 })
