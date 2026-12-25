@@ -21,6 +21,7 @@ Source: глубокий review личных файлов, 2026-12-25 (Opus; Fab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 6 changed test files exit 0; without the change of src 9 of 12 tests of the copies and 3 of 6 of the notice are red · mac - · 440977b5f4dc98793e8b722426ffe748c52fd892
 - [ ] Прежние test-ы registry, поиска и Product Session зелёные, mutant-ы красные. `docs/features/product-session.md` и `transcripts-and-usage.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 108 test files of the touched modules exit 0; 22 mutants red; `pnpm typecheck` exit 0; both feature pages read against the code · mac - · 440977b5f4dc98793e8b722426ffe748c52fd892
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 25 test files of the registry, the search, the pushes and the notice exit 0, the changed one with `--repeats 9` exit 0; 9 more mutants red; typecheck of the node projects exit 0, review round 1 · mac - · 2c26623dc3554de4e75cf47ef0b8315ed51f607a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -38,10 +39,21 @@ Source: глубокий review личных файлов, 2026-12-25 (Opus; Fab
 
 Что стоит знать:
 
-- В Project-е без git каждый Close и Archive Product Session теперь даёт toast с ошибкой git: сохранить там действительно нечем.
-- Папка из списка, которую нельзя прочитать, теперь мешает открыть и Session, которая есть в первой папке. Список Session в этом случае и раньше отвечал ошибкой.
-- Две копии внутри одной папки (Session в двух каталогах `projects/`) не тронуты: ticket просит при одной папке ничего не менять.
+- Toast с ошибкой git «not a git repository» увидит только Project, у которого `.git` пропал после добавления: папку без git worfy не добавляет, а Project над несколькими репозиториями всегда в Silent mode (ADR-0045), и до git там не доходит.
+- Папка из списка, которую нельзя прочитать, не мешает открыть Session, если файл есть в другой. Файла нет ни в одной — вызов отдаёт ошибку этой папки, а не «нет такой Session». Список Session и поиск при такой папке отвечают ошибкой, как и раньше.
+- Session в двух каталогах `projects/` одной папки Claude Code: когда папок в списке несколько, сравниваются все файлы, и разговор совпадает со списком. С одной папкой открывается первый по имени каталог, как раньше: ticket просит там ничего не менять. Граница записана в `transcripts-and-usage.md`.
 
 Проверено: test-файлы затронутых модулей (108 файлов, exit 0); изменённые test-файлы с `--repeats 9` (exit 0); `pnpm typecheck` и eslint изменённых файлов (exit 0). 22 mutant-а красные; три сначала выжили, для них добавлены два test-а.
 
 Не проверено: настоящие Claude Code и Codex, e2e, Windows, окно приложения. В `test/e2e/session-archive.spec.ts` добавлено ожидание нового toast-а: Project там не git, первым его проверит CI. Весь набор и gate fast по брифу не запускались.
+
+### Review
+
+Review подтвердило head `e24cc07e0` и вернуло четыре мелких пункта, все закрыты.
+
+1. Нечитаемая папка списка не давала открыть Session из другой папки. Теперь она пропускается; ошибка отдаётся, только когда файла нет нигде. То же для каталога Project-а внутри папки.
+2. Test на Session в двух каталогах одной папки: поиск читает тот же файл, что открывает разговор.
+3. При нескольких папках сравниваются все копии, а не по одной из каждой.
+4. Исправлена фраза о Project-е без git.
+
+9 новых mutant-ов красные. Изменённый test-файл с `--repeats 9`, test-файлы registry, поиска, push и Bindings, typecheck и eslint изменённых файлов: exit 0.

@@ -31,18 +31,22 @@ export async function newestFirst(
 
 ## 3. Registry отдаёт путь новейшей копии
 
-Code: `src/main/claude-home/registry.ts:1359-1360` · key lines: 1359, 1360
+Code: `src/main/claude-home/registry.ts:1372-1377` · key lines: 1372, 1373, 1376
 
 ```ts
-    const paths = await Promise.all((await this.each()).map((folder) => folder.transcriptPath(projectRoot, sessionId)))
-    return (await newestFirst(paths.filter((path) => path !== null)))[0] ?? null
+    const asked = await Promise.allSettled(folders.map((folder) => folder.transcriptPaths(projectRoot, sessionId, folders.length > 1)))
+    const [newest] = await newestFirst(asked.flatMap((one) => (one.status === 'fulfilled' ? one.value : [])))
+    if (newest !== undefined) return newest
+    const failed = asked.find((one) => one.status === 'rejected')
+    if (failed !== undefined) throw failed.reason
+    return null
 ```
 
-- Что делает: спрашивает путь у каждой папки списка и отдаёт новейший.
+- Что делает: спрашивает пути у каждой папки списка и отдаёт новейший. Папка, которую нельзя прочитать, пропускается, если файл нашёлся в другой; если не нашёлся нигде, отдаётся её ошибка.
 - Почему здесь: файл назван в ticket-е. Через этот метод идут разговор, Subagent-ы, ход, Bindings и «Fork from here».
 - Без него: открывалась бы копия из первой папки, и разговор кончался бы на моменте копирования.
 - Требование: [Что происходит и что делаем](../issues/453-newest-transcript-copy-and-product-save-said.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: папка, которую нельзя прочитать, теперь даёт ошибку, даже когда файл есть в первой. Test-а на это нет.
+- Риски и пробелы test-ов: отказ в чтении папки в test-е подставной, настоящие права не менялись. О пропущенной папке в log не пишется.
 
 ## 4. Открытое окно переходит на другую копию
 
@@ -130,7 +134,7 @@ export function installNotSavedToasts(): () => void {
 
 ## 8. Что сознательно не меняли
 
-Две копии внутри одной папки Claude Code: ticket просит при одной папке ничего не менять. У Codex менять нечего: разговор отдаёт один app-server, а архив уже берёт самое позднее время thread-а.
+Session в двух каталогах одной папки Claude Code, когда эта папка в списке единственная: открывается первый по имени каталог, как раньше. Ticket просит при одной папке ничего не менять. У Codex менять нечего: разговор отдаёт один app-server, а архив уже берёт самое позднее время thread-а.
 
 - Требование: [Что происходит и что делаем](../issues/453-newest-transcript-copy-and-product-save-said.md#что-происходит-и-что-делаем)
 
@@ -138,7 +142,7 @@ export function installNotSavedToasts(): () => void {
 
 - Новые test-ы на коде до исправления: 9 из 12 красные для копий, 3 из 6 для Product Session.
 - `node scripts/vitest-electron.mjs --repeats 9` по изменённым test-файлам: exit 0; 108 test-файлов затронутых модулей: exit 0.
-- `pnpm typecheck`: exit 0; eslint изменённых файлов: exit 0. 22 mutant-а красные.
+- `pnpm typecheck`: exit 0; eslint изменённых файлов: exit 0. 22 mutant-а красные, после review ещё 9.
 
 - Требование: [Готово, когда](../issues/453-newest-transcript-copy-and-product-save-said.md#готово-когда)
 
