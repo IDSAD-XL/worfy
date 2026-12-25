@@ -9,14 +9,16 @@
 //
 // Claude Code runs that file before every Bash command of the session and of its subagents,
 // so the token is computed on each command and is never written to disk,
-// to stdout, to stderr or into additionalContext — this script only checks the exit code of gh.
+// to stdout, to stderr or into additionalContext — this script checks the exit code of gh and looks for
+// one phrase in its stderr; what gh prints on stdout is not read, and none of its words are repeated.
 // The project's account wins over a GH_TOKEN the user exported: the line overrides it.
 // The global gh account is never touched: no `gh auth switch`, no `gh auth login`, no gh config.
 //
 // Nothing to do — exit 0 without output: no $CLAUDE_ENV_FILE, no profile script, no project or no
 // account (profile exit 3 or 4, null, empty), a value that is not a GitHub login.
-// The account is there but gh is missing or has no login under it — no line; one line of
-// additionalContext tells the session, exit 0: the session is not stopped. A failure inside the
+// The account is there but gh is missing, has no login under it or gives no token for another reason
+// (a keychain that does not answer) — no line; one line of additionalContext tells the session which of
+// the three it is, exit 0: the session is not stopped. A failure inside the
 // hook is one line on stderr and code 0.
 //
 // bin/profile runs as `node <script>` (process.execPath), not by its #! line.
@@ -60,10 +62,13 @@ function ghProgram() {
     return override.endsWith(".mjs") ? [process.execPath, [override]] : [override, []]
 }
 
-// Tell the session why GH_TOKEN is not set: one line, no token in it. The account is a checked
-// login, so it needs no escaping beyond JSON's own.
-function note(account, why) {
-    const additionalContext = `GitHub account ${account} of this project (profile github.account): ${why}, so GH_TOKEN is not set and gh and git against origin run as the active gh account. The owner runs gh auth login for ${account}, then starts a new session; do not switch the global gh account.`
+// gh's own words when it has no login for the account asked. Any other failure says nothing about the login.
+const NO_LOGIN = /\bno oauth token found\b/
+
+// Tell the session why GH_TOKEN is not set and what the owner does: one line, no token in it. The account is
+// a checked login, so it needs no escaping beyond JSON's own.
+function note(account, why, how) {
+    const additionalContext = `GitHub account ${account} of this project (profile github.account): ${why}, so GH_TOKEN is not set and gh and git against origin run as the active gh account. The owner ${how}, then starts a new session; do not switch the global gh account.`
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } }) + "\n")
 }
 
@@ -91,15 +96,16 @@ async function main() {
     if (!account || account === "null") return
     if (!GITHUB_LOGIN.test(account) || account.length > 39) return
 
-    // The check reads only the exit code. A GH_TOKEN of the hook's own environment must not decide it.
+    // The check reads the exit code and stderr, never the token on stdout. A GH_TOKEN of the hook's own environment must not decide it.
     const env = { ...process.env }
     delete env.GH_TOKEN
     delete env.GITHUB_TOKEN
     const [gh, ghArgs] = ghProgram()
-    const check = spawnSync(gh, [...ghArgs, "auth", "token", "-u", account], { env, stdio: "ignore", windowsHide: true })
-    if (check.error?.code === "ENOENT") return note(account, "gh is not installed")
+    const check = spawnSync(gh, [...ghArgs, "auth", "token", "-u", account], { env, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], windowsHide: true })
+    if (check.error?.code === "ENOENT") return note(account, "gh is not installed", "installs gh and signs in as " + account)
     if (check.error) throw check.error
-    if (check.status !== 0) return note(account, "no gh login under it")
+    if (check.status !== 0 && NO_LOGIN.test(check.stderr)) return note(account, "no gh login under it", `runs gh auth login for ${account}`)
+    if (check.status !== 0) return note(account, `gh gave no token (${check.signal ? `ended by ${check.signal}` : `exit ${check.status}`}) and did not say that the login is missing`, "looks at gh auth status and puts right what it names")
 
     const line = `export GH_TOKEN="$(gh auth token -u ${account} 2>/dev/null)"`
     let current = ""

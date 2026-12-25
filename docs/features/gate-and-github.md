@@ -30,7 +30,7 @@ scripts behind each profile are set per Project (see Gate full). `--help` and `-
 | `[gate] green (<profile>): …` | 0 | `green` | Scripts ran and passed, or the cache answered for them (the line then says `(cache)`). This is the only sign of green. |
 | `[gate] red (<profile>): …` | 2 | `red` | A script failed. Only this code blocks the hooks `TaskCompleted` and `TeammateIdle`. |
 | `[gate] not verified — environment unavailable:` | 0 | `unverified` | A script failed for a reason in the environment and not in the code. |
-| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, the list of workspaces holds an entry the Gate cannot read (the line names it), a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
+| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, the list of workspaces holds an entry the Gate cannot read or the `package.json` of the root or of a workspace cannot be read (the line names it), a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
 | `[gate] nothing ran (<profile>): … This is not green.` | 0 | `none` | No changes, no checked package touched, or no scripts of this profile. |
 
 Other endings:
@@ -68,7 +68,10 @@ the YAML file may be indented or not, or stand in brackets on one line or severa
 (`shared`) or a star as the last folder (`apps/*`); `!` in front takes folders away, there with `**` too (`!**/test/**`),
 wherever it stands in the list.
 Any other entry, such as `packages/**` or `{apps,libs}/*`, or a layout the Gate cannot read is "not verified" with exit code 3 and
-the entry named: a package left out in silence would stand under a green line with none of its scripts run.
+the entry named: a package left out in silence would stand under a green line with none of its scripts run. So does a
+`package.json` that cannot be read, in a workspace that did not change too: what it depends on is not known. A workspace whose
+`package.json` has no `name` is checked like the others: its scripts run in its folder, since a package manager cannot choose
+it by a name, and the Gate's lines name the folder, as they do for every package.
 
 A narrowed run takes the packages that hold a changed file and the packages that depend on them, transitively. The root
 scripts run only when `root_if` of the registry entry matches a changed path, or when the entry has no `root_if`. So with a
@@ -303,6 +306,16 @@ names none, the state file's check stands, and `land` prints a line that says so
 PR without a state file, by the Profile: exit 0 when it is ready, 1 when it waits (the reason on one line), 2 when `land`
 cannot tell. Without `workflow.ci_check` in the Profile it always answers 2.
 
+**Merged means merged on GitHub.** `gh pr merge` also exits 0 when it only puts the PR into a merge queue. `land` reads the PR
+up to four times, 10 s apart, until GitHub shows it merged. Until then the Ticket stays open and the PR waits as for CI
+(`gh pr merge exited 0, but the PR is not merged yet`), so `--watch` passes again and a later run records the merge. The
+documents PR waits the same way.
+
+**The `review` mark on a new head.** When a PR's head moved after the review, `land` carries the `review` mark over only when the
+PR's diff outside the tickets root is the same on both heads. The comparison does not follow the person's git settings: an external
+diff program, a text conversion, colours and `diff.ignoreSubmodules` are switched off for it. A PR that changes nothing outside
+the tickets root has no such diff, so no mark is carried: its new head needs a review of its own.
+
 **Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the
 Harness refuses every other way an agent merges, in any permission mode and for every Session, the main one included
 ([ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)). An agent's `gh pr merge <N>` goes on only when
@@ -334,6 +347,8 @@ prints `docs queue: not due — …`; the last Wave of an Epic flushes without `
 tickets root (a result section, a block) go into the same queue with
 `land --docs-add <path>… --reason <text> -C <repo>`: the file's bytes are queued, the checkout's copy goes back to
 `HEAD`, and the next flush writes the edit, merged with any later change on the main branch, into the same documents PR.
+The file is read and reset under the main-branch lock, so what is saved while `land` waits for the lock is queued too. A file
+saved again between the two is not reset: the command exits with 1, queues nothing and touches no file.
 A file outside the tickets root is refused, and so is a second edit of a file a queued edit holds. A new file (a new
 Ticket) goes only with `--docs now`: queued, its number would look free to the next Ticket. An edit that does not merge is held (`docs edit a<k> … held: …`) until
 `land --docs-drop a<k>` takes it out, and an edit the next merge needs takes `--docs now`, which flushes the queue in
@@ -460,6 +475,8 @@ wait for nothing.
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
 - `harness/bin/tests/land.test.sh`: a red main branch.
+- `harness/bin/tests/land-moved.test.sh`: a file saved while `land --docs-add` runs, a merge queue, the `review` mark under git
+  settings that hide a diff.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main
   branch red on another machine (`red_elsewhere`).
 - `harness/bin/tests/land-check.test.sh`: drafts, the profile's CI check, `land --check <N>`, a PR with documents only,

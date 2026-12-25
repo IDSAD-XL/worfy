@@ -28,6 +28,11 @@
 #     with the entry as the reason, never green;
 #   - after a green run, an uncommitted edit of a file outside every package (a root tsconfig) runs the
 #     scripts of the packages again; an edit of a document, a ticket or another package does not;
+#   - a package that depends on a folder outside the repository is never answered from the cache, and an edit
+#     in a workspace whose folder name starts with two dots does not run the others again;
+#   - a workspace whose package.json has no name runs its scripts in its folder and is named by the folder: red
+#     when they fail, not "nothing ran" or green without them; a package.json the gate cannot read is "not
+#     verified", exit 3, with the file as the reason;
 #   - a plan the gate cannot read (the old tab-separated form) is "not verified", exit 3, not green.
 # Run: bash harness/hooks/tests/gate-scope.test.sh; exit code 0 means everything passed.
 # HOOKS_DIR runs the test on another copy of the hooks (for example, on the version before an edit).
@@ -55,19 +60,21 @@ mkdir -p "$T/state"
 export npm_config_cache="$T/npm-cache"
 
 # The registry entries have workspace scripts only, which the gate runs as
-# "npm run <script> --workspace <package>" (pm "npm"). The npm first in PATH is this file: every
-# script passes, and the test starts no real npm. On Windows it is a .cmd: node starts nothing
+# "npm run <script> --workspace <package>" (pm "npm"), or in the folder of a package with no name. The npm first
+# in PATH is this file: every script passes but one run in a folder that holds a file «fails», and the test starts
+# no real npm. On Windows it is a .cmd: node starts nothing
 # else there without an interpreter, and PATH takes the /c/… spelling.
 mkdir -p "$T/npm"
 if [ "$WIN" -eq 1 ]; then
-    printf '@echo off\r\nexit /b 0\r\n' >"$T/npm/npm.cmd"
+    printf '@echo off\r\nif exist fails exit /b 1\r\nexit /b 0\r\n' >"$T/npm/npm.cmd"
     export PATH="$(cygpath -u "$T/npm"):$PATH"
 else
     # It also writes down its arguments, one call per line: which package the gate ran.
     cat >"$T/npm/npm" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$T/npm.log"
-exit 0
+pwd -P >>"$T/npm.dirs"
+[ ! -e fails ]
 EOF
     chmod +x "$T/npm/npm"
     export PATH="$T/npm:$PATH"
@@ -140,6 +147,9 @@ W="$T/listed"       # key "w": pnpm-workspace.yaml in one layout after another, 
 C="$T/cached"       # key "c": apps/web and apps/api, green, then an edit outside both
 G="$T/outer/repo"   # key "g": a workspace outside the repository, next to apps/web
 O="$T/rootpkg"      # key "o": the root is a workspace itself, next to apps/web
+B="$T/beside"       # key "b": apps/api depends on a workspace outside the repository
+Z="$T/dots"         # key "z": a workspace in the folder «..odd», next to apps/web
+A="$T/nameless"     # key "a": apps/web has no name in its package.json; it depends on libs/ui
 R="$T/rootall"      # key "r": a root script limited by root_if to .ts, checked with GATE_SCOPE=all
 # $1 = repository: workspaces packages/shared and packages/api, api depends on shared ("pkg-shared"),
 # committed; origin/main is that commit.
@@ -155,12 +165,22 @@ newrepo "$W" apps/web apps/old "libs/ui"
 newrepo "$C" apps/web apps/api
 newrepo "$O" . apps/web
 newrepo "$G" ../sib apps/web
+newrepo "$B" ../beside-lib apps/web
+jq '. + {dependencies: {"pkg-besidexlib": "*"}}' "$B/apps/web/package.json" >"$T/web.json" && mv "$T/web.json" "$B/apps/web/package.json"
+newrepo "$Z" ..odd apps/web
+newrepo "$A" apps/web apps/api libs/ui
+jq 'del(.name) + {dependencies: {"pkg-ui": "*"}}' "$A/apps/web/package.json" >"$T/web.json" && mv "$T/web.json" "$A/apps/web/package.json"
+commit "$A" "apps/web without a name"
+git -C "$A" update-ref refs/remotes/origin/main HEAD
 # The root of «rootall» has a "check" script and no workspaces.
 newrepo "$R"
 jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
 git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
 git -C "$R" update-ref refs/remotes/origin/main HEAD
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" '{repos: [
+jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" --arg b "$B" --arg z "$Z" --arg a "$A" '{repos: [
+    {key: "b", match: $b, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "z", match: $z, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "a", match: $a, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "m", match: $m, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "s", match: $s, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "q", match: $q, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -414,7 +434,7 @@ unlisted "the whole file in braces" '{ packages: ["apps/*"] }\n' '{ packages: ["
 answers() {
     gate "$3"
     local line key=c
-    case "$3" in "$O") key=o ;; "$G") key=g ;; esac
+    case "$3" in "$O") key=o ;; "$G") key=g ;; "$B") key=b ;; "$Z") key=z ;; esac
     line="$(green_line)"
     if [ "$rc" -eq 0 ] && { { [ "$2" = again ] && [[ "${line%% (cache*}" == *" $key/apps/web:check"* ]] && [[ "$line" != *"(cache)" ]]; } ||
         { [ "$2" = cache ] && [[ "$line" == *"cache"*"$key/apps/web:check"* || "$line" == *"$key/apps/web:check"*"(cache)" ]]; }; }; then ok "$1"
@@ -454,6 +474,18 @@ echo 'export const more = 1' >>"$G/apps/web/mod.ts"
 commit "$G" "a change in apps/web"
 answers "a workspace outside the repository: the first run of apps/web runs its script" again "$G"
 answers "a workspace outside the repository: apps/web from the cache" cache "$G"
+# One that apps/web depends on: git cannot say what it holds, so a green of apps/web is not kept. From the cache
+# the second run would call green a package whose dependency was edited since.
+commit "$B" "a change in apps/web"
+answers "a dependency outside the repository: the first run of apps/web runs its script" again "$B"
+echo 'export const more = 1' >>"$T/beside-lib/mod.ts"
+answers "a dependency outside the repository, edited since: apps/web runs again, not from the cache" again "$B"
+# «..odd» is a folder of the repository, whatever its name starts with: an edit there is not one outside every package.
+echo 'export const more = 1' >>"$Z/apps/web/mod.ts"
+commit "$Z" "a change in apps/web"
+answers "a workspace in the folder ..odd: the first run of apps/web runs its script" again "$Z"
+echo 'export const more = 1' >>"$Z/..odd/mod.ts"
+answers "an edit in the workspace ..odd, on which apps/web does not depend: apps/web from the cache" cache "$Z"
 # A git that cannot say what lies outside the packages: nothing is known of those files, so no green is
 # kept and each run starts the script.
 if [ "$WIN" -eq 1 ]; then
@@ -467,6 +499,64 @@ else
     answers "git fails for them again: apps/web runs again, not from the cache" again "$C"
     unset EVAL_GIT
 fi
+
+# --- 9d. A package.json without a name, and one that cannot be read -------------------------------
+# Left out in silence, the package would stand under a green line (here that of apps/api) or under "nothing ran".
+: >"$T/npm.log"; : >"$T/npm.dirs"
+echo 'export const more = 1' >>"$A/apps/web/mod.ts"
+echo 'export const more = 1' >>"$A/apps/api/mod.ts"
+gate "$A"
+if [ "$rc" -eq 0 ] && [ "$(green_line)" = "[gate] green (fast): a/apps/api:check a/apps/web:check" ]; then ok "a package without a name: its script runs, and the line names its folder"
+else bad "a package without a name: rc=$rc, out: ${out:0:600}"; fi
+if [ "$WIN" -eq 1 ]; then echo "skip where the script of a package without a name runs: the npm of this test writes no log on Windows"
+elif [ "$(cat "$T/npm.log")" = "run check --workspace pkg-api"$'\n'"run check" ] && [ "$(cat "$T/npm.dirs")" = "$(cd "$A" && pwd -P)"$'\n'"$(cd "$A/apps/web" && pwd -P)" ]; then
+    ok "a package without a name: npm runs in its folder and is given no name; for one with a name it runs in the root"
+else bad "a package without a name: npm calls $(tr '\n' ';' <"$T/npm.log") in $(tr '\n' ';' <"$T/npm.dirs")"; fi
+# Its script fails: red. The npm of this test fails in the folder that holds «fails», so this holds on Windows too.
+: >"$A/apps/web/fails"
+gate "$A"
+if [ "$rc" -eq 2 ] && [[ "$out" == *"[gate] red (fast): a/apps/web:check"* ]]; then ok "a package without a name whose script fails: red"
+else bad "a package without a name whose script fails: rc=$rc, out: ${out:0:600}"; fi
+rm -f "$A/apps/web/fails"
+commit "$A" "both packages"
+git -C "$A" update-ref refs/remotes/origin/main HEAD
+echo 'export const more = 1' >>"$A/libs/ui/mod.ts"
+gate "$A"
+if [ "$rc" -eq 0 ] && [[ "$scope" == *"added as dependents: apps/web (from libs/ui)"* ]] && [ "$(green_line)" = "[gate] green (fast): a/apps/web:check a/libs/ui:check" ]; then
+    ok "a package without a name that depends on the changed one: in the scope"
+else bad "a package without a name that depends on the changed one: rc=$rc, out: ${out:0:600}"; fi
+# a name that is no text is no name
+echo '{ "name": 7, "scripts": { "check": "true" } }' >"$A/apps/web/package.json"
+gate "$A"
+if [ "$rc" -eq 0 ] && [[ "$(green_line)" == *" a/apps/web:check"* ]]; then ok "a name that is a number: the script of the package runs"
+else bad "a name that is a number: rc=$rc, out: ${out:0:600}"; fi
+# a byte order mark, which the package managers read over
+printf '\357\273\277{ "name": "pkg-web", "scripts": { "check": "true" } }\n' >"$A/apps/web/package.json"
+gate "$A"
+if [ "$rc" -eq 0 ] && [[ "$(green_line)" == *" a/apps/web:check"* ]]; then ok "a package.json with a byte order mark: the script of the package runs"
+else bad "a package.json with a byte order mark: rc=$rc, out: ${out:0:600}"; fi
+
+unread() { # <description> <file, relative to the repository> <its text>
+    printf '%s\n' "$3" >"$A/$2"
+    gate "$A"
+    local reason
+    reason="$(cat "$T/state"/verdict-*.json | jq -r --arg w "$(git -C "$A" rev-parse --show-toplevel | tr -d '\r')" 'select(.worktree == $w) | "\(.outcome) \(.exit) \(.reason)"' | tr -d '\r')"
+    if [ "$rc" -eq 3 ] && [[ "$out" == *"[gate] not verified: the packages are not known, \"$2\" cannot be read: "* ]] && [ -z "$(green_line)" ] &&
+        [[ "$reason" == "unverified 3 the packages are not known, \"$2\" cannot be read: "* ]]; then ok "$1: not verified, exit 3, the file named"
+    else bad "$1: rc=$rc, verdict «${reason}», out: ${out:0:600}"; fi
+}
+unread "a package.json cut short" apps/web/package.json '{ "name": "pkg-web",'
+unread "a package.json that is no object" apps/web/package.json '["pkg-web"]'
+# no file changed in it: what it depends on is not known either, so the scope is not
+git -C "$A" checkout -q -- apps/web/package.json
+printf '<<<<<<< HEAD\n' >"$A/apps/api/package.json"
+git -C "$A" add -A && commit "$A" "a broken package"
+git -C "$A" update-ref refs/remotes/origin/main HEAD
+echo 'export const last = 1' >>"$A/libs/ui/mod.ts"
+unread "an unchanged package with a package.json cut short, another one changed" apps/api/package.json '<<<<<<< HEAD'
+# the package.json of the root, which lists the workspaces
+git -C "$A" checkout -q -- .
+unread "the package.json of the root cut short" package.json '{ "workspaces": ['
 
 # --- 10. A plan the gate cannot read -----------------------------------------------------------------
 # A resolver that prints the old tab-separated plan (an old copy of the hooks), or JSON of another

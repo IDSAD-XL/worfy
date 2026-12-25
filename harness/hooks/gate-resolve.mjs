@@ -8,9 +8,11 @@
 //                                                "fingerprint": [paths],
 //                                                "outside": [pathspecs], "addedFrom": [dirs]}
 //                                               (dir "." and name "" = the repository root;
-//                                                the root has no last three fields)
+//                                                the root has no last three fields; name "" with
+//                                                another dir = a package.json without a name)
 //                                               Exit code 5, the reason on stderr: the list of
-//                                               workspaces holds something this file cannot read.
+//                                               workspaces holds something this file cannot read,
+//                                               or a package.json cannot be read.
 //                                               The scope also includes the workspaces that depend
 //                                               on the changed ones (transitively).
 //   GATE_ALL=1 ... gate-resolve.mjs <repoPath> <profile> <key>
@@ -47,14 +49,6 @@ if (!cfg || typeof cfg !== "object" || !Array.isArray(cfg.repos)) {
     process.exit(4)
 }
 const repos = cfg.repos
-
-const readPkg = (p) => {
-    try {
-        return JSON.parse(fs.readFileSync(p, "utf8"))
-    } catch {
-        return null
-    }
-}
 
 // --- choosing the repository: the longest prefix match wins -------------------
 // Letter case: on a case-insensitive file system (APFS by default) ~/work/acme is
@@ -124,6 +118,22 @@ function notRead(file, what) {
     process.stderr.write(`gate-resolve: the workspaces are not known, ${file} holds an entry the gate cannot read: ${what.trim()}\n`)
     process.exit(5)
 }
+// The package.json of the folder dir, null when there is none. One that cannot be read ends the run too, whichever
+// package it is: neither its scripts nor what it depends on is known. A byte order mark is read over, as the package
+// managers do.
+function readPkg(dir) {
+    const file = path.posix.join(dir, "package.json")
+    let why = "it holds no JSON object"
+    try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(repoPath, file), "utf8").replace(/^\uFEFF/, ""))
+        if (pkg && typeof pkg === "object" && !Array.isArray(pkg)) return pkg
+    } catch (e) {
+        if (e.code === "ENOENT") return null
+        why = e.message
+    }
+    process.stderr.write(`gate-resolve: the packages are not known, ${JSON.stringify(file)} cannot be read: ${why.replace(/\s+/g, " ")}\n`)
+    process.exit(5)
+}
 
 const PNPM_LIST = "pnpm-workspace.yaml"
 // A YAML string on one line, in double or single quotes or plain. The plain one ends before a comment
@@ -172,7 +182,7 @@ function pnpmPackages(text) {
 function workspaceGlobs() {
     const yaml = path.join(repoPath, PNPM_LIST)
     if (fs.existsSync(yaml)) return [PNPM_LIST, pnpmPackages(fs.readFileSync(yaml, "utf8"))]
-    const root = readPkg(path.join(repoPath, "package.json"))
+    const root = readPkg(".")
     const ws = root?.workspaces
     return ["package.json", Array.isArray(ws) ? ws : ws?.packages || []]
 }
@@ -228,7 +238,7 @@ for (const file of ALL ? [] : changed) {
 // A dependency is the name of another workspace in dependencies/devDependencies/
 // peerDependencies/optionalDependencies with any version (workspace:* or not).
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
-const pkgOf = new Map(dirs.map((d) => [d, readPkg(path.join(repoPath, d, "package.json"))]))
+const pkgOf = new Map(dirs.map((d) => [d, readPkg(d)]))
 const dirByName = new Map()
 for (const [d, p] of pkgOf) if (p?.name) dirByName.set(p.name, d)
 const depsOf = new Map() // dir -> direct workspace dependencies (dirs)
@@ -275,24 +285,25 @@ const outside = [".", ...inside.map((d) => `:(exclude,literal)${d}`), ":(exclude
 
 // --- output -------------------------------------------------------------------
 if (rootWanted.length && rootApplies) {
-    const pkg = readPkg(path.join(repoPath, "package.json"))
+    const pkg = readPkg(".")
     const scripts = rootWanted.filter((s) => pkg?.scripts?.[s])
     if (scripts.length) console.log(JSON.stringify({ dir: ".", name: "", scripts }))
 }
 
 for (const dir of [...hit].sort()) {
-    const pkg = readPkg(path.join(repoPath, dir, "package.json"))
-    if (!pkg?.name) continue
+    const pkg = pkgOf.get(dir)
     // A targeted relaxation: a workspace that has its own set of scripts in this profile.
     const wanted = pick(rc.workspace_overrides?.[dir]) || wsWanted
-    const scripts = (wanted.length ? wanted : wsWanted).filter((s) => pkg.scripts?.[s])
+    const scripts = (wanted.length ? wanted : wsWanted).filter((s) => pkg?.scripts?.[s])
     // `fingerprint` is the paths for the cache fingerprint: the package itself and all its workspace
     // dependencies. Otherwise an uncommitted edit in shared did not change the fingerprint of
     // demo-bot, and the cache handed out a stale «green». `addedFrom` is what the package was added
     // from as a dependent (empty if it changed itself).
     const fingerprint = [dir, ...[...closure(dir)].sort()]
     const from = addedFrom.get(dir) || []
-    if (scripts.length) console.log(JSON.stringify({ dir, name: String(pkg.name), scripts, fingerprint, outside, addedFrom: from }))
+    // Without a name the gate runs the scripts in the folder: a package left out here is one nobody checked.
+    const name = typeof pkg?.name === "string" ? pkg.name : ""
+    if (scripts.length) console.log(JSON.stringify({ dir, name, scripts, fingerprint, outside, addedFrom: from }))
 }
 
 // The root scripts cover the whole repository, so a file that belongs to no workspace is a problem
