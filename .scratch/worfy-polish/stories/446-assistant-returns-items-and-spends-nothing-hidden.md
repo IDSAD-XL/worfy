@@ -27,24 +27,21 @@ Code: `src/main/assistant/core/sources.ts:291-294` · key lines: 291, 293
 
 ## 3. Скрытое не будит
 
-Code: `src/main/assistant/duties/duties.ts:357-360` · key lines: 359
+Code: `src/main/assistant/duties/duties.ts:376-376` · key lines: 376
 
 ```ts
-  visible(items: readonly AttentionItem[]): AttentionItem[] {
-    const known = this.known()
-    return items.filter((item) => item.duty === null || (known.has(item.duty) && !this.hides(item.duty, item)))
-  }
+    return items.filter((item) => item.duty === null || (stands(item.duty, item.projectId) && !this.hides(item.duty, item)))
 ```
 
-- Что делает: оставляет пункты, которые человек не убрал с глаз. Пункт без Duty остаётся. Решение о пробуждении и первое сообщение Assistant-а берут пункты отсюда.
+- Что делает: оставляет пункты, которые человек не убрал с глаз и чья Duty или правило Project-а ещё есть. Пункт без Duty остаётся. Решение о пробуждении и первое сообщение Assistant-а берут пункты отсюда.
 - Почему здесь: решение Orchestrator-а в ticket-е: скрытое не будит. `look` и `visible` спрашивают одно и то же правило `hides`.
 - Без него: выключенная Duty продолжала бы тратить Limits на пункты, которых человек не видит.
 - Требование: [Что происходит и что делаем](../issues/446-assistant-returns-items-and-spends-nothing-hidden.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: порог времени Duty не считается скрытием: молодой пункт может разбудить, как раньше.
+- Риски и пробелы test-ов: порог времени Duty не считается скрытием: молодой пункт может разбудить, как раньше. Если настройки Project-а не читаются, пункты его правил ждут.
 
 ## 4. Отказ Limits — не провал connector-а
 
-Code: `src/main/assistant/schedule/scheduler.ts:392-395` · key lines: 392, 395
+Code: `src/main/assistant/schedule/scheduler.ts:396-399` · key lines: 396, 399
 
 ```ts
       const refused = !succeeded && this.heldUntil(kind, 'on-demand') !== null
@@ -128,7 +125,7 @@ Code: `src/main/schedules/approval.ts:219-220` · key lines: 219, 220
 Code: `src/main/schedules/run.ts:1420-1423` · key lines: 1420, 1422
 
 ```ts
-    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn?.(folder) === true)) {
+    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn(folder))) {
       this.log(`[schedules] the worktree of run ${line.id} stays: a Session works in it`)
       return line
     }
@@ -151,6 +148,7 @@ Code: `src/main/schedules/run.ts:1420-1423` · key lines: 1420, 1422
 
 - `node scripts/vitest-electron.mjs` на 35 файлах Schedules и 65 файлах Assistant, PR inbox и Settings — exit 0.
 - Изменённые файлы test-ов с `--repeats 9` — exit 0; 24 mutant-а красные.
+- После review: 13 изменённых файлов с `--repeats 9` и 93 соседних по одному разу — exit 0; ещё 16 mutant-ов красные.
 - `pnpm typecheck` и eslint изменённых файлов — exit 0.
 
 - Требование: [Готово, когда](../issues/446-assistant-returns-items-and-spends-nothing-hidden.md#готово-когда)
