@@ -1,7 +1,9 @@
 // The save signal of a Product Session (Epic worfy-product-session, ticket 04; the spec, the section on
 // saving `docs/product/`, the owner's answers Q5 and Q6). A Product Session never touches git: when the owner
 // says «save» its agent calls `product_save` (src/main/mcp/mind-map-server.ts), and when the owner closes
-// its Node (NodeSessions.close) main does the same. Both come here.
+// its Node (NodeSessions.close) main does the same. Both come here. `product_save` answers the agent; after a Close or an
+// Archive nobody asks, so when nothing was sent though files may wait to be saved, the windows are told (unsentAnswer,
+// src/main/agent/app-node-sessions.ts; worfy-polish ticket 453).
 //
 // - Full mode: `git status --porcelain=v2 -- docs/product` in the Project root, then the changed files against the
 //   main branch (below). main runs only reads, never a fetch, and commits nothing. With changes, the Project's
@@ -325,6 +327,12 @@ export function saveAnswer(outcome: SaveOutcome): string {
       return `Could not check docs/product for changes: ${outcome.reason}. Nothing was sent.`
   }
 }
+
+/**
+ * What the person is told of the save signal of a Product Session that ended: why nothing was sent though files may wait to
+ * be saved. Null: nothing to tell — the message went, or there was nothing for it.
+ */
+export const unsentAnswer = (outcome: SaveOutcome): string | null => (outcome.kind === 'unknown' || outcome.kind === 'autopilot' ? saveAnswer(outcome) : null)
 
 // ── «Save» of the Epic overview ──────────────────────────────────────────────
 

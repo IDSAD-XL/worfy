@@ -31,11 +31,12 @@
 // Read only: nothing here writes, and no hit, query or snippet is logged — a transcript may hold
 // secrets, and the snippet goes only to the window that asked.
 import { open, readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import { sessionIdSchema, TRANSCRIPT_SEARCH, type TranscriptHit } from '../../shared/ipc/claude-home'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
 import { cutMasked } from '../agent/session/masking'
+import { newestFirst } from './newest-copy'
 import { oneLineTitle, rootPath, type ClaudeHomeRegistry, type RegistryRoot } from './registry'
 
 export interface SearchLimits {
@@ -164,9 +165,13 @@ export function snippetAround(text: string, index: number, length: number): stri
   return `${from > 0 ? '…' : ''}${text.slice(from, to)}${to < text.length ? '…' : ''}`
 }
 
-/** Transcript files of the Project's folders by Session id, in the registry's folder order. */
+/**
+ * Transcript files of the Project's folders by Session id, the files ClaudeHomeRegistry.transcriptPath opens: the first in
+ * the registry's folder order of one Claude Code folder, and the newest of two Claude Code folders.
+ */
 async function transcriptFiles(registry: ClaudeHomeRegistry, projectRoot: RegistryRoot): Promise<Map<string, string>> {
-  const files = new Map<string, string>()
+  /** The file of each Claude Code folder, by its `projects/`. */
+  const copies = new Map<string, Map<string, string>>()
   for (const { path: dir } of await registry.transcriptDirs(await registry.roots(projectRoot))) {
     let names: string[]
     try {
@@ -176,8 +181,16 @@ async function transcriptFiles(registry: ClaudeHomeRegistry, projectRoot: Regist
     }
     for (const name of names.sort()) {
       const sessionId = TRANSCRIPT.exec(name)?.[1]
-      if (sessionId !== undefined && !files.has(sessionId)) files.set(sessionId, join(dir, name))
+      if (sessionId === undefined) continue
+      const found = copies.get(sessionId) ?? new Map<string, string>()
+      copies.set(sessionId, found)
+      if (!found.has(dirname(dir))) found.set(dirname(dir), join(dir, name))
     }
+  }
+  const files = new Map<string, string>()
+  for (const [sessionId, found] of copies) {
+    const [newest] = await newestFirst([...found.values()])
+    if (newest !== undefined) files.set(sessionId, newest)
   }
   return files
 }

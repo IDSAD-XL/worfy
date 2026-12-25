@@ -260,7 +260,7 @@ async function register(vendors: readonly VendorBindingSignals[]) {
   await registerIpc(
     { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
     {
-      modules: { './bindings.ts': async () => bindingsHandlers(() => store, () => ({ transcriptPath: async () => null }), undefined, () => [], () => vendors) },
+      modules: { './bindings.ts': async () => bindingsHandlers(() => store, () => ({ transcriptPath: async () => null, severalFolders: async () => false }), undefined, () => [], () => vendors) },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     },
   )

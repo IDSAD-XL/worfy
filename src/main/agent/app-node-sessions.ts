@@ -5,9 +5,11 @@
 //
 // Each Node's Session runs on its Vendor's driver (worfy-multi-vendor ticket 23); New session takes the
 // Project's `defaultVendor` from its settings when it names no Vendor. Closing or archiving a Product Session's
-// Node gives the save signal of its Project (src/main/product/save-signal.ts, worfy-product-session ticket 04).
+// Node gives the save signal of its Project (src/main/product/save-signal.ts, worfy-product-session ticket 04), and the
+// windows hear when nothing was sent though files may wait to be saved (`product.notSaved`, worfy-polish ticket 453).
 // Each Product Session has a narrator (app-narrator.ts, ticket 32).
 import { stat } from 'node:fs/promises'
+import { productNotSaved } from '../../shared/ipc/product'
 import { sessionsChanged, type SessionNodeView } from '../../shared/ipc/sessions'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
@@ -16,14 +18,14 @@ import { bindingStore } from '../layout/bindings'
 import { layoutStore } from '../layout/store'
 import { appMaskingStore } from '../masking/store'
 import { readProjectSettings } from '../projects/settings'
-import { appSaveSignal } from '../product/save-signal'
+import { appSaveSignal, unsentAnswer } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import { claudeHomeFolders } from '../storage/vendor-homes'
 import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { appNarrator } from './app-narrator'
-import { everyClientSink, sendToClients, viewForLinked } from './client-events'
+import { everyClientSink, maskedQuote, sendToClients, textForLinked, viewForLinked } from './client-events'
 import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions'
 import { appSessionAccount } from './project-limits'
 import { SessionSettingsStore } from './session-settings'
@@ -86,6 +88,16 @@ function vendorSessions(claude: ClaudeHomeRegistry): Record<VendorId, VendorSess
   }
 }
 
+/** Gives the save signal of a Project whose Product Session ended, and tells every client and the log why when nothing was sent. */
+async function saveOfEnded(projectId: string): Promise<void> {
+  const answer = unsentAnswer(await appSaveSignal().signal(projectId))
+  if (answer === null) return
+  console.warn(`[product] a Product Session of ${projectId} ended, and its files may not be saved: ${answer}`)
+  // The reason may quote git or the Harness: a Linked machine gets it masked by the settings of the Project.
+  const linked = (): string => textForLinked(sharedRegistry(), { id: null, cwd: projectStore().find(projectId)?.path ?? null }, (mask) => maskedQuote(mask, answer))
+  sendToClients(toEveryWindow, productNotSaved, { projectId, answer }, () => ({ projectId, answer: linked() }))
+}
+
 /** The app's Node Sessions, made on first use. */
 export function sharedNodeSessions(): NodeSessions {
   if (shared === null) {
@@ -118,7 +130,7 @@ export function sharedNodeSessions(): NodeSessions {
         }
       },
       restartSettled: (projectId, nodeId, rest) => tellLiveSessions((live) => (rest ? live.keep(projectId, nodeId, true) : live.release(projectId, nodeId))),
-      productEnded: (projectId) => void appSaveSignal().signal(projectId),
+      productEnded: (projectId) => void saveOfEnded(projectId),
       narrator: (emit) => appNarrator(emit),
       fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId), tables: appMaskingStore() },
     })

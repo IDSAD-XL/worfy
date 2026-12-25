@@ -35,6 +35,7 @@ import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
 import { ownSessionFolders } from '../storage/own-sessions'
+import { newestFirst } from './newest-copy'
 import { isInsidePath, projectDirName } from './project-dir'
 import { pollFolder } from './registry-poll'
 import { splitLines } from './tail'
@@ -1350,13 +1351,18 @@ export class ClaudeHomeRegistry {
     return (await Promise.all(folders.map(async (folder) => `${folder.home}\n${await folder.registryStamp()}`))).join('\n\n')
   }
 
-  /** Path of a Session's transcript among the Project's folders, in the first folder of the list that has it, or null. */
+  /**
+   * Path of a Session's transcript among the Project's folders, or null. Of a Session whose transcript lies in two folders
+   * of the list, the newest file: the one `sessions` lists it by.
+   */
   async transcriptPath(projectRoot: RegistryRoot, sessionId: string): Promise<string | null> {
-    for (const folder of await this.each()) {
-      const path = await folder.transcriptPath(projectRoot, sessionId)
-      if (path !== null) return path
-    }
-    return null
+    const paths = await Promise.all((await this.each()).map((folder) => folder.transcriptPath(projectRoot, sessionId)))
+    return (await newestFirst(paths.filter((path) => path !== null)))[0] ?? null
+  }
+
+  /** Whether the list names more than one folder now, so that a Session may have a copy of its transcript in another. */
+  async severalFolders(): Promise<boolean> {
+    return (await this.homes()).length > 1
   }
 
   /**

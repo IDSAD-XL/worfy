@@ -143,7 +143,7 @@ class RunFiles {
       this.asked.push(prompt)
       return this.prompts.times(prompt)
     }
-    const transcripts = await readRunTranscripts(run, { env: where.env, homes: where.homes, platform, readLines: this.readLines, parses: this.lines.parses, prompts })
+    const transcripts = await readRunTranscripts(run, { env: where.env, homes: where.homes, platform, readLines: this.readLines, stat: (file) => this.stamp(file), parses: this.lines.parses, prompts })
     this.lines.settle()
     for (const file of this.metas.keys()) if (!this.seen.has(file)) this.metas.delete(file)
     return transcripts
@@ -239,7 +239,7 @@ export class RunReads {
     // The folder is listed anew: this answer is kept, and a transcript whose event was lost would be missing from it for good.
     const list = (dir: string): Promise<string[]> => (this.fs.again?.(dir), this.fs.list(dir))
     const prompts = new WavePrompts({ list, stat: (file) => this.fs.stat(file) }, this.options.tail)
-    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, prompts: (prompt) => prompts.times(prompt) })
+    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, stat: (file) => this.fs.stat(file), prompts: (prompt) => prompts.times(prompt) })
   }
 
   /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */
