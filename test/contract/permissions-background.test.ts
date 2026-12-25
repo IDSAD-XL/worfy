@@ -404,7 +404,7 @@ describe('a turn that hangs while a request of a background Subagent waits is ma
   beforeEach(() => {
     now = START
   })
-  const quiet = (): Partial<QuietWatch> => ({ markMs: 10 * MIN, lookMs: 10, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
+  const quiet = (): Partial<QuietWatch> => ({ markMs: 10 * MIN, lookMs: 10, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
   const marks = () => events.flatMap((event) => (event.type === 'quiet' ? [event.quietSince] : []))
   const looks = () => new Promise((resolve) => setTimeout(resolve, 80))
   const watched = async (lines: unknown[], ...live: ReturnType<typeof task>[]): Promise<Session> => {
