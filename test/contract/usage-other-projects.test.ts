@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
-import { fileLines, TranscriptCache } from '../../src/main/work-track/transcripts'
+import { fileLines, foldersAmong, TranscriptCache } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
 import { ledgerHome, LEDGER_ROOT, OTHER_RESPONSES, S1, S2, S3, S4, S5 } from './limits-ledger-fixture'
 
@@ -136,6 +136,12 @@ describe('the responses of the other Projects of this Machine', () => {
     expect(await read([])).toEqual([])
     // Not naming the folders reads every folder of the Machine, as before accounts: the copies of the same Sessions count once.
     expect(await read()).toEqual(one)
+  })
+
+  it('takes a folder named in another spelling for the same one, as the file system of its platform does', () => {
+    expect(foldersAmong(['C:\\Users\\Me\\.claude', 'D:\\work'], ['c:/users/me/.claude/'], 'win32')).toEqual(['C:\\Users\\Me\\.claude'])
+    expect(foldersAmong(['/Users/me/.claude', '/work'], ['/users/me/.Claude/'], 'darwin')).toEqual(['/Users/me/.claude'])
+    expect(foldersAmong(['/home/me/.claude'], ['/home/Me/.claude'], 'linux')).toEqual([])
   })
 
   it('a Claude home with no projects folder gives nothing', async () => {

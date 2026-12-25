@@ -168,7 +168,7 @@ afterEach(() => {
 /** The handlers over a Claude home at `home`, and how the test tells of a change of a path. */
 function app(home: string) {
   let tell: (path: string | null) => void = () => undefined
-  const changes = new SessionChanges(home, tellTranscriptChange)
+  const changes = new SessionChanges(tellTranscriptChange)
   const index = new TranscriptIndex({
     home,
     watch: changes.over((_root, changed) => {
@@ -625,7 +625,7 @@ describe('what the index tells of a change', () => {
   it('tells of any Session when a path came beside one, and of those that come after only', async () => {
     const told: TranscriptChange[] = []
     let changed: (path: string | null) => void = () => undefined
-    const watch = new SessionChanges(base, (change) => told.push(change)).over((_root, onChange) => {
+    const watch = new SessionChanges((change) => told.push(change)).over((_root, onChange) => {
       changed = onChange
       return { close: () => undefined }
     })
@@ -659,7 +659,7 @@ describe('what the index tells of a change', () => {
     let changed: (path: string | null) => void = () => undefined
     let failed: (error: Error) => void = () => undefined
     const calls: (string | null)[] = []
-    const watch = new SessionChanges(base, (change) => told.push(change)).over((_root, onChange, onFail) => {
+    const watch = new SessionChanges((change) => told.push(change)).over((_root, onChange, onFail) => {
       changed = onChange
       failed = onFail
       return { close: () => undefined }

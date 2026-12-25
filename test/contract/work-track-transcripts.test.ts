@@ -496,6 +496,8 @@ describe('the responses of the Sessions, for the Limits ledger', () => {
       { ...blank, id: 'msg_shared', ts: Date.parse('2026-03-03T09:09:00.000Z'), subagent: 'k1', output: 9 },
     ])
     expect(JSON.stringify(read.usage)).not.toContain('SECRET')
+    // The response before the period is no usage of it: the search for cache losses gets it apart (worfy-polish ticket 455).
+    expect(read.earlier.map((record) => record.id)).toEqual(['msg_early'])
   })
 
   it('cut a line to the id, the model and the usage numbers of its message, and mark a refusal of the Limits without its text', () => {

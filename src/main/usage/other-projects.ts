@@ -26,12 +26,12 @@
 // (TranscriptCache.grow; worfy-polish ticket 192). In the app the pass runs in the worker thread of the transcript index
 // (otherProjectsUsage over its files; src/main/usage/transcript-index/, worfy-polish ticket 193), which keeps what each
 // file gave on disk, in worfy's data folder (ADR-0005 and ADR-0092, the Amendments of 2026-12-01).
-import { join, posix, win32 } from 'node:path'
+import { join } from 'node:path'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines } from '../claude-home/tail'
 import { claudeHomes } from '../storage/vendor-homes'
-import { AGENT_FILE, filesOn, inParallel, olderCopies, SESSION_FILE, TranscriptCache, wholeFile, type Tail, type TranscriptFiles } from '../work-track/transcripts'
+import { AGENT_FILE, filesOn, foldersAmong, inParallel, olderCopies, SESSION_FILE, TranscriptCache, wholeFile, type Tail, type TranscriptFiles } from '../work-track/transcripts'
 import { responsesGrowing, type FileResponses } from './transcript-index/parsers'
 import { oneList, type Responder } from './transcript-responses'
 
@@ -125,10 +125,7 @@ export async function otherProjectsUsage(input: OtherProjectsInput, files: Trans
 
   const found: (readonly UsageRecord[])[] = []
   const folders: { projects: string; folder: string }[] = []
-  const rules = platform === 'win32' ? win32 : posix
-  const sameFolder = (a: string, b: string): boolean => (platform === 'win32' || platform === 'darwin' ? rules.resolve(a).toLowerCase() === rules.resolve(b).toLowerCase() : rules.resolve(a) === rules.resolve(b))
-  const wanted = input.homes
-  for (const home of wanted === undefined ? homes : homes.filter((each) => wanted.some((other) => sameFolder(each, other)))) {
+  for (const home of foldersAmong(homes, input.homes, platform)) {
     const projects = join(home, 'projects')
     for (const folder of await namesIn(projects)) folders.push({ projects, folder })
   }

@@ -54,7 +54,9 @@ Sessions and no models of theirs. Every slice adds up to the total.
 
 A cache loss is a response, not the first of its conversation, that wrote more than half of its context into the prompt
 cache: the cache the conversation had built was gone, and the response paid to write it again. Each Session and each
-Subagent is a conversation of its own. A loss has the first cause that fits, in this order:
+Subagent is a conversation of its own. The first response of a period or of a run is judged by the last one of its
+conversation before it, whatever day that was: a Session that writes its context again in the morning is a loss of that
+morning, and the evening's response goes into no total of the day. A loss has the first cause that fits, in this order:
 
 | Cause on screen | When |
 |---|---|
@@ -189,7 +191,10 @@ modules on the pages they belong to.
 
 A read costs what the transcripts grew by since the last one, not their size. The Project's transcripts and the other
 folders of the Claude home are read by the transcript index (`src/main/usage/transcript-index/`), which runs in a worker
-thread of its own. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
+thread of its own. The list of the Claude Code folders is asked before each question: the index goes on with a list that
+changed — an account added, a folder the login shell named late —, reads the files of the new folder only, and keeps what
+it has of the others. A finished run is read again then only when the transcript of one of its Waves was missing, or
+the new folder has a copy of one of its Sessions: the newest copy is the one read. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
 reads — the Canvas, `limits.json`, `usage.json`, the runs' journals, the live Codex responses, the Codex threads' facts
 and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the ledger, counts
 none of its responses and sends none: a Claude run is named in the question, and its transcripts are read in the worker
@@ -256,7 +261,8 @@ limit.
 | `test/unit/agent-cost.test.ts` | The script's report unchanged, and `--calibrate`. |
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
-| `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
+| `test/contract/transcript-index-new-account.test.ts` | A Claude Code folder added while the index runs: Work track, the other Projects and a run see it at the next question, in the worker and without one; nothing read before is read again. |
+| `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, a Project that moved to another account, a loss right at the start of a period, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
 | `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a transcript with no change is not opened; two scopes read at once count each line once. A run that is over: only the transcript with its Wave's prompt is read whole, it is cut down while it is streamed, a transcript the index was told nothing of is found, and a question about more runs than the limit reads each of them once. |
 | `test/contract/ledger-app-signals.test.ts` | The app's ledger reads the Binding signals of the transcript the worker named, and looks none up. |
 | `test/contract/main-thread-budget.test.ts` | The ledger of the heavy user with a live run, through the worker, within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |

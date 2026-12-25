@@ -91,6 +91,7 @@ interface RunRead extends JournalRead {
   facts: RunFacts
   /** The responses of the Run's Claude Code transcripts within its Waves. */
   usage: UsageRecord[]
+  earlier: UsageRecord[]
 }
 
 /** A Journal read, by its file's size and modification time, with its transcripts once a read needed them. */
@@ -115,6 +116,7 @@ const ledgerRun = (run: RunRead): LedgerRun => ({
   source: null,
   facts: run.facts,
   usage: run.usage,
+  earlier: run.earlier,
   marks: run.marks,
   sessions: [...run.sessions],
   track: run.track,
@@ -326,7 +328,7 @@ export class LedgerServiceBefore09 {
             { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor },
             { env: this.env, ...(codex === null ? {} : { history: () => codex }), ...(this.options.platform ? { platform: this.options.platform } : {}) },
           )
-        : { work: [], turns: [], lost: [], usage: [] }
+        : { work: [], turns: [], lost: [], usage: [], earlier: [] }
     const facts: RunFacts = {
       run: { ...journal.run, live },
       now: iso(now),
@@ -340,7 +342,7 @@ export class LedgerServiceBefore09 {
       lost: transcripts.lost,
       orchestratorMarks: journal.orchestratorMarks,
     }
-    kept.read = { ...kept.journal, facts, usage: transcripts.usage }
+    kept.read = { ...kept.journal, facts, usage: transcripts.usage, earlier: transcripts.earlier }
     return kept.read
   }
 

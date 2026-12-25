@@ -300,6 +300,57 @@ describe('the window of the Project Vendor account', () => {
     expect(row(view.ledger.roles, 'assistant')).toBeUndefined()
     expect(JSON.stringify(view)).not.toMatch(/fourth/u)
   })
+
+  // worfy-polish ticket 455: a Project moved from the first account to Work inside the window has its own transcripts in
+  // both folders; the percent of a window is one account's, so only the responses of that account's folder weigh in it.
+  describe('of a Project that moved from one account to the other', () => {
+    const MOVED = 'cdcd0010-0000-4000-8000-000000000010'
+    /** Its one response on Work: 700 in, 300 out. */
+    const own = { ...S5_RESPONSES[0]!, session: MOVED, id: 'msg-moved', input: 700, output: 300 }
+    const onWork = { ...own, id: 'msg-work-1', input: 500, output: 200 }
+
+    beforeEach(() => put(join(workFolder, 'projects', projectDirName(LEDGER_ROOT), `${MOVED}.jsonl`), transcriptLine(MOVED, '2026-03-05T09:00:00.000Z', response('msg-moved', { input: 700, output: 300 }))))
+
+    it("the weight of Work's window is that of Work's folder; the ledger still counts the work on both accounts", async () => {
+      const view = await readOf(ON_WORK)
+      expect(view.calibration).toMatchObject({ estimate: true, utilization: 0.6 })
+      expect(view.calibration.weight).toBeCloseTo(weightOf([own, onWork]), 12)
+      expect(view.ledger.total.responses).toBe(S1_COUNTED.length + S5_RESPONSES.length + 2)
+      expect(view.ledger.sessions.map((each) => each.key)).toEqual(expect.arrayContaining([S1, S5, MOVED]))
+      // The share of the Project's row weighs all of it at Work's k.
+      if (!view.calibration.estimate) throw new Error('an estimate was expected')
+      expect(view.share!.share).toBeCloseTo(view.calibration.k * view.ledger.total.weight, 12)
+    })
+
+    it("the weight of the first account's window leaves the work on Work out", async () => {
+      const view = await readOf(PROJECT)
+      expect(view.calibration.weight).toBeCloseTo(expectedEstimate(0.4).weight, 12)
+      expect(view.ledger.sessions.map((each) => each.key)).toContain(MOVED)
+    })
+
+    it("the lines before a cache loss take that weight too, and find a Session of the other account's folder", async () => {
+      const cache = async (projectId: string, session: string) => ledgerCacheViewSchema.parse(await service(undefined, twoAccounts()).cache(projectId, session))
+      const view = await cache(ON_WORK, S1)
+      expect(view.calibration.weight).toBeCloseTo(weightOf([own, onWork]), 12)
+      expect(view.last).toMatchObject({ at: Date.parse('2026-03-03T09:50:05.000Z') })
+      expect((await cache(PROJECT, MOVED)).last).toMatchObject({ at: Date.parse('2026-03-05T09:00:00.000Z') })
+    })
+
+    it('the lines before a cache loss are read from the start of the window, not over the last seven days', async () => {
+      // The window began on 2026-03-02, seven days before now is 2026-02-27: both Sessions answered in between.
+      const LONG = 'cdcd0011-0000-4000-8000-000000000011'
+      const GONE = 'cdcd0012-0000-4000-8000-000000000012'
+      const file = (session: string) => join(workFolder, 'projects', projectDirName(LEDGER_ROOT), `${session}.jsonl`)
+      await put(file(LONG), transcriptLine(LONG, '2026-02-28T09:00:00.000Z', response('msg-long-1', { input: 3, write: 9000 })) + transcriptLine(LONG, '2026-03-05T10:00:00.000Z', response('msg-long-2', { input: 5, write: 400 })))
+      await put(file(GONE), transcriptLine(GONE, '2026-02-28T10:00:00.000Z', response('msg-gone', { input: 3, write: 800 })))
+      const cache = async (session: string) => ledgerCacheViewSchema.parse(await service(undefined, twoAccounts()).cache(ON_WORK, session))
+      expect((await cache(GONE)).last).toBeNull()
+      const { last, newStart } = await cache(LONG)
+      expect(last).toMatchObject({ at: Date.parse('2026-03-05T10:00:00.000Z') })
+      // The latest Session of the window by its first response there: this one.
+      expect(newStart).toMatchObject({ tokens: 5 + 400 })
+    })
+  })
 })
 
 describe('the ledger of a Run, a Ticket and a Session', () => {
@@ -607,6 +658,70 @@ describe('a Limits wait of a Run', () => {
     expect(cause(s7, 'limits-wait')).toBe(0)
     const run = await read({ kind: 'run', run: RUN })
     expect(cause(run, 'limits-wait')).toBe(1)
+  })
+})
+
+// worfy-polish ticket 455: only the first response of a conversation is no loss, not the first one of a period.
+describe('the first response of a period in a conversation begun before it', () => {
+  const S8 = 'ffff0008-0000-4000-8000-000000000018'
+  const at = (day: number, hour: number, minute = 0): string => new Date(2026, 2, day, hour, minute).toISOString()
+  const DAY: Period = { kind: 'day', start: midnight(5) }
+  const cause = (view: LedgerView, name: string) => view.cacheLosses.byCause.find((item) => item.cause === name)!.losses
+  const inSubagent = (id: string, time: string, write: number) => transcriptLine(S8, time, { ...response(id, { input: 3, write }), isSidechain: true, agentId: 'u8' })
+
+  it('is a loss when it wrote the context again, and the response before it goes into no total', async () => {
+    await put(transcriptFile(S8), transcriptLine(S8, at(4, 22), response('msg_81', { input: 3, write: 5000 })) + transcriptLine(S8, at(5, 9), response('msg_82', { input: 3, write: 5100 })))
+    await put(join(dirname(transcriptFile(S8)), S8, 'subagents', 'agent-u8.jsonl'), inSubagent('msg_u81', at(4, 23, 58), 700) + inSubagent('msg_u82', at(5, 0, 1), 800))
+    for (const scope of [{ kind: 'period', period: DAY }, { kind: 'session', session: S8, period: DAY }] as const) {
+      const view = await read(scope)
+      expect(view.cacheLosses.total).toMatchObject({ losses: 2, tokens: 5100 + 800 })
+      // Eleven hours for the Session; three minutes, within the life of the cache, for its Subagent.
+      expect([cause(view, 'idle'), cause(view, 'unknown')]).toEqual([1, 1])
+      expect(row(view.ledger.sessions, S8)).toMatchObject({ responses: 2 })
+    }
+    // The day before has the first response of each conversation, and no loss.
+    const before = await read({ kind: 'session', session: S8, period: { kind: 'day', start: midnight(4) } })
+    expect(before.cacheLosses.total.losses).toBe(0)
+    expect(row(before.ledger.sessions, S8)).toMatchObject({ responses: 2 })
+  })
+
+  it('is a loss of a Codex Session seen live too', async () => {
+    const live = new LiveUsage(() => NOW)
+    const seen = (id: string, time: string, write5m: number): CodexUsageRecord => ({ vendor: 'codex', session: 'thr_8', subagent: null, id, ts: Date.parse(time), model: 'gpt-5.5-codex', fast: false, input: 1, output: 1, cacheRead: 0, write5m, write1h: 0, compacted: false, limitsRefused: false })
+    for (const record of [seen('x1', at(4, 22), 50), seen('x2', at(5, 9), 60)]) live.note(record, LEDGER_ROOT)
+    expect((await read({ kind: 'session', session: 'thr_8', period: DAY }, live)).cacheLosses.total).toMatchObject({ losses: 1, tokens: 60, cost: 0 })
+  })
+
+  it('is a loss of a Run when its Wave went to a Session that had worked before the Run', async () => {
+    await journal(RUN, [
+      { at: '2026-03-04T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-04T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S8 },
+      { at: '2026-03-04T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-04T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    await put(transcriptFile(S8), transcriptLine(S8, '2026-03-04T06:00:00.000Z', response('msg_81', { input: 3, write: 5000 })) + transcriptLine(S8, '2026-03-04T09:05:00.000Z', response('msg_82', { input: 3, write: 5100 })))
+    const view = await read({ kind: 'run', run: RUN })
+    expect(view.cacheLosses.total).toMatchObject({ losses: 1, tokens: 5100 })
+    expect(cause(view, 'idle')).toBe(1)
+    expect(view.ledger.total.responses).toBe(1)
+  })
+
+  it('a response between the start of the Run and the Wave its Session got is judged by, and is not in the sum of the Run', async () => {
+    // The person worked in S8 by hand while the first Wave ran in S1; then the second Wave went to S8.
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-started', wave: 2, tickets: ['06'], session: S8 },
+      { at: '2026-03-03T11:00:00.000Z', kind: 'wave-finished', wave: 2, tickets: ['06'] },
+      { at: '2026-03-03T11:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: { ...ACTUAL, waves: 2, counted: 2 } },
+    ])
+    await put(transcriptFile(S8), transcriptLine(S8, '2026-03-03T09:20:00.000Z', response('msg_81', { input: 3, write: 5000 })) + transcriptLine(S8, '2026-03-03T10:05:00.000Z', response('msg_82', { input: 3, write: 5100 })))
+    const view = await read({ kind: 'run', run: RUN })
+    expect(row(view.ledger.sessions, S8)).toMatchObject({ responses: 1 })
+    expect(view.ledger.total.responses).toBe(S1_COUNTED.length + 1)
+    // The loss of the Wave's first response is still found by it.
+    expect(cause(view, 'idle')).toBe(1)
   })
 })
 
