@@ -256,7 +256,7 @@ describe('the index takes another list of folders', () => {
     const reads = new RunReads({ env: {}, homes: () => homes })
     // The Session the Wave names, and one found by the prompt of a Wave that names none.
     const named = runQuestion(OLD).runs[0]!.source!
-    const byPrompt = { ...named, file: 'journal-of-a-prompt', run: { ...named.run, waves: named.run.waves.map(({ session: _, ...wave }) => ({ ...wave, text: 'Go' })) } }
+    const byPrompt = { ...named, file: 'journal-of-a-prompt', run: { ...named.run, waves: named.run.waves.map((wave) => ({ ...wave, session: undefined, text: 'Go' })) } }
     const responses = async () => [(await reads.read(named, 'linux')).usage.length, (await reads.read(byPrompt, 'linux')).usage.length]
     expect(await responses()).toEqual([1, 1])
     // The folder was copied, and the Session went on in the copy within the Run.
@@ -273,7 +273,7 @@ describe('the index takes another list of folders', () => {
     let homes = [join(first, '..', 'claude-empty')]
     const reads = new RunReads({ env: {}, homes: () => homes })
     const { run, ...source } = runQuestion(NEW).runs[0]!.source!
-    const byPrompt = { ...source, run: { ...run, waves: run.waves.map(({ session: _, ...wave }) => ({ ...wave, text: 'Go' })) } }
+    const byPrompt = { ...source, run: { ...run, waves: run.waves.map((wave) => ({ ...wave, session: undefined, text: 'Go' })) } }
     expect((await reads.read(byPrompt, 'linux')).lost).not.toEqual([])
     homes = [...homes, second]
     expect(await reads.read(byPrompt, 'linux')).toMatchObject({ lost: [], usage: [{ session: NEW }] })

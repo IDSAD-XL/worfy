@@ -58,27 +58,28 @@ Code: `src/main/usage/transcript-index/index.ts:130-138` · key lines: 131, 132,
 - Требование: [Что происходит и что делаем](../issues/455-limits-read-a-new-account-and-count-one-account.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: разобранное из ушедшей папки остаётся в памяти до перезапуска worfy.
 
-## 4. Законченный Run без transcript-а
+## 4. Законченный Run при новом списке
 
-Code: `src/main/usage/run-reads.ts:223-231` · key lines: 227
+Code: `src/main/usage/run-reads.ts:246-255` · key lines: 248, 250, 251, 254
 
 ```ts
-  read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
-    const known = this.answers.get(source.file)
-    const homes = this.options.homes?.()
-    this.answers.delete(source.file)
-    if (known !== undefined && known.version >= source.version && (known.whole || known.homes === homes)) {
-      known.waited = true
-      this.answers.set(source.file, known)
-      return known.answer
-    }
+  private async overOthers(known: KeptAnswer, homes: readonly string[], source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
+    const before = await known.answer.catch(() => null)
+    if (before === null || before.lost.length > 0) return this.compute(source, platform)
+    const { root, waves } = source.run
+    const sessions = new Set([...waves, ...before.turns].flatMap(({ session }) => session ?? []))
+    const added = homes.filter((home) => known.homes?.includes(home) !== true)
+    this.fs.begin?.()
+    const copies = await Promise.all(added.flatMap((home) => [...sessions].map((session) => this.fs.stat(join(home, 'projects', projectDirName(root), `${session}.jsonl`)))))
+    return copies.some((stamp) => stamp !== null) ? this.compute(source, platform) : before
+  }
 ```
 
-- Что делает: отдаёт прежний ответ, если у каждой Wave Run-а был transcript или папки те же. Иначе Run читается заново.
-- Почему здесь: ответ о законченном Run-е хранится здесь, а Wave с подписью «transcript deleted» названа в ticket-е.
-- Без него: Run, прочитанный до добавления аккаунта, оставался бы без transcript-а своей Wave.
+- Что делает: читает Run заново, если у какой-то Wave не было transcript-а или в новой папке есть копия Session этого Run-а. Иначе прежний ответ остаётся.
+- Почему здесь: ответ о законченном Run-е хранится в этом файле, а Wave с подписью «transcript deleted» названа в ticket-е. Проверка копии нужна из-за ADR-0124, пункт 3 (ticket 453): Session читается из новейшего файла.
+- Без него: Run, прочитанный до добавления аккаунта, оставался бы без transcript-а своей Wave или со старой копией.
 - Требование: [Что происходит и что делаем](../issues/455-limits-read-a-new-account-and-count-one-account.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Run, чей transcript удалён на самом деле, читается ещё раз при каждой смене списка.
+- Риски и пробелы test-ов: Run, чей transcript удалён на самом деле, читается ещё раз при каждой смене списка. Старая копия в новой папке тоже даёт одно лишнее чтение.
 
 ## 5. Вес окна — из папок одного аккаунта
 
@@ -130,9 +131,9 @@ Code: `src/main/usage/ledger-view.ts:305-305` · key lines: 305
 
 - Что делает: ищет потери по прежним ответам и ответам периода вместе, потом оставляет потери внутри периода.
 - Почему здесь: файл назван в ticket-е.
-- Без него: прежние ответы не дошли бы до поиска. Без фильтра вчерашняя потеря попала бы в сегодняшний день.
+- Без него: прежние ответы не дошли бы до поиска.
 - Требование: [Что происходит и что делаем](../issues/455-limits-read-a-new-account-and-count-one-account.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: `earlier` идёт отдельным полем и не попадает в `responses`, из которых считаются суммы; test сверяет сумму дня.
+- Риски и пробелы test-ов: `earlier` идёт отдельным полем и не попадает в `responses`, из которых считаются суммы; test-ы сверяют сумму дня и сумму Run-а.
 
 ## 8. Что сознательно не меняли
 
@@ -143,7 +144,7 @@ Code: `src/main/usage/ledger-view.ts:305-305` · key lines: 305
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs` на изменённых test-ах и соседних файлах модулей: exit 0, 248 test-ов; 7 test-ов трёх пунктов красные без исправления.
-- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 29 mutant-ов красные.
+- `pnpm typecheck`: exit 0; eslint на изменённых файлах: exit 0. 29 mutant-ов красные, после review ещё 7.
 - Созданное дерево, 300 Session: первый вопрос 1367 мс, после новой папки 186 мс и 5 разборов.
 
 - Требование: [Готово, когда](../issues/455-limits-read-a-new-account-and-count-one-account.md#готово-когда)
@@ -155,8 +156,8 @@ Code: `src/main/usage/ledger-view.ts:305-305` · key lines: 305
 Строки: `src/main/usage/transcript-index/app-index.ts:58-63`
 
 ### 2. Почему законченный Run не читается заново при каждой смене списка папок?
-Ответ: если transcript нашёлся у каждой Wave, другая папка ничего в ответе не меняет.
-Строки: `src/main/usage/run-reads.ts:227-231`
+Ответ: если transcript нашёлся у каждой Wave и в новой папке нет копии Session этого Run-а, она ничего в ответе не меняет.
+Строки: `src/main/usage/run-reads.ts:247-254`
 
 ### 3. Почему, кроме последнего ответа до периода, нужен ещё и последний ответ с записью в cache?
 Ответ: срок жизни cache известен по записи. Если последний ответ только читал cache, без записи раньше него срок не узнать.
