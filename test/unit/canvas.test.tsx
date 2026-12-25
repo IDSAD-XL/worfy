@@ -1185,6 +1185,27 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
     }
   })
 
+  it('the active Node a new filter hides is active no more, also when it is shown and selected again; one it leaves drawn stays active', async () => {
+    const id = 'tag-active-0000'
+    const canvas = await renderCanvas(id, taggedNotes())
+    const active = () => ['gone', 'kept'].filter((each) => flowNode(each)?.classList.contains('w-node--active'))
+    try {
+      await clickNode('gone')
+      await waitFor(() => expect(active()).toEqual(['gone']))
+      await showOnlyTag(id, 'x')
+      await showOnlyTag(id, null)
+      await clickNode('gone', true)
+      expect(selectedIds()).toEqual(['gone'])
+      expect(active()).toEqual([])
+      await clickNode('kept')
+      await showOnlyTag(id, 'x')
+      expect(active()).toEqual(['kept'])
+    } finally {
+      await showOnlyTag(id, null)
+      canvas.cleanup()
+    }
+  })
+
   it('a Pin main refuses is told in the toolbar, with the title of the Node in place of its id', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const canvas = await renderCanvas('pin-refused-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
@@ -1252,6 +1273,8 @@ const placeOf = (id: string): { x: number; y: number } => {
   return { x: Number(x), y: Number(y) }
 }
 
+const SESSION_NODE = { ...node('s', 'session', 900, { sessionId: 'aaaaaaaa-1111-4111-8111-111111111111', origin: 'external', source: 'terminal', cwd: '/repo/epic' }), w: 300, h: 120 }
+
 describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451)', () => {
   it.each([
     ['bound', { bindings: [] }],
@@ -1260,12 +1283,13 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
     const { historyOf } = await import('../../src/renderer/canvas/history')
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const id = `bind-${what}-0000`
-    const session = { ...node('s', 'session', 900, { sessionId: 'aaaaaaaa-1111-4111-8111-111111111111', origin: 'external', source: 'terminal', cwd: '/repo/epic' }), w: 300, h: 120 }
-    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), session], 1, {
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, {
       'workflow.open': WORKFLOW,
       'bindings.get': { bindings: [] },
       ...(answer === undefined ? {} : { 'bindings.set': answer }),
     })
+    // Refused too, the touch brings no new Layout: the Canvas itself puts the Node back.
+    if (answer === undefined) canvas.refuse('touch')
     await activate(id, '/repo/epic')
     try {
       await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
@@ -1290,9 +1314,33 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
       quiet.mockRestore()
     }
   })
+
+  it('dropped beside every Ticket it moves as any Node: one move, one step of ⌘Z, no Binding', async () => {
+    const { historyOf } = await import('../../src/renderer/canvas/history')
+    const id = `bind-beside-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, { 'workflow.open': WORKFLOW, 'bindings.get': { bindings: [] } })
+    await activate(id, '/repo/epic')
+    try {
+      await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      await drag('s', { x: 900, y: 0 }, { x: 900, y: 2000 })
+      expect(canvas.sent.filter((op) => op.id === 's').map((op) => op.op)).toEqual(['move'])
+      expect(historyOf(id).size).toBe(1)
+      expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toEqual([])
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
 })
 
 describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
+  /** Long enough for the camera's animation of 250 ms to end. */
+  const settled = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+  const camera = (): string => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform
+
   it('is centred once the Canvas has a size, and once only', async () => {
     const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
     const visible = { now: false }
@@ -1301,40 +1349,55 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
     const id = 'centre-epic-0000'
     const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
     await activate(id, '/repo/epic')
-    const camera = (): string => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform
     try {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      })
+      await settled()
       const start = camera()
       await act(async () => focusEpic(id, 'demo'))
+      await settled()
       expect(camera()).toBe(start)
       // The Canvas view comes on screen: React Flow measures its pane.
       visible.now = true
       await act(async () => {
         window.dispatchEvent(new Event('resize'))
       })
-      await waitFor(() => expect(camera()).not.toBe(start))
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      })
+      await settled()
       const centred = camera()
+      expect(centred).not.toBe(start)
+      // As a request made on the measured Canvas centres it.
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(camera()).toBe(centred)
       // The Canvas drawn anew, as after another Project was shown, keeps its own camera.
       canvas.view.unmount()
       const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
       const again = render(<Canvas projectId={id} />)
       await screen.findAllByTestId('note-node').catch(() => undefined)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      })
+      await settled()
       expect(camera()).toBe(start)
-      expect(camera()).not.toBe(centred)
       again.unmount()
     } finally {
       await activate(null)
       canvas.cleanup()
       if (before === undefined) delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility
       else Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
+    }
+  })
+
+  it('is centred once it is on the Canvas, when it was asked for before the workflow was read', async () => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const id = 'centre-epic-late-0000'
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    try {
+      const start = camera()
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(flowNode('epic:demo')).toBeNull()
+      expect(camera()).toBe(start)
+      await activate(id, '/repo/epic')
+      await waitFor(() => expect(camera()).not.toBe(start))
+    } finally {
+      await activate(null)
+      canvas.cleanup()
     }
   })
 })

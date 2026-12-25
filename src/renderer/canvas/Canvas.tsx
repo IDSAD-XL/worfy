@@ -369,7 +369,7 @@ function Flow({ projectId, state, opening }: FlowProps) {
         dragScene.current = null
         clearSnapGuides()
         const { layout, derived, filter } = latest.current
-        setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current.map((node) => ({ ...node, dragging: false })), filter))
+        setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current, filter))
         return
       }
       const plan = planFor(lead, released, held(event, SHORTCUTS.dragFree))
@@ -468,7 +468,7 @@ function Flow({ projectId, state, opening }: FlowProps) {
     }
   }, [activate])
 
-  // An active Node a new tag filter hides has lost its selection, and is active no more.
+  // An active Node a new tag filter hides has lost its selection, which ends its activity for good (onNodesChange).
   useEffect(() => {
     const active = activeRef.current
     if (filter !== null && active !== null && flow.getNode(active)?.selectable === false) activate(null)
