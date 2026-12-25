@@ -80,7 +80,27 @@ import type { Decision } from '../../agent/auto-approve/policy'
 import { profileChangeAsker } from '../../agent/profile-change'
 import { EPIC_VARIABLE, guardVariables, type ApprovalDecided, type PermissionAsk, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
 import type { CodexAppServer } from './app-server'
-import { approvalAsk, codexPinConfig, codexPinned, decisionOf, isApprovalRequest, parkedCard, policyRequestOf, UNATTENDED_DECLINED_MESSAGE, withGrantRoot, type CodexApprovalRequest, type CodexDecision } from './approvals'
+import {
+  approvalAsk,
+  codexPinConfig,
+  codexPinned,
+  decisionOf,
+  isApprovalRequest,
+  isMcpToolApproval,
+  MCP_INPUT_DECLINED,
+  mcpInputNotice,
+  mcpPolicyRequest,
+  mcpToolAsk,
+  mcpToolResponse,
+  parkedCard,
+  policyRequestOf,
+  SCHEDULED_INTEGRATION_REFUSED,
+  UNATTENDED_DECLINED_MESSAGE,
+  withGrantRoot,
+  type CodexApprovalRequest,
+  type CodexDecision,
+  type McpElicitation,
+} from './approvals'
 import type { CodexRuntime } from './binary'
 import compactionRules from '../../../../harness/hooks/rules/compaction.md?raw'
 import { codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
@@ -234,6 +254,16 @@ interface TurnSettings {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
+/** An approval Codex waits for: how worfy withdraws the Session's request, and the form of its answer. */
+interface OpenApproval {
+  controller: AbortController
+  response: (decision: CodexDecision) => unknown
+}
+
+/** The form of the answer to an approval of Codex: an MCP tool call has one of its own. */
+const responseOf = (request: CodexApprovalRequest | McpElicitation): OpenApproval['response'] =>
+  request.method === 'mcpServer/elicitation/request' ? mcpToolResponse : (decision) => ({ decision })
+
 interface ProcessExit {
   code: number | null
   signal: NodeJS.Signals | null
@@ -283,10 +313,13 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private lastEnded: string | null = null
   /** The sends so far, one after the other; never rejects. */
   private sending: Promise<void> = Promise.resolve()
-  /** Open approvals, by the id of their request: the controller withdraws the Session's request. */
-  private readonly approvals = new Map<RequestId, AbortController>()
-  /** The thread and turn each open approval of a Subagent's thread was asked in: it ends with them, not with the Session's turn. */
-  private readonly subagentApprovals = new Map<RequestId, { threadId: string; turnId: string }>()
+  /** Open approvals, by the id of their request. */
+  private readonly approvals = new Map<RequestId, OpenApproval>()
+  /**
+   * The thread and turn each open approval of a Subagent's thread was asked in: it ends with them, not with the Session's
+   * turn. A turn Codex could not name (null) is any of the thread.
+   */
+  private readonly subagentApprovals = new Map<RequestId, { threadId: string; turnId: string | null }>()
   private modelList: Promise<Model[]> | null = null
   /** The skills of `skills/list` for the Session's folder; null until asked, and again after `skills/changed`. */
   private skillList: Promise<SkillMetadata[]> | null = null
@@ -305,6 +338,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private deciding: Promise<void> | null = null
   /** The names of worfy's own MCP servers of this process (mcp.ts, worfyServerNames). */
   private mcpWorfy: readonly string[] = []
+  /** The names of the Integrations' servers among them. */
+  private mcpIntegrations: ReadonlySet<string> = new Set()
   /** The rows of the thread's MCP servers last sent as `mcp`; null before Codex said anything of them. */
   private mcpRows: McpServerRow[] | null = null
   /** Startup notifications that came before the thread answered: taken once it did (attach). */
@@ -355,10 +390,11 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
    * The process, once its handshake is done, and the whole environment it started with: what it sends from now on
    * reaches this handle.
    */
-  started(server: CodexAppServer, env: Readonly<Record<string, string | undefined>> | null, worfyServers: readonly string[]): void {
+  started(server: CodexAppServer, env: Readonly<Record<string, string | undefined>> | null, worfyServers: readonly string[], integrations: ReadonlySet<string>): void {
     this.server = server
     this.processEnv = env
     this.mcpWorfy = worfyServers
+    this.mcpIntegrations = integrations
   }
 
   /** The thread answered: the Session takes messages, and the end of the process ends the events. */
@@ -786,7 +822,14 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private asked(request: ServerRequest): void {
     const server = this.server
     if (server === null) return
-    if (!isApprovalRequest(request)) {
+    const elicitation = request.method === 'mcpServer/elicitation/request'
+    if (elicitation && !isMcpToolApproval(request)) {
+      // The MCP server itself asks the person for input: worfy has no form for it, so it goes on without.
+      server.respond(request.id, MCP_INPUT_DECLINED)
+      this.out.push({ type: 'notice', kind: 'notification', text: boundedText(mcpInputNotice(request.params.serverName)) })
+      return
+    }
+    if (!elicitation && !isApprovalRequest(request)) {
       server.respondError(request.id, METHOD_NOT_FOUND, `worfy does not answer ${request.method}`)
       this.out.push({ type: 'unknown', sdkType: request.method })
       return
@@ -794,12 +837,12 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // An approval of another thread is a Subagent's, which works on after the Session's own turn (worfy-polish ticket 408).
     const { threadId, turnId } = request.params
     const agent = this.threadId !== '' && threadId !== this.threadId ? threadId : null
-    const ask = { ...approvalAsk(request, this.items.item(request.params.itemId)), agent }
+    const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls()) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
     if (this.opts.unattended) {
       const approval = this.opts.approval
       const mode = approvalMode(approval, 'codex')
       if (approval === undefined || mode === 'off') {
-        server.respond(request.id, { decision: 'decline' })
+        server.respond(request.id, responseOf(request)('decline'))
         this.opts.refused(ask.subject, UNATTENDED_DECLINED_MESSAGE, ask.description === null ? {} : { reason: ask.description })
         return
       }
@@ -809,7 +852,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     }
     if (agent !== null) this.subagentApprovals.set(request.id, { threadId, turnId })
     const controller = new AbortController()
-    this.approvals.set(request.id, controller)
+    this.approvals.set(request.id, { controller, response: responseOf(request) })
     this.opts.permissions.ask({ ...ask, signal: controller.signal }).then(
       (picked) => this.answer(request.id, decisionOf(picked)),
       () => this.answer(request.id, 'cancel'),
@@ -828,24 +871,27 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
    * withdrawn — is declined. A request withdrawn before the policy decided is not parked. A decision is for this request
    * only: never `acceptForSession`, which the park does not offer, and no Accept for a grantRoot. Codex is answered
    * before the decision is reported, so a report that fails leaves no request without its answer.
+   * A call of an MCP tool is judged by the tool's name (mcpPolicyRequest), one of an Integration in a scheduled run (the
+   * only Session with judgePush) is refused without the policy; the line of either names no argument.
    */
-  private judged(request: CodexApprovalRequest, ask: Omit<PermissionAsk, 'signal'>, approval: SessionApproval, mode: Exclude<AutoApprovalMode, 'off'>): void {
+  private judged(request: CodexApprovalRequest | McpElicitation, ask: Omit<PermissionAsk, 'signal'>, approval: SessionApproval, mode: Exclude<AutoApprovalMode, 'off'>): void {
     const pending = new AbortController()
-    this.approvals.set(request.id, pending)
-    const { request: judged, cwd, grantRoot } = policyRequestOf(request, ask)
+    this.approvals.set(request.id, { controller: pending, response: responseOf(request) })
+    const mcp = request.method === 'mcpServer/elicitation/request'
+    const { request: judged, cwd, grantRoot } = mcp ? mcpPolicyRequest(ask) : policyRequestOf(request, ask)
+    const refused = mcp && approval.judgePush !== undefined && this.mcpIntegrations.has(request.params.serverName)
     // The whole environment, for what its presence changes (IFS, BASH_ENV…), and no variable with a known value: the
     // owner's shell_environment_policy.include_only may leave any out of the command's shell, a pinned one too (codexPinned).
     const where = { cwd: judged.tool === 'fileChange' ? this.opts.cwd : cwd, scratchpad: null, ...(this.processEnv === null ? {} : { env: this.processEnv }), known: [] }
     const failed: Decision = { outcome: 'deny', rule: 'policy-failed', hint: null, targets: [] }
-    void approval
-      .judge(judged, where)
+    void (refused ? Promise.resolve(SCHEDULED_INTEGRATION_REFUSED) : approval.judge(judged, where))
       .catch(() => failed)
       .then(async (decision) => {
         const final = withGrantRoot(decision, grantRoot)
-        // approvalAsk gives an object: a command's command and folder, or a file change's changes.
+        // An object: a command's command and folder, a file change's changes, or the arguments of an MCP tool.
         const input = ask.input as Record<string, unknown>
-        // A file change's input has no command: its line names none.
-        const command = input['command']
+        // A file change's input has no command: its line names none; an argument of an MCP tool is no command.
+        const command = mcp ? null : input['command']
         const line = {
           mode,
           rule: final.rule,
@@ -898,24 +944,26 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   /** Answers an approval still open; one Codex withdrew or worfy already answered gets nothing more. Whether it answered. */
   private answer(id: RequestId, decision: CodexDecision): boolean {
     this.subagentApprovals.delete(id)
-    if (!this.approvals.delete(id)) return false
-    this.server?.respond(id, { decision })
+    const open = this.approvals.get(id)
+    if (open === undefined) return false
+    this.approvals.delete(id)
+    this.server?.respond(id, open.response(decision))
     return true
   }
 
   /** Codex resolved a request itself: the Session's request is withdrawn, and worfy answers nothing. */
   private withdraw(id: RequestId): void {
-    const controller = this.approvals.get(id)
+    const open = this.approvals.get(id)
     this.subagentApprovals.delete(id)
-    if (controller === undefined) return
+    if (open === undefined) return
     this.approvals.delete(id)
-    controller.abort()
+    open.controller.abort()
   }
 
   /** The turn `turnId` of a Subagent's thread ended (null: the thread closed): nobody waits for the approvals it left open. */
   private subagentOver(threadId: string, turnId: string | null): void {
     for (const [id, asked] of [...this.subagentApprovals]) {
-      if (asked.threadId === threadId && (turnId === null || asked.turnId === turnId)) this.withdraw(id)
+      if (asked.threadId === threadId && (turnId === null || asked.turnId === null || asked.turnId === turnId)) this.withdraw(id)
     }
   }
 
@@ -924,15 +972,15 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     const open = [...this.approvals]
     this.approvals.clear()
     this.subagentApprovals.clear()
-    for (const [id] of open) this.server?.respond(id, { decision: 'cancel' })
-    for (const [, controller] of open) controller.abort()
+    for (const [id, { response }] of open) this.server?.respond(id, response('cancel'))
+    for (const [, { controller }] of open) controller.abort()
   }
 
   /** The process is gone: the events end with how it ended. */
   private finish(error: Error): void {
     if (this.done) return
     this.done = true
-    for (const controller of this.approvals.values()) controller.abort()
+    for (const { controller } of this.approvals.values()) controller.abort()
     this.approvals.clear()
     this.subagentApprovals.clear()
     this.failLogins(error)
@@ -1115,7 +1163,7 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
   }
   // The token lives as long as the process: it ends when the process exits, or when the handle closes.
   if (mcp !== null) server.process.once('exit', () => mcp.close())
-  session.started(server, processEnv, mcp === null ? [] : worfyServerNames(mcp.config))
+  session.started(server, processEnv, mcp === null ? [] : worfyServerNames(mcp.config), mcp?.integrations ?? new Set())
   try {
     // The owner's Habits go next to the instructions of worfy's MCP servers (worfy-habits ticket 03).
     const habits = session.habitsAtStart(resume !== undefined)

@@ -7,11 +7,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
-import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpToolAsk, mcpToolResponse, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
+import { codexAjv } from '../../src/main/vendors/codex/schema'
 import { exitText, userInput } from '../../src/main/vendors/codex/session'
 import { turnFailureKind } from '../../src/shared/agent/turn-failure'
 
@@ -23,6 +24,8 @@ interface Step {
   notify?: string
   request?: string
   params?: unknown
+  /** What a recorded request was answered with. */
+  answer?: unknown
 }
 
 const steps = (script: string, folder = SCRIPTS): Step[] =>
@@ -832,5 +835,59 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     expect(['accept', 'acceptForSession', 'decline', 'cancel'].map(decisionOf)).toEqual(['accept', 'acceptForSession', 'decline', 'cancel'])
     expect(decisionOf(null)).toBe('cancel')
     expect(decisionOf('allow')).toBe('decline')
+  })
+})
+
+// worfy-polish ticket 414, on the request of the live recording (codex-messages/mcp.jsonl).
+describe('the approval of an MCP tool call (approvals.ts)', () => {
+  const recorded = steps('mcp', RECORDINGS).find((step) => step.request === 'mcpServer/elicitation/request')
+  const asking = (params: Record<string, unknown> = {}, meta: Record<string, unknown> = {}): McpElicitation => {
+    const own = recorded?.params as Record<string, unknown>
+    return { id: 1, method: 'mcpServer/elicitation/request', params: { ...own, _meta: { ...(own['_meta'] as object), ...meta }, ...params } } as unknown as McpElicitation
+  }
+  const call = (id: string, tool = 'echo', args: unknown = { text: 'hello' }, server = 'capture'): McpCall => ({ type: 'mcpToolCall', id, server, tool, arguments: args, status: 'inProgress' }) as unknown as McpCall
+  const ids = (request: McpElicitation, running: McpCall[] = []): string[] => mcpToolAsk(request, running).options.map((option) => option.id)
+
+  it('knows Codex\'s own approval from what an MCP server asks for', () => {
+    expect(isMcpToolApproval(asking())).toBe(true)
+    expect(isMcpToolApproval(asking({ mode: 'url' }))).toBe(false)
+    expect(isMcpToolApproval(asking({ _meta: null }))).toBe(false)
+    expect(isMcpToolApproval(asking({}, { codex_approval_kind: 'tool_suggestion' }))).toBe(false)
+  })
+
+  it('finds the call by the server, the tool and the arguments; two alike are none', () => {
+    const of = (...running: McpCall[]) => mcpToolAsk(asking(), running).toolUseId
+    expect(of(call('a', 'echo', { text: 'other' }), call('b', 'read'), call('c', 'echo', { text: 'hello' }, 'other'), call('d'))).toBe('d')
+    expect(of(call('a'), call('b'))).toBeNull()
+    expect(of()).toBeNull()
+  })
+
+  it('a question in other words: the one running call names the tool, and the question is shown; without it worfy names no tool and offers no answer for the Session', () => {
+    const request = asking({ message: 'Allow Mail to send a message?' })
+    expect(mcpToolAsk(request, [call('a')])).toMatchObject({ subject: 'mcp__capture__echo', toolUseId: 'a', description: 'Allow Mail to send a message?' })
+    expect(ids(request, [call('a')])).toEqual(['accept', 'acceptForSession', 'decline'])
+    expect(mcpToolAsk(request, [])).toMatchObject({ subject: 'a tool of the MCP server capture', toolName: 'mcpToolCall', toolUseId: null, title: 'Codex wants to call a tool of the MCP server capture', input: { text: 'hello' } })
+    expect(ids(request)).toEqual(['accept', 'decline'])
+  })
+
+  it('takes the arguments from the call when the request leaves them out, and an answer for the Session only as Codex offers it', () => {
+    expect(mcpToolAsk(asking({}, { tool_params: undefined }), [call('a')]).input).toEqual({ text: 'hello' })
+    expect(mcpToolAsk(asking({}, { tool_params: undefined }), []).input).toEqual({})
+    expect(ids(asking({}, { persist: 'session' }))).toEqual(['accept', 'acceptForSession', 'decline'])
+    expect(ids(asking({}, { persist: 'always' }))).toEqual(['accept', 'decline'])
+    expect(ids(asking({}, { persist: undefined }))).toEqual(['accept', 'decline'])
+  })
+
+  it('spells out hidden characters in the title', () => {
+    expect(mcpToolAsk(asking({ serverName: 'cap\u202eture' }), []).title).toBe('Codex wants to call the tool echo of the MCP server cap\\u202Eture')
+  })
+
+  it('every answer passes the schema of McpServerElicitationRequestResponse, and Accept is the recorded one', () => {
+    const schema = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'src', 'main', 'vendors', 'codex', 'protocol', 'json', 'McpServerElicitationRequestResponse.json'), 'utf8')) as object
+    const check = codexAjv().compile(schema)
+    for (const answer of [...(['accept', 'acceptForSession', 'decline', 'cancel'] as const).map(mcpToolResponse), MCP_INPUT_DECLINED]) expect(check(answer)).toBe(true)
+    expect(check({ decision: 'accept' })).toBe(false)
+    expect(mcpToolResponse('accept')).toEqual(recorded?.answer)
+    expect(mcpToolResponse('acceptForSession')).toEqual({ action: 'accept', content: {}, _meta: { persist: 'session' } })
   })
 })

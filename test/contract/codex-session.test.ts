@@ -924,6 +924,172 @@ describe('a Codex Session: approvals', () => {
   })
 })
 
+/** The live request of Codex 0.166.0 to approve a call of an MCP tool, and the answer it took. */
+const RECORDED_MCP = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'codex-messages', 'mcp.jsonl'), 'utf8').split('\n').find((line) => line.startsWith('{"request":"mcpServer/elicitation/request"')) ?? '') as { params: Record<string, unknown>; answer: unknown }
+const MCP_ACCEPTED = { action: 'accept', content: {}, _meta: null }
+const MCP_DECLINED = { action: 'decline', content: null, _meta: null }
+const MCP_CANCELLED = { action: 'cancel', content: null, _meta: null }
+
+describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket 414)', () => {
+  it('opens a permission request with the server, the tool and the arguments; Accept, Accept for this Session and Decline go back in the form Codex reads', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the first approval')
+    const first = session.asks[0] as Ask
+    expect(first.request).toMatchObject({
+      subject: 'mcp__capture__echo',
+      toolName: 'mcp__capture__echo',
+      toolUseId: 'mcp_1',
+      input: { text: 'hello' },
+      title: 'Codex wants to call the tool echo of the MCP server capture',
+      description: null,
+      agent: null,
+    })
+    expect(first.request.options).toEqual([
+      { id: 'accept', label: 'Accept', kind: 'allow' },
+      { id: 'acceptForSession', label: 'Accept for this Session', kind: 'allow_always' },
+      { id: 'decline', label: 'Decline', kind: 'deny' },
+    ])
+    first.answer('accept')
+    await eventually(() => session.asks.length === 2, 'the second approval')
+    // Codex offered no answer for the Session here.
+    expect(session.asks[1]?.request).toMatchObject({ subject: 'mcp__worfy-canvas__create_card', toolUseId: 'mcp_2', input: { title: 'Notes' } })
+    expect(session.asks[1]?.request.options.map((option) => option.id)).toEqual(['accept', 'decline'])
+    session.asks[1]?.answer('decline')
+    await eventually(() => session.asks.length === 3, 'the third approval')
+    session.asks[2]?.answer('acceptForSession')
+    await session.until(isResult, 'the result')
+    expect(at.answers()).toEqual([
+      { id: 1, result: MCP_ACCEPTED },
+      { id: 2, result: MCP_DECLINED },
+      { id: 3, result: { action: 'accept', content: {}, _meta: { persist: 'session' } } },
+    ])
+    expect(RECORDED_MCP.answer).toEqual(MCP_ACCEPTED)
+    expect(session.events.filter((event) => event.type === 'unknown' || event.type === 'notice')).toEqual([])
+  })
+
+  it('the gate remembers no answer for the Session: Codex keeps it, and what Codex asks again opens a card again', async () => {
+    const requests: Extract<AgentEvent, { type: 'permission_request' }>[] = []
+    const gate = new PermissionGate(
+      (event) => {
+        if (event.type === 'permission_request') requests.push(event)
+      },
+      () => undefined,
+    )
+    const at = fake('mcp-approval')
+    const session = await live(at, { permissions: gate })
+    await session.handle.send(message('Create a Card'))
+    for (const [n, option] of ['acceptForSession', 'accept', 'decline'].entries()) {
+      await eventually(() => requests.length === n + 1, `the approval ${n + 1}`)
+      gate.answer(requests[n]?.requestId as string, option)
+    }
+    await session.until(isResult, 'the result')
+    expect(gate.alwaysAllowed()).toEqual([])
+    expect(at.answers().map((answer) => (answer.result as { action: string }).action)).toEqual(['accept', 'accept', 'decline'])
+  })
+
+  it('a request the Session cancelled, or whose gate failed, is answered cancel', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the first approval')
+    session.asks[0]?.answer(null)
+    await eventually(() => session.asks.length === 2, 'the second approval')
+    session.asks[1]?.refuse()
+    await eventually(() => at.answers().length === 2, 'both answers')
+    expect(at.answers()).toEqual([
+      { id: 1, result: MCP_CANCELLED },
+      { id: 2, result: MCP_CANCELLED },
+    ])
+  })
+
+  it('Interrupt and the close answer an open one cancel and withdraw its request; a late answer sends nothing', async () => {
+    const at = fake('mcp-approval-interrupt')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the approval')
+    await session.handle.interrupt()
+    expect(session.asks[0]?.request.signal.aborted).toBe(true)
+    session.asks[0]?.answer('accept')
+    expect(await session.until(isResult, 'the result')).toMatchObject({ interrupted: true })
+    expect(at.answers()).toEqual([{ id: 1, result: MCP_CANCELLED }])
+
+    const closing = fake('mcp-approval-interrupt')
+    const closed = await live(closing)
+    await closed.handle.send(message('Create a Card'))
+    await eventually(() => closed.asks.length === 1, 'the approval')
+    closed.handle.close()
+    expect(closed.asks[0]?.request.signal.aborted).toBe(true)
+    await eventually(() => closing.spawnedChildren.every(hasExited), 'the process exited')
+    expect(closing.answers()).toEqual([{ id: 1, result: MCP_CANCELLED }])
+  })
+
+  it('withdraws a request Codex resolved itself, and answers nothing', async () => {
+    const resolved = `${JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 'thr_fake_1', requestId: 1 } })}\n`
+    const at = fake('mcp-approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: resolved })
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks[0]?.request.signal.aborted === true, 'the request withdrawn')
+    session.asks[0]?.answer('accept')
+    session.handle.close()
+    expect(await session.ended).toBeNull()
+    expect(at.answers()).toEqual([])
+  })
+
+  it('a Subagent\'s request names its thread and call, and ends with the turn it was asked in, also when Codex named no turn; the Session\'s own turn leaves it open', async () => {
+    const over = (threadId: string, turnId: string) =>
+      `${JSON.stringify({ method: 'turn/completed', params: { threadId, turn: { id: turnId, items: [], status: 'completed', startedAt: 1793000000, completedAt: 1793000003, durationMs: 3000 } } })}\n`
+    const at = fake('mcp-approval-subagent', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: over('thr_fake_1', 'turn_1') })
+    const session = await live(at)
+    await session.handle.send(message('Delegate the Card'))
+    await session.until(isResult, 'the end of the Session\'s own turn')
+    expect(session.asks[0]?.request).toMatchObject({ agent: 'thr_sub_1', toolUseId: 'mcp_sub_1', subject: 'mcp__capture__echo' })
+    expect(session.asks[0]?.request.signal.aborted).toBe(false)
+    session.asks[0]?.answer('accept')
+    await eventually(() => at.answers().length === 1, 'the answer')
+    expect(at.answers()).toEqual([{ id: 1, result: MCP_ACCEPTED }])
+
+    const ending = fake('mcp-approval-subagent', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: over('thr_sub_1', 'turn_sub_1') })
+    const ended = await live(ending)
+    await ended.handle.send(message('Delegate the Card'))
+    await eventually(() => ended.asks[0]?.request.signal.aborted === true, 'the request withdrawn')
+
+    // The recorded request itself, of a Subagent and with no turn.
+    const line = `${JSON.stringify({ id: 'mcp-x', method: 'mcpServer/elicitation/request', params: { ...RECORDED_MCP.params, threadId: 'thr_sub_1', turnId: null } })}\n`
+    const unnamed = fake('approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'item/commandExecution/requestApproval', WORFY_TEST_INJECT: line + over('thr_sub_1', 'turn_sub_1') })
+    const turnless = await live(unnamed)
+    await turnless.handle.send(message('Clean up'))
+    await eventually(() => turnless.asks[1]?.request.signal.aborted === true, 'the request without a turn withdrawn')
+    expect(turnless.asks[0]?.request.signal.aborted).toBe(false)
+    expect(unnamed.answers()).toEqual([])
+  })
+
+  it('an unattended Session declines it at once, asks no one, and reports the refusal by the tool, without its arguments', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at, { unattended: true })
+    await session.handle.send(message('Create a Card'))
+    await session.until(isResult, 'the result')
+    expect(session.asks).toEqual([])
+    expect(session.refused).toEqual(['mcp__capture__echo', 'mcp__worfy-canvas__create_card', 'mcp__capture__echo'].map((tool) => [tool, UNATTENDED_DECLINED_MESSAGE, {}]))
+    expect(at.answers()).toEqual([1, 2, 3].map((id) => ({ id, result: MCP_DECLINED })))
+  })
+
+  it('a form or a page an MCP server asks the person for is declined, with a person at the Session or not, and the Session says so', async () => {
+    for (const unattended of [false, true]) {
+      const at = fake('mcp-elicitation')
+      const session = await live(at, { unattended })
+      await session.handle.send(message('Ask the server'))
+      await session.until(isResult, 'the result')
+      expect(session.asks).toEqual([])
+      expect(session.refused).toEqual([])
+      expect(at.answers()).toEqual([1, 2].map((id) => ({ id, result: MCP_DECLINED })))
+      const said = { type: 'notice', kind: 'notification', text: 'The MCP server capture asked for input, which worfy does not show here: the request was declined.' }
+      expect(session.events.filter((event) => event.type === 'notice' || event.type === 'unknown')).toEqual([said, said])
+    }
+  })
+})
+
 describe('a Codex Session: the process', () => {
   it('a process that dies mid-turn ends the events with its exit code; its stderr goes to the Session, not into the error', async () => {
     const at = fake('turn', { WORFY_TEST_CRASH_ON: 'turn/start' })

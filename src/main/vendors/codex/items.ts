@@ -260,6 +260,11 @@ export class CodexItems {
     return this.started.get(id)
   }
 
+  /** The calls of MCP tools that run, of every thread: the approval of one does not name its item (approvals.ts, mcpToolAsk). */
+  mcpCalls(): Extract<ThreadItem, { type: 'mcpToolCall' }>[] {
+    return [...this.started.values()].filter((item) => item.type === 'mcpToolCall')
+  }
+
   /**
    * A notification of another thread of the same process (a Subagent's): keeps its tool items while they
    * run, as take() does — that thread's approvals name their item only by id — and gives onUsage the
