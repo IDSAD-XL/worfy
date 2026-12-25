@@ -10,6 +10,7 @@
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { agentSend, MAX_SENT_AS_IS } from '../../src/shared/ipc/agent'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { CATEGORIES, type MaskingCategory } from '../../src/shared/masking/categories'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
@@ -105,9 +106,9 @@ async function mount({ busy = false, onInterrupt = () => undefined, answer = () 
   )
   const field = screen.getByRole('textbox', { name: 'Message Session' }) as HTMLTextAreaElement
   await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
-  const paste = async (text: string) => {
+  const paste = async (text: string, files: File[] = []) => {
     await act(async () => {
-      fireEvent.paste(field, { clipboardData: { files: [], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') } })
+      fireEvent.paste(field, { clipboardData: { files, types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') } })
     })
   }
   const send = async () => {
@@ -144,6 +145,150 @@ describe('a paste shorter than LONG_PASTE', () => {
     await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
     expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
     expect(asked).not.toContain('agent.maskReview')
+  })
+})
+
+describe('cells of a spreadsheet, with a picture of them beside their text (worfy-polish ticket 432)', () => {
+  const picture = () => new File(['x'], 'image.png', { type: 'image/png' })
+
+  it('go into the field as text, masked; the picture, which Masking does not check, is not attached', async () => {
+    const { field, paste } = await mount()
+    await paste(`Owner\tToken\r\nboris\t${KEY}\r\n`, [picture()])
+    await vi.waitFor(() => expect(field.value).toContain('boris\t'))
+    expect(field.value).toMatch(/^Owner\tToken\r?\nboris\t‹[A-Z_]+_1›\r?\n$/u)
+    expect(asked).not.toContain('agent.attach')
+  })
+
+  it('a long table opens the review sheet', async () => {
+    const { paste } = await mount()
+    await paste(pasteOf(400), [picture()])
+    expect(await openSheet()).toBeTruthy()
+  })
+})
+
+describe('Send while main still masks a pasted text (worfy-polish ticket 432)', () => {
+  const said = () => screen.queryByTestId('input-error')?.textContent ?? null
+
+  it('sends nothing, keeps the text and says why; then the line goes, and Send takes both', async () => {
+    let release: () => void = () => undefined
+    pasteHeld = new Promise((done) => (release = done))
+    const { field, paste, send } = await mount()
+    await act(async () => void fireEvent.change(field, { target: { value: 'Use this: ' } }))
+    field.setSelectionRange(10, 10)
+    await paste(KEY)
+    await send()
+    expect(sent).toEqual([])
+    expect(field.value).toBe('Use this: ')
+    expect(said()).toBe('Wait for the pasted text to be masked.')
+    await act(async () => release())
+    await vi.waitFor(() => expect(field.value).toMatch(/^Use this: ‹[A-Z_]+_1›$/u))
+    expect(said()).toBeNull()
+    await send()
+    expect(sent.map(({ text }) => text)).toEqual([expect.stringMatching(/^Use this: ‹[A-Z_]+_1›$/u)])
+  })
+
+  it('a paste main could not mask holds Send no longer', async () => {
+    let fail: (reason: Error) => void = () => undefined
+    pasteHeld = new Promise((_, reject) => (fail = reject))
+    const { field, paste, send } = await mount()
+    await paste('plain words')
+    await send()
+    expect(said()).toBe('Wait for the pasted text to be masked.')
+    await act(async () => fail(new Error('main is busy')))
+    await vi.waitFor(() => expect(field.value).toBe('plain words'))
+    expect(said()).toBeNull()
+    await send()
+    expect(sent.map(({ text }) => text)).toEqual(['plain words'])
+  })
+})
+
+describe('the most values a message sends as is (worfy-polish ticket 432)', () => {
+  const rows = (from: number, count: number) => `id,email\n${Array.from({ length: count }, (_, index) => `${from + index},user${from + index}@example.com`).join('\n')}\n`
+  const press = async (name: string) => click(within(await openSheet()).getByRole('button', { name }))
+  /** A field with `count` placeholders in it, from ‹EMAIL_10000› on, that go as is already. */
+  const mountAsIs = async (count: number) => {
+    const node = ++mounts
+    const mounted = await mount({ node })
+    const { keepDraftMasking } = await import('../../src/renderer/session/drafts')
+    const reveal = Array.from({ length: count }, (_, index) => `‹EMAIL_${index + 10_000}›`)
+    await act(async () => void fireEvent.change(mounted.field, { target: { value: reveal.join(' ') } }))
+    await act(async () => keepDraftMasking(`chat:p-00000001/node-${node}`, { sessionId: 's', conversation: 's', levelOf: null, reveal }))
+    return mounted
+  }
+  beforeEach(() => {
+    project = { level: 'secretsContacts', mode: 'mask' }
+  })
+
+  it('Insert as is of as many gives a message main takes', async () => {
+    const { field, paste, send } = await mount()
+    await paste(rows(1, MAX_SENT_AS_IS))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).not.toBe(''))
+    await send()
+    expect(sent[0]?.masking?.reveal).toHaveLength(MAX_SENT_AS_IS)
+    expect(agentSend.input.safeParse({ sessionId: 's', text: sent[0]?.text, attachments: [], masking: sent[0]?.masking }).success).toBe(true)
+  })
+
+  it('one more, counted with those of an earlier paste, is refused in the sheet, which says why and still inserts it masked', async () => {
+    const { field, paste, send } = await mount()
+    await paste(rows(1, MAX_SENT_AS_IS))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).not.toBe(''))
+    const before = field.value
+    field.setSelectionRange(before.length, before.length)
+    await paste(`${rows(MAX_SENT_AS_IS + 1, 1)}${'and nothing else to hide '.repeat(20)}`)
+    await press('Insert as is')
+    const alert = await within(screen.getByRole('dialog', { name: 'Review the paste' })).findByRole('alert')
+    expect(alert.textContent).toBe(
+      `The message would send ${MAX_SENT_AS_IS + 1} hidden values as they are, and it takes ${MAX_SENT_AS_IS} at most. Insert the paste masked, or cancel, choose Off on the shield and paste again.`,
+    )
+    expect(field.value).toBe(before)
+    await press('Insert masked')
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull())
+    expect(field.value).toContain(`‹EMAIL_${MAX_SENT_AS_IS + 1}›`)
+    await send()
+    expect(sent[0]?.masking?.reveal).toHaveLength(MAX_SENT_AS_IS)
+  })
+
+  it.each([
+    ['the field was cleared', async (field: HTMLTextAreaElement) => void (await act(async () => void fireEvent.change(field, { target: { value: '' } })))],
+    ['the paste goes in place of them', async (field: HTMLTextAreaElement) => field.setSelectionRange(0, field.value.length)],
+  ])('the values of an earlier paste do not count, nor go with the message, once their text is not in the field: %s', async (_name, leave) => {
+    const { field, paste, send } = await mountAsIs(MAX_SENT_AS_IS)
+    await leave(field)
+    await paste(rows(1, 40))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_40›'))
+    expect(field.value).not.toContain('‹EMAIL_10000›')
+    await send()
+    expect(sent[0]?.masking?.reveal).toEqual(Array.from({ length: 40 }, (_, index) => `‹EMAIL_${index + 1}›`))
+  })
+
+  it('a text cut out of the field and pasted back through the sheet still goes as is', async () => {
+    const { field, paste, send } = await mount()
+    await paste(rows(1, 40))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_1›'))
+    const cut = field.value
+    await act(async () => void fireEvent.change(field, { target: { value: '' } }))
+    await paste(cut)
+    await press('Insert masked')
+    await vi.waitFor(() => expect(field.value).toBe(cut))
+    await send()
+    expect(sent[0]?.masking?.reveal).toHaveLength(40)
+  })
+
+  it('a masked paste is never refused, though more than that go as is already by hand', async () => {
+    const { field, paste } = await mountAsIs(MAX_SENT_AS_IS + 1)
+    field.setSelectionRange(0, 0)
+    await paste(pasteOf(400))
+    await press('Insert masked')
+    await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_1›'))
+  })
+
+  it('main takes one more by hand', () => {
+    const reveal = Array.from({ length: MAX_SENT_AS_IS + 1 }, (_, index) => `‹EMAIL_${index + 1}›`)
+    expect(agentSend.input.safeParse({ sessionId: 's', text: 'x', attachments: [], masking: { reveal } }).success).toBe(true)
   })
 })
 

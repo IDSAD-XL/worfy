@@ -271,6 +271,24 @@ describe('a comment on lines', () => {
     expect((readQuotes(KEY_A).drafts as CodeComment[]).map((each) => [each.startLine, each.endLine])).toEqual([[2, 4]])
   })
 
+  // worfy-polish 432: one rule with the message field (session/attach-files.ts, pastedImages).
+  it('a pasted picture is attached; the text of copied cells is left to the field, though a picture of them is beside it', async () => {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: Record<string, unknown>) => Promise<unknown> }
+    const shared = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'agent.attach' ? Promise.resolve({ ok: true, value: { results: [{ ok: true, attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', size: 4, data: 'AAAA' } }] } }) : shared(channel, input))
+    await open()
+    fireEvent.click(within(row(2)).getByTestId('changes-line-plus'))
+    const popover = await screen.findByTestId('changes-comment-popover')
+    const field = within(popover).getByTestId('changes-comment-text')
+    const clipboard = (plain: string) => ({ clipboardData: { files: [new File(['x'], 'image.png', { type: 'image/png' })], getData: (type: string) => (type === 'text/plain' ? plain : '') } })
+    // fireEvent returns false when a handler cancelled the default: true means the text reaches the field.
+    expect(fireEvent.paste(field, clipboard('North\t120\n'))).toBe(true)
+    await settle()
+    expect(within(popover).queryAllByTestId('changes-comment-image')).toEqual([])
+    expect(fireEvent.paste(field, clipboard(''))).toBe(false)
+    await vi.waitFor(() => expect(within(popover).getAllByTestId('changes-comment-image')).toHaveLength(1))
+  })
+
   // worfy-polish 136: Esc in the field closed a changed popover too, and the text typed was gone.
   it('Esc keeps a changed popover with its text, closes an unchanged one; Cancel closes a changed one', async () => {
     await open()

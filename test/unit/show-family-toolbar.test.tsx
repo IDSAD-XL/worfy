@@ -117,6 +117,18 @@ describe('Tags and Pin in the selection toolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'New tag' })).toBeNull()
   })
 
+  it('adds the typed tag with Enter, and not with the Enter that ends an input method’s composition (worfy-polish ticket 432)', async () => {
+    const apply = drawToolbar([flowNode('note:n', 'note', [], 0, true)])
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }))
+    const field = screen.getByRole('textbox', { name: 'New tag' })
+    fireEvent.change(field, { target: { value: '計画' } })
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    expect(field).toHaveProperty('value', '計画')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(sent(apply)).toEqual([{ op: 'tag', id: 'note:n', add: ['計画'] }]))
+    expect(field).toHaveProperty('value', '')
+  })
+
   it('Delete on the Canvas is its own; on a tick or an answer option of a Node it is not (worfy-polish ticket 365)', () => {
     // jsdom lays nothing out: the Canvas is on screen.
     const laidOut = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body)

@@ -5,6 +5,7 @@ import type { Attachment } from '../../shared/agent/attachments'
 import { invoke } from '../ipc'
 import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts/match'
 import { dismissToast, showToast } from '../toast/toasts'
+import { WAIT_FOR_IMAGES } from './attach-files'
 import { readCommentImage } from './comment-image'
 import type { OutgoingMessage } from './MessageInput'
 import { MoveAllToBackground } from './MoveToBackground'
@@ -357,7 +358,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       return
     }
     if (open.reading > 0) {
-      setPopover({ ...open, error: 'Wait for the images to be read.' })
+      setPopover({ ...open, error: WAIT_FOR_IMAGES })
       return
     }
     // The comment of an edit may be sent or deleted while its popover is open: from Changes, or with its Session out of sight.

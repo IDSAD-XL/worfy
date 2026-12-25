@@ -103,6 +103,10 @@ describe('Settings → Sessions', () => {
   it('a typed window goes to main for its role alone, in tokens', async () => {
     const { main } = await mount(settings(1))
     await waitFor(() => expect(field('orchestrator').value).toBe('400'))
+    // Enter that ends an input method's composition is the input method's (worfy-polish ticket 432).
+    fireEvent.change(field('orchestrator'), { target: { value: '45' } })
+    fireEvent.keyDown(field('orchestrator'), { key: 'Enter', isComposing: true })
+    expect(main.sets).toEqual([])
     type('orchestrator', '450')
     expect(main.sets.map((each) => each.input)).toEqual([{ autoCompactWindow: { orchestrator: 450_000 } }])
     type('other', '650', 'blur')
