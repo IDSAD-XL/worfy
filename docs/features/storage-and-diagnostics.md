@@ -62,7 +62,7 @@ Health check at once, without checking anything over the network:
 
 | Where it fails | The row | What takes it back |
 |---|---|---|
-| A Codex Session starts without GH_TOKEN of the Project's GitHub account | GitHub access of the Project, then checked again | The next check of the row |
+| A Codex Session starts without GH_TOKEN of the Project's GitHub account because its sign-in was refused (not because gh is missing or gave no answer) | GitHub access of the Project, then checked again | The next check of the row |
 | A Browser page lands on the profile's sign-in page or gets 401 | Browser profile of the Project | A page that works under that profile |
 | A Linked machine answers with another certificate; the secrets file is set aside | Linked machine | A connection, linking again, or removing the Machine |
 

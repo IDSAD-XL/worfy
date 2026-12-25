@@ -14,6 +14,7 @@ import { join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryInput } from '../../src/shared/ipc/stories'
 import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema'
+import type { Ticket } from '../../src/shared/workflow/types'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
 import { ms } from '../time-scale'
 
@@ -71,7 +72,8 @@ vi.mock('../../src/main/ipc/checks', () => ({
   }),
 }))
 
-const { default: handlers, answersKey, buttonBuildEvents } = await import('../../src/main/ipc/stories')
+const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } = await import('../../src/main/ipc/stories')
+const { ticketPrFromModel } = await import('../../src/main/stories/code')
 const { gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { storyFolder } = await import('../../src/main/stories/one-shot')
 
@@ -451,6 +453,47 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(unknown.status).toBe('failed')
     expect(unknown.reason).toMatch(/not known/u)
     expect(mocks.requests).toHaveLength(1)
+  })
+})
+
+describe("a question about a committed story with `PR -`: gh runs in the repository of the Ticket's `PR:` line (worfy-polish 436)", () => {
+  const layout = { root: '/shop', repos: [{ name: 'app', path: '/shop/app' }, { name: 'lib', path: '/shop/lib' }] }
+  type Header = Partial<Pick<Ticket, 'repo' | 'pr' | 'prs'>>
+  const sourcesOf = (header: Header | null, repos = layout.repos) => {
+    const asked: string[] = []
+    const gh = {
+      prView: (folder: string, number: number) => (asked.push(`view ${folder} ${String(number)}`), Promise.resolve({ title: '', body: '', comments: [] })),
+      prDiff: (folder: string, number: number) => (asked.push(`diff ${folder} ${String(number)}`), Promise.resolve('')),
+    }
+    const ticketPr = ticketPrFromModel(() => Promise.resolve({ tickets: header === null ? [] : [{ epic: 'demo-cart', num: 4, ...header }] }))
+    return { asked, sources: committedPrSources(gh, ticketPr, (root) => Promise.resolve({ root, repos })) }
+  }
+  const read = async (header: Header | null, repos = layout.repos) => {
+    const { asked, sources } = sourcesOf(header, repos)
+    const number = await sources.ticketPr!('/shop', 'demo-cart', 4)
+    if (number !== null) {
+      await sources.prView('/shop', number)
+      await sources.prDiff('/shop', number)
+    }
+    return { number, asked }
+  }
+
+  it('the clone of the repository, and no PR for a name the Project does not have', async () => {
+    expect(await read({ repo: 'lib', pr: 12 })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
+    expect(await read({ prs: [{ repo: 'lib', number: 12 }] })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
+    expect(await read({ repo: 'gone', pr: 12 })).toEqual({ number: null, asked: [] })
+    expect(await read(null)).toEqual({ number: null, asked: [] })
+  })
+
+  it.each([[[]], [[{ name: 'shop', path: '/shop' }]]])('in a Project of one repository (%j) a bare `PR: #N` is the root\'s whatever `Repo:` says, and `PR: lib#N` is not', async (repos) => {
+    expect(await read({ repo: 'lib', pr: 12 }, repos)).toEqual({ number: 12, asked: ['view /shop 12', 'diff /shop 12'] })
+    expect(await read({ prs: [{ repo: 'lib', number: 12 }] }, repos)).toEqual({ number: null, asked: [] })
+  })
+
+  it('the number of the story header itself is read in the folder asked', async () => {
+    const { asked, sources } = sourcesOf(null)
+    await sources.prView('/shop', 212)
+    expect(asked).toEqual(['view /shop 212'])
   })
 })
 

@@ -232,10 +232,14 @@ describe('the Vendor drivers', () => {
     const { appServerOptions } = await import('../../src/main/vendors/codex/session')
     const { healthReports } = await import('../../src/main/first-run/health-reports')
     const { githubFailure } = await appServerOptions()
-    githubFailure?.(foreign, 'signed out')
-    githubFailure?.(plain, 'signed out')
-    githubFailure?.(beside, 'signed out')
+    const failure = vi.spyOn(healthReports(), 'reportFailure')
+    githubFailure?.(foreign, 'no gh login for octo-user')
+    githubFailure?.(plain, 'no gh login for octo-user')
+    // gh not installed, or no answer in time: not the sign-in's fault, so the row stays (worfy-polish 436).
+    githubFailure?.(beside, 'gh auth token -u octo-user failed: gh not found (gh)')
+    githubFailure?.(beside, 'no gh login for octo-user')
     await vi.waitFor(() => expect(healthReports().current()?.checks).toMatchObject([{ id: 'github-access', project: { id: project.id } }]))
+    expect(failure.mock.calls.map((call) => call[2])).toEqual(['A Codex Session started without GH_TOKEN: no gh login for octo-user'])
   })
 
   it("a Product Session there keeps «Always allow» in the Project's settings", async () => {

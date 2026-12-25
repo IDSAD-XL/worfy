@@ -34,7 +34,7 @@ import {
 } from '../../src/main/workflow/reader'
 import { Debounce, ticketsIgnored, WorkflowHub, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { diffModels, repoFactsOf, type EpicStatusSnapshot, type WorkflowDelta, type WorkflowModel } from '../../src/shared/workflow/types'
+import { diffModels, repoFactsOf, ticketPrsOf, type EpicStatusSnapshot, type WorkflowDelta, type WorkflowModel } from '../../src/shared/workflow/types'
 import { readyWave } from '../../src/shared/workflow/waves'
 import { hasSh, NODE, NODE_DIR, scriptsEnv, withPath } from '../harness-node'
 import { generateScratch } from './scratch-gen'
@@ -1247,6 +1247,18 @@ describe('workflow reader: a Ticket over several repositories (worfy-multi-repo-
     expect(repoFactsOf({})).toEqual({ repos: [], prs: [], releases: [] })
     // An empty list is a list epic-status gave: it stands, it is not filled from repo and pr.
     expect(repoFactsOf({ repo: 'app', pr: 3, repos: [], prs: [], releases: [] })).toEqual({ repos: [], prs: [], releases: [] })
+  })
+
+  it('a bare PR: #N is of the one repository the Ticket names, and of none it does not say (worfy-polish 436)', () => {
+    expect(ticketPrsOf({ repo: 'lib', pr: 12 })).toEqual([{ repo: 'lib', number: 12 }])
+    expect(ticketPrsOf({ repos: ['lib'], prs: [{ repo: null, number: 12 }] })).toEqual([{ repo: 'lib', number: 12 }])
+    expect(ticketPrsOf({ repo: 'lib', prs: [{ repo: 'app', number: 7 }] })).toEqual([{ repo: 'app', number: 7 }])
+    expect(ticketPrsOf({ pr: 12 })).toEqual([{ repo: null, number: 12 }])
+    expect(ticketPrsOf({ repos: ['lib', 'app'], prs: [{ repo: null, number: 12 }] })).toEqual([{ repo: null, number: 12 }])
+    expect(ticketPrsOf({ repo: 'lib' })).toEqual([])
+    // A Project of one repository: a bare PR is its own whatever `Repo:` says, a named one keeps its name.
+    expect(ticketPrsOf({ repo: 'lib', pr: 12 }, true)).toEqual([{ repo: null, number: 12 }])
+    expect(ticketPrsOf({ repo: 'lib', prs: [{ repo: 'app', number: 7 }] }, true)).toEqual([{ repo: 'app', number: 7 }])
   })
 
   it('a release of a kind this worfy does not know is read, not refused', () => {

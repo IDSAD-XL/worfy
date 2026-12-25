@@ -236,7 +236,7 @@ back to the Canvas. Picking another Project in the sidebar goes back to the Canv
 |---|---|
 | **Code story** on the Epic frame, beside the button of its archived Sessions | Opens the Epic's `story.md`; without one, builds the story of the Epic so far by the button |
 | **Code story** in the Epic frame's **⋯** | Opens `story.md`; only while the Epic has one |
-| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story |
+| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story. In a Project over several repositories the PR is read in the repository its `PR: <repo>#N` line names, a bare `PR: #N` in the one of the Ticket's `Repo:` line; in a Project of one repository a bare `PR: #N` is always its own |
 | **Code story** of a pull request in [Pull requests](pr-inbox.md) | Opens the story of the PR's Ticket when the Tickets root has one; otherwise builds the PR's story by the button, or opens the one kept before. **Rebuild story**, once one is kept, builds it again |
 | **Open code story** in the Command palette (group View) | A row per Epic with `story.md` and per Ticket with a PR story |
 | The toast "The Code story of Epic <epic> is ready" with **Open** | Opens the Epic's story |

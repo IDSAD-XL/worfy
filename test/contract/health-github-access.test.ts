@@ -147,6 +147,15 @@ describe('GitHub access of a Project', () => {
     expect(checked.hint).toContain('sign in as carol')
   })
 
+  it.each([
+    ['gh is not installed', 'gh not found (gh)', "Couldn't check: gh is not installed"],
+    ['gh gave no answer about the account in time', 'gh gave no answer in 30 s', "Couldn't check: gh auth token -u alice failed: gh gave no answer in 30 s"],
+  ])('%s: unknown, not a sign-in to repair (worfy-polish 436)', async (_case, failure, detail) => {
+    const { deps } = world({ accounts: [ALICE], account: 'alice' })
+    const checked = await githubAccessRow(project, { ...deps, gh: (args, ...rest) => (args[1] === 'token' ? Promise.reject(new Error(failure)) : deps.gh(args, ...rest)) })
+    expect(checked).toMatchObject({ status: 'unknown', severity: 'non-critical', detail, command: null, actions: [] })
+  })
+
   it('the same with GH_TOKEN in the environment: gh auth login refuses then, so the command runs it without the variable', async () => {
     const checked = await rowOf({ accounts: [ALICE], account: 'carol', token: BAD })
     expect(checked).toMatchObject({ status: 'fail', severity: 'critical', actions: [], command: 'env -u GH_TOKEN -u GITHUB_TOKEN gh auth login' })

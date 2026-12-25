@@ -21,7 +21,7 @@
 //   workflow, the spec) the build ends after the read in flight, before any request; during the request the builder's
 //   own Stop ends it; an answer that comes after Stop is dropped. Nothing is kept after Stop.
 // - The repository of a PR: `owner/name`, or the name the Profile gives it (`_resolved.repos`), as a Ticket's
-//   `PR: <repo>#N` line spells it; none — the Project's first.
+//   `PR: <repo>#N` or `Repo:` line spells it, or its name on GitHub; none — the Project's first.
 // - A Vendor without a oneShot (Codex today) answers its reason before anything is read.
 // - A build runs to its end whatever view of the window is open (worfy-polish 122, the owner's expectation over the rule
 //   of the audit of PR #1890): only Stop ends it. Main keeps the builds under way by Project and key, so a button that
@@ -32,7 +32,7 @@ import { RUNNING_LINES_KEPT, STORY_INPUT_MAX_CHARS, type StoryInput, type StoryM
 import type { Story, StoryChapter, StoryLanguage } from '../../shared/stories/schema'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { repoFactsOf, type Epic, type Ticket } from '../../shared/workflow/types'
+import { ticketPrsOf, type Epic, type Ticket } from '../../shared/workflow/types'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import notReadyTexts from './not-ready.json'
 import { oneShotRefusal, type StoryRequest } from './one-shot'
@@ -172,16 +172,21 @@ export function settleChapters(story: Extract<Story, { kind: 'epic' }>, known: r
   return { ...story, start, chapters }
 }
 
-/** The repository `asked` names among `repos`: by `owner/name` or by its name in the Profile; the first when null. */
+/** The repository `asked` names among `repos`: by `owner/name`, by its name in the Profile, else by its name on GitHub; the first when null. */
 function repoNamed(repos: readonly StoryRepo[], asked: string | null): StoryRepo | null {
   if (asked === null) return repos[0] ?? null
   const wanted = asked.toLowerCase()
-  return repos.find((one) => one.slug.toLowerCase() === wanted) ?? repos.find((one) => one.name?.toLowerCase() === wanted) ?? null
+  return (
+    repos.find((one) => one.slug.toLowerCase() === wanted) ??
+    repos.find((one) => one.name?.toLowerCase() === wanted) ??
+    repos.find((one) => one.slug.slice(one.slug.indexOf('/') + 1).toLowerCase() === wanted) ??
+    null
+  )
 }
 
-/** Whether `ticket` names PR `number` of `repo`: `PR: <repo>#N` by its name, a bare `PR: #N` in the Project's first repository. */
+/** Whether `ticket` names PR `number` of `repo`: by its `PR: <repo>#N`, or a bare `PR: #N` in its one `Repo:` repository, else in the Project's first (its only one, whatever `Repo:` says). */
 function ticketNamesPr(ticket: Ticket, repo: StoryRepo, repos: readonly StoryRepo[], number: number): boolean {
-  return repoFactsOf(ticket).prs.some((pr) => pr.number === number && (pr.repo === null ? repo === repos[0] : repo.name !== null && pr.repo.toLowerCase() === repo.name.toLowerCase()))
+  return ticketPrsOf(ticket, repos.length === 1).some((pr) => pr.number === number && repoNamed(repos, pr.repo) === repo)
 }
 
 /** Where a press's story is kept: its key, and for a PR its repository and the Project's; or how it failed before. */
@@ -356,7 +361,7 @@ export class StoryMaker {
     })
     stopIf(signal)
     if (diff.trim() === '') throw new Error(`PR #${String(number)} changes nothing: its diff is empty.`)
-    // The Ticket whose `PR:` line names this PR: `PR: <repo>#N`, or a bare `PR: #N` of the Project's first repository.
+    // The Ticket whose `PR:` line names this PR (ticketNamesPr).
     const model = await this.deps.workflow(root).catch(() => null)
     stopIf(signal)
     const ticket = model?.tickets.find((one) => ticketNamesPr(one, repo, repos, number)) ?? null

@@ -105,7 +105,7 @@ export interface AskMaterial {
 
 /** Where the material of a question is read from; each one may fail, and the question goes on without it. */
 export interface AskSources {
-  /** The PR of Ticket `ticket` of Epic `epic` (its `PR: #N` line), for a story whose header says `PR -`. */
+  /** The PR of Ticket `ticket` of Epic `epic` (its `PR:` line), for a story whose header says `PR -`; asked before the PR is read. */
   ticketPr?: ((root: string, epic: string, ticket: number) => Promise<number | null>) | undefined
   /** The PR's title, description and its comments: the author's login and the body of each. */
   prView(root: string, pr: number): Promise<{ title: string; body: string; comments: readonly { author: string; body: string }[] }>
