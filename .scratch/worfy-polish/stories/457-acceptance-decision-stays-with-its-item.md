@@ -29,7 +29,7 @@ Code: `src/shared/actions/render-template.ts:258-261` · key lines: 260
 
 ## 3. Skill отказывает, если под номером другой пункт
 
-Code: `harness/skills/owner-check/SKILL.md:117-119` · key lines: 119
+Code: `harness/skills/owner-check/SKILL.md:132-134` · key lines: 134
 
 ```js
 const first = itemOf(epic, nn, Number(itemArg))
@@ -41,27 +41,24 @@ if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} 
 - Почему здесь: ticket называет `harness/skills/owner-check/SKILL.md`; проверка стоит до слов владельца и до `ticket evidence`, поэтому файл не тронут.
 - Без него: непроверенный пункт получил бы `owner-check pass` и `[x]`, а при Fail появился бы rework Ticket с чужим текстом.
 - Требование: [Что происходит и что делаем](../issues/457-acceptance-decision-stays-with-its-item.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: test исполняет сам блок в bash и zsh; как агент заполняет блок по тексту skill-а, не проверено.
+- Риски и пробелы test-ов: в открытую ветку дня skill до этого вливает базу, иначе hash сравнивался бы со старым текстом. Test исполняет оба блока в bash и zsh; как агент заполняет блок по тексту skill-а, не проверено.
 
 ## 4. main узнаёт о сдвиге по файлу Ticket-а
 
-Code: `src/main/acceptance/service.ts:84-90` · key lines: 88, 89, 90
+Code: `src/main/acceptance/service.ts:84-87` · key lines: 85, 86, 87
 
 ```ts
 function itemOf(ticket: Ticket, decision: SentDecision): { item: EvidenceItem; changed: boolean } | null {
-  const items = ticket.evidence ?? []
-  const same = (item: EvidenceItem) => itemTextHash(item.text) === decision.textHash
-  const numbered = items.find((item) => item.index === decision.item)
-  if (numbered !== undefined && same(numbered)) return { item: numbered, changed: false }
-  const item = items.find(same) ?? numbered
-  return item === undefined ? null : { item, changed: true }
+  const same = (ticket.evidence ?? []).filter((item) => itemTextHash(item.text) === decision.textHash)
+  const item = same.find((each) => each.index === decision.item) ?? same[0]
+  return item === undefined ? null : { item, changed: item.index !== decision.item }
 ```
 
-- Что делает: ищет пункт, на котором показать решение: тот же номер и текст, иначе тот же текст под другим номером, иначе то, что стоит под номером сейчас. В двух последних случаях ставит `changed`, и строка говорит, что пункт изменился.
+- Что делает: ищет пункт с текстом решения, сначала под прежним номером. Нашёлся под другим: ставит `changed`, и строка говорит, что пункт изменился. Не нашёлся: решение ни на какой строке не показывается.
 - Почему здесь: ticket называет `src/main/acceptance/service.ts` и требует, чтобы строка перестала быть «Sent». worfy не пишет в Ticket и ответа skill-а не разбирает.
-- Без него: переехавший пункт читался бы «Sent» сутки, а решение на переписанном исчезало бы молча.
+- Без него: переехавший пункт читался бы «Sent» сутки, либо отметка легла бы на пункт, по которому владелец ничего не решал.
 - Требование: [Что происходит и что делаем](../issues/457-acceptance-decision-stays-with-its-item.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: если skill записал строку до сдвига, а PR документов ещё не влит, строка тоже говорит «may not be recorded».
+- Риски и пробелы test-ов: если skill записал строку до сдвига, а PR документов ещё не влит, строка тоже говорит «may not be recorded». О переписанном пункте строка молчит: от удалённого его не отличить.
 
 ## 5. Слова принадлежат пункту, а не номеру
 
@@ -133,13 +130,13 @@ function stillUnmarked(before: AcceptanceRow | undefined, after: AcceptanceRow |
 
 - Новые test-ы на базе ee1f15a52: exit 1, с исправлением exit 0, с `--repeats 9` exit 0.
 - 46 test-файлов затронутых модулей, 10 shell test-ов Harness, `pnpm typecheck`, `pnpm lint`: exit 0.
-- 19 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие Claude Code и Codex, e2e и Windows не проверялись.
+- 26 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие Claude Code и Codex, e2e и Windows не проверялись.
 
 ## Проверить себя
 
 ### 1. Владелец нажал Pass на пункте 2, и выше добавили новый пункт. Что будет с Ticket-ом и что увидит владелец?
 Ответ: skill возьмёт пункт 2, увидит другой hash и ничего не запишет. Решение покажется на пункте 3 с тем же текстом, со словами, что пункт изменился или переехал.
-Строки: `src/main/acceptance/service.ts:84-90`
+Строки: `src/main/acceptance/service.ts:84-87`
 
 ### 2. Почему hash не дописывается к шаблону, который владелец изменил сам?
 Ответ: последнее слово знает только skill `owner-check`. Чужая команда получила бы аргумент, которого не ждёт.
