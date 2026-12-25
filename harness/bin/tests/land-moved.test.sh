@@ -19,6 +19,8 @@ printf '{"repos":[{"key":"land-test","match":%s}]}\n' "$(node -p 'JSON.stringify
 export CLAUDE_GATE_CONFIG="$TN/gate-config.json"
 gate_state() { GATE_STATE="$T/gate-$1"; mkdir -p "$GATE_STATE"; export CLAUDE_GATE_STATE="$(tn "$GATE_STATE")"; Q="$GATE_STATE/docs-queue-land-test.json"; }
 creates() { { grep '^pr create' "$GHD/log" 2>/dev/null || true; } | wc -l | tr -d ' '; }
+# show_at <ref> <path>: the file at <ref> in the origin. Through node: Git Bash on Windows rewrites an argument `ref/x:.path` as a list of paths.
+show_at() { node -e 'process.stdout.write(require("child_process").execFileSync("git", ["-C", process.argv[1], "show", `${process.argv[2]}:${process.argv[3]}`], { encoding: "utf8" }))' "$W/origin.git" "$1" "$2"; }
 # the output on one line, so the FAIL line the suite shows carries all of it
 one() { tr '\n' '|' <"$W/out"; }
 
@@ -97,8 +99,8 @@ for held in "$X" .scratch/e/issues/09-n.md; do
         && ok "docs-add: another git holds the index, $(basename "$held") -> exit 1, nothing queued, no file touched" || bad "docs-add index $held: exit $rc: $(one) queue $(queued) file $(cat "$W/repo/$held" 2>&1)"
     rm -f "$W/repo/.git/index.lock"
     "$LAND" --docs-add "$Y" "$held" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
-    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$held" | tr '\n' '|')" = "mine|still|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
-        && ok "docs-add: ... the lock gone, the same command queues what $(basename "$held") holds" || bad "docs-add index again $held: exit $rc: $(one) status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
+    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(show_at refs/pull/900/head "$held" | tr '\n' '|')" = "mine|still|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
+        && ok "docs-add: ... the lock gone, the same command queues what $(basename "$held") holds" || bad "docs-add index again $held: exit $rc: $(one) holds $(show_at refs/pull/900/head "$held" | tr "\n" "|") status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
 done
 
 # Saved again after its bytes were read and before the reset. The moment is found by a git that saves $LATE, a file of
@@ -153,8 +155,8 @@ EOF
     # the first command again: both files queued with what they hold now, and the reset runs under the lock
     W="$T/late"; export GHD="$W/gh" GH_ORIGIN="$W/origin.git" LAND_TEST_LOCK="$W/repo/.git/main.lock" CHECKOUT="$W/repo"; gate_state late
     EVAL_GIT="$STUBS/late-git" "$LAND" --docs-add "$X" "$N" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
-    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$X" | tr '\n' '|')" = "L1|first|L3|later|" ] \
-        && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$N" | tr '\n' '|')" = "# 09|later|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
+    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(show_at refs/pull/900/head "$X" | tr '\n' '|')" = "L1|first|L3|later|" ] \
+        && [ "$(show_at refs/pull/900/head "$N" | tr '\n' '|')" = "# 09|later|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
         && [ "$(sort -u "$GHD/resets" | tr '\n' '|')" = "checkout held|rm held|" ] \
         && ok "docs-add: ... the command run again queues what the files hold now, and resets them under the lock" \
         || bad "docs-add again: exit $rc: $(one) resets $(tr '\n' '|' <"$GHD/resets") status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
