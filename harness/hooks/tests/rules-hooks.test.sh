@@ -1642,7 +1642,7 @@ for kind in '' product; do
         && ok "PreCompact auto, kind '$kind': the part, $n characters <= $LIMIT" || bad "PreCompact auto, kind '$kind': rc=$rc, $n characters, '$(head -n 1 "$T/out")'"
 done
 # The Session of the Assistant is a talk with the user, not work on a ticket: a part of its own, within the limit too,
-# that keeps other people's text apart from the user's words (worfy-polish ticket 371).
+# that keeps other people's text apart from the user's words.
 for trigger in manual auto; do
     run_inject compaction "{\"hook_event_name\":\"PreCompact\",\"trigger\":\"$trigger\"}" CLAUDE_PLUGIN_ROOT="$LONG_ROOT" WORFY_SESSION_KIND=assistant
     n="$(chars "$T/out")"
