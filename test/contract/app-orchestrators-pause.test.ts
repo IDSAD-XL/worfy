@@ -97,7 +97,8 @@ afterEach(async () => {
 })
 
 const NEXT: LiveSession['queue'] = { items: [{ text: 'then the docs', files: [], images: [] }], held: false }
-const CONTINUE = expect.stringMatching(/^worfy restarted at/u)
+const CUT = /^worfy restarted at/u
+const CONTINUE = expect.stringMatching(CUT)
 
 /** The Orchestrator cut off in a turn a minute ago, its Project paused or not, and the continuation of this start run; `prompts` are its messages. */
 async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; beforeRun?: () => void | Promise<void> } = {}) {
@@ -164,6 +165,7 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
 }
 
 const HELD = 'interrupted: the Project is paused'
+const REPLACED = 'interrupted: the Orchestrator runs another session now'
 const SKIPPED = 'skipped: it has worked since, started by hand'
 const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
 const QUEUE_WAITS = 'an Autopilot run owns the Orchestrator; its queue of before the restart waits'
@@ -176,6 +178,19 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
     expect(requests).toHaveLength(1)
   })
+
+  for (const installed of [true, false]) {
+    it(`the restart was one into an Update that ${installed ? 'runs now: the message says so' : 'did not take effect: no message says worfy was updated'} (worfy-polish ticket 447)`, async () => {
+      const [built, before] = ['b'.repeat(40), 'a'.repeat(40)]
+      const copy = join(scratch, 'worfy-stable')
+      vi.stubEnv('WORFY_UPDATE_STABLE', copy)
+      writeFileSync(`${copy}.json`, JSON.stringify({ commit: installed ? built : before }))
+      mkdirSync(join(data, 'update'))
+      writeFileSync(join(data, 'update', 'restart.json'), JSON.stringify({ action: 'install', version: '0.6.0+bbbbbbb', sha: built, from: { sha: before, version: '0.5.0+aaaaaaa' }, harness: true, cause: 'update', at: new Date(Date.now() - 30_000).toISOString() }))
+      const h = await startAfterRestart(false)
+      await vi.waitFor(() => expect(h.prompts).toEqual([expect.stringMatching(installed ? /^worfy was updated and restarted at/u : CUT)]), UNTIL)
+    })
+  }
 
   it('a push without a result in the turn cut off, and a person wrote before the record is reached: no word of that turn, the queue back held (worfy-polish ticket 332)', async () => {
     const repo = join(scratch, 'repo')
@@ -250,12 +265,142 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
         sharedOrchestrators().liveSession(PROJECT)!.send('Begin anew.')
       },
     })
-    await h.reported('interrupted: the Orchestrator runs another session now')
+    await h.reported(REPLACED)
     await vi.waitFor(() => expect(h.prompts).toEqual(['Begin anew.']), UNTIL)
     await h.idle()
     expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
     expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true } }])
   })
+
+  for (const paused of [false, true]) {
+    it(`the build that replaced an Update told of fails while worfy runs: the Orchestrator, which has worked, goes on ${paused ? 'at the lift, the end of its Wave does not count as work since' : 'at once'}, with one message (worfy-polish ticket 447)`, async () => {
+      const h = await startAfterRestart(false)
+      await vi.waitFor(() => expect(h.prompts).toHaveLength(1), UNTIL)
+      await h.idle()
+      await h.work('Wave 1')
+      const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
+      const { WaveBoundary } = await import('../../src/main/update/wave-boundary')
+      const { changeUpdateState, updateStateFile } = await import('../../src/main/update/state')
+      const { waveBoundaryText } = await import('../../src/shared/agent/continue-plan')
+      const at = new Date().toISOString()
+      changeUpdateState((state) => ({
+        ...state,
+        build: { phase: 'failed', sha: 'c'.repeat(40), version: '0.8.0' },
+        waveBoundary: { sha: 'b'.repeat(40), version: '0.7.0', at, projects: [{ projectId: PROJECT, epic: 'demo-epic' }], expired: false },
+      }))
+      h.setPaused(paused)
+      const boundary = new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => Promise.reject(new Error('no restart in this test')), goOn: wavesGoOn })
+      await boundary.check()
+      await boundary.check()
+      if (paused) {
+        await h.reported(HELD)
+        await h.work(waveBoundaryText('0.7.0'))
+        h.setPaused(false)
+      }
+      await h.reported('continued')
+      await vi.waitFor(() => expect(h.prompts.filter((text) => text.startsWith('worfy was not updated to 0.7.0; continue demo-epic.'))).toHaveLength(1), UNTIL)
+      await h.idle()
+      wavesGoOn([PROJECT])
+      await new Promise((done) => setTimeout(done, 100))
+      expect(h.prompts.filter((text) => text.startsWith('worfy was not updated'))).toHaveLength(1)
+    })
+  }
+
+  const [BUILT, BEFORE] = ['b'.repeat(40), 'a'.repeat(40)]
+  /** The last restart was one at a Wave boundary into 0.6.0, half a minute ago; `installed`: that build runs now. */
+  const waveRestarted = (installed: boolean): void => {
+    const copy = join(scratch, 'worfy-stable')
+    vi.stubEnv('WORFY_UPDATE_STABLE', copy)
+    writeFileSync(`${copy}.json`, JSON.stringify({ commit: installed ? BUILT : BEFORE }))
+    mkdirSync(join(data, 'update'))
+    const waveBoundary = [{ projectId: PROJECT, epic: 'demo-epic' }]
+    writeFileSync(join(data, 'update', 'restart.json'), JSON.stringify({ action: 'install', version: '0.6.0', sha: BUILT, from: { sha: BEFORE, version: '0.5.0' }, harness: true, cause: 'update', waveBoundary, at: new Date(Date.now() - 30_000).toISOString() }))
+  }
+  for (const installed of [true, false]) {
+    for (const opened of [true, false]) {
+      it(`"Restart now" cut off the turn that finished the Wave, in a paused Project, the Update ${installed ? 'installed' : 'not installed'}, the Orchestrator ${opened ? 'open' : 'closed'}: the lift sends the message of the turn, then the Epic, once (worfy-polish ticket 447)`, async () => {
+        waveRestarted(installed)
+        // As in the app: the first use of the Orchestrators loads Autopilot's module, which is asked for the claim of a Run.
+        const h = await startAfterRestart(true, { beforeRun: async () => void (await import('../../src/main/agent/app-orchestrators')).sharedOrchestrators() })
+        if (opened) await h.open()
+        h.setPaused(false)
+        const texts = [expect.stringMatching(installed ? /^worfy was updated and restarted at/u : CUT), expect.stringMatching(installed ? /^worfy updated to 0\.6\.0; continue demo-epic\./u : /^worfy was not updated to 0\.6\.0; continue demo-epic\./u)]
+        await vi.waitFor(() => expect(h.prompts).toEqual(texts), UNTIL)
+        await h.idle()
+        h.setPaused(true)
+        h.setPaused(false)
+        await h.work('And now by hand.')
+        expect(h.prompts).toEqual([...texts, 'And now by hand.'])
+        const { heldWaves } = await import('../../src/main/update/wave-boundary')
+        const { updateStateFile } = await import('../../src/main/update/state')
+        expect(heldWaves(updateStateFile())).toEqual([])
+      })
+    }
+  }
+
+  it('worfy crashed between the end of the wait and its message, the Orchestrator in a turn: the start sends the message of the turn, then the Epic, once (worfy-polish ticket 447)', async () => {
+    const { updateStateFile } = await import('../../src/main/update/state')
+    const { heldWaves, holdWave } = await import('../../src/main/update/wave-boundary')
+    const h = await startAfterRestart(false, { beforeRun: () => holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 50_000, until: Date.now() + 60 * 60_000, failed: true }) })
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, expect.stringMatching(/^worfy was not updated to 0\.7\.0; continue demo-epic\./u)]), UNTIL)
+    expect(heldWaves(updateStateFile())).toEqual([])
+  })
+
+  it('held for the pause, and a person writes in the Orchestrator: their message takes the place of the Epic (worfy-polish ticket 447)', async () => {
+    const h = await startAfterRestart(false)
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), UNTIL)
+    await h.idle()
+    const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
+    const { holdWave } = await import('../../src/main/update/wave-boundary')
+    const { updateStateFile } = await import('../../src/main/update/state')
+    h.setPaused(true)
+    holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now(), failed: true })
+    wavesGoOn([PROJECT])
+    await h.reported(HELD)
+    await h.work('something else')
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    expect(h.prompts.filter((text) => text.startsWith('worfy was not updated'))).toEqual([])
+  })
+
+  for (const [changed, settings] of [
+    ['Vendor', { defaultVendor: 'codex' }],
+    ['account', { vendorAccounts: { claude: 'work0123456789ab' } }],
+  ] as const) {
+    /** The Project's settings.json names another Vendor or account than the session cut off was started under. */
+    const change = async (): Promise<void> => {
+      // As in the app, where the active Project's is open by now: whether a Run has a claim is asked of Autopilot's module, which the first use loads.
+      const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+      sharedOrchestrators()
+      const accounts = [
+        { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+        { id: 'work0123456789ab', vendor: 'claude', label: 'Work', folder: join(scratch, 'claude-work'), signIn: null, addedAt: '2026-12-09T08:00:00.000Z' },
+      ]
+      writeFileSync(join(data, 'vendor-accounts.json'), JSON.stringify({ version: 1, accounts }))
+      writeFileSync(join(data, PROJECT, 'settings.json'), JSON.stringify({ actionTemplates: DEFAULT_ACTION_TEMPLATES, ...settings }))
+    }
+
+    it(`another ${changed} since: the Orchestrator, closed until now, opens on a new session; no word of the turn cut off goes there, and its queue comes back held (worfy-polish ticket 447)`, async () => {
+      const h = await startAfterRestart(false, { queue: NEXT, beforeRun: change })
+      await h.reported(REPLACED)
+      await h.idle()
+      expect(requests.map((request) => request.resume)).toEqual([undefined])
+      expect(h.prompts).toEqual([])
+      expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+      expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true } }])
+    })
+
+    it(`another ${changed} since, and the pause lifted: the same, the queue once (worfy-polish ticket 447)`, async () => {
+      const h = await startAfterRestart(true, { queue: NEXT, beforeRun: change })
+      await h.reported(HELD)
+      h.setPaused(false)
+      await h.reported(REPLACED)
+      await h.idle()
+      expect(h.prompts).toEqual([])
+      expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+      expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true } }])
+    })
+  }
 
   it('a Run took the Orchestrator before the record is reached: nothing goes into it, and the queue comes back held once it is over (worfy-polish ticket 332)', async () => {
     const h = await startAfterRestart(false, {
@@ -267,7 +412,7 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
         await sharedOrchestrators().setUnattended(PROJECT, true)
       },
     })
-    await h.reported('interrupted: the Orchestrator runs another session now')
+    await h.reported(REPLACED)
     await h.idle()
     expect(h.prompts).toEqual([])
     expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])

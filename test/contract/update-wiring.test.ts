@@ -71,6 +71,8 @@ const waves = vi.hoisted(() => ({
   closed: new Set<string>(),
   /** The Projects whose open Orchestrator a Run has made unattended. */
   unattended: new Set<string>(),
+  /** The Projects whose Waves went on without the Update (wavesGoOn). */
+  wentOn: [] as string[],
 }))
 
 vi.mock('../../src/main/update/wave-boundary', async (importOriginal) => {
@@ -89,6 +91,7 @@ vi.mock('../../src/main/agent/app-orchestrators', () => ({
     liveSession: (projectId: string) => (waves.closed.has(projectId) ? null : { send: () => undefined }),
     isUnattended: (projectId: string) => waves.unattended.has(projectId),
   }),
+  wavesGoOn: (projectIds: readonly string[]) => waves.wentOn.push(...projectIds),
 }))
 
 // Every Project's workflow has one Epic in work: a claimed Ticket of `epic-a`.
@@ -205,6 +208,27 @@ describe('appUpdate()', { shuffle: false }, () => {
       // The wait's end does not say it a second time.
       tell?.('told by the wait')
       expect(restarts.refused?.reason).toEqual(reason)
+    })
+
+    it('the Waves let go without a restart go on through the Orchestrators (worfy-polish ticket 447)', async () => {
+      waves.wentOn.length = 0
+      appUpdate()
+      ;(waves.options[0] as WaveBoundaryOptions).goOn?.(['alpha', 'beta'])
+      await vi.waitFor(() => expect(waves.wentOn).toEqual(['alpha', 'beta']))
+    })
+
+    it('the wait hears of the quit for a restart: the switch turned off then lets nobody go (worfy-polish ticket 447)', () => {
+      expect(waveBoundaryOptions().leaving?.()).toBe(false)
+      const leaving = vi.spyOn(seen.made[0] as Restarts, 'leaving', 'get').mockReturnValue(true)
+      expect(waveBoundaryOptions().leaving?.()).toBe(true)
+      leaving.mockRestore()
+    })
+
+    it('a build set aside makes the wait look: the Orchestrators told of it go on (worfy-polish ticket 447)', () => {
+      const look = vi.spyOn(appUpdate(), 'checkWaveBoundary').mockImplementation(() => undefined)
+      restartsOptions().onDiscard?.()
+      expect(look).toHaveBeenCalledTimes(1)
+      look.mockRestore()
     })
 
     it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {

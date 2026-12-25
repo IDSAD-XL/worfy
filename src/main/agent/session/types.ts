@@ -131,6 +131,11 @@ export interface QueryRequest {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shortcut above
   prompt: AsyncIterable<any>
   cwd: string
+  /**
+   * The id of the Vendor account the Session runs under (SessionLaunch.account): the Limits its events tell of are that
+   * account's, whatever its Project names by then (LimitsByAccount.observe). Absent: a Session that records none.
+   */
+  account?: string | undefined
   /** SDK session id to continue. */
   resume: string | undefined
   /**
