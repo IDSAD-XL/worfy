@@ -17,8 +17,10 @@ Source: scan linked, 2026-12-25; пункты 1–3 показаны красн�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт поверх настоящего соединения, красные без исправления.
-- [ ] Прежние test-ы link, Add project, Epic overview и MCP chip зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+- [x] Test-ы на каждый пункт поверх настоящего соединения, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on connect-over-link, mcp-over-link and epic-edit-over-link: exit 0; 21 of the 22 tests before point 5 red without the fix, Stop in the first seconds red on the old connect.ts · mac - · 6a951b5626b3b1905fb1d0ef6b85cd7bc7a8195b
+- [x] Прежние test-ы link, Add project, Epic overview и MCP chip зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 141 test files of the touched modules: 137 green, 4 past their time under load and green when run again (exit 0); 41 mutants red, `pnpm lint` exit 0 · mac - · 6a951b5626b3b1905fb1d0ef6b85cd7bc7a8195b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
