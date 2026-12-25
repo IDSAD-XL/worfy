@@ -12,7 +12,7 @@ Linked machine видела остаток пароля рядом со слов
 
 ## 2. Detectors читают исходный текст
 
-Code: `src/main/agent/session/masking.ts:701-721` · key lines: 707, 710, 716
+Code: `src/main/agent/session/masking.ts:683-703` · key lines: 689, 692, 698
 
 ```ts
   text(text: string, name?: string): string {
@@ -24,7 +24,7 @@ Code: `src/main/agent/session/masking.ts:701-721` · key lines: 707, 710, 716
     const hidden: Hidden[] = this.found(text)
     if (name !== undefined) hidden.push(...this.foundUnder(name, text))
     if (known) {
-      if (hidesFinds(text, pieces)) hidden.push(...inPieces(this.found(masked), pieces))
+      hidden.push(...inPieces(this.found(masked), pieces))
       if (hidden.length === 0) return masked
       for (const { is, start, end, text: placeholder } of pieces) if (is === 'value') hidden.push({ start, end, placeholder })
     }
@@ -44,26 +44,29 @@ Code: `src/main/agent/session/masking.ts:701-721` · key lines: 707, 710, 716
 - Требование: [Что происходит и что делаем](../issues/437-masking-around-a-known-value-and-in-tool-input.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: остаток пароля вокруг placeholder-а, который написал сам агент, остаётся: исходного текста там нет.
 
-## 3. Второй взгляд, когда известное значение мешало
+## 3. Второй взгляд есть всегда
 
-Code: `src/main/agent/session/masking.ts:618-625` · key lines: 622
+Code: `src/main/agent/session/masking.ts:608-618` · key lines: 613, 615
 
 ```ts
-function hidesFinds(text: string, pieces: readonly Piece[]): boolean {
-  return pieces.some(({ is, start, end }) => {
-    if (is !== 'value') return false
-    const [before, value, after] = [text.slice(Math.max(0, start - 2), start), text.slice(start, end), text.slice(end, end + 2)]
-    if (GLUED_AFTER.test(after) || GLUED_BEFORE.test(before) || STRUCTURE.test(value)) return true
-    return (/\d$/.test(value) && /^ [\d+(]/.test(after)) || (/^[\d+(]/.test(value) && /\d $/.test(before))
-  })
+function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] {
+  const moved: Hidden[] = []
+  let next = 0
+  let at = 0
+  for (const piece of pieces) {
+    const by = piece.start - at
+    at += piece.text.length
+    for (let find = finds[next]; find !== undefined && find.start < at; find = finds[++next]) moved.push({ ...find, start: find.start + by, end: find.end + by })
+  }
+  return moved
 }
 ```
 
-- Что делает: решает, нужен ли ещё один поиск по тексту, где известные значения уже заменены: ключ приклеен к слову, числа стоят в одном ряду, запятая или кавычка ломает строку таблицы.
-- Почему здесь: ticket требует не потерять того, что пряталось раньше, и не замедлить длинную историю больше чем на 10 %.
-- Без него: `nightjar` вплотную перед ключом GitHub открыл бы ключ, который прежний код прятал.
+- Что делает: переносит находки второго поиска, по тексту с placeholder-ами на месте известных значений, на места исходного текста. Второй поиск идёт по каждому тексту, где есть известное значение.
+- Почему здесь: объединять находки двух поисков можно только в одних координатах, а их держит нарезка `pieces`.
+- Без него: `&` в `Smith & Co` заканчивает команду для detector-а, и пароль `mysqldump … -p<password>` ушёл бы открытым. Раньше второй поиск включала догадка по символам вокруг значения, и она такое пропускала.
 - Требование: [Готово, когда](../issues/437-masking-around-a-known-value-and-in-tool-input.md#готово-когда)
-- Риски и пробелы test-ов: сравнение с прежним кодом на 180 000 случайных склеек показало 0,04 % случаев, где прежний код прятал больше; это неестественные склейки вроде таблицы и ключа PEM на одной строке. Скорость: от 0,97 до 1,04 прежней.
+- Риски и пробелы test-ов: текст с известным значением проверяется дважды. История 1,9 MB: без таких текстов 1,03 прежнего времени, со значением в каждой записи 1,73. Это в пределах решения Orchestrator-а от 2026-12-25 (до двух раз).
 
 ## 4. Строка объекта знает свой ключ
 
@@ -111,43 +114,69 @@ function typeUnder(name: string, value: string): ValueType | null {
 
 ## 6. Потерянные own words
 
-Code: `src/main/masking/store.ts:121-131` · key lines: 128, 129
+Code: `src/main/masking/store.ts:122-127` · key lines: 123, 125
 
 ```ts
 function lostWords(file: string, damaged: string, setAside: string): Record<string, string> {
-  let whole = true
-  try {
-    JSON.parse(damaged)
-  } catch {
-    whole = false
-  }
+  const whole = parsed(damaged, z.object({ secrets: z.record(z.string(), z.unknown()) })) !== undefined
   const projects = readdirSync(dirname(dirname(file))).filter((name) => PROJECT_ID_HASH_SUFFIX.test(name))
   const lost = projects.map((id) => `${WORDS}${id}`).filter((key) => !whole || damaged.includes(JSON.stringify(key)))
   return Object.fromEntries(lost.map((key) => [key, JSON.stringify({ lost: setAside })]))
 }
 ```
 
-- Что делает: после того как повреждённый `masking/store.json` отложен, помечает список каждого Project-а потерянным. Если файл всё же целый JSON, помечает только тех, чей список в нём был.
+- Что делает: после того как повреждённый `masking/store.json` отложен, помечает список каждого Project-а потерянным. Если файл всё же целый JSON и записи лежат в `secrets`, помечает только тех, чей список в нём был.
 - Почему здесь: ответ owner-а Q1 от 2026-12-25 распространён на own words; пометка на диске нужна, чтобы отказ пережил перезапуск.
 - Без него: пустой список читался бы как «слов нет», и сообщения уходили бы с именами клиентов.
 - Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
-- Риски и пробелы test-ов: Project, у которого слов не было, тоже один раз попросит Save, если файл не JSON.
+- Риски и пробелы test-ов: Project, у которого слов не было, тоже один раз попросит Save, если по файлу этого не видно.
 
-## 7. Когда текст всё же идёт
+## 7. На месте повреждённого файла всегда что-то лежит
 
-Code: `src/main/projects/settings.ts:216-228` · key lines: 218, 225, 226
+Code: `src/main/link/secrets.ts:108-124` · key lines: 113, 115, 117
 
 ```ts
-export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): ReadMaskingSettings {
+  private startAfter(damaged: string): Record<string, string> {
+    const target = asideName(this.file)
+    const secrets = this.afterSetAside(damaged, basename(target))
+    if (Object.keys(secrets).length === 0) renameSync(this.file, target)
+    else {
+      copyFileSync(this.file, target, constants.COPYFILE_EXCL)
+      try {
+        this.write(secrets)
+      } catch (error) {
+        removeFile(target)
+        throw error
+      }
+    }
+    console.warn(`[${this.owner}] ${this.file} could not be read and was moved to ${basename(target)}; the ${this.owner} secrets start empty`)
+    this.setAsideAs = basename(target)
+    return secrets
+  }
+```
+
+- Что делает: кладёт рядом копию повреждённого файла и одной заменой пишет поверх него пометки. Если записать нельзя, копию убирает, а файл остаётся на месте до следующего чтения.
+- Почему здесь: файл откладывает этот класс, и только он знает, записались ли пометки.
+- Без него: файл сначала переименовывали. Отказ системы на записи или остановка worfy в этот момент оставляли пустое место, и следующее чтение видело «слов нет».
+- Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
+- Риски и пробелы test-ов: остановка между копией и записью оставляет лишнюю копию. Секреты link идут прежним путём: им нечего помечать.
+
+## 8. Когда текст всё же идёт
+
+Code: `src/main/projects/settings.ts:220-233` · key lines: 222, 228, 230
+
+```ts
+export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind, listed = true): ReadMaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
   const lost = masking === undefined ? lostMasking(projectDataDir) : null
-  if (lost !== null) throw new Error(`${lost}. Check Masking in Project settings and press Save`)
+  if (lost !== null) throw new Error(`${lost}. ${saveAgain('Masking', listed)}`)
   const chosen = masking ?? DEFAULT_MASKING
   try {
     return { ...chosen, ownWords: store.words(projectId) }
   } catch (error) {
+    if (error instanceof OwnWordsLost) return { ...chosen, ownWordsLost: `${error.reason}. ${saveAgain('Own words', listed)}` }
     // A file the system refuses for now is read again by the caller (readAgain).
-    if (!(error instanceof OwnWordsLost) && enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
+    if (enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
     return { ...chosen, ownWordsLost: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -155,11 +184,12 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
 
 - Что делает: потерянные слова отдаёт как `ownWordsLost`, и отказ получает только тот, кто их прячет. Отказ системы открыть файл бросает дальше, чтобы его повторил `readAgain` из ticket-а 427.
 - Почему здесь: здесь собираются настройки Project-а; ticket 427 отказывает на этом же месте.
+- Что ещё: Project, который ушёл из списка, получает другой совет (`listed`): нажать Save ему негде.
 - Без него: Project с Masking Off не мог бы отправить ни одного сообщения из-за слов, которые он не прячет.
 - Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
 - Риски и пробелы test-ов: если файл не открывается постоянно, Project на Detect only с включёнными Own words тоже получает отказ.
 
-## 8. Незнакомый уровень не стирается
+## 9. Незнакомый уровень не стирается
 
 Code: `src/main/projects/settings.ts:61-64` · key lines: 62
 
@@ -176,7 +206,7 @@ function writeSettings(projectDataDir: string, settings: ProjectSettings): void 
 - Требование: [Готово, когда](../issues/437-masking-around-a-known-value-and-in-tool-input.md#готово-когда)
 - Риски и пробелы test-ов: копия лежит в папке данных, пока её не удалит человек.
 
-## 9. «Send as is» на карточке вопроса
+## 10. «Send as is» на карточке вопроса
 
 Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 
@@ -194,28 +224,29 @@ Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
 - Требование: [Added by the orchestrator](../issues/437-masking-around-a-known-value-and-in-tool-input.md#added-by-the-orchestrator-2026-12-25)
 - Риски и пробелы test-ов: кнопка проверена в jsdom, не в окне приложения.
 
-## 10. Что сознательно не меняли
+## 11. Что сознательно не меняли
 
 - Прямой путь к модели: сообщения маскируются как раньше.
 - С Masking Off прячутся только значения таблицы Session.
 - `src/shared/masking/detectors.ts`: файл ticket-а 426.
 
-## 11. Как проверено
+## 12. Как проверено
 
-- 117 test-файлов изменённых модулей: exit 0. Десять изменённых test-файлов с `--repeats 9`: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
-- 26 mutant-ов, все красные, среди них снятый отказ для Habit.
+- 106 test-файлов, которые обращаются к изменённым модулям: exit 0. Одиннадцать изменённых test-файлов с `--repeats 9`: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
+- 43 mutant-а, все красные, среди них снятый второй поиск и снятый отказ для Habit.
+- Сравнение с прежним кодом на 180 000 случайных склеек: ни одной, где прежний код прятал больше.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему не хватает искать detector-ами только по исходному тексту?
-Ответ: известное значение может само мешать detector-у: ключ приклеен к слову, и его начало уже не похоже на начало ключа. Без второго поиска такой ключ открылся бы.
-Строки: `src/main/agent/session/masking.ts:618-625`
+Ответ: известное значение само может мешать detector-у: `&` в `Smith & Co` заканчивает команду, запятая ломает строку CSV. По каким символам это случится, заранее не угадать, поэтому второй поиск есть всегда.
+Строки: `src/main/agent/session/masking.ts:608-618`
 
 ### 2. Почему потерянные слова записываются на диск, а не держатся в памяти?
 Ответ: повреждённый файл уже отложен, и после перезапуска на его месте ничего нет. Без пометки следующий запуск прочитал бы «слов нет».
-Строки: `src/main/masking/store.ts:121-131`
+Строки: `src/main/masking/store.ts:122-127`
 
 ### 3. Project с Masking Off, файл own words повреждён. Уйдёт ли сообщение и почему?
 Ответ: уйдёт. Настройки отдаются с `ownWordsLost`, а отказ получает только уровень, который прячет own words.
-Строки: `src/main/projects/settings.ts:216-228`
+Строки: `src/main/projects/settings.ts:220-233`
