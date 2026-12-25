@@ -22,9 +22,9 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
-import { SessionRegistry } from '../../src/main/agent/session'
+import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
-import { MODEL_LINE } from '../../src/main/agent/session/masking'
+import { MODEL_LINE, NOT_SHOWN } from '../../src/main/agent/session/masking'
 import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
 import { projectMaskingSettings, settingsPath } from '../../src/main/projects/settings'
@@ -94,6 +94,7 @@ afterEach(async () => {
     await exited
   }
   children = []
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })
@@ -816,4 +817,35 @@ it('Autopilot: with a damaged settings.json of the Project the Wave does not go,
   expect(h.messages()).toEqual([])
   const why = /Not sent: worfy could not read the Masking settings of the Project: settings\.json was damaged and is kept as settings\.json\.unreadable-/u
   expect(h.state()).toMatchObject({ reason: 'send-failed', message: expect.stringMatching(why) as unknown })
+})
+
+describe('Autopilot when one read of the Masking settings fails (worfy-polish ticket 427)', () => {
+  /** The error of a file another program holds for a moment. */
+  const busy = (): Error => Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' })
+
+  it.each([1, 2])('read %i alone refused by the system: the Wave goes masked, and the run sees its turn end', async (refused) => {
+    let reads = 0
+    const h = faultRun({
+      masking: () => {
+        reads += 1
+        if (reads === refused) throw busy()
+        return SECRETS
+      },
+    })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.kinds(1).includes('wave-finished'), 'Wave 1 to finish', ms(10_000))
+    expect(reads).toBeGreaterThan(refused)
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the run knows its turns by the text that went, not by a second masking of it, which may come out otherwise', async () => {
+    vi.spyOn(Session.prototype, 'agentText').mockReturnValue(NOT_SHOWN)
+    const h = faultRun({ masking: SECRETS })
+    h.launcher.autopilotGateQueue = () => Promise.resolve(`/worfy:gate-queue with ${KEY}`)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().status === 'stopped', 'the run to end after the turn of the gate queue', ms(20_000))
+    expect(h.kinds(1)).toEqual(expect.arrayContaining(['wave-finished', 'gate-queue', 'run-stopped']))
+    expect(h.journal(1).find((event) => event.kind === 'wave-started')).toMatchObject({ text: expect.stringContaining('/epic-wave') as unknown })
+    expect(h.messages().some((text) => text.includes(`/worfy:gate-queue with ${MASKED_KEY}`))).toBe(true)
+  })
 })

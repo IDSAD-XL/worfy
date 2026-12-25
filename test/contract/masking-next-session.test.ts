@@ -15,7 +15,7 @@ import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import { MODEL_LINE } from '../../src/main/agent/session/masking'
-import { hasExited } from '../../src/main/agent/session/process'
+import { hasExited, type ScheduledTurnRefused } from '../../src/main/agent/session/process'
 import { ATTENDED, SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
@@ -450,7 +450,17 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     })
     const start = { cwd: repo, vendor, model: 'default', launch: ATTENDED, text: `nightly check of ${ALICE}`, events: () => undefined }
     const refused = 'Not sent: worfy could not read the Masking settings of the Project: settings.json cannot be read'
-    expect(() => h.nodes.startScheduled(PROJECT, start)).toThrow(refused)
+    let error: unknown
+    try {
+      h.nodes.startScheduled(PROJECT, start)
+    } catch (thrown) {
+      error = thrown
+    }
+    expect(error).toMatchObject({ message: refused })
+    // What the run waits for before it removes the worktree: the process, still being started when the message was refused,
+    // came and went. The fake Claude Code has none.
+    await (error as ScheduledTurnRefused).exited
+    expect(children.map(hasExited)).toEqual(vendor === 'codex' ? [true] : [])
     expect(h.nodes.list(PROJECT)).toEqual([expect.objectContaining({ state: 'closed', error: refused })])
     await vi.waitFor(() => expect(h.registry.list()).toEqual([]), WAIT)
     expect(h.given()).toEqual([])

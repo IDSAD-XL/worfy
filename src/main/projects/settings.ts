@@ -26,10 +26,11 @@ import {
 } from '../../shared/projects/action-templates'
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
-import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
+import { enabledCategories } from '../../shared/masking/categories'
+import { OwnWordsLost, type ReadMaskingSettings } from '../../shared/masking/unreadable'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
-import { copyAside, readJsonFile, setAsideOf, writeJsonFile } from '../storage/json-file'
+import { copyAside, readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
 
 export function settingsPath(projectDataDir: string): string {
   return join(projectDataDir, 'settings.json')
@@ -179,10 +180,28 @@ export function writeProjectWords(store: ProjectWordStore, projectId: string, wo
   return store.words(projectId)
 }
 
+/**
+ * The set-aside settings.json a choice of Masking may be lost with, by its name: one that is no JSON, so nobody can say
+ * what stood there, or one with a `masking` field. Null when none lies there: a file set aside for another reason, with
+ * no choice in it, loses none.
+ */
+function lostChoice(projectDataDir: string): string | null {
+  const holdsChoice = (name: string): boolean => {
+    const text = readFileSync(join(projectDataDir, name), 'utf8')
+    try {
+      const saved: unknown = JSON.parse(text)
+      return typeof saved === 'object' && saved !== null && 'masking' in saved
+    } catch {
+      return true
+    }
+  }
+  return setAsidesOf(settingsPath(projectDataDir)).find(holdsChoice) ?? null
+}
+
 /** How the choice of Masking was lost, when settings.json, read just now, gives none; null when none was made. */
 function lostMasking(projectDataDir: string): string | null {
   if (unknownMasking(projectDataDir)) return 'settings.json holds a level, a category or a mode this version of worfy does not know'
-  const setAside = setAsideOf(settingsPath(projectDataDir))
+  const setAside = lostChoice(projectDataDir)
   return setAside === null ? null : `settings.json was damaged and is kept as ${setAside}`
 }
 
@@ -190,17 +209,21 @@ function lostMasking(projectDataDir: string): string | null {
  * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
  * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03). Throws
  * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
- * Project with no choice saved, not for one whose choice is lost. So until Masking is saved again (worfy-polish ticket 427).
- * Own words that cannot be read are `ownWordsLost`: a Project that hides none goes on (worfy-polish ticket 437).
+ * Project with no choice saved, not for one whose choice is lost (lostMasking). So until Masking is saved again
+ * (worfy-polish ticket 427). Own words that are lost, or that this Project does not hide and cannot be read, are
+ * `ownWordsLost`: what hides none of them goes on (worfy-polish ticket 437).
  */
 export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): ReadMaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
   const lost = masking === undefined ? lostMasking(projectDataDir) : null
   if (lost !== null) throw new Error(`${lost}. Check Masking in Project settings and press Save`)
+  const chosen = masking ?? DEFAULT_MASKING
   try {
-    return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
+    return { ...chosen, ownWords: store.words(projectId) }
   } catch (error) {
-    return { ...(masking ?? DEFAULT_MASKING), ownWordsLost: error instanceof Error ? error.message : String(error) }
+    // A file the system refuses for now is read again by the caller (readAgain).
+    if (!(error instanceof OwnWordsLost) && enabledCategories(chosen.level, chosen.categories).has('ownWords')) throw error
+    return { ...chosen, ownWordsLost: error instanceof Error ? error.message : String(error) }
   }
 }
 

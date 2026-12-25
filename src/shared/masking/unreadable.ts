@@ -11,6 +11,15 @@ export interface ReadMaskingSettings extends MaskingSettings {
   ownWordsLost?: string
 }
 
+/** Why the own word list of a Project is not known, until it is saved again. */
+export class OwnWordsLost extends Error {
+  /** `setAside`: the name the damaged store file is kept under; null: the entry alone is broken. */
+  constructor(setAside: string | null) {
+    super(`${setAside === null ? 'the own words in masking/store.json could not be read' : `masking/store.json, which keeps the own words, was damaged and is kept as ${setAside}`}. Check Own words in Project settings and press Save`)
+    this.name = 'OwnWordsLost'
+  }
+}
+
 /** How the refusal starts, before the reason. */
 export const NOT_MASKED = 'Not sent: worfy could not read the Masking settings of the Project'
 

@@ -46,7 +46,9 @@ changes its Masking in Project settings. A choice saved there stays, Off include
 **Settings that cannot be read.** When the Project's settings file is damaged or cannot be opened, nothing says what to
 hide, and no message goes to the agent as if there were nothing. The refusal starts with `Not sent: worfy could not read
 the Masking settings of the Project` and gives the reason. A Project that never saved a choice is not this case: it goes
-by its default.
+by its default. Nor is a file another program holds for a moment, as an antivirus on Windows does: worfy reads it again a
+few times within 150 ms, and refuses only when that fails too. The file with the own words is read in the same way. It never goes by the settings it read last, which may hide
+less than the ones on disk.
 
 - **A message from the input field** comes back into the field, under the refusal and a «Send as is» button. The button
   sends that whole message without Masking; a placeholder in it stays closed unless the person had opened it. The next
@@ -59,13 +61,17 @@ by its default.
   "Send queued" tries again.
 - **A turn worfy sends itself** does not go: nobody is there to press the button. The chat of the Session says why. An
   Autopilot run stops with the reason, the continuation after a Limits wait is not sent, and a run of a Schedule fails
-  with the reason and closes the Session it had started.
+  with the reason: it closes the Session it had started, and removes the worktree once the Session's process is gone.
 - **A Linked machine** reads «Not shown here: worfy could not mask this text» in place of every text of a Session, and
-  of its own refused message only the first words, without the reason. The windows of this Machine show the history as before.
+  of its own refused message only the first words, without the reason. Each event and open request still arrives: its
+  fields and worfy's own words are as they were, and a key the agent or a person wrote (in the input of a tool, a question
+  over its answer) is `Not shown 1`, `Not shown 2`, … in its object. The windows of this Machine show the history as before.
 
 worfy sets a damaged settings file aside as `settings.json.unreadable-<time>`, beside its place, and the choice in it is
 lost until the person looks at Masking in Project settings and presses Save. Until then the messages of that Project do
-not go, after a restart of worfy too. What worfy itself writes into the settings meanwhile is no such choice.
+not go, after a restart of worfy too. What worfy itself writes into the settings meanwhile is no such choice. A choice
+counts as lost while the settings hold none and a file set aside is no JSON, so nobody can say what stood there, or has a
+`masking` field. One set aside for another reason, with no Masking in it, stops nothing.
 
 A level, a category or a mode this version of worfy does not know, written by a later version or by hand, is a choice too,
 and nobody can read it: the messages are refused in the same way, and Project settings show the default until a Save. The
@@ -327,8 +333,9 @@ when it is shorter than eight characters.
   keeps such tables, for when it comes back.
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it the Project goes by «Secrets». So a Project
-  connected before the default changed gets it with nothing rewritten on disk. After a damaged file was set aside a Save
-  in Project settings writes the default out: that tells a choice from a lost one.
+  connected before the default changed gets it with nothing rewritten on disk. After a choice was
+  lost, with a damaged file or one this version cannot read, a Save in Project settings writes the default out: that tells a
+  choice from a lost one.
 - **Forms of a command line.** Beside the detectors, a few patterns shared with Terminal AI find a password in a URL
   with no user (`redis://:…@host`), in `curl -uuser:…`, `curl -su user:…` and in quotes after `curl -u user:` or
   `mysql -p`, the word after a scheme such as `Authorization: ApiKey …`, and a value with an escaped character

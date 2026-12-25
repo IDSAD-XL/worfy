@@ -4,9 +4,11 @@
 // - a damaged settings.json, one worfy has set aside as damaged before, and one that cannot be opened refuse the
 //   message with the reason; «Send as is» sends it; a Project that never saved a choice goes by its default;
 // - a Save in Project settings is a choice again, the default left as it stands included;
+// - a file set aside with no choice in it loses none: the Project goes by its default;
+// - one read the system refuses stops nothing: a message, a queued one and an event for a Linked machine go masked;
 // - a message queued before waits, held, and the chat says why; so does the chat for a message of worfy's own;
 // - a Linked machine reads that the history is not shown, and why its message did not go without the reason, which names
-//   a file of this Machine;
+//   a file of this Machine; an event of every type reaches it all the same, with each text and each free key hidden;
 // - the own words lost with a damaged masking/store.json refuse the same way, until they are saved again, and so does a
 //   level of a later build (worfy-polish ticket 437);
 // - a Habit goes with no prompt that Masking could not check, the prompt sent as it is included.
@@ -14,6 +16,7 @@
 // continuation after the Limits in orchestrator-continue.test.ts, and in the input field in masking-input-field.test.tsx.
 // The key is put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { execFileSync } from 'node:child_process'
+import type * as NodeFs from 'node:fs'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,12 +24,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FakeCall } from '../../src/main/agent/fake-query'
 import type { Session, SessionRegistry } from '../../src/main/agent/session'
 import type { StoredProject } from '../../src/main/projects/store'
-import type { AgentEvent } from '../../src/shared/agent/events'
+import { agentEvent, openRequestEvent, type AgentEvent, type OpenRequestEvent } from '../../src/shared/agent/events'
+import { agentControls, agentMcp } from '../../src/shared/ipc/agent'
+import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
+/** Called with each file before it is read; one that throws is a read the system refuses. */
+const disk = vi.hoisted(() => ({ reading: null as ((path: string) => void) | null }))
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof NodeFs>()
+  const readFileSync = ((...args: Parameters<typeof fs.readFileSync>) => {
+    disk.reading?.(String(args[0]))
+    return fs.readFileSync(...args)
+  }) as typeof fs.readFileSync
+  return { ...fs, readFileSync, default: { ...fs, readFileSync } }
+})
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getVersion: () => '1.2.3', on: (event: string, listener: () => void) => void (event === 'will-quit' && electron.quit.push(listener)) },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -105,6 +120,17 @@ async function running() {
   }
 }
 
+/** The system refuses to open settings.json, or the file `at`, the next `times` times; how many times it did. */
+function refuseReads(times: number, code = 'EBUSY', at = file): () => number {
+  let refused = 0
+  disk.reading = (path) => {
+    if (path !== at || refused >= times) return
+    refused += 1
+    throw Object.assign(new Error(`${code}: resource busy or locked, open`), { code })
+  }
+  return () => refused
+}
+
 /** Why `go` was refused; fails when it was not. */
 function refusal(go: () => unknown): string {
   try {
@@ -138,6 +164,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  disk.reading = null
   for (const quit of electron.quit.splice(0)) quit()
   for (const registry of registries) registry.closeAll()
   vi.restoreAllMocks()
@@ -212,6 +239,64 @@ describe("a person's message", () => {
     await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
     expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
   })
+
+  it.each(['EBUSY', 'EPERM', 'EMFILE'])('goes masked when one read is refused with %s: the next one gives the settings', async (code) => {
+    const h = await running()
+    const refused = refuseReads(1, code)
+    h.session.send(TEXT)
+    expect(refused()).toBe(1)
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
+  it('does not go while the system goes on refusing the file, whatever was read before', async () => {
+    const h = await running()
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    refuseReads(Infinity)
+    expect(refusal(() => h.session.send(TEXT))).toContain(`${REFUSED}: EBUSY`)
+    expect(h.sent()).toHaveLength(1)
+  })
+})
+
+describe('a settings.json set aside long ago, beside a whole one without a choice of Masking', () => {
+  /** Leaves `content` set aside; settings.json itself was saved again since, with no choice. */
+  const setAside = async (content: string): Promise<void> => {
+    const { readProjectSettings, writeProjectSettings } = await settingsModule()
+    const dir = await dataDir()
+    writeProjectSettings(dir, readProjectSettings(dir))
+    writeFileSync(`${file}.unreadable-2026-10-05T01-02-03-004Z`, content)
+  }
+
+  it.each([
+    ['a value this version refused', JSON.stringify({ actionTemplates: 5, autoArchive: 'soon' })],
+    ['no record at all', '[]'],
+  ])('holds no choice, only %s: a message goes masked by the default', async (_what, content) => {
+    await setAside(content)
+    const h = await running()
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+    // Nor does a Save of another setting write a choice nobody made.
+    await save()
+    expect((await settingsModule()).readProjectSettings(await dataDir()).masking).toBeUndefined()
+  })
+
+  it.each([
+    ['holds a choice', JSON.stringify({ masking: { level: 'allPersonal', mode: 'mask' }, actionTemplates: 5 })],
+    ['holds a choice this version does not know', JSON.stringify({ masking: 'everything' })],
+    ['is no JSON', '{"masking": {"level": "allPers'],
+    ['is empty', ''],
+  ])('%s: a message does not go until a Save, another file set aside later or not', async (_what, content) => {
+    await setAside(content)
+    writeFileSync(`${file}.unreadable-2026-11-05T01-02-03-004Z`, '{}')
+    const h = await running()
+    expect(refusal(() => h.session.send(TEXT))).toMatch(DAMAGED)
+    expect(refusal(() => h.session.send(TEXT))).toContain('settings.json.unreadable-2026-10-05T01-02-03-004Z')
+    await save()
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
+  })
 })
 
 describe('a message nobody presses «Send as is» for', () => {
@@ -236,6 +321,18 @@ describe('a message nobody presses «Send as is» for', () => {
     await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
     expect(h.sent()[1]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
     expect(h.session.queued()).toMatchObject({ items: [], paused: false })
+  })
+
+  it('one queued before goes masked when one read is refused as its turn comes: the queue is not held', async () => {
+    const h = await running()
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(TEXT)).toBe('queued')
+    const refused = refuseReads(1)
+    await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
+    expect(refused()).toBe(1)
+    expect(h.sent()[1]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+    expect(h.session.queued()).toMatchObject({ items: [], paused: false })
+    expect(h.notices().filter((text) => text.includes(REFUSED))).toEqual([])
   })
 
   it('one the person queued with «Send as is» goes: nothing of the settings is asked for it', async () => {
@@ -368,6 +465,16 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
     expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
   })
 
+  it('a file the system refuses once is read again: the message goes masked', async () => {
+    await restart()
+    const h = await running()
+    const refused = refuseReads(1, 'EBUSY', store())
+    h.session.send(TEXT)
+    expect(refused()).toBe(1)
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
+    expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
   it('«Always mask» starts no new list over the lost one', async () => {
     await damageStore()
     expect(() => app.appSessionMasking().addOwnWord?.(repo, 'Orion')).toThrow('Check Own words in Project settings and press Save')
@@ -410,5 +517,232 @@ describe('a Habit with an own word in it (worfy-polish ticket 437)', () => {
     await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
     expect(h.sent()).toEqual([TEXT])
     expect(h.habits()).toEqual([null])
+  })
+})
+
+/** What a person or the agent wrote: a path, a name, the name of a variable. None of it may stand in what a Linked machine gets. */
+const OWN = { path: '/srv/kestrel/plan.md', words: 'Tell Kestrel', variable: 'KESTREL_PIN' }
+const REF = '0a'.repeat(32)
+/** A tool's input as an MCP server takes it: its keys are the agent's, at any depth. */
+const INPUT = { command: OWN.words, env: { [OWN.variable]: '1', PATH: OWN.path }, files: { [OWN.path]: [{ [OWN.words]: true }], '/srv/kestrel/b.md': null } }
+const ATTACHMENTS = [
+  { kind: 'image' as const, name: 'kestrel.png', mediaType: 'image/png' as const, ref: REF },
+  { kind: 'file' as const, name: 'kestrel.md', ext: 'md', size: 3 },
+]
+/** An event of every type, with every field its schema has: a type or a field added later fails here until it is in. */
+const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } = {
+  prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS },
+  queue: { type: 'queue', at: 1, items: [{ id: 'q1', text: OWN.words, run: 'r1' }], paused: true },
+  settings: { type: 'settings', at: 1, settings: { model: 'claude-opus-5-6', effort: 'high', permissionMode: 'plan' } },
+  context: {
+    type: 'context',
+    at: 1,
+    usage: {
+      percentage: 1,
+      totalTokens: 1,
+      windowTokens: 1,
+      autoCompactThreshold: null,
+      autoCompactEnabled: true,
+      breakdown: { parts: [{ part: 'mcp_tools', name: 'MCP tools', tokens: 1, items: [{ name: OWN.words, tokens: 1, items: [{ name: OWN.path, tokens: 1 }] }] }], freeTokens: 1 },
+    },
+  },
+  cache: { type: 'cache', at: 1, source: 'resume', contextTokens: 1, warm: null, sinceLastResponseMs: 1, lifetime: '5m', model: 'claude-opus-5-6' },
+  mcp: { type: 'mcp', at: 1, servers: [{ name: 'kestrel', status: 'failed', tools: 1, error: OWN.words, source: 'integration', sourceWord: OWN.words, label: OWN.words, integrationId: 'i1', note: OWN.words, actions: ['reconnect', 'turn-off'] }] },
+  narration: { type: 'narration', at: 1, lines: [OWN.words, OWN.path], first: 0 },
+  permission_request: {
+    type: 'permission_request',
+    at: 1,
+    requestId: 'p1',
+    subject: OWN.words,
+    toolName: 'mcp__kestrel__run',
+    toolUseId: 't1',
+    input: INPUT,
+    title: OWN.words,
+    description: OWN.words,
+    blockedPath: OWN.path,
+    suggestions: [{ type: 'addRules', destination: OWN.path }],
+    options: [{ id: 'allow', label: OWN.words, kind: 'allow' }, { id: 'deny', label: 'Deny', kind: 'deny' }],
+    parked: { rule: 'push', targets: [OWN.path] },
+    productWrite: { path: OWN.path, folder: OWN.path },
+    background: true,
+  },
+  permission_resolved: { type: 'permission_resolved', at: 1, requestId: 'p1', decision: 'allow' },
+  question_request: {
+    type: 'question_request',
+    at: 1,
+    requestId: 'u1',
+    toolUseId: 't2',
+    questions: [{ question: OWN.words, header: 'Kestrel', multiSelect: false, options: [{ label: OWN.words, description: OWN.path, preview: OWN.words }, { label: 'No', description: '', preview: null }] }],
+    background: true,
+  },
+  question_resolved: { type: 'question_resolved', at: 1, requestId: 'u1', outcome: 'answered', answers: { [OWN.words]: OWN.path, [OWN.path]: OWN.words } },
+  refused_dialog: { type: 'refused_dialog', at: 1, dialog: 'card_ask', subject: OWN.words, message: OWN.words, agent: OWN.words, reason: OWN.words },
+  auto_approval: { type: 'auto_approval', at: 1, mode: 'on', outcome: 'park-answered', rule: 'push', tool: 'Bash', targets: [OWN.path], command: OWN.words, agent: OWN.words, reason: OWN.words, answer: 'allow' },
+  init: {
+    type: 'init',
+    at: 1,
+    sdkSessionId: 'conversation-1',
+    model: 'claude-opus-5-6',
+    permissionMode: 'plan',
+    apiKeySource: 'none',
+    cwd: OWN.path,
+    claudeCodeVersion: '1',
+    slashCommands: ['kestrel'],
+    plugins: [{ name: 'kestrel', path: OWN.path }],
+    pluginErrors: [{ plugin: 'kestrel', type: 'manifest', message: OWN.words }],
+  },
+  renamed: { type: 'renamed', at: 1, from: 'conversation-0', newConversation: true },
+  account: { type: 'account', at: 1, loggedIn: true, subscriptionType: 'max', apiProvider: null, tokenSource: OWN.words },
+  text: { type: 'text', at: 1, text: OWN.words, messageId: 'm1', parentToolUseId: 't1', synthetic: false, recordUuid: 'u1' },
+  thinking: { type: 'thinking', at: 1, text: OWN.words, messageId: 'm1', parentToolUseId: null },
+  // Two lines: the last one waits for the rest of the block.
+  delta: { type: 'delta', at: 1, kind: 'text', text: `${OWN.words}\n${OWN.path}\n`, parentToolUseId: null },
+  tool_use: { type: 'tool_use', at: 1, id: 't1', name: 'mcp__kestrel__run', input: INPUT, parentToolUseId: null, messageId: 'm1' },
+  tool_result: { type: 'tool_result', at: 1, toolUseId: 't1', content: OWN.words, isError: false, parentToolUseId: null },
+  hook: { type: 'hook', at: 1, hookEvent: 'Stop', hookName: OWN.path, exitCode: 1, outcome: 'error', stdout: OWN.words, stderr: OWN.words },
+  notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words },
+  subagent: {
+    type: 'subagent',
+    at: 1,
+    phase: 'finished',
+    taskId: 'k1',
+    toolUseId: 't1',
+    description: OWN.words,
+    subagentType: OWN.words,
+    status: 'completed',
+    summary: OWN.words,
+    result: OWN.words,
+    isBackgrounded: true,
+    taskType: 'local_agent',
+    ambient: null,
+    reason: OWN.words,
+  },
+  background_tasks_changed: { type: 'background_tasks_changed', at: 1, tasks: [{ taskId: 'k1', taskType: 'local_bash', description: OWN.words, ambient: false }] },
+  task_activity: { type: 'task_activity', at: 1, taskId: 'k1', backgrounded: true },
+  alive: { type: 'alive', at: 1, hook: { id: 'h1', phase: 'running' } },
+  quiet: { type: 'quiet', at: 1, quietSince: 1 },
+  background_tasks: { type: 'background_tasks', at: 1, tasks: [{ taskId: 'k1', taskType: null, description: OWN.words }] },
+  command: { type: 'command', at: 1, name: '/kestrel', args: OWN.path },
+  title: { type: 'title', at: 1, source: 'ai', title: OWN.words },
+  limits: {
+    type: 'limits',
+    at: 1,
+    vendor: 'claude',
+    windows: [{ vendor: 'claude', provider: 'p1', id: 'five_hour', label: '5-hour', usedPercent: 1, windowMinutes: 300, resetsAt: 1, state: 'ok', receivedAt: 1, source: 'event' }],
+    status: { text: OWN.words, state: 'warning', windowId: 'five_hour', resetsAt: 1 },
+  },
+  limit_reached: { type: 'limit_reached', at: 1, vendor: 'claude', windowId: 'five_hour', resetsAt: 1, reason: 'window' },
+  status: { type: 'status', at: 1, status: OWN.words, permissionMode: 'plan' },
+  commands: { type: 'commands', at: 1, slashCommands: ['kestrel'] },
+  result: {
+    type: 'result',
+    at: 1,
+    subtype: 'success',
+    isError: false,
+    error: OWN.words,
+    text: OWN.words,
+    costUsd: 1,
+    durationMs: 1,
+    numTurns: 1,
+    usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 1, cacheReadInputTokens: 1 },
+    terminalReason: OWN.words,
+    interrupted: false,
+  },
+  state: { type: 'state', at: 1, state: 'busy', error: OWN.words },
+  unknown: { type: 'unknown', at: 1, sdkType: 'rate_limit_event' },
+}
+
+/**
+ * The fields whose keys no schema names: the input of a tool is what the agent wrote (of an MCP server, whatever the
+ * server takes: paths, variables of a person), and `answers` goes by the text of each question. Every other key of an
+ * event comes from its schema, so from worfy.
+ */
+const FREE_KEYED: ReadonlySet<string> = new Set(['input', 'answers'])
+
+/** `value` with nothing but its keys, those in a field of FREE_KEYED by the stand-in of their place. */
+function keysOf(value: unknown, free = false): unknown {
+  if (Array.isArray(value)) return value.map((each) => keysOf(each, free))
+  if (typeof value !== 'object' || value === null) return null
+  return Object.entries(value).map(([key, each], at) => [free ? `Not shown ${at + 1}` : key, keysOf(each, free || FREE_KEYED.has(key))])
+}
+
+/** `value` as a Linked machine got it, with nothing but its keys. */
+const shownKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(shownKeys)
+  if (typeof value !== 'object' || value === null) return null
+  return Object.entries(value).map(([key, each]) => [key, shownKeys(each)])
+}
+
+describe('an event for a Linked machine', () => {
+  /** What a Linked machine gets of `event` of a new Session; `before` runs once the Session stands. */
+  async function heardOf(event: AgentEvent, before: () => void): Promise<unknown[]> {
+    const { everyClientSink } = await import('../../src/main/agent/client-events')
+    const h = await running()
+    const heard: unknown[] = []
+    const client = { id: 'link:alpha/1', isDestroyed: () => false, send: (channel: string, payload: unknown) => void heard.push({ channel, payload }) }
+    before()
+    everyClientSink((send) => send(client as never), () => h.registry)(h.session.id, event)
+    return heard.map((each) => {
+      const { channel, payload } = each as { channel: string; payload: { sessionId: string; event: unknown } }
+      expect({ channel, sessionId: payload.sessionId }).toEqual({ channel: `${IPC_CHANNEL_PREFIX}agent.event`, sessionId: h.session.id })
+      return payload.event
+    })
+  }
+
+  it('has a sample of every type here, with every field of its schema', () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(agentEvent.options.map((option) => option.shape.type.value).sort())
+    for (const option of agentEvent.options) {
+      const sample = SAMPLES[option.shape.type.value]
+      expect(Object.keys(sample).sort()).toEqual(Object.keys(option.shape).sort())
+      expect(agentEvent.parse(sample)).toEqual(sample)
+    }
+  })
+
+  it.each(Object.values(SAMPLES).map((sample) => [sample.type, sample] as const))('%s arrives whole with settings that cannot be read, and nothing a person or the agent wrote is open in it', async (_type, sample) => {
+    const [shown, ...more] = await heardOf(sample, damage)
+    expect(more).toEqual([])
+    // A text being written stands for lines that may go out, and none may: the `text` event that ends it says it is not shown.
+    if (sample.type === 'delta') return expect(shown).toBeUndefined()
+    // As the window of the Linked machine takes it: an event its schema refuses is dropped.
+    expect(agentEvent.parse(shown)).toEqual(shown)
+    expect(shownKeys(shown)).toEqual(keysOf(agentEvent.parse(sample)))
+    expect(JSON.stringify(shown)).not.toMatch(/kestrel/iu)
+  })
+
+  it.each(Object.values(SAMPLES).map((sample) => [sample.type, sample] as const))('%s arrives with its text masked when one read of the settings is refused', async (_type, sample) => {
+    const [shown, ...more] = await heardOf(sample, () => void refuseReads(1))
+    expect(more).toEqual([])
+    expect(agentEvent.parse(shown)).toEqual(shown)
+    expect(JSON.stringify(shown)).not.toMatch(/Kestrel|Not shown/u)
+  })
+
+  it('the open requests, the controls and the MCP servers it asks for answer too', async () => {
+    const { CONTROLS_SHAPE, maskedForLinked, MCP_ANSWER_SHAPE, requestsForLinked } = await import('../../src/main/agent/client-events')
+    const h = await running()
+    const requests: OpenRequestEvent[] = [SAMPLES.permission_request, SAMPLES.question_request]
+    vi.spyOn(h.session, 'openRequests').mockReturnValue(requests)
+    const controls = { settings: SAMPLES.settings.settings, queue: { items: SAMPLES.queue.items, paused: true }, quietSince: 1 }
+    const servers = { servers: SAMPLES.mcp.servers }
+    damage()
+    const asked = requestsForLinked(h.registry, h.session)
+    expect(asked.map((each) => openRequestEvent.parse(each))).toEqual(asked)
+    expect(asked.map(shownKeys)).toEqual(requests.map((each) => keysOf(each)))
+    const answers = [maskedForLinked(h.registry, h.session, controls, CONTROLS_SHAPE), maskedForLinked(h.registry, h.session, servers, MCP_ANSWER_SHAPE)] as const
+    expect(agentControls.output.parse(answers[0])).toEqual(answers[0])
+    expect(agentMcp.output.parse(answers[1])).toEqual(answers[1])
+    expect(answers.map(shownKeys)).toEqual([controls, servers].map((each) => keysOf(each)))
+    expect(JSON.stringify([asked, answers])).not.toMatch(/kestrel/iu)
+  })
+
+  it('reads the file again without waiting once it was refused for good, so events of a turn hold nothing up', async () => {
+    const { settingsForLinked } = await import('../../src/main/agent/session/masking')
+    const refused = (): never => {
+      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+    }
+    expect(() => settingsForLinked(refused)).toThrow('EBUSY')
+    const from = performance.now()
+    for (let count = 0; count < 100; count += 1) expect(() => settingsForLinked(refused)).toThrow('EBUSY')
+    // One wait is 150 ms: a hundred of them would be 15 s.
+    expect(performance.now() - from).toBeLessThan(ms(1_500))
   })
 })

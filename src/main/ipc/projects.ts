@@ -43,6 +43,7 @@ import {
   projectsSettingsSet,
   type ProjectsState,
 } from '../../shared/ipc/projects'
+import { OwnWordsLost } from '../../shared/masking/unreadable'
 import { defaultProjectSettings } from '../../shared/projects/action-templates'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
@@ -59,7 +60,6 @@ import { currentHarness, harnessHomes, locateHarness, profileRegistryFiles, scri
 import { harnessScriptEnv } from '../harness/script-env'
 import { layoutStore } from '../layout/store'
 import { isRemoteCall, localProjectRefusal, setLocalProjects } from '../link/caller'
-import { OwnWordsLost } from '../masking/store'
 import { browseFolder } from '../projects/browse'
 import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../projects/connect'
 import { projectHolds } from '../projects/holds'

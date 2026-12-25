@@ -27,6 +27,7 @@ import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { OwnWordsLost } from '../../shared/masking/unreadable'
 import { PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, type ListedSecretStore } from '../link/secrets'
@@ -110,15 +111,6 @@ function parsed<T extends z.ZodType>(text: string | undefined, schema: T): z.out
     return result.success ? result.data : undefined
   } catch {
     return undefined
-  }
-}
-
-/** Why the own word list of a Project is not known, until it is saved again. */
-export class OwnWordsLost extends Error {
-  /** `setAside`: the name the damaged store file is kept under; null: the entry alone is broken. */
-  constructor(setAside: string | null) {
-    super(`${setAside === null ? 'the own words in masking/store.json could not be read' : `masking/store.json, which keeps the own words, was damaged and is kept as ${setAside}`}. Check Own words in Project settings and press Save`)
-    this.name = 'OwnWordsLost'
   }
 }
 

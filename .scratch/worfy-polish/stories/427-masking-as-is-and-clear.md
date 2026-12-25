@@ -37,10 +37,10 @@ Code: `src/shared/masking/placeholders.ts:99-107` · key lines: 100, 101, 104
 Code: `src/main/agent/session/masking.ts:178-181` · key lines: 180
 
 ```ts
+/** `text` with the first placeholder of its value in place of each one that `reveal` leaves closed: the model knows one value by one. */
 function firstOnes(text: string, reveal: readonly string[] | undefined, table: PlaceholderTable): string {
   const open = opens(reveal, table)
   return text.replace(PLACEHOLDER, (placeholder) => (open(placeholder) ? placeholder : table.first(placeholder)))
-}
 ```
 
 - Что делает: в сообщении заменяет каждый закрытый placeholder первым placeholder-ом его значения, а открытые «Send as is» не трогает.
@@ -51,7 +51,7 @@ function firstOnes(text: string, reveal: readonly string[] | undefined, table: P
 
 ## 4. Другая беседа снова получает строку
 
-Code: `src/main/agent/session/masking.ts:771-776` · key lines: 774, 775
+Code: `src/main/agent/session/masking.ts:796-801` · key lines: 799, 800
 
 ```ts
   turnBegan(id: string | null, another = false): void {
@@ -70,13 +70,13 @@ Code: `src/main/agent/session/masking.ts:771-776` · key lines: 774, 775
 
 ## 5. Настройки не читаются — текст не уходит
 
-Code: `src/main/agent/session/masking.ts:945-958` · key lines: 950, 951
+Code: `src/main/agent/session/masking.ts:970-983` · key lines: 973, 975
 
 ```ts
   private settingsNow(override?: MaskingOverride): MaskingSettings | null {
     let settings: MaskingSettings | null
     try {
-      settings = this.deps.settings(this.cwd, this.memory)
+      settings = readAgain(() => this.deps.settings(this.cwd, this.memory))
     } catch (error) {
       if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
@@ -95,26 +95,70 @@ Code: `src/main/agent/session/masking.ts:945-958` · key lines: 950, 951
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: вставка в поле при этом остаётся исходным текстом: отказ приходит при отправке.
 
-## 6. Повреждённый файл не превращается в настройки по умолчанию
+## 6. Файл занят на мгновение — ещё не отказ
 
-Code: `src/main/projects/settings.ts:171-176` · key lines: 173, 174
+Code: `src/main/storage/json-file.ts:71-81` · key lines: 76, 77
 
 ```ts
+export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } = {}): T {
+  for (const pause of AGAIN_MS) {
+    try {
+      return read()
+    } catch (error) {
+      if (!refusedBySystem(error)) throw error
+      if (wait) sleep(pause)
+    }
+  }
+  return read()
+}
+```
+
+- Что делает: читает файл до пяти раз с паузами 10, 20, 40 и 80 ms, если отказала система. Ошибку о содержимом файла не повторяет.
+- Почему здесь: на Windows антивирус держит файл доли секунды; `src/main/settings/store.ts` по той же причине не считает такой файл испорченным и читает его снова при следующем вызове. Общий код чтения JSON лежит здесь.
+- Без него: одно неудачное чтение останавливало бы Autopilot и держало бы очередь, хотя следующее прошло бы.
+- Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: паузы синхронные, main в это время стоит, до 150 ms. Для событий Linked machine после неудачи пауз нет 5 секунд.
+
+## 7. Потерянный выбор не превращается в настройки по умолчанию
+
+Code: `src/main/projects/settings.ts:170-195` · key lines: 175, 177, 180, 192, 193
+
+```ts
+function lostChoice(projectDataDir: string): string | null {
+  const holdsChoice = (name: string): boolean => {
+    const text = readFileSync(join(projectDataDir, name), 'utf8')
+    try {
+      const saved: unknown = JSON.parse(text)
+      return typeof saved === 'object' && saved !== null && 'masking' in saved
+    } catch {
+      return true
+    }
+  }
+  return setAsidesOf(settingsPath(projectDataDir)).find(holdsChoice) ?? null
+}
+
+/**
+ * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
+ * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03). Throws
+ * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
+ * Project with no choice saved, not for one whose choice is lost (lostChoice). So until Masking is saved again
+ * (worfy-polish ticket 427).
+ */
 export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): MaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
-  const lost = masking === undefined ? setAsideOf(settingsPath(projectDataDir)) : null
+  const lost = masking === undefined ? lostChoice(projectDataDir) : null
   if (lost !== null) throw new Error(`settings.json was damaged and is kept as ${lost}. Check Masking in Project settings and press Save`)
   return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
 }
 ```
 
-- Что делает: если выбора Masking в файле нет, а рядом лежит отложенный повреждённый `settings.json`, считает выбор потерянным и называет файл.
+- Что делает: если выбора Masking в файле нет, а рядом лежит отложенный `settings.json`, где не JSON или есть поле `masking`, считает выбор потерянным и называет файл.
 - Почему здесь: ticket просит отличать повреждённый файл. Чтение JSON откладывает такой файл само и отвечает «ничего не сохранено», поэтому до `settingsNow` ошибка не доходила.
 - Без него: Project с уровнем «All personal» после повреждения файла молча работал бы на «Secrets».
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: старый отложенный файл в Project-е без сохранённого выбора тоже остановит сообщения до первого Save в Project settings.
+- Риски и пробелы test-ов: отложенный файл, где не JSON, остановит сообщения и тогда, когда выбора в нём не было: сказать это по нему уже нельзя.
 
-## 7. Очередь ждёт, а не теряет сообщение
+## 8. Очередь ждёт, а не теряет сообщение
 
 Code: `src/main/agent/session.ts:1340-1347` · key lines: 1342, 1344, 1345
 
@@ -135,7 +179,62 @@ Code: `src/main/agent/session.ts:1340-1347` · key lines: 1342, 1344, 1345
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: попробовать снова может только человек, кнопкой «Send queued».
 
-## 8. Кнопка «Send as is» рядом с отказом
+## 9. Autopilot узнаёт свой ход по тексту, который ушёл
+
+Code: `src/main/actions/launch.ts:598-601` · key lines: 599, 601
+
+```ts
+    let given = text
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
+    this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
+    return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
+```
+
+- Что делает: берёт замаскированный текст Wave из самого `send`.
+- Почему здесь: по этому тексту run находит начало своего хода в событии `prompt`. Второе чтение настроек могло дать другой текст.
+- Без него: run не нашёл бы своего хода и остался бы `running` навсегда.
+- Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: строка journal-а о ходе gate queue пишется до отправки и по-прежнему маскируется отдельно.
+
+## 10. События доходят до Linked machine и без настроек
+
+Code: `src/main/agent/session/masking.ts:642-645` · key lines: 644
+
+```ts
+  masked<T>(value: T, shape: HistoryShape): T {
+    const text = (each: string): string => this.text(each)
+    return this.settings === 'unreadable' ? shaped(value, shape, text, (_key, at) => `Not shown ${at + 1}`) : shaped(value, shape, text)
+  }
+```
+
+- Что делает: если настройки не читаются, заменяет свободные ключи объекта номерами: `Not shown 1`, `Not shown 2`. Ключи из schema события названы в shape-ах `client-events.ts` и остаются.
+- Почему здесь: маскировка событий для Linked machine проходит здесь. Свободный ключ — путь или имя переменной человека, открывать его нельзя.
+- Без него: событие с заменёнными ключами не прошло бы свою schema: Linked machine не увидела бы ни запроса разрешения, ни вопроса, ни результата.
+- Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: новое поле события с вложенной записью надо добавить в shape; test со всеми типами событий это проверяет.
+
+## 11. Worktree убирается после конца процесса
+
+Code: `src/main/schedules/run.ts:1606-1613` · key lines: 1611
+
+```ts
+  try {
+    started = start((sessionId, event) => {
+      for (const listener of listeners) listener(sessionId, event)
+    })
+  } catch (error) {
+    if (error instanceof ScheduledTurnRefused) await error.exited
+    throw error
+  }
+```
+
+- Что делает: ждёт конца процесса Session, отказавшей в сообщении, и только потом сообщает run-у об ошибке.
+- Почему здесь: run после ошибки сразу убирает worktree; ждать в другом месте значило бы менять саму уборку.
+- Без него: на Windows папка осталась бы: процесс держит её открытой.
+- Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: ожидание ограничено 9,5 секундами; на Windows это не проверялось.
+
+## 12. Кнопка «Send as is» рядом с отказом
 
 Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 
@@ -153,16 +252,16 @@ Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: в окне приложения кнопку никто не нажимал, только в jsdom.
 
-## 9. Что сознательно не меняли
+## 13. Что сознательно не меняли
 
 - Поле `masking` с неизвестным уровнем или категорией читается как «Secrets», как и раньше: так записано в `docs/features/masking.md`.
 - Повреждённый `masking/store.json` (own words и таблицы) по-прежнему откладывается, и список начинается пустым.
 - Свои окна показывают историю как раньше; Linked machine читает «Not shown here…».
 
-## 10. Как проверено
+## 14. Как проверено
 
 - 71 test-файл изменённых модулей: exit 0. Изменённые test-ы с `--repeats 9`: exit 0. `pnpm typecheck`, `pnpm lint`: exit 0.
-- 17 mutant-ов, все красные.
+- 33 mutant-а, все красные.
 - e2e, окно приложения, настоящие Claude Code и Codex и Windows не проверялись. gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
@@ -173,8 +272,8 @@ Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 
 ### 2. Почему одной проверки ошибки чтения в `settingsNow` не хватало для повреждённого файла?
 Ответ: чтение само откладывает такой файл и отвечает, что ничего не сохранено, — ошибки нет. Поэтому потерянный выбор виден только по отложенному файлу рядом.
-Строки: `src/main/projects/settings.ts:171-176`
+Строки: `src/main/projects/settings.ts:170-195`
 
 ### 3. Первое сообщение после `/clear` само несёт placeholder и строку. Почему прежней беседе строка не засчитывается?
 Ответ: она ушла в новую беседу. Если прежнюю продолжат, её модель строки не видела.
-Строки: `src/main/agent/session/masking.ts:771-776`
+Строки: `src/main/agent/session/masking.ts:796-801`

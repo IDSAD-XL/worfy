@@ -534,9 +534,9 @@ holds worfy up. Removing the Project from the list does not end its pause.
   takes the new level's categories whole; a category switched back to what the level says keeps no override. Level,
   categories and mode are saved with Save in the field `masking` of the Project's settings. A Project without the field,
   new or connected before it, goes by «Secrets» in Mask mode; the
-  field is written only once the person changes Masking, and a saved choice, Off included, stays. After a damaged settings
-  file was set aside, or with a field this version cannot read, messages of the Project wait for a Save here, which writes
-  the field, changed or not. The word list
+  field is written only once the person changes Masking, and a saved choice, Off included, stays. After a choice was
+  lost with a damaged settings file, or with a field this version cannot read, messages of the Project wait for a Save here,
+  which writes the field, changed or not. The word list
   is trimmed, without empty lines and repeats, and is never written to the settings file: Save sends it on its own
   channels `projects.masking.words.get` and `projects.masking.words.set` to the Masking store on this Machine, the file
   `masking/store.json` of worfy's data folder (0600). Both

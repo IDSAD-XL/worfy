@@ -61,6 +61,7 @@ import { NOT_MASKED, type ReadMaskingSettings } from '../../../shared/masking/un
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
+import { readAgain } from '../../storage/json-file'
 import type { WorktreeMemory } from '../../projects/project-of-folder'
 
 // MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
@@ -82,7 +83,7 @@ export class MaskingUnreadable extends Error {
 }
 
 /** Why `settings`, which hide own words, cannot: they are not known (ReadMaskingSettings); null when they hold. */
-export const wordsMissing = (settings: ReadMaskingSettings): string | null =>
+const wordsMissing = (settings: ReadMaskingSettings): string | null =>
   settings.ownWordsLost !== undefined && enabledCategories(settings.level, settings.categories).has('ownWords') ? settings.ownWordsLost : null
 
 /** What a Linked machine reads in place of a text that could not be masked. */
@@ -335,6 +336,8 @@ export type HistoryMasking = Pick<SessionMasking, 'settings' | 'store'>
  * shape of a field that holds more such records (an attachment, a hook run, a Subagent's children). The keys of the
  * record and of its nested records are worfy's own. Every other field is the agent's text, whatever it is named: its
  * strings and the keys of its objects are masked at any depth (a tool's `input: { id: … }` included), as maskedData does.
+ * So a record the answer's schema names must be in `nested`, also with nothing to keep: with settings that cannot be read
+ * each key outside it gets a stand-in (HistoryMasker.masked), and the schema would refuse the answer.
  */
 export interface HistoryShape {
   readonly keep: ReadonlySet<string>
@@ -350,6 +353,9 @@ export interface HistoryShape {
 
 /** What masks a text of a record; `name`: the key it stands under in an object of the agent's, for a text that is a value of one. */
 export type MaskText = (text: string, name?: string) => string
+
+/** What a key becomes, by its place in its object. */
+type KeyText = (key: string, at: number) => string
 
 /** A made-up value no detector finds by itself: what it is found under is a name of a secret. */
 const NO_VALUE = 'Zx81Qm4wTr7b'
@@ -386,24 +392,25 @@ function saysSecret(name: string): boolean {
 /**
  * `value`, data of the agent's such as a tool's input, with each string and key in it passed through `mask`, at any depth;
  * a string, or the strings of an array, with the key it stands under. A number only under a name of a secret. Copied.
+ * `keyed`: what a key becomes, in place of `mask`.
  */
-export function maskedData(value: unknown, mask: MaskText, name?: string): unknown {
+export function maskedData(value: unknown, mask: MaskText, name?: string, keyed: KeyText = (key) => mask(key)): unknown {
   if (typeof value === 'string') return mask(value, name)
   if (typeof value === 'number' && name !== undefined && saysSecret(name)) {
     const masked = mask(String(value), name)
     return masked === String(value) ? value : masked
   }
-  if (Array.isArray(value)) return value.map((item) => maskedData(item, mask, name))
-  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item]) => [mask(key), maskedData(item, mask, key)]))
+  if (Array.isArray(value)) return value.map((item) => maskedData(item, mask, name, keyed))
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item], at) => [keyed(key, at), maskedData(item, mask, key, keyed)]))
   return value
 }
 
 /**
  * `value` — a record of `shape`, or an array of them — with every field but the kept ones and the nested records passed
- * through `text` (maskedData), then cut to its limit (HistoryShape). Arrays and objects are copied.
+ * through `text` (maskedData), then cut to its limit (HistoryShape). Arrays and objects are copied. `keyed`: maskedData.
  */
-function shaped<T>(value: T, shape: HistoryShape, text: MaskText): T {
-  const free = (each: unknown): unknown => maskedData(each, text)
+function shaped<T>(value: T, shape: HistoryShape, text: MaskText, keyed?: KeyText): T {
+  const free = (each: unknown): unknown => maskedData(each, text, undefined, keyed)
   const record = (each: unknown, of: HistoryShape): unknown => {
     if (Array.isArray(each)) return each.map((item) => record(item, of))
     if (typeof each !== 'object' || each === null) return free(each)
@@ -411,7 +418,7 @@ function shaped<T>(value: T, shape: HistoryShape, text: MaskText): T {
       Object.entries(each).map(([key, item]) => {
         const inner = of.nested?.[key]
         if (inner !== undefined) return [key, record(item, inner)]
-        if (of.keep.has(key) && typeof item === 'string') return [key, item]
+        if (of.keep.has(key) && [item].flat().every((one) => typeof one === 'string')) return [key, item]
         const masked = free(item)
         const limit = of.limits?.[key]
         if (limit === undefined || typeof masked !== 'string') return [key, masked]
@@ -451,6 +458,8 @@ export function endMasked(text: string, max: number): string {
   return text.slice(first >= 0xdc00 && first <= 0xdfff ? from + 1 : from)
 }
 
+const NONE: ReadonlySet<string> = new Set()
+
 /**
  * The shape of an AgentEvent (src/shared/agent/events.ts). `status` is not kept: a task-notification's status is the
  * agent's own text.
@@ -461,6 +470,7 @@ export const EVENT_SHAPE: HistoryShape = {
     attachments: { keep: new Set(['kind', 'mediaType', 'ref', 'ext']) },
     hook: { keep: new Set(['id', 'phase']) },
     tasks: { keep: new Set(['taskId', 'taskType']) },
+    usage: { keep: NONE },
   },
 }
 
@@ -809,9 +819,12 @@ export class HistoryMasker {
   /**
    * `value` — a record of `shape`, or an array of them — with the agent's text masked by text(): every field but the
    * kept ones and the nested records, at any depth, its keys included (HistoryShape). Arrays and objects are copied.
+   * With settings that cannot be read such a key, a path or a name the agent or a person wrote, is `Not shown <n>`: one
+   * line for all of them would leave one key of the object.
    */
   masked<T>(value: T, shape: HistoryShape): T {
-    return shaped(value, shape, (text, name) => this.text(text, name))
+    const text: MaskText = (each, name) => this.text(each, name)
+    return this.settings === 'unreadable' ? shaped(value, shape, text, (_key, at) => `Not shown ${at + 1}`) : shaped(value, shape, text)
   }
 
   /** The real value behind `placeholder` in the Session's table, the values this masker found included; undefined for another's. */
@@ -840,14 +853,33 @@ export class HistoryMasker {
   }
 }
 
+/** For this long after a read that failed for good no other one for a Linked machine waits: each event asks for one. */
+const NO_WAIT_MS = 5_000
+/** When a read of settingsForLinked last failed for good, by performance.now(). */
+let gaveUpAt = -Infinity
+
+/**
+ * The settings `read` gives for a text of a Linked machine, tried again while the system refuses the file (readAgain).
+ * Throws when they hide own words that are lost, too: such a text is hidden in Mask whatever the mode.
+ */
+export function settingsForLinked(read: () => ReadMaskingSettings | null): MaskingSettings | null {
+  let settings: ReadMaskingSettings | null
+  try {
+    settings = readAgain(read, { wait: performance.now() - gaveUpAt >= NO_WAIT_MS })
+  } catch (error) {
+    gaveUpAt = performance.now()
+    throw error
+  }
+  const missing = settings === null ? null : wordsMissing(settings)
+  if (missing !== null) throw new Error(missing)
+  return settings
+}
+
 /** The HistoryMasker of each Session of the Project at `cwd`, by its settings read once now (see HistoryMasker). */
 export function historyMaskers(deps: HistoryMasking, cwd: string): (session: MaskedSession) => HistoryMasker {
   let settings: MaskingSettings | null
   try {
-    const read = deps.settings(cwd)
-    const missing = read === null ? null : wordsMissing(read)
-    if (missing !== null) throw new Error(missing)
-    settings = read
+    settings = settingsForLinked(() => deps.settings(cwd))
   } catch (error) {
     console.warn('[masking] could not read the Masking settings; a Linked machine is shown no text', error)
     return (session) => new HistoryMasker(deps.store, session, cwd, 'unreadable')
@@ -1052,7 +1084,7 @@ export class SessionMasker {
 
   /** The level, categories and mode of the Project the Session is in; null outside a Project. May throw. */
   projectSettings(): MaskingOverride | null {
-    const settings = this.deps.settings(this.cwd, this.memory)
+    const settings = readAgain(() => this.deps.settings(this.cwd, this.memory))
     if (settings === null) return null
     return { level: settings.level, ...(settings.categories === undefined ? {} : { categories: settings.categories }), mode: settings.mode ?? 'mask' }
   }
@@ -1129,7 +1161,7 @@ export class SessionMasker {
   private settingsNow(override?: MaskingOverride): MaskingSettings | null {
     let settings: ReadMaskingSettings | null
     try {
-      settings = this.deps.settings(this.cwd, this.memory)
+      settings = readAgain(() => this.deps.settings(this.cwd, this.memory))
     } catch (error) {
       if (override === undefined || (override.mode !== 'detect' && enabledCategories(override.level, override.categories).has('ownWords'))) throw new MaskingUnreadable(error)
       settings = null
