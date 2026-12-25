@@ -1,6 +1,6 @@
 # Run planning
 
-> Перевод [английской версии](../run-planning.md), commit `same-pr`.
+> Перевод [английской версии](../run-planning.md), commit `5037a4f5`.
 
 Как Autopilot перед каждой Wave Run-а решает, начать следующую Wave сейчас или ждать, и что он говорит человеку о
 Limits недели до старта Run-а. Сам Run описан на странице [Autopilot](autopilot.md). Если термины незнакомы, начните с
@@ -183,6 +183,18 @@ Run пишет свой прогноз один раз, на старте, ст�
 `actual` строки `run-stopped`. `run-started` называет режим, а каждое ожидание Start window — строка `start-window`.
 Все строки Journal перечислены на странице [Autopilot](autopilot.md).
 
+#### Прогноз и фактическая доля в Run history
+
+Заголовок Run-а на экране [Run history](flight-recorder.md) называет его режим, `Mode Budget-aware`, и ставит прогноз
+рядом с фактической долей: `Forecast 18–31% · actual 24%`. Прогноз, которому не хватило выборок, читается
+`Forecast: not enough data`. Фактическая доля читается `actual: unknown`, пока Run идёт, когда он остановился до конца
+первой Wave и когда ни одна оконченная Wave не засчитана. Когда засчитано меньше Wave, чем окончено, tooltip говорит
+сколько: `Actual counts 3 of 4 Waves`, и что Wave засчитывается только со свежими Limits на обоих концах и без сброса
+недели внутри. Режим виден всегда, когда его называет `run-started`. Прогноз и фактическая доля видны, только когда в
+Journal есть строка `forecast`: у Run-а, записанного до появления прогноза, их нет, а режим может быть виден. Проценты
+целые, половина округляется вверх от целых миллионных недели, так же, как в строках прогноза в tooltip и в окне Start
+Autopilot: 0.285 недели — это 29%. Совет по K здесь не показан.
+
 ### How it works
 
 **Режим действует только на границе Wave.** Прерванный Ticket оставил бы worktree и ветку посреди работы, и утром их
@@ -201,9 +213,10 @@ Wave, чья p90 кончится после конца окна, ждёт сл�
 показывают эти часы. Час, который перевод пропускает, даёт момент после скачка. Run спрашивает окно снова после каждого
 ожидания, поэтому пробуждение, попавшее вне окна, лишь заставит его подождать ещё раз.
 
-**Длительность Wave.** Выборка — время от `wave-started` Run-а до его `wave-finished` той же Wave минус ожидания Limits
-внутри неё: от `limits-hit` до `resumed` или до `wave-finished`, если `resumed` не было. Ожидания budget и окна внутрь
-никогда не попадают: Run решает их до отправки «Run wave» и пишет `wave-started` после. Wave без `wave-finished`,
+**Длительность Wave.** Выборка — время от `wave-started` Run-а до его `wave-finished` той же Wave минус ожидания
+внутри неё, то есть ожидания Limits и ожидания перед повтором после ошибки API: от `limits-hit` или `turn-retry` до
+`resumed` или до `wave-finished`, если `resumed` не было. Ожидания budget и окна внутрь никогда не попадают: Run решает
+их до отправки «Run wave» и пишет `wave-started` после. Wave без `wave-finished`,
 например оборванная Force stop, выборки не даёт, как и Wave, чьи времена идут назад. Длительность — p90 последних 10
 выборок по концу Wave, по ближайшему рангу; меньше 5 выборок — её нет.
 
@@ -211,6 +224,8 @@ Wave, чья p90 кончится после конца окна, ждёт сл�
 делённый на её Ticket-ы. Wave с числом старше 30 минут на любом из концов, со сбросом окна внутри или с упавшей долей
 выборки не даёт. Берутся выборки последних 10 Wave, которые её дают, из Journal-ов 30 последних Run-ов Project-а на
 этой Machine, по любому Epic-у. Все Ticket-ы весят одинаково. Числа — доли недели, без цен.
+[Limits ledger](limits-ledger.md) оценивает долю уже сделанной работы по-другому: по токенам каждого ответа и текущему
+окну. Прогноз его не использует.
 
 **Диапазон — bootstrap.** Прогноз делает 1000 повторов. В каждом каждому оставшемуся Ticket-у достаётся случайная
 выборка, с возвращением, а суммы запоминаются на каждой границе Wave. Диапазон — 10-й и 90-й перцентили (p10 и p90)
@@ -218,7 +233,8 @@ Wave, чья p90 кончится после конца окна, ждёт сл�
 диапазон. Меньше 5 выборок — диапазона нет.
 
 **Оставшиеся Wave.** Каждый открытый Ticket получает номер Wave повторением шага готовой Wave до конца, как считает
-таблица Waves в spec: Wave 1 — готовая Wave сейчас, затем её Ticket-ы считаются done, и так далее. Кнопка считает
+таблица Waves в spec: Wave 1 — готовая Wave сейчас, затем её Ticket-ы считаются done, и так далее. Ticket, который уже
+смержен, а его отметка done ещё стоит в очереди docs команды `land`, считается done и никуда не входит. Кнопка считает
 Ticket-ы, которые держит рамка. В Run-е по названным Ticket-ам считаются только названные, а открытый Ticket, который
 Run не называет, никогда не берётся, поэтому названный Ticket, который его ждёт, тоже не получает Wave.
 
@@ -228,7 +244,8 @@ Run не называет, никогда не берётся, поэтому н
 Fastest — без него. Доли сравниваются в целых миллионных, поэтому ошибка двоичного округления не выбрасывает Wave,
 которая помещается ровно.
 
-**Budget.** Всё считается от окна на 7 дней:
+**Budget.** Всё считается от окна на 7 дней. В Run-е на Orchestrator-е Codex его место занимает самое длинное окно
+Codex, и считаются только прошлые Wave на Codex ([Autopilot](autopilot.md#run-mode-start-window-и-бюджет)):
 
 - Доля дня = (1 − reserve − доля окна на 7 дней в начале дня) / число дней до сброса окна на 7 дней, сегодняшний
   включён.
@@ -255,11 +272,13 @@ Fastest — без него. Доли сравниваются в целых м�
 | `src/shared/autopilot/run-mode.ts` | Run mode и их названия, Start window, `windowDecision` на границе Wave, слова ожидания и `window-too-short`. Чистые функции. |
 | `src/shared/autopilot/wave-duration.ts` | `waveDurationP90`: длительность Wave по Journal-ам. Чистые функции. |
 | `src/shared/autopilot/forecast.ts` | `remainingWaves` и `epicForecast`: оставшиеся Wave и диапазон bootstrap; `percentile`. Чистые функции. |
+| `src/shared/autopilot/share-percent.ts` | Доля недели в целых процентах, половина вверх от целых миллионных, и её слова. Чистые функции. |
 | `src/shared/autopilot/forecast-lines.ts` | `fitBeforeReset` (K) и строки tooltip и окна Start Autopilot. Чистые функции. |
 | `src/shared/autopilot/limits-estimate.ts` | `waveSamples`, `waveGrowth`, оценка одной Wave, `usedNowText`, `duration` и ответ `autopilot.estimate`. Чистые функции. |
 | `src/shared/autopilot/budget.ts` | Budget и его решение перед Wave, слова остановки по budget. Чистые функции. |
 | `src/main/autopilot/run.ts` | Run: режим, заданный на старте, проверка на границе Wave, ожидания, строка `forecast` и `actual`. |
 | `src/main/autopilot/chat-confirm.ts` | Просьба `autopilot_start`: строки прогноза и режим по умолчанию, которые она несёт в окно Start Autopilot. |
+| `src/renderer/flight-recorder/RunHistoryView.tsx` | Заголовок Run-а в Run history: режим, прогноз и фактическая доля. |
 | `src/renderer/canvas/actions/AutopilotAction.tsx` | Tooltip кнопки **Autopilot**: режим, прогноз и совет. |
 | `src/shared/ipc/autopilot.ts` | `autopilotStatusLine`: строки состояния ожиданий. |
 | `src/renderer/settings/AutopilotSection.tsx` | Settings → Autopilot. |
@@ -277,6 +296,8 @@ Fastest — без него. Доли сравниваются в целых м�
 4. Перед каждой Wave `sendWave` спрашивает usage, затем проверяет границу по режиму. Ожидание пишет `start-window` или
    `budget-stop` и `waiting-until` и ставит тот же шаг снова на своё время, после `resumed`.
 5. Каждая `wave-finished` прибавляется к `actual`, и `run-stopped` его несёт.
+6. Run history читает режим, диапазон прогноза и `actual` из Journal и получает их в записи Run-а в `runs.list`, так же
+   как получает, кто начал Run.
 
 #### Test-ы
 
@@ -288,6 +309,7 @@ Fastest — без него. Доли сравниваются в целых м�
 | `test/unit/autopilot-run-mode.test.ts` | Режимы, окно через полночь и внутри дня, дни перевода часов, `windowDecision`. |
 | `test/unit/autopilot-wave-duration.test.ts` | Выборки длительности и их p90. |
 | `test/unit/autopilot-forecast.test.ts` | Выборки, `percentile`, оставшиеся Wave, диапазон bootstrap. |
+| `test/unit/autopilot-share-percent.test.ts` | Проценты на краях в полпроцента, слова диапазона и одной доли. |
 | `test/unit/autopilot-forecast-lines.test.ts` | K, строку прогноза, рекомендацию, предупреждение, строки окна и режима, строки диалога. |
 | `test/unit/autopilot-budget.test.ts` | Budget и его решение. |
 | `test/unit/autopilot-limits-estimate.test.ts` | Оценку одной Wave. |
@@ -296,4 +318,7 @@ Fastest — без него. Доли сравниваются в целых м�
 | `test/unit/settings-autopilot.test.tsx` | Settings → Autopilot. |
 | `test/contract/autopilot-limits.test.ts` | Ожидания budget и Start window, `window-too-short`, окно на 5 часов и его отсутствие, с часами, которые двигает test. |
 | `test/contract/autopilot-start-tool.test.ts` | Режим по умолчанию и строки прогноза в просьбе, и режим, который отвечает окно. |
+| `test/unit/flight-recorder-view.test.tsx` | Заголовок Run history: режим, прогноз рядом с фактической долей, `not enough data`, `actual: unknown`, tooltip о засчитанных Wave. |
+| `test/contract/flight-recorder-run-by.test.ts` | Режим, диапазон прогноза и `actual` в `runs.list`, и null для старого Journal. |
+| `test/e2e/flight-recorder.spec.ts` | Собранное приложение: заголовок Run-а в режиме Start window с его прогнозом и фактической долей, и его ожидание на Wait lane. |
 | `test/e2e/autopilot.spec.ts` | Собранное приложение: ожидание вне Start window и Stop во время него, прогноз в tooltip в каждом режиме. |

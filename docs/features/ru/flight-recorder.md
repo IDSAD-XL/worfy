@@ -1,6 +1,6 @@
 # Flight Recorder
 
-> Перевод [английской версии](../flight-recorder.md), commit `same-pr`.
+> Перевод [английской версии](../flight-recorder.md), commit `ee1f15a5`.
 
 Flight Recorder показывает на одной оси времени, что происходило за один run Autopilot-а: его Wave-ы, Ticket-ы, Stage-ы,
 агентов, CI run-ы, gate run-ы, повторы, ожидания и блокировки, а над ними — на что ушло больше всего времени. Экран
@@ -60,9 +60,9 @@ run-а, который ещё идёт. Run по очереди Epic-ов наз
   перезапуска, — это один run, в том же journal-е под тем же id, с ожиданием `restart` внутри (дорожка **Waits**, ниже),
   и он говорит, как остановился, в своём настоящем конце.
   Остановка из-за блокировки или сбоя показана цветом проблемы. Run, который ждал своего Orchestrator-а, говорит это
-  словами: `start-cancelled: cancelled while it waited for the Orchestrator`, `start-refused: refused once the
-  Orchestrator was free`; так же и очередь, последний Epic которой ждёт владельца: `waits-owner: the last Epic of the
-  queue waits for the owner`, это блокировка;
+  словами: `start-cancelled: cancelled while it waited for the Orchestrator`; так же и run, которому отказали тогда или
+  при старте, `start-refused: the Run was refused: <why>`, с причиной из journal, и очередь, последний Epic которой ждёт
+  владельца: `waits-owner: the last Epic of the queue waits for the owner`, это блокировка;
 - число Wave и Ticket-ы `done`, `blocked` и `cut-off`. `blocked` и `cut-off` считаются только после остановки run-а:
   пока он идёт, Ticket, который не `done`, в том числе заблокированный, считается `not done yet`. После остановки
   Ticket-ы, не попавшие ни в одну из этих трёх групп, считаются `stopped`;
@@ -130,12 +130,14 @@ ledger](limits-ledger.md).
 
 1. Дорожка **Waits**: ожидания run-а, по полосе на каждое, названные по причине: `Limits`, `Limits budget`, `Start window`,
    `Background tasks`, `Gate queue`, `Other Machine`, `Retry after an API error` (от `turn-retry` до `resumed` или до
-   `limits-hit`, который его сменяет) или `Orchestrator busy` (run, принятый, пока Orchestrator был занят, от
+   `limits-hit`, который его сменяет; сюда же входит ожидание после временного 429 от API, с причиной `rate limited`)
+   или `Orchestrator busy` (run, принятый, пока Orchestrator был занят, от
    `orchestrator-busy` до `orchestrator-free` или до остановки run-а, отменённого во время ожидания; его причина —
    `turn`, `N queued` и task-и Orchestrator-а по имени) или `restart (<cause>)`: worfy ушёл из-под run-а, который потом
    продолжили, от `run-suspended` (после падения, которое его не пишет, — от последней строки journal-а перед ним) до
    `run-continued`, а причина — то, после чего пошёл дальше `run-continued`: `quit`, `update`, `shutdown` или `crash`; её
-   подпись — `restart (update) · 3m 00s`. Wave в работе обрезается там, где начался перезапуск; ожидания background
+   подпись — `restart (update) · 3m 00s`. Продолжение, в котором отказали (`continue-refused`), начинает ещё одно такое
+   ожидание, до следующего `run-continued`. Wave в работе обрезается там, где начался перезапуск; ожидания background
    task-ов, занятого Orchestrator-а и gate queue тоже кончаются там, а ожидание Limits, Start window, budget или повтора
    идёт сквозь него. В Waits by cause это `restart`. Journal, записанный до того, как перезапуск стали продолжать (выход
    писал `run-stopped` `app-quit`), читается как остановленный run без ожидания `restart`. Tooltip полосы `Start window` называет её причину:
@@ -198,7 +200,7 @@ ledger](limits-ledger.md).
   он вернулся, и перед любой Stage, чей вид идёт после её вида в списке видов Stage (`STAGE_KINDS`; у check-а места там
   нет). Stage, на которой он стоял последней, — в цветах working и со словом `now` (живой run) или `last`; у Ticket-а,
   дошедшего до Done, такой нет. Каждый возврат на более раннюю Stage считается на одной дуге на пару «откуда → куда» под
-  рядом. Дуга приходит в Stage, куда Ticket вернулся: вердикт Gate или отметка `failure` возвращают Ticket на
+  рядом. Дуга приходит в Stage, куда Ticket вернулся: вердикт Gate или неудачная отметка возвращают Ticket на
   Implementing, даже если он ушёл с Implementing в ту же секунду; такая Stage, где он не провёл времени, получает
   коробку без времени. Под дугами строка на каждую дугу называет причины: `Gate REJECTED`, `Gate NARROW` (так же и для
   статуса `review`, согласного с Gate), имя отметки, например `check/windows`, `new commit · reason unknown`, когда
@@ -289,7 +291,8 @@ Run history не хранит копий. Run живёт, пока живут е
 Окно на Linked machine открывает Run history Project-а этой Machine, пока включено «Linked machines can work with my
 Projects». Run-ы читаются на той Machine, где они шли. Открытие и Retry только читают, поэтому доступа только для
 чтения достаточно. Open in Sequence хода там не показывает: ход Session по link не читается
-([Transcripts and usage](transcripts-and-usage.md)).
+([Transcripts and usage](transcripts-and-usage.md)). В словах агента, tool-а или человека в run-е там стоят
+placeholder-ы вместо значений, которые скрывает Masking ([Masking](masking.md)).
 
 ### How it works
 
@@ -379,7 +382,8 @@ transcript run-а, и вычисляет заново только тогда, �
 - К остановившемуся worker-у обращаются ещё раз; если и это не удалось, следующий шаг, через 5 секунд, спрашивает
   снова. Если worker вообще не может запуститься, индекс работает в main process, и шкала строится там.
 - Thread-ы run-а на Codex читаются целиком в main process: см. «Run на Codex» выше.
-- Оконченный run читается целиком, один раз на вычисление, и нигде не хранится. То, что хранилось для живого run-а,
+- Оконченный run читается целиком, один раз на вычисление, и нигде не хранится. Во время чтения от каждого transcript-а
+  в памяти только то, что нужно шкале времени, никогда не весь файл. То, что хранилось для живого run-а,
   уходит, когда он останавливается и когда ни одно окно не держит его открытым.
 
 ### Implementation

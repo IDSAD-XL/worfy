@@ -1,6 +1,6 @@
 # Claude memory
 
-> Перевод [английской версии](../claude-memory.md), commit `same-pr`.
+> Перевод [английской версии](../claude-memory.md), commit `33d32550`.
 
 Claude memory — auto memory Claude Code: заметки, которые агент оставляет следующим Session-ам. Папка — одна на
 git-репозиторий и Machine, в ней индекс `MEMORY.md` и по файлу Markdown на запись. Индекс приходит в каждую Session
@@ -17,7 +17,8 @@ git-репозиторий и Machine, в ней индекс `MEMORY.md` и п�
 **Где он.** Settings → Claude memory, в группе Agents сразу после Assistant. Он показывает память активного Project-а
 окна на этой Machine: «What Claude Code remembers for each repository of this Project on this machine. Every Session of
 a repository loads its index.» Если Project не открыт, раздел так и говорит. Память читается при открытии раздела, по
-Reload и после сохранения или удаления в этом окне; за папкой раздел не следит.
+Reload и после сохранения или удаления в этом окне; за папкой раздел не следит. Та же панель без изменений стоит блоком
+Claude memory на вкладке Context в Project panel Orchestrator-а ([Sessions](sessions.md)) — для его Project-а.
 
 **Группа на репозиторий.** У Project-а из нескольких репозиториев у каждого своя группа, в порядке его Profile-а: у
 каждого репозитория своя папка памяти. Группа показывает имя репозитория, путь папки и «Show in Finder» («Show in
@@ -167,9 +168,9 @@ Memory is written only in a Session with a person. Put the note into your report
 Что оставить, решает потом пользователь: он просит агента запомнить в своей Session.
 
 - **Что получает отказ.** Write, Edit, MultiEdit и NotebookEdit с путём в папке памяти, как бы он ни был записан (`..`,
-  относительный путь, ссылка, другой регистр, device path Windows и share этой Machine); и команда Bash или PowerShell,
-  текст которой называет папку памяти, в том числе через `~`, `$HOME` и их формы на Windows. Дальше команда не читается,
-  поэтому отказ получает и та, что только читает названную папку. Инструменты Read и Grep проходят.
+  относительный путь, ссылка, другой регистр, device path Windows и share этой Machine); и команда Bash, PowerShell или
+  Monitor, текст которой называет папку памяти, в том числе через `~`, `$HOME` и их формы на Windows. Дальше команда не
+  читается, поэтому отказ получает и та, что только читает названную папку. Инструменты Read и Grep проходят.
 - **Какие папки.** Папка памяти любого репозитория, а не только своего.
 - **Остановленный run.** Есть ли у Session человек, читается на каждом вызове инструмента. Когда остановленный run
   возвращает Session пользователю в том же процессе, память в ней снова пишется сразу.

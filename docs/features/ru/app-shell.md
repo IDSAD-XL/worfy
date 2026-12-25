@@ -1,14 +1,15 @@
 # App shell
 
-> Перевод [английской версии](../app-shell.md), commit `d9067e4b`.
+> Перевод [английской версии](../app-shell.md), commit `c7b52710`.
 
 То, что окружает Canvas в каждом окне и на каждом Project-е. Девять Feature: **Sidebar**, **View buttons**, **Footer**,
 **Command palette**, **Shortcuts**, **Menu**, **Settings**, **worfy Guide** и **Theme**. У десятой,
 [Notifications](notifications.md), своя страница. Термины объяснены в [Concepts](concepts.md).
 
 Окно — это sidebar слева, main area справа с toolbar над ней и footer внизу на всю ширину. В toolbar стоят заголовок
-Project-а, View button-ы его зоны, Limits (см. [Transcripts and usage](transcripts-and-usage.md)) и поле «Search or run…»
-Command palette. Семь View button-ов выбирают, что показывает main area, и каждый стоит в одной из трёх зон: toolbar,
+Project-а, View button-ы его зоны, Limits (см. [Transcripts and usage](transcripts-and-usage.md)), кнопка, которая ставит Project на
+паузу (см. [Projects](projects.md)), и поле «Search or run…» Command palette. Семь View button-ов выбирают, что показывает
+main area, и каждый стоит в одной из трёх зон: toolbar,
 rail sidebar или footer (см. [View buttons](#view-buttons)). Каждый вид остаётся смонтированным, пока показан другой,
 поэтому при возврате он такой же, каким был.
 
@@ -60,7 +61,7 @@ Rail — одна позиция в порядке Tab. ↑ и ↓ ходят п
 Projects, а не на Assistant-е над ними.
 
 **[Assistant](assistant.md)** (worfy-assistant, Ticket 14) — отдельная секция: что ждёт во всех Project-ах этой Machine, у каждого пункта
-причина, источник и обязанность, и кнопки Open, Prepare, Snooze и Dismiss; like и dislike на каждом его сообщении; журнал
+причина, источник и обязанность, и кнопки Open, Prepare, Snooze и Dismiss; like и dislike на каждом его сообщении; journal
 его действий, у каждой строки — пункт, который её вызвал; сводка; разговор; строка расхода, где доля Limits помечена как
 оценка. Prepare показывает точный текст Session до старта; ничего не стартует до Start. Пока Assistant включён, его
 собственное уведомление — карточка у его иконки в rail, его цветом, одна за раз, остальное — число на иконке; когда worfy
@@ -112,7 +113,9 @@ Machine, если их не выбрали, и проверка каждого �
 
 **Секция Projects** показывает каждый Project Machine окна карточкой в две строки: имя и ветка, затем его живое состояние,
 «N busy · N need you», или «quiet». Длинная ветка остаётся на одной строке, занимает не больше её половины и
-обрезается многоточием, так что имени остаётся остальное; в её tooltip вся ветка. Меню switcher-а так же даёт ветке не больше
+обрезается многоточием, так что имени остаётся остальное; в её tooltip вся ветка. У [Project-а на
+паузе](projects.md#the-pause-of-a-project) после имени стоит chip с одним только знаком паузы, а слово — в его tooltip. Меню
+switcher-а так же даёт ветке не больше
 половины пункта. Busy — цветом работы, need you — цветом блокировки. Часть, равная нулю или неизвестная, не
 показывается. «Need you» — число Ask-ов в Needs you Project panel этого Project-а, то же число, что показывает её вкладка
 Work, из того же списка: вопрос или запрос разрешения Session; Run, Session или Ticket, которые нужно продолжить; Ticket или
@@ -161,6 +164,8 @@ worfy. Никакая настройка приложения их не хран
 читает её снова, когда она изменилась. Процесс, который умер, не удалив свой файл, не меняет ни одного файла, поэтому, пока
 Session жива, каждый опрос ещё спрашивает систему, работает ли её процесс, и при этом не запускает другого процесса. Вся
 папка, с проверкой времени старта, которая отличает повторно использованный номер процесса, читается заново раз в минуту.
+Время старта, с которым идёт сравнение, могло быть прочитано до 30 секунд раньше, поэтому повторно использованный номер
+распознаётся в пределах примерно 90 секунд.
 Session Project-а внутри открытого перечисляется и считается один раз, под своим Project-ом. Linked machine не получает
 Project, который хранится только на этой Machine. Pull request-ы main берёт из PR inbox в том виде, в каком он прочитан
 последним, поэтому сам не делает запросов к GitHub. Ожидания он берёт из Stage-ей, которые уже вычисляет для окон. Окно
@@ -277,7 +282,8 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит девять видов main area, среди них семь с кнопкой. Имя каждого вида, tooltip, иконка, badge, нужен
+Один registry хранит десять видов main area, среди них семь с кнопкой; Code story, Changes Ticket-а и Epic overview
+открываются из того, что они показывают. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не
 запрашивает ни у main, ни у GitHub.
@@ -401,7 +407,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 
 | Группа | Строки |
 |---|---|
-| Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
+| Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
 | View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
@@ -419,6 +425,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 - Open changes `<epic>/<NN>`: для Ticket-а с веткой worktree, строкой `Branch:` или в работе, с Ticket-ом в подробностях.
   Строка открывает [вид Changes](changes.md#the-changes-view) Ticket-а во всё окно, как кнопка Changes карточки;
   **← Canvas** и Esc возвращают назад. Она только читает git, поэтому на экране только для чтения активна.
+- Open epic overview: по строке на каждый Epic, в том числе закрытый, с Epic-ом в подробностях. Строка открывает Epic overview
+  во всю main area; Esc и **Back** ведут на Canvas. Она только читает, поэтому на экране только для чтения активна.
 - Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`: по строке на каждое действие, которое предлагают
   кнопка Ticket-а и её «▾», с Ticket-ом в подробностях. Неактивная строка называет ту же причину, что и кнопка. Если действие
   выбрано из Command palette, новый Session Node встаёт туда, куда встаёт любой новый Node.
@@ -639,6 +647,9 @@ machine, открывает Settings своей Machine.
 Окно может быть на экране раньше, чем React смонтирован. Поэтому main посылает команду только после того, как страница сказала через
 `menu.ready`, что следует за этой командой, а до тех пор держит её. Порядок сохраняется внутри одной команды, но не между командами.
 
+Только страница знает, какой Project она показывает. Она сообщает об этом main через `menu.library`, и main включает Library,
+пока окно в фокусе показывает Project. Новый document страницы считается страницей без Project-а, пока она не сообщит снова.
+
 Состояние minimap хранится в памяти main и не является настройкой.
 
 ### Implementation
@@ -651,8 +662,10 @@ machine, открывает Settings своей Machine.
 | Состояние Show Minimap | `src/main/ipc/view.ts`, `src/shared/ipc/view.ts` |
 | Шаги масштаба | `src/main/settings/interface-scale.ts` |
 | Toggle Sidebar на странице | `src/renderer/shell/sidebar-visibility.ts` |
+| Library на странице | `src/renderer/results/library-store.ts` |
 
-Главные test-ы: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/e2e/focus-sidebar.spec.ts`.
+Главные test-ы: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/unit/shell.test.tsx`,
+`test/e2e/focus-sidebar.spec.ts`.
 
 ## Settings
 
@@ -672,7 +685,9 @@ Settings — это настройки самого worfy на этой Machine.
 | App | Health | Проверки First run с их действиями и «Check again». Открытие раздела запускает проверку. Нажатая кнопка показывает свою работу спиннером и своими словами («Checking…», «Installing…», «Downloading…»), а её строка пишет «Running…» (пока идёт «Check again», каждая строка пишет «Checking…»); остальные кнопки выключены, и их tooltip говорит, что идёт другая проверка. Долгое действие (npm, модели qmd, коллекции qmd, Harness) называет свой шаг и прошедшее время под своей строкой |
 | App | Shortcuts | Список окна Keyboard shortcuts |
 | App | Machines | Переключатели связи и уровень доступа каждой Linked machine: см. [Link](link.md) |
+| App | Diagnostics | Сколько раз, по дням за последние 14 дней, main process занимал свой thread дольше 200 мс и окно тратило на один кадр 100 мс или больше, с самыми новыми строками обоих log-ов; Open log folder и Record CPU profile: см. [Storage и диагностика](storage-and-diagnostics.md#settings--diagnostics) |
 | Agents | Assistant | Assistant на этой Machine: его переключатель, work hours, проверки источников и уведомления, его обязанности, расход и пределы, и правила, которые он помнит: см. [Assistant](assistant.md) |
+| Agents | Claude memory | Что Claude Code помнит о каждом репозитории активного Project-а: см. [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | Переключатели и модели Terminal AI: см. [Terminal](terminal.md) |
 | Agents | Vendors | По строке на каждый Vendor, которого запускает эта сборка, с его аккаунтом или входом: см. [Vendors](vendors.md) |
 | Agents | Sessions | Окно autocompact для Session-ов |
@@ -709,6 +724,8 @@ Settings — это настройки самого worfy на этой Machine.
 | Start window to | 00:00–23:00 по целым часам | 07:00 |
 | Daily budget of the Limits | вкл., выкл. | выкл. |
 | Reserve for your own work | 0, 5, 10, 15, 20, 25, 30, 40, 50 % недели | 15 % |
+| 5-hour window threshold | 50–100 % с шагом 5 % | 80 % |
+| Weekly threshold | Off, 50–100 % с шагом 5 % | Off |
 
 - **Interface scale.** Масштабируется всё окно: текст, Canvas, Terminal, Card-ы. Пока ползунок тянут, меняется только значение рядом с
   ним. Масштаб применяется, когда ползунок отпущен или клавиша сделала шаг. View ▸ Bigger, Smaller и Actual size меняют ту же настройку.
@@ -757,10 +774,15 @@ Pipeline показывает Pipeline той Machine только для чте
 - **Большинство разделов делит один файл**, `app-settings.json` в папке данных. Terminal AI хранит `terminal-ai.json`, а Machines хранит
   `link/settings.json`.
 - **Чтение прощает, запись строгая.** Без файла действуют значения по умолчанию. Файл, который нельзя разобрать или в котором поле
-  неверного типа, откладывается как `app-settings.json.unreadable-<time>`, и действуют значения по умолчанию. Отсутствующее поле получает
+  неверного типа, откладывается как `app-settings.json.unreadable-<time>`, и действуют значения по умолчанию. Пока файл на
+  месте, но его нельзя прочитать (его держит другая программа), действуют значения по умолчанию, изменение отклоняется с
+  причиной и ничего не пишется; следующее удавшееся чтение возвращает настройки из файла, в том числе во все открытые окна.
+  Если файл заново читает само изменение, оно отклоняется ещё раз: его сделали поверх значений по умолчанию, которые
+  показывало окно. Отсутствующее поле получает
   значение по умолчанию, неизвестное отбрасывается, а масштаб или окно autocompact вне диапазона приводятся к нему. Порог архива, которого
-  эта версия не знает, или значение Browser или Autopilot вне пределов читаются как не выбранные, а остальной файл остаётся.
-- **Выбор переживает значения по умолчанию.** `sessionArchive`, `browserSleep` и `autopilotBudget` хранят только поля, которые выбрал
+  эта версия не знает, или значение Browser, Autopilot или Schedules вне пределов читаются как не выбранные, а остальной файл остаётся.
+- **Выбор переживает значения по умолчанию.** `sessionArchive`, `browserSleep`, `autopilotBudget` и `scheduleLimits` хранят
+  только поля, которые выбрал
   человек, поэтому поздняя смена значения по умолчанию их не трогает. Не выбранное окно autocompact уступает `autoCompactWindow` из
   `~/.claude/settings.json`: тогда worfy ничего не передаёт. Иначе worfy передаёт своё значение по умолчанию.
 - **Каждое окно держит самое новое состояние.** Настройками владеет main, и изменение, которое ничего не меняет, ничего не пишет. Любое
@@ -872,6 +894,12 @@ Node-ов, а у Machine, Project и Tools собственные цвета Gui
   Эти цвета никогда не используются для текста статуса.
 - Элемент, на который действует клик, показывает курсор-указатель, вуаль под указателем и кольцо акцентного цвета при фокусе с клавиатуры.
   Неактивный элемент ничего из этого не показывает, и у него курсор «not allowed».
+- Блок, на который действует клик (плитка Results, вкладка Project panel, строка In work), показывает вуаль внутри скруглённой рамки с
+  отступом вокруг содержимого. Текстовая ссылка («Open Ticket», «View all», «← Work») вуали не показывает: под указателем и
+  при фокусе с клавиатуры она подчёркнута, а фокус с клавиатуры рисует то же акцентное кольцо.
+- Каждый пункт меню — строка с отступами по бокам и вуалью в скруглённой рамке; меню с собственным видом его сохраняет.
+  Неактивный пункт приглушён, а причина, по которой он ничего не делает, если меню её называет, стоит мелким текстом под его
+  именем («+» → Pin a Card в Project panel в окне Linked machine).
 
 #### macOS
 

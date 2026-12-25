@@ -1,6 +1,6 @@
 # Vendors
 
-> Перевод [английской версии](../vendors.md), commit `5d1efe69`.
+> Перевод [английской версии](../vendors.md), commit `d0946a82`.
 
 Один Feature. **Vendor** — производитель агента, на котором идёт [Session](sessions.md): Claude Code (Anthropic) или Codex
 (OpenAI). Страница описывает, как пользователь выбирает Vendor-а и входит в него, что есть и чего нет у Session Codex, как
@@ -40,9 +40,37 @@ Orchestrator на Codex так же, как на Claude Code: unattended, в pre
 Vendor-а без входа — «Sign in to <Vendor>». Для Codex main начинает вход ChatGPT и открывает его страницу в браузере; строка
 пишет «Finish the sign-in in your browser…», даёт «Cancel», а потом показывает аккаунт, которым вход закончился. Вход,
 оставленный открытым, отменяется через 10 минут и при выходе из worfy. Для Claude Code строка называет команду для Terminal
-Node, `claude`, и даёт «Check again». Vendor, которого в этой сборке нет, пишет `Codex is not part of this build of worfy.` и
-ничего не предлагает. Проверка или вход, которые не удались, — строка в их ряду; ничего не всплывает. worfy не хранит
-token-ов: каждый Vendor хранит свой вход в своей домашней папке.
+Node, `claude`, и даёт «Check again»; в окне, которое показывает Linked machine, она говорит, что Node должен быть в Project-е
+этой Machine, чей вход показывает строка. Vendor, которого в этой сборке нет, пишет `Codex is not part of this build of
+worfy.` и ничего не предлагает. Проверка или вход, которые не удались, — строка в их ряду; ничего не всплывает. worfy не
+хранит token-ов: каждый Vendor хранит свой вход в своей домашней папке.
+
+**Аккаунты Vendor-а в Settings → Vendors.** У Vendor-а с одним аккаунтом остаётся строка, описанная выше. У Vendor-а с двумя
+аккаунтами и больше вместо неё список: метка, под кем вход в аккаунт был подтверждён (`<email> · <organisation>`), и состояние
+входа в его папке сейчас — `Signed in · <plan>`, `Not signed in` или `Signed in as another account: …`, когда в папке не тот
+вход, который подтверждён. У каждого аккаунта есть «Sign in again», «Rename» и, у всех кроме первого, «Remove». «Sign in
+again» открывает Terminal Node на Canvas активного Project-а и набирает команду с папкой аккаунта перед ней,
+`CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; в PowerShell `$env:CODEX_HOME =
+'<folder>'; codex login`; у первого аккаунта такой переменной нет), поэтому профиль shell, который сам задаёт эту
+переменную, её не перебивает. Пользователь входит там и нажимает «Check again»; Node исчезает, когда кончается его shell.
+Аккаунты принадлежат этой Machine. В окне, которое показывает Linked machine, «Sign in again» ничего не открывает, а его строка
+просит сначала открыть Project этой Machine.
+«Remove» сначала спрашивает и говорит, что папка остаётся: worfy убирает аккаунт из своего списка и никогда не удаляет папку.
+Когда аккаунтом пользуются Project-ы (его называют их настройки, см. [Projects](projects.md)), вопрос называет их и убирает
+аккаунт только по «Remove anyway». Второй аккаунт Vendor-а привязывает каждый Project этой Machine, который не называет
+никакого, к первому аккаунту Vendor-а, поэтому новый аккаунт не переносит ни одного Project-а. Последовательность, которая
+добавляет аккаунт, уже сделана: метка (и метка первого аккаунта, по умолчанию `Default`), затем «New folder»
+(`~/.claude-<label>`, `~/.codex-<label>`) или «Use existing folder», Terminal для входа и `<label>: <email> ·
+<organisation>` для подтверждения. Но ни одна кнопка её пока не открывает: кнопка появится, когда Session-ы начнут работать в
+папке аккаунта. «Copy settings from "<first label>"», для New folder по умолчанию включённая, один раз копирует CLAUDE.md,
+settings.json без его status line, MCP-серверов, ключей входа и token-ов и переменных папок в его `env`, skills, agents,
+commands и plugins (Codex: AGENTS.md, prompts, skills); вход, MCP-серверы, transcript-ы, история и memory не копируются
+никогда. Когда копирование не удалось, новая папка удаляется, аккаунт не добавляется, а ошибка называет код, а не путь. Папка
+Codex, которую создаёт worfy, начинается с `mcp_oauth_credentials_store = "file"` в её config.toml. В существующую папку
+ничего не пишется. Эти каналы — `local`: Linked machine никогда не добавляет и не убирает аккаунт этой Machine и не входит в
+него. Каждая папка аккаунта получает свою строку входа в Health check ([Onboarding](onboarding.md)), Harness, который в неё
+ставится и в ней обновляется ([Harness](harness.md)), и защиту guard-а, как у `~/.claude` и `~/.codex`
+([Auto-approval](auto-approval.md)).
 
 **Значок Vendor-а.** Vendor показан именем рядом со своим логотипом цвета текста (звезда Claude у Claude Code, знак OpenAI у
 Codex): на live Session Node перед папкой, коротко (`Claude`, `Codex`, полное имя — в tooltip); в шапке Session view после
@@ -52,12 +80,13 @@ Vendor-а, `claude` или `codex`; у Orchestrator-а остаётся `orch`.
 
 **Чат Session Codex.** Он работает как у Session Claude Code ([Sessions](sessions.md)). Сообщение, отправленное во время хода,
 ждёт в очереди Session и уходит после результата хода. Interrupt отменяет открытые запросы подтверждения и останавливает ход.
-Закрытие, падение и Resume ведут себя как у Claude Code; Resume продолжает тот же thread Codex. Размышления Codex видны в виде
+Конец хода не закрывает запрос подтверждения из thread-а Subagent-а: он кончается вместе с ходом этого thread-а. Закрытие,
+падение и Resume ведут себя как у Claude Code; Resume продолжает тот же thread Codex. Размышления Codex видны в виде
 сводки, которую даёт сам Codex. Ход заканчивается, когда Codex говорит, что он завершён, в любом статусе, или сообщает об ошибке,
 которую не повторяет; Session тогда idle. После ответа ход ждёт Stop hook-ов Codex, а под Codex Stop hook Harness запускает gate,
 что может занять минуты: пока идёт Stop hook, transcript после ответа показывает строку «Stop hook» со spinner-ом. Исключение —
 Session в main checkout репозитория, не в linked worktree, например Orchestrator: её Stop gate не запускает и только
-задерживается, пока лежит red-метка прошлого run-а; остановка Subagent-а там gate по-прежнему запускает. Запуск hook-а,
+задерживается, пока лежит red marker прошлого run-а; остановка Subagent-а там gate по-прежнему запускает. Запуск hook-а,
 который закончился молча, убирает свою строку; тот, что заблокировал, упал или что-то сказал, остаётся, как hook Claude Code.
 
 **Model, effort и permissions Session Codex.** Три пикера под полем ввода предлагают то, что предлагает Codex.
@@ -73,23 +102,60 @@ Session в main checkout репозитория, не в linked worktree, нап
 | ------ | -------- |
 | Read only | Codex reads files and asks before it edits a file or runs a command. |
 | Auto | Codex edits files and runs commands in the project folder; it asks before anything outside it. |
-| Full access | Codex edits any file and runs any command, with network access, without asking. |
+| Full access | Codex edits any file and runs any command, with network access, without asking. Когда hook-и Harness подтверждены, его guard всё равно отказывает в записи в защищённые места домашней папки, в `.git/hooks/` и в `.git/config`, в команде, которая меняет настройки ОС, и в скачанном скрипте, который запускает shell ([Skills, agents and hooks](skills-agents-and-hooks.md)). |
 
 Новая Session Codex переводит сохранённый выбор в термины Codex: Bypass permissions, режим по умолчанию, — это Full access;
 Accept edits — Auto; Ask before tools и Plan only — Read only. Уровень effort `max` у Claude Code — значение модели по
 умолчанию. Выбор сохраняется у Node, как у Claude Code.
 
-**Запросы подтверждения Session Codex.** Codex спрашивает перед командой или правкой файлов, и в transcript появляется та же
-карточка, что у Claude Code, с заголовком «Permission request». Команда показана целиком с папкой, где она идёт, `in
-<folder>`; правка файлов — её файлы, по одному в строке. Ответы — варианты Codex в его порядке:
+**Запросы подтверждения Session Codex.** Codex спрашивает перед командой, правкой файлов или вызовом MCP tool-а (ниже), и в
+transcript появляется та же карточка, что у Claude Code, с заголовком «Permission request». Команда показана целиком с папкой,
+где она идёт, `in <folder>`; правка файлов — её файлы, по одному в строке. У файла, который правка ещё и переносит, видны оба
+пути целиком: старый, стрелка и новый; файлы, которые правка удаляет, стоят под списком ещё раз, `Deletes: <files>`. Что правка
+пишет в файл, видно в строке вызова над карточкой. Шапка карточки называет файлы так же, и так же — Journal unattended run-а о
+запросе, в котором он отказал при выключенном Auto-approval. У запроса доступа к сети есть строка с host-ом и протоколом,
+`Network access to <host> (<protocol>)`, с командой или без неё. У запроса на ввод в уже работающую команду есть строка `Input
+to a running command`, а его заголовок говорит «Codex wants to send input to a running command». Needs you, уведомление и
+status block Orchestrator-а называют эти два запроса так же: `Input to a running command: <text>`, а доступ к сети без команды —
+его строкой. Вызов MCP tool-а, который worfy не может назвать, там читается `A tool of the MCP server <server>`. Скрытые символы
+записаны как `\uXXXX`, как на каждой карточке разрешения ([Sessions](sessions.md)): имя файла с переводом строки внутри остаётся
+одной строкой. Ответы — варианты Codex в его порядке:
 
 - Accept: только этот запрос.
-- Accept for this Session: этот запрос и та же команда или те же файлы снова, до конца Session.
+- Accept for this Session: этот запрос и такой же снова, до конца Session. Команда та же, когда совпадают её текст, папка,
+  окружение и вид (команда или ввод в работающую команду), а если она просит доступ к сети — то и host с протоколом. Правка
+  файлов та же, когда она называет те же файлы, переносит каждый переименованный файл в то же место и просит ту же папку для
+  записи до конца Session или не просит никакой. Когда что-то из этого отличается, запрос Codex снова открывает карточку.
 - Decline: отказ в этом запросе, ход продолжается.
 - Decline and stop the turn: отказ и остановка хода.
 
-Запрос, чью команду или файлы worfy назвать не может, не предлагает «Accept for this Session». Interrupt, закрытие Session и
-падение отменяют открытый запрос.
+Запрос, чью команду или файлы worfy назвать не может, не предлагает «Accept for this Session». Запрос доступа к сети — один из
+таких: Codex присылает его без команды и папки. Interrupt, закрытие Session и падение отменяют открытый запрос.
+
+**Вызов MCP tool-а.** В Read only и Auto Codex спрашивает, прежде чем вызвать tool MCP-сервера, если сервер не пометил tool
+как безопасный (например, только читающий): одинаково для tool-ов worfy (Canvas, Browser), Integration и собственных серверов
+человека. Карточка называет вызов `mcp__<server>__<tool>`, как и его строка в transcript, говорит «Codex wants to call the
+tool <tool> of the MCP server <server>» и показывает аргументы. Когда Codex формулирует вопрос иначе, карточка показывает
+этот вопрос, а tool worfy берёт из вызова, который идёт в том же thread-е; если и это не помогает, карточка называет только
+сервер. Ответы:
+
+- Accept: только этот вызов.
+- Accept this tool for this Session, когда Codex его предлагает и worfy знает tool: этот tool этого сервера с любыми
+  аргументами. Этот ответ хранит сам Codex, пока не кончится его процесс, поэтому после Restart он спрашивает снова. Ответ
+  навсегда, который Codex записал бы в свой config, не предлагается.
+- Decline: отказ в вызове, ход продолжается. «Decline and stop the turn» здесь нет: из-за отказа в вызове MCP Codex ход не
+  останавливает.
+
+Запрос Subagent-а кончается вместе с ходом этого Subagent-а, как и другие его запросы. Unattended Session отвечает через
+[Auto-approval](auto-approval.md#во-время-run-а).
+
+MCP-сервер может и сам попросить у человека ввод: форму для заполнения или страницу, которую надо открыть. Формы для этого у
+worfy нет: запрос отклоняется, а Session говорит «The MCP server <server> asked for input, which worfy does not show here: the
+request was declined.»
+
+В результате правки файлов в transcript по строке на файл: `add`, `update` или `delete` и его путь, а у перенесённого файла —
+оба пути со стрелкой между ними, скрытые символы записаны кодами. Session Codex, которая переносит файл в папку Card, считается
+последней, кто правил Card, как и та, что пишет туда файл.
 
 **Slash-меню Session Codex.** «/» открывает то же меню, что у Claude Code. В нём две команды, которые выполняет app server
 Codex, `/compact` и `/review`, затем включённые skills Codex, каждый со своим описанием. `/review` делает ревью
@@ -111,7 +177,8 @@ tooltip говорит, что остальные команды Codex рабо�
 
 Дети, которых Codex запускает сам (ревью, сжатие контекста, сведение памяти, guardian), не показываются, и всё под ними
 тоже. У Subagent-а Codex нет transcript-а, который читает worfy, поэтому его Node ничего не открывает. Пока один из них
-работает, окно спрашивает дерево снова каждые 5 секунд, и каждый запрос запускает короткоживущий процесс Codex.
+работает, worfy спрашивает дерево снова каждые 5 секунд, и каждый запрос запускает короткоживущий процесс Codex; два окна на
+одной Session делят эти запросы.
 
 **Binding Session Codex.** Session Codex связывается с Ticket-ом по тем же правилам, что Session Claude Code
 ([Workflow, Binding](workflow.md#binding)). Её сигналы берутся из команд её thread-а Codex: последний `ticket claim`, папка
@@ -128,7 +195,8 @@ popover-а версии показывает, как это сделать. Ус
 **Чего у Session Codex нет.** worfy не эмулирует то, чего у Vendor-а нет. Capability `hooks` у Codex выключена, с причиной
 «worfy does not run hooks in Codex yet.»; hook-и Harness исполняет сам Codex, после подтверждения. Разовые запросы —
 черновик профиля Project, [Terminal AI](terminal.md), Code story и вопрос о её строках — идут только на Claude Code: на Project-е
-Codex Code story не начинается, вопрос тоже, а progress bar показывает эту причину.
+Codex Code story не начинается, вопрос тоже, а progress bar показывает эту причину. `@path` в тексте такого запроса остаётся
+текстом: Claude Code не прикладывает к нему файл (`src/main/vendors/claude/attachments.ts`).
 
 **Limits по Vendor-ам.** В панели Limits на toolbar раздел на каждого Vendor-а: окна Claude Code, 5 часов и 7 дней, и, пока
 выполнен вход в Codex, окна, которые сообщает его план, с подписью по длине (`5h`, `weekly`), которую toolbar сокращает (`weekly` показывается как `7d`). Подробности — в
@@ -142,7 +210,8 @@ Node с transcript, прочитанным у Codex, и Resume продолжа�
 **GitHub в Session Codex.** Hook Codex не может задать окружение Session, поэтому worfy кладёт `GH_TOKEN` аккаунта
 `github.account` Profile-а в окружение процесса Codex. Когда этот token получить нельзя, например потому что в gh нет входа для
 этого аккаунта, Session всё равно стартует. Её transcript открывается notice-ом о том, что GitHub этой Session недоступен и
-почему, со ссылкой «Open Health check». Строка GitHub access её Project-а сразу падает в Health check и там проверяется снова. Ни
+почему, со ссылкой «Open Health check»; в окне на Linked machine на её месте строка «Open Health check on <name>», которая
+называет ту Machine. Строка GitHub access её Project-а сразу падает в Health check и там проверяется снова. Ни
 notice, ни строка, ни log не содержат token-а.
 
 **Вход в Codex в Health check.** В Health check есть строка «Codex sign-in» в группе Codex, всегда non-critical, потому что
@@ -154,7 +223,12 @@ Vendor по умолчанию — Claude Code, а Session Codex сама гов
 
 **Tool-ы worfy в Codex.** Session Codex в Project получает те же MCP-серверы, что Session Claude Code, `worfy-canvas` (Canvas
 и Cards с `worfy.ask`) и `worfy-browser`, по HTTP на `127.0.0.1` с token-ом своего процесса. Подробности — на страницах
-[Cards](cards.md) и [Browser](browser.md).
+[Cards](cards.md) и [Browser](browser.md). Вызова tool-а `worfy-canvas` Codex ждёт до 11 минут, а не свои 60 секунд по
+умолчанию, поэтому `autopilot_start` и `profile_propose` могут ждать пользователя 10 минут. О вызове `profile_propose` Codex не
+спрашивает никогда: само предложение — запрос разрешения с Accept и Decline, та же карточка, что в Session Claude Code. О
+других tool-ах canvas и о Browser Codex спрашивает по preset-у, как о любом MCP tool-е («Вызов MCP tool-а» выше). Включённые
+Integrations Project-а приходят тем же путём, каждая под своим именем сервера, с фильтром tool-ов Project-а; token сервиса
+остаётся в worfy ([MCP servers of a Session](mcp-servers.md#codex)).
 
 **MCP-серверы в Codex.** У Session Codex тот же chip «MCP n/m» и тот же popover, что у Session Claude Code, с Reconnect и
 Sign in. Собственные серверы пользователя показаны как есть: список Profile к ним в Codex не применяется, поэтому ни одна
@@ -201,8 +275,11 @@ Sign in. Собственные серверы пользователя пока
   JSON Schema закреплённого Codex; не прошедшее становится событием `unknown` и строкой в log, а не падением.
 - **Item-ы Codex становятся событиями worfy.** Текст по мере прихода даёт `delta`, законченное сообщение агента — `text`,
   сводка размышлений — `thinking`. Команды, правки файлов и вызовы MCP tool-ов дают `tool_use` и `tool_result`. Конец хода
-  даёт `result`, расход token-ов — `context`, запрос подтверждения — `permission_request` с четырьмя ответами Codex. События
-  других thread-ов процесса, например Subagent-а, в transcript Session не показываются: дерево Subagent-ов читается из
+  даёт `result`, расход token-ов — `context`, запрос подтверждения — `permission_request` с ответами, которые принимает
+  Codex: четыре для команды или правки файлов, до трёх для вызова MCP tool-а, который Codex присылает как elicitation
+  (`mcpServer/elicitation/request`). События других thread-ов процесса, то есть Subagent-а, в transcript Session не
+  показываются: наружу идут только команды, правки файлов и вызовы MCP этого Subagent-а, как `tool_use` и `tool_result` под
+  id его thread-а, для его строки статуса (Sessions, Subagent). Дерево Subagent-ов читается из
   thread-ов (`thread/list`, `thread/read`) в отдельном короткоживущем процессе. В thread-е, прочитанном из истории, item-ы
   Codex о Subagent-ах становятся событиями `subagent`, поэтому история Session показывает строку на каждого Subagent-а.
 - **Очередь — у worfy.** Session Codex держит очередь сообщений в main, как Session Claude Code. Своя очередь Codex —
@@ -213,8 +290,9 @@ Sign in. Собственные серверы пользователя пока
   версией, и lint проверяет, что они ей соответствуют. Codex — под Apache-2.0: его LICENSE и NOTICE лежат в ресурсах сборки,
   в папке `codex`.
 - **Домашняя папка Codex — пользователя.** Codex хранит вход и thread-ы в `CODEX_HOME`, иначе в `.codex` в домашней папке.
-  worfy только смотрит, есть ли эта папка: без неё Codex считается Codex-ом без входа, и процесс Codex не запускается ни для
-  аккаунта, ни для Limits, ни для истории.
+  worfy смотрит на `.codex` в домашней папке и на `CODEX_HOME` из окружения login shell, того же, которое получают Session-ы
+  (`src/main/storage/vendor-homes.ts`), и только на то, есть ли хоть одна из этих папок: без них Codex считается Codex-ом без
+  входа, и процесс Codex не запускается ни для аккаунта, ни для Limits, ни для истории.
 
 #### Windows
 
@@ -239,6 +317,7 @@ Project-а с любым разделителем и без учёта реги�
 | Vendor Session и «New session» | `src/main/agent/node-sessions.ts`, `src/main/agent/app-registry.ts` |
 | Выбор Vendor-а и значок | `src/renderer/session/NewSessionVendor.tsx`, `src/renderer/session/VendorBadge.tsx`, `src/renderer/session/rail/VendorRail.tsx` |
 | Settings → Vendors | `src/renderer/settings/VendorsSection.tsx`, `src/main/ipc/vendors.ts`, `src/shared/ipc/vendors.ts` |
+| Аккаунты Vendor-а: список, New folder и Copy settings, вход, прочитанный в папке аккаунта, Terminal для входа | `src/main/vendors/accounts-store.ts`, `src/main/vendors/account-folders.ts`, `src/main/vendors/account-sign-in.ts`, `src/main/vendors/claude/account-folder.ts`, `src/renderer/settings/sign-in-terminal.ts` (test-ы: `test/contract/vendor-account-folders.test.ts`, `test/contract/vendors-accounts-ipc.test.ts`, `test/unit/settings-vendor-accounts.test.tsx`, `test/e2e/vendor-accounts.spec.ts`) |
 | Пикеры, карточка подтверждения и slash-меню по capabilities | `src/renderer/session/useCapabilities.ts`, `src/renderer/session/composer/Pickers.tsx`, `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/SlashMenu.tsx` |
 | Session-ы Codex этого Project-а | `src/main/vendors/codex/sessions-on-canvas.ts` |
 | Subagent-ы Session Codex | `src/main/vendors/codex/subagents.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |
@@ -263,7 +342,7 @@ Project-а с любым разделителем и без учёта реги�
 команде, которая пишет, и ни один sandbox не пускает правку файла за пределы папки thread-а. `WORFY_CODEX=absent` означает
 сборку без Codex. Под vitest настоящий бинарник не запускается и без `WORFY_CODEX`.
 `test/setup-contract.ts` и `test/e2e/launch-env.ts` выставляют `WORFY_CODEX=fake` и `CODEX_HOME` во временной папке для каждого
-прогона.
+run-а.
 
 **Compatibility suite.** `test/contract/codex-compat.test.ts` связывает test-ы с закреплённым Codex. Записи живого app-server в
 `test/fixtures/codex-messages/` должны быть сняты с закреплённой версии, каждое записанное сообщение должно проходить её JSON

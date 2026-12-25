@@ -1,6 +1,6 @@
 # Terminal
 
-> Перевод [английской версии](../terminal.md), commit `same-pr`.
+> Перевод [английской версии](../terminal.md), commit `481364c5`.
 
 Два Feature. **Terminal** — Node с интерактивным shell-ом пользователя. **Terminal AI** — помощь модели Claude в строке
 ввода этого shell-а. Термины объяснены в [Concepts](concepts.md).
@@ -35,7 +35,7 @@ Shell завершается в таких случаях:
 **Состояния.** Заголовок показывает такие состояния:
 
 - У shell-а, который запускается или работает, отметки о выходе нет.
-- Shell, который вышел сам, остаётся завершённым, в том числе после перезагрузки окна. Заголовок показывает `exit <код>` и
+- Shell, который вышел сам, остаётся завершённым, в том числе после перезагрузки окна. Заголовок показывает `exit <code>` и
   кнопку Restart, последний вывод остаётся на экране. Новый shell не запустится, пока пользователь не нажмёт Restart.
 - Shell, который не смог запуститься, показывает «The terminal could not start» с причиной.
 
@@ -85,8 +85,10 @@ xterm.js, эмулятор терминала во view. Pinch и ⌘ + коле
 ### How it works
 
 - **Shell принадлежит main, view его только рисует.** Поэтому shell переживает перемонтирование, и поэтому один shell могут
-  показывать несколько экранов ([ADR-0053](../../adr/0053-several-screens-on-one-project.md)). Renderer называет Project и
-  Node, но никогда папку или программу: main запускает shell только для Node-а вида `terminal` из Layout этого Project-а.
+  показывать несколько экранов ([ADR-0053](../../adr/0053-several-screens-on-one-project.md)). Для Terminal-а renderer
+  называет Project и Node, но никогда папку или программу: main запускает его shell только для Node-а вида `terminal` из
+  Layout этого Project-а. Единственное исключение — Run на блоке команды (Snippet terminals, ниже): там окно передаёт текст,
+  который надо запустить, но по-прежнему ни папки, ни shell-а.
 - **У вывода есть счётчик длины.** Каждый кусок несёт `end`, длину всего вывода на этот момент. Ответ на открытие несёт `end`
   своего replay, поэтому view отбрасывает то, что у него уже есть.
 - **Окружение** — то же, что и у Session-ов, на macOS это окружение login shell-а
@@ -103,7 +105,10 @@ xterm.js, эмулятор терминала во view. Pinch и ⌘ + коле
   Файлы в ней читают собственные startup-файлы пользователя, не меняя их, а затем загружают скрипт worfy. Скрипт печатает
   последовательности OSC 633, формат shell integration из VS Code, которые сообщают, где prompt, какая команда идёт, в какой
   папке и чем закончилась. В отличие от VS Code, каждая последовательность несёт nonce, которого программы в shell-е не знают,
-  поэтому они не могут подделать конец команды. У строки, начатой с пробела, текст команды не передаётся. История остаётся в файле
+  поэтому они не могут подделать конец команды. У команды, начатой с пробела или tab-а, текст команды не передаётся ни для одной
+  из её строк, в том числе с `setopt hist_reduce_blanks`, который вырезает этот пробел из истории. Скрипт worfy читается с
+  выключенными alias-ами, поэтому глобальные alias-ы пользователя в него не попадают, кроме его немногих command substitution:
+  их zsh разбирает во время выполнения. История остаётся в файле
   пользователя, а zsh, запущенный внутри Terminal-а, работает без worfy. Остальные shell-ы идут без integration.
 
 #### Windows
@@ -150,6 +155,7 @@ Terminal-а, например редактор: они завершаются с
 |---|---|
 | IPC-контракт домена `terminal` | `src/shared/ipc/terminal.ts` |
 | Handler-ы и то, что завершает shell (Layout, Project-ы, выход) | `src/main/ipc/terminal.ts` |
+| Snippet terminals: запуск, остановка, закрытие, предел в пять | `src/main/terminal/snippets.ts`, `src/renderer/session/SnippetTerminal.tsx` |
 | Registry shell-ов: старт, подписчики, размер, закрытие | `src/main/terminal/pty.ts` |
 | Окружение, общее с Session-ами | `src/main/agent/env.ts` |
 | node-pty на Windows и helper, завершающий процессы | `src/main/terminal/windows-pty.ts` |
@@ -172,6 +178,19 @@ Terminal-а, например редактор: они завершаются с
 отправляет на headless-экран. Набор и вставка идут обратно по `terminal.input`, клик — по `terminal.takeSize`. Ответ xterm.js
 программе идёт по `terminal.input` с пометкой `reply`, и размер он не забирает.
 
+**Snippet terminals.** Run на блоке команды в чате ([Sessions](sessions.md)) запускает такой же shell в том же registry, но этот
+shell выполняет текст блока и выходит. Текст идёт в переменной окружения `WORFY_RUN_COMMAND`, поэтому по пути его ничто не
+заключает в кавычки: POSIX shell выполняет его как login shell (zsh ещё и как интерактивный, ради `.zshrc`), PowerShell — через
+`Invoke-Expression`. Ctrl+C завершает весь запуск, а не только текущую строку. csh и tcsh получают отказ с причиной. Shell
+integration и Terminal AI в нём нет. Main берёт у окна Session, блок и текст, а папку находит сам, там же, откуда её берёт
+Resume; Session, которую main не знает, и Session, чью папку он не знает, получают отказ. То, что команда оставила в фоне
+(`pnpm dev &`), завершается вместе с запуском: на macOS группа процессов получает SIGHUP, а через секунду SIGKILL, если она ещё
+есть; на Windows закрывается консоль. Программа, которая создала собственную сессию, то есть daemon, остаётся. Run again ждёт
+этого завершения, как и Close и выход из worfy. Каналы `terminal.snippet.*` обслуживают только окна этой Machine: они `local`,
+поэтому Linked machine не может их вызвать, а у Card и у агента пути к ним нет. Main — единственный подписчик каждого такого
+shell-а, поэтому терминал переживает любой view; у сохранённого вывода тот же предел, что у Terminal-а. Удалённый Project
+завершает свои Snippet terminals, а выход из worfy — все.
+
 Диалог «Sign in with gh» на шаге аккаунта использует тот же класс registry с самим `gh` в качестве процесса, без shell-а и без
 integration. Этот registry находится в `src/main/github/accounts.ts`, диалог — в `src/renderer/projects/GithubAccount.tsx`, а его
 handler-ы и экземпляр registry — в `src/main/ipc/projects.ts`.
@@ -184,6 +203,8 @@ handler-ы и экземпляр registry — в `src/main/ipc/projects.ts`.
 - `test/contract/terminal-cursor.test.ts`, `test/unit/terminal-replies.test.tsx`: ответы программам, запросы цвета, большие потоки вывода.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: разбор последовательностей и replay.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: доступ Linked machine.
+- `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
+  `test/unit/snippet-terminal.test.tsx`: Snippet terminals.
 - Windows: `test/contract/terminal-windows.test.ts`, `test/contract/terminal-git-bash-close.test.ts`,
   `test/unit/terminal-shell.test.ts`, `test/unit/terminal-console.test.ts`, `test/unit/console-request.test.ts`,
   `test/unit/terminal-git-bash-close.test.ts`.
@@ -204,7 +225,8 @@ Terminal AI предлагает текст для строки ввода Termi
   начинается с набранного. Набор отменяет вопрос, а опоздавший ответ не показывается.
 
 Модель не спрашивают о пустой строке, о строке с пробелом в начале, о строке, начатой с `# `, о строке, которую вставил worfy, и о
-строке, взятой из Suggestion, пока пользователь её не изменит.
+строке, взятой из Suggestion, пока пользователь её не изменит. Когда первая строка команды начинается с пробела или tab-а, модель
+не спрашивают и о следующих её строках, например о теле here-doc.
 
 | Клавиша | Действие |
 |---|---|
@@ -223,12 +245,23 @@ Terminal AI предлагает текст для строки ввода Termi
 **Command request.** Просьба словами, ответ — команда в строке ввода. Попросить можно двумя способами:
 
 - Набрать `# ` и слова и нажать Enter. Строка не запускается и в историю не попадает. Появляется серое «asking Claude…», а
-  любая клавиша до ответа отменяет запрос и оставляет строку. `#comment` без пробела и `# ` без слов — обычные строки.
+  любая клавиша до ответа отменяет запрос и оставляет строку. `#comment` без пробела и `# ` без слов — обычные строки. Обычная
+  строка и `# ` со словами на одной из следующих строк команды, внутри here-doc или незакрытой кавычки.
 - На экране macOS нажать ⌘I в Terminal-е. Под первой строкой экрана открывается панель. Enter спрашивает. Когда команда оказалась в
-  строке, панель закрывается и фокус возвращается в терминал. Esc закрывает панель, и фокус возвращается так же. При отказе, в занятом
-  Terminal-е или с пустым полем панель остаётся открытой и фокус остаётся в её поле. Панель отправляет ещё и строку, набранную в
-  shell-е, прочитав её с экрана. Когда панель недоступна (нет zsh, подключённого к Terminal AI, или Command request выключен), ⌘I
-  остаётся у xterm.js и shell не получает ничего. Ctrl+I доходит до shell-а всегда: в терминале это Tab.
+  строке, панель закрывается и фокус возвращается в терминал, если только пользователь не перешёл тем временем в другое поле: тогда
+  фокус остаётся там. Esc закрывает панель и всегда возвращает фокус. При отказе, в занятом Terminal-е или с пустым полем панель
+  остаётся открытой со своими словами и фокус не забирает. ⌘I при открытой панели переходит в её поле. Панель отправляет ещё и
+  строку, набранную в shell-е, прочитав её с экрана. Когда панель недоступна (нет zsh, подключённого к Terminal AI, или Command
+  request выключен), ⌘I остаётся у xterm.js и shell не получает ничего. Ctrl+I доходит до shell-а всегда: в терминале это Tab.
+
+Команда, которая началась в Terminal-е, набранная на любом экране, отменяет запрос панели, потому что строки, для которой его
+задали, больше нет. Панель говорит «Cancelled» и сохраняет слова.
+
+Слова остаются, когда Node уходит из поля зрения. Когда он возвращается, панель открыта с ними и не трогает фокус. Запрос, который
+ждал ответа, отменяется, когда Node уходит, и панель говорит «Cancelled». Слова пропадают после Esc, ответа в строке, нового
+shell-а (Restart на любом экране), выключения Command request и ухода Node-а из Layout. Их хранит только память окна, поэтому
+перезагрузка их тоже убирает. У плитки focus mode и у Node-а на Canvas по своей панели: слова, оставленные в плитке, снова видны,
+когда focus mode опять показывает Terminal, но не на Canvas.
 
 Отказ — короткая заметка в строке или в панели. Fix показывает те же тексты в своём toast-е:
 
@@ -236,7 +269,8 @@ Terminal AI предлагает текст для строки ввода Termi
 |---|---|
 | Limits reached until 14:20 | Limits отвергают запрос. Другой день называется. |
 | Terminal AI is off | Функция выключена в Settings. |
-| Terminal is busy | Идёт команда, или полноэкранная программа занимает Terminal. |
+| Terminal is busy | Идёт команда, или полноэкранная программа занимает Terminal. Программа, которая умерла, не выйдя из alternate screen, например когда ssh потерял соединение, занимает его только до конца своей команды. |
+| Cancelled | В Terminal-е началась команда, место запроса занял более новый или Node ушёл с экрана. |
 | Claude did not answer in time | Истекли 30 секунд. |
 | Claude had no command for that | Ответ оказался пустым. |
 | Claude could not answer | Любой другой сбой. |
@@ -245,7 +279,9 @@ Terminal AI предлагает текст для строки ввода Termi
 **Fix.** После команды с exit code не 0 в заголовке Node-а появляется кнопка Fix, пока zsh подключён к Terminal AI и Fix включён в
 Settings. Она остаётся, пока не начнётся новая команда. Команда, начатая с пробела, кнопку не вызывает. Нажатие запрашивает
 исправленную команду и ставит её в строку. Фокус возвращается в терминал, так что Enter её запускает, а кнопка исчезает на всех
-экранах. Пока идёт запрос, на кнопке написано «Fixing…». Отказ показывается в error toast-е с именем Terminal-а, пока его не
+экранах. Если пользователь перешёл в другое поле, пока Fix спрашивал, фокус остаётся там. Нажатие кнопки забирает фокус из поля вне
+этого Node-а, чтобы ничего из набираемого там не попало в строку. Поле собственной панели этого Terminal-а фокус сохраняет. Пока
+идёт запрос, на кнопке написано «Fixing…». Отказ показывается в error toast-е с именем Terminal-а, пока его не
 закроют или пока кнопку не нажмут снова.
 
 **Settings.** Раздел «Terminal AI» относится к Machine, поэтому действует на все её Project-ы.
@@ -279,7 +315,9 @@ Settings. Она остаётся, пока не начнётся новая к�
 - Никогда не получает переменные окружения, а вывод — только для Fix.
 
 Каждое поле обрезается, а секреты известных форм заменяются на `[redacted]`: token-ы и ключи, пароли в опциях и URL, значения
-переменных, имя которых говорит о секрете, блоки приватных ключей. Строка или команда с пробелом в начале в контекст не попадает.
+переменных, имя которых говорит о секрете, блоки приватных ключей. Шаблоны для пароля в кавычках, пароля, приклеенного к
+`curl -u`, proxy-пароля curl, значения с экранированным символом и `"token": "…"` из JSON — те же, что в [Masking](masking.md).
+Строка или команда с пробелом в начале в контекст не попадает, а команда из нескольких строк — целиком.
 Пока идёт команда (то, что набирается в это время, может быть паролем) или полноэкранная программа занимает Terminal, ничего не
 отправляется. Log называет каждый старт процесса, а также функцию и модель каждого запроса. Слов, строки, контекста и ответа в нём
 никогда нет.
@@ -340,10 +378,10 @@ Terminal, Machine которого работает на Windows, никогда
 | Что | Где |
 |---|---|
 | Модель: процесс, очередь, отказы | `src/main/terminal-ai/assist.ts` |
-| Что идёт в SDK | `src/main/terminal-ai/options.ts` |
+| Что идёт в SDK | `src/main/vendors/claude/terminal-ai.ts` |
 | Правило Limits | `src/main/terminal-ai/limits-gate.ts` |
 | Файл настроек, `terminal-ai.json` в папке данных | `src/main/terminal-ai/settings.ts`, `src/shared/terminal-ai/settings.ts` |
-| Контекст, redaction, хвост вывода | `src/shared/terminal-ai/context.ts`, `src/shared/terminal-ai/redact.ts`, `src/shared/terminal-ai/output-tail.ts` |
+| Контекст, redaction, хвост вывода | `src/shared/terminal-ai/context.ts`, `src/shared/terminal-ai/redact.ts`, `src/shared/masking/command-forms.ts`, `src/shared/terminal-ai/output-tail.ts` |
 | Состояние shell-а в запрос | `src/main/terminal-ai/input.ts` |
 | Ветка git: из `HEAD` и только потом от git | `src/main/terminal-ai/git-branch.ts` |
 | Socket и его token-ы | `src/main/terminal-ai/socket.ts` |
@@ -352,6 +390,7 @@ Terminal, Machine которого работает на Windows, никогда
 | Handler-ы Suggestion, Next command, Command request | `src/main/terminal-ai/features` |
 | Fix | `src/main/terminal-ai/fix.ts`, `src/main/ipc/terminal-ai-fix.ts`, `src/shared/ipc/terminal-ai-fix.ts` |
 | Панель ⌘I | `src/renderer/canvas/nodes/TerminalAiRequest.tsx`, `src/main/ipc/terminal-ai-request.ts`, `src/shared/ipc/terminal-ai-request.ts` |
+| Слова панели, чей Node вне экрана | `src/renderer/canvas/nodes/terminal-request-draft.ts`, убирает их `src/renderer/canvas/useLayout.ts` |
 | Чтение набранной строки с экрана | `src/renderer/canvas/nodes/terminal-line.ts` |
 | Раздел Settings | `src/renderer/settings/TerminalAiSection.tsx`, `src/renderer/settings/useTerminalAi.ts`, `src/main/ipc/terminal-ai.ts`, `src/shared/ipc/terminal-ai.ts` |
 | Связь и серый текст в zsh | `src/main/terminal/zsh/rc.d/10-assist.zsh` |
@@ -386,7 +425,8 @@ handler-у `suggest`, который строит input из `ShellState` и в�
   `test/contract/terminal-ai-request.test.ts`, `test/contract/terminal-ai-fix.test.ts`: каждая функция на настоящем zsh.
 - `test/contract/terminal-ai-git-branch.test.ts`: ветка.
 - `test/unit/terminal-ai-limits-gate.test.ts`, `test/unit/terminal-ai-options.test.ts`, `test/unit/terminal-ai-context.test.ts`,
-  `test/unit/terminal-ai-redact.test.ts`, `test/unit/terminal-ai-protocol.test.ts`: чистые правила.
+  `test/unit/terminal-ai-redact.test.ts`, `test/unit/secret-command-forms.test.ts`,
+  `test/unit/terminal-ai-protocol.test.ts`: чистые правила.
 - `test/unit/terminal-ai-settings.test.tsx`, `test/unit/terminal-ai-request.test.tsx`, `test/unit/terminal-ai-fix-button.test.tsx`: интерфейс.
 - `test/e2e/terminal-ai-history.spec.ts`, `test/e2e/terminal-ai-suggest.spec.ts`, `test/e2e/terminal-ai-next-command.spec.ts`,
   `test/e2e/terminal-ai-request.spec.ts`, `test/e2e/terminal-ai-fix.spec.ts`, `test/e2e/terminal-ai-settings.spec.ts`: функции в приложении, на

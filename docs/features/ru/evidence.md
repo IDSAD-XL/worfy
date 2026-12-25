@@ -1,6 +1,6 @@
 # Evidence
 
-> Перевод [английской версии](../evidence.md), commit `same-pr`.
+> Перевод [английской версии](../evidence.md), commit `d0946a82`.
 
 Три близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
 показывает состояние каждого пункта на карточке и в Focus mode. **Privacy check** не пускает личные данные в то, что ветка
@@ -67,9 +67,10 @@ Profile-а (`## Done when` без Profile-а), ручная пометка — `
   его строк `Repo:`) начинает ref с `[R] ` и берёт SHA из HEAD checkout-а R. `-n` печатает строку и ничего не пишет. Остальной файл, включая byte order
   mark и концы строк, остаётся как был.
 - Отказ с exit 2, ничего не записано: строка, которую не принимает грамматика; пункт вне раздела; флаг без значения;
-  `screenshot`, чей ref — путь, без `--scrub` («check the pixels by eye first»); `video` без `--scrub`; `video`, чей ref — не
-  файл `.webm` или `.mp4` в `<epic>/evidence/` Tickets root с PNG contact sheet `<name>.sheet.png` рядом, или чей клип или
-  sheet — символическая ссылка. Неизвестный флаг — exit 1.
+  `screenshot`, чей ref — путь, без `--scrub` («check the pixels by eye first»); `screenshot`, у которого первый путь в
+  backticks, взятый от папки Ticket-а, не ведёт ни к какому файлу или ведёт к символической ссылке; `video` без `--scrub`;
+  `video`, чей ref — не файл `.webm` или `.mp4` в `<epic>/evidence/` Tickets root с PNG contact sheet `<name>.sheet.png`
+  рядом, или чей клип или sheet — символическая ссылка. Неизвестный флаг — exit 1.
 - Отказ с exit 1: privacy check нашёл что-то в файле, куда ведёт путь в backticks из `--ref`, или в contact sheet клипа.
   Его вывод с замаскированными значениями идёт в stderr. В Silent mode эта проверка пропускается: там ничего не публикуется.
 
@@ -292,6 +293,21 @@ root вне репозитория: проверка печатает `nothing t
 или клип), рядом с «Open in default app»; contact sheet, который не загрузился, закрывает overlay и говорит об этом рядом с
 клипом.
 
+**Открытие вне worfy.** «Open in default app» и путь в строке открывают файл из папки Project-а, а не файл main-ветки, который
+показывает матрица. Копию файла main-ветки worfy на диск не пишет, поэтому говорит, когда эти два файла не одинаковы:
+сообщение остаётся, пока его не закроют. Файла в папке нет: «12-shot.png is not in the Project folder, which seems to lag
+behind the main branch. Pull the main branch there, then open the file again.» По этому пути лежит другой файл: он
+открывается, а сообщение говорит, что он отличается от показанного и что надо сделать pull main-ветки, если папка отстала.
+Любой другой отказ показывает свою причину. Файл на диске сравнивается с тем, который показывает просмотр, даже когда в более
+новом commit-е файл уже другой. Там, где Ticket-ы читаются из папки, это один и тот же файл, и об отсутствующем сказано только
+«not in the Project folder».
+
+**Когда main-ветка сдвинулась.** Новый commit не трогает открытую картинку и клип, пока их строка есть в Ticket-е под тем же
+пунктом: просмотр держит commit, с которым он нарисован, и строки Evidence, добавленные вокруг, ничего не меняют. Файл,
+который новый commit изменил, виден при следующем открытии матрицы. Файл, который не загрузился, сразу ищется в новом
+commit-е; «Contact sheet» открывает sheet самого нового commit-а. Клип, который не загрузился, закрывает свой открытый contact
+sheet.
+
 **В Results.** Строка `screenshot` или `video`, которая прошла, делает свой файл Result-ом Project-а: плиткой Results в
 Project panel и плиткой Library, а ещё картинкой строки её Ticket-а в In work. Скриншоты одного Ticket-а — одна плитка с
 «+N», светлый и тёмный снимок одного экрана — один скриншот, а клип показывает первый кадр со знаком ▶. Его время — commit,
@@ -326,6 +342,9 @@ Helper-ы пишут и на Windows. Contact sheet рисуется на canvas
   blob-а файла, файл не находится, а не скачивается. Поэтому папка, которая отстала от main-ветки, всё равно показывает
   скриншот, который есть в main, вместо «File not found». Какие имена отдаются, предел 8 MB и перемотка клипа — прежние. В
   Silent mode, для Tickets root вне git и когда main-ветка не разрешается, строки читаются из папки, и файлы тоже.
+- **Два файла сравнивает main.** Окно не может прочитать ни один из них (политика безопасности разрешает ему только рисовать
+  их), поэтому после открытия оно спрашивает main, `images.differsOnDisk`, с адресом показанного файла. Main читает файл
+  commit-а и файл на диске так же, как отдаёт их, и сравнивает байты; файл на диске больше 8 MB считается другим.
 - **Клип отдаётся по range-запросам.** Store отвечает на запрос `Range` кодом 206 и `Content-Range`, чтобы `<video>` мог перематывать;
   range за концом файла — 416, файл больше 8 MB — 413. Файл открывается один раз, и его дескриптор сверяется с путём, так что
   файл, подменённый после проверки, — 404. Символические ссылки не проходятся ни на одном шаге. Политика безопасности окна
@@ -354,6 +373,8 @@ Helper-ы — для разработчиков worfy. `captureScreenshot(page �
 | Commit в адресе файла | `src/shared/workflow/evidence.ts` |
 | Отдача файлов, range, пределы | `src/main/images/protocol.ts` |
 | Политика безопасности окна | `src/renderer/index.html` |
+| Открытие файла вне worfy и его сообщения | `src/renderer/canvas/nodes/EvidenceMatrix.tsx` |
+| Тот ли файл на диске, что показан | `src/main/images/protocol.ts`, `src/main/ipc/images.ts` |
 | Просмотр в матрице | `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/renderer/canvas/nodes/evidence-files.ts` |
 
 **Главные test-ы.**
@@ -362,7 +383,8 @@ Helper-ы — для разработчиков worfy. `captureScreenshot(page �
   `evidence-check`.
 - `test/contract/evidence-image-protocol.test.ts`: store, пути, которые он отдаёт и отвергает, range, 413 и 416.
 - `test/contract/evidence-from-commit.test.ts`: папка, которая отстала от main, скриншот и клип из commit-а их строки, диск
-  в Silent mode и вне git, ничего не записано в репозиторий.
+  в Silent mode и вне git, ничего не записано в репозиторий; другой ли файл в папке, чем в commit-е.
 - `test/e2e/ticket-evidence.spec.ts` на fixture-клипе `test/fixtures/evidence-clip/`: миниатюра, overlay, проигрывание клипа и
   contact sheet в окне.
-- `test/unit/evidence-matrix.test.tsx`: какие строки получают просмотр и подписи сбоев.
+- `test/unit/evidence-matrix.test.tsx`: какие строки получают просмотр, подписи сбоев, сообщения о файле, открытом вне
+  worfy, и что новый commit main-ветки не трогает.
