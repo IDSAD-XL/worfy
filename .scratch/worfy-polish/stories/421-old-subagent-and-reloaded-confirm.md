@@ -31,7 +31,7 @@ Code: `src/main/autopilot/held-tickets.ts:132-138` · key lines: 135, 137
 
 ## 3. Начало берётся у самой Wave
 
-Code: `src/main/autopilot/run.ts:2872-2883` · key lines: 2874, 2883
+Code: `src/main/autopilot/run.ts:2880-2891` · key lines: 2882, 2891
 
 ```ts
     // The cut-off Wave's `wave-started` in the Epic the Run is on: the SDK session it went to, and when it began.
@@ -98,4 +98,4 @@ Code: `src/main/autopilot/chat-confirm.ts:216-225` · key lines: 221, 223, 224
 ### 2. worfy перезапустился дважды, а новой Wave между перезапусками не было. От какого времени считаются Subagent-ы?
 
 Ответ: от начала прерванной Wave: берётся её `wave-started`, а не строка о продолжении Run-а.
-Строки: `src/main/autopilot/run.ts:2872-2883`
+Строки: `src/main/autopilot/run.ts:2880-2891`

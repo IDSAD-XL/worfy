@@ -71,7 +71,7 @@ export function quietFor(now: number, facts: QuietFacts, thresholdMs: number = Q
 
 ## 5. Autopilot перечитывает тишину, когда срок вышел
 
-Code: `src/main/autopilot/run.ts:4286-4300` · key lines: 4293, 4297
+Code: `src/main/autopilot/run.ts:4304-4318` · key lines: 4311, 4315
 
 ```ts
   private hungTimer(run: Run): void {
@@ -117,7 +117,7 @@ Code: `src/main/autopilot/run.ts:4286-4300` · key lines: 4293, 4297
 
 ### 2. Срок зависшего хода вышел во сне, и таймер run-а сработал раньше проверки Session. Почему run не остановится?
 Ответ: таймер не верит старому сроку и считает остаток заново, а `controls()` уже вычитает сон, который проверка ещё не видела.
-Строки: `src/main/autopilot/run.ts:4286-4300`
+Строки: `src/main/autopilot/run.ts:4304-4318`
 
 ### 3. main process был занят 30 секунд. Станет ли это сном?
 Ответ: нет. Промежуток между проверками будет около 90 секунд, а сном считается больше 2 минут.

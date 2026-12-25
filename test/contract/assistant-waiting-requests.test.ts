@@ -68,7 +68,7 @@ async function start(lines: unknown[], resume?: string): Promise<Session> {
     requests.push(request)
     return factory(request)
   }, { model: () => null, effort: () => null })
-  registry = new SessionRegistry(claude, undefined, undefined, { markMs: 10 * MIN, lookMs: 10, now: () => now, outside: () => Promise.resolve({ ...NO_OUTSIDE_SIGNS, e2eLockHeld: locked }) })
+  registry = new SessionRegistry(claude, undefined, undefined, { markMs: 10 * MIN, lookMs: 10, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve({ ...NO_OUTSIDE_SIGNS, e2eLockHeld: locked }) })
   core = new AttentionCore({ now: () => now, store: { read: (scope) => (files.has(scope) ? (JSON.parse(files.get(scope)!) as AttentionFile) : undefined), write: (scope, file) => void files.set(scope, JSON.stringify(file)) }, settings: () => ({ timeZone: 'UTC' }), projects: () => [PROJECT] })
   const attention = sessionAttention(core, () => PROJECT, () => now, () => registry.isDeparting(), undefined, undefined, (id) => registry.find(id))
   // By the test's clock, not by the time the agent wrote.

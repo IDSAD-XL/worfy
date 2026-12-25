@@ -51,7 +51,7 @@ Code: `src/shared/autopilot/resume-at.ts:134-137` · key lines: 135, 136
 
 ## 4. Что пишет journal
 
-Code: `src/main/autopilot/run.ts:4043-4052` · key lines: 4049
+Code: `src/main/autopilot/run.ts:4044-4053` · key lines: 4050
 
 ```ts
   private async waitForLimits(run: Run, wait: LimitsWait, at: number, message: string | null = null): Promise<void> {
@@ -113,7 +113,7 @@ Code: `src/main/autopilot/run.ts:1852-1853` · key lines: 1853
 
 ### 2. Почему временный 429 — поле строки `waiting-until`, а не новый вид записи?
 Ответ: прежняя версия отбросит незнакомое поле и дождётся того же времени. Незнакомый вид строки она пропустила бы и не узнала бы об ожидании.
-Строки: `src/main/autopilot/run.ts:4043-4052`
+Строки: `src/main/autopilot/run.ts:4044-4053`
 
 ### 3. Сколько всего может длиться такое ожидание, если 429 повторяется?
 Ответ: 24 часа от первого отказа, попытка каждые 30 минут. Auto-continue этого не меняет.

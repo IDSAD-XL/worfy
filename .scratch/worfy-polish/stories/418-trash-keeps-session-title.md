@@ -50,7 +50,7 @@ Code: `src/main/layout/trash.ts:299-301` · key lines: 299, 300
 
 ## 4. Linked machine читает имя через Masking
 
-Code: `src/main/ipc/trash.ts:45-55` · key lines: 46, 51, 52
+Code: `src/main/ipc/trash.ts:49-59` · key lines: 50, 55, 56
 
 ```ts
 function shownTo(event: { readonly sender?: unknown }, projectId: string, entries: readonly TrashedNode[]): TrashEntry[] {
@@ -115,4 +115,4 @@ Tooltip строки без имени остался «Session without a title�
 
 ### 3. Что увидит Linked machine, если имя обрезано посреди скрытого значения?
 Ответ: имя без последнего слова и «…»: часть значения Masking не узнал бы.
-Строки: `src/main/ipc/trash.ts:49-53`
+Строки: `src/main/ipc/trash.ts:53-57`
