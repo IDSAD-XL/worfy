@@ -24,7 +24,9 @@ Red test: `scans/autopilot/zz-scan-sleep.test.ts` (папка Orchestrator-а) (
 ## Готово, когда
 
 - [ ] Test-ы, красные без исправления: сон в середине тишины, сон до первой проверки, два сна, зависший ход после сна, задержка в секунды.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "sleep|no quiet of|sign of life that comes"` over the 4 test files with new cases exit 0; the red test of the scan on the base commit exit 1 · mac - · 07d1571bb748e4f17581562df8363d06cf70c989
 - [ ] Прежние test-ы тишины, Autopilot и Session зелёные, mutant-ы красные. `docs/features` о тихом ходе говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 397 test files of the touched modules exit 0; 16 mutants red, 2 equivalent; `pnpm lint` exit 0, the pages read against the code · mac - · 07d1571bb748e4f17581562df8363d06cf70c989
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -32,3 +34,25 @@ Red test: `scans/autopilot/zz-scan-sleep.test.ts` (папка Orchestrator-а) (
 - `src/main/agent/session.ts` — `look`
 - `src/main/agent/session/quiet-signs.ts`, `src/shared/agent/quiet.ts`
 - `src/main/autopilot/run.ts` — `hungTimer`
+
+## Итог
+
+- **Подтверждено red test-ом scan-а.** На базовом коммите run после 8 часов сна остановлен с `turn-hung`.
+- **Как worfy узнаёт о сне.** Session в ходе проверяет тишину раз в минуту. Если с последней проверки или последнего признака жизни прошло больше 2 минут (`SLEEP_GAP_MS`), всё это время — сон, и в тишину оно не входит. Несколько снов складываются, тишина до сна остаётся. Задержка main process до минуты остаётся тишиной, сном не считается.
+- **`powerMonitor` не взят.** worfy слушает его в трёх местах, но времени сна нигде не хранит, а просроченный таймер после пробуждения может сработать раньше события `resume`: run успел бы остановиться.
+- **Autopilot.** Когда срок зависшего хода вышел, run считает остаток заново. `controls()` Session вычитает и тот сон, которого проверка ещё не видела, поэтому порядок таймеров после пробуждения не важен.
+- **Файлы вывода** фоновой задачи и gate тоже судятся по времени без сна: файл, который менялся за минуту до сна, держит счёт и после него.
+- **Надпись** `quiet N min` после сна показывает минуты без сна. `quietSince` поэтому сдвигается на длину сна, и событие `quiet` приходит ещё раз.
+- **Codex и scheduled run** идут через ту же Session, отдельного кода нет. Правило ticket-а 413 не тронуто.
+
+Что стоит знать:
+
+- Промежуток вычитается целиком, вместе с бодрствованием до минуты перед сном: лишняя минута ожидания лучше остановленного зря run-а.
+- От пробуждения до первой проверки чип в окне может показать время со сном.
+- Прежние test-ы двигают часы скачками. Теперь скачок — это сон, поэтому они получили `sleepMs: Infinity`, а в `faultRun` сном считается скачок больше двух часов. Ожидания прежних test-ов не менялись.
+- Кроме файлов из «Где в коде» изменены комментарий в `src/shared/agent/events.ts` и определение Quiet turn в `CONTEXT.md`.
+- Не исправлено, вне ticket-а: лимит фоновых задач (`tasksTimer`, `background-stalled`) — обычный таймер на час, и сон может войти и в него; отметка `quiet` у Subagent-а считается по файлу транскрипта; Assistant после сна получает пункт о тихом ходе ещё раз, потому что номер его версии — `quietSince`.
+
+Проверено: 397 test-файлов затронутых модулей, новые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0. 18 mutant-ов: 16 красные (три сначала выжили, для них добавлены test-ы), 2 равносильны исходному коду. gate fast не запускался: полный run делает CI.
+
+Не проверено: настоящий сон Mac и Windows, e2e, окно приложения.
