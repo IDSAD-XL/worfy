@@ -281,6 +281,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
         const files = answer.files === 1 ? '1 file' : `${answer.files} files`
         const where = answer.mode === 'silent' ? 'Moved to Silent mode' : 'Moved to Full mode'
         const notes = [
+          answer.notInMain ? `worfy shows the Tickets from ${answer.notInMain.main}, which does not have this commit yet: it is on the branch ${answer.notInMain.branch} of the repository. The Tickets appear once it is in ${answer.notInMain.main}.` : null,
           answer.recovered === 'rolled-back' ? 'A move stopped half-way before was rolled back first.' : null,
           answer.recovered === 'finished' ? 'A move stopped half-way before had finished; only its marker was left.' : null,
           answer.ignored.length > 0 ? `${answer.ignored.length === 1 ? '1 file is' : `${answer.ignored.length} files are`} ignored by the .gitignore at the new place and committed all the same: ${answer.ignored.join(', ')}.` : null,

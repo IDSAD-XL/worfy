@@ -34,14 +34,18 @@ const styles = {
 } satisfies Record<string, CSSProperties>
 
 const FILES = 'The tickets, epic specs, ADRs, glossary, lessons kept in the repository, state file and the Product Session folder (docs/product in the repository, product in the Workflow folder)'
-const STOPS = 'Uncommitted changes, a Session at work or an open PR of a ticket stop the move before anything changes.'
+const STOPS = 'Uncommitted changes, a Session at work or with a background task, or an open PR of a ticket stop the move before anything changes.'
+/** What else stops a move to Silent mode: what the main branch and the Epic overview have and the repository's folder does not. */
+const STOPS_TO_SILENT = 'So do a folder behind the main branch and unsaved edits of an Epic.'
+/** Full mode shows the Tickets from the main branch, not from the folder the commit is made in (ADR-0107). */
+const SEEN_IN_MAIN = 'worfy shows the Tickets once that commit is in the main branch; nothing is pushed for you.'
 const DEFAULT_FOLDER = 'the default Workflow folder beside the profile'
 
 /** What a move does, from which path to which, in the sentences the confirmation shows. */
 function moveSummary(to: ProfileMode, repository: string, folder: string | null): string {
   return to === 'silent'
-    ? `${FILES} move out of the repository ${repository} into ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`}: one commit removes them from the repository, one adds them to the folder. ${STOPS}`
-    : `${FILES} move from ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`} back into the repository ${repository}: one commit adds them to the repository, one removes them from the folder. ${STOPS}`
+    ? `${FILES} move out of the repository ${repository} into ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`}: one commit removes them from the repository, one adds them to the folder. ${STOPS} ${STOPS_TO_SILENT}`
+    : `${FILES} move from ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`} back into the repository ${repository}: one commit adds them to the repository, one removes them from the folder. ${SEEN_IN_MAIN} ${STOPS}`
 }
 
 export function MoveWorkflow({ mode, repository, folder: current, severalRepos, blocked, moving, onMove }: MoveWorkflowProps) {

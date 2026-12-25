@@ -8,8 +8,11 @@
 //
 // `move` (worfy-polish ticket 81) moves the Project's workflow files between Full and Silent mode through
 // `bin/profile-set --move` (the Harness checks the trees and the open PRs, moves and commits the files on both
-// sides and writes `mode` and `workflow.folder`, rolling everything back on a failure). worfy adds the one
-// refusal only it can tell: a Session of the Project at work. Its watches of the Project (Tickets, documents)
+// sides and writes `mode` and `workflow.folder`, rolling everything back on a failure). worfy adds the refusals only
+// it can tell: a Session of the Project at work, or with a live background task, which may still write files; and, on
+// the way to Silent mode, edits of the Epic overview kept in the data folder that main does not have, which nothing
+// shows in Silent mode (ticket 416). After a move to Full mode it says when the main branch the window reads (ADR-0107)
+// does not have the move's commit yet: the Tickets are out of sight until it does. Its watches of the Project (Tickets, documents)
 // close for the move and open again after it, as for a removal: Windows refuses to delete a folder a watch
 // holds a handle inside. They open again where the files are now: the cached layout of the root is dropped,
 // the Tickets watch reads the layout afresh, and the documents watch starts at the root `docsSource` names.
@@ -40,6 +43,7 @@ import {
   type ProfileMoveResult,
 } from '../../shared/ipc/profile-edit'
 import { isInsidePath } from '../claude-home/registry'
+import type { SessionRegistry } from '../agent/session/registry'
 import type { DocsHub, DocsRoot } from '../docs/watch'
 import { harnessScriptEnv } from '../harness/script-env'
 import { realInsideProjects } from '../link/caller'
@@ -47,6 +51,7 @@ import { realpathOrSelf } from '../projects/real-path'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts, type LayoutCache } from '../workflow/folder'
+import { resolveSource, runGit } from '../workflow/main-ref'
 import { DEFAULT_MCP_SERVERS, HarnessScriptStartError, MCP_ALLOWED_FIELD, scriptFailureDetail, type ProfileRun } from '../workflow/profile'
 import type { WorkflowHub } from '../workflow/watch'
 import { defineHandler, type HandlerModule } from './index'
@@ -205,6 +210,14 @@ export const MOVE_TIMEOUT_MS = 30 * 60_000
 /** The states of a Session at work: a move waits until it is idle, or closed. */
 const AT_WORK: readonly SessionState[] = ['starting', 'busy', 'needs_permission']
 
+/** What a move asks of a live Session: where it works, and whether it may still write files there. */
+interface MoveSession {
+  readonly cwd: string
+  readonly state: SessionState
+  /** The number of its live background tasks (Session.backgroundTasks()); absent: none. */
+  readonly backgroundTasks?: number
+}
+
 /** Whether `path` is `root` or inside it, by either spelling of each (a link on the way spells it twice). */
 function within(path: string, root: string): boolean {
   const spellings = (one: string): string[] => [...new Set([one, realpathOrSelf(one)])]
@@ -266,7 +279,9 @@ export interface ProfileEditHandlersOptions {
   /** `bin/profile-set` for a move, with its longer time limit; the app's when absent. */
   profileMove?: ProfileSetRunner
   /** The live Sessions of the app (the Session registry's list); the app's when absent. */
-  sessions?: () => Promise<readonly { readonly cwd: string; readonly state: SessionState }[]>
+  sessions?: () => Promise<readonly MoveSession[]>
+  /** How many edits of the Epic overview the Project at `root` keeps that its main branch does not have; the app's when absent. */
+  unsavedEdits?: (root: string) => Promise<number>
   /** Closes worfy's watches of the Project at `root` for a move; the returned function watches it again. The app's when absent. */
   holdWatches?: (root: string) => Promise<() => Promise<void>>
   /** The layouts of the Projects: how many repositories one has, and the entry a move makes stale. The app's cache when absent. */
@@ -274,11 +289,41 @@ export interface ProfileEditHandlersOptions {
 }
 
 /** The app's live Sessions: the registry is imported on a move, not with this module. */
-async function appSessions(): Promise<readonly { cwd: string; state: SessionState }[]> {
+async function appSessions(): Promise<readonly MoveSession[]> {
   const { sharedRegistry } = await import('../agent/app-registry')
-  return sharedRegistry()
+  return moveSessionsOf(sharedRegistry())
+}
+
+/** The live Sessions of `registry` as a move asks for them. */
+export function moveSessionsOf(registry: Pick<SessionRegistry, 'list' | 'get'>): MoveSession[] {
+  return registry.list().map(({ sessionId, cwd, state }) => ({ cwd, state, backgroundTasks: registry.get(sessionId).backgroundTasks().length }))
+}
+
+/** The ids of the Projects of the app at `root`: their data folders and documents watches go by id. */
+const projectIdsAt = (root: string): string[] =>
+  projectStore()
     .list()
-    .map(({ cwd, state }) => ({ cwd, state }))
+    .filter((project) => resolve(project.path) === resolve(root))
+    .map((project) => project.id)
+
+/** The edits of the Epic overview kept for the Project at `root` that main does not have (src/main/ipc/epic.ts). */
+async function appUnsavedEdits(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<number> {
+  const { countEditsNotInMain } = await import('./epic')
+  const counts = await Promise.all(projectIdsAt(root).map((id) => countEditsNotInMain(root, (at) => layouts.get(at), projectStore().dataDir(id))))
+  return counts.reduce((sum, count) => sum + count, 0)
+}
+
+/**
+ * After a move to Full mode: the branch of the repository at `root` that got the move's commit and the main branch the
+ * window shows the Tickets from, when that one does not have the commit; null when it does, or the folder is shown.
+ */
+async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<{ branch: string; main: string } | null> {
+  const source = await resolveSource(root, await layouts.get(root), { details: false })
+  if (source.kind === 'tree') return null
+  const has = await runGit(root, ['merge-base', '--is-ancestor', 'HEAD', source.sha]).then(() => true, () => false)
+  if (has) return null
+  const branch = (await runGit(root, ['symbolic-ref', '--short', 'HEAD'])).trim()
+  return { branch, main: source.ref.replace(/^refs\/(?:heads|remotes)\//u, '') }
 }
 
 export interface ProjectWatches {
@@ -305,11 +350,7 @@ export async function holdProjectWatches(watches: ProjectWatches, root: string, 
 /** The app's watches of the Project at `root`: its Tickets watch and the documents watch of each of its ids. */
 async function appHoldWatches(root: string): Promise<() => Promise<void>> {
   const [{ workflowHub }, { docsHub, docsSource }] = await Promise.all([import('./workflow'), import('./docs')])
-  const ids = projectStore()
-    .list()
-    .filter((project) => resolve(project.path) === resolve(root))
-    .map((project) => project.id)
-  return holdProjectWatches({ workflowHub, docsHub, docsSource: (at) => docsSource(at) }, root, ids)
+  return holdProjectWatches({ workflowHub, docsHub, docsSource: (at) => docsSource(at) }, root, projectIdsAt(root))
 }
 
 /** The strings of a JSON array, none when it is not one. */
@@ -328,6 +369,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
   const sessions = options.sessions ?? appSessions
   const holdWatches = options.holdWatches ?? appHoldWatches
   const layouts = options.layouts ?? projectLayouts()
+  const unsavedEdits = options.unsavedEdits ?? ((root: string) => appUnsavedEdits(root, layouts))
   /** The root as a Project of this Machine, or null: a window that shows a Linked machine sends that Machine's roots here. */
   const projectOf = (root: string): string | null => realInsideProjects(resolve(root), projects())
   const checkedRoot = (root: string, channel: string): string => {
@@ -389,9 +431,21 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       if (fixedRun.code !== 0) throw failure(fixedRun, '--read')
       const current = readFields(fixedRun).fields['workflow.folder']
       const folders = [checked, ...(typeof current === 'string' ? [current] : []), ...(folder === null ? [] : [folder])]
-      const working = (await sessions()).filter((session) => AT_WORK.includes(session.state) && folders.some((one) => within(session.cwd, one)))
+      const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)))
+      const working = here.filter((session) => AT_WORK.includes(session.state))
       if (working.length > 0) {
         return { status: 'refused', reason: `a Session of the Project is at work (${working.length === 1 ? 'one Session' : `${working.length} Sessions`}): let it finish or close it, then move the files` }
+      }
+      // Its turn ended, and what it left running (a background Subagent, a command) may still write files.
+      const background = here.filter((session) => (session.backgroundTasks ?? 0) > 0)
+      if (background.length > 0) {
+        return { status: 'refused', reason: `${background.length === 1 ? 'a Session of the Project has' : `${background.length} Sessions of the Project have`} a background task running: let it finish or stop it, then move the files` }
+      }
+      if (to === 'silent') {
+        const unsaved = await unsavedEdits(checked)
+        if (unsaved > 0) {
+          return { status: 'refused', reason: `the Epic overview has ${unsaved === 1 ? '1 edit that is' : `${unsaved} edits that are`} not in the main branch, and Silent mode does not show ${unsaved === 1 ? 'it' : 'them'}: Save ${unsaved === 1 ? 'it' : 'them'} there and wait for the merge, or Discard, then move the files` }
+        }
       }
       const watchAgain = await holdWatches(checked)
       let run: ProfileRun
@@ -423,6 +477,8 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         ignored: stringsOf(report.ignored),
         recovered: report.recovered === 'finished' || report.recovered === 'rolled-back' ? report.recovered : null,
         qmd: stringsOf(report.qmd),
+        // The files have moved: a check that fails must not make an error of it.
+        notInMain: to === 'full' ? await moveNotInMain(checked, layouts).catch(() => null) : null,
       }
     }),
   ]

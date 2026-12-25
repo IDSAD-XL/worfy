@@ -141,7 +141,9 @@ export const profileMoveResultSchema = z.discriminatedUnion('status', [
    * Moved: the files committed on both sides, `mode` and `workflow.folder` written. `warning`: why the Profile
    * change was not committed in the Harness home's git. `ignored`: files the receiving side's .gitignore ignores,
    * committed there all the same. `recovered`: what this run did first with a move stopped half-way. `qmd`: the
-   * Project's qmd collections, which still index the old place.
+   * Project's qmd collections, which still index the old place. `notInMain`, a move to Full mode: the main branch the
+   * window shows the Tickets from (`main`, as `origin/main`) does not have the move's commit yet, which is on `branch` of
+   * the repository; null when it has it, or the folder itself is shown. A worfy before ticket 416 does not say.
    */
   z.object({
     status: z.literal('moved'),
@@ -152,6 +154,7 @@ export const profileMoveResultSchema = z.discriminatedUnion('status', [
     ignored: z.array(z.string()),
     recovered: z.enum(['finished', 'rolled-back']).nullable(),
     qmd: z.array(z.string()),
+    notInMain: z.object({ branch: z.string(), main: z.string() }).nullable().optional(),
   }),
   /** `mode` and `workflow.folder` are not the ones read: nothing moved; the form reads them again. */
   z.object({ status: z.literal('conflict') }),
@@ -168,7 +171,8 @@ export type ProfileMoveResult = z.output<typeof profileMoveResultSchema>
  * Moves the Project's workflow files to the other mode (`bin/profile-set --move`): Full to Silent mode puts the
  * tickets, specs, ADRs and the state file in the Workflow folder (`folder`, null — the default one beside the
  * Profile), Silent to Full mode brings them back into the repository (`folder` null). `expected` is the
- * `fixedFingerprint` of `profileEdit.read`. Refused while a Session of the Project is at work. `local`, as
+ * `fixedFingerprint` of `profileEdit.read`. Refused while a Session of the Project is at work or has a background task,
+ * and, to Silent mode, while the Epic overview keeps edits that are not in main. `local`, as
  * `profileEdit.write`.
  */
 export const profileEditMove = invokeChannel(

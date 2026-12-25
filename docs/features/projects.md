@@ -60,14 +60,30 @@ The move is refused before anything is written, with the reason in the form's fo
   number of the rest, and says to add them to git (`git add -f`) and commit, or to take them out of there. A repository
   of its own among them (a clone inside `.scratch/`) can only be taken out;
 - a workflow path has files on that side and git lists none under it: its name in git differs in case (a folder
-  `ADR` for `adr`), or a link that git ignores leads there;
+  `ADR` for `adr`), or a link that git ignores leads there. The same when git lists files under both names; the reason
+  gives the two;
+- to Silent mode, the repository's folder is behind the main branch worfy shows in Full mode
+  ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)): `origin/HEAD`, else `origin/<main>`, or the local main with
+  `local-green`. The move takes the files of the folder, so a Ticket changed, added or deleted in main would come back as
+  it was or drop out of the list. The reason names main, the number of such files, the first five and the command that
+  brings main into the folder. Work of the folder's own branch that is not merged yet stops nothing, and neither does a
+  branch merged by squash, continued after it or not. A file main changed and then took back does, while the folder still
+  has the version main left. Without a common commit every difference stops the move, and without such a main branch
+  nothing is compared. The move fetches nothing: main is as the last fetch left it;
 - a file of the move already exists at its new place;
 - a PR of a Ticket's branch is open, or gh cannot tell. A Ticket's branch is its `Branch:` line or the Profile's
   branch template for its Epic. gh is asked as the Profile's `github.account` (`gh auth token -u <account>`), and as the
   active gh account when the Profile names none or gh has no login under it. A repository without a remote has no PRs
   to ask about;
-- a Session of the Project in worfy is starting, busy or waiting for a permission (worfy checks this before it calls the
-  script). An idle Session does not stop the move.
+- a Session of the Project in worfy is starting, busy or waiting for a permission, or its turn ended and a background
+  task of it (a background Subagent, a command) still runs. An idle Session without one does not stop the move;
+- to Silent mode, the [Epic overview](epic-overview.md) keeps unsaved edits that main does not have, sent with **Save**
+  and not merged yet included: Silent mode shows none of them. The reason gives their number; **Save** them and wait for
+  the merge, or **Discard** them. The move never deletes them. Where the folder is read in place of main (main does not
+  resolve, or `local-green` with the folder on main or a Ticket's branch) an edit counts unless the file in the folder has
+  its text, and the overview shows it again once worfy reads main.
+
+worfy checks the last two before it calls the script, so `profile-set --move` from a terminal does not know them.
 
 The files Finder and Windows Explorer leave in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) do not count when git
 ignores or does not track them: they stop no move, a folder with nothing else in it is free, and they stay where they
@@ -90,6 +106,11 @@ cannot be read is refused with what to do: check both sides, put back by hand wh
 marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group (Ctrl+C in
 a terminal, an app that signals the group on quit) also stops the git it runs, and the move then rolls back as after any
 failure. worfy gives a move up to 30 minutes.
+
+**After a move to Full mode** the commit is on the branch checked out in the repository, and worfy pushes nothing. While
+the main branch worfy shows does not have that commit, the list of Tickets is empty or old: the footer names the branch
+with the commit and that main branch, and says the Tickets appear once the commit is in it. The confirmation says so
+before the move. With `local-green` and the folder on main, worfy shows the folder, and the Tickets are there at once.
 
 worfy's watches of the Project close for the move and open again after it, where the files are now: the Tickets, the
 documents (ADRs, `HANDOFF.md`) and the cached layout of the Project are read again. When the form has unsaved edits the
