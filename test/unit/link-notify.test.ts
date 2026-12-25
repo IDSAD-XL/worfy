@@ -6,6 +6,8 @@
 // The Machines are link services of the bench of worfy-link ticket 01 (test/contract/link-bench.ts):
 // two data folders and real connections over 127.0.0.1 in this vitest process. Electron's
 // Notification and windows are replaced: each Machine shows through its own NotifyDeps.
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ListedProject, Note, NoteLink, TicketLink, TicketNote } from '../../src/main/notify'
 import type { WorkflowSubscriber } from '../../src/main/workflow/watch'
@@ -36,9 +38,10 @@ vi.mock('../../src/main/link/service', async (importOriginal) => ({
   },
 }))
 
-const { NOTIFY_INTERVAL_MS, installNotifications, openNote } = await import('../../src/main/notify')
+const { NOTIFY_INTERVAL_MS, installNotifications, notifySchedule, openNote } = await import('../../src/main/notify')
 const { PendingOpens } = await import('../../src/main/notify-pending')
 const { LinkNotes, appNoteLink, noteMessage, ticketNoteMessage } = await import('../../src/main/link/notes')
+const { setLocalProjects, setSessionFolders } = await import('../../src/main/link/caller')
 const { projectMatchKey } = await import('../../src/main/autopilot/origin')
 const { LinkBench } = await import('../contract/link-bench')
 
@@ -97,6 +100,8 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) stop()
   await bench.close()
   electron.windows = []
+  setLocalProjects(() => [])
+  setSessionFolders(() => null)
 })
 
 const until = (check: () => boolean): Promise<void> =>
@@ -126,6 +131,7 @@ function notifications(machine: Machine, open: (note: Note) => void = () => unde
   let listener: (sessionId: string, event: AgentEvent) => void = () => undefined
   const shown: { note: Note; click: () => void }[] = []
   const opened: Note[] = []
+  const liveSessions: Parameters<typeof installNotifications>[1] = new Set()
   const stop = installNotifications(
     {
       ...NO_MASKING,
@@ -134,7 +140,7 @@ function notifications(machine: Machine, open: (note: Note) => void = () => unde
         return () => undefined
       },
     },
-    new Set(),
+    liveSessions,
     {
       focused: () => focused,
       show: (note, click) => shown.push({ note, click }),
@@ -152,6 +158,10 @@ function notifications(machine: Machine, open: (note: Note) => void = () => unde
     opened,
     notes: () => shown.map((each) => each.note),
     event: (sessionId: string, event: AgentEvent) => listener(sessionId, event),
+    /** The registry under ~/.claude lists one Session of the Project at `root`, with this status. */
+    listed: (root: string, cwd: string, status: 'busy' | 'idle') => {
+      for (const tell of liveSessions) tell(root, [{ pid: 1, sessionId: 'external', cwd, status }])
+    },
     focus: (value: boolean) => {
       focused = value
     },
@@ -305,6 +315,52 @@ describe('a note of a Session of the Project machine on a Linked machine', () =>
     await until(() => back.shown.length === 1)
     expect(back.notes().map((note) => note.body)).toEqual(['after'])
   })
+})
+
+describe('a Session of a Project local to its Machine, the Demo project (worfy-polish ticket 438)', () => {
+  const DEMO = join(tmpdir(), 'worfy-438', 'demo')
+  const SHOP = join(tmpdir(), 'worfy-438', 'shop')
+
+  /** `tell` sends notes of the Demo project on A: A shows `count` of them, B none, and B gets the next note of another Project. */
+  async function staysOnA(count: number, tell: (onA: ReturnType<typeof notifications>) => void): Promise<void> {
+    setLocalProjects(() => [{ id: 'demo-0a1b2c3d', name: 'demo', path: DEMO }])
+    const { a, b } = await pair()
+    const onB = notifications(b)
+    // The last installed: notifySchedule tells it.
+    const onA = notifications(a)
+    tell(onA)
+    expect(onA.shown).toHaveLength(count)
+    onA.event('s-shop', init(SHOP))
+    onA.event('s-shop', result('of the shop'))
+    await until(() => onB.shown.length > 0)
+    expect(onB.notes().map((note) => note.body)).toEqual(['of the shop'])
+  }
+
+  it('its result, permission request and question are shown on A alone', () =>
+    staysOnA(3, (onA) => {
+      onA.event('s-demo', init(join(DEMO, 'src')))
+      for (const event of [result('of the demo'), permission(), { type: 'question_request', requestId: 'q1', toolUseId: null, questions: [] } as AgentEvent]) {
+        onA.event('s-demo', event)
+        onA.wait(NOTIFY_INTERVAL_MS)
+      }
+    }))
+
+  it('also before its init, or while it works in a folder outside the Project: the folder it was started in tells', () =>
+    staysOnA(2, (onA) => {
+      setSessionFolders((sessionId) => (sessionId === 's-demo' ? DEMO : null))
+      onA.event('s-demo', result('of the demo'))
+      onA.wait(NOTIFY_INTERVAL_MS)
+      onA.event('s-demo', init(SHOP))
+      onA.event('s-demo', result('of the demo'))
+    }))
+
+  it('so is a Session of the registry whose Project root is the Demo project', () =>
+    staysOnA(1, (onA) => {
+      onA.listed(DEMO, SHOP, 'busy')
+      onA.listed(DEMO, SHOP, 'idle')
+    }))
+
+  it('and a scheduled run in it', () => staysOnA(1, () => notifySchedule({ title: 'Nightly', body: 'of the demo', sessionId: 's-run', root: DEMO })))
 })
 
 describe('the rules of showing, on each Machine its own', () => {
@@ -557,6 +613,26 @@ describe('the note of a Ticket that waits, over the link (worfy-pipeline ticket 
     expect(raw).toHaveLength(1)
     expect(Object.keys(raw[0] as object).sort()).toEqual(['body', 'epic', 'num', 'project', 'title', 'wait'])
     expect(JSON.stringify(raw)).not.toContain(A_ROOT)
+  })
+
+  it('a Ticket of a Project local to A, the Demo project, stays on A; one of another Project after it reaches B (worfy-polish ticket 438)', async () => {
+    const DEMO_ROOT = '/Users/someone/demo'
+    setLocalProjects(() => [{ id: 'demo-0a1b2c3d', name: 'demo', path: DEMO_ROOT }])
+    const { a, b, aId, bId } = await pair()
+    const nameOfB = a.service.linkedMachines().find((machine) => machine.id === bId)!.name
+    // The Demo project's repository has no `origin`: its match key is its id.
+    const onA = await onMachine(a, [
+      { path: DEMO_ROOT, id: 'demo-0a1b2c3d', name: 'demo', key: projectMatchKey({ id: 'demo-0a1b2c3d', origin: null, repoPath: null }) },
+      { path: A_ROOT, id: 'worfy-aaaaaaaa', name: 'worfy', key: REPO_KEY },
+    ])
+    const onB = await onMachine(b, [])
+    await until(() => a.service.accepts(bId, ticketNoteMessage) && b.service.accepts(aId, ticketNoteMessage))
+    onA.wait(DEMO_ROOT, waiting('owner', 1))
+    onA.wait(DEMO_ROOT, waiting(nameOfB, 2))
+    onA.wait(A_ROOT, waiting('owner', 3))
+    await until(() => onB.tickets.some((note) => note.ticket.num === 3))
+    expect(onA.tickets.map((note) => note.ticket.num)).toEqual([1, 3])
+    expect(onB.tickets.map((note) => note.ticket.num)).toEqual([3])
   })
 
   it('Waits: <the name of B> reaches B alone, A shows nothing; Waits: <the name of A> stays on A', async () => {

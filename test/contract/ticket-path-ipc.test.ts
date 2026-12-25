@@ -70,9 +70,10 @@ afterEach(() => {
   for (const peer of peers.splice(0)) peer.close()
 })
 
-async function linked(level: AccessLevel) {
+/** `service`: what gives the handlers their reader, the stub's at once by default. */
+async function linked(level: AccessLevel, service?: Parameters<typeof ticketPathHandlers>[0]) {
   const stub = stubReader()
-  const adapter = await createLinkIpc({ modules: { './ticket-path.ts': async () => ticketPathHandlers(async () => stub.reader) }, isLinked: () => true })
+  const adapter = await createLinkIpc({ modules: { './ticket-path.ts': async () => ticketPathHandlers(service ?? (async () => stub.reader)) }, isLinked: () => true })
   const got: [string, unknown][] = []
   const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: (channel, payload) => got.push([channel, payload]), local: () => ({ id: 'here', name: MACHINE, protocol: 1, build: 'test' }), warn: () => undefined })
   peer.setAccess(level)
@@ -122,6 +123,27 @@ describe('the ticketPath channels', () => {
     await machine.call('ticketPath.open', { projectId: PROJECT })
     await machine.call('ticketPath.open', { projectId: PROJECT })
     expect(machine.stub.watching.get(PROJECT)).toBe(1)
+  })
+
+  it('a close that comes while the reader is still being made ends the open before it; an open after them watches (worfy-polish ticket 438)', async () => {
+    const { reader, watching, calls } = stubReader()
+    let made: () => void = () => undefined
+    const making = new Promise<typeof reader>((resolve) => {
+      made = () => resolve(reader)
+    })
+    const machine = await linked('read', () => making)
+    const opening = machine.call('ticketPath.open', { projectId: PROJECT })
+    const closing = machine.call('ticketPath.close', { projectId: PROJECT })
+    // Both handlers wait for the reader.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(calls).toEqual([])
+    made()
+    expect(await opening).toEqual({ ok: true, value: { watching: true } })
+    expect(await closing).toEqual({ ok: true, value: { closed: true } })
+    expect(watching.get(PROJECT)).toBe(0)
+
+    expect(await machine.call('ticketPath.open', { projectId: PROJECT })).toEqual({ ok: true, value: { watching: true } })
+    expect(watching.get(PROJECT)).toBe(1)
   })
 
   it('with access off a Linked machine gets no call through, and the Projects it held open are no longer watched for it', async () => {

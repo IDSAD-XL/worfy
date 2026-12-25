@@ -39,6 +39,12 @@ export function ticketPathHandlers(service: () => Promise<TicketPathService>): H
         }
       }),
     ))
+  /** The reader with the listener on it. `open` and `close` both wait for it alike, so they act in the order they came. */
+  const listened = async (): Promise<TicketPathService> => {
+    const reader = await service()
+    await listen(reader)
+    return reader
+  }
   return [
     defineHandler(ticketPathGet, async ({ projectId, epic, num }) => {
       const reader = await service()
@@ -50,8 +56,7 @@ export function ticketPathHandlers(service: () => Promise<TicketPathService>): H
       const client = clientOf(event)
       if (client === undefined) throw new Error('ticketPath.open: the call came from no client')
       if (!holders.hold(client)) throw new Error('ticketPath.open: the client is gone')
-      const reader = await service()
-      await listen(reader)
+      const reader = await listened()
       // The client may be gone while the reader was made.
       if (client.isDestroyed()) throw new Error('ticketPath.open: the client is gone')
       const held = opened.get(client.id) ?? { client, projects: new Map<string, () => void>() }
@@ -59,9 +64,12 @@ export function ticketPathHandlers(service: () => Promise<TicketPathService>): H
       if (!held.projects.has(projectId)) held.projects.set(projectId, reader.watch(projectId))
       return { watching: true }
     }),
-    defineHandler(ticketPathClose, ({ projectId }, { event }) => {
+    defineHandler(ticketPathClose, async ({ projectId }, { event }) => {
       const client = clientOf(event)
-      const held = client === undefined ? undefined : opened.get(client.id)
+      if (client === undefined) return { closed: false }
+      // An open before it may still wait for the reader: a close that went ahead would leave its watch for good.
+      await listened()
+      const held = opened.get(client.id)
       const stop = held?.projects.get(projectId)
       if (held === undefined || stop === undefined) return { closed: false }
       stop()

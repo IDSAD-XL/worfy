@@ -127,6 +127,8 @@ The Machine of a Project decides what to notify about and hands each note to two
 - A note goes to a Linked machine that is connected now and has access: "Linked machines can work with my Projects" on, and its
   own level `read` or `all`. Read-only access gets the notes. A Machine that is not connected misses the note, and nothing is
   kept for it.
+- A note of a Session or a Ticket of the Demo project stays on its own Machine: for a Linked machine that Project does not exist
+  ([Onboarding](onboarding.md#on-a-linked-machine-2), "Demo project").
 - The note of a Session goes there with placeholders in place of the values Masking hides, and is shown here with the
   values ([Masking](masking.md), "Masking"). So does the reason in the note of a Ticket.
 - Every Machine shows a note by its own rules: the focus of its own window, its own 10 seconds, its own system's Focus mode.

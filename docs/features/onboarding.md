@@ -434,8 +434,8 @@ its worktree commands with `/` separators and single quotes, for Git Bash.
 #### On a Linked machine
 
 The Demo project does not exist for a Linked machine. It is not in the list the Linked machine gets. A call that names it, by id or by
-a path inside it, is refused with `<name> is local to this Machine`, and events that name it are not passed on. "Linked machines can
-work with my Projects" does not change this.
+a path inside it, is refused with `<name> is local to this Machine`, and events that name it are not passed on, nor are the
+notifications of its Sessions and Tickets. "Linked machines can work with my Projects" does not change this.
 
 ### How it works
 
