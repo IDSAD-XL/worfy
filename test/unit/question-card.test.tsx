@@ -486,6 +486,49 @@ describe('the question card', () => {
     expect(screen.getByRole('alert').textContent).toBe('This question is no longer open')
   })
 
+  describe('the refusal of settings of Masking that cannot be read (worfy-polish ticket 437)', () => {
+    const REFUSED = 'Not sent: worfy could not read the Masking settings of the Project: settings.json was damaged'
+    const typed = async (refused: string, address = '/') => {
+      ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = ((channel: string, input: unknown) => {
+        asked.push({ channel, input })
+        return Promise.resolve((input as { asIs?: true }).asIs === true ? { ok: true, value: { answered: true } } : { ok: false, error: refused })
+      }) as WorfyBridge['invoke']
+      const card = await renderCard([request()])
+      // Once the card is there: the events of a Linked machine come another way.
+      window.history.replaceState(null, '', address)
+      fireEvent.change(within(card).getByTestId('question-other'), { target: { value: 'ask Kestrel' } })
+      await click(within(card).getByTestId('question-submit'))
+      return card
+    }
+    const answer = { sessionId: 's1', requestId: 'q-1', answers: [{ selected: [], other: 'ask Kestrel' }] }
+
+    it('shows the reason with «Send as is», which sends the same answer unmasked', async () => {
+      const card = await typed(REFUSED)
+      expect(within(card).getByRole('alert').textContent).toContain(REFUSED)
+      const button = within(card).getByTestId('question-send-as-is')
+      expect(button.textContent).toBe('Send as is')
+      await click(button)
+      expect(answered()).toEqual([answer, { ...answer, asIs: true }])
+      expect(within(card).queryByRole('alert')).toBeNull()
+    })
+
+    it('has the button for no other refusal', async () => {
+      const card = await typed('This Session is closed')
+      expect(within(card).getByRole('alert').textContent).toBe('This Session is closed')
+      expect(within(card).queryByTestId('question-send-as-is')).toBeNull()
+    })
+
+    it('has none in a window on a Linked machine, whose answer main never sends unmasked', async () => {
+      try {
+        const card = await typed(REFUSED, '/?machine=studio')
+        expect(within(card).getByRole('alert').textContent).toBe(REFUSED)
+        expect(within(card).queryByTestId('question-send-as-is')).toBeNull()
+      } finally {
+        window.history.replaceState(null, '', '/')
+      }
+    })
+  })
+
   it('on a read-only screen shows the question and answers nothing: options, Submit, Decline and keys do nothing', async () => {
     screenState.readOnly = 'Studio gives this Machine read-only access'
     const card = await renderCard([request()])

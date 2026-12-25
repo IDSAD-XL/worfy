@@ -102,6 +102,24 @@ describe('FileSecretStore: a file that cannot be read (worfy-auth-check ticket 0
     expect(readdirSync(dir)).toEqual([store.setAside])
   })
 
+  it('starts with what the owner makes of the damaged text, on the disk at once; a write that fails puts the file back for the next read (worfy-polish ticket 437)', () => {
+    const file = join(dir, 'secrets.json')
+    const damaged = '{"version":1,"secrets":{"words:a":"the-secret"'
+    writeFileSync(file, damaged)
+    // What the store cannot write: a value JSON refuses stands for a full disk.
+    let entry: unknown = 1n
+    const store = new FileSecretStore(file, 'masking', (text, setAside) => ({ 'words:a': (entry ?? `${text.length} characters in ${setAside}`) as string }))
+    expect(() => store.get('words:a')).toThrow('could not write the masking secrets file')
+    expect(store.setAside).toBeNull()
+    expect(readdirSync(dir)).toEqual(['secrets.json'])
+    expect(readFileSync(file, 'utf8')).toBe(damaged)
+
+    entry = null
+    expect(store.get('words:a')).toBe(`${damaged.length} characters in ${store.setAside}`)
+    expect(new FileSecretStore(file).get('words:a')).toBe(store.get('words:a'))
+    expect(readdirSync(dir).sort()).toEqual(['secrets.json', store.setAside])
+  })
+
   it('a file that reads, or none, sets nothing aside', () => {
     const store = new FileSecretStore(join(dir, 'secrets.json'))
     store.set('machine-key', 'k')

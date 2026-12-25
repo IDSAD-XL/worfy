@@ -7,7 +7,7 @@
 // The schema and the defaults live in src/shared/projects/action-templates.ts. The defaults are
 // those of the Harness found on the machine (src/main/harness/locate.ts, worfy-harness ticket 12),
 // looked up again on every call unless the caller names it.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DEFAULT_MASKING,
@@ -26,10 +26,10 @@ import {
 } from '../../shared/projects/action-templates'
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
-import type { MaskingSettings } from '../../shared/masking/engine'
+import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
-import { readJsonFile, setAsideOf, writeJsonFile } from '../storage/json-file'
+import { copyAside, readJsonFile, setAsideOf, writeJsonFile } from '../storage/json-file'
 
 export function settingsPath(projectDataDir: string): string {
   return join(projectDataDir, 'settings.json')
@@ -43,6 +43,23 @@ export function settingsPath(projectDataDir: string): string {
 export function readProjectSettings(projectDataDir: string, harness: HarnessKind = currentHarness().kind): ProjectSettings {
   const saved = readJsonFile(settingsPath(projectDataDir), savedProjectSettingsSchema)
   return saved === undefined ? defaultProjectSettings(harness) : migrateProjectSettings(saved, harness)
+}
+
+/**
+ * Whether settings.json holds a `masking` this build cannot read, of a later build or a hand edit: readProjectSettings
+ * leaves it out as if nothing was chosen, and the level may have hidden more than the default (worfy-polish ticket 437).
+ */
+function unknownMasking(projectDataDir: string): boolean {
+  if (!existsSync(settingsPath(projectDataDir))) return false
+  const saved: unknown = JSON.parse(readFileSync(settingsPath(projectDataDir), 'utf8'))
+  const masking = typeof saved === 'object' && saved !== null && 'masking' in saved ? saved.masking : undefined
+  return !projectSettingsSchema.shape.masking.safeParse(masking).success
+}
+
+/** Writes settings.json. A `masking` nobody can read is kept in a copy set aside: without it the choice would read as never made. */
+function writeSettings(projectDataDir: string, settings: ProjectSettings): void {
+  if (settings.masking === undefined && unknownMasking(projectDataDir)) copyAside(settingsPath(projectDataDir))
+  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, settings)
 }
 
 /**
@@ -80,7 +97,7 @@ export function writeProjectSettings(projectDataDir: string, settings: ProjectSe
   // Nor is `vendorAccounts` (worfy-accounts ticket 05): only writeProjectVendorAccounts changes the account of a Project,
   // so a client that does not know the field, or sends an old value of it, never moves the Project to another account.
   // Absent from the file, it stays absent: a key left undefined is not written.
-  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, {
+  writeSettings(projectDataDir, {
     ...others,
     vendorAccounts: read().vendorAccounts,
     // `assistantRules` of the input is never written here either: only writeProjectAssistantRules changes the field.
@@ -111,7 +128,7 @@ export function readProjectIntegrations(projectDataDir: string, harness: Harness
  */
 export function writeProjectIntegrations(projectDataDir: string, integrations: readonly ProjectIntegration[], harness: HarnessKind = currentHarness().kind): ProjectIntegration[] {
   const current = readProjectSettings(projectDataDir, harness)
-  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, integrations: [...integrations] })
+  writeSettings(projectDataDir, { ...current, integrations: [...integrations] })
   return readProjectIntegrations(projectDataDir, harness)
 }
 
@@ -131,7 +148,7 @@ export function readProjectVendorAccounts(projectDataDir: string, harness: Harne
  */
 export function writeProjectVendorAccounts(projectDataDir: string, accounts: Partial<Record<VendorId, string>>, harness: HarnessKind = currentHarness().kind): Partial<Record<VendorId, string>> {
   const current = readProjectSettings(projectDataDir, harness)
-  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, vendorAccounts: { ...current.vendorAccounts, ...accounts } })
+  writeSettings(projectDataDir, { ...current, vendorAccounts: { ...current.vendorAccounts, ...accounts } })
   return readProjectVendorAccounts(projectDataDir, harness)
 }
 
@@ -150,7 +167,7 @@ export function readProjectMasking(projectDataDir: string, harness: HarnessKind 
  * that store the settings use.
  */
 export interface ProjectWordStore {
-  /** The list of Project `projectId`; empty when it has none. */
+  /** The list of Project `projectId`; empty when it has none. Throws when it cannot be read or was lost. */
   words(projectId: string): string[]
   /** Saves the list; an empty one removes the Project's entry. */
   setWords(projectId: string, words: readonly string[]): void
@@ -162,26 +179,38 @@ export function writeProjectWords(store: ProjectWordStore, projectId: string, wo
   return store.words(projectId)
 }
 
+/** How the choice of Masking was lost, when settings.json, read just now, gives none; null when none was made. */
+function lostMasking(projectDataDir: string): string | null {
+  if (unknownMasking(projectDataDir)) return 'settings.json holds a level, a category or a mode this version of worfy does not know'
+  const setAside = setAsideOf(settingsPath(projectDataDir))
+  return setAside === null ? null : `settings.json was damaged and is kept as ${setAside}`
+}
+
 /**
  * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
  * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03). Throws
  * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
  * Project with no choice saved, not for one whose choice is lost. So until Masking is saved again (worfy-polish ticket 427).
+ * Own words that cannot be read are `ownWordsLost`: a Project that hides none goes on (worfy-polish ticket 437).
  */
-export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): MaskingSettings {
+export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): ReadMaskingSettings {
   const { masking } = readProjectSettings(projectDataDir, harness)
-  const lost = masking === undefined ? setAsideOf(settingsPath(projectDataDir)) : null
-  if (lost !== null) throw new Error(`settings.json was damaged and is kept as ${lost}. Check Masking in Project settings and press Save`)
-  return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
+  const lost = masking === undefined ? lostMasking(projectDataDir) : null
+  if (lost !== null) throw new Error(`${lost}. Check Masking in Project settings and press Save`)
+  try {
+    return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
+  } catch (error) {
+    return { ...(masking ?? DEFAULT_MASKING), ownWordsLost: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 /**
- * The settings of a Save in Project settings: with the default Masking written out when the saved choice was lost with a
- * damaged file and the person leaves the default the window shows. That is a choice again, and messages go.
+ * The settings of a Save in Project settings: with the default Masking written out when the saved choice was lost
+ * (lostMasking) and the person leaves the default the window shows. That is a choice again, and messages go.
  */
 export function savedByHand(projectDataDir: string, settings: ProjectSettingsInput, harness: HarnessKind = currentHarness().kind): ProjectSettingsInput {
   if (settings.masking !== undefined || readProjectSettings(projectDataDir, harness).masking !== undefined) return settings
-  return setAsideOf(settingsPath(projectDataDir)) === null ? settings : { ...settings, masking: DEFAULT_MASKING }
+  return lostMasking(projectDataDir) === null ? settings : { ...settings, masking: DEFAULT_MASKING }
 }
 
 /** The Assistant's rules of this Project (worfy-assistant ticket 07): empty for a file saved before the field. */
@@ -195,7 +224,7 @@ export function readProjectAssistantRules(projectDataDir: string, harness: Harne
  */
 export function writeProjectAssistantRules(projectDataDir: string, rules: readonly ProjectRule[], harness: HarnessKind = currentHarness().kind): ProjectRule[] {
   const current = readProjectSettings(projectDataDir, harness)
-  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, assistantRules: [...rules] })
+  writeSettings(projectDataDir, { ...current, assistantRules: [...rules] })
   return readProjectAssistantRules(projectDataDir, harness)
 }
 

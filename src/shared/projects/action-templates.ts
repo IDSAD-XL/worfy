@@ -425,7 +425,8 @@ export const savedProjectSettingsSchema = projectSettingsSchema.extend({
     .optional()
     .catch(undefined),
   // A level, a category or a mode this version does not know (a data folder of a later worfy, a hand edit) reads as
-  // not chosen: DEFAULT_MASKING, «Secrets», and the rest of the file stays.
+  // not chosen, and the rest of the file stays: Project settings show DEFAULT_MASKING, «Secrets». No text goes by it
+  // before a Save there: src/main/projects/settings.ts tells such a value from none (worfy-polish ticket 437).
   masking: projectSettingsSchema.shape.masking.catch(undefined),
 })
 export type SavedProjectSettings = z.output<typeof savedProjectSettingsSchema>

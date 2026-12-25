@@ -544,10 +544,13 @@ export function agentHandlers(
       registry().noteInput(sessionId, 'answered a permission request')
       return { answered: session.answerPermission(requestId, decision) }
     }),
-    defineHandler(agentAnswerQuestion, ({ sessionId, requestId, answers }, { event }) => {
+    defineHandler(agentAnswerQuestion, ({ sessionId, requestId, answers, asIs = false }, { event }) => {
       const session = registry().get(sessionId)
+      // As agent.send: a Linked machine sends nothing past Masking.
+      if (asIs && isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
       registry().noteInput(sessionId, answers === null ? 'declined a question' : 'answered a question')
       return refusedForCaller(event, session, () => {
+        if (asIs) return { answered: session.answerQuestion(requestId, answers, { masked: true }) }
         if (answers === null || !isRemoteCall(event)) return { answered: session.answerQuestion(requestId, answers) }
         return { answered: session.answerQuestion(requestId, picksFromLinked(registry(), session, requestId, answers), { masked: true }) }
       })

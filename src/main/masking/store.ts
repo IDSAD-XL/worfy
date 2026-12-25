@@ -2,7 +2,9 @@
 // own word list of each Project, in one file of worfy's data folder, masking/store.json. The values are the
 // secrets Masking hid from the model, so the file is a FileSecretStore (src/main/link/secrets.ts): 0600 in a 0700
 // folder, as ssh keeps its keys, and not Electron's safeStorage, for the reason secrets.ts gives (the epic's spec,
-// the table and the settings; ADR-0111). A file that cannot be read is set aside there and the store starts empty.
+// the table and the settings; ADR-0111). A file that cannot be read is set aside there and the store starts without tables.
+// The own words lost with it are noted for each Project (lostWords): an empty list would let them through unmasked, so
+// words() throws until the person saves the list again (worfy-polish ticket 437).
 //
 // - Keys: `table:<vendor>:<id>` — a Session's table, by the Vendor's id of the Session (Claude Code's session id,
 //   Codex's thread id); `words:<project id>` — a Project's own word list. The word list lies here and not in the
@@ -20,10 +22,12 @@
 //   table over (SessionMasker). The pointer also finds the table of a Session that had no turn yet, whose id the Node
 //   does not keep. main does not know which Nodes have a draft: the table a Node names is kept without history
 //   too, while the Node is on the Canvas; one deleted or archived has lost its drafts (dropGoneDrafts in the renderer).
+import { readdirSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, type ListedSecretStore } from '../link/secrets'
 import { dataRoot } from '../storage/paths'
@@ -58,6 +62,8 @@ const tableSchema = z.object({
   lineDue: z.boolean().optional(),
 })
 const wordsSchema = z.array(z.string())
+/** In place of a list: the name the damaged file with it is kept under. */
+const lostWordsSchema = z.object({ lost: z.string() })
 const pointerSchema = z.object({ vendor: vendorIdSchema, id: z.string().min(1) })
 
 /** The store file in worfy's data folder `root`: <root>/masking/store.json. */
@@ -107,6 +113,31 @@ function parsed<T extends z.ZodType>(text: string | undefined, schema: T): z.out
   }
 }
 
+/** Why the own word list of a Project is not known, until it is saved again. */
+export class OwnWordsLost extends Error {
+  /** `setAside`: the name the damaged store file is kept under; null: the entry alone is broken. */
+  constructor(setAside: string | null) {
+    super(`${setAside === null ? 'the own words in masking/store.json could not be read' : `masking/store.json, which keeps the own words, was damaged and is kept as ${setAside}`}. Check Own words in Project settings and press Save`)
+    this.name = 'OwnWordsLost'
+  }
+}
+
+/**
+ * The entries of the store at `file` after it was set aside: the words of each Project of the data folder are lost, but
+ * for a Project the text, whole JSON all the same, shows to have had none. A Project added later has none to lose.
+ */
+function lostWords(file: string, damaged: string, setAside: string): Record<string, string> {
+  let whole = true
+  try {
+    JSON.parse(damaged)
+  } catch {
+    whole = false
+  }
+  const projects = readdirSync(dirname(dirname(file))).filter((name) => PROJECT_ID_HASH_SUFFIX.test(name))
+  const lost = projects.map((id) => `${WORDS}${id}`).filter((key) => !whole || damaged.includes(JSON.stringify(key)))
+  return Object.fromEntries(lost.map((key) => [key, JSON.stringify({ lost: setAside })]))
+}
+
 export interface MaskingStoreOptions {
   /** The store of the entries; a FileSecretStore over the file by default. */
   secrets?: ListedSecretStore
@@ -124,7 +155,7 @@ export class MaskingStore {
 
   /** Does no I/O: the file is read on first use. */
   constructor(file: string, options: MaskingStoreOptions = {}) {
-    this.secrets = options.secrets ?? new FileSecretStore(file, 'masking')
+    this.secrets = options.secrets ?? new FileSecretStore(file, 'masking', (damaged, setAside) => lostWords(file, damaged, setAside))
     this.now = options.now ?? Date.now
   }
 
@@ -198,7 +229,11 @@ export class MaskingStore {
 
   /** The own word list of Project `projectId`; empty when it has none. */
   words(projectId: string): string[] {
-    return parsed(this.secrets.get(`${WORDS}${projectId}`), wordsSchema) ?? []
+    const entry = this.secrets.get(`${WORDS}${projectId}`)
+    if (entry === undefined) return []
+    const words = parsed(entry, wordsSchema)
+    if (words === undefined) throw new OwnWordsLost(parsed(entry, lostWordsSchema)?.lost ?? null)
+    return words
   }
 
   /** Saves the list; an empty one removes the Project's entry. */

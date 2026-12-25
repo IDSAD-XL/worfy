@@ -59,6 +59,7 @@ import { currentHarness, harnessHomes, locateHarness, profileRegistryFiles, scri
 import { harnessScriptEnv } from '../harness/script-env'
 import { layoutStore } from '../layout/store'
 import { isRemoteCall, localProjectRefusal, setLocalProjects } from '../link/caller'
+import { OwnWordsLost } from '../masking/store'
 import { browseFolder } from '../projects/browse'
 import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../projects/connect'
 import { projectHolds } from '../projects/holds'
@@ -585,7 +586,15 @@ export default [
   }),
 
   // The own word list of Masking, in plain text: `local` channels, kept in the word store and never in settings.json.
-  defineHandler(projectsMaskingWordsGet, ({ id }) => ({ words: projectWords().words(store.get(id).id) })),
+  defineHandler(projectsMaskingWordsGet, ({ id }) => {
+    try {
+      return { words: projectWords().words(store.get(id).id) }
+    } catch (error) {
+      // Lost for good, and said so: a Save starts the list again. A file that cannot be opened now may be read later.
+      if (error instanceof OwnWordsLost) return { words: [], lost: error.message }
+      throw error
+    }
+  }),
 
   defineHandler(projectsMaskingWordsSet, ({ id, words }) => ({ words: writeProjectWords(projectWords(), store.get(id).id, words) })),
 

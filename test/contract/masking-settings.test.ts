@@ -173,7 +173,7 @@ describe('the Masking settings of a Project', () => {
     expect(projectMaskingSettings(join(dataDir, id), id, memoryStore())).toStrictEqual({ ...masking, ownWords: ['Globex'] })
   })
 
-  it('a masking value this version does not know reads as not chosen — «Secrets» —, and the rest of the file stays', async () => {
+  it('a masking value this version does not know shows as not chosen — «Secrets» —, and the rest of the file stays', async () => {
     const id = await addProject('unknown')
     writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false, masking: { level: 'paranoid', mode: 'mask' } })}\n`)
     await start()
@@ -182,6 +182,29 @@ describe('the Masking settings of a Project', () => {
     expect(got.prInbox).toBe(false)
     const { readProjectMasking } = await import('../../src/main/projects/settings')
     expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
+  })
+
+  it.each([
+    ['a level', { level: 'paranoid', mode: 'mask' }],
+    ['a category', { level: 'allPersonal', categories: { madeUp: true }, mode: 'mask' }],
+    ['a mode', { level: 'allPersonal', mode: 'audit' }],
+  ])('%s this version does not know is a choice nobody can read: no text goes by the default instead, until Project settings are saved (worfy-polish ticket 437)', async (_name, masking) => {
+    const id = await addProject('later-build')
+    const { projectMaskingSettings, writeProjectAssistantRules, writeProjectIntegrations, writeProjectVendorAccounts, writeHumanReviewReminder } = await import('../../src/main/projects/settings')
+    const dir = join(dataDir, id)
+    const read = () => projectMaskingSettings(dir, id, memoryStore())
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking })}\n`)
+    expect(read).toThrow('settings.json holds a level, a category or a mode this version of worfy does not know. Check Masking in Project settings and press Save')
+    // What worfy writes there itself leaves the choice out: it stays lost.
+    for (const write of [() => writeProjectAssistantRules(dir, []), () => writeProjectIntegrations(dir, []), () => writeProjectVendorAccounts(dir, {}), () => writeHumanReviewReminder(dir, new Date(0))]) {
+      writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking })}\n`)
+      write()
+      expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).not.toHaveProperty('masking')
+      expect(read).toThrow(/kept as settings\.json\.unreadable-.*\. Check Masking in Project settings and press Save$/u)
+    }
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, masking })}\n`)
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES } })
+    expect(read()).toStrictEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
   })
 
   it('a choice lost with a damaged file is not read as the default until Project settings are saved, which writes the default out (worfy-polish ticket 427)', async () => {
@@ -256,6 +279,17 @@ describe('the own word list of a Project', () => {
     expect(file).not.toContain('Globex')
     expect(file).not.toContain('Initech')
     expect(JSON.parse(file).masking).toStrictEqual({ level: 'secrets', mode: 'mask' })
+  })
+
+  it('answers why a list was lost with an empty one, and a Save of it is the list again (worfy-polish ticket 437)', async () => {
+    const id = await addProject('lost-words')
+    const { MaskingStore, maskingFile } = await import('../../src/main/masking/store')
+    mkdirSync(join(dataDir, 'masking'), { recursive: true })
+    writeFileSync(maskingFile(dataDir), '{"version":1,"secrets":{"words:')
+    ;(await import('../../src/main/ipc/projects')).useProjectWordStore(new MaskingStore(maskingFile(dataDir)))
+    expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: [], lost: expect.stringMatching(/^masking\/store\.json, which keeps the own words, was damaged and is kept as store\.json\.unreadable-/) })
+    expect(await value('projects.masking.words.set', { id, words: [] })).toStrictEqual({ words: [] })
+    expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: [] })
   })
 
   it('takes at most 1000 words of at most 200 characters: a longer list or a longer word is refused, and nothing is written', async () => {

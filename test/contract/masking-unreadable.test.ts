@@ -6,12 +6,15 @@
 // - a Save in Project settings is a choice again, the default left as it stands included;
 // - a message queued before waits, held, and the chat says why; so does the chat for a message of worfy's own;
 // - a Linked machine reads that the history is not shown, and why its message did not go without the reason, which names
-//   a file of this Machine.
+//   a file of this Machine;
+// - the own words lost with a damaged masking/store.json refuse the same way, until they are saved again, and so does a
+//   level of a later build (worfy-polish ticket 437);
+// - a Habit goes with no prompt that Masking could not check, the prompt sent as it is included.
 // The refused message of Autopilot is in masking-send.test.ts, of a Schedule in masking-next-session.test.ts, of the
 // continuation after the Limits in orchestrator-continue.test.ts, and in the input field in masking-input-field.test.tsx.
 // The key is put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -56,13 +59,35 @@ async function save(masking?: ProjectMasking): Promise<void> {
   writeProjectSettings(dir, savedByHand(dir, { ...readProjectSettings(dir), ...(masking === undefined ? {} : { masking }) }))
 }
 
+/** A new start of the app: what its stores keep in memory is read from the disk again. */
+async function restart(): Promise<void> {
+  for (const quit of electron.quit.splice(0)) quit()
+  vi.resetModules()
+  app = await import('../../src/main/agent/app-registry')
+}
+
+/** The Masking store's file. */
+const store = (): string => join(root, 'data', 'masking', 'store.json')
+/** The own word list of the Project, as Project settings save it. */
+async function saveWords(words: string[]): Promise<void> {
+  const { writeProjectWords } = await settingsModule()
+  writeProjectWords((await import('../../src/main/masking/store')).appMaskingStore(), project.id, words)
+}
+
 /** A Session of Claude Code in the Project, on the fake agent. */
 async function running() {
   const { fakeQueryFactory } = await import('../../src/main/agent/fake-query')
+  const { habitHooks } = await import('../../src/main/vendors/claude/options')
+  const { fakeUserPromptSubmit } = await import('../../src/main/vendors/claude/query')
   const sessions = await import('../../src/main/agent/session')
   const calls: FakeCall[] = []
-  const factory = fakeQueryFactory({ scriptsDir: join(import.meta.dirname, '..', 'fixtures', 'agent-scripts'), script: 'masking-three-turns', record: (call) => calls.push(call) })
-  const registry = new sessions.SessionRegistry(factory, undefined, undefined, {}, null, app.appSessionMasking())
+  const factory = fakeQueryFactory({
+    scriptsDir: join(import.meta.dirname, '..', 'fixtures', 'agent-scripts'),
+    script: 'masking-three-turns',
+    record: (call) => calls.push(call),
+    userPromptSubmit: (request) => (request.habits === undefined ? undefined : fakeUserPromptSubmit(habitHooks(request.habits))),
+  })
+  const registry = new sessions.SessionRegistry(factory, undefined, undefined, {}, null, app.appSessionMasking(), app.appSessionHabits())
   registries.push(registry)
   const events: AgentEvent[] = []
   const session: Session = registry.start(repo, undefined, (_id, event) => events.push(event), undefined, undefined, undefined, 'claude')
@@ -73,6 +98,8 @@ async function running() {
     events,
     /** What the agent was given. */
     sent: () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : [])),
+    /** What the hook of the Habits gave it beside each message. */
+    habits: () => calls.flatMap((call) => (call.kind === 'promptHook' ? [call.additionalContext ?? null] : [])),
     results: () => events.filter((event) => event.type === 'result').length,
     notices: () => events.flatMap((event) => (event.type === 'notice' ? [event.text] : [])),
   }
@@ -147,6 +174,15 @@ describe("a person's message", () => {
     h.session.send(TEXT)
     await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
     expect(h.sent()[1]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
+  it('does not go by the default while the level is one of a later build; «Send as is» sends it (worfy-polish ticket 437)', async () => {
+    const h = await running()
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), masking: { level: 'everything', mode: 'mask' } }))
+    expect(refusal(() => h.session.send(TEXT))).toBe(`${REFUSED}: settings.json holds a level, a category or a mode this version of worfy does not know. Check Masking in Project settings and press Save`)
+    expect(h.sent()).toEqual([])
+    h.session.send(TEXT, [], { override: OFF })
+    await vi.waitFor(() => expect(h.sent()).toEqual([TEXT]), WAIT)
   })
 
   it('another setting saved by worfy itself is no choice of Masking: the message still does not go', async () => {
@@ -244,5 +280,135 @@ describe('a Linked machine', () => {
     const told = (error: string): string => errorTextForLinked(h.registry as never, [{ path: repo }], { sessionId: h.session.id }, error)
     expect(told(why)).toBe(REFUSED)
     expect(told('Kestrel refused')).toBe(NOT_SHOWN)
+  })
+})
+
+describe('the own words in masking/store.json (worfy-polish ticket 437)', () => {
+  const LOST = /^Not sent: worfy could not read the Masking settings of the Project: masking\/store\.json, which keeps the own words, was damaged and is kept as store\.json\.unreadable-\S+\. Check Own words in Project settings and press Save$/u
+  /** The file as `text`, at the next start of the app. */
+  const damageStore = async (text = '{"version":1,"secrets":{"table:cl'): Promise<void> => {
+    writeFileSync(store(), text)
+    await restart()
+  }
+
+  it('lost with the file: the message does not go, after another start either; «Send as is» sends it; a Save of the words makes it go masked', async () => {
+    await damageStore()
+    const h = await running()
+    expect(refusal(() => h.session.send(TEXT))).toMatch(LOST)
+    expect(refusal(() => h.session.send(TEXT))).toMatch(LOST)
+    expect(h.sent()).toEqual([])
+    h.session.send(TEXT, [], { override: OFF })
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    expect(h.sent()).toEqual([TEXT])
+
+    await restart()
+    const next = await running()
+    expect(refusal(() => next.session.send(TEXT))).toMatch(LOST)
+    await saveWords(['Kestrel'])
+    next.session.send(TEXT)
+    await vi.waitFor(() => expect(next.sent()).toHaveLength(1), WAIT)
+    expect(next.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
+  it('a Save of an empty list is a choice too', async () => {
+    await damageStore()
+    const h = await running()
+    expect(refusal(() => h.session.send(TEXT))).toMatch(LOST)
+    await saveWords([])
+    await restart()
+    const next = await running()
+    next.session.send(TEXT)
+    await vi.waitFor(() => expect(next.sent()).toHaveLength(1), WAIT)
+    expect(next.sent()[0]).toContain('Tell Kestrel the key ‹API_KEY_1›')
+  })
+
+  it.each<[string, ProjectMasking, string]>([
+    ['Masking off', OFF, TEXT],
+    ['Detect only', { level: 'secrets', mode: 'detect' }, TEXT],
+    ['Own words off', { level: 'secrets', categories: { ownWords: false }, mode: 'mask' }, 'Tell Kestrel the key ‹API_KEY_1›'],
+  ])('hold back nothing in a Project with %s, which hides none of them', async (_name, masking, sent) => {
+    await save(masking)
+    await damageStore()
+    const h = await running()
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
+    expect(h.sent()[0]).toContain(sent)
+    // Its level of one message that does hide them is refused.
+    expect(refusal(() => h.session.send(TEXT, [], { override: { level: 'secrets', mode: 'mask' } }))).toMatch(LOST)
+  })
+
+  it('hold back no Project the damaged file shows to have had none, nor one added later', async () => {
+    // Whole JSON that is no store of this build: what it had is seen in it.
+    await damageStore(JSON.stringify({ version: 2, secrets: { [`words:${project.id}x`]: '["Kestrel"]' } }))
+    const h = await running()
+    h.session.send('hello')
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
+
+    await damageStore(JSON.stringify({ version: 2, secrets: { [`words:${project.id}`]: '["Kestrel"]' } }))
+    const next = await running()
+    expect(refusal(() => next.session.send(TEXT))).toMatch(LOST)
+    const later = join(root, 'later')
+    mkdirSync(later)
+    execFileSync('git', ['-C', later, 'init', '-q'], { stdio: 'pipe' })
+    expect((await (await import('../../src/main/projects/store')).projectStore().add(later)).status).toBe('added')
+    expect(app.appSessionMasking().settings(later)).toEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
+  })
+
+  it('a file that cannot be opened refuses the message while it cannot; it stays where it was', async () => {
+    renameSync(store(), `${store()}.kept`)
+    mkdirSync(store())
+    await restart()
+    const h = await running()
+    expect(refusal(() => h.session.send(TEXT))).toContain(`${REFUSED}: `)
+    expect(h.sent()).toEqual([])
+    removeTestTree(store())
+    renameSync(`${store()}.kept`, store())
+    h.session.send(TEXT)
+    await vi.waitFor(() => expect(h.sent()).toHaveLength(1), WAIT)
+    expect(h.sent()[0]).toContain('Tell ‹WORD_1› the key ‹API_KEY_1›')
+  })
+
+  it('«Always mask» starts no new list over the lost one', async () => {
+    await damageStore()
+    expect(() => app.appSessionMasking().addOwnWord?.(repo, 'Orion')).toThrow('Check Own words in Project settings and press Save')
+    expect(refusal(() => app.appSessionMasking().addOwnWord?.(repo, 'Orion'))).toContain('store.json.unreadable-')
+  })
+
+  it('a Linked machine reads no text while they are lost, of a Session or of none, and that its message did not go', async () => {
+    await damageStore()
+    const { errorTextForLinked, NOT_SHOWN, textForLinked } = await import('../../src/main/agent/client-events')
+    const { historyMaskers } = await import('../../src/main/agent/session/masking')
+    expect(historyMaskers(app.appSessionMasking(), repo)({ vendor: 'claude', id: 'conversation-1' }).text('Tell Kestrel')).toBe(NOT_SHOWN)
+    const h = await running()
+    expect(textForLinked(h.registry as never, { id: null, cwd: repo }, (mask) => `worfy: ${mask('Tell Kestrel')}`)).toBe(NOT_SHOWN)
+    const why = refusal(() => h.session.send(TEXT))
+    expect(errorTextForLinked(h.registry as never, [{ path: repo }], { sessionId: h.session.id }, why)).toBe(REFUSED)
+    // Their category off, the rest of Masking shows what it can.
+    await save({ level: 'secrets', categories: { ownWords: false }, mode: 'mask' })
+    expect(historyMaskers(app.appSessionMasking(), repo)({ vendor: 'claude', id: 'conversation-1' }).text(TEXT)).toBe('Tell Kestrel the key ‹API_KEY_1›')
+  })
+})
+
+describe('a Habit with an own word in it (worfy-polish ticket 437)', () => {
+  const HABIT = 'Ask Kestrel before a release.'
+  const add = async (): Promise<void> => void (await import('../../src/main/habits/store')).appHabitStore().addHabit(project.id, { text: HABIT, scope: 'project', source: 'typed' })
+
+  it.each<[string, () => void]>([
+    ['settings.json is damaged', () => damage()],
+    ['masking/store.json is damaged', () => writeFileSync(store(), '{"version":1,"secrets":{"table:cl')],
+  ])('goes with no prompt while %s, one sent as it is included; it goes masked with the others', async (_name, broken) => {
+    await add()
+    const before = await running()
+    before.session.send('hello')
+    await vi.waitFor(() => expect(before.habits()).toEqual([expect.stringContaining('Ask ‹WORD_1› before a release.')]), WAIT)
+
+    broken()
+    await restart()
+    const h = await running()
+    refusal(() => h.session.send(TEXT))
+    h.session.send(TEXT, [], { override: OFF })
+    await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+    expect(h.sent()).toEqual([TEXT])
+    expect(h.habits()).toEqual([null])
   })
 })

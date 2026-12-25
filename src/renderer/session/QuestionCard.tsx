@@ -1,7 +1,8 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
-import { invoke } from '../ipc'
+import { isNotMasked } from '../../shared/masking/unreadable'
+import { invoke, windowMachine } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
@@ -38,7 +39,8 @@ import './question-card.css'
 // With Masking the question and the answer carry placeholders, as every text the model reads or writes; the card shows
 // the real values behind them the way a message does (MaskingContext, worfy-polish ticket 290). What goes to main is the
 // option's label as the agent wrote it. The draft of a Habit is asked for with the placeholders — a model writes it —
-// and what the person typed is put back into it in this window.
+// and what the person typed is put back into it in this window. An answer main refused because the Masking settings cannot
+// be read has «Send as is» beside the reason, as a message in the input field (worfy-polish ticket 437).
 
 type Resolution = Extract<AgentEvent, { type: 'question_resolved' }>
 
@@ -194,11 +196,11 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
     setPointed(null)
   }
 
-  const send = async (answers: QuestionPick[] | null): Promise<void> => {
+  const send = async (answers: QuestionPick[] | null, { asIs = false } = {}): Promise<void> => {
     if (sessionId === null || sending) return
     setSending(true)
     setProblem(null)
-    const result = await invoke('agent.answerQuestion', { sessionId, requestId: request.requestId, answers })
+    const result = await invoke('agent.answerQuestion', { sessionId, requestId: request.requestId, answers, ...(asIs ? { asIs } : {}) })
     setSending(false)
     if (!result.ok) setProblem(result.error)
     else if (!result.value.answered) setProblem('This question is no longer open')
@@ -379,6 +381,11 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
           {problem !== null ? (
             <div className="w-permission__problem" role="alert">
               {problem}
+              {isNotMasked(problem) && windowMachine() === null ? (
+                <Button className="w-composer__as-is" data-testid="question-send-as-is" disabled={!complete || sending} title="Send the answer without Masking: the model gets the text as it stands here" onClick={() => void send(sent(picks), { asIs: true })}>
+                  Send as is
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>

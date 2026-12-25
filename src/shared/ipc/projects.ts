@@ -241,8 +241,9 @@ const ownWordsSchema = z.object({ words: z.array(z.string().max(200)).max(1000) 
  * The own word list of a Project — clients, companies, projects, internal hosts — as Masking hides them
  * (worfy-prompt-privacy ticket 05). Kept in the Masking store, a 0600 file, never in settings.json (advisor's decision
  * 6). `local`: the list in plain text is seen in Project settings on this Machine only, never by a Linked machine.
+ * `lost`: why the list, answered empty, is not known until it is saved again (worfy-polish ticket 437).
  */
-export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema, 'local')
+export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema.extend({ lost: z.string().optional() }), 'local')
 
 /** Saves the own word list: each word trimmed, empty ones and repeats left out. Answers the list as saved. `local`, as the read. */
 export const projectsMaskingWordsSet = invokeChannel('projects.masking.words.set', z.object({ id: z.string().min(1), ...ownWordsSchema.shape }), ownWordsSchema, 'local')

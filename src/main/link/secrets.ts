@@ -42,9 +42,9 @@ let temporaryCounter = 0
  * Reads the secrets file. Not through json-file.ts: its message on an unreadable file quotes the
  * parser's error, and V8's JSON errors quote the text, which here is a secret. A file that cannot
  * be read as secrets is set aside under `<name>.unreadable-<time>` with a message that names the
- * file only, and the store starts empty; `setAside` is the name of the file it was set aside as.
+ * file only, and the store starts empty; `setAside` is the name of the file it was set aside as, `damaged` its text.
  */
-function readSecrets(file: string, owner: string): { secrets: Record<string, string>; setAside: string | null } {
+function readSecrets(file: string, owner: string): { secrets: Record<string, string>; setAside: string | null; damaged?: string } {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
@@ -65,8 +65,11 @@ function readSecrets(file: string, owner: string): { secrets: Record<string, str
   for (let n = 1; existsSync(target); n++) target = `${base}-${n}`
   renameSync(file, target)
   console.warn(`[${owner}] ${file} could not be read and was moved to ${basename(target)}; the ${owner} secrets start empty`)
-  return { secrets: {}, setAside: basename(target) }
+  return { secrets: {}, setAside: basename(target), damaged: text }
 }
+
+/** What a store starts with in place of a file set aside: made of the damaged text and the name it is kept under. */
+export type AfterSetAside = (damaged: string, setAside: string) => Record<string, string>
 
 /** The secrets file in `file`, 0600; read once, then kept in memory and written whole on each change. */
 export class FileSecretStore implements ListedSecretStore {
@@ -77,6 +80,7 @@ export class FileSecretStore implements ListedSecretStore {
   constructor(
     private readonly file: string,
     private readonly owner: string = 'link',
+    private readonly afterSetAside: AfterSetAside = () => ({}),
   ) {}
 
   /**
@@ -90,10 +94,26 @@ export class FileSecretStore implements ListedSecretStore {
   private load(): Record<string, string> {
     if (this.cache === undefined) {
       const read = readSecrets(this.file, this.owner)
+      if (read.setAside !== null && read.damaged !== undefined) this.startAfter(read.damaged, read.setAside, read.secrets)
       this.cache = read.secrets
       this.setAsideAs = read.setAside
     }
     return this.cache
+  }
+
+  /**
+   * Puts what AfterSetAside makes into `secrets` and on the disk at once: a new start of worfy finds no damaged file at its
+   * place, and would not know. When it cannot be written the damaged file goes back there: the read throws, and the next one
+   * tries again.
+   */
+  private startAfter(damaged: string, setAside: string, secrets: Record<string, string>): void {
+    try {
+      Object.assign(secrets, this.afterSetAside(damaged, setAside))
+      if (Object.keys(secrets).length > 0) this.write(secrets)
+    } catch (error) {
+      renameSync(join(dirname(this.file), setAside), this.file)
+      throw error
+    }
   }
 
   get(key: string): string | undefined {

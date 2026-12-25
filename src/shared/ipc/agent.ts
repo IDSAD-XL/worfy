@@ -269,11 +269,12 @@ export const agentPermission = invokeChannel(
  * Answers an open question request (Claude Code's AskUserQuestion, worfy-ui ticket 17): one pick
  * per question in the questions' order, or `answers: null` for "Decline". `answered` is false when
  * the request is no longer open; picks that do not answer every question with its own options are
- * refused with an error, and the request stays open.
+ * refused with an error, and the request stays open. `asIs`: what was typed goes to the agent unmasked, by «Send as is»
+ * of a window of this Machine (worfy-polish ticket 437); refused to a Linked machine.
  */
 export const agentAnswerQuestion = invokeChannel(
   'agent.answerQuestion',
-  z.object({ sessionId, requestId: z.string().min(1), answers: z.array(questionPickSchema).min(1).max(4).nullable() }),
+  z.object({ sessionId, requestId: z.string().min(1), answers: z.array(questionPickSchema).min(1).max(4).nullable(), asIs: z.literal(true).optional() }),
   z.object({ answered: z.boolean() }),
   'project',
   'write',

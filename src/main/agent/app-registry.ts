@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { messageHabits } from '../../shared/habits'
 import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/categories'
-import type { MaskingSettings } from '../../shared/masking/engine'
+import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import { DEFAULT_MASKING } from '../../shared/projects/action-templates'
 import { isArchived } from '../../shared/layout/types'
 import { appHabitStore, type HabitStore } from '../habits/store'
@@ -79,7 +79,8 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
  * What masks no less than either: the categories and own words of both, by the name of the stronger level. For a Session
  * whose Project left the list while another one holds the folder too.
  */
-function maskedByBoth(one: MaskingSettings, other: MaskingSettings): MaskingSettings {
+function maskedByBoth(one: ReadMaskingSettings, other: ReadMaskingSettings): ReadMaskingSettings {
+  const ownWordsLost = one.ownWordsLost ?? other.ownWordsLost
   const both = [one, other].map((each) => ({ mode: each.mode, on: enabledCategories(each.level, each.categories) }))
   return {
     level: LEVELS.indexOf(other.level) > LEVELS.indexOf(one.level) ? other.level : one.level,
@@ -87,6 +88,7 @@ function maskedByBoth(one: MaskingSettings, other: MaskingSettings): MaskingSett
     // Detect only holds when neither of them, with a category on, masks.
     mode: both.some(({ mode, on }) => mode !== 'detect' && on.size > 0) ? 'mask' : 'detect',
     ownWords: [...new Set([...(one.ownWords ?? []), ...(other.ownWords ?? [])])],
+    ...(ownWordsLost === undefined ? {} : { ownWordsLost }),
   }
 }
 
@@ -110,7 +112,7 @@ export function appSessionMasking(): SessionMasking {
     settings: (cwd, memory) => {
       const projects = projectStore()
       const listed = projects.list()
-      const settingsOf = ({ id }: { id: string }): MaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store)
+      const settingsOf = ({ id }: { id: string }): ReadMaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store)
       const project = projectOfFolder(listed, cwd)
       if (memory !== undefined) {
         const former = memory.project

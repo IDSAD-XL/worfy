@@ -45,7 +45,8 @@ in the list.
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
 worfy starts empty. The user keeps the data to look at or restore by hand, and the app still starts. When Getting started
 decides whether a user is new, a set-aside Project list counts as an existing user. A Project whose `settings.json` was set
-aside sends no message until its Masking is saved again ([Masking](masking.md), "Settings that cannot be read").
+aside sends no message until its Masking is saved again ([Masking](masking.md), "Settings that cannot be read"). When
+`masking/store.json` was set aside, a Project that hides own words waits the same way for a Save of them.
 
 Four files are not set aside. A window position or a First run mark that cannot be read counts as missing, and the next
 write replaces it. The file with the Limits of the status line is not worfy's to move: worfy only reads it. Of the pause
