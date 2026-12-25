@@ -14,7 +14,7 @@ be turned on or off over the level.
 
 | Category | What it finds |
 |---|---|
-| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
+| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `DB_PASS=…`, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
 | Contacts | Emails and phone numbers |
 | Network | IPv4 addresses and hosts of internal domains |
@@ -52,7 +52,11 @@ such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a for
 `&user=`; and as such a line may be code, the value is not hidden when it has letters only before the first mark
 (`password=value,other)`) or a bracket that opens. A name with a dot, as in a `.properties` file, has the first of these
 two rules only, unless it starts with `this.` or `self.`. References and code stay: `TOKEN=$X;export TOKEN`,
-`API_KEY=os.environ["API_KEY"]`. Anywhere else a value without quotes after a name ends at the first of those marks.
+`API_KEY=os.environ["API_KEY"]`. A password may look like a path or a call of code too, so with a name in capitals a value
+with a digit counts as code only when it starts as settings do (`config.auth.v2`, `process.env.OAUTH2_KEY`), or is an
+index or a call with a quoted name (`getenv('OAUTH2_KEY')`) or a small index (`tokens[0]`): `Tr0u.Kq9` and `ab(c1)` are
+hidden, in quotes too, and so is a call such as `make(x1)`; its last bracket stays as any mark at the end does. Without a
+digit `horse.battery` stays visible. Anywhere else a value without quotes after a name ends at the first of those marks.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
 the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
@@ -66,6 +70,12 @@ header with no key after it.
 (`password: string = "…"`), the value of PHP's `define('DB_PASSWORD', '…')`, and of `--client-secret`, `--db-password`,
 `--access-token`, `--api-token` and `--auth-token`. A word of letters after one of these five options and a space is read
 as text: `the --client-secret option`.
+
+**The name `pass`.** `DB_PASS`, `smtp.pass` and `pass` name a password as `password` does. The word `pass` of a test report
+or of code is none, and what stands beside it stays: a count, a share, a time or a date (`pass: 12 tests`, `pass=1024`), a
+path of a file, a version (`pass: v2.1.0`), an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit
+outside a line `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` and `if ok: pass`. In an object an
+agent wrote, a number of up to five digits and a text with a space under `pass` stay too.
 
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.
@@ -82,15 +92,19 @@ less than the ones on disk.
   message is refused again. A message whose level, chosen on the shield before, needs no own words goes too, such as
   one at Off: the settings have nothing to add to it. The preview says the refusal, without the button.
 - **An answer to a question** is refused the same way, and its card shows the reason with «Send as is», which sends that
-  answer unmasked. A window on a Linked machine has no such button: nothing goes past Masking from there. Neither has the
-  same question in Needs you: it is sent unmasked from its card in the chat.
+  answer unmasked, in the chat and in Needs you alike.
+- **An answer to a Ticket in Needs you, and a message to a Session in error there,** are refused too, and the line under
+  them has «Send as is»: it sends the words of the field as they stand by then, or the option or the «Done» that did not
+  go. A window on a Linked machine has no such button, in the input field, in the chat or in Needs you: nothing goes past
+  Masking from there.
 - **A queued message** was masked when it was queued, but does not go either: the queue is held, the chat says why, and
   "Send queued" tries again.
 - **A turn worfy sends itself** does not go: nobody is there to press the button. The chat of the Session says why. An
   Autopilot run stops with the reason, the continuation after a Limits wait is not sent, and a run of a Schedule fails
   with the reason: it closes the Session it had started, and removes the worktree once the Session's process is gone.
 - **A Linked machine** reads «Not shown here: worfy could not mask this text» in place of every text of a Session, and
-  of its own refused message only the first words, without the reason. Each event and open request still arrives: its
+  of its own refused message only the first words, without the reason, and that it can be sent as is in worfy on the Machine
+  of the Project. Each event and open request still arrives: its
   fields and worfy's own words are as they were, and a key the agent or a person wrote (in the input of a tool, a question
   over its answer) is `Not shown 1`, `Not shown 2`, … in its object. The windows of this Machine show the history as before.
 
@@ -120,8 +134,12 @@ while its messages go on this Machine. «Always mask» is refused until then too
 `masking/store.json` also holds the placeholders of each Session. While the system does not let worfy open it (`EACCES`,
 or another program keeps it busy), nothing can be masked, own words or not. So the messages and answers of every Project
 whose Masking is on are refused as above, on Detect only and with Own words turned off as well. The reason names the file
-and the code of the system. «Send as is» goes all the same: a value the person had opened in that message then stays a
-placeholder for the agent, and the chat says so. Only a Project at Off goes on. Once the file opens, nothing needs a Save.
+and the code of the system. A file worfy can read and not write refuses them in the same words. «Send as is» goes all the
+same: a value the person had opened in that message, or in a side question, then stays a placeholder for the agent, and
+the chat says so when the message goes; a queued one gets its value when the file opens before that. Only a Project at Off
+goes on. A Session is not resumed meanwhile, whatever the level: `The Session was not resumed: worfy could not read its
+Masking table`, with the reason. A Linked machine reads «Not shown here…» in place of each text then, at Off too, and
+still gets each event, a permission request among them. Once the file opens, nothing needs a Save.
 
 A Project that has left the list has no Project settings to save. The refusal of its live Session names what is left: send
 the message as is, or add the Project again and save there.
@@ -250,7 +268,7 @@ of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
 no shield; a level or «Send as is» that came from there with a message or a side question is refused. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
 history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
-there by whole lines, a line behind, and whole once it is written. The list of what waits for the person in the Project
+there by whole lines, a line behind, and whole once it is written; `/clear` does not cut the text of a Subagent. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
 cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a
 text cannot be masked, the line «Not shown here: worfy could not mask this text» stands in its place. An option of a
@@ -285,8 +303,14 @@ What the detectors find is hidden whole there, also around a value the table kno
 value of a line `NAME=value` with a mark in the middle goes as two placeholders there too, as in a message, and a new
 password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
 new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
-text that repeats it is masked. The rest of such a line is a value of the table as well: after a password with
-`|production` right behind it, the same `|production` in a later text is hidden, though it is no secret.
+text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line
+is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
+`;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
+another secret, and `the job |production is up` stays as it is; a value of the table inside it is hidden all the same. Any
+other may be the second half of a password and is hidden wherever it stands: with a digit in it, with capitals and small
+letters mixed, 16 characters long without a mark, behind another mark (`)battery`), or with a value under the name of a
+secret (`;Pwd=hunter`). In a table saved by an earlier version each rest is hidden everywhere. Two values of the table
+that overlap in a text are hidden as one.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
 `password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
 nested object or a list too, and a number under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as
@@ -306,7 +330,8 @@ fewer than 16 characters, and no capital after the first unless all letters are 
 closing backtick, comma, full stop, bracket or similar mark behind such a value does not count. The detectors still hide it where it
 stands as a secret. What was hidden by hand is looked for whatever it is, and so is a value after `--secret` or
 `--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like: a word given there is hidden in the rest of the chat too, as a whole word
-when it is shorter than eight characters.
+when it is shorter than eight characters. A password is looked for so too once it has been one of these as well: after
+`DB_PASS=battery` and `X_KEY=battery` the word `battery` is hidden everywhere.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
@@ -316,8 +341,8 @@ when it is shorter than eight characters.
 - **A short or simple password on a Linked machine.** A password, a key or a token of letters only and shorter than 16
   characters (`password`, `PASSWORD`; not `qWeRtYui`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
   not in a sentence that repeats it, and nowhere with Masking off. A value of four to seven characters glued to other
-  letters or digits stays visible: `ab12` in `xab12`. «Always mask» hides such a word everywhere it stands whole. «Mask»
-  does not when a detector has found the same value in the Session before: it keeps the placeholder it had.
+  letters or digits stays visible: `ab12` in `xab12`. «Always mask» and «Mask» hide such a word everywhere it stands whole.
+- **The key `dbPass`.** Only `pass` by itself or after `_`, `-` or a full stop is read as the name of a password.
 - **A secret in a tool's input that no key names.** An object tells a secret by the key right above it. Not found on a
   Linked machine are the pair of a name and a value in fields of their own (`{"name": "DB_PASSWORD", "value": "…"}`), a
   list of arguments (`["--password", "…"]`), and an object under such a key (`{"password": {"value": "…"}}`), unless the
@@ -435,4 +460,4 @@ what waits and the notifications in `test/contract/linked-texts.test.ts`, the ot
 choice kept with the draft and the boundary hints in `test/unit/masking-input-field.test.tsx`; a side question by the
 choice in `test/contract/agent-side-question.test.ts`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
 chat in `test/unit/masking-chat.test.tsx`, a question card and the toast of a question in `test/unit/question-card.test.tsx`, Needs you in
-`test/unit/project-panel-needs-you.test.tsx`; the built app in `test/e2e/masking.spec.ts`.
+`test/unit/project-panel-needs-you.test.tsx` and `test/unit/project-panel-resume.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

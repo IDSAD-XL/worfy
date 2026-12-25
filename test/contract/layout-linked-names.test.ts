@@ -12,7 +12,7 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import type { LayoutChangeEvent } from '../../src/shared/ipc/layout'
 import type { Layout, LayoutNode, LayoutOpInput, LayoutState } from '../../src/shared/layout/types'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
-import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { PlaceholderTable, type PlaceholderTableSnapshot } from '../../src/shared/masking/placeholders'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { removeTestTree, saveLayoutNow } from '../remove'
 
@@ -31,6 +31,8 @@ const masking = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, string>>,
   /** The same of Codex's Sessions; `tables` holds Claude Code's. */
   codexTables: {} as Record<string, Record<string, string>>,
+  /** What the tables of `tables` keep beside the values, by the Session's id. */
+  notes: {} as Record<string, Pick<PlaceholderTableSnapshot, 'rests' | 'sought'>>,
 }))
 vi.mock('../../src/main/agent/app-registry', () => ({
   sharedRegistry: () => ({
@@ -40,7 +42,7 @@ vi.mock('../../src/main/agent/app-registry', () => ({
     masking: {
       settings: () => masking.settings(),
       store: {
-        table: ({ vendor, id }: { vendor: string; id: string }) => PlaceholderTable.restore({ values: (vendor === 'codex' ? masking.codexTables : masking.tables)[id] ?? {}, foreign: [] }),
+        table: ({ vendor, id }: { vendor: string; id: string }) => PlaceholderTable.restore({ values: (vendor === 'codex' ? masking.codexTables : masking.tables)[id] ?? {}, foreign: [], ...(vendor === 'codex' ? {} : masking.notes[id]) }),
         saveTable: () => undefined,
       },
     },
@@ -88,6 +90,7 @@ beforeEach(async () => {
   masking.settings = () => ({ level: 'secrets', ownWords: [HIDDEN] })
   masking.tables = {}
   masking.codexTables = {}
+  masking.notes = {}
   atWindow = []
   atLinked = []
   electron.windows = [{ isDestroyed: () => false, webContents: client(1, atWindow) }]
@@ -344,6 +347,20 @@ describe('what is masked again', () => {
     masking.codexTables = { s1: { '‹PASSWORD_4›': 'blue-kettle-77' } }
     move(10)
     expect(nameOf(lastOf(atLinked).layout)).toBe('Try ‹PASSWORD_4› again')
+  })
+
+  it('a value the table had already is hidden from the next change on once it is looked for everywhere (worfy-polish ticket 459)', () => {
+    // `DB_PASS=kestrel` alone hides the word nowhere else; `X_KEY=kestrel` after it does. `|production` only followed a password until it was hidden by hand.
+    masking.tables = { s1: { '‹PASSWORD_1›': 'kestrel' }, s2: { '‹PASSWORD_1›': 'kestrel', '‹PASSWORD_2›': '|production' } }
+    masking.notes = { s2: { rests: { '‹PASSWORD_2›': ['‹PASSWORD_1›'] } } }
+    store.apply(PROJECT, outside('s1', 'Move the kestrel to staging'))
+    store.apply(PROJECT, outside('s2', 'The job |production is up', { y: 400 }))
+    expect(nameOf(lastOf(atLinked).layout, 's1')).toBe('Move the kestrel to staging')
+    expect(nameOf(lastOf(atLinked).layout, 's2')).toBe('The job |production is up')
+    masking.notes = { s1: { sought: ['‹PASSWORD_1›'] } }
+    move(10)
+    expect(nameOf(lastOf(atLinked).layout, 's1')).toBe('Move the ‹PASSWORD_1› to staging')
+    expect(nameOf(lastOf(atLinked).layout, 's2')).toBe('The job ‹PASSWORD_2› is up')
   })
 })
 

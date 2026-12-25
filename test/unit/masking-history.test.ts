@@ -571,7 +571,8 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
       table.placeholderFor('API_KEY', OTHER_KEY)
     })
     expect(b.text(`run: export GITHUB_TOKEN=${KEY}; GITHUB_TOKEN=${OTHER_KEY}`)).toBe('run: ‹SECRET_1›; GITHUB_TOKEN=‹API_KEY_1›')
-    expect(Object.keys(b.values())).toEqual(['‹SECRET_1›', '‹API_KEY_1›'])
+    // The key inside the known piece is a value too (worfy-polish ticket 459): a later text may have it alone.
+    expect(b.values()).toEqual({ '‹SECRET_1›': `export GITHUB_TOKEN=${KEY}`, '‹API_KEY_1›': OTHER_KEY, '‹API_KEY_2›': KEY })
   })
 
   it('still hides what a detector finds only once a value glued to it is out of the way', () => {

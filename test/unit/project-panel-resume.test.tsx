@@ -299,6 +299,22 @@ describe('a Session in error and one a restart cut off', () => {
     expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('Try again')
   })
 
+  // worfy-polish ticket 459.
+  it('a message to a Session in error that Masking could not check has «Send as is», which sends the words unmasked', async () => {
+    const refused = 'Not sent: worfy could not read the Masking settings of the Project: settings.json was damaged'
+    refusals['agent.send'] = refused
+    await mount(asksFrom({ sessions: [session('s-2', { error: { text: 'The process exited with code 1', at: NOW - HOUR } })] }))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await click(body().getByRole('button', { name: 'Send' }))
+    expect(body().getByRole('alert').textContent).toBe(`The message did not go: ${refused} Send as is`)
+    delete refusals['agent.send']
+    await click(body().getByRole('button', { name: 'Send as is' }))
+    const message = { sessionId: 's-2', text: 'Try again', attachments: [] }
+    expect(sent('agent.send')).toEqual([message, { ...message, masking: { override: { level: 'off', mode: 'mask' } } }])
+    expect(body().queryByRole('alert')).toBeNull()
+    expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('')
+  })
+
   // worfy-polish ticket 428.
   it('a message to a Session in error stays while another Ask comes and stands open, each Session its own, and goes with its Ask', async () => {
     const failed = (...ids: string[]) => asksFrom({ sessions: ids.map((id) => session(id, { error: { text: `${id} exited`, at: NOW - HOUR } })) })

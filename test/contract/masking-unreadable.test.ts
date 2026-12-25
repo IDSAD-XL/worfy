@@ -31,7 +31,7 @@ import { agentControls, agentMcp } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { CATEGORIES, exactlyCategories } from '../../src/shared/masking/categories'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
-import type { ReadMaskingSettings } from '../../src/shared/masking/unreadable'
+import { isNotMasked, type ReadMaskingSettings } from '../../src/shared/masking/unreadable'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
@@ -70,6 +70,10 @@ vi.mock('electron', () => ({
 const KEY = `gh${'p'}_${'a1B2c3D4'.repeat(5).slice(0, 36)}`
 const TEXT = `Tell Kestrel the key ${KEY}`
 const REFUSED = 'Not sent: worfy could not read the Masking settings of the Project'
+/** What a Linked machine reads of it. */
+const REFUSED_THERE = `${REFUSED}. In worfy on the Machine of the Project it can be sent as is, or Masking saved again`
+/** The notice of a delivery that could not open the values the person opened. */
+const LEFT = 'worfy: the values opened in this message could not be read, so the agent gets their placeholders'
 const DAMAGED = /^Not sent: worfy could not read the Masking settings of the Project: settings\.json was damaged and is kept as settings\.json\.unreadable-\S+\. Check Masking in Project settings and press Save$/u
 const OFF: ProjectMasking = { level: 'off', mode: 'mask' }
 const WAIT = { timeout: ms(10_000) }
@@ -390,13 +394,13 @@ describe('a Linked machine', () => {
     expect(read('Tell Kestrel')).toBe(NOT_SHOWN)
   })
 
-  it('is told that its message did not go, without the reason; another error of the Project is not shown', async () => {
+  it('is told that its message did not go and where it can be sent, without the reason; another error of the Project is not shown', async () => {
     const { errorTextForLinked, NOT_SHOWN } = await import('../../src/main/agent/client-events')
     const h = await running()
     damage()
     const why = refusal(() => h.session.send(TEXT))
     const told = (error: string): string => errorTextForLinked(h.registry as never, [{ path: repo }], { sessionId: h.session.id }, error)
-    expect(told(why)).toBe(REFUSED)
+    expect(told(why)).toBe(REFUSED_THERE)
     expect(told('Kestrel refused')).toBe(NOT_SHOWN)
   })
 })
@@ -537,7 +541,132 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
     h.session.send('use ‹API_KEY_1›', [], { override: OFF, reveal: ['‹API_KEY_1›'] })
     await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
     expect(h.sent()).toEqual(['use ‹API_KEY_1›'])
-    expect(h.notices()).toEqual(['worfy: the values opened in this message could not be read, so the agent gets their placeholders'])
+    expect(h.notices()).toEqual([LEFT])
+  })
+
+  describe('a table that cannot be read or written (worfy-polish ticket 459)', () => {
+    const OPENED = { override: OFF, reveal: ['‹API_KEY_1›'] }
+    const id = (h: Awaited<ReturnType<typeof running>>): string => h.session.inputMasking()!.id!
+    /** `values` as the table of the Session `of`, written into the file behind the back of the app's store. */
+    const writeTable = (of: string, values: Record<string, string>): void => {
+      const all = JSON.parse(readFileSync(store(), 'utf8')) as { secrets: Record<string, string> }
+      writeFileSync(store(), JSON.stringify({ ...all, secrets: { ...all.secrets, [`table:claude:${of}`]: JSON.stringify({ version: 1, values, foreign: [] }) } }))
+    }
+
+    beforeEach(async () => {
+      await save({ level: 'secrets', categories: { ownWords: false }, mode: 'mask' })
+      await restart()
+    })
+
+    it('a value opened in a queued message is told of when the message goes, not when it is queued', async () => {
+      const h = await running()
+      refuseReads(Infinity, 'EACCES', store())
+      h.session.send('first, nothing hidden here', [], { override: OFF })
+      expect(h.session.send('use ‹API_KEY_1›', [], OPENED)).toBe('queued')
+      expect(h.notices()).toEqual([])
+      await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
+      expect(h.sent()[1]).toBe('use ‹API_KEY_1›')
+      expect(h.notices()).toEqual([LEFT])
+    })
+
+    it('nothing is told when the file opens before the message goes: the agent gets the value', async () => {
+      const h = await running()
+      writeTable(id(h), { '‹API_KEY_1›': KEY })
+      refuseReads(Infinity, 'EACCES', store())
+      h.session.send('first, nothing hidden here', [], { override: OFF })
+      expect(h.session.send('use ‹API_KEY_1›', [], OPENED)).toBe('queued')
+      disk.reading = null
+      await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
+      expect(h.sent()[1]).toBe(`use ${KEY}`)
+      expect(h.notices()).toEqual([])
+    })
+
+    it('nothing is told of a message sent as is whose placeholders nobody opened, or that has none', async () => {
+      const h = await running()
+      refuseReads(Infinity, 'EACCES', store())
+      h.session.send('use ‹API_KEY_1›', [], { override: OFF })
+      await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
+      h.session.send('hello', [], OPENED)
+      await vi.waitFor(() => expect(h.results()).toBe(2), WAIT)
+      expect(h.sent()).toEqual(['use ‹API_KEY_1›', 'hello'])
+      expect(h.notices()).toEqual([])
+    })
+
+    it('«Send as is» reads a file the system refuses once again: another spelling goes under the placeholder the agent knows', async () => {
+      const h = await running()
+      writeTable(id(h), { '‹WORD_1›': 'Zorblax', '‹WORD_2›': 'zorblax' })
+      // The table alone: the settings read the same file first, and would take the one refusal.
+      const table = vi.spyOn((await import('../../src/main/masking/store')).appMaskingStore(), 'table').mockImplementationOnce(() => {
+        throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' })
+      })
+      h.session.send('use ‹WORD_2›', [], { override: OFF })
+      expect(table.mock.results.slice(0, 2).map((each) => each.type)).toEqual(['throw', 'return'])
+      await vi.waitFor(() => expect(h.sent()).toEqual(['use ‹WORD_1›']), WAIT)
+    })
+
+    it('a side question sent as is tells of the values it could not open', async () => {
+      const h = await running()
+      refuseReads(Infinity, 'EACCES', store())
+      h.session.askAside('is ‹API_KEY_1› right?', OPENED)
+      expect(h.notices()).toEqual([LEFT])
+    })
+
+    it('the preview of «Send as is» leaves the placeholder of an opened value; that of a masked message still says why not', async () => {
+      const h = await running()
+      refuseReads(Infinity, 'EACCES', store())
+      const { masker } = h.session.inputMasking()!
+      expect(masker.preview('use ‹API_KEY_1›', id(h), OPENED)).toBe('use ‹API_KEY_1›')
+      expect(refusal(() => masker.preview('use ‹API_KEY_1›', id(h), { reveal: ['‹API_KEY_1›'] }))).toContain(REFUSED)
+    })
+
+    it('one that cannot be written refuses the message in the words of the settings, and «Send as is» sends it', async () => {
+      const h = await running()
+      disk.renaming = (to) => {
+        if (to === store()) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+      }
+      const UNWRITTEN = /^Not sent: worfy could not read the Masking settings of the Project: could not write the masking secrets file .*store\.json: EPERM\. Masking keeps its placeholders there too, .* or send the message as is$/u
+      expect(refusal(() => h.session.send(TEXT))).toMatch(UNWRITTEN)
+      expect(refusal(() => h.session.maskedAnswer(TEXT))).toMatch(UNWRITTEN)
+      // A paste stays in the field as it is: its send is refused.
+      expect(h.session.inputMasking()!.masker.paste(TEXT, id(h))).toBe(TEXT)
+      expect(h.sent()).toEqual([])
+      h.session.send(TEXT, [], { override: OFF })
+      await vi.waitFor(() => expect(h.sent()).toEqual([TEXT]), WAIT)
+      disk.renaming = null
+      h.session.send(TEXT)
+      await vi.waitFor(() => expect(h.sent()[1]).toContain('Tell Kestrel the key ‹API_KEY_1›'), WAIT)
+    })
+
+    it('a Session is not resumed while it cannot be read, and the reason says so; one refusal stops nothing', async () => {
+      const h = await running()
+      const resume = (): Session => h.registry.start(repo, 'conversation-1', () => undefined, undefined, undefined, undefined, 'claude')
+      refuseReads(Infinity, 'EACCES', store())
+      const why = refusal(resume)
+      expect(why).toMatch(/^The Session was not resumed: worfy could not read its Masking table\. could not read the masking secrets file .*store\.json: EACCES\. See that worfy can read and write the file and try again$/u)
+      expect(isNotMasked(why)).toBe(false)
+      const refused = refuseReads(1, 'EBUSY', store())
+      const next = resume()
+      expect(refused()).toBe(1)
+      await vi.waitFor(() => expect(next.state).toBe('idle'), WAIT)
+    })
+
+    it.each<[string, ProjectMasking]>([
+      ['Masking off', OFF],
+      ['Detect only', { level: 'secrets', categories: { ownWords: false }, mode: 'detect' }],
+      ['level Secrets', { level: 'secrets', categories: { ownWords: false }, mode: 'mask' }],
+    ])('a Linked machine reads that a text is not shown while it cannot be read, with %s too', async (_name, masking) => {
+      await save(masking)
+      const { historyMaskers, NOT_SHOWN } = await import('../../src/main/agent/session/masking')
+      const read = (text: string): string => historyMaskers(app.appSessionMasking(), repo)({ vendor: 'claude', id: 'conversation-1' }).text(text)
+      refuseReads(Infinity, 'EACCES', store())
+      expect(read('the job is up')).toBe(NOT_SHOWN)
+      // It waits for the file once, not for each text.
+      const waits = disk.waits
+      expect(read('the job is up')).toBe(NOT_SHOWN)
+      expect(disk.waits).toBe(waits)
+      disk.reading = null
+      expect(read('the job is up')).toBe('the job is up')
+    })
   })
 
   it('the preview of the input field waits for the file at no character typed', async () => {
@@ -631,13 +760,16 @@ describe('the own words in masking/store.json (worfy-polish ticket 437)', () => 
 
   it('a Linked machine reads no text while they are lost, of a Session or of none, and that its message did not go', async () => {
     await damageStore()
-    const { errorTextForLinked, NOT_SHOWN, textForLinked } = await import('../../src/main/agent/client-events')
+    const { errorTextForLinked, linkedAnswer, NOT_SHOWN, textForLinked } = await import('../../src/main/agent/client-events')
     const { historyMaskers } = await import('../../src/main/agent/session/masking')
     expect(historyMaskers(app.appSessionMasking(), repo)({ vendor: 'claude', id: 'conversation-1' }).text('Tell Kestrel')).toBe(NOT_SHOWN)
     const h = await running()
     expect(textForLinked(h.registry as never, { id: null, cwd: repo }, (mask) => `worfy: ${mask('Tell Kestrel')}`)).toBe(NOT_SHOWN)
+    // The whole text, worfy's words around it too: the words of a live Session say it once.
+    const owners = [{ id: null, cwd: repo }, { id: h.session.id, cwd: repo }]
+    expect(linkedAnswer(h.registry as never, (textsOf) => owners.map((owner) => textsOf(owner)((mask) => `worfy: ${mask('Tell Kestrel')}`)))).toEqual([NOT_SHOWN, NOT_SHOWN])
     const why = refusal(() => h.session.send(TEXT))
-    expect(errorTextForLinked(h.registry as never, [{ path: repo }], { sessionId: h.session.id }, why)).toBe(REFUSED)
+    expect(errorTextForLinked(h.registry as never, [{ path: repo }], { sessionId: h.session.id }, why)).toBe(REFUSED_THERE)
     // Their category off, the rest of Masking shows what it can.
     await save({ level: 'secrets', categories: { ownWords: false }, mode: 'mask' })
     expect(historyMaskers(app.appSessionMasking(), repo)({ vendor: 'claude', id: 'conversation-1' }).text(TEXT)).toBe('Tell Kestrel the key ‹API_KEY_1›')

@@ -26,6 +26,8 @@ import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
+import { MASKING_OFF } from '../session/composer/masking-input'
+import { AskProblem } from './AskProblem'
 import { useAskProblem, useAskSending, useAskWords } from './ask-drafts'
 import { sessionNodeOf } from './in-work-sources'
 import type { NeedsYouActions } from './needs-you-actions'
@@ -49,12 +51,8 @@ function useAnswer(projectId: string, ask: Ask): { busy: boolean; problem: strin
   return { busy, problem, answer }
 }
 
-function Problem({ text }: { text: string | null }) {
-  return text === null ? null : (
-    <p className="w-needs-you__problem" role="alert">
-      {text}
-    </p>
-  )
+function Problem({ text, asIs = null }: { text: string | null; asIs?: (() => void) | null }) {
+  return text === null ? null : <AskProblem problem={text} asIs={asIs} />
 }
 
 interface ActionProps {
@@ -131,8 +129,8 @@ function SessionError({ projectId, ask, actions }: { projectId: string; ask: Ask
   const field = useId()
   if (ask.target.kind !== 'session') return null
   const { sessionId } = ask.target
-  const send = async (): Promise<string | null> => {
-    const result = await invoke('agent.send', { sessionId, text: words, attachments: [] })
+  const send = async (asIs = false): Promise<string | null> => {
+    const result = await invoke('agent.send', { sessionId, text: words, attachments: [], ...(asIs ? { masking: { override: MASKING_OFF } } : {}) })
     if (!result.ok) return sendProblem(result.error, `The message did not go: ${failureReason('agent.send', result.error)}`)
     setWords('')
     return null
@@ -164,12 +162,12 @@ function SessionError({ projectId, ask, actions }: { projectId: string; ask: Ask
           primary
           disabled={busy || words.trim() === ''}
           run={() => {
-            if (words.trim() !== '') answer(send)
+            if (words.trim() !== '') answer(() => send())
           }}
         />
         <Action label="Open Session" title="Open this Session" testId="needs-you-session-open" write={false} run={() => actions.openSession(sessionId)} />
       </div>
-      <Problem text={problem} />
+      <Problem text={problem} asIs={busy || words.trim() === '' ? null : () => answer(() => send(true))} />
     </div>
   )
 }

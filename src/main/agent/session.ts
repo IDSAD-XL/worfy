@@ -1023,7 +1023,7 @@ export class Session {
   private openedAside(text: string, reveal: MessageMasking['reveal']): string {
     if (this.masker === null) return text
     const id = this.maskingId()
-    return this.masker.forDriver(text, [], id, { override: { level: 'off', mode: 'mask' }, reveal, maskedIn: { masker: this.masker, id } })
+    return this.masker.forDriver(text, [], id, { override: { level: 'off', mode: 'mask' }, reveal, maskedIn: { masker: this.masker, id } }, (notice) => this.notice(notice))
   }
 
   /**
@@ -1418,7 +1418,7 @@ export class Session {
    */
   private forDriver({ text, attachments, masking }: MaskedOutgoing): SessionMessage {
     if (this.masker === null) return { text, attachments }
-    return { text: this.masker.forDriver(text, attachments, this.maskingId(), masking), attachments }
+    return { text: this.masker.forDriver(text, attachments, this.maskingId(), masking, (notice) => this.notice(notice)), attachments }
   }
 
   /**
