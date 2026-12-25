@@ -1,0 +1,49 @@
+# 427 — Masking: «as is» отдаёт модели то написание, что показано, а после /clear модель знает, что такое placeholder
+
+Type: task
+Status: claimed 2026-12-25T04:16Z
+Branch: worfy-polish/427
+Blocked by: —
+Source: scan masking, 2026-12-25; пункты 1 и 2 показаны красными test-ами на ee1f15a52; пункт 3 — решение owner-а 2026-12-25 (grill, Q1)
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит и что делаем
+
+1. «Insert as is» и «Send as is»: в own words есть `zorblax`, в тексте `Zorblax`, `zorblax` и `ZORBLAX`. Review sheet показывает исходный текст (`src/renderer/session/MaskingSheet.tsx:133`), а модель получает везде первое написание: у всех один placeholder (`src/shared/masking/placeholders.ts:81`), и `revealIn` (`src/main/agent/session/masking.ts:161`) подставляет его. Модель получает ровно то, что показано. Проверь test-ом то же для регистра email и для разделителей номера карты и телефона.
+   Правило «одно значение — один placeholder в любом регистре» остаётся: модель должна узнавать одно значение. Выбери простое: открывать исходный текст по его местам, а не по таблице, или отдельный placeholder другому написанию, если первое не выходит.
+2. После `/clear` новая беседа не получает строку о placeholder-ах: `rekey` (`session/masking.ts:872`, вызов в `src/main/agent/session.ts:1583`) переносит таблицу, а строка остаётся отмеченной как данная, и после перезапуска тоже. Когда `init` называет другую беседу, строка снова нужна; отметка сохраняется с таблицей. Проверь: первая смена id новой Session (ещё не `/clear`) не даёт строку дважды; Fork; Codex с другим thread.
+3. Настройки Masking Project-а не читаются (повреждённый файл): сейчас `settingsNow` (`src/main/agent/session/masking.ts`, около 889) отдаёт null, и сообщение уходит модели как есть, вместе с секретами. Решение owner-а: сообщение не уходит, человек видит ошибку с причиной и кнопку «Send as is»; текст остаётся в поле. То же для сообщения из очереди и для хода, который worfy отправляет сам (Autopilot, продолжение после Limits, Schedule): кнопку там никто не нажмёт, поэтому такой ход не идёт, а причина названа там же, где другие отказы. На Linked machine текст, который нельзя замаскировать по настройкам, не показан: «Not shown here…», а не уровень `secrets` без слов Project-а (`historyMaskers`, `src/main/agent/client-events.ts`, `src/main/layout/linked.ts`). Свои окна показывают историю как сейчас.
+
+## Готово, когда
+
+- [x] Test-ы на каждый пункт, красные без исправления; пункт 2 — на настоящей Session с fake agent, с перезапуском после `/clear`; пункт 3 — повреждённый файл для сообщения человека, очереди, хода Autopilot-а и Linked machine.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 11 test files with new cases exit 0; 17 mutants of the new rules red · mac - · b891e677efe3755b0eed51374f169f618b82615d
+- [x] Прежние test-ы Masking, очереди и Session зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 71 test files of the touched modules exit 0; `pnpm lint` exit 0, the pages read against the code · mac - · b891e677efe3755b0eed51374f169f618b82615d
+- [ ] CI PR-а зелёный.
+
+## Где в коде
+
+- `src/shared/masking/placeholders.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/renderer/session/MaskingSheet.tsx`
+- test-ы scan-а: `scans/masking/scan-masking.test.ts`, `scan-masking-clear.test.ts`
+
+## Итог
+
+- **«Insert as is» и «Send as is».** В поле каждое написание значения получает свой placeholder, поэтому модель получает ровно тот текст, что показан: own word в трёх регистрах, email в двух, номер карты и телефона с другими разделителями. «Send as is» на одном написании открывает все написания значения в этом сообщении. Открыть текст «по местам» не вышло: в поле лежат placeholder-ы, мест исходного текста там уже нет.
+- **Одно значение — один placeholder для модели.** При отправке каждый закрытый placeholder заменяется первым placeholder-ом значения. Shield считает значение один раз.
+- **`/clear`.** Новая беседа получает строку о placeholder-ах с первым сообщением, где он есть, и после перезапуска тоже. Первая смена id новой Session второй строки не даёт. Если строка ушла вместе с началом новой беседы, прежней она не засчитана.
+- **Настройки не читаются.** Сообщение не уходит; текст возвращается в поле, под ним причина и кнопка «Send as is». Она отправляет без Masking только это сообщение, а закрытые placeholder-ы остаются закрытыми. Очередь держится, причина в chat. Autopilot останавливается с `send-failed` и причиной, продолжение после Limits не уходит, run Schedule-а завершается ошибкой, и его Session закрывается.
+- **Linked machine** читает «Not shown here: worfy could not mask this text» вместо текста, а о своём отказанном сообщении — только первые слова, без причины: в ней имя файла этой машины. Кнопки там нет, main отказал бы.
+
+Что стоит знать:
+
+- **Повреждённый файл вёл себя не так, как написано в ticket-е.** Повреждённый `settings.json` чтение откладывает как `settings.json.unreadable-<time>`, и Project молча переходил на «Secrets». Как есть сообщение уходило только при ошибке открытия файла. Теперь отказ в обоих случаях, и держится он, пока человек не нажмёт Save в Project settings.
+- Project, у которого такой отложенный файл лежит давно, а Masking ни разу не выбирали, тоже один раз попросит Save.
+- «No settings saved» — не отказ: Project без сохранённого выбора идёт по «Secrets», как раньше.
+- Ответ в «Other» вопроса тоже не уходит, причину показывает карточка вопроса; кнопки «Send as is» на ней нет.
+- Не менялось: поле `masking` с уровнем, которого эта версия не знает, читается как «Secrets»; повреждённый `masking/store.json` откладывается, и own words после этого пусты. Второе ближе всего к решению owner-а, но в ticket не входит.
+
+Проверено: 71 test-файл изменённых модулей, изменённые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0; 17 mutant-ов красные. gate fast не запускался: полный run делает CI.
+
+Не проверено: e2e, окно приложения, настоящие Claude Code и Codex, Windows. У Codex id thread-а в живой Session не меняется, поэтому смена беседы проверена на Claude Code и на самом masker-е.
