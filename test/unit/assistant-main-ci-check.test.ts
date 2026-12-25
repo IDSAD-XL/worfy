@@ -67,7 +67,7 @@ function check(w: ReturnType<typeof world>, answer: () => Promise<string>, optio
   return { go, calls, logged, check: made }
 }
 
-type Check = { name: string; status?: string; conclusion?: string | null; completedAt?: string | null; checkSuite?: unknown } | { context: string; state: string; createdAt?: string }
+type Check = { name: string; status?: string; conclusion?: string | null; startedAt?: string; completedAt?: string | null; checkSuite?: unknown } | { context: string; state: string; createdAt?: string }
 
 /** A commit of the history as gh gives it: its checks (none: CI skipped it) and the PR merged as it. */
 function commit(oid: string, checks: readonly Check[] | null, pr?: { number: number; title: string }): Record<string, unknown> {
@@ -236,6 +236,43 @@ describe('a green commit ends a red run only when what failed passed in it (worf
     expect(await read(history(other('c2'), status))).toMatchObject(RED)
     expect(await read(history(commit('c2', [{ context: 'ci/old', state: 'SUCCESS' }]), status))).toMatchObject({ state: 'green' })
     expect(await read(history(...Array.from({ length: MAIN_CI_HISTORY }, (_, n) => other(`d${n}`))))).toMatchObject({ state: 'green' })
+  })
+})
+
+describe('two runs of one check on a commit: the one that started later counts (worfy-polish 431)', () => {
+  const read = (answer: string) => readMainBranchCi(async () => answer, 'acme/app')
+  const job = (conclusion: string | null, minute: string, over: { name?: string; workflow?: string } = {}): Check => ({
+    name: over.name ?? 'test',
+    status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+    conclusion,
+    startedAt: `2026-11-25T09:${minute}:00Z`,
+    completedAt: conclusion === null ? null : `2026-11-25T09:${minute}:30Z`,
+    checkSuite: { status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', workflowRun: { workflow: { id: over.workflow ?? 'W1' } } },
+  })
+  const green = commit('c0', [job('SUCCESS', '01')])
+
+  it('failed, then run again and passed: green; a cancelled one replaced by a green one says green as well', async () => {
+    expect(await read(history(commit('c1', [job('FAILURE', '10'), job('SUCCESS', '20')])))).toMatchObject({ state: 'green' })
+    expect(await read(history(commit('c1', [job('SUCCESS', '20'), job('FAILURE', '10')])))).toMatchObject({ state: 'green' })
+    // The commit that ends a red run may have a cancelled run of its own.
+    expect(await read(history(commit('c2', [job('CANCELLED', '30'), job('SUCCESS', '40')]), commit('c1', [job('FAILURE', '10')]), green))).toMatchObject({ state: 'green' })
+  })
+
+  it('both red: red since the first of them; a check that another run passed does not count in the time', async () => {
+    const both = commit('c1', [job('SUCCESS', '15', { name: 'lint' }), job('FAILURE', '05', { name: 'lint' }), job('FAILURE', '10'), job('FAILURE', '20')])
+    expect(await read(history(both, green))).toMatchObject({ state: 'red', commit: 'c1', redSince: Date.parse('2026-11-25T09:10:30Z') })
+  })
+
+  it('the re-run still goes: the commit says nothing yet, the one before decides', async () => {
+    expect(await read(history(commit('c1', [job('FAILURE', '10'), job(null, '20')]), green))).toMatchObject({ state: 'green' })
+    expect(await read(history(commit('c2', [job('FAILURE', '30'), job(null, '40')]), commit('c1', [job('FAILURE', '10')]), green))).toMatchObject({ state: 'red', commit: 'c1' })
+  })
+
+  it('a later run skipped or cancelled, or the pass of the same name in another workflow, leaves the failure', async () => {
+    for (const later of [job('SKIPPED', '20'), job('CANCELLED', '20'), job('SUCCESS', '20', { workflow: 'W2' })]) expect(await read(history(commit('c1', [job('FAILURE', '10'), later]), green))).toMatchObject({ state: 'red', commit: 'c1' })
+    // Checks of Apps other than Actions have no workflow: two of one name may be of two Apps.
+    const app = (conclusion: string, minute: string): Check => ({ ...job(conclusion, minute), checkSuite: { status: 'COMPLETED', workflowRun: null } }) as Check
+    expect(await read(history(commit('c1', [app('FAILURE', '10'), app('SUCCESS', '20')]), green))).toMatchObject({ state: 'red', commit: 'c1' })
   })
 })
 

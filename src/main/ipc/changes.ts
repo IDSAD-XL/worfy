@@ -14,7 +14,7 @@ import { changesCommits, changesFile, changesList, changesScopes, changesTargets
 import type { ChangesPrRef, ChangesScope, ChangesSubjectRef } from '../../shared/changes/types'
 import { gitProbe } from '../changes/base'
 import type { ChangesGit } from '../changes/git'
-import { ghApiGet, PrDiffs, prFileDiff, type GhGet, type GhReader } from '../changes/github'
+import { ghApiGet, OtherHeadError, PrDiffs, prFileDiff, type GhGet, type GhReader } from '../changes/github'
 import { compareBranches, fileDiff, listChanges, listCommits, resolveBase, scopeKinds, type ChangesContext, type RepoBase } from '../changes/scopes'
 import { ticketSubjects, type RepoSubject, type TicketSubjectRef } from '../changes/subjects'
 import { changesTargets as listTargets, lastRecords, type TargetsDeps } from '../changes/targets'
@@ -180,7 +180,7 @@ export function changesHandlers(deps: ChangesDeps): HandlerModule {
       const sum = (pick: (file: (typeof changed)[number]) => number | null): number => changed.reduce((total, file) => total + (pick(file) ?? 0), 0)
       return { ...answer, files: changed, additions: sum((file) => file.additions), deletions: sum((file) => file.deletions), error: null, truncatedAt }
     } catch (error) {
-      return { ...answer, files: [], additions: 0, deletions: 0, error: message(error), truncatedAt: null }
+      return { ...answer, files: [], additions: 0, deletions: 0, error: message(error), truncatedAt: null, otherHead: error instanceof OtherHeadError ? error.head : null }
     }
   }
 

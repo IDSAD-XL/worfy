@@ -224,7 +224,9 @@ then". So does a review that ends by Submit or Discard: the text stays to be cop
 this machine, in the Project's Profile folder, never on GitHub. That first time main reads which files the account marked Viewed on github.com — one
 GraphQL query, `viewerViewedState`, read only — and marks them Viewed in the draft, for at most the first 3,000
 files. The draft waits until the files of the PR are read without an error: after a failed read (GitHub busy, a rate
-limit) **Refresh** reads them and starts it. After that the marks live only in
+limit) **Refresh** reads them and starts it. When the start itself is refused (the Profile did not answer in time), the
+reason stands above the diff, and **Refresh** asks again, with the Agent review when that was chosen; the reason goes
+once the draft is there. After that the marks live only in
 worfy and are never written to GitHub. A mark belongs to the blob of the file's new side: a push that changes the file
 shows it not Viewed again.
 
@@ -308,6 +310,9 @@ A draft with nothing in it — no comment, no summary in it or typed in Finish r
 the new head by itself, with its Viewed marks, so **+** works at once; an open comment popover or the Finish review
 dialog holds that back until it is closed. When it could not start again, the reason stands above the diff, and
 **Discard** is the way to a new review.
+When GitHub already lists the files of a commit that Review mode does not know as the head yet, those files are not shown
+under the old head, because a comment would land on another line: a line says "The pull request moved · GitHub has the
+files of 7d0e4b2, not of 3f2a9c1", worfy reads the PR again at once, and the comments of the draft are listed meanwhile.
 **Show new commits** shows the diff since that commit (Since my review); **Show all changes** goes back. The commit of
 the strip is the one the comments' lines are numbered on (`anchoredOn`, else `startedOn` of the draft).
 
@@ -546,7 +551,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
   for the lint of its texts, 400 ms after they stop changing; Submit is `prReview.submit` (`local`). Main reads the
   draft file again and takes the shown texts, runs `review-draft-lint` over them (the Team reviewer's `lint.json` with
   `--untiered`, else the template's lengths), reads the PR (`GET repos/{o}/{r}/pulls/{n}`: its head, base and author), checks each
-  comment against GitHub's diff of its commit (`pulls/{n}/files` at the head, else `compare/{base}...{commit}`), marks
+  comment against GitHub's diff of its commit (`pulls/{n}/files` at the head, else `compare/{base}...{commit}`; GitHub
+  lists at most 300 files of a compare, and a comment on a file past them is left to GitHub), marks
   the draft `submitting` (a mark that cannot be written is taken back, and nothing is posted) and sends one `POST repos/{o}/{r}/pulls/{n}/reviews` with
   `{commit_id, event, body, comments}`, `commit_id` the commit the comments are on (`anchoredOn`, else `startedOn`), as
   the Profile's `github.account`. A 4xx but 408 is GitHub's refusal; a 408, a 5xx, a lost connection or gh's timeout is "did not

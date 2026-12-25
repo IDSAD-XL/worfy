@@ -692,7 +692,12 @@ A marker goes first because a run that checked nothing does not clear it: after 
 - otherwise `running` when any check has not finished;
 - otherwise `passing`.
 
-It counts every check on the head. The merge condition of a Project may read one check (`ci-ok` in worfy's own repository), so the
+One commit may have two runs of a GitHub Actions workflow, for example when a draft PR is marked ready and the second run cancels
+the first; GitHub lists the checks of both. Of the checks with one workflow and one name only the one that started last counts, so a
+cancelled or failed run that a later one passed is not red, and one that nothing replaced still is. The same name in two workflows is
+two checks. A check without a start time replaces none and stays, and so do the checks of other Apps, which name no workflow.
+
+It counts every other check on the head. The merge condition of a Project may read one check (`ci-ok` in worfy's own repository), so the
 chip and that condition can differ. The commit statuses `review`, `check/<name>` and `deploy` are marks of agents and not CI, so a
 failed review does not turn CI red.
 

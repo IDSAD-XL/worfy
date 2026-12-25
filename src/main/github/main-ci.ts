@@ -8,6 +8,8 @@
 //   and the ones before it decide. The agents' marks (`review`, `check/*`, `deploy`,
 //   MARK_CONTEXTS) are left out, as ciOf leaves them out for a PR, from the state and from the time alike. A commit whose
 //   failures are all cancelled runs says nothing either: a run displaced by a newer one is not red (ADR-0068).
+// - Of two runs of one check on a commit the one that started later counts, as ciOf counts them for a PR (worfy-polish 431):
+//   a failure run again and passed is not red. A later run that was skipped or cancelled says nothing, so the one before stands.
 // - A failed check breaks the branch until the same check, of the same workflow, gives SUCCESS in a later commit
 //   (worfy-polish 338). A commit that skipped it or does not list it (a push of documents) says nothing about it, however
 //   green the rest is; `harness/bin/land` holds the merges by the same rule. The branch is red while a check is broken.
@@ -19,7 +21,7 @@
 // - The PR of a commit is the one merged as it (its merge commit); else a merged PR into the branch that holds it (a
 //   rebase merge); none for a push without a PR.
 import { z } from 'zod'
-import { ciOf, isMark } from './prs'
+import { ciOf, isMark, withoutSuperseded } from './prs'
 
 /** How many of the newest commits of the branch one read looks at. */
 export const MAIN_CI_HISTORY = 20
@@ -116,9 +118,22 @@ const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 
 
 type Check = z.output<typeof checkSchema>
 
-/** A commit's CI checks: the agents' marks (commit statuses of MARK_CONTEXTS) left out, as ciOf leaves them out. */
-const checksOf = (commit: Commit): Check[] =>
+const workflowOf = (check: Check): string | null => check.checkSuite?.workflowRun?.workflow.id ?? null
+
+/** A check as commits share it: its name in its workflow. Two workflows may each have a `test`. */
+const keyOf = (check: Check): string => JSON.stringify([workflowOf(check), check.name ?? check.context ?? ''])
+
+/** Every CI check of a commit: the agents' marks (commit statuses of MARK_CONTEXTS) left out, as ciOf leaves them out. */
+const allChecksOf = (commit: Commit): Check[] =>
   (commit.statusCheckRollup?.contexts.nodes ?? []).filter((check): check is Check => check !== null && !(check.status == null && check.state != null && isMark(check.context)))
+
+/** The CI checks of a commit that count: of the runs of one check in its workflow, the newest that says something. */
+const checksOf = (commit: Commit): Check[] =>
+  withoutSuperseded(
+    allChecksOf(commit),
+    (check) => (workflowOf(check) === null ? null : keyOf(check)),
+    (check) => check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED',
+  )
 
 /** A check run's conclusion or a commit status's state that fails. */
 const failureOf = (check: Check): string | null => {
@@ -136,11 +151,6 @@ function stateOf(commit: Commit): 'failing' | 'passing' | null {
   if (state === 'failing' && checks.every((check) => (failureOf(check) ?? 'CANCELLED') === 'CANCELLED')) return null
   return state === 'failing' || state === 'passing' ? state : null
 }
-
-const workflowOf = (check: Check): string | null => check.checkSuite?.workflowRun?.workflow.id ?? null
-
-/** A check as commits share it: its name in its workflow. Two workflows may each have a `test`. */
-const keyOf = (check: Check): string => JSON.stringify([workflowOf(check), check.name ?? check.context ?? ''])
 
 /** A check that failed and has not passed since: its workflow, and every check of the commit it failed in. */
 interface Broken {
@@ -175,12 +185,16 @@ function settle(broken: Map<string, Broken>, commit: Commit): void {
   }
 }
 
-/** When the first CI check of a red commit failed; its committer date when no failed check gives a time. */
+/**
+ * When the first CI check of a red commit failed; its committer date when no failed check gives a time. A check that
+ * failed again in a later run failed when its first run did; one that a later run passed does not count.
+ */
 function failedAt(commit: Commit): number | null {
-  const times = checksOf(commit).flatMap((check) => {
-    const failure = failureOf(check)
-    // A cancelled run beside a real failure is not when the branch went red.
-    const at = failure === null || failure === 'CANCELLED' ? Number.NaN : Date.parse(check.completedAt ?? check.createdAt ?? '')
+  // A cancelled run beside a real failure is not when the branch went red.
+  const failed = (check: Check): boolean => (failureOf(check) ?? 'CANCELLED') !== 'CANCELLED'
+  const red = new Set(checksOf(commit).filter(failed).map(keyOf))
+  const times = allChecksOf(commit).flatMap((check) => {
+    const at = !failed(check) || !red.has(keyOf(check)) ? Number.NaN : Date.parse(check.completedAt ?? check.createdAt ?? '')
     return Number.isNaN(at) ? [] : [at]
   })
   if (times.length > 0) return Math.min(...times)

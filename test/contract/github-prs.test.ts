@@ -121,6 +121,28 @@ describe('ciOf', () => {
     [[{ __typename: 'CheckRun', name: 'review', status: 'COMPLETED', conclusion: 'FAILURE' }], 'failing'],
   ])('with marks: %j → %s', (rollup, expected) => expect(ciOf(rollup as Parameters<typeof ciOf>[0])).toBe(expected))
 
+  // Two runs of one workflow on one commit: GitHub lists the checks of both (worfy-polish 431).
+  const at = (minute: number): string => `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`
+  const job = (conclusion: string | null, startedAt: string | null, over: Record<string, unknown> = {}) => ({ __typename: 'CheckRun', workflowName: 'CI', name: 'unit', status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', conclusion, startedAt, ...over })
+  it.each([
+    ['cancelled, then green', [job('CANCELLED', at(0)), job('SUCCESS', at(1))], 'passing', ['success']],
+    ['the same, the newer listed first', [job('SUCCESS', at(1)), job('CANCELLED', at(0))], 'passing', ['success']],
+    ['failed, then green', [job('FAILURE', at(0)), job('SUCCESS', at(1))], 'passing', ['success']],
+    ['green, then failed', [job('FAILURE', at(1)), job('SUCCESS', at(0))], 'failing', ['failure']],
+    ['failed, and its re-run still goes', [job('FAILURE', at(0)), job(null, at(1))], 'running', ['pending']],
+    ['both red', [job('CANCELLED', at(0)), job('FAILURE', at(1))], 'failing', ['failure']],
+    ['cancelled, and nothing after it', [job('CANCELLED', at(0)), job('SUCCESS', at(1), { name: 'lint' })], 'failing', ['failure', 'success']],
+    ['one name in two workflows', [job('FAILURE', at(0)), job('SUCCESS', at(1), { workflowName: 'Nightly' })], 'failing', ['failure', 'success']],
+    ['one name of two Apps, no workflow', [job('FAILURE', at(0), { workflowName: '' }), job('SUCCESS', at(1), { workflowName: '' })], 'failing', ['failure', 'success']],
+    ['a check without a time supersedes none', [job('FAILURE', at(0)), job('SUCCESS', null)], 'failing', ['failure', 'success']],
+    ['nor does one with the zero time of Go, and none supersedes it', [job('SUCCESS', at(0)), job(null, '0001-01-01T00:00:00Z')], 'running', ['success', 'pending']],
+    ['two that started at once both count', [job('FAILURE', at(0)), job('SUCCESS', at(0))], 'failing', ['failure', 'success']],
+  ])('two runs of one check: %s', (_name, rollup, ci, states) => {
+    const pull = parsePrList(JSON.stringify([{ number: 7, headRefName: 'demo/07', state: 'OPEN', url: 'https://github.com/o/r/pull/7', statusCheckRollup: rollup }]))[0]!
+    expect(pull.ci).toBe(ci)
+    expect(pull.checks.map((check) => check.state)).toEqual(states)
+  })
+
   it('checksOf: a required status that has not reported is pending, a check run that needs a person\'s action failed', () => {
     expect(
       checksOf([

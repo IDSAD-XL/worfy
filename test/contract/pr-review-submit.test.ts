@@ -97,6 +97,8 @@ interface World {
   head?: string
   author?: string
   reviews?: Record<string, unknown>
+  /** The files GitHub lists for the PR and for each compare; src/upload.ts by default. */
+  files?: Record<string, unknown>[]
 }
 
 interface Setup {
@@ -154,7 +156,7 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
   mkdirSync(root, { recursive: true })
   const gh = ghWorld(join(base, 'gh'), { accounts: [{ login: ME, token: 'tok-me' }] })
   const head = world.head ?? START
-  const files = [{ filename: FILE, status: 'modified', additions: 3, deletions: 0, sha: 'blob1', patch: PATCH }]
+  const files = world.files ?? [{ filename: FILE, status: 'modified', additions: 3, deletions: 0, sha: 'blob1', patch: PATCH }]
   writeFileSync(
     join(gh.dir, 'rest.json'),
     JSON.stringify({
@@ -274,6 +276,34 @@ describe('Submit review', () => {
     const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments, commit: ANCHORED, head: MOVED }))
     expect(answer.outcome, answer.reason ?? '').toBe('submitted')
     expect(s.posted()[0]?.request.commit_id).toBe(ANCHORED)
+  })
+
+  it('a compare GitHub cut at 300 files: a comment on a file past them goes, and GitHub decides; the lines of a listed file are still checked (worfy-polish 431)', { timeout: ms(60_000) }, async () => {
+    const listed = (count: number): Record<string, unknown>[] => Array.from({ length: count }, (_, i) => ({ filename: `gen/${String(i).padStart(3, '0')}.ts`, status: 'modified', additions: 3, deletions: 0, patch: PATCH }))
+    const past = on(2, 'One.')
+    const submit = async (count: number, comment: ReviewComment) => {
+      const s = await setup(draftOf([{ comment, by: 'person' }]), { head: MOVED, files: listed(count) })
+      return { s, answer: await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [comment], head: MOVED })) }
+    }
+    const cut = await submit(300, past)
+    expect(cut.answer.outcome, cut.answer.reason ?? '').toBe('submitted')
+    expect(cut.s.posted()[0]?.request).toMatchObject({ commit_id: START, comments: [{ path: FILE, line: 2 }] })
+    // The whole list: the file is not in the diff.
+    const whole = await submit(299, past)
+    expect(whole.answer.reason).toContain(`${FILE}:2 is not a file of the diff`)
+    const off = await submit(300, on(10, 'One.', { path: 'gen/000.ts' }))
+    expect(off.answer.reason).toContain('gen/000.ts:10 is not on a changed line')
+    expect([...whole.s.writes(), ...off.s.writes()]).toEqual([])
+  })
+
+  it('a push between the look at the head and the read of its files: nothing is posted by the lines of the new head (worfy-polish 431)', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.')]
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), { files: [{ filename: FILE, status: 'modified', additions: 3, deletions: 0, patch: PATCH, blob_url: `https://github.com/${API}/blob/${MOVED}/${FILE}` }] })
+    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))
+    expect(answer.outcome).toBe('refused')
+    expect(answer.reason).toContain(`GitHub lists the files of ${MOVED.slice(0, 7)}`)
+    expect(s.writes()).toEqual([])
+    expect(s.onDisk().payload.comments).toEqual(comments)
   })
 
   it("Approve and Request changes on the account's own PR are refused before the POST; Comment goes", { timeout: ms(60_000) }, async () => {

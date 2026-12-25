@@ -212,6 +212,7 @@ const checkSchema = z
     __typename: z.string().optional(),
     context: z.string().nullish(),
     name: z.string().nullish(),
+    workflowName: z.string().nullish().catch(null),
     status: z.string().nullish(),
     conclusion: z.string().nullish(),
     state: z.string().nullish(),
@@ -250,12 +251,38 @@ export const MARK_CONTEXTS = ['review', 'check/*', 'deploy'] as const
 export const isMark = (context: string | null | undefined): boolean =>
   context != null && MARK_CONTEXTS.some((mark) => (mark.endsWith('/*') ? context.startsWith(mark.slice(0, -1)) && context.length > mark.length - 1 : context === mark))
 
+/** When the check started, ms since the epoch; NaN when gh gives no time. */
+const startOf = (check: { startedAt?: string | null | undefined }): number => Date.parse(realTime(check.startedAt) ?? '')
+
+/**
+ * The checks without those a newer run of the same check superseded (worfy-polish ticket 431): one commit may have two
+ * runs of a workflow, the first cancelled by the second, and GitHub lists the checks of both. `keyOf` names the check, null
+ * for one that is only itself. Only a check that started later supersedes, and only when `supersedes` lets it; a check
+ * without a time neither supersedes nor is superseded.
+ */
+export function withoutSuperseded<T extends { startedAt?: string | null | undefined }>(checks: readonly T[], keyOf: (check: T) => string | null, supersedes: (check: T) => boolean = () => true): T[] {
+  const newest = new Map<string, number>()
+  for (const check of checks) {
+    const key = keyOf(check)
+    if (key !== null && supersedes(check) && startOf(check) > (newest.get(key) ?? -Infinity)) newest.set(key, startOf(check))
+  }
+  return checks.filter((check) => !(startOf(check) < (newest.get(keyOf(check) ?? '') ?? -Infinity)))
+}
+
+/** The CI checks of a PR's rollup that count: the agents' marks and the superseded runs left out. */
+const countedChecks = (rollup: readonly GhCheck[] | null | undefined): GhCheck[] =>
+  withoutSuperseded(
+    (rollup ?? []).filter((check) => !isMarkStatus(check)),
+    // A check of an App other than GitHub Actions has no workflow: two of one name may be of two Apps.
+    (check) => (check.workflowName ? JSON.stringify([check.workflowName, check.name ?? '']) : null),
+  )
+
 /**
  * CI of a PR in three words: failing if any check failed, else running if any is not done, else passing.
- * The agents' marks are left out: a `review` failure is a verdict, not red CI.
+ * The agents' marks are left out: a `review` failure is a verdict, not red CI. Of the runs of one check the newest counts.
  */
-export function ciOf(rollup: readonly z.infer<typeof checkSchema>[] | null | undefined): CiState | null {
-  const checks = (rollup ?? []).filter((check) => !(check.state != null && check.status == null && isMark(check.context)))
+export function ciOf(rollup: readonly GhCheck[] | null | undefined): CiState | null {
+  const checks = countedChecks(rollup)
   if (checks.length === 0) return null
   let running = false
   for (const check of checks) {
@@ -356,10 +383,9 @@ export function reviewMarkVerdict(marks: readonly MarkStatus[]): 'VERIFIED' | 'R
 /** A commit status of a mark context: a status with a state and no check run status. */
 const isMarkStatus = (check: GhCheck): boolean => check.state != null && check.status == null && isMark(check.context)
 
-/** Each CI check of a rollup in three states; the agents' marks are left out, as in ciOf. */
+/** Each CI check of a rollup in three states; the agents' marks and the superseded runs are left out, as in ciOf. */
 export function checksOf(rollup: readonly GhCheck[] | null | undefined): CheckFact[] {
-  return (rollup ?? [])
-    .filter((check) => !isMarkStatus(check))
+  return countedChecks(rollup)
     .map((check): CheckFact => {
       const isStatus = check.state != null && check.status == null
       const name = check.name ?? check.context ?? ''
