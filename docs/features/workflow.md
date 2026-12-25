@@ -643,6 +643,13 @@ selection dragged together does not bind. Binding an agent again replaces its ma
 **Removing.** Right-click a Node bound by hand and choose "Remove binding", or use the button of the same name in the Session
 rail. The automatic Binding applies again. A launch Binding is not removed by this and cannot be removed by hand.
 
+**After `/clear`.** `/clear` begins another conversation on the same Session or Orchestrator Node. The Binding made by hand
+stays with the Node, as the user bound the Node; "Remove binding" then removes it, also from a menu opened before `/clear`
+ended, and the next `/clear` does not bring it back. A launch Binding stays with the conversation it was made for, and so do
+the Bindings of that conversation's Subagents: the new one is bound by its own work, and the manual Binding is stronger than
+a claim of the new conversation too. The conversation before keeps its Bindings in the history. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
+Session", Autopilot's next Wave, another Vendor or account of the Project.
+
 **The Session rail** has a Binding block: the target with its title, and the reason. "Show on Canvas" centres the Epic's frame.
 An unbound Session reads "Not bound. Drop the Session's Node on a Ticket or an Epic frame to bind it."
 
@@ -688,6 +695,10 @@ binds and removes as here.
   now in the folder of its last command. Codex is asked again only when the Project's list of Codex Sessions, asked every
   30 s, shows the thread changed, and only the new events are folded in. Its skills and Subagents give no signal. The
   Session's Vendor is the one whose history names it ([Vendors](vendors.md)).
+- **A stored Binding names a conversation** by its session id, not a Node. When the Session of a Session Node reports another
+  id, `carryManual` copies the manual Binding to it before the Node's data names it; a Codex Session that goes on with another
+  thread is treated the same. So does the Orchestrator's, unless the reported session is the first of a Session started anew.
+  A copy that cannot be written leaves the Session working and a line in the log.
 - **A launch Binding is written once Claude Code reports the session id** that names the transcript. A Session that reports none
   in 10 minutes is not bound by its launch.
 
@@ -724,6 +735,10 @@ the lines between them.
 
 - `test/e2e/binding.spec.ts`: claim, worktree folder, `/epic-wave` and task in the app; a drag that survives a restart; removing.
 - `test/contract/bindings.test.ts`: the reader over a synthetic Claude home, the store and the channels.
+- `test/contract/node-sessions.test.ts`, `test/contract/app-node-sessions-binding.test.ts`,
+  `test/contract/sessions-vendor.test.ts`: what a Session Node is bound to after `/clear`, a restart and another Codex thread.
+- `test/contract/app-orchestrators-binding.test.ts`: the same for the Orchestrator's Node, and a Session started anew.
+- `test/unit/binding-drop-menu.test.tsx`: the menu with "Remove binding", also when `/clear` ends while it is open.
 - `test/contract/codex-binding.test.ts`: a Codex Session on the fake app-server bound by its branch, the reads of only new
   events, `bindings.signals` and the automatic Archive.
 - `test/unit/binding.test.ts`: the signals in order of strength, labels, reading transcript records.

@@ -282,11 +282,17 @@
 //                                    reads as none, the line stays. Lines written before ticket 38
 //                                    have neither field
 //   waiting-until  until, window?,   the run sleeps until this ISO time; window: in a wait for the
-//                  far?              Limits, the window it waits for, also when the refusal
-//                                    (limits-hit) named none; far: `true` for a wait for the
+//                  far?, cause?,     Limits, the window it waits for, also when the refusal
+//                  message?          (limits-hit) named none; far: `true` for a wait for the
 //                                    Limits more than 24 h long, which only Auto-continue
 //                                    keeps (worfy-retry ticket 05): switched off, the run stops. Lines
-//                                    written before worfy-polish ticket 315 have neither
+//                                    written before worfy-polish ticket 315 have neither. cause:
+//                                    `rate-limited` when the API limited requests for a moment (a
+//                                    passing 429, worfy-polish ticket 419) and the run tries again
+//                                    then; there is no limits-hit, since the Limits refused nothing;
+//                                    message: with it, the first 300 characters of the turn's error
+//                                    text. A build before that ticket drops both and reads a wait
+//                                    for the Limits until the same time
 //   resumed                          the run continues after a wait
 //   turn-retry     attempt, of,      a turn of the run's Orchestrator ended with a temporary API
 //                  error, message,   error and Auto-continue is on (worfy-retry ticket 04): the
@@ -573,6 +579,9 @@ export type { AutoApprovalOutcome } from '../agent/auto-approval'
 /** What a `limits-hit` line says of a refusal without a window that resets (worfy-multi-vendor ticket 38). */
 export const LIMITS_HIT_REASONS = ['quota'] as const
 
+/** What a `waiting-until` line waits for when it is not what the line before it names (worfy-polish ticket 419). */
+export const WAIT_LINE_CAUSES = ['rate-limited'] as const
+
 /** Why a `retry-refused` line says the run did not retry a failed turn (src/shared/agent/continue-plan.ts, RefusedReason). */
 export const RETRY_REFUSED_REASONS = ['not-transient', 'in-flight', 'cap'] as const
 
@@ -726,7 +735,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('start-window', { reason: z.enum(WINDOW_WAIT_REASONS), until: isoTime, text, durationP90Ms: z.number().int().nonnegative().optional() }),
   event('budget-stop', { cause: z.enum(BUDGET_CAUSES), share: z.number().nonnegative(), used: z.number().nonnegative(), need: z.number().nonnegative(), until: isoTime, text }),
   event('limits-hit', { window: z.string().min(1).nullable(), resetsAt: isoTime.nullable(), reason: z.enum(LIMITS_HIT_REASONS).optional().catch(undefined), message: z.string().max(LAST_TEXT_MAX).optional() }),
-  event('waiting-until', { until: isoTime, window: text.optional().catch(undefined), far: z.literal(true).optional().catch(undefined) }),
+  event('waiting-until', { until: isoTime, window: text.optional().catch(undefined), far: z.literal(true).optional().catch(undefined), cause: z.enum(WAIT_LINE_CAUSES).optional().catch(undefined), message: z.string().max(RETRY_MESSAGE_MAX).optional().catch(undefined) }),
   event('resumed', {}),
   event('turn-retry', { attempt: z.number().int().positive(), of: z.number().int().positive(), error: text, message: z.string().max(RETRY_MESSAGE_MAX), until: isoTime }),
   event('retry-refused', { reason: z.enum(RETRY_REFUSED_REASONS), actions: z.array(text.max(COMMAND_MAX)).optional() }),

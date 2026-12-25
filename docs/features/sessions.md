@@ -195,6 +195,11 @@ that started and has not ended, an output file of a live background task that ch
 of a gate running in the Session's folder, and a held e2e lock whose holder runs. main looks once a minute, so the mark comes
 up to a minute late. The next sign of life, the end of the turn or a permission request the turn waits for clears the mark.
 
+The time the computer sleeps is no quiet: a turn that was quiet for 20 minutes before the sleep has been quiet for 20
+minutes after it, and several sleeps are all left out. main knows of a sleep by its own look: when more than 2 minutes
+passed since the last look or sign of life, all that time was a sleep. A shorter pause, a main process busy for some
+seconds, still counts. Between waking and the first look the chip may show the sleep in N.
+
 The turn waits for a request of the main agent and of a Subagent it runs in the foreground: the count stops, and starts over
 once the person answered. It does not wait for a request of a Subagent in the background, though the Session is
 `needs_permission` meanwhile: the count goes on through the request and its answer, and Autopilot stops a hung turn at

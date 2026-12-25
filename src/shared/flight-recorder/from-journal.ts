@@ -14,7 +14,8 @@
 //   mode Start window, worfy-resource-planner ticket 08; its waiting-until is that Wait's, not a
 //   Wait `limits`), `background-tasks` from a background-tasks line with live tasks to the next one
 //   with none, `gate-queue` from gate-queue to gate-queue-finished. A limits-hit of a quota
-//   (`reason: 'quota'`, worfy-multi-vendor ticket 38) opens no Wait: the Run stops at once. The
+//   (`reason: 'quota'`, worfy-multi-vendor ticket 38) opens no Wait: the Run stops at once. A waiting-until
+//   with `cause: 'rate-limited'` (a passing 429 of the API, worfy-polish ticket 419) is an `api-retry`. The
 //   `limits` of the Wave lines is not read here, so both its shapes (journal.ts) read alike. A Limits, Start window or
 //   background-tasks Wait still open at run-stopped ends there; a gate-queue has its own
 //   end, so one without it (a Journal of before ticket 11) is left open, last seen at run-stopped
@@ -474,6 +475,14 @@ export function journalFacts(input: JournalInput): JournalFacts | null {
         limits ??= open('start-window', at, text(event.reason) === undefined ? [] : [event.reason as string])
         break
       case 'waiting-until':
+        if (event.cause === 'rate-limited') {
+          // The API limited requests for a moment: a wait for the Limits it takes over ends where this one starts.
+          if (limits !== null) close(limits, at)
+          limits = null
+          retry ??= open('api-retry', at)
+          retry.detail = ['rate limited', `until ${event.until as string}`]
+          break
+        }
         limits ??= open('limits', at)
         limits.detail = [...limits.detail.filter((part) => !part.startsWith('until ')), `until ${event.until as string}`]
         break

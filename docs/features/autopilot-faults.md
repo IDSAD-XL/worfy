@@ -34,6 +34,14 @@ for a window without a reset time and tries again every 30 minutes.
 When the time comes, the Orchestrator gets one message: continue from where it stopped, and first add an entry about the
 pause to HANDOFF. worfy does not write that entry itself.
 
+**A passing 429.** The API may limit requests for a moment by itself: "API Error: Server is temporarily limiting requests
+(not your usage limit)". That is no refusal by the Limits. The run tries again every 30 minutes, for 24 hours at most, and
+reads no window: one used up earlier, for another model say, neither prolongs the wait nor stops the run. The status line
+says `API error (rate limited) · next try 14:20`, the journal has a `waiting-until` with `cause: "rate-limited"` and no
+`limits-hit`, and the message to the Orchestrator says that the pause was not for the Limits. Past the 24 hours the run
+stops with `limits-timeout`, and the tooltip says since when the API limited requests. Auto-continue does not change this
+wait, and the 1 to 60 minute retries below do not take it.
+
 #### Retry after an API error
 
 With Auto-continue on for the Project (the Modes menu of the Orchestrator, see [Orchestrator modes](orchestrator-modes.md)), a turn that ends
@@ -66,8 +74,8 @@ with an API error stops the run with `turn-error`, as before.
 
 The Orchestrator's chat shows the wait as a line over its input field that counts down by the second
 ([Orchestrator modes](orchestrator-modes.md#the-countdown)): `API error 529 (overloaded) · retry 2 of 5 in 4:12` with **Retry now** and **Cancel**, and for a
-Limits wait `Limits: 7-day window · resumes 14:20 (in 2:13:05)` or `Limits: no reset time reported · next try in 27:40`
-with **Cancel** only. Retry now sends the continuation of the same retry at once, in the run's order, as its timer would
+Limits wait `Limits: 7-day window · resumes 14:20 (in 2:13:05)` or `Limits: no reset time reported · next try in 27:40`,
+after a passing 429 `API error (rate limited) · next try in 27:40`, with **Cancel** only. Retry now sends the continuation of the same retry at once, in the run's order, as its timer would
 (`resumed` in the journal); the timer and a second click send nothing more. Cancel ends the wait with nothing sent, and the
 run stops as it would have without Auto-continue: with `turn-error` during a retry wait, with `limits-timeout` during a
 Limits wait. A Cancel that comes after the continuation already went finds nothing to cancel, and the run goes on.
@@ -233,8 +241,10 @@ When worfy starts, any other newest cut-off run of a Project goes on by itself, 
    without a result: a `git push`, a `gh pr merge`, a call of an MCP server or a Subagent that may or may not have
    run. A Ticket whose implementer has such a call is held: it is not in the Wave, the run does not continue it, and it
    stays `claimed` for a person, with the mark of [unknown side effects](#unknown-side-effects). A call of the
-   Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Only Claude Code transcripts
-   are read: on a Codex Orchestrator no Ticket is held.
+   Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Of the Subagents, only those
+   that wrote to their transcript after the Wave began (`wave-started`) count: one cut off in the same session before the
+   Wave holds nothing. When the time of the transcript or of the Wave cannot be read, the Subagent counts. Only Claude
+   Code transcripts are read: on a Codex Orchestrator no Ticket is held.
 5. The checks of a start come first. A busy Orchestrator is waited for (`orchestrator-busy`) as at any start. On Codex
    with the Harness's hooks not approved, the run is refused as a start is, and stays cut off with that reason. So it is
    while the same Epic of the same repository, or a later Epic of the run's queue, runs or is starting on a Linked
@@ -381,8 +391,8 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `wave-unfinished` | A Ticket of the Wave stayed in work past the 10 minutes after the turn, after its 2 continuations and the set-aside turn. |
 | `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. |
 | `background-stalled` | Background tasks gave no event for an hour, and none of their output files changed in it. |
-| `turn-hung` | The Orchestrator's own turn gave no sign of life for 30 minutes. A sign of life is any event of its agent, hidden ones such as a hook or thinking included. An open permission request the turn waits for, a hook still running, a change of the output file of a live background task or of the gate in the Session's worktree, and an e2e lock whose holder runs are no quiet either. A request of a Subagent in the background, one parked for the owner too, does not put the stop off. Nothing is interrupted: the Session goes back to the person as after any other stop, with its turn and its background tasks still running. The quiet of a background task alone is `background-stalled`, not this. |
-| `limits-timeout` | The wait for the Limits would pass 24 hours (with Auto-continue on, only when no reset time is known), Auto-continue was switched off during a wait for a reset more than 24 hours away, or the wait was cancelled with Cancel in the Orchestrator's chat. |
+| `turn-hung` | The Orchestrator's own turn gave no sign of life for 30 minutes. A sign of life is any event of its agent, hidden ones such as a hook or thinking included. An open permission request the turn waits for, a hook still running, a change of the output file of a live background task or of the gate in the Session's worktree, and an e2e lock whose holder runs are no quiet either. A request of a Subagent in the background, one parked for the owner too, does not put the stop off. The 30 minutes leave out the time the computer slept, so a turn that goes on after the wake does not stop the run. Nothing is interrupted: the Session goes back to the person as after any other stop, with its turn and its background tasks still running. The quiet of a background task alone is `background-stalled`, not this. |
+| `limits-timeout` | The wait for the Limits would pass 24 hours (with Auto-continue on, only when no reset time is known), the API limited requests for 24 hours, Auto-continue was switched off during a wait for a reset more than 24 hours away, or the wait was cancelled with Cancel in the Orchestrator's chat. |
 | `vendor-quota` | Codex refused a turn by its Limits, and no window is used up, so nothing will reset. Codex's error text is the message of the run's state (the status line's tooltip) and `message` of the `limits-hit` line. |
 | `window-too-short` | The Run mode is Start window, and the next Wave usually takes longer than the whole window. The tooltip names the Wave, its usual duration and the window. |
 | `interrupted` | A turn of the Wave was interrupted, or a person's turn was, leaving the Wave held in the queue. |
@@ -423,8 +433,9 @@ the old one has exited, killed past a limit, so two processes never continue one
 so a Machine that slept does not continue late by the time it slept.
 
 **What counts as a refusal.** A turn that ended with an error is refused by the Limits when the Session reported `rejected` during
-that turn, or when its error text is about the Limits. Claude Code reports the status only when it changes, so an old `rejected`
-does not turn a later error of another kind into a refusal.
+that turn, or when its error text is a refusal of the Limits. Claude Code reports the status only when it changes, so an old `rejected`
+does not turn a later error of another kind into a refusal. Rate limiting in a text that begins with "API Error:" is a passing
+429, not a refusal; a text that says "not your usage limit" is believed even over a `rejected` of the same turn.
 
 ### Implementation
 
@@ -450,12 +461,12 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 
 | Test | Covers |
 |---|---|
-| `test/unit/autopilot-resume-at.test.ts` | When a run continues after a refusal. |
+| `test/unit/autopilot-resume-at.test.ts` | When a run continues after a refusal, and after a passing 429 of the API. |
 | `test/unit/turn-failure.test.ts` | Which failed turn is a temporary API error: the error texts of Claude Code, the Codex error kinds with and without the HTTP status (429 is not temporary), an interrupted turn. |
 | `test/unit/continue-plan.test.ts` | The plan of a retry: the pauses and the cap, the order of the refusals (`not-transient`, then `in-flight`, then `cap`), which calls of a turn reach outside, and the continuation text, which never carries the original message or the model's own words. |
 | `test/unit/limits-wait-still-refused.test.ts` | The windows read again before a continuation after the Limits on Codex: one still used up waits again, a read that fails leaves the known windows to decide, Force stop and the quit do not wait for the read. |
 | `test/contract/autopilot-limits.test.ts` | The wait for the Limits and the budget, with a clock the test moves. |
-| `test/contract/autopilot-limits-switch.test.ts` | The wait for the Limits with Auto-continue off and on: the 7-day window without the 5-hour one, a reset in 3 days with keep-awake released and taken again, no reset time, the switch turned off during the wait. |
+| `test/contract/autopilot-limits-switch.test.ts` | The wait for the Limits with Auto-continue off and on: the 7-day window without the 5-hour one, a reset in 3 days with keep-awake released and taken again, no reset time, the switch turned off during the wait. A passing 429: the windows left unread, twice in a row, beside a `rejected` of the same turn, before and after a refusal by the Limits, past 24 hours, and Cancel. |
 | `test/contract/autopilot-retry.test.ts` | The retry after an API error with Auto-continue off and on: a 500 and one continuation, 529 until `cap` with the pauses of the plan, a 400, a push without its result and the secrets of its command, the Limits (also during the wait), a background task's turn, Stop (also a second one while stopping), Force stop, the quit and the switch turned off during the wait; the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (`turn-error`, `limits-timeout`, nothing sent; a Cancel queued behind the continuation finds nothing and the run goes on). |
 | `test/contract/codex-auto-continue.test.ts` | Auto-continue on a Codex Orchestrator on the fake app-server, in a run and in a manual turn: `serverOverloaded` and one continuation, an error Codex retries by itself, `vendor-quota`, a Subagent call without its result (`in-flight`), and the windows read again at the reset of a manual Limits wait. |
 | `test/unit/autopilot-invariants.test.ts` | The recovery rules over the journals of `test/fixtures/autopilot-faults/`: a good run breaks none, and each rule catches a broken copy made for it. A run suspended in the middle of a Wave, in the wait for the Limits or for the Start window, a run killed without an end, a discarded run and a Force stop break none either. |
@@ -475,7 +486,7 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/unit/update-quit.test.ts` | Restart now of an Update quits through the coordinator with the cause `update`, not with Electron's own quit. |
 | `test/e2e/autopilot-quit.spec.ts` | A quit in the built app while the Wave's `git push` has no result: the window Quitting worfy names the command with the time left, Quit now quits at once, and the journal ends with `run-suspended`. It saves the window in the light and the dark theme to `test-results/e2e/snapshots/04-quitting-worfy/`. |
 | `test/contract/autopilot-faults-restart.test.ts` | A run continued after a restart of the app: a quit in the middle of a Wave and a crash (the same id and journal, `run-continued`, one new Wave with the cut-off Tickets resumed, the cut-off Wave not sent again); a quit during the wait for the Limits (the wait goes on to its end time, nothing goes before it); the third start within the hour (`cut off by restart`, the start refused, Resume); Discard (`run-stopped` `discarded`, and the next run takes the Tickets along); an implementer cut in `gh pr merge` (its Ticket is held out of the Wave); an implementer cut in `git push` (`unknown-side-effects` with the Ticket and the command, the mark in the state, a Force stop that leaves it out of `resumable` and Checked, include that puts it back); Checked, include while the continued run goes on (the next Wave takes the Ticket as resumed); the same Epic, or a later one of the queue, running on a Linked machine (the run stays cut off, its journal as it was, and a later Resume goes; a run started with Start anyway goes on); Discard during a Resume, and Resume during a Discard (refused); a continuation refused after its wait (`continue-refused`, the first time and cause of the cut after another restart, the hour rule over refused starts, a quit while it is written, a line that cannot be written); two Projects with a Linked machine that is off (one wait, both runs known during it, a start refused, Resume and Discard meanwhile). |
-| `test/contract/autopilot-faults-restart-asked.test.ts` | What a person asked of a run outlives a restart: Stop and Force stop overtaken by a quit, an Update, a shutdown or a crash (one `run-stopped` with its reason, no new Wave, nothing sent to the Orchestrator), and a new run of the same Epic left alone; a Stop and a Force stop while a continuation is refused, with a crash and a quit behind the click, and a refusal without a click (Resume and Discard work); the next run, in the same app and after a restart, that takes the Tickets of the cut-off Wave of a run stopped before it sent one, but a marked one; a run cut off before its first Wave, which takes the Tickets a Force stop left to it once, or leaves them to the next run; Add to queue and Remove from queue during a Wave, one taken back, one whose Epic is gone; a far wait for the Limits, with keep-awake and Auto-continue switched off. |
+| `test/contract/autopilot-faults-restart-asked.test.ts` | What a person asked of a run outlives a restart: Stop and Force stop overtaken by a quit, an Update, a shutdown or a crash (one `run-stopped` with its reason, no new Wave, nothing sent to the Orchestrator), and a new run of the same Epic left alone; a Stop and a Force stop while a continuation is refused, with a crash and a quit behind the click, and a refusal without a click (Resume and Discard work); the next run, in the same app and after a restart, that takes the Tickets of the cut-off Wave of a run stopped before it sent one, but a marked one; a run cut off before its first Wave, which takes the Tickets a Force stop left to it once, or leaves them to the next run; Add to queue and Remove from queue during a Wave, one taken back, one whose Epic is gone; a far wait for the Limits, with keep-awake and Auto-continue switched off. A wait after a passing 429 stays one across a quit and a crash. |
 | `test/unit/link-first-connection.test.ts` | The wait of the runs that go on by themselves for the first connection: none without a Linked machine or when the link failed to start, until each Linked machine is connected, and the limit. |
 | `test/unit/autopilot-restart.test.ts` | The hour rule and its cap, the first state of a continued run, the line `cut off by restart · 14:05` and its `· goes on`, and which Tickets a transcript holds, each with the calls that hold it. |
 | `test/unit/autopilot-cut-off-line.test.tsx` | The line of a run cut off by the hour rule: Resume and Discard, the toast, the toast of a refusal that comes later, no toast for a run that goes on by itself, the inactive Autopilot button, and no buttons with read-only access on a Linked machine. |

@@ -114,6 +114,8 @@
 // permission request the turn waits for (turnWaits: not one of a Subagent in the background), a hook
 // still running, a background task's output file or the gate's output that grew, a live e2e lock — it
 // sends `quiet` with the time of the last sign. The next event of the agent, or the end of the turn, sends `quiet` null. The Session only reports it: nothing is interrupted.
+// A look that comes far too late tells that the computer slept (worfy-polish ticket 420): that time is taken out of
+// the quiet, and `quiet` goes out again with the time moved on by it.
 //
 // send() is the one point of Masking (worfy-prompt-privacy ticket 03, session/masking.ts): each message — from the
 // input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
@@ -129,7 +131,7 @@ import { messageText, type Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
 import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
-import { quietSince } from '../../shared/agent/quiet'
+import { quietSince, type QuietFacts, type Sleep } from '../../shared/agent/quiet'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { NO_SIDE_QUESTIONS, NOT_RUNNING, SIDE_QUESTION_EMPTY, type SideReply } from '../../shared/agent/side-question'
 import {
@@ -156,7 +158,7 @@ import { MessageQueue, type QueueEntry } from './queue'
 import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
-import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
+import { defaultQuietWatch, NO_OUTSIDE_SIGNS, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
 import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
@@ -330,13 +332,17 @@ export class Session {
   private lastHandle: SessionHandle | null = null
   /** When the running turn last showed a sign of life: an event of the agent, or the turn's start. */
   private lastSignAt = 0
+  /** The last look of the turn, or its last sign of life when that came later: the computer was awake then. */
+  private awakeAt = 0
+  /** When the computer slept since the last sign of life. */
+  private sleeps: Sleep[] = []
   /** Signs of life so far: a look that read files meanwhile takes no decision from them. */
   private signs = 0
   /** The hook runs of the turn that started and have not ended, by the run's id. */
   private readonly openHooks = new Set<string>()
   /** The output file of each background task a tool result named, by task id (src/main/autopilot/task-output.ts). */
   private readonly taskOutputFiles = new Map<string, string>()
-  /** When the quiet of the running turn began, once it was marked; null otherwise. */
+  /** When the quiet of the running turn began, once it was marked, moved on by the sleeps the looks saw; null otherwise. */
   private quietSinceValue: number | null = null
   /** The state the watch for quiet last followed (watchedState). */
   private watched: SessionState = 'starting'
@@ -459,7 +465,7 @@ export class Session {
   }
 
   controls(): SessionControls {
-    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue }
+    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue === null ? null : this.quietSinceValue + this.sleptSince(this.quietWatch.now()) }
   }
 
   /** The permission and question requests still open, as their events went out (agent.requests, worfy-product-session ticket 30). */
@@ -1656,7 +1662,7 @@ export class Session {
     const state = this.watchedState()
     if (state === was) return
     this.watched = state
-    if (state === 'busy') this.lastSignAt = this.quietWatch.now()
+    if (state === 'busy') this.countFromNow()
     if (state === 'busy' && !inTurn(was)) this.openHooks.clear()
     if (state !== 'busy') this.unquiet()
     if (inTurn(state)) {
@@ -1674,13 +1680,42 @@ export class Session {
 
   /** An event of the agent: the turn is not quiet; a hook run that starts or ends is counted. */
   private signOfLife(event: AgentEvent): void {
-    this.lastSignAt = this.quietWatch.now()
+    this.countFromNow()
     this.signs += 1
     if (event.type === 'alive' && event.hook !== null) {
       if (event.hook.phase === 'running') this.openHooks.add(event.hook.id)
       else this.openHooks.delete(event.hook.id)
     }
     this.unquiet()
+  }
+
+  /** The quiet of the turn counts from now: what the computer slept before is out of it. */
+  private countFromNow(): void {
+    this.lastSignAt = this.awakeAt = this.quietWatch.now()
+    this.sleeps = []
+  }
+
+  /** How long the computer slept since the last look, at `now`: all the time since then, once a look is far overdue; else 0. */
+  private sleptSince(now: number): number {
+    const gap = now - this.awakeAt
+    return gap > this.quietWatch.sleepMs ? gap : 0
+  }
+
+  /** Takes the sleep since the last look out of the quiet; a turn marked quiet says the time moved on by it. */
+  private takeSleep(): void {
+    const now = this.quietWatch.now()
+    const slept = this.sleptSince(now)
+    this.awakeAt = now
+    if (slept === 0) return
+    this.sleeps.push({ from: now - slept, to: now })
+    if (this.quietSinceValue === null) return
+    this.quietSinceValue += slept
+    this.emit({ type: 'quiet', quietSince: this.quietSinceValue })
+  }
+
+  /** What the rule judges the turn by; without `outside`, by the agent's events alone. */
+  private quietFacts(outside: OutsideSigns = NO_OUTSIDE_SIGNS): QuietFacts {
+    return { state: this.watched, lastSignAt: this.lastSignAt, openHooks: this.openHooks.size, sleeps: this.sleeps, ...outside }
   }
 
   /** The turn is no longer quiet: sends `quiet` null when it was. */
@@ -1698,9 +1733,9 @@ export class Session {
   private async look(): Promise<void> {
     // The turn may begin to wait for a Subagent, or end that, with no request opened or answered.
     this.turnWatch()
+    this.takeSleep()
     if (this.lookBusy || this.watched !== 'busy') return
-    const facts = { state: this.watched, lastSignAt: this.lastSignAt, openHooks: this.openHooks.size, taskOutputAt: null, gateOutputAt: null, e2eLockHeld: false }
-    if (quietSince(this.quietWatch.now(), facts, this.quietWatch.markMs) === null) return
+    if (quietSince(this.quietWatch.now(), this.quietFacts(), this.quietWatch.markMs) === null) return
     const signs = this.signs
     const live = new Set(this.liveTaskList.map((task) => task.taskId))
     const taskOutputs = new Map([...this.taskOutputFiles].filter(([taskId]) => live.has(taskId)))
@@ -1709,7 +1744,9 @@ export class Session {
       const outside = await this.quietWatch.outside({ cwd: this.cwd, taskOutputs })
       // A sign of life or another state meanwhile has decided already.
       if (this.signs !== signs || this.watched !== 'busy' || this.closing) return
-      const since = quietSince(this.quietWatch.now(), { ...facts, ...outside }, this.quietWatch.markMs)
+      // The computer may have slept while the files were read.
+      this.takeSleep()
+      const since = quietSince(this.quietWatch.now(), this.quietFacts(outside), this.quietWatch.markMs)
       if (since === null) {
         this.unquiet()
         return

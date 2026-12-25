@@ -100,7 +100,9 @@
 //   worfy-multi-vendor ticket 38) a refusal without a window that resets (`limit_reached` with
 //   `reason: 'quota'`) stops the run at once with `vendor-quota` and the turn's error text; after a
 //   wait for a window the run reads the Vendor's windows again and waits once more while one is
-//   still used up.
+//   still used up. A turn the API refused with a passing 429 (worfy-polish ticket 419) waits the same
+//   way, 30 minutes at a time and with no window read: no `limits-hit`, and the state and the
+//   `waiting-until` line say it is not the Limits.
 // - Every step goes to the run journal (src/main/autopilot/journal.ts): Waves with the text sent and
 //   the Tickets left out for not being open, errors, refused dialogs of the unattended Session, the
 //   reason the run stopped with the Orchestrator's last answer in the Wave (ADR-0033), and every
@@ -208,7 +210,8 @@
 //   names `epics` only for more than one: its journal is as before the ticket. Between Waves the queue
 //   may be edited (editQueue): an Epic of the Project added at its end, one not started removed; never
 //   reordered. An edit during a Wave waits for its end (`wave-finished`) and is applied there; while the
-//   run waits for its Orchestrator, for the budget or for the Start window it is applied at once. An applied edit writes `queue-changed`, and each Epic removed
+//   run waits for its Orchestrator, for the budget or for the Start window it is applied at once. During the gate
+//   queue's turn, the last of the run, it is refused (worfy-polish ticket 419). An applied edit writes `queue-changed`, and each Epic removed
 //   `epic-finished` `removed`. An edit not applied when the run stops is dropped.
 //
 // worfy still writes no Ticket status (ADR-0002): the agents do, through `ticket`.
@@ -771,6 +774,9 @@ export const NO_RUN_MESSAGE = 'Autopilot is not running in this Project: there i
 
 /** What editQueue is refused with once a Stop of the run was asked: no Epic of its queue begins any more. */
 export const STOPPING_MESSAGE = 'Autopilot is stopping: its queue no longer changes'
+
+/** What editQueue is refused with during the gate queue's turn: the run ends with it and begins no other Epic. */
+export const ENDING_MESSAGE = 'Autopilot has no Wave left to run and is finishing: its queue no longer changes. Start Autopilot again once it has stopped'
 
 /** What editQueue is refused with when it names no Epic. */
 export const NO_EDIT_MESSAGE = 'Name an Epic to add to the queue or to remove from it'
@@ -1824,7 +1830,7 @@ export class Autopilot {
    * end, one not in it; `remove` an Epic not started yet (or one whose adding still waits). Never reorders.
    * While the run waits between Waves — for its Orchestrator, for the budget or for the Start window — the change
    * applies at once; otherwise it waits for the end of the Wave (applyEdits). Throws the refusal: no run, a Stop
-   * asked, nothing named, the Epic in the queue already or not in it, the queue full, an Epic the Project has not,
+   * asked, the gate queue's turn under way, nothing named, the Epic in the queue already or not in it, the queue full, an Epic the Project has not,
    * the Epic running or finished, an Epic added to a run over named Tickets. Answers the state.
    */
   async editQueue(projectId: string, edit: AutopilotQueueEdit): Promise<AutopilotState> {
@@ -1843,6 +1849,8 @@ export class Autopilot {
     if (run.cycle.phase === 'stopped') return NO_RUN_MESSAGE
     // After a Stop no Epic of the queue begins: a change would never be made.
     if (run.stopRequested) return STOPPING_MESSAGE
+    // Nor after the gate queue's turn, which goes once no Wave is left to run (worfy-polish ticket 419).
+    if (run.gateQueue !== null) return ENDING_MESSAGE
     const { add, remove } = edit
     if (add === undefined && remove === undefined) return NO_EDIT_MESSAGE
     if (add !== undefined) {
@@ -2140,7 +2148,7 @@ export class Autopilot {
     const run = this.runs.get(projectId)
     if (run === undefined || !run.running) return null
     const limits = run.limits
-    if (limits !== null && limits.until !== null) return { kind: 'limits', window: limits.window, until: limits.until }
+    if (limits !== null && limits.until !== null) return { kind: 'limits', window: limits.window, until: limits.until, ...(limits.rateLimited ? { rateLimited: true as const } : {}) }
     const failed = run.retry?.failed ?? null
     const retry = run.retry?.retry ?? null
     const until = run.retry?.until ?? null
@@ -2186,7 +2194,7 @@ export class Autopilot {
         run.cancelRequested = 'limits-timeout'
         await this.noteStopping(run, 'limits-timeout')
         limits.cancel()
-        run.message = 'The wait for the Limits reset was cancelled'
+        run.message = limits.rateLimited ? 'The wait after the API limited requests was cancelled' : 'The wait for the Limits reset was cancelled'
         await this.feed(run, { type: 'stop', reason: 'limits-timeout' })
         return
       }
@@ -2869,17 +2877,18 @@ export class Autopilot {
     const read = this.deps.heldTickets
     const checkpoint = cut.checkpoint
     if (read === undefined || checkpoint.inWork.length === 0) return []
-    // The SDK session the cut-off Wave went to: `session` of its `wave-started` in the Epic the Run is on.
+    // The cut-off Wave's `wave-started` in the Epic the Run is on: the SDK session it went to, and when it began.
     const waveLine = cut.events.findLast(
       (event): event is Extract<JournalEvent, { kind: 'wave-started' }> => event.kind === 'wave-started' && event.epic === checkpoint.epic && event.wave === checkpoint.wave,
-    )?.session
+    )
     try {
       return await read({
         root,
         run: checkpoint.run,
         epic: checkpoint.epic,
         vendor: checkpoint.vendor,
-        session: waveLine ?? null,
+        session: waveLine?.session ?? null,
+        startedAt: waveLine === undefined ? null : Date.parse(waveLine.at),
         tickets: checkpoint.inWork.map(Number),
         workflow: bindingWorkflowOf(model),
       })
@@ -2914,8 +2923,9 @@ export class Autopilot {
    * The cycle stays `starting`, and at `until` it starts (resume): the turn the Limits refused is gone with its Session.
    */
   private async limitsRestored(run: Run, wait: LimitsWait, until: number, was: NonNullable<RunCheckpoint['waiting']>): Promise<void> {
-    // A journal of before the ticket has the window only as the refusal named it.
-    wait.restore(was.window ?? run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, was.far === true)
+    // A journal of before the ticket has the window only as the refusal named it. A passing 429 has none.
+    if (was.rateLimited === true) wait.restore(null, false, true)
+    else wait.restore(was.window ?? run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, was.far === true)
     this.sleepUntil(run, wait, until)
     await this.farWaitDropped(run)
   }
@@ -3994,7 +4004,8 @@ export class Autopilot {
    * The Limits refused a turn of the Wave: the run waits until they reset (resume-at.ts) and then
    * sends the Orchestrator on, or stops with `limits-timeout` when the wait would be too long. A
    * refusal by a quota (Codex, nothing resets) stops it at once with `vendor-quota` and the turn's
-   * error text `message` (worfy-multi-vendor ticket 38).
+   * error text `message` (worfy-multi-vendor ticket 38). A passing 429 of the API is no hit of the
+   * Limits: no `limits-hit`, its `waiting-until` names the cause (worfy-polish ticket 419).
    */
   private async limitsHit(run: Run, hit: LimitsHit, message: string | null): Promise<void> {
     const wait = run.limits
@@ -4002,12 +4013,13 @@ export class Autopilot {
     // The Limits wait takes over a wait to retry after an API error: one wait, one resumed (worfy-retry ticket 04).
     run.retry?.cancel()
     const said = message === null || message.trim() === '' ? null : clipLastText(message)
-    await this.write(run, {
-      kind: 'limits-hit',
-      window: hit.window,
-      resetsAt: hit.resetsAt === null ? null : new Date(toMs(hit.resetsAt)).toISOString(),
-      ...(hit.quota === true ? { reason: 'quota' as const, ...(said === null ? {} : { message: said }) } : {}),
-    })
+    if (hit.rateLimited !== true)
+      await this.write(run, {
+        kind: 'limits-hit',
+        window: hit.window,
+        resetsAt: hit.resetsAt === null ? null : new Date(toMs(hit.resetsAt)).toISOString(),
+        ...(hit.quota === true ? { reason: 'quota' as const, ...(said === null ? {} : { message: said }) } : {}),
+      })
     // Auto-continue on: a reset more than 24 h away is waited for (worfy-retry ticket 05).
     const plan = wait.plan(hit, run.retry?.enabled() === true)
     if (plan.kind === 'quota') {
@@ -4025,12 +4037,18 @@ export class Autopilot {
       await this.feed(run, { type: 'stop', reason: 'user-stop' })
       return
     }
-    await this.waitForLimits(run, wait, plan.at)
+    await this.waitForLimits(run, wait, plan.at, message)
   }
 
-  /** The run sleeps until `at` (`waiting-until`), then resumes (resume). */
-  private async waitForLimits(run: Run, wait: LimitsWait, at: number): Promise<void> {
-    await this.write(run, { kind: 'waiting-until', until: new Date(at).toISOString(), ...(wait.window === null ? {} : { window: wait.window }), ...(wait.far ? { far: true as const } : {}) })
+  /** The run sleeps until `at` (`waiting-until`), then resumes (resume). `message`: the refused turn's error text, for a passing 429. */
+  private async waitForLimits(run: Run, wait: LimitsWait, at: number, message: string | null = null): Promise<void> {
+    await this.write(run, {
+      kind: 'waiting-until',
+      until: new Date(at).toISOString(),
+      ...(wait.window === null ? {} : { window: wait.window }),
+      ...(wait.far ? { far: true as const } : {}),
+      ...(wait.rateLimited ? { cause: 'rate-limited' as const, message: clipRetryMessage(message ?? '') } : {}),
+    })
     this.sleepUntil(run, wait, at)
   }
 
@@ -4279,26 +4297,30 @@ export class Autopilot {
    * phase. Only the Orchestrator's own turn counts: a quiet background task is `background-stalled` (tasksTimer).
    * The quiet is the Session's own judgement (src/shared/agent/quiet.ts): an open permission request the turn waits
    * for, a hook that runs, a growing output file of a live task or of the gate, and a held e2e lock are no quiet; a
-   * request of a Subagent in the background, one parked for the owner too, does not put the limit off.
+   * request of a Subagent in the background, one parked for the owner too, does not put the limit off. The computer's
+   * sleep is no quiet either (worfy-polish ticket 420): a timer that is due on waking finds quietSince moved on by it,
+   * and waits for the rest.
    */
   private hungTimer(run: Run): void {
     const clock = this.deps.tasksClock ?? realClock
     if (run.hungTimer !== null) clock.clearTimeout(run.hungTimer)
     run.hungTimer = null
-    const since = run.cycle.phase === 'turn' && run.cycle.suspended !== true ? this.quietSince(run) : null
-    if (since === null) return
-    const hung = (): Promise<void> => (run.cycle.phase === 'turn' && this.quietSince(run) === since ? this.feed(run, { type: 'turn-quiet' }) : Promise.resolve())
-    const left = since + (this.deps.quietHungMs ?? QUIET_HUNG_MS) - this.now()
+    const left = this.quietLeft(run)
+    if (left === null) return
     if (left <= 0) {
-      void run.enqueue(hung)
+      void run.enqueue(() => ((this.quietLeft(run) ?? 1) <= 0 ? this.feed(run, { type: 'turn-quiet' }) : Promise.resolve()))
       return
     }
     const timer = clock.setTimeout(() => {
-      if (run.hungTimer !== timer) return
-      run.hungTimer = null
-      void run.enqueue(hung)
+      if (run.hungTimer === timer) this.hungTimer(run)
     }, left)
     run.hungTimer = timer
+  }
+
+  /** How long the Wave's turn may stay quiet yet before it counts as hung; null when no quiet turn runs. */
+  private quietLeft(run: Run): number | null {
+    const since = run.cycle.phase === 'turn' && run.cycle.suspended !== true ? this.quietSince(run) : null
+    return since === null ? null : since + (this.deps.quietHungMs ?? QUIET_HUNG_MS) - this.now()
   }
 
   /** Since when the turn of the run's Session has been quiet (Session.controls); null when it is not, or cannot tell. */
@@ -4890,6 +4912,7 @@ export class Autopilot {
       ...(waitingFor === undefined ? {} : { waitingFor }),
       ...(wait === null ? {} : { busy: { turn: wait.busy.turn, queued: wait.busy.queued, tasks: journalTasks(wait.busy.tasks) }, waitingSince: wait.since }),
       ...(limitsUntil === null ? {} : { limitsWindow: run.limits?.window ?? null }),
+      ...(limitsUntil !== null && run.limits?.rateLimited === true ? { rateLimited: true as const } : {}),
       ...(windowReason === undefined ? {} : { windowReason }),
       ...(retry === null ? {} : { retry }),
       reason: run.done ? run.cycle.reason : null,

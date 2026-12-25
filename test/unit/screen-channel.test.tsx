@@ -93,15 +93,16 @@ describe('screenChannel', () => {
     expect(screenChannel('p2', { fallback: () => own }).layout()).toBe(mains)
   })
 
-  it('titleOf gives a Session the title its Node shows, and nothing for a Node of another kind', async () => {
+  it('titleOf gives a Session the title its Node shows, sessionName its name alone, and both nothing for a Node of another kind', async () => {
     const live = [{ sessionId: 'S-live-1234', name: 'Runs in a terminal' }]
     const history = [{ sessionId: 'S-own-12345', title: 'Fix the login' }, { sessionId: 'S-past-1234', title: 'Ended in a terminal' }, { sessionId: 'S-untitled-1' }]
     vi.doMock('../../src/renderer/claude-home/useClaudeHome', () => ({ claudeHomeNow: (root: string) => (root === '/repo' ? { live, history } : { live: undefined, history: [] }) }))
     onTestFinished(() => vi.doUnmock('../../src/renderer/claude-home/useClaudeHome'))
-    const { screenChannel } = await import('../../src/renderer/canvas/useLayout')
+    const { screenChannel, sessionName } = await import('../../src/renderer/canvas/useLayout')
     const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
     acceptProjectsState({ projects: [{ id: 'p1', path: '/repo' }], activeId: 'p1', revision: 1 } as unknown as ProjectsState)
     const titleOf = (data: Record<string, unknown>, kind = 'session') => screenChannel('p1').titleOf?.({ ...layoutWith('n').nodes[0]!, kind, data })
+    const nameOf = (data: Record<string, unknown>, kind = 'session') => sessionName('p1', { ...layoutWith('n').nodes[0]!, kind, data })
     const outside = (sessionId: string, name?: string) => ({ origin: 'external', source: 'terminal', cwd: '/repo', sessionId, ...(name === undefined ? {} : { name }) })
 
     expect(titleOf({ origin: 'worfy', sessionId: 'S-own-12345' })).toBe('Fix the login')
@@ -111,5 +112,15 @@ describe('screenChannel', () => {
     expect(titleOf(outside('S-untitled-1', 'Old name'))).toBe('Old name')
     expect(titleOf(outside('S-none-1234'))).toBe('Session S-none-1')
     expect(titleOf({ sessionId: 'S-own-12345' }, 'note')).toBeNull()
+
+    expect(nameOf({ origin: 'worfy', sessionId: 'S-own-12345' })).toBe('Fix the login')
+    expect(nameOf(outside('S-live-1234', 'Old name'))).toBe('Runs in a terminal')
+    expect(nameOf(outside('S-past-1234', 'Old name'))).toBe('Ended in a terminal')
+    expect(nameOf(outside('S-none-1234', 'Old name'))).toBe('Old name')
+    // The Node says "Session S-none-1" or "New session": no name, and the first is an id.
+    expect(titleOf({ origin: 'worfy', sessionId: 'S-none-1234' })).toBe('Session S-none-1')
+    expect(titleOf({ origin: 'worfy' })).toBe('New session')
+    for (const data of [outside('S-none-1234'), { origin: 'worfy', sessionId: 'S-none-1234' }, { origin: 'worfy', sessionId: 'S-untitled-1' }, { origin: 'worfy' }]) expect(nameOf(data)).toBeNull()
+    expect(nameOf({ origin: 'worfy', sessionId: 'S-own-12345' }, 'note')).toBeNull()
   })
 })

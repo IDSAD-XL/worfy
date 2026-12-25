@@ -18,6 +18,7 @@
 // Epics in a new order (`epics` of `autopilot.confirm.answer`); the run starts over exactly those. A list
 // that is empty, names an Epic twice or one the Session did not ask for is refused and starts nothing; an
 // answer without a list starts the queue as asked.
+import { EventEmitter } from 'node:events'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -180,6 +181,7 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
   const calls: string[] = []
   const sent: { channel: string; payload: unknown }[] = []
   const closedListeners = new Set<() => void>()
+  const page = new EventEmitter()
   let visible = state.visible ?? true
   let minimized = state.minimized ?? false
   let destroyed = false
@@ -192,7 +194,10 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
       id: windowsMade,
       isDestroyed: () => destroyed,
       send: (channel: string, payload: unknown) => sent.push({ channel, payload }),
+      on: (event: string, listener: (...args: unknown[]) => void) => page.on(event, listener),
     },
+    /** The events of its page: 'did-navigate', 'render-process-gone' and the like. */
+    page,
     isDestroyed: () => destroyed,
     isVisible: () => visible,
     isMinimized: () => minimized,
@@ -219,7 +224,7 @@ function localWindow(name: string, state: { visible?: boolean; minimized?: boole
     /** How many listeners of its close the asks left on it. */
     closedListeners: () => closedListeners.size,
   }
-  return window as unknown as BrowserWindow & { calls: string[]; sent: typeof sent; close(): void; closedListeners(): number }
+  return window as unknown as BrowserWindow & { calls: string[]; sent: typeof sent; page: EventEmitter; close(): void; closedListeners(): number }
 }
 
 type LocalWindow = ReturnType<typeof localWindow>
@@ -538,6 +543,66 @@ describe('autopilot_start: the ask in the window of worfy and its start', () => 
     expect(result.isError).toBe(true)
     expect(textOf(result)).toBe(confirm.NO_WINDOW_MESSAGE)
     expect(w.startFromChat).not.toHaveBeenCalled()
+  })
+
+  describe('the page that asks is gone, its window stays (worfy-polish ticket 421)', () => {
+    /** A Session's call that waits in the window. */
+    async function asked() {
+      const w = world()
+      const ask = windowAsk()
+      const rpc = await connect(NODE_SESSION, tool(w, ask).starter)
+      const call = rpc.call('autopilot_start', { epic: EPIC })
+      await vi.waitFor(() => expect(ask.shown).toHaveLength(1))
+      return { w, ask, rpc, call }
+    }
+
+    it.each([
+      ['View ▸ Reload', (page: EventEmitter) => page.emit('did-navigate')],
+      ['a reload that ends on an error page', (page: EventEmitter) => page.emit('did-fail-provisional-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://localhost:5173/', true)],
+      ['the renderer crashed', (page: EventEmitter) => page.emit('render-process-gone')],
+    ])('%s: the Session is told at once that no window asks, nothing starts, and a second ask opens the window', async (_name, gone) => {
+      const { w, ask, rpc, call } = await asked()
+      gone(ask.owner.page)
+      const result = await call
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toBe(confirm.NO_WINDOW_MESSAGE)
+      expect(ask.owner.closedListeners()).toBe(0)
+      expect(w.startFromChat).not.toHaveBeenCalled()
+
+      const again = rpc.call('autopilot_start', { epic: EPIC })
+      await vi.waitFor(() => expect(ask.shown).toHaveLength(2))
+      // A late answer of the old page is no answer to the new ask.
+      await expect(ask.asks.answer(ask.shown[0]!.id, 'fastest', ask.owner.webContents.id)).resolves.toBe(confirm.ASK_OVER_MESSAGE)
+      expect(w.startFromChat).not.toHaveBeenCalled()
+      ask.answer('fastest')
+      expect((await again).isError).not.toBe(true)
+      expect(w.out.starts).toHaveLength(1)
+    })
+
+    it('a navigation inside the page, or a load that was stopped, leaves the ask waiting', async () => {
+      const { w, ask, call } = await asked()
+      ask.owner.page.emit('did-navigate-in-page')
+      ask.owner.page.emit('did-fail-provisional-load', {}, -3, 'ERR_ABORTED', 'http://localhost:5173/', true)
+      ask.answer('fastest')
+      expect((await call).isError).not.toBe(true)
+      expect(w.out.starts).toHaveLength(1)
+    })
+
+    it('the reload of another window leaves the ask waiting; the window is followed once however often it asks', async () => {
+      const asks = new confirm.WindowAsks()
+      const [first, second] = [localWindow('first'), localWindow('second')]
+      const prompt = { projectId: 'p', project: 'P', epic: EPIC, session: NODE_SESSION, mode: 'fastest' as const, forecast: [] }
+      const settled: string[] = []
+      const ask = (window: LocalWindow, name: string) => asks.ask(window, prompt).then((answer) => settled.push(`${name} ${JSON.stringify(answer)}`))
+      const waiting = [ask(first, 'a'), ask(first, 'b'), ask(second, 'c')]
+      expect(first.page.listenerCount('did-navigate')).toBe(1)
+      first.page.emit('did-navigate')
+      await Promise.all(waiting.slice(0, 2))
+      expect(settled).toEqual(['a "no-window"', 'b "no-window"'])
+      await asks.answer(asksOf(second)[0]!.id, 'cancel', second.webContents.id)
+      await waiting[2]
+      expect(settled.at(-1)).toBe('c "cancel"')
+    })
   })
 
   it("only the window asked answers: another window's answer is refused and the ask still waits", async () => {

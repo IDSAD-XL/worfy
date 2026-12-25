@@ -257,6 +257,13 @@ describe('what a person asked before the restart (worfy-polish ticket 315)', () 
     expect(read(line('alpha', { kind: 'waiting-until', until: '2026-11-04T09:00:00.000Z', window: 'seven_day' }))?.waiting).toMatchObject({ window: 'seven_day' })
   })
 
+  it('a wait after a passing 429, which took a retry over: a wait of its own, with no window and never far (worfy-polish ticket 419)', () => {
+    const retry = line('alpha', { kind: 'turn-retry', attempt: 1, of: 5, error: 'api-500', message: 'API Error: 500', until: '2026-11-04T08:05:00.000Z' })
+    const passing = line('alpha', { kind: 'waiting-until', until: '2026-11-04T08:30:00.000Z', cause: 'rate-limited', message: 'Rate limited' })
+    expect(read(retry, passing)?.waiting).toEqual({ kind: 'limits', until: '2026-11-04T08:30:00.000Z', rateLimited: true })
+    expect(read(retry, passing, line('alpha', { kind: 'resumed' }))?.waiting).toBeNull()
+  })
+
   it('a far wait for the Limits: by its line, and by its times in a journal of the version before', () => {
     const raw = (at: string, fields: Record<string, unknown>) => `${JSON.stringify({ at, run: QUEUE_RUN, project: 'worfy-1a2b3c4d', epic: 'alpha', ...fields })}\n`
     const hit = raw('2026-11-04T08:00:00.000Z', { kind: 'limits-hit', window: 'seven_day', resetsAt: null })

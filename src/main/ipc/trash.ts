@@ -1,17 +1,21 @@
 // Handlers of the `trash` domain (src/shared/ipc/trash.ts): the Nodes the user deleted, kept in
 // each Project's data folder (src/main/layout/trash.ts). When the app starts, entries older than
-// three days are deleted from the trash of every Project in the list.
-import { trashChanged, trashList, trashPut, trashRestore } from '../../shared/ipc/trash'
+// three days are deleted from the trash of every Project in the list. The name of a Session goes to a Linked machine
+// masked, as it does on the Canvas (worfy-polish ticket 418).
+import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
+import { trashChanged, trashList, trashPut, trashRestore, type TrashEntry } from '../../shared/ipc/trash'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer } from '../agent/client-events'
+import { cutMasked } from '../agent/session/masking'
 import { toEveryWindow } from '../broadcast'
 import { cardDataStore } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { layoutStore } from '../layout/store'
-import { TrashStore } from '../layout/trash'
+import { TITLE_LENGTH_LIMIT, TrashStore, type TrashedNode } from '../layout/trash'
+import { isRemoteCall } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { defineHandler, emit, type HandlerModule } from './index'
-
-const SESSION_NODE_KIND = 'session'
 
 const store = new TrashStore({
   dataDirOf: (projectId) => {
@@ -30,6 +34,29 @@ const store = new TrashStore({
     return view !== undefined && view.state !== 'closed' ? `Node ${node.id} has a running Session; close it before deleting the Node` : null
   },
 })
+
+/**
+ * A name of the full length was cut, maybe inside a value, which no Masking finds in part: its last word goes. So does
+ * that of a name one shorter that ends in «…»: the lists cut it before an emoji (as in src/main/layout/linked.ts).
+ */
+const withoutCutWord = (title: string): string =>
+  title.length >= TITLE_LENGTH_LIMIT || (title.length === TITLE_LENGTH_LIMIT - 1 && title.endsWith('…')) ? title.replace(/\S*$/u, '…') : title
+
+/**
+ * `entries` as the caller reads them: for a Linked machine the name of a Session masked by its table and the Project's
+ * detectors, as its title on the Canvas is (claudeHome.sessions). A Note's text and a Card's title go as the Canvas gives them.
+ */
+function shownTo(event: { readonly sender?: unknown }, projectId: string, entries: readonly TrashedNode[]): TrashEntry[] {
+  if (!isRemoteCall(event)) return [...entries]
+  const cwd = projectStore().get(projectId).path
+  return linkedAnswer(sharedRegistry(), (textsOf) =>
+    entries.map((entry) => {
+      const { sessionId: id, title } = entry
+      if (id === undefined || title === null) return entry
+      return { ...entry, title: cutMasked(textsOf({ id, cwd })((mask) => mask(withoutCutWord(title))), TITLE_LENGTH_LIMIT) }
+    }),
+  )
+}
 
 function changed(projectId: string): void {
   toEveryWindow((client) => emit(client, trashChanged, { projectId }))
@@ -54,17 +81,17 @@ setTimeout(() => {
 export default [
   // `screen`: the screen whose recorded gesture or undo this is; the Layout change carries it in
   // `layout.changed` (worfy-link ticket 07).
-  defineHandler(trashPut, async ({ projectId, nodeId, screen, keep }) => {
+  defineHandler(trashPut, async ({ projectId, nodeId, screen, keep, title }, { event }) => {
     // The pages of a Session's Browsers are asked for unsaved changes first (src/main/layout/store.ts).
     await layoutStore().askBrowsersFirst(projectId, { op: 'remove', id: nodeId })
-    const entry = store.put(projectId, nodeId, screen ?? null, keep)
+    const entry = store.put(projectId, nodeId, screen ?? null, keep, title)
     changed(projectId)
-    return entry
+    return shownTo(event, projectId, [entry])[0]!
   }),
-  defineHandler(trashRestore, ({ projectId, label, screen }) => {
+  defineHandler(trashRestore, ({ projectId, label, screen }, { event }) => {
     const entry = store.restore(projectId, label, screen ?? null)
     changed(projectId)
-    return entry
+    return shownTo(event, projectId, [entry])[0]!
   }),
-  defineHandler(trashList, ({ projectId }) => ({ entries: store.list(projectId) })),
+  defineHandler(trashList, ({ projectId }, { event }) => ({ entries: shownTo(event, projectId, store.list(projectId)) })),
 ] satisfies HandlerModule

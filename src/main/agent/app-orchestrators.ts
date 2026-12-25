@@ -49,6 +49,7 @@ import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
 import { appNow } from '../clock'
+import { bindingStore } from '../layout/bindings'
 import { layoutStore } from '../layout/store'
 import { projectHolds } from '../projects/holds'
 import { readProjectSettings } from '../projects/settings'
@@ -300,6 +301,7 @@ export function sharedOrchestrators(): Orchestrators {
       // Asked through get(), like the Layout: a Project removed from the list is refused, so a
       // late write does not create its data folder again.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
+      bindings: bindingStore(),
       vendor: (projectId) => readProjectSettings(projectStore().dataDir(projectStore().get(projectId).id)).defaultVendor,
       // The Project's Vendor account, recorded by its Sessions (worfy-accounts ticket 06).
       account: appSessionAccount,

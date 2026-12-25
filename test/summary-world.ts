@@ -3,7 +3,7 @@
 // Schedules, and a model that answers when the test says so. No request goes to a real model. The clock and the timers are
 // vitest's fake ones.
 import { join } from 'node:path'
-import type { AgentEvent, SessionState } from '../src/shared/agent/events'
+import type { AgentEvent, OpenRequestEvent, SessionState } from '../src/shared/agent/events'
 import type { TicketAnswerSent } from '../src/shared/asks/asks'
 import type { AttentionItem } from '../src/shared/assistant/attention'
 import type { UsageCallInput } from '../src/shared/assistant/budget'
@@ -48,6 +48,8 @@ export interface SummaryWorld {
   /** How many times the view was told to have changed. */
   told: number
   session(id: string, project?: { path: string }): void
+  /** The requests of each Session that are open now, as the Session itself says (Session.openRequests). */
+  open: Map<string, OpenRequestEvent[]>
   event(id: string, event: AgentEvent): void
   /** What waits changed. */
   changed(): void
@@ -74,13 +76,17 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
   const model = (path: string): WorkflowModel => ({ root: path, epics: [], tickets: [], error: null, branchErrors: [] })
   let revision = 0
   let id = 0
-  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], on: true, verdict: { ok: true }, handVerdict: undefined, next: null, told: 0 } as unknown as SummaryWorld
+  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], on: true, verdict: { ok: true }, handVerdict: undefined, open: new Map(), next: null, told: 0 } as unknown as SummaryWorld
   const { teller, stop } = installSummary({
     now: () => Date.now(),
     on: () => w.on,
     projects: () => [SHOP, MOBILE],
     sessions: {
       ...masked.sessions,
+      find: (sessionId: string) => {
+        const found = masked.sessions.find(sessionId)
+        return found && Object.assign(found, { openRequests: () => w.open.get(sessionId) ?? [] })
+      },
       observe: (sink: (id: string, event: AgentEvent) => void) => {
         sinks.add(sink)
         return () => sinks.delete(sink)

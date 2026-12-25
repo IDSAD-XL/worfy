@@ -171,6 +171,10 @@ text cannot be masked, the line «Not shown here: worfy could not mask this text
 question or an MCP server picked there by its masked name is found by the real one; when two look alike once masked, the
 choice is refused and is made on the Machine of the Session. An answer typed there is masked like a message; in it, a
 placeholder that hid a value of the question itself reaches the agent as that value, and any other stays a placeholder.
+⌘Z there of the Remove of a Session's Node brings the Node back with its real name, unless worfy on the Machine of the
+Project was restarted between the two. A Node that comes back after such a restart with a placeholder in its name, and a
+new Node made there for a Session whose name holds one, keep no name of their own and show the one from the Session's
+history.
 The Project's own word list is edited only on the Machine of the Project. A message sent from there is masked all the
 same, by the Project's settings.
 
@@ -179,6 +183,9 @@ Masked there too, each by the table of the Session it is about, else by the Proj
 - the Assistant's items;
 - why an Autopilot run stopped, its background tasks and its calls that brought no result;
 - the name of a live Session of a terminal, in the Sessions of a Project and in the list of Projects of the sidebar;
+- the name of a Session started outside worfy, which its Node on the Canvas keeps; when it was cut to fit, its last word
+  is left out there;
+- the name of a deleted Session in the Trash; when it was cut to fit, its last word is left out there;
 - on the Work track the names of Sessions and of their Subagents, and why a source has no data;
 - in the Start Autopilot window what the Orchestrator runs in the background;
 - the prompt of a Schedule, and why a run of it failed, was skipped or waits;
@@ -218,9 +225,10 @@ when it is shorter than eight characters.
   Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
   is. The name of a Schedule: the person wrote it to tell one from another. In a run of the Flight Recorder the ids, the
   links and the names worfy gives itself: the window finds the steps by them. The list of runs holds no other text. The
-  Canvas with its notes and the titles of its Nodes and Cards, and the Project's settings: the person put them there, and
-  the Linked machine shows and edits the same Canvas. What a one-shot request of worfy's wrote, such as a Code story or
-  the draft of a Profile: no Session holds it. On the Work track the titles of runs, pull requests, gates and Tickets.
+  Canvas with its notes and the titles of its Nodes and Cards, but not the name of a Session on its Node, and the
+  Project's settings: the person put them there, and the Linked machine shows and edits the same Canvas. What a one-shot
+  request of worfy's wrote, such as a Code story or the draft of a Profile: no Session holds it. On the Work track the
+  titles of runs, pull requests, gates and Tickets.
 - **A text cut before it was saved.** The journal of a run keeps the first part of a long text, and an Assistant's item
   saved by an earlier version of worfy keeps one line. Half of a value at the cut is no longer known as that value.
 - **A text of no Session.** What names no Session, such as a Ticket, the prompt of a Schedule or an item of the
@@ -285,6 +293,7 @@ when it is shorter than eight characters.
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
 | The Assistant's items, Autopilot, Schedules and the live Sessions of a terminal for a Linked machine | `src/main/ipc/assistant.ts`, `src/shared/assistant/linked.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/ipc/autopilot.ts`, `src/main/ipc/schedules.ts`, `src/main/ipc/claude-home.ts` |
 | The list of Projects, the Work track and the Start Autopilot window for a Linked machine | `src/main/ipc/project-pulse.ts`, `src/main/ipc/work-track.ts`, `src/main/ipc/autopilot-prepare.ts` |
+| The names of Sessions in the Layout for a Linked machine, and a Node that comes back from there | `src/main/layout/linked.ts`, `src/main/ipc/layout.ts` |
 | A run of the Flight Recorder for a Linked machine | `src/main/flight-recorder/linked.ts`, `src/main/ipc/runs.ts` |
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
@@ -308,7 +317,8 @@ the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
-`test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field, the
+`test/contract/linked-answers.test.ts`, the names of Sessions in the Layout in
+`test/contract/layout-linked-names.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field, the
 choice kept with the draft and the boundary hints in `test/unit/masking-input-field.test.tsx`; a side question by the
 choice in `test/contract/agent-side-question.test.ts`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
 chat in `test/unit/masking-chat.test.tsx`, a question card and the toast of a question in `test/unit/question-card.test.tsx`, Needs you in

@@ -13,8 +13,9 @@
 // it came during the turn that ended, and otherwise by the error text of the turn's `result`.
 // Claude Code reports the status only when it changes, so a `rejected` left from an earlier turn
 // (a window that does not block, such as one with a model fallback or overage) does not turn a later
-// error of another kind into a refusal. The timer goes by the
-// wall clock, not by a single setTimeout: a Mac that slept anyway would otherwise continue late by
+// error of another kind into a refusal. A passing 429 of the API is none either (worfy-polish ticket 419): it gets
+// the same wait with no window read, a try every RECHECK_MS, and `rateLimited` says so to whoever names the wait.
+// The timer goes by the wall clock, not by a single setTimeout: a Mac that slept anyway would otherwise continue late by
 // the time it slept.
 //
 // A run on a Vendor other than Claude (Codex, worfy-multi-vendor ticket 38): a refusal without a
@@ -30,16 +31,21 @@
 // wake after it (the wall-clock timer).
 import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import { isLimitsMessage, MAX_WAIT_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
+import { isLimitsRefusalText, isPassingRateLimit, MAX_WAIT_MS, RATE_LIMITED, resumeAt, saysNotTheLimits, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { SessionLimitsStatus } from '../agent/limits'
 
 /** What the Orchestrator gets when the Limits have reset; continueText() adds the times of the pause. */
 export const CONTINUE_TEXT =
   'Continue from where you stopped. Before you continue, add an entry to HANDOFF about the pause for the Limits: from what time until what time.'
 
-/** The message the Orchestrator gets after a pause from `from` until `until` (milliseconds). */
-export function continueText(from: number, until: number): string {
-  return `${CONTINUE_TEXT}\nPause for the Limits: from ${new Date(from).toISOString()} until ${new Date(until).toISOString()}.`
+/** The same after a passing 429: the pause was not for the Limits. */
+export const CONTINUE_RATE_LIMITED_TEXT =
+  'Continue from where you stopped. Before you continue, add an entry to HANDOFF about the pause: the API limited requests for a while (this was not the Limits), from what time until what time.'
+
+/** The message the Orchestrator gets after a pause from `from` until `until` (milliseconds); `rateLimited`: after passing 429s only. */
+export function continueText(from: number, until: number, rateLimited = false): string {
+  const times = `from ${new Date(from).toISOString()} until ${new Date(until).toISOString()}`
+  return rateLimited ? `${CONTINUE_RATE_LIMITED_TEXT}\nPause while the API limited requests: ${times}.` : `${CONTINUE_TEXT}\nPause for the Limits: ${times}.`
 }
 
 /** The wall-clock timer checks the time at least this often. */
@@ -117,6 +123,9 @@ export class LimitsWait {
   private untilValue: number | null = null
   private windowValue: string | null = null
   private farValue = false
+  private rateLimitedValue = false
+  /** Whether every refusal since `since` was a passing 429: what the continuation calls the pause. */
+  private onlyRateLimited = false
   private readonly now: () => number
   private readonly schedule: (at: number, fire: () => void) => () => void
 
@@ -150,6 +159,11 @@ export class LimitsWait {
     return this.farValue
   }
 
+  /** Whether the last plan is for a passing 429 of the API, not for the Limits. Meaningful while `until` is set. */
+  get rateLimited(): boolean {
+    return this.rateLimitedValue
+  }
+
   /**
    * Whether the run holds keep-awake: always, but during a wait whose continuation is more than
    * MAX_WAIT_MS away (Auto-continue on, a far reset; spec Q8 (c)).
@@ -173,17 +187,20 @@ export class LimitsWait {
 
   /**
    * The refusal a turn's end means, or null. A turn that ended with an error (not interrupted) is
-   * refused when the Session was told `rejected` during the turn, or when its error text is about
-   * the Limits; in the second case a `rejected` known from before still gives the window and time.
-   * A refusal by a quota (status `quota`) says so in the hit.
+   * refused when the Session was told `rejected` during the turn, or when its error text is a refusal
+   * of the Limits; in the second case a `rejected` known from before still gives the window and time.
+   * A refusal by a quota (status `quota`) says so in the hit. A passing 429 of the API is RATE_LIMITED,
+   * whatever `rejected` was known before; its text is believed over one of this turn only when it says
+   * outright that it is not the Limits.
    */
   hitOf(end: TurnEnd): LimitsHit | null {
     if (!end.isError || end.interrupted) return null
+    if (saysNotTheLimits(end.message)) return RATE_LIMITED
     const status = this.status
     const rejected = status?.status === 'rejected' ? { window: status.window, resetsAt: status.resetsAt, ...(status.quota === true ? { quota: true as const } : {}) } : null
     if (rejected !== null && this.fresh) return rejected
-    if (isLimitsMessage(end.message)) return rejected ?? { window: null, resetsAt: null }
-    return null
+    if (isLimitsRefusalText(end.message)) return rejected ?? { window: null, resetsAt: null }
+    return isPassingRateLimit(end.message) ? RATE_LIMITED : null
   }
 
   /**
@@ -192,6 +209,8 @@ export class LimitsWait {
    */
   plan(hit: LimitsHit, farReset = false): ResumePlan {
     const now = this.now()
+    this.rateLimitedValue = hit.rateLimited === true
+    this.onlyRateLimited = this.rateLimitedValue && (this.since === null || this.onlyRateLimited)
     this.since ??= now
     const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
@@ -200,12 +219,13 @@ export class LimitsWait {
   }
 
   /**
-   * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window
-   * and whether it is far. wait() goes on with it. Its clock starts at the next refusal.
+   * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window,
+   * whether it is far, and whether it is for a passing 429. wait() goes on with it. Its clock starts at the next refusal.
    */
-  restore(window: string | null, far: boolean): void {
+  restore(window: string | null, far: boolean, rateLimited = false): void {
     this.windowValue = window
     this.farValue = far
+    this.rateLimitedValue = rateLimited
   }
 
   /**
@@ -240,7 +260,7 @@ export class LimitsWait {
    */
   resume(): string {
     const now = this.now()
-    const text = continueText(this.since ?? now, now)
+    const text = continueText(this.since ?? now, now, this.onlyRateLimited)
     if (this.farValue) this.since = null
     this.cancel()
     return text
@@ -274,11 +294,11 @@ export class LimitsWait {
    * age 0, a poll whatever is known — free, no model tokens), then judged as known. A window still used up
    * with its reset ahead is the hit to wait for once more; null goes on — no window used up, or a read
    * that failed and left windows whose resets have passed (the turn then shows whether it is refused).
-   * Claude reads nothing here: null. Without `usage` the windows known decide. `cutShort` ends the wait
+   * Claude reads nothing here: null; nor does a wait for a passing 429, which no window ends. Without `usage` the windows known decide. `cutShort` ends the wait
    * for the read at once (a run's Force stop or the quit).
    */
   async stillRefused(vendor: string, usage: VendorUsage | undefined, cutShort?: Promise<unknown>): Promise<LimitsHit | null> {
-    if (!listsWindows(vendor)) return null
+    if (!listsWindows(vendor) || this.rateLimitedValue) return null
     if (usage !== undefined) {
       try {
         await (cutShort === undefined ? usage.refresh(0, vendor, this.projectId) : Promise.race([usage.refresh(0, vendor, this.projectId), cutShort]))

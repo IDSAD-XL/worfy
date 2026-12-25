@@ -10,6 +10,10 @@
 // an e2e lock whose holder runs. Main reads those (src/main/agent/session/quiet-signs.ts); this module only
 // judges them, so the rule is tested without a clock or a file.
 //
+// The time the computer slept is no quiet (worfy-polish ticket 420): nobody could give a sign of life then. A turn
+// that was quiet for 20 minutes before the sleep has been quiet for 20 minutes after it. So `quietSince` is the time
+// that many minutes of quiet ago, not the time of the last sign, once the computer slept in between.
+//
 // The word is `quiet`, not `silent`: Silent mode is another term (CONTEXT.md).
 import type { SessionState } from './events'
 
@@ -33,22 +37,34 @@ export interface QuietFacts {
   gateOutputAt: number | null
   /** The e2e lock is held, and its holder runs. */
   e2eLockHeld: boolean
+  /** When the computer slept since `lastSignAt`, each time apart; none overlaps another. */
+  sleeps: readonly Sleep[]
+}
+
+/** One sleep of the computer, in ms since the epoch. */
+export interface Sleep {
+  from: number
+  to: number
 }
 
 /**
  * How long, in ms, the turn has gone without a sign of life at `now`. Zero when the Session runs no turn
  * (`busy`), waits for a person (`needs_permission`), runs a hook, holds a live e2e lock, or an output file
  * — of a live background task, or of the gate of its worktree — changed within `thresholdMs`. Otherwise
- * counted from the latest of the last sign of life and those changes.
+ * counted from the latest of the last sign of life and those changes. The computer's sleep counts in neither.
  */
 export function quietFor(now: number, facts: QuietFacts, thresholdMs: number = QUIET_MARK_MS): number {
   if (facts.state !== 'busy' || facts.openHooks > 0 || facts.e2eLockHeld) return 0
   const outside = [facts.taskOutputAt, facts.gateOutputAt].filter((at): at is number => at !== null)
-  if (outside.some((at) => now - at < thresholdMs)) return 0
-  return Math.max(0, now - Math.max(facts.lastSignAt, ...outside))
+  const awakeSince = (at: number): number => facts.sleeps.reduce((left, sleep) => left - Math.max(0, sleep.to - Math.max(sleep.from, at)), now - at)
+  if (outside.some((at) => awakeSince(at) < thresholdMs)) return 0
+  return Math.max(0, awakeSince(Math.max(facts.lastSignAt, ...outside)))
 }
 
-/** When the quiet of the turn began, once it has lasted `thresholdMs`; null before, and when there is none. */
+/**
+ * When the quiet of the turn began, once it has lasted `thresholdMs`; null before, and when there is none. Moved on by
+ * the time the computer slept since, so `now - quietSince` is always how long the quiet has lasted.
+ */
 export function quietSince(now: number, facts: QuietFacts, thresholdMs: number = QUIET_MARK_MS): number | null {
   const quiet = quietFor(now, facts, thresholdMs)
   return quiet > 0 && quiet >= thresholdMs ? now - quiet : null

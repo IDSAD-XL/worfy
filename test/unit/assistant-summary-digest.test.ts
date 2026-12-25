@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OpenRequestEvent } from '../../src/shared/agent/events'
 import { DIGEST_MAX, DIGEST_TEXT_MAX, LOOK_BACK_MS, marksChanged } from '../../src/main/assistant/summary/digest'
 import { languageName, reportsLanguage, summaryInstructions } from '../../src/main/assistant/summary/instructions'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS } from '../../src/main/assistant/summary/teller'
@@ -282,6 +283,12 @@ describe('what the records say', () => {
     expect(digest).not.toContain('Long ago')
   })
 
+  it('a Run after a passing 429 of the API waits for no reset of the Limits (worfy-polish ticket 419)', async () => {
+    const w = await world()
+    w.autopilot({ projectId: SHOP.id, epic: 'cart', wave: 2, status: 'waiting', waitingFor: 'limits', rateLimited: true })
+    expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'autopilot run', state: 'waits for a try again after an API error' }))
+  })
+
   it('what a Session asks is told once, by its own record', async () => {
     const w = await world()
     w.session('s1')
@@ -290,6 +297,19 @@ describe('what the records say', () => {
     w.items.push(waits({ id: 'q', source: 'session', kind: 'question', subject: { kind: 'session', id: 's1', label: 's1' }, text: 'Asks: Which one?' }))
     const { records } = await asked(w)
     expect(records.map((each) => each.kind)).toEqual(['now', 'session'])
+  })
+
+  it('a request that waits on after the turn is told of, with what the agent said last (worfy-polish 417)', async () => {
+    const w = await world()
+    w.session('s1')
+    w.event('s1', prompt('Review it in the background'))
+    const open = asks('q', 'Which cache?')
+    w.open.set('s1', [open as OpenRequestEvent])
+    w.event('s1', open)
+    w.event('s1', says('The reviewers work'))
+    w.event('s1', ends())
+    const { records } = await asked(w)
+    expect(records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'waits for the person', questions: ['Which cache?'], then_the_agent_said: 'The reviewers work' }))
   })
 
   it('a stopped Run an item tells of is not told twice', async () => {

@@ -8,9 +8,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { TRASH_KEEP_MS, type TrashEntry } from '../../src/shared/ipc/trash'
-import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
+import { layoutNodeSchema, type LayoutNode, type LayoutOpInput } from '../../src/shared/layout/types'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { CardDataStore } from '../../src/main/cards/data'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { TrashStore } from '../../src/main/layout/trash'
@@ -38,6 +40,22 @@ vi.mock('electron', () => ({
 const sessions = vi.hoisted(() => ({ views: [] as { projectId: string; nodeId: string; state: string }[] }))
 vi.mock('../../src/main/agent/app-node-sessions', () => ({
   sharedNodeSessions: () => ({ list: (projectId: string) => sessions.views.filter((view) => view.projectId === projectId) }),
+}))
+// The Masking of the app's Sessions: the table of the closed Session `s1` hides one word, chosen by hand.
+const HIDDEN = 'Nightjar'
+vi.mock('../../src/main/agent/app-registry', () => ({
+  sharedRegistry: () => ({
+    get: () => undefined,
+    find: () => undefined,
+    vendorOf: () => undefined,
+    masking: {
+      settings: () => ({ level: 'secrets' }),
+      store: {
+        table: ({ vendor, id }: { vendor: string; id: string }) => PlaceholderTable.restore({ values: vendor === 'claude' && id === 's1' ? { '‹WORD_1›': HIDDEN } : {}, foreign: [] }),
+        saveTable: () => undefined,
+      },
+    },
+  }),
 }))
 // The real move, wrapped so a test can see that a store built without `move` goes through it.
 vi.mock('../../src/main/storage/move', async (importOriginal) => {
@@ -76,15 +94,16 @@ async function start(): Promise<void> {
   layout = (await import('../../src/main/layout/store')).layoutStore()
 }
 
-async function call(channel: string, input?: unknown): Promise<IpcResult<unknown>> {
+/** `sender`: a window by default; a client of a link connection has a string id (src/main/link/caller.ts). */
+async function call(channel: string, input?: unknown, sender: object = {}): Promise<IpcResult<unknown>> {
   const listener = handlers.get(IPC_CHANNEL_PREFIX + channel)
   if (!listener) throw new Error(`no handler for ${channel}`)
-  const event = { senderFrame: { url: APP_URL }, sender: {} } as unknown as IpcMainInvokeEvent
+  const event = { senderFrame: { url: APP_URL }, sender } as unknown as IpcMainInvokeEvent
   return (await listener(event, input)) as IpcResult<unknown>
 }
 
-async function value<T>(channel: string, input?: unknown): Promise<T> {
-  const result = await call(channel, input)
+async function value<T>(channel: string, input?: unknown, sender?: object): Promise<T> {
+  const result = await call(channel, input, sender)
   if (!result.ok) throw new Error(`${channel} failed: ${result.error}`)
   return result.value as T
 }
@@ -389,6 +408,102 @@ describe('trash: what cannot be deleted', () => {
     expect(await call('trash.restore', { projectId: PROJECT, label: entry.label })).toMatchObject({ ok: false })
     expect(existsSync(cardDir('c4'))).toBe(false)
     expect(await list()).toEqual([entry])
+  })
+})
+
+describe('trash: the name of a Session (worfy-polish ticket 418)', () => {
+  const LINKED = { id: 'link:alpha/1' }
+  const session = (id: string, sessionId: string) => create({ id, kind: 'session', x: 0, y: 0, w: 300, h: 120, data: { origin: 'worfy', sessionId } })
+  const putNamed = (nodeId: string, title: string, sender?: object) => value<TrashEntry>('trash.put', { projectId: PROJECT, nodeId, title }, sender)
+  const entryFile = (label: string) => join(trashDir(), label, 'entry.json')
+
+  it('an entry keeps the name the Session had on the Canvas: after a restart too, and its Restore says it', async () => {
+    session('session:s1', 's1')
+    session('session:s2', 's2')
+    const entry = await putNamed('session:s1', 'Fix the login')
+    expect(entry).toMatchObject({ nodeId: 'session:s1', kind: 'session', title: 'Fix the login' })
+    expect((await put('session:s2')).title).toBeNull()
+    await start()
+    expect((await list()).map(({ nodeId, title }) => [nodeId, title]).sort()).toEqual([['session:s1', 'Fix the login'], ['session:s2', null]])
+    expect((await restore(entry.label)).title).toBe('Fix the login')
+    expect(nodeOf('session:s1')?.data).toEqual({ origin: 'worfy', sessionId: 's1' })
+  })
+
+  it.each([
+    ['one of more lines', '\n  Fix the login \nand more', 'Fix the login'],
+    ['a very long one', 'x'.repeat(5000), 'x'.repeat(200)],
+    ['a blank one', ' \n ', null],
+  ])('a name is kept as one line of at most 200 characters, a blank one as none: %s', async (_what, title, kept) => {
+    session('session:s1', 's1')
+    expect((await putNamed('session:s1', title)).title).toBe(kept)
+  })
+
+  it('a Terminal has no name, and a Note is called by its own text, whatever the caller says', async () => {
+    create({ id: 't1', kind: 'terminal', x: 0, y: 0, w: 480, h: 280 })
+    create({ id: 'n1', kind: 'note', x: 0, y: 0, w: 220, h: 120, data: { text: 'Buy milk' } })
+    expect((await putNamed('t1', 'zsh')).title).toBeNull()
+    expect((await putNamed('n1', 'Something else')).title).toBe('Buy milk')
+  })
+
+  it('an entry of the worfy before this one has no name and is restored as before; that worfy reads a new entry', async () => {
+    session('session:s1', 's1')
+    const { label } = await putNamed('session:s1', 'Fix the login')
+    const stored = JSON.parse(readFileSync(entryFile(label), 'utf8')) as Record<string, unknown>
+    // storedEntrySchema of src/main/layout/trash.ts as it was before the name was kept.
+    const before = z.object({
+      trashedAt: z.number().int().nonnegative(),
+      node: layoutNodeSchema,
+      card: z.object({ cardId: z.string(), files: z.boolean(), data: z.boolean(), title: z.string().nullable() }).nullable(),
+      image: z.object({ file: z.string(), moved: z.boolean() }).nullable().optional(),
+    })
+    const read = before.parse(stored)
+    expect(read.node).toMatchObject({ id: 'session:s1', kind: 'session' })
+    writeFileSync(entryFile(label), JSON.stringify(read))
+    expect((await list()).map(({ title }) => title)).toEqual([null])
+    await restore(label)
+    expect(nodeOf('session:s1')).toBeDefined()
+  })
+
+  it('a Linked machine reads the name masked by the table of the Session, in each answer; this Machine as it is', async () => {
+    session('session:s1', 's1')
+    const masked = 'Call ‹WORD_1› back'
+    const { label } = await putNamed('session:s1', `Call ${HIDDEN} back`)
+    expect((await list()).map(({ title }) => title)).toEqual([`Call ${HIDDEN} back`])
+    expect((await value<{ entries: TrashEntry[] }>('trash.list', { projectId: PROJECT }, LINKED)).entries.map(({ title }) => title)).toEqual([masked])
+    expect((await value<TrashEntry>('trash.restore', { projectId: PROJECT, label }, LINKED)).title).toBe(masked)
+    expect((await putNamed('session:s1', `Call ${HIDDEN} back`, LINKED)).title).toBe(masked)
+    expect((await list()).map(({ title }) => title)).toEqual([`Call ${HIDDEN} back`])
+  })
+
+  it('a name of a Node that does not say its Session is masked by the detectors of the Project', async () => {
+    create({ id: 'session:s3', kind: 'session', x: 0, y: 0, w: 300, h: 120, data: {} })
+    // Put together at run time, so no file of the repository holds a key-shaped string.
+    const token = ['ghp', 'R8kT'.repeat(9)].join('_')
+    expect((await putNamed('session:s3', `Rotate ${token}`, LINKED)).title).toMatch(/^Rotate ‹/)
+  })
+
+  it('a value the cut of a long name split does not reach a Linked machine in part', async () => {
+    session('session:s1', 's1')
+    // As the window shows a title of more than 200 characters (oneLineTitle, src/main/claude-home/registry.ts).
+    const shown = `${'word '.repeat(39)}${HIDDEN.slice(0, 4)}…`
+    expect(shown).toHaveLength(200)
+    expect((await putNamed('session:s1', shown)).title).toBe(shown)
+    const { entries } = await value<{ entries: TrashEntry[] }>('trash.list', { projectId: PROJECT }, LINKED)
+    expect(entries[0]?.title).toBe(`${'word '.repeat(39)}…`)
+  })
+
+  it('also when the list cut the name before an emoji, one character shorter; a whole name of that length keeps its last word', async () => {
+    session('session:s1', 's1')
+    session('session:s2', 's2')
+    const before = `${'word '.repeat(37)}abcd `
+    const cut = `${before}${HIDDEN}…`
+    expect(cut).toHaveLength(199)
+    await putNamed('session:s1', cut)
+    const whole = `${'word '.repeat(39)}${'x'.repeat(4)}`
+    expect(whole).toHaveLength(199)
+    await putNamed('session:s2', whole)
+    const { entries } = await value<{ entries: TrashEntry[] }>('trash.list', { projectId: PROJECT }, LINKED)
+    expect(entries.map(({ title }) => title).sort()).toEqual([`${before}…`, whole].sort())
   })
 })
 

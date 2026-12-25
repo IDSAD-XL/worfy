@@ -43,7 +43,7 @@ export const trashEntrySchema = z.object({
   trashedAt: z.number().int().nonnegative(),
   nodeId,
   kind: z.string().min(1),
-  /** What the popover calls it: a Card's <title>, the first line of a note; null when there is nothing to show. */
+  /** What the popover calls it: a Card's <title>, the first line of a note, the name a Session had on the Canvas; null when there is nothing to show. */
   title: z.string().nullable(),
   /** True when the entry holds a Card's files or data, not only the Node. */
   hasFiles: z.boolean(),
@@ -55,8 +55,9 @@ export type TrashEntry = z.output<typeof trashEntrySchema>
  * the user may not delete. `screen` is the screen whose recorded gesture or undo this is
  * (src/shared/ipc/layout.ts screenIdSchema); the Layout change carries it in `layout.changed`.
  * `keep`: of a Session Node, the Browsers it opened that stay with the user (keepBrowsersSchema).
+ * `title`: of a Session Node, the Session's name as the screen shows it, which the Node does not hold; absent when it has none.
  */
-export const trashPut = invokeChannel('trash.put', z.object({ projectId, nodeId, screen: screenIdSchema.optional(), keep: keepBrowsersSchema }), trashEntrySchema, 'project', 'write')
+export const trashPut = invokeChannel('trash.put', z.object({ projectId, nodeId, screen: screenIdSchema.optional(), keep: keepBrowsersSchema, title: z.string().optional() }), trashEntrySchema, 'project', 'write')
 
 /**
  * Puts an entry back: the Card's files and data, then the Node at its old place. Refused when its id
