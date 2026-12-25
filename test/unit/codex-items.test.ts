@@ -95,15 +95,92 @@ describe('the events of a turn (items.ts), on the scripts of the fake', () => {
 
   it('review: the exitedReviewMode item of /review is a text event and the answer of the turn\'s result', () => {
     const review = (id: string, text: string): AgentEvent => ({ type: 'text', text, messageId: id, parentToolUseId: null, synthetic: false })
+    const entered: [string, AgentEvent[]][] = [['item/started', []], ['item/completed', [{ type: 'unknown', sdkType: 'item/enteredReviewMode' }]]]
     expect(play(notificationsOf('review'))).toEqual([
       ['thread/started', []],
+      ...entered,
       ['turn/started', [INIT]],
+      ['item/started', []],
       ['item/completed', [review('review_r1', 'No problems in the uncommitted changes.')]],
+      // Codex says the review again as an agent message: it is shown once.
+      ['item/started', []],
+      ['item/completed', []],
       ['turn/completed', [result({ text: 'No problems in the uncommitted changes.' })]],
+      ...entered,
       ['turn/started', [INIT]],
+      ['item/started', []],
       ['item/completed', [review('review_r2', 'The tests miss the empty case.')]],
+      ['item/started', []],
+      ['item/completed', []],
       ['turn/completed', [result({ text: 'The tests miss the empty case.' })]],
     ])
+  })
+
+  // worfy-polish ticket 434: a live /review names two turns, its own and the one Codex runs inside it (rootTurnId).
+  it('the recorded /review: its text once, one result, and the turn turn/started names is the review\'s', () => {
+    const recorded = notificationsOf('review', RECORDINGS)
+    const thread = (steps('review', RECORDINGS)[0] as { result?: { reviewThreadId?: string } }).result?.reviewThreadId
+    const own = recorded.filter((notification) => (notification.params as { threadId?: string }).threadId === thread)
+    const items = new CodexItems(CONTEXT)
+    const events = own.flatMap((notification) => items.take(notification))
+    expect(events.filter((event) => event.type === 'text')).toHaveLength(1)
+    expect(events.filter((event) => event.type === 'result')).toEqual([result({ text: expect.stringMatching(/^The changes add simple text files/) as string, durationMs: 10857 })])
+    const turns = own.flatMap((notification) => (notification.method === 'turn/started' || notification.method === 'turn/completed' ? [notification.params.turn.id] : []))
+    expect(new Set(turns).size).toBe(2)
+    expect(turns.map((id) => items.turnOf(id))).toEqual([turns[1], turns[1]])
+    expect(items.lastEnded).toBe(turns[1])
+  })
+
+  describe('a review and the turn inside it', () => {
+    const turn = (method: 'turn/started' | 'turn/completed', id: string, rootTurnId: string): ServerNotification =>
+      ({ method, params: { threadId: 'thr_fake_1', turn: { id, rootTurnId, items: [], status: method === 'turn/started' ? 'inProgress' : 'completed', durationMs: 3000 } } }) as unknown as ServerNotification
+    const item = (method: 'item/started' | 'item/completed', turnId: string, fields: Record<string, unknown>): ServerNotification => ({ method, params: { threadId: 'thr_fake_1', turnId, item: fields } }) as unknown as ServerNotification
+    const failed = (turnId: string): ServerNotification =>
+      ({ method: 'error', params: { threadId: 'thr_fake_1', turnId, willRetry: false, error: { message: 'busy', codexErrorInfo: 'serverOverloaded', additionalDetails: null } } }) as unknown as ServerNotification
+    const begun = [item('item/started', 'r', { type: 'enteredReviewMode', id: 'e', review: 'current changes' }), turn('turn/started', 'inner', 'r')]
+    const kinds = (notifications: readonly ServerNotification[]): string[] => play(notifications).flatMap(([, events]) => events.map((event) => (event.type === 'result' ? `result ${event.terminalReason}` : event.type)))
+
+    it('an error that names the inner turn ends the review once, whichever turn/completed follows', () => {
+      expect(kinds([...begun, failed('inner'), turn('turn/completed', 'inner', 'r'), turn('turn/completed', 'r', 'r')])).toEqual(['init', 'result serverOverloaded'])
+      expect(kinds([...begun, turn('turn/completed', 'inner', 'r'), turn('turn/completed', 'r', 'r')])).toEqual(['init', 'result completed'])
+    })
+
+    it('what comes late for the inner turn of a finished review ends no later turn, a second review neither', () => {
+      const over = [...begun, turn('turn/completed', 'r', 'r')]
+      const late = [turn('turn/completed', 'inner', 'r'), failed('inner')]
+      expect(kinds([...over, turn('turn/started', 'next', 'next'), ...late])).toEqual(['init', 'result completed', 'init'])
+      expect(kinds([...over, item('item/started', 'r2', { type: 'enteredReviewMode', id: 'e2', review: 'x' }), ...late])).toEqual(['init', 'result completed'])
+    })
+
+    it('the inner turn that starts before Codex says the review began is the review\'s, and its late end ends no later turn', () => {
+      const early = [turn('turn/started', 'inner', 'r'), item('item/started', 'r', { type: 'enteredReviewMode', id: 'e', review: 'x' })]
+      expect(kinds([...early, turn('turn/completed', 'r', 'r'), turn('turn/started', 'next', 'next'), turn('turn/completed', 'inner', 'r')])).toEqual(['init', 'result completed', 'init'])
+    })
+
+    it('lateInner: only a turn whose root is a review that is over', () => {
+      const items = new CodexItems(CONTEXT)
+      const started = (id: string, root: string | null) => ({ id, rootTurnId: root, items: [], status: 'inProgress' }) as unknown as Parameters<CodexItems['lateInner']>[0]
+      items.reviewStarted('r')
+      expect(items.lateInner(started('inner', 'r'))).toBe(false)
+      items.take(turn('turn/completed', 'r', 'r'))
+      expect([started('r', 'r'), started('own', null), started('child', 'other'), started('late', 'r')].map((each) => items.lateInner(each))).toEqual([false, false, false, true])
+      expect(items.turnOf('late')).toBe('r')
+    })
+
+    it('a turn outside a review is its own, whatever its root', () => {
+      const items = new CodexItems(CONTEXT)
+      for (const notification of [turn('turn/started', 'child', 'root'), ...begun, turn('turn/completed', 'r', 'r'), turn('turn/started', 'later', 'r')]) items.take(notification)
+      expect(['child', 'inner', 'later'].map((id) => items.turnOf(id))).toEqual(['child', 'r', 'later'])
+    })
+
+    it('an agent message that says something else than the review is shown', () => {
+      const said = (turnId: string, id: string, text: string) => item('item/completed', turnId, { type: 'agentMessage', id, text })
+      const exited = item('item/completed', 'r', { type: 'exitedReviewMode', id: 'x', review: 'Fine.' })
+      const texts = (notifications: readonly ServerNotification[]) => play(notifications).flatMap(([, events]) => events.flatMap((event) => (event.type === 'text' ? [event.messageId] : [])))
+      expect(texts([...begun, exited, said('r', 'same', 'Fine.'), said('r', 'other', 'Run it again.')])).toEqual(['x', 'other'])
+      // The same words in the turn after the review are that turn's answer.
+      expect(texts([...begun, exited, turn('turn/completed', 'r', 'r'), said('next', 'answer', 'Fine.')])).toEqual(['x', 'answer'])
+    })
   })
 
   it('items: reasoning → thinking; MCP tools, a command and a file change → tool_use and tool_result; a plan and an unknown notification → unknown', () => {

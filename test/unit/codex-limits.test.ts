@@ -57,6 +57,7 @@ function notified<T>(name: string, method: string): T[] {
 }
 
 const updated = (name: string): AccountRateLimitsUpdatedNotification => notified<AccountRateLimitsUpdatedNotification>(name, 'account/rateLimits/updated')[0]!
+const windowsOf = (name: string): LimitWindow[] => codexLimitWindows(updated(name).rateLimits, NOW, 'updated')
 const refusal = (name: string): ErrorNotification => notified<ErrorNotification>(name, 'error')[0]!
 
 const snapshot = (fields: Partial<RateLimitSnapshot>): RateLimitSnapshot => ({
@@ -181,7 +182,7 @@ describe('a snapshot of Codex\'s rate limits as Limit windows', () => {
 
 describe('the `limits` event of account/rateLimits/updated', () => {
   it('usage-limit-window: the windows of the notification, the used-up one reached, and no status', () => {
-    expect(codexLimitsEvent(updated('usage-limit-window'), NOW)).toEqual({
+    expect(codexLimitsEvent(updated('usage-limit-window'), NOW, [])).toEqual({
       type: 'limits',
       vendor: 'codex',
       windows: [
@@ -193,9 +194,34 @@ describe('the `limits` event of account/rateLimits/updated', () => {
   })
 
   it('a reached limit Codex names is the status, without a window or a reset time', () => {
-    const event = codexLimitsEvent({ rateLimits: snapshot({ rateLimitReachedType: 'rate_limit_reached' }) }, NOW)
-    expect(event.status).toEqual({ text: 'rate_limit_reached', state: 'reached', windowId: null, resetsAt: null })
-    expect(codexLimitsEvent({ rateLimits: { ...snapshot({}), rateLimitReachedType: undefined } as unknown as RateLimitSnapshot }, NOW).status).toBeNull()
+    const event = codexLimitsEvent({ rateLimits: snapshot({ rateLimitReachedType: 'rate_limit_reached' }) }, NOW, [])
+    expect(event?.status).toEqual({ text: 'rate_limit_reached', state: 'reached', windowId: null, resetsAt: null })
+    expect(codexLimitsEvent({ rateLimits: { ...snapshot({}), rateLimitReachedType: undefined } as unknown as RateLimitSnapshot }, NOW, [])?.status).toBeNull()
+  })
+
+  // worfy-polish ticket 434: the notification is sparse (AccountRateLimitsUpdatedNotification).
+  describe('merged into the windows last read', () => {
+    const read = codexLimitWindows(snapshot({ primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 100 }, secondary: { usedPercent: 60, windowDurationMins: 10080, resetsAt: 200 } }), NOW - 1, 'read')
+
+    it('a window the update leaves out stays as it was read', () => {
+      const primary = { usedPercent: 25, windowDurationMins: 300, resetsAt: 101 }
+      expect(codexLimitsEvent({ rateLimits: snapshot({ primary }) }, NOW, read)?.windows).toEqual([codexLimitWindows(snapshot({ primary }), NOW, 'updated')[0], read[1]])
+      const secondary = { usedPercent: 61, windowDurationMins: 10080, resetsAt: 200 }
+      expect(codexLimitsEvent({ rateLimits: snapshot({ secondary }) }, NOW, read)?.windows).toEqual([read[0], codexLimitWindows(snapshot({ secondary }), NOW, 'updated')[0]])
+      expect(codexLimitsEvent({ rateLimits: snapshot({}) }, NOW, read)?.windows).toEqual(read)
+      expect(codexLimitsEvent({ rateLimits: snapshot({ primary }) }, NOW, [])?.windows).toHaveLength(1)
+    })
+
+    it('a length or a reset time the update leaves out stays, and the label with it', () => {
+      const event = codexLimitsEvent({ rateLimits: snapshot({ secondary: { usedPercent: 100, windowDurationMins: null, resetsAt: null } }) }, NOW, read)
+      expect(event?.windows[1]).toEqual({ ...read[1], usedPercent: 100, state: 'reached', receivedAt: NOW, source: 'updated' })
+    })
+
+    it('the quota of one model (another limitId) gives no event, its reached type neither; an update without a limitId is of the plan', () => {
+      const primary = { usedPercent: 100, windowDurationMins: 300, resetsAt: 101 }
+      expect(codexLimitsEvent({ rateLimits: snapshot({ limitId: 'codex_other_model', rateLimitReachedType: 'rate_limit_reached', primary }) }, NOW, read)).toBeNull()
+      expect(codexLimitsEvent({ rateLimits: snapshot({ limitId: null, primary }) }, NOW, read)?.windows.map((window) => window.usedPercent)).toEqual([100, 60])
+    })
   })
 })
 
@@ -229,7 +255,7 @@ describe('a refusal by the Limits (decision 09)', () => {
 describe('the `limit_reached` event of a turn\'s error', () => {
   it('usage-limit-window: reads the windows again first; when that fails (the fake\'s script is over), the Session\'s last windows decide — wait', async () => {
     const ask = standIn({})
-    const known = codexLimitsEvent(updated('usage-limit-window'), NOW).windows
+    const known = windowsOf('usage-limit-window')
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined)
     const reached = await codexLimitReachedEvent(ask, refusal('usage-limit-window'), known, () => NOW)
     expect(reached).toEqual({ event: { type: 'limit_reached', vendor: 'codex', windowId: 'primary', resetsAt: 1793003600, reason: 'window' }, windows: known, ordinaryUsageAllowed: null })
@@ -240,7 +266,7 @@ describe('the `limit_reached` event of a turn\'s error', () => {
 
   it('usage-limit-quota: nothing to wait for', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined)
-    const reached = await codexLimitReachedEvent(standIn({}), refusal('usage-limit-quota'), codexLimitsEvent(updated('usage-limit-quota'), NOW).windows, () => NOW)
+    const reached = await codexLimitReachedEvent(standIn({}), refusal('usage-limit-quota'), windowsOf('usage-limit-quota'), () => NOW)
     expect(reached?.event).toEqual({ type: 'limit_reached', vendor: 'codex', windowId: null, resetsAt: null, reason: 'quota' })
     debug.mockRestore()
   })
@@ -259,7 +285,7 @@ describe('the `limit_reached` event of a turn\'s error', () => {
   it('the fresh read decides over the Session\'s last windows, and its ordinaryUsageAllowed is passed on', async () => {
     const fresh = snapshot({ primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1793009999 } })
     const ask = standIn({ 'account/rateLimits/read': () => ({ rateLimits: fresh, ordinaryUsageAllowed: false }) })
-    const known = codexLimitsEvent(updated('usage-limit-quota'), NOW).windows
+    const known = windowsOf('usage-limit-quota')
     const reached = await codexLimitReachedEvent(ask, refusal('usage-limit-quota'), known, () => NOW)
     expect(reached).toEqual({
       event: { type: 'limit_reached', vendor: 'codex', windowId: 'primary', resetsAt: 1793009999, reason: 'window' },
