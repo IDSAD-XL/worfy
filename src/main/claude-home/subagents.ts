@@ -18,7 +18,7 @@
 // ends every Subagent that never reported its end (ADR-0031).
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { WORKFLOW_RUN_ID, type SubagentFile, type SubagentSignal } from '../../shared/transcript/subagents'
+import { readWorkflowJournal, WORKFLOW_RUN_ID, type SubagentFile, type SubagentSignal, type WorkflowAgent } from '../../shared/transcript/subagents'
 import { AGENT_ID, KnownTrees, lazyAgentIndex, localAgentIndex, transcriptSessionId, WORKFLOWS, type AgentIndexPort } from '../usage/transcript-index/agents'
 import { processState } from './registry'
 
@@ -84,6 +84,22 @@ export async function subagentTranscripts(sessionTranscript: string, names: (dir
   await list(folder, null)
   for (const runId of await workflowRuns(folder, names)) await list(join(folder, WORKFLOWS, runId), join(folder, WORKFLOWS, runId))
   return found
+}
+
+/**
+ * Asks whether an agent of a workflow script has ended: its transcript ends with no `end_turn` (ADR-0035), so the
+ * `journal.jsonl` of its run says it. A journal that cannot be read (`lines` fails or answers null) ends none of its
+ * agents, and neither is a Subagent of no run ended here: the transcript decides. Each journal is read once, so one is
+ * made for each look.
+ */
+export function endedInWorkflow(lines: (path: string) => Promise<string[] | null>): (subagent: SubagentTranscript) => Promise<boolean> {
+  const runs = new Map<string, Map<string, WorkflowAgent>>()
+  return async ({ agentId, run }) => {
+    if (run === null) return false
+    const agents = runs.get(run) ?? readWorkflowJournal((await lines(join(run, 'journal.jsonl')).catch(() => null)) ?? [])
+    runs.set(run, agents)
+    return (agents.get(agentId)?.end ?? null) !== null
+  }
 }
 
 export interface SubagentReaderOptions {

@@ -12,8 +12,9 @@
 //    Subagent never sends there — from the Subagent's own transcript (worfy-continuity ticket 07: unknownSideEffects
 //    of ticket 16 over `<session>/subagents/agent-<id>.jsonl` and the folders of its workflow scripts' runs, read again
 //    every SUBAGENT_LOOK_MS; only the files written since the app started, so a Subagent an earlier process left cut
-//    off holds nothing). Every window shows «Quitting worfy» meanwhile: the calls, the time left and Quit now, which
-//    ends the wait at once. Without such a call the quit goes on at once, with no window.
+//    off holds nothing, and not those of agents whose workflow run says they ended). Every window shows «Quitting
+//    worfy» meanwhile: the calls, the time left and Quit now, which ends the wait at once. Without such a call the
+//    quit goes on at once, with no window.
 // 3. The halt: each stopped Run that still waited for its background tasks journals them as killed — before its
 //    Session closes, which it would read as given back (Autopilot.recordKilled) — the record of live Sessions stops
 //    (live-sessions.ts keeps what was under way for the start after), every Session's turn is interrupted (its end waited for QUIT_HALT_TURN_MS at most in the app) and the Session
@@ -35,8 +36,9 @@ import { unknownSideEffects } from '../shared/agent/unknown-side-effects'
 import type { SuspendCause } from '../shared/autopilot/journal'
 import { QUIT_GRACE_CALLS_MAX, type QuitGraceView } from '../shared/ipc/quit-grace'
 import type { SessionInfo } from './agent/session/types'
-import { modifiedAtOf, subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
+import { modifiedAtOf, readLinesOf, subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
 import { ClaudeHomeRegistry } from './claude-home/registry'
+import { endedInWorkflow } from './claude-home/subagents'
 import { claudeHomes } from './storage/vendor-homes'
 
 /** How long the quit waits for the external calls without a result (spec Q2 (a), the 60 s of Codex's daemon). */
@@ -150,7 +152,9 @@ export interface SubagentCallsDeps extends Pick<HeldTicketsDeps, 'readLines' | '
 /**
  * The calls of the Sessions' Subagents that may act outside the machine and have no result (worfy-continuity ticket
  * 07): unknownSideEffects of ticket 16 over each Subagent's own transcript written since `since`, Session by Session.
- * A Session of another Vendor, or one whose transcript is not found, has none here.
+ * An agent of a workflow script that its run's journal ended runs no call any more, and its transcript is not read: a
+ * run may have hundreds of them, and the grace looks once a second (worfy-polish ticket 444). A Session of another
+ * Vendor, or one whose transcript is not found, has none here.
  */
 export async function subagentOpenCalls(deps: SubagentCallsDeps): Promise<OpenCall[]> {
   const modifiedAt = deps.modifiedAt ?? modifiedAtOf
@@ -159,7 +163,8 @@ export async function subagentOpenCalls(deps: SubagentCallsDeps): Promise<OpenCa
     if (info.sdkSessionId === null) continue
     const path = await deps.transcriptPath(info.cwd, info.sdkSessionId)
     if (path === null) continue
-    const subagents = await subagentsBeside(deps, path, async (file) => ((await modifiedAt(file)) ?? 0) >= deps.since)
+    const ended = endedInWorkflow(deps.readLines ?? readLinesOf)
+    const subagents = await subagentsBeside(deps, path, async (subagent) => ((await modifiedAt(subagent.file)) ?? 0) >= deps.since && !(await ended(subagent)))
     if (subagents.length === 0) continue
     // unknownSideEffects reads only the Node of the record; the Session's own calls are OpenCalls'.
     const session: LiveSession = { nodeId: info.sessionId, kind: 'session-node', vendor: 'claude', vendorSessionId: info.sdkSessionId, state: 'busy', queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }

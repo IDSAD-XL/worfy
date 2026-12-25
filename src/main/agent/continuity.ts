@@ -68,7 +68,6 @@
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
 import { baseName, type Attachment } from '../../shared/agent/attachments'
 import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
@@ -77,8 +76,8 @@ import { unknownSideEffects, type InterruptedSubagent, type UnknownSideEffects }
 import { resolveBinding } from '../../shared/binding/resolve'
 import { emptySignalState, extendSignals } from '../../shared/binding/signals'
 import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../shared/transcript/parse'
-import { readWorkflowJournal, subagentFile, type WorkflowAgent } from '../../shared/transcript/subagents'
-import { subagentTranscripts } from '../claude-home/subagents'
+import { subagentFile } from '../../shared/transcript/subagents'
+import { endedInWorkflow, subagentTranscripts } from '../claude-home/subagents'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from './live-sessions'
 import type { QueueEntry } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
@@ -1187,20 +1186,15 @@ export async function claudeTranscript(
     since = last.found === null ? null : cutOffTurn(read.parse(last.found)).since
   }
   const subagents: SubagentLines[] = []
-  const runs = new Map<string, Map<string, WorkflowAgent>>()
-  const endedInRun = async (run: string, agentId: string): Promise<boolean> => {
-    // A journal that cannot be read says nothing of its agents: their transcripts decide.
-    const agents = runs.get(run) ?? readWorkflowJournal(await read.lines(join(run, 'journal.jsonl')).catch(() => []))
-    runs.set(run, agents)
-    return (agents.get(agentId)?.end ?? null) !== null
-  }
+  const ended = endedInWorkflow(read.lines)
   let budget = read.subagentBytes ?? SUBAGENTS_MAX_BYTES
-  for (const { agentId, file, run } of await subagentTranscripts(path, read.names)) {
+  for (const subagent of await subagentTranscripts(path, read.names)) {
+    const { agentId, file } = subagent
     if (since !== null && read.modifiedAt !== undefined) {
       const modified = await read.modifiedAt(file)
       if (modified !== null && modified < since - SUBAGENT_WRITTEN_MARGIN_MS) continue
     }
-    if (run !== null && (await endedInRun(run, agentId))) continue
+    if (await ended(subagent)) continue
     if (read.last === undefined) {
       subagents.push({ agentId, lines: await read.lines(file) })
       continue

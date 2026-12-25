@@ -13,21 +13,15 @@ workflow-скрипта не видели ни выход, ни старт worfy
 
 ## 2. После ожидания решает cycle, а не прежнее решение
 
-Code: `src/main/autopilot/run.ts:3880-3888` · key lines: 3880, 3886
+Code: `src/main/autopilot/run.ts:3891-3893` · key lines: 3891, 3893
 
 ```ts
     await this.applyEdits(run)
-    await this.readAndFeed(run, 'stop', (tickets) => {
-      // A Stop clicked meanwhile ends the run here, and a Force stop or the quit by its own step behind this one (sendWave).
-      if (run.stopRequested) return { type: 'stop', reason: 'user-stop' }
-      if (run.rushed) return null
-      // The wait a continued Run went on with ends as the start of a run (worfy-continuity ticket 06).
-      return { type: restored ? 'start' : 'wait-over', tickets, resume: run.resume }
-    })
-  }
+    // The wait a continued Run went on with ends as the start of a run (worfy-continuity ticket 06).
+    await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: restored ? 'start' : 'wait-over', tickets, resume: run.resume }))
 ```
 
-- Что делает: применяет отложенные правки очереди, читает workflow заново и отдаёт Ticket-ы в cycle событием `wait-over`.
+- Что делает: применяет отложенные правки очереди, читает workflow заново и отдаёт Ticket-ы в cycle событием `wait-over`. Режим `after-wait`: Stop или Force stop, нажатый в этот момент, решает раньше прочитанного, даже если workflow не читается.
 - Почему здесь: `run.ts` назван в ticket-е. Так уже делал Run, продолженный после рестарта, событием `start`.
 - Без него: Run сразу посылал бы Wave, получал «No ready wave» и останавливал всю очередь.
 - Требование: [Что происходит и что делаем](../issues/444-autopilot-boundary-wait-and-workflow-agents.md#что-происходит-и-что-делаем)
@@ -65,7 +59,7 @@ function waitingContinuation(run: Run): readonly number[] {
 ```
 
 - Что делает: называет Ticket-ы, которые Wave оставила в `claimed` и чьё продолжение ещё не ушло. Их пишут `run-stopped` и `run-suspended`.
-- Почему здесь: `run.ts` назван в ticket-е. Правило общее с Ticket-ами оборванной Wave (ticket 323), `cutOffWave` отвечает за оба случая.
+- Почему здесь: `run.ts` назван в ticket-е. Правило общее с Ticket-ами оборванной Wave (ticket 323), `cutOffWave` отвечает за оба случая. Номер оборванной Wave (`firstWave`) сбрасывается с каждым новым Epic-ом: Wave там считаются снова с 1.
 - Без него: следующий Run не брал бы такой Ticket, а зависимые от него стояли бы.
 - Требование: [Что происходит и что делаем](../issues/444-autopilot-boundary-wait-and-workflow-agents.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: после `main-red` Ticket по-прежнему не называется: там продолжение не ушло из-за красного main, и это не менялось.
@@ -89,7 +83,7 @@ Code: `src/shared/autopilot/checkpoint.ts:224-227` · key lines: 226
 
 ## 6. Отметка «Run жив»
 
-Code: `src/main/autopilot/run.ts:4912-4918` · key lines: 4914
+Code: `src/main/autopilot/run.ts:4918-4924` · key lines: 4920
 
 ```ts
   private markAlive(run: Run): void {
@@ -151,20 +145,23 @@ export async function subagentTranscripts(sessionTranscript: string, names: (dir
 
 ## 9. Закончивший агент скрипта не считается оборванным
 
-Code: `src/main/agent/continuity.ts:1191-1196` · key lines: 1193, 1195
+Code: `src/main/claude-home/subagents.ts:95-103` · key lines: 99, 101
 
 ```ts
-  const endedInRun = async (run: string, agentId: string): Promise<boolean> => {
-    // A journal that cannot be read says nothing of its agents: their transcripts decide.
-    const agents = runs.get(run) ?? readWorkflowJournal(await read.lines(join(run, 'journal.jsonl')).catch(() => []))
+export function endedInWorkflow(lines: (path: string) => Promise<string[] | null>): (subagent: SubagentTranscript) => Promise<boolean> {
+  const runs = new Map<string, Map<string, WorkflowAgent>>()
+  return async ({ agentId, run }) => {
+    if (run === null) return false
+    const agents = runs.get(run) ?? readWorkflowJournal((await lines(join(run, 'journal.jsonl')).catch(() => null)) ?? [])
     runs.set(run, agents)
     return (agents.get(agentId)?.end ?? null) !== null
   }
+}
 ```
 
-- Что делает: спрашивает `journal.jsonl` запуска, закончил ли агент работу, и таких пропускает.
-- Почему здесь: по ADR-0035 агент скрипта кончает вызовом `StructuredOutput`, а не `end_turn`, поэтому его transcript выглядит оборванным.
-- Без него: после рестарта Session услышала бы, что оборваны и давно закончившие агенты.
+- Что делает: спрашивает `journal.jsonl` запуска, закончил ли агент работу. Таких пропускают проверка Session после рестарта и выход.
+- Почему здесь: по ADR-0035 агент скрипта кончает вызовом `StructuredOutput`, а не `end_turn`, поэтому его transcript выглядит оборванным. Место рядом со списком, правило одно на обоих.
+- Без него: после рестарта Session услышала бы, что оборваны и давно закончившие агенты, а выход раз в секунду читал бы сотни их transcript-ов целиком.
 - Требование: [Что происходит и что делаем](../issues/444-autopilot-boundary-wait-and-workflow-agents.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: без журнала запуска закончивший агент может попасть в список оборванных. Это лишнее слово, а не повторный вызов.
 
@@ -179,6 +176,7 @@ Code: `src/main/agent/continuity.ts:1191-1196` · key lines: 1193, 1195
 - Test-ы пунктов 1, 2 и 4 были красными до исправления. Пункт 3 проверен mutant-ами: без отметки его test-ы красные.
 - Изменённые test-файлы с `--repeats 9`, test-файлы затронутых модулей, `pnpm typecheck`, `eslint` изменённых файлов: exit 0.
 - 23 mutant-а, все красные. Пять сначала выжили: для них добавлены test-ы. Ещё один показал лишнюю строку кода, её убрали.
+- После review: ещё 15 mutant-ов на доработку, все красные. Один сначала выжил, test усилен.
 - gate fast не запускался: brief его запрещает. Полный run делает CI.
 - Настоящий сон, настоящий crash, e2e и окно приложения не проверялись.
 
@@ -190,7 +188,7 @@ Code: `src/main/agent/continuity.ts:1191-1196` · key lines: 1193, 1195
 
 ### 2. Mac уснул в 22:00 с живым Run-ом и разрядился. Утром worfy стартует. Продолжится ли Run сам?
 Ответ: нет. Во сне таймер не срабатывает, отметка осталась до 22:00, и прошло больше часа.
-Строки: `src/main/autopilot/run.ts:4912-4918`
+Строки: `src/main/autopilot/run.ts:4918-4924`
 
 ### 3. Почему для Ticket-ов с причиной `no-progress` правило не действует?
 Ответ: они открыты, а не `claimed`. Любой следующий Run возьмёт их как ready.

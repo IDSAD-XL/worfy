@@ -274,8 +274,8 @@ the Start window. A refusal by the Limits inside a Wave remains the hard limit i
 When the wait is over, the run reads the workflow again before it sends anything: hours have passed, and the Tickets may
 have changed without it. With a Wave to send it goes on. With nothing left to send, because the last ready Ticket was
 closed meanwhile, the Epic ends as after its last Wave: the next Epic of the queue begins, and without one the run stops
-with `no-ready-wave`, `blocked-tickets` or `tickets-done`. Changes of the queue that waited for the end of the Wave are
-made first.
+with `no-ready-wave`, `blocked-tickets` or `tickets-done`. A Stop or a Force stop clicked just then ends the run with its
+own reason. Changes of the queue that waited for the end of the Wave are made first.
 [Run planning](run-planning.md#run-mode-and-epic-forecast) describes the modes, the Start window, the budget and the Epic
 forecast.
 

@@ -1190,7 +1190,7 @@ class Run {
    * keeps the time of its run-started (worfy-continuity ticket 06).
    */
   startedAt = Date.now()
-  /** The count of Waves the run began with: 0, or the cut-off Wave's for a continued Run (worfy-continuity ticket 06). */
+  /** The count of Waves the run began its Epic with: 0, or the cut-off Wave's in the Epic a continued Run went on in (worfy-continuity ticket 06). */
   firstWave = 0
   /**
    * A Run a restart cut off that goes on in its journal (worfy-continuity ticket 06): what it goes on after, the
@@ -2008,6 +2008,8 @@ export class Autopilot {
       run.narrowJournaled.clear()
       run.resume = []
       run.given = []
+      // Its Waves are counted from 1 again: none of them is the one a restart cut off (cutOffWave).
+      run.firstWave = 0
       run.epic = next.epic
       run.index = next.index
       run.cycle = initialCycle(next.epic, undefined, { maxContinuations: this.ceiling() })
@@ -3270,10 +3272,12 @@ export class Autopilot {
   /**
    * Reads the workflow model fresh and feeds the cycle an event made of its Tickets. A read that
    * fails after a turn stops the run (`onError: 'stop'`): without it the end of the Wave cannot be
-   * told. After a workflow change it is skipped: the next change reads again. `statuses`: the read
-   * of the watch, which journals the Tickets' changes of status first (ticket-status). `make` answers null: no event.
+   * told. After a workflow change it is skipped: the next change reads again. After a wait before a Wave
+   * (`after-wait`) it stops the run too, but a click made meanwhile decides first, whether the read failed or not.
+   * `statuses`: the read of the watch, which journals the Tickets' changes of status first (ticket-status). `make`
+   * answers null: no event.
    */
-  private async readAndFeed(run: Run, onError: 'stop' | 'ignore', make: (tickets: WorkflowModel['tickets']) => CycleEvent | null, statuses = false): Promise<void> {
+  private async readAndFeed(run: Run, onError: 'stop' | 'after-wait' | 'ignore', make: (tickets: WorkflowModel['tickets']) => CycleEvent | null, statuses = false): Promise<void> {
     // A suspended run reads nothing more: the quit halts its turn, and its cycle takes no event.
     if (run.cycle.phase === 'stopped' || run.cycle.suspended === true) return
     let model: WorkflowModel
@@ -3282,9 +3286,14 @@ export class Autopilot {
     } catch (error) {
       model = { root: run.root, epics: [], tickets: [], error: { code: 'failed', message: messageOf(error) }, branchErrors: [] }
     }
+    if (onError === 'after-wait' && (run.stopRequested || run.rushed)) {
+      // A Stop ends the run here; a Force stop or the quit by its own step behind this one (sendWave).
+      if (run.stopRequested) await this.feed(run, { type: 'stop', reason: 'user-stop' })
+      return
+    }
     if (model.error !== null) {
       console.warn(`[autopilot] ${run.projectId}: cannot read the workflow: ${model.error.message}`)
-      if (onError === 'stop') {
+      if (onError !== 'ignore') {
         run.message = `Cannot read the workflow: ${model.error.message}`
         await this.feed(run, { type: 'workflow-error', message: run.message })
       }
@@ -3312,6 +3321,8 @@ export class Autopilot {
     const before = run.cycle.phase
     const { state, effects } = step(run.cycle, event)
     run.cycle = state
+    // No Ticket of the continuation that waited is left to send: the status line does not say `continuing` if the Wave waits again.
+    if (event.type === 'wait-over' && state.asked === undefined) run.continuation = null
     // Now, not after the lines and the reads of the end: meanwhile a turn that ends would send the next one of the queue.
     if (state.phase === 'stopped' && before !== 'stopped') this.dropQueued(run)
     this.settleTimer(run, before)
@@ -3878,13 +3889,8 @@ export class Autopilot {
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
     await this.applyEdits(run)
-    await this.readAndFeed(run, 'stop', (tickets) => {
-      // A Stop clicked meanwhile ends the run here, and a Force stop or the quit by its own step behind this one (sendWave).
-      if (run.stopRequested) return { type: 'stop', reason: 'user-stop' }
-      if (run.rushed) return null
-      // The wait a continued Run went on with ends as the start of a run (worfy-continuity ticket 06).
-      return { type: restored ? 'start' : 'wait-over', tickets, resume: run.resume }
-    })
+    // The wait a continued Run went on with ends as the start of a run (worfy-continuity ticket 06).
+    await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: restored ? 'start' : 'wait-over', tickets, resume: run.resume }))
   }
 
   /** Cancels the timer of the wait before a Wave, and its words in `message`. */

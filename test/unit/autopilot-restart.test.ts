@@ -127,6 +127,13 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     ])
   })
 
+  it('an agent of a workflow script holds its Ticket however many runs the session had before', async () => {
+    // The tree of Subagents shows 200 runs (MAX_WORKFLOW_RUNS); a push past those is still a push.
+    const earlier = Array.from({ length: 200 }, (_each, index): [string, object[]] => [`wf_${String(index).padStart(3, '0')}/a${index}`, []])
+    const deps = files([prompt], { ...Object.fromEntries(earlier), 'wf_last/impl02': implementer('impl02', 2, 'git push origin demo/02') })
+    expect(await heldTickets(deps, cut)).toEqual([{ ticket: 2, actions: ['git push origin demo/02'] }])
+  })
+
   it('on Windows: the Subagents\' folder is found beside a transcript path with backslashes', async () => {
     // held-tickets.ts joins its paths with node:path; here that is Windows' path, as it is on a Windows machine.
     vi.resetModules()

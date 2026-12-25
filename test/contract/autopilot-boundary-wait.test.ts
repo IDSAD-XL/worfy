@@ -42,8 +42,8 @@ const DIE = 'die'
 /** How long a run settles before it continues a Ticket still in work: short, real time (autopilot-faults-ladder.test.ts). */
 const SETTLE_MS = ms(150)
 
-/** SCRIPT up to the end of its first turn, held before its result until WAVE_1_TURN; then Claude Code dies, idle, at DIE. */
-const HELD: FaultScript = (() => {
+/** SCRIPT up to the end of its first turn, held before its result until `turn`; then Claude Code dies, idle, at DIE. */
+const heldUntil = (turn: string): FaultScript => {
   const lines = readFileSync(join(AGENT_SCRIPTS, `${SCRIPT}.jsonl`), 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '')
@@ -51,12 +51,15 @@ const HELD: FaultScript = (() => {
   const result = lines.findIndex((line) => line.type === 'result')
   return [
     ...lines.slice(0, result),
-    { fake: 'wait_release', name: WAVE_1_TURN },
+    { fake: 'wait_release', name: turn },
     lines[result]!,
     { fake: 'wait_release', name: DIE },
     { fake: 'crash', error: 'Claude Code process exited with code 1' },
   ]
-})()
+}
+const HELD = heldUntil(WAVE_1_TURN)
+/** The held turn of a later Session: of the second Epic's Wave, or of a continuation. */
+const LATER_TURN = 'later-turn'
 
 /** The run starts at 06:10, inside the window; the turn of Wave 1 ends at 07:30, outside it. */
 const WINDOW = { from: 23, to: 7 }
@@ -170,6 +173,17 @@ describe('a Run whose last ready Ticket is closed while it waits before the Wave
     expect(waves(h)).toHaveLength(1)
   })
 
+  it.each(['user-stop', 'user-force-stop'] as const)('a click just as the wait ends keeps its reason when the workflow does not read then: %s', async (reason) => {
+    const h = run({ marks: 'done' })
+    await wave2Waits(h)
+    h.failWorkflow('The checkout is gone')
+    h.clock.advanceTo(OPENS_AT)
+    await (reason === 'user-stop' ? h.autopilot.stop(PROJECT) : h.autopilot.forceStop(PROJECT))
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason })
+    expect(h.state()).toMatchObject({ reason, message: null })
+  })
+
   it('a Wave that cannot be sent after the wait still stops the run with send-failed', async () => {
     const h = run({ secondEpic: true, marks: 'done' })
     await wave2Waits(h, [EPIC, EPIC_B])
@@ -198,6 +212,9 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     h.clock.advanceTo(OPENS_AT)
     await h.untilRun(1, () => waves(h).length === 2, 'the continuation')
     expect(waves(h).at(-1)).toEqual({ epic: EPIC, tickets: ['01'], continuation: { attempt: 1, of: 2, cause: 'wave-unfinished' } })
+    // With worfy's line about it, and the status line says so.
+    expect(h.messages().at(-1)).toContain('Continuation 1 of 2 for ticket 01')
+    expect(h.state().continuing).toEqual({ tickets: [1], attempt: 1, of: 2 })
     await h.autopilot.forceStop(PROJECT)
   })
 
@@ -273,6 +290,63 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     h.clock.advanceTo(OPENS_AT)
     await h.stopped(1)
     expect(end(h)).toMatchObject({ reason: 'blocked-tickets', tickets: ['03'] })
+    expect(h.state().resumable).toEqual([])
+  })
+
+  it('its Ticket done meanwhile and the Wave waits again: the status no longer says that it is continued', async () => {
+    const h = run({ marks: 'claimed' })
+    await continuationWaits(h)
+    h.setStatus(1, DONE)
+    // Past the whole next window: the wait is over outside it, and the Wave of 03 waits for the one after.
+    h.clock.advanceTo(CLOSED_AT + 25 * 60 * 60_000)
+    await h.untilRun(1, () => h.state().status === 'waiting' && ofKind(h.journal(1), 'waiting-until').length === 2, 'the second wait')
+    expect(h.state()).not.toHaveProperty('continuing')
+    expect(waves(h)).toHaveLength(1)
+    await h.autopilot.forceStop(PROJECT)
+    expect(end(h)).not.toHaveProperty('tickets')
+  })
+
+  // The Waves of an Epic are counted from 1: Wave 1 of the second Epic is not the Wave the restart cut off in the first.
+  it.each(['user-stop', 'user-force-stop'] as const)('in an Epic begun after worfy restarted in Wave 1 of the one before: %s leaves its Ticket to the next run', async (reason) => {
+    const h = run({ scripts: [HELD, heldUntil(LATER_TURN)], secondEpic: true, marks: 'done' })
+    await wave1(h, { mode: 'start-window', epics: [EPIC, EPIC_B] })
+    h.setMarks('none')
+    h.setStatus(3, DONE)
+    h.autopilot.suspendAll()
+    await h.registry.haltAll(100)
+    await h.autopilot.recordQuit('quit')
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => waves(h).length === 2, 'the Wave of the second Epic')
+    const ticket = join(h.repo, '.scratch', EPIC_B, 'issues', '01-ticket-1.md')
+    writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('Status: open', 'Status: claimed 2026-11-05T10:00Z'))
+    h.clock.advanceTo(CLOSED_AT)
+    h.releases.release(LATER_TURN)
+    await h.untilRun(1, () => h.state().status === 'waiting' && h.kinds(1).at(-1) === 'waiting-until', 'the wait of the continuation')
+    expect(ofKind(h.journal(1), 'ticket-continued')).toMatchObject([{ epic: EPIC_B, ticket: '01', cause: 'wave-unfinished' }])
+    await (reason === 'user-stop' ? h.autopilot.stop(PROJECT) : h.autopilot.forceStop(PROJECT))
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ epic: EPIC_B, reason, tickets: ['01'] })
+    expect(h.state().resumable).toEqual([1])
+    await h.restartApp().start(PROJECT, EPIC_B)
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of the next run')
+    expect(waves(h, 2)).toEqual([{ epic: EPIC_B, tickets: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a red main at its second continuation: that one was not asked, so the run names no Ticket', async () => {
+    const h = run({ scripts: [HELD, heldUntil(LATER_TURN)], marks: 'claimed' })
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    h.releases.release(WAVE_1_TURN)
+    await h.untilRun(1, () => waves(h).length === 2, 'the first continuation')
+    h.redMain()
+    h.releases.release(LATER_TURN)
+    await h.stopped(1)
+    expect(ofKind(h.journal(1), 'ticket-continued')).toHaveLength(1)
+    expect(end(h)).toMatchObject({ reason: 'main-red' })
+    expect(end(h)).not.toHaveProperty('tickets')
     expect(h.state().resumable).toEqual([])
   })
 

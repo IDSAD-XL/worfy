@@ -26,7 +26,7 @@ import type { LiveSession } from '../../shared/agent/live-sessions'
 import { unknownSideEffects, type InterruptedSubagent } from '../../shared/agent/unknown-side-effects'
 import type { BindingWorkflow } from '../../shared/binding/resolve'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
-import { subagentTranscripts } from '../claude-home/subagents'
+import { subagentTranscripts, type SubagentTranscript } from '../claude-home/subagents'
 
 /** A Ticket of the cut-off Wave left to a person, and worfy's summary of each call without a result that holds it. */
 export interface HeldTicket {
@@ -64,7 +64,8 @@ export interface HeldTicketsDeps {
   modifiedAt?(file: string): Promise<number | null>
 }
 
-const readLinesOf = async (path: string): Promise<string[] | null> => {
+/** A file's lines, or null when it cannot be read. Also the quit's coordinator reads with it (src/main/quit-grace.ts). */
+export const readLinesOf = async (path: string): Promise<string[] | null> => {
   try {
     return (await readFile(path, 'utf8')).split('\n').filter((line) => line.trim() !== '')
   } catch {
@@ -103,15 +104,15 @@ function lastTurn(events: readonly AgentEvent[]): AgentEvent[] {
 export async function subagentsBeside(
   deps: Pick<HeldTicketsDeps, 'readLines' | 'listFiles'>,
   path: string,
-  keep: (file: string) => Promise<boolean> = () => Promise.resolve(true),
+  keep: (subagent: SubagentTranscript) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<InterruptedSubagent[]> {
   const readLines = deps.readLines ?? readLinesOf
   const listFiles = deps.listFiles ?? listFilesOf
   const subagents: InterruptedSubagent[] = []
-  for (const { agentId, file } of await subagentTranscripts(path, listFiles)) {
-    if (!(await keep(file))) continue
-    const own = await readLines(file)
-    if (own !== null) subagents.push({ agentId, lines: own })
+  for (const subagent of await subagentTranscripts(path, listFiles)) {
+    if (!(await keep(subagent))) continue
+    const own = await readLines(subagent.file)
+    if (own !== null) subagents.push({ agentId: subagent.agentId, lines: own })
   }
   return subagents
 }
@@ -126,7 +127,7 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
   if (lines === null) return []
   const modifiedAt = deps.modifiedAt ?? modifiedAtOf
   const { startedAt } = cut
-  const subagents = await subagentsBeside(deps, path, async (file) => {
+  const subagents = await subagentsBeside(deps, path, async ({ file }) => {
     // A time that cannot be parsed (NaN) is not known either: no file is older than it.
     if (startedAt === null || Number.isNaN(startedAt)) return true
     const modified = await modifiedAt(file)

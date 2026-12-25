@@ -634,12 +634,12 @@ export function faultRun(options: FaultRunOptions = {}) {
   const gateDir = join(scratch, 'gate')
   mkdirSync(join(gateDir, 'state'), { recursive: true })
   writeFileSync(join(gateDir, 'config.json'), JSON.stringify({ repos: [{ key: 'demo', match: repo }] }))
-  if (options.mainRed === true) {
+  const redMain = (): void =>
     writeFileSync(
       join(gateDir, 'state', mainRedFileName('demo')),
       JSON.stringify({ sha: 'abc1234', pr: 41, since: '2026-11-05T09:00:00Z', url: 'https://github.com/o/r/actions/runs/1', line: 'main red since PR #41', at: '2026-11-05T09:01:00Z' }),
     )
-  }
+  if (options.mainRed === true) redMain()
 
   // The Claude home's folder of the Project for the external calls of a cut-off Wave (worfy-continuity ticket 06).
   const transcripts = join(scratch, 'transcripts')
@@ -865,6 +865,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     setMarks,
     /** Every later read of the workflow by the run fails with this message. */
     failWorkflow,
+    /** Puts land's main-red marker in place now, in the middle of the run (`mainRed`: from its start). */
+    redMain,
     watchers,
     journals,
     journal,

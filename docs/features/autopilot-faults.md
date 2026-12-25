@@ -147,9 +147,9 @@ the system. The quit goes in four steps:
    the same calls of the Sessions' Subagents. A Subagent's calls are read from its own transcript
    (`<session>/subagents/agent-<id>.jsonl`, and `<session>/subagents/workflows/<runId>/agent-<id>.jsonl` for an agent of
    a workflow script), once a second during the wait; a Subagent file not written since worfy started belongs to an
-   earlier process and holds nothing. It waits 60 seconds at most. Meanwhile every window shows **Quitting worfy** with
-   those calls and the time left, and **Quit now** ends the wait at once. Without such calls there is no wait and no
-   window.
+   earlier process and holds nothing, nor does an agent of a workflow script whose run's `journal.jsonl` says it ended. It
+   waits 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and the time left, and
+   **Quit now** ends the wait at once. Without such calls there is no wait and no window.
 3. The turns are halted: each Session gets an interrupt, then its process gets 7.5 seconds to exit, then SIGKILL and 2
    seconds more (ADR-0064, how a Session ends). The record of live Sessions stops first, so it keeps the Sessions the quit cut off.
    Before any Session closes, a run that has already stopped but still waits for its Orchestrator's background tasks
