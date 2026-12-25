@@ -312,7 +312,8 @@ dialog holds that back until it is closed. When it could not start again, the re
 **Discard** is the way to a new review.
 When GitHub already lists the files of a commit that Review mode does not know as the head yet, those files are not shown
 under the old head, because a comment would land on another line: a line says "The pull request moved · GitHub has the
-files of 7d0e4b2, not of 3f2a9c1", worfy reads the PR again at once, and the comments of the draft are listed meanwhile.
+files of 7d0e4b2, not of 3f2a9c1", worfy reads the PR on GitHub at once, and the comments of the draft are listed meanwhile. When it is GitHub that still
+gives the files of the older head, worfy asks for them once more after 5 seconds; after that **Refresh** asks.
 **Show new commits** shows the diff since that commit (Since my review); **Show all changes** goes back. The commit of
 the strip is the one the comments' lines are numbered on (`anchoredOn`, else `startedOn` of the draft).
 

@@ -693,9 +693,14 @@ A marker goes first because a run that checked nothing does not clear it: after 
 - otherwise `passing`.
 
 One commit may have two runs of a GitHub Actions workflow, for example when a draft PR is marked ready and the second run cancels
-the first; GitHub lists the checks of both. Of the checks with one workflow and one name only the one that started last counts, so a
-cancelled or failed run that a later one passed is not red, and one that nothing replaced still is. The same name in two workflows is
-two checks. A check without a start time replaces none and stays, and so do the checks of other Apps, which name no workflow.
+the first; GitHub lists the checks of both. The checks of a cancelled run do not count once a newer run of the same workflow has
+started on the commit: the whole run goes, with the name of a matrix that never unfolded and with the job that sums up the others
+(`ci-ok`). A run counts as cancelled when at least one of its checks is `CANCELLED` and none failed by itself. One failure is
+allowed, when it is the only one and its job started after every other job of the run had ended, which is how a job that sums up
+the others looks; any other failure keeps the whole run. A run that failed is never hidden by another run, because GitHub's list
+does not say of which event a run is: with `on: [push, pull_request]` a failed `pull_request` run stays `failing` beside a passed
+`push` run. The checks of one run are never merged with each other. A cancelled run that nothing replaced stays `failing`. A check
+without a start time or a run id (a check of another App) hides none and is not hidden.
 
 It counts every other check on the head. The merge condition of a Project may read one check (`ci-ok` in worfy's own repository), so the
 chip and that condition can differ. The commit statuses `review`, `check/<name>` and `deploy` are marks of agents and not CI, so a

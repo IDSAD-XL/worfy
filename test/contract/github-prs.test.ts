@@ -121,26 +121,57 @@ describe('ciOf', () => {
     [[{ __typename: 'CheckRun', name: 'review', status: 'COMPLETED', conclusion: 'FAILURE' }], 'failing'],
   ])('with marks: %j → %s', (rollup, expected) => expect(ciOf(rollup as Parameters<typeof ciOf>[0])).toBe(expected))
 
-  // Two runs of one workflow on one commit: GitHub lists the checks of both (worfy-polish 431).
-  const at = (minute: number): string => `2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`
-  const job = (conclusion: string | null, startedAt: string | null, over: Record<string, unknown> = {}) => ({ __typename: 'CheckRun', workflowName: 'CI', name: 'unit', status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', conclusion, startedAt, ...over })
+  // Two runs of one workflow on one commit: GitHub lists the checks of both, and a cancelled run that a newer one replaced
+  // does not count (worfy-polish 431). A check is `<run> <name>`; its times are minutes after ten.
+  const at = (minute: number): string => new Date(Date.UTC(2026, 11, 24, 10, minute)).toISOString().replace('.000Z', 'Z')
+  const job = (run: number | null, name: string, conclusion: string | null, from: number | null, to: number | null = conclusion === null ? null : (from ?? 0) + 1, over: Record<string, unknown> = {}) => ({
+    __typename: 'CheckRun',
+    workflowName: 'CI',
+    name,
+    status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+    conclusion: conclusion ?? '',
+    startedAt: from === null ? '0001-01-01T00:00:00Z' : at(from),
+    completedAt: to === null ? '0001-01-01T00:00:00Z' : at(to),
+    detailsUrl: run === null ? 'https://ci.example.com/build/7' : `https://github.com/o/r/actions/runs/${run}/job/${run}${name.length}`,
+    ...over,
+  })
+  /** A run cancelled before its matrix unfolded: one name for all its shards, and `ci-ok`, which runs whatever happened, red. */
+  const cut = [job(1, 'changes', 'SUCCESS', 0, 1), job(1, 'linux-tests', 'CANCELLED', 1, 1), job(1, 'windows', 'SKIPPED', 1, 1), job(1, 'ci-ok', 'FAILURE', 3, 4)]
+  const whole = [job(2, 'changes', 'SUCCESS', 3), job(2, 'linux-tests (1/2)', 'SUCCESS', 4), job(2, 'linux-tests (2/2)', 'SUCCESS', 4), job(2, 'ci-ok', 'SUCCESS', 6)]
   it.each([
-    ['cancelled, then green', [job('CANCELLED', at(0)), job('SUCCESS', at(1))], 'passing', ['success']],
-    ['the same, the newer listed first', [job('SUCCESS', at(1)), job('CANCELLED', at(0))], 'passing', ['success']],
-    ['failed, then green', [job('FAILURE', at(0)), job('SUCCESS', at(1))], 'passing', ['success']],
-    ['green, then failed', [job('FAILURE', at(1)), job('SUCCESS', at(0))], 'failing', ['failure']],
-    ['failed, and its re-run still goes', [job('FAILURE', at(0)), job(null, at(1))], 'running', ['pending']],
-    ['both red', [job('CANCELLED', at(0)), job('FAILURE', at(1))], 'failing', ['failure']],
-    ['cancelled, and nothing after it', [job('CANCELLED', at(0)), job('SUCCESS', at(1), { name: 'lint' })], 'failing', ['failure', 'success']],
-    ['one name in two workflows', [job('FAILURE', at(0)), job('SUCCESS', at(1), { workflowName: 'Nightly' })], 'failing', ['failure', 'success']],
-    ['one name of two Apps, no workflow', [job('FAILURE', at(0), { workflowName: '' }), job('SUCCESS', at(1), { workflowName: '' })], 'failing', ['failure', 'success']],
-    ['a check without a time supersedes none', [job('FAILURE', at(0)), job('SUCCESS', null)], 'failing', ['failure', 'success']],
-    ['nor does one with the zero time of Go, and none supersedes it', [job('SUCCESS', at(0)), job(null, '0001-01-01T00:00:00Z')], 'running', ['success', 'pending']],
-    ['two that started at once both count', [job('FAILURE', at(0)), job('SUCCESS', at(0))], 'failing', ['failure', 'success']],
-  ])('two runs of one check: %s', (_name, rollup, ci, states) => {
+    // The shapes of a cancelled run that a newer one replaced.
+    ['PR #114: a run cancelled at once, the next green', [job(1, 'check', 'CANCELLED', 0, 0), job(1, 'full-macos', 'SKIPPED', 0, 0), job(2, 'check', 'SUCCESS', 4), job(2, 'full-macos', 'SKIPPED', 1)], 'passing', ['2 check', '2 full-macos']],
+    ['a matrix cancelled before it unfolded, its ci-ok red, the next run green', [...whole, ...cut], 'passing', ['2 changes', '2 linux-tests (1/2)', '2 linux-tests (2/2)', '2 ci-ok']],
+    ['the same while the next run goes on, begun before the old ci-ok: running', [...cut, job(2, 'linux-tests (1/2)', null, 2)], 'running', ['2 linux-tests (1/2)']],
+    ['cancelled while its ci-ok still runs', [...cut.slice(0, 3), job(1, 'ci-ok', null, 2), ...whole], 'passing', ['2 changes', '2 linux-tests (1/2)', '2 linux-tests (2/2)', '2 ci-ok']],
+    ['two cancelled runs, then a green one', [...cut, job(3, 'linux-tests', 'CANCELLED', 3, 3), job(2, 'linux-tests', 'SUCCESS', 5)], 'passing', ['2 linux-tests']],
+    ['both began in one second: the run made later is the newer', [job(9, 'check', 'CANCELLED', 0, 0), job(10, 'check', 'SUCCESS', 0)], 'passing', ['10 check']],
+    // Cancelled, and nothing replaced it.
+    ['the newest run is the cancelled one', [job(1, 'check', 'SUCCESS', 0), job(2, 'check', 'CANCELLED', 4)], 'failing', ['1 check', '2 check']],
+    ['the newer run is of another workflow', [...cut, job(2, 'ci-ok', 'SUCCESS', 6, 7, { workflowName: 'Nightly' })], 'failing', ['1 changes', '1 linux-tests', '1 windows', '1 ci-ok', '2 ci-ok']],
+    // A failure is never hidden by another run: gh does not say of which event a run is (push beside pull_request).
+    ['on: [push, pull_request], the pull_request run failed, the push run passed', [job(1, 'unit', 'FAILURE', 0, 5), job(2, 'unit', 'SUCCESS', 1, 6)], 'failing', ['1 unit', '2 unit']],
+    ['the same while the pull_request run goes on', [job(1, 'unit', null, 0), job(2, 'unit', 'SUCCESS', 1, 2)], 'running', ['1 unit', '2 unit']],
+    ['failed, and a later run skipped the job', [job(1, 'unit', 'FAILURE', 0), job(2, 'unit', 'SKIPPED', 4)], 'failing', ['1 unit', '2 unit']],
+    ['a run cancelled after a test failed in it, beside a green one', [job(1, 'unit', 'FAILURE', 0, 5), job(1, 'lint', 'CANCELLED', 0, 6), job(1, 'ci-ok', 'FAILURE', 7), job(2, 'unit', 'SUCCESS', 1, 6)], 'failing', ['1 unit', '1 lint', '1 ci-ok', '2 unit']],
+    ['the same, its ci-ok listed first', [job(1, 'ci-ok', 'FAILURE', 7), job(1, 'unit', 'FAILURE', 0, 5), job(1, 'lint', 'CANCELLED', 0, 6), job(2, 'unit', 'SUCCESS', 1, 6)], 'failing', ['1 unit', '1 lint', '1 ci-ok', '2 unit']],
+    ['the same without a ci-ok: the test began before the cancel', [job(1, 'unit', 'TIMED_OUT', 0, 5), job(1, 'lint', 'CANCELLED', 0, 6), job(2, 'unit', 'SUCCESS', 1, 6)], 'failing', ['1 unit', '1 lint', '2 unit']],
+    ['the test began in the second of the cancel: not told from a real failure', [job(1, 'lint', 'CANCELLED', 0, 0), job(1, 'unit', 'FAILURE', 0, 5), job(2, 'unit', 'SUCCESS', 1, 6)], 'failing', ['1 lint', '1 unit', '2 unit']],
+    // The checks of one run, and what no run holds.
+    ['two jobs of one name in one run', [job(1, 'test', 'FAILURE', 0), job(1, 'test', 'SUCCESS', 1)], 'failing', ['1 test', '1 test']],
+    ['a cancelled one of them too', [job(1, 'test', 'CANCELLED', 0), job(1, 'test', 'SUCCESS', 1)], 'failing', ['1 test', '1 test']],
+    ['no run id: neither hides nor is hidden', [job(null, 'check', 'CANCELLED', 0), job(2, 'check', 'SUCCESS', 4)], 'failing', ['- check', '2 check']],
+    ['no workflow name: nothing says the runs are of one', [job(1, 'check', 'CANCELLED', 0, 1, { workflowName: '' }), job(2, 'check', 'SUCCESS', 4, 5, { workflowName: '' })], 'failing', ['1 check', '2 check']],
+    ['a newer check without a run id', [job(1, 'check', 'CANCELLED', 0), job(null, 'check', 'SUCCESS', 4)], 'failing', ['1 check', '- check']],
+    ['a newer run without a time', [job(1, 'check', 'CANCELLED', 0), job(2, 'check', 'SUCCESS', null)], 'failing', ['1 check', '2 check']],
+    ['a check of a replaced run without a time stays', [job(1, 'lint', 'CANCELLED', 0), job(1, 'check', null, null), job(2, 'lint', 'SUCCESS', 4)], 'running', ['1 check', '2 lint']],
+  ])('two runs on one commit: %s', (_name, rollup, ci, counted) => {
     const pull = parsePrList(JSON.stringify([{ number: 7, headRefName: 'demo/07', state: 'OPEN', url: 'https://github.com/o/r/pull/7', statusCheckRollup: rollup }]))[0]!
     expect(pull.ci).toBe(ci)
-    expect(pull.checks.map((check) => check.state)).toEqual(states)
+    // The counted checks, in the order gh gave them.
+    const left = rollup.filter((each) => counted.includes(`${/runs\/(\d+)\//u.exec(each.detailsUrl as string)?.[1] ?? '-'} ${each.name}`))
+    expect(left).toHaveLength(counted.length)
+    expect(pull.checks.map((check) => [check.name, check.startedAt])).toEqual(left.map((each) => [each.name, each.startedAt]))
   })
 
   it('checksOf: a required status that has not reported is pending, a check run that needs a person\'s action failed', () => {

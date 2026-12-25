@@ -8,8 +8,9 @@
 //   and the ones before it decide. The agents' marks (`review`, `check/*`, `deploy`,
 //   MARK_CONTEXTS) are left out, as ciOf leaves them out for a PR, from the state and from the time alike. A commit whose
 //   failures are all cancelled runs says nothing either: a run displaced by a newer one is not red (ADR-0068).
-// - Of two runs of one check on a commit the one that started later counts, as ciOf counts them for a PR (worfy-polish 431):
-//   a failure run again and passed is not red. A later run that was skipped or cancelled says nothing, so the one before stands.
+// - The checks of a cancelled run that a newer run of its workflow replaced on the same commit are left out, as ciOf leaves
+//   them out for a PR (withoutReplacedRuns, worfy-polish 431). Of two checks of one name in two runs the one that started
+//   later counts here: a failure run again and passed is not red. A later one that was skipped or cancelled says nothing, so the one before stands.
 // - A failed check breaks the branch until the same check, of the same workflow, gives SUCCESS in a later commit
 //   (worfy-polish 338). A commit that skipped it or does not list it (a push of documents) says nothing about it, however
 //   green the rest is; `harness/bin/land` holds the merges by the same rule. The branch is red while a check is broken.
@@ -21,7 +22,7 @@
 // - The PR of a commit is the one merged as it (its merge commit); else a merged PR into the branch that holds it (a
 //   rebase merge); none for a push without a PR.
 import { z } from 'zod'
-import { ciOf, isMark, withoutSuperseded } from './prs'
+import { ciOf, isMark, checkTime, withoutReplacedRuns } from './prs'
 
 /** How many of the newest commits of the branch one read looks at. */
 export const MAIN_CI_HISTORY = 20
@@ -59,7 +60,7 @@ const checkSchema = z
     createdAt: z.string().nullish(),
     // The run of GitHub Actions the check is a job of; a check of another App has no `workflowRun`, a commit status no suite.
     checkSuite: z
-      .object({ status: z.string().nullish(), workflowRun: z.object({ workflow: z.object({ id: z.string() }) }).nullish() })
+      .object({ status: z.string().nullish(), workflowRun: z.object({ databaseId: z.number().nullish(), workflow: z.object({ id: z.string() }) }).nullish() })
       .nullish()
       .catch(null),
   })
@@ -100,7 +101,7 @@ const MAIN_CI_QUERY = `query($owner: String!, $name: String!) {
                 contexts(first: ${MAIN_CI_CHECKS}) {
                   nodes {
                     __typename
-                    ... on CheckRun { name status conclusion startedAt completedAt checkSuite { status workflowRun { workflow { id } } } }
+                    ... on CheckRun { name status conclusion startedAt completedAt checkSuite { status workflowRun { databaseId workflow { id } } } }
                     ... on StatusContext { context state createdAt }
                   }
                 }
@@ -123,17 +124,31 @@ const workflowOf = (check: Check): string | null => check.checkSuite?.workflowRu
 /** A check as commits share it: its name in its workflow. Two workflows may each have a `test`. */
 const keyOf = (check: Check): string => JSON.stringify([workflowOf(check), check.name ?? check.context ?? ''])
 
-/** Every CI check of a commit: the agents' marks (commit statuses of MARK_CONTEXTS) left out, as ciOf leaves them out. */
-const allChecksOf = (commit: Commit): Check[] =>
-  (commit.statusCheckRollup?.contexts.nodes ?? []).filter((check): check is Check => check !== null && !(check.status == null && check.state != null && isMark(check.context)))
+const runOf = (check: Check): number | null => check.checkSuite?.workflowRun?.databaseId ?? null
 
-/** The CI checks of a commit that count: of the runs of one check in its workflow, the newest that says something. */
-const checksOf = (commit: Commit): Check[] =>
-  withoutSuperseded(
-    allChecksOf(commit),
-    (check) => (workflowOf(check) === null ? null : keyOf(check)),
-    (check) => check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED',
+/** Every CI check of a commit: the agents' marks (commit statuses of MARK_CONTEXTS) and the replaced runs left out, as ciOf leaves them out. */
+const allChecksOf = (commit: Commit): Check[] =>
+  withoutReplacedRuns(
+    (commit.statusCheckRollup?.contexts.nodes ?? []).filter((check): check is Check => check !== null && !(check.status == null && check.state != null && isMark(check.context))),
+    (check) => {
+      const id = runOf(check)
+      const workflow = workflowOf(check)
+      return id === null || workflow === null ? null : { id, workflow }
+    },
   )
+
+/** The CI checks of a commit that count: of one check in two runs of its workflow, the later one that says something. */
+function checksOf(commit: Commit): Check[] {
+  const all = allChecksOf(commit)
+  const later = all.filter((check) => workflowOf(check) !== null && check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED').map((check) => ({ key: keyOf(check), run: runOf(check), start: checkTime(check.startedAt) }))
+  return all.filter((check) => {
+    const key = keyOf(check)
+    const run = runOf(check)
+    const start = checkTime(check.startedAt)
+    // Two jobs of one run may share a name: neither is a run again of the other.
+    return !later.some((other) => other.start > start && other.key === key && (run === null || other.run !== run))
+  })
+}
 
 /** A check run's conclusion or a commit status's state that fails. */
 const failureOf = (check: Check): string | null => {

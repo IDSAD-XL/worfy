@@ -59,7 +59,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitEnded, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitEnded, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitEnded, OTHER_HEAD_RETRY_MS, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitEnded, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -459,10 +459,26 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       window.removeEventListener('focus', onFocus)
     }
   }, [])
-  // Once per list: the answer of a head the row does not know asks for the PR again, and the new head reads its own list.
+  // Once per list: the answer of a head the row does not know asks GitHub for the PR now — `onRefresh` alone reads nothing
+  // within half a minute of the inbox's last read — and the new head reads its own list. When it is GitHub that is behind,
+  // the row stays, and the files are asked for once more: once per head, or a GitHub that stays behind is asked for ever.
+  const headOid = subject?.headOid ?? null
+  const askedAgainFor = useRef<string | null>(null)
   useEffect(() => {
-    if (otherHead !== null) refreshLatest.current()
-  }, [otherHead, listFor])
+    if (otherHead === null) return
+    if (!local) refreshLatest.current()
+    else {
+      void invoke('prReview.readPull', { projectId, repo, number }).then((answer) => {
+        if (!answer.ok || !answer.value.read) refreshLatest.current()
+      })
+    }
+    if (askedAgainFor.current === headOid) return
+    const timer = setTimeout(() => {
+      askedAgainFor.current = headOid
+      setGeneration((value) => value + 1)
+    }, OTHER_HEAD_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [otherHead, listFor, headOid, local, projectId, repo, number])
   const refresh = (): void => {
     // Null while a Start review runs: its answer is still to come, and nothing starts twice.
     if (refusal.current !== null) started.current = false

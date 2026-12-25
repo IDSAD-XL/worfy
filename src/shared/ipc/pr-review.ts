@@ -314,6 +314,13 @@ export type PrReviewSubmitAnswer = z.infer<typeof prReviewSubmitAnswerSchema>
  */
 export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(reviewSubmittedTextsSchema).extend({ commit: shaSchema, head: shaSchema }), prReviewSubmitAnswerSchema, 'local')
 
+/**
+ * Reads the PR on GitHub now, past the inbox's wait after its last read: Review mode met a head its row does not know
+ * (worfy-polish ticket 431). The new row comes with `prInbox.changed`. `read` false — the PR is not in the Project's inbox,
+ * and nothing was read: a result of the search is read by `prSearch.pull`.
+ */
+export const prReviewReadPull = invokeChannel('prReview.readPull', pullInput, z.object({ read: z.boolean() }), 'local')
+
 /** The draft file of a PR changed while an Agent review writes it: read it again (`prReview.draft`). */
 export const prReviewChanged = eventChannel('prReview.changed', pullInput, 'local')
 
@@ -331,5 +338,6 @@ declare module './channels' {
     'prReview.start': typeof prReviewStart
     'prReview.check': typeof prReviewCheck
     'prReview.submit': typeof prReviewSubmit
+    'prReview.readPull': typeof prReviewReadPull
   }
 }

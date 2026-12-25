@@ -105,6 +105,7 @@ describe('the read of the main branch from a recorded gh answer', () => {
     expect(args).toContain('owner=acme')
     expect(args).toContain('name=app')
     expect(args.join(' ')).toContain(`history(first: ${MAIN_CI_HISTORY})`)
+    expect(args.join(' ')).toContain('workflowRun { databaseId workflow { id } }')
     expect(args.join(' ')).not.toMatch(/\bmutation\b/u)
   })
 
@@ -241,13 +242,13 @@ describe('a green commit ends a red run only when what failed passed in it (worf
 
 describe('two runs of one check on a commit: the one that started later counts (worfy-polish 431)', () => {
   const read = (answer: string) => readMainBranchCi(async () => answer, 'acme/app')
-  const job = (conclusion: string | null, minute: string, over: { name?: string; workflow?: string } = {}): Check => ({
+  const job = (conclusion: string | null, minute: string, over: { name?: string; workflow?: string; run?: number } = {}): Check => ({
     name: over.name ?? 'test',
     status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
     conclusion,
     startedAt: `2026-11-25T09:${minute}:00Z`,
     completedAt: conclusion === null ? null : `2026-11-25T09:${minute}:30Z`,
-    checkSuite: { status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', workflowRun: { workflow: { id: over.workflow ?? 'W1' } } },
+    checkSuite: { status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', workflowRun: { ...(over.run === undefined ? {} : { databaseId: over.run }), workflow: { id: over.workflow ?? 'W1' } } },
   })
   const green = commit('c0', [job('SUCCESS', '01')])
 
@@ -266,6 +267,26 @@ describe('two runs of one check on a commit: the one that started later counts (
   it('the re-run still goes: the commit says nothing yet, the one before decides', async () => {
     expect(await read(history(commit('c1', [job('FAILURE', '10'), job(null, '20')]), green))).toMatchObject({ state: 'green' })
     expect(await read(history(commit('c2', [job('FAILURE', '30'), job(null, '40')]), commit('c1', [job('FAILURE', '10')]), green))).toMatchObject({ state: 'red', commit: 'c1' })
+  })
+
+  /** A run cancelled before its matrix unfolded: one name for all the shards, and `ci-ok` red because of the cancel. */
+  const cut = [job('CANCELLED', '10', { run: 1 }), job('FAILURE', '12', { run: 1, name: 'ci-ok' })]
+
+  it('a run cancelled before its matrix unfolded, then a whole one: its names and its red `ci-ok` do not count', async () => {
+    const whole = [job('SUCCESS', '20', { run: 2, name: 'test (1/2)' }), job('SUCCESS', '20', { run: 2, name: 'test (2/2)' }), job('SUCCESS', '30', { run: 2, name: 'ci-ok' })]
+    const red = commit('c1', [job('FAILURE', '05', { name: 'test (1/2)' })])
+    expect(await read(history(commit('c2', [...cut, ...whole]), red, green))).toMatchObject({ state: 'green' })
+    // While the whole one still goes, the commit says nothing, and it is not the start of a red run.
+    expect(await read(history(commit('c2', [...cut, job(null, '20', { run: 2, name: 'test (1/2)' })]), green))).toMatchObject({ state: 'green' })
+    // The whole one failed: red since its failure, not since the cancel.
+    expect(await read(history(commit('c2', [...cut, job('FAILURE', '30', { run: 2, name: 'ci-ok' })]), green))).toMatchObject({ state: 'red', commit: 'c2', redSince: Date.parse('2026-11-25T09:30:30Z') })
+  })
+
+  it('a cancelled run that nothing replaced, or in which a test failed, still counts; two jobs of one name in one run both do', async () => {
+    expect(await read(history(commit('c1', cut), green))).toMatchObject({ state: 'red', commit: 'c1' })
+    const failed = [job('FAILURE', '09', { run: 1, name: 'unit' }), ...cut, job('SUCCESS', '20', { run: 2, name: 'ci-ok' })]
+    expect(await read(history(commit('c1', failed), green))).toMatchObject({ state: 'red', commit: 'c1' })
+    expect(await read(history(commit('c1', [job('FAILURE', '10', { run: 1 }), job('SUCCESS', '20', { run: 1 })]), green))).toMatchObject({ state: 'red', commit: 'c1' })
   })
 
   it('a later run skipped or cancelled, or the pass of the same name in another workflow, leaves the failure', async () => {

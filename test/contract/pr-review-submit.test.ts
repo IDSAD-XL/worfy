@@ -673,6 +673,21 @@ describe('Submit review', () => {
     expect(s.refreshed).toEqual([`${API}#${PR}`])
   })
 
+  it('prReview.readPull reads the PR of the inbox now; one the inbox lacks is not read, and does not join it (worfy-polish 431)', async () => {
+    const read: string[] = []
+    const inbox = { refresh: async (repo: string, number: number) => void read.push(`${repo}#${number}`) }
+    const ask = async (access: Partial<Parameters<typeof prReviewHandlers>[0]>) => {
+      const handler = prReviewHandlers({ drafts: () => ({}) as never, root: () => '/nowhere', ...access }).find((each) => each.channel.name === 'prReview.readPull')!
+      expect(handler.channel.access).toBe('local')
+      return handler.handle({ projectId: PROJECT, repo: API, number: PR } as never, {} as never)
+    }
+    expect(await ask({ inbox: () => inbox, inInbox: (projectId, repo, number) => projectId === PROJECT && repo === API && number === PR })).toEqual({ read: true })
+    expect(read).toEqual([`${API}#${PR}`])
+    expect(await ask({ inbox: () => inbox, inInbox: () => false })).toEqual({ read: false })
+    expect(await ask({})).toEqual({ read: false })
+    expect(read).toHaveLength(1)
+  })
+
   it('Submit and its check are `local`: a Linked machine never reaches them', async () => {
     expect([prReviewSubmit.access, prReviewCheck.access]).toEqual(['local', 'local'])
     const adapter = await createLinkIpc({ modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => ({}) as never, root: () => '/nowhere', submitter: () => ({}) as never }) }, isLinked: () => true })
