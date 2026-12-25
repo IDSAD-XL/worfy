@@ -62,7 +62,7 @@ export function withCodexMcpFileStore(text: string): string {
 
 ## 4. «Couldn't check» один раз
 
-Code: `src/shared/ipc/first-run.ts:209-212` · key lines: 210
+Code: `src/shared/ipc/first-run.ts:211-214` · key lines: 212
 
 ```ts
 export function uncheckedText({ detail }: Pick<Check, 'detail'>): string {

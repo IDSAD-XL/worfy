@@ -58,7 +58,7 @@ export function silentGit(args: readonly string[], limitMs: number): string {
 
 ## 4. Project строки
 
-Code: `src/shared/schedules/schedule.ts:239-240` · key lines: 240
+Code: `src/shared/schedules/schedule.ts:242-243` · key lines: 243
 
 ```ts
 /** The Project whose Canvas, repository and PRs the run of a line belongs to: its own, or that of its Schedule when the line names none. */

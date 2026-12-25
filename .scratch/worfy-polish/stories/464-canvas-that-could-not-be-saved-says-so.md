@@ -174,20 +174,22 @@ Code: `src/main/projects/remove.ts:330-334` · key lines: 331, 333
 
 ## 9. Выход ждёт, но не дольше секунды
 
-Code: `src/main/layout/store.ts:636-643` · key lines: 638, 639
+Code: `src/main/layout/store.ts:650-659` · key lines: 653, 654
 
 ```ts
-  flushAll(): void {
+  private writeAll(limit: number): number {
+    let left = limit
     const wait = (ms: number): void => {
-      const now = Math.min(ms, this.quitWaitLeft)
-      this.quitWaitLeft -= now
+      const now = Math.min(ms, left)
+      left -= now
       if (now > 0) this.sleep(now)
     }
     for (const projectId of this.entries.keys()) this.save(projectId, wait)
+    return left
   }
 ```
 
-- Что делает: пробует записать каждый Project и ждёт занятый файл, пока общий запас ожидания не кончился. Дальше пробует без ожидания. Остаток лежит в store: Terminal-ы, связь и Integrations задерживают выход, и `will-quit` приходит несколько раз.
+- Что делает: пробует записать каждый Project и ждёт занятый файл, пока общий запас ожидания не кончился. Дальше пробует без ожидания. `flushAll` передаёт сюда остаток из store и кладёт обратно то, что осталось: Terminal-ы, связь и Integrations задерживают выход, и `will-quit` приходит несколько раз.
 - Почему здесь: ticket просит ждать, как запись с `saveFirst`, и чтобы выход и Update не висели.
 - Без него: antivirus, который держит файл мгновение, стоил бы последних правок, а несколько занятых файлов без предела складывали бы ожидание.
 - Требование: [Что происходит и что делаем](../issues/464-canvas-that-could-not-be-saved-says-so.md#что-происходит-и-что-делаем)

@@ -10,10 +10,13 @@ Kind: pr · Epic: worfy-polish · Ticket: 473 · PR: - · Language: ru
 
 ## 2. Слова говорятся один раз
 
-Code: `src/shared/ipc/first-run.ts:210-210` · key lines: 210
+Code: `src/shared/ipc/first-run.ts:211-214` · key lines: 212, 213
 
 ```ts
-export const uncheckedText = (detail: string): string => (detail.startsWith(UNCHECKED) ? detail : `${UNCHECKED} ${detail === '' ? 'no answer' : detail}`)
+export function uncheckedText({ detail }: Pick<Check, 'detail'>): string {
+  const reason = detail.replace(/^Couldn't check:/u, '').trim()
+  return `Couldn't check: ${reason === '' ? 'no answer' : reason}`
+}
 ```
 
 - Что делает: возвращает причину с «Couldn't check:» ровно один раз, как бы main её ни прислал.

@@ -65,14 +65,13 @@ Code: `src/renderer/acceptance/AcceptanceView.tsx:311-313` · key lines: 313
 
 ## 5. Вкладка Work ждёт список репозиториев
 
-Code: `src/renderer/epic-overview/WorkTab.tsx:67-68` · key lines: 68
+Code: `src/renderer/epic-overview/WorkTab.tsx:67-67` · key lines: 67
 
 ```tsx
-            // Until main said which repositories the Project has, a named one is not told from the root's.
-            const url = pr.repo !== null && project === undefined ? null : prUrl(pr, repoUrl, project)
+            const url = ticketPrUrl(ticket, pr, repoUrl, project)
 ```
 
-- Что делает: передаёт в `prUrl` репозитории Project-а. Пока их нет, PR с именем репозитория — текст.
+- Что делает: передаёт в `ticketPrUrl` репозитории Project-а и сам Ticket. Пока репозиториев нет, PR с именем репозитория — текст.
 - Почему здесь: ticket просит передать репозитории, как делает Acceptance.
 - Без него: ссылка решалась бы по имени на GitHub и могла вести не туда.
 - Требование: [Что происходит и что делаем](../issues/471-evidence-opens-the-right-repository.md#что-происходит-и-что-делаем)

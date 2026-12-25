@@ -31,7 +31,7 @@ export function keptAddProject(window: string | null): KeptAddProject | null {
 
 ## 3. После загрузки диалог открывается снова
 
-Code: `src/renderer/shell/sidebar/ProjectsSection.tsx:640-649` · key lines: 640, 643, 647
+Code: `src/renderer/shell/sidebar/ProjectsSection.tsx:648-657` · key lines: 648, 651, 655
 
 ```tsx
     const kept = keptAddProject(windowMachine())
@@ -151,4 +151,4 @@ Code: `src/renderer/projects/ConnectProject.tsx:369-383` · key lines: 374, 375,
 
 ### 3. Почему уход оболочки не стирает запись диалога, а закрытие стирает?
 Ответ: уход ставит `CLOSED` прямо в store, минуя `setConnecting`, который и забывает запись. Поэтому после ошибки страницы диалог возвращается.
-Строки: `src/renderer/shell/sidebar/ProjectsSection.tsx:646-649`
+Строки: `src/renderer/shell/sidebar/ProjectsSection.tsx:654-657`
