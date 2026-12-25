@@ -31,7 +31,7 @@ vi.mock('../../src/renderer/ipc', () => ({
 }))
 
 const { AddIntegrationDialog } = await import('../../src/renderer/integrations/AddIntegrationDialog')
-const { TokenDialog } = await import('../../src/renderer/integrations/dialogs')
+const { ChooseToolsDialog, RenameDialog, TokenDialog } = await import('../../src/renderer/integrations/dialogs')
 const { catalogueView } = await import('../../src/renderer/integrations/model')
 
 const PROJECT = { id: 'demo-00000001', name: 'demo' }
@@ -652,5 +652,171 @@ describe('«Add to claude.ai»', () => {
     open()
     await flush()
     expect(screen.getByTestId('add-integration-claude-ai-account').textContent).toContain('Default (sign-in not confirmed in Settings → Vendors)')
+  })
+})
+
+// worfy-polish ticket 448: what is typed in the form — a token above all — is not dropped by a press outside the window,
+// nor by Esc, Cancel or «← Catalogue» without a question.
+describe('a form with something typed is not dropped without a question', () => {
+  const QUESTION = 'Close without saving your edits?'
+  const dialog = (): HTMLElement => screen.getByTestId('add-integration')
+  const esc = (): void => {
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+  }
+  const outside = (): void => {
+    fireEvent.mouseDown(dialog().parentElement!)
+  }
+  const button = (name: string): HTMLElement => screen.getByRole('button', { name })
+  const token = (): HTMLInputElement => within(form()).getByLabelText('API token')
+  function openLinear(): { onClose: ReturnType<typeof vi.fn> } {
+    const onClose = vi.fn()
+    render(<AddIntegrationDialog project={PROJECT} items={[]} machineItems={[]} onClose={onClose} onDone={() => undefined} />)
+    pick('Linear')
+    return { onClose }
+  }
+
+  it('a press outside the window does nothing over a typed token, and closes a form with nothing typed', () => {
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    outside()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(token().value).toBe('typed-value')
+    fireEvent.change(token(), { target: { value: '' } })
+    outside()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Esc', esc],
+    ['Cancel', () => fireEvent.click(button('Cancel'))],
+  ])('%s asks: Keep editing goes back to the typed token, Discard edits closes', (_name, close) => {
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    close()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('alertdialog', { name: QUESTION })).toBeTruthy()
+    fireEvent.click(button('Keep editing'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(token().value).toBe('typed-value')
+    close()
+    fireEvent.click(button('Discard edits'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('«← Catalogue» asks: Keep editing stays in the form, Discard edits goes to the catalogue and the window stays', () => {
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    fireEvent.click(button('← Catalogue'))
+    expect(screen.getByRole('alertdialog', { name: QUESTION })).toBeTruthy()
+    fireEvent.click(button('Keep editing'))
+    expect(token().value).toBe('typed-value')
+    fireEvent.click(button('← Catalogue'))
+    fireEvent.click(button('Discard edits'))
+    expect(screen.getByTestId('add-integration-catalogue-step')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    // The form opened again is empty, and the window closes without a question.
+    pick('Linear')
+    expect(token().value).toBe('')
+    esc()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a further edit answers the question', () => {
+    openLinear()
+    fireEvent.change(token(), { target: { value: 'typed' } })
+    esc()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(token().value).toBe('typed-value')
+  })
+
+  it.each<[string, () => void]>([
+    ['the address', () => fireEvent.change(within(form()).getByLabelText('Address'), { target: { value: 'https://mcp.example.com' } })],
+    ['the label', () => fireEvent.change(within(form()).getByLabelText('Label'), { target: { value: 'Jira — client A' } })],
+    [
+      'a variable of a command',
+      () => {
+        fireEvent.click(within(form()).getByRole('radio', { name: 'Command worfy starts (stdio)' }))
+        fireEvent.click(button('Add variable'))
+        fireEvent.change(within(form()).getByLabelText('Variable name'), { target: { value: 'API_KEY' } })
+      },
+    ],
+  ])('%s of a Custom server counts as typed', (_name, type) => {
+    const onClose = vi.fn()
+    render(<AddIntegrationDialog project={PROJECT} items={[]} machineItems={[]} onClose={onClose} onDone={() => undefined} />)
+    pick('Custom server')
+    type()
+    esc()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('alertdialog', { name: QUESTION })).toBeTruthy()
+  })
+
+  it('a form main refused to add still asks; while main adds it, a press outside does nothing', async () => {
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.add'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    const { onClose } = openLinear()
+    fireEvent.change(token(), { target: { value: 'typed-value' } })
+    await save()
+    outside()
+    expect(onClose).not.toHaveBeenCalled()
+    end({ ok: false, error: 'The list cannot be written.' })
+    await flush()
+    expect(token().value).toBe('typed-value')
+    esc()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('alertdialog', { name: QUESTION })).toBeTruthy()
+  })
+})
+
+describe('the small windows of an Integration ask too', () => {
+  const each = integration(NEW_ID, 'Tracker')
+  const tools = [
+    { name: 'whoami', readOnly: true, size: 100 },
+    { name: 'create_item', readOnly: false, size: 100 },
+  ]
+  const windowOf: Record<string, (onClose: () => void) => void> = {
+    'integration-token-dialog': (onClose) => void render(<TokenDialog integration={each} onClose={onClose} onSignedIn={() => undefined} onKept={() => undefined} />),
+    'integration-rename-dialog': (onClose) => void render(<RenameDialog integration={each} labels={['Tracker']} onClose={onClose} onRename={() => Promise.resolve(null)} />),
+    'integration-choose-dialog': (onClose) => void render(<ChooseToolsDialog integration={each} tools={tools} filter="all" onClose={onClose} onChoose={() => undefined} />),
+  }
+  const editOf: Record<string, () => void> = {
+    'integration-token-dialog': () => fireEvent.change(screen.getByLabelText('API token'), { target: { value: 'typed-value' } }),
+    'integration-rename-dialog': () => fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Tracker — client B' } }),
+    'integration-choose-dialog': () => fireEvent.click(screen.getByText('whoami')),
+  }
+
+  it.each(Object.keys(windowOf))('%s: a press outside keeps what is typed, Esc and Cancel ask', (testId) => {
+    const onClose = vi.fn()
+    windowOf[testId]!(onClose)
+    const dialog = screen.getByTestId(testId)
+    editOf[testId]!()
+    fireEvent.mouseDown(dialog.parentElement!)
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each(Object.keys(windowOf))('%s: with nothing typed Esc closes at once', (testId) => {
+    const onClose = vi.fn()
+    windowOf[testId]!(onClose)
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a token main has kept, though the service did not answer, is not asked about', async () => {
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'error', message: 'the service answered 503' } } }
+    const onClose = vi.fn()
+    windowOf['integration-token-dialog']!(onClose)
+    editOf['integration-token-dialog']!()
+    fireEvent.click(screen.getByTestId('integration-token-save'))
+    await flush()
+    expect(screen.getByTestId('integration-token-problem').textContent).toContain('503')
+    fireEvent.keyDown(screen.getByTestId('integration-token-dialog'), { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

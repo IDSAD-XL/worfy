@@ -35,12 +35,17 @@
 // that are a claude.ai connector only — Slack first — each with «Add to claude.ai», the Claude account of the Project
 // the connector goes to, and the link «Browse Claude Marketplace» (only a link). A Project on Codex is offered none of
 // it: no claude.ai connector reaches a Codex Session (integrations.claudeAi answers `offered: false`).
+//
+// A form with something typed (worfy-polish ticket 448): Esc, Cancel and «← Catalogue» ask before they drop it, and a
+// press outside the window does nothing. The token stays in the state of the form: no store, no log.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CLAUDE_AI_ONLY, CLAUDE_MARKETPLACE_URL, type CatalogueEntry, type ClaudeAiOnlyEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
 import type { ClaudeAiAccount, IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
+import { useDiscardQuestion, type DiscardQuestionState } from '../projects/useDiscardQuestion'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
@@ -132,6 +137,11 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
     }
   }, [call, project.id])
 
+  /** What the form on screen holds: words not sent to main, or words it is adding; null without any. */
+  const [typed, setTyped] = useState<Typed>(null)
+  // Words main is adding are no edit to lose: the Integration goes on without the window (onLate).
+  const question = useDiscardQuestion({ edited: typed === 'unsent', onClose })
+
   const search = useRef<HTMLInputElement>(null)
   const lists = useRef<HTMLDivElement>(null)
   // Back from a form by «← Catalogue», whose button is gone with the focus. On opening the Dialog moves it (initialFocus).
@@ -155,7 +165,8 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={question.close}
+      closeOnBackdrop={typed === null}
       labelledBy={titleId}
       className={`w-int-dialog w-int-dialog--wide${step.kind === 'catalogue' ? ' w-int-dialog--catalogue' : ''}`}
       initialFocus={() => search.current}
@@ -163,7 +174,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
     >
       <div className="w-int-dialog__head">
         {(step.kind === 'form' && preset === undefined) || step.kind === 'claude-ai' ? (
-          <Button quiet onClick={() => setStep({ kind: 'catalogue' })}>
+          <Button quiet onClick={() => question.leave(() => setStep({ kind: 'catalogue' }))}>
             ← Catalogue
           </Button>
         ) : null}
@@ -269,7 +280,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
       ) : step.kind === 'claude-ai' ? (
         claudeAi === null ? null : <AddToClaudeAi entry={step.entry} project={project} account={claudeAi.account} call={call} onClose={onClose} />
       ) : step.kind === 'form' ? (
-        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} onLate={onLate} call={call} signIns={signIns} />
+        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} question={question} onTyped={setTyped} onAdded={(result) => setStep({ kind: 'result', ...result })} onLate={onLate} call={call} signIns={signIns} />
       ) : (
         <div className="w-int-dialog__body" data-testid="add-integration-result">
           <p className="w-int__note">
@@ -325,11 +336,16 @@ function CatalogueRow({ entry, onPick }: { entry: CatalogueEntry; onPick: () => 
   )
 }
 
+/** See `typed` of AddIntegrationDialog. */
+type Typed = 'unsent' | 'sent' | null
+
 interface ServiceFormProps {
   entry: CatalogueEntry
   project: { id: string; name: string }
   labels: readonly string[]
-  onClose: () => void
+  /** The window's question before it drops what is typed: its `close` is Cancel of the form. */
+  question: DiscardQuestionState
+  onTyped: (typed: Typed) => void
   onAdded: (result: Added) => void
   onLate: AddIntegrationDialogProps['onLate']
   call: typeof invoke
@@ -352,7 +368,8 @@ async function checked(call: typeof invoke, projectId: string, id: string): Prom
   return { status: listed.value.status, tools: listed.value.tools === null ? null : costText(listed.value.tools, 'all') }
 }
 
-function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, signIns }: ServiceFormProps) {
+function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLate, call, signIns }: ServiceFormProps) {
+  const { asking, close, keep, discard, answerByEdit, cancelButton } = question
   /** Told once this window is gone: `why` with the label, which main has put before some errors itself. */
   const late = (why: string | null, signInOf?: string): void => onLate?.(why === null || why.startsWith(label.trim()) ? why : `${label.trim()}: ${why}`, signInOf)
   const fromServer = entry.authFrom === 'server'
@@ -412,6 +429,17 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, s
       active = false
     }
   }, [call, entry.key, fromServer])
+
+  // Typed words only: a way to sign in or a kind of server picked is one press to pick again.
+  const edited =
+    label !== entry.defaultLabel || headerName !== 'Authorization' || [email, token, url, command, args].some((text) => text !== '') || env.some((row) => row.name !== '' || row.value !== '')
+  const typed: Typed = !edited ? null : busy ? 'sent' : 'unsent'
+  useEffect(() => {
+    onTyped(typed)
+    return () => {
+      onTyped(null)
+    }
+  }, [onTyped, typed])
 
   const taken = labels.find((other) => sameLabel(other, label))
   const stdio = custom && kind === 'stdio'
@@ -513,7 +541,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, s
   )
 
   return (
-    <div className="w-int-dialog__body" data-testid="add-integration-form" data-key={entry.key}>
+    <div className="w-int-dialog__body" data-testid="add-integration-form" data-key={entry.key} onChange={answerByEdit}>
       <span className="w-int__note">{entry.hint}</span>
       {address === null ? null : (
         // Where worfy will connect, in full, with the plugin the row comes from (worfy-connector-catalogue ticket 05).
@@ -666,11 +694,19 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, s
       {/* There before the sign-in too: its live region tells what changes in it. */}
       <SignInLines id={signing ?? ''} signIns={signIns} machine={null} onUseWindow={() => undefined} />
       <div className="w-int-dialog__foot">
-        {/* The sign-in has a Cancel of its own; closed, the window leaves it to the Integration's row. */}
-        <Button onClick={onClose}>{signing === null ? 'Cancel' : 'Close'}</Button>
-        <Button variant="primary" disabled={busy || (fromServer && told === null)} onClick={() => void submit()} data-testid="add-integration-save">
-          {authNow === 'oauth' ? (busy ? 'Signing in…' : wayName(entry, 'oauth')) : busy ? 'Checking…' : 'Add'}
-        </Button>
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={discard} Answer={Button} />
+        ) : (
+          <>
+            {/* The sign-in has a Cancel of its own; closed, the window leaves it to the Integration's row. */}
+            <Button ref={cancelButton} onClick={close}>
+              {signing === null ? 'Cancel' : 'Close'}
+            </Button>
+            <Button variant="primary" disabled={busy || (fromServer && told === null)} onClick={() => void submit()} data-testid="add-integration-save">
+              {authNow === 'oauth' ? (busy ? 'Signing in…' : wayName(entry, 'oauth')) : busy ? 'Checking…' : 'Add'}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   )
