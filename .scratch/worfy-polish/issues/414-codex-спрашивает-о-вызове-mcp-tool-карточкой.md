@@ -27,10 +27,12 @@ Red test: `worfy-orch/scans/pictures/zz-probe-pic-codex.test.ts`.
 
 - [x] Test-ы на fake app-server: Accept, Decline, Accept for this Session, отзыв запроса, Interrupt, Subagent, unattended Off, Shadow и On, форма от server-а. Красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "MCP|have every shape"` over the 4 changed test files exit 0; the 13 contract tests on the former session.ts exit 1, all red · mac - · 40d8a0fd5009f0ecdce2481e2664ffb527b8a745
+  - evidence: test-run pass · after the review: `node scripts/vitest-electron.mjs --repeats 9 -t "MCP|414|of a Codex request"` over 3 test files exit 0; the 11 new or changed tests red on the code before it · mac - · a237f5acf355967997ec316dfa0c15d0c0dcdc9f
 - [x] Ответ worfy совпадает со схемой `McpServerElicitationRequestResponse` и с ответом в живой записи.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 40d8a0fd5009f0ecdce2481e2664ffb527b8a745
 - [x] Прежние test-ы Codex, permissions и Auto-approval зелёные, mutant-ы красные. `docs/features/vendors.md` и `auto-approval.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 120 test files of Codex, permissions and Auto-approval exit 0; 27 mutants red; `pnpm lint` exit 0, the pages read against the code · mac - · 40d8a0fd5009f0ecdce2481e2664ffb527b8a745
+  - evidence: test-run pass · after the review: `node scripts/vitest-electron.mjs` over 122 test files exit 0; 46 mutants red; `pnpm lint` exit 0 · mac - · a237f5acf355967997ec316dfa0c15d0c0dcdc9f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
