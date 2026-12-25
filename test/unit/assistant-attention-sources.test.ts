@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../src/shared/agent/events'
+import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import type { LimitsState } from '../../src/shared/agent/limits'
 import { attentionItemSchema } from '../../src/shared/assistant/attention'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
@@ -62,6 +62,8 @@ interface Harness {
   /** worfy quits: the registry departs, and the Sessions it halts close. */
   quit: () => void
   session: (sessionId: string, event: AgentEvent) => void
+  /** What the live Sessions say of themselves; one that is not here is not live. */
+  live: Map<string, { requests: OpenRequestEvent[]; quietSince: number | null }>
   journalLine: (line: JournalEvent) => void
   prChanged: (projectId: string) => void
   health: (report: FirstRunReport) => void
@@ -75,6 +77,7 @@ function harness(models: Record<string, WorkflowModel>, options: { root?: string
   const root = options.root ?? join(temp, `root-${roots++}`)
   let at = Date.parse(options.start ?? '2026-11-13T12:00:00Z')
   let departing = false
+  const live: Harness['live'] = new Map()
   const listeners: Record<string, (...args: never[]) => void> = {}
   const keep =
     (name: string) =>
@@ -87,7 +90,14 @@ function harness(models: Record<string, WorkflowModel>, options: { root?: string
     store: attentionFileStore(attentionPaths((id) => join(root, 'projects', id), root)),
     settings: () => ({ timeZone: 'Europe/Berlin' }),
     projects: () => [ALPHA, BETA],
-    sessions: { observe: keep('session'), isDeparting: () => departing },
+    sessions: {
+      observe: keep('session'),
+      isDeparting: () => departing,
+      find: (id) => {
+        const found = live.get(id)
+        return found && { openRequests: () => found.requests, controls: () => ({ quietSince: found.quietSince }) }
+      },
+    },
     hub: { open: async (path: string) => models[path] ?? model(path, []), close: async () => true } as unknown as AttentionSources['hub'],
     prInbox: { snapshot: () => options.pr!, onChange: keep('pr') },
     health: { subscribe: keep('health'), current: () => null },
@@ -98,7 +108,7 @@ function harness(models: Record<string, WorkflowModel>, options: { root?: string
     (name: string) =>
     (...args: unknown[]) =>
       (listeners[name] as (...args: unknown[]) => void)(...args)
-  return { sources, quit: () => (departing = true), session: call('session'), journalLine: call('journal'), prChanged: call('pr'), health: call('health'), limits: call('limits'), time: { now: () => at, add: (ms) => (at += ms) } }
+  return { sources, quit: () => (departing = true), session: call('session'), live, journalLine: call('journal'), prChanged: call('pr'), health: call('health'), limits: call('limits'), time: { now: () => at, add: (ms) => (at += ms) } }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -320,6 +330,326 @@ describe('the seven sources', () => {
       ['waiting', 'new'],
     ])
     two.stop()
+  })
+})
+
+/**
+ * A Session that sends its events in the order the app's own does (src/main/agent/session.ts): a request leaves its list
+ * before the event of its end, the end of a turn comes before the end of the turn's own requests, and an error of the
+ * agent before the end of them all. test/contract/assistant-waiting-requests.test.ts holds the same on the app's Session.
+ */
+function liveSession(h: Harness, id = 's-1') {
+  const own = { requests: [] as OpenRequestEvent[], quietSince: null as number | null }
+  let current = id
+  h.live.set(current, own)
+  const send = (event: object): void => h.session(current, event as AgentEvent)
+  const opens = (event: object): void => {
+    own.requests.push(event as OpenRequestEvent)
+    send(event)
+  }
+  const session = {
+    send,
+    permission: (requestId: string, toolName = 'Bash') => opens({ type: 'permission_request', requestId, toolName, input: {} }),
+    question: (requestId: string, question: string) => opens({ type: 'question_request', requestId, toolUseId: null, questions: [{ question }] }),
+    /** The end of a request: what the person picked, or `cancelled`. */
+    settle: (requestId: string, decision = 'allow') => {
+      const asked = own.requests.find((each) => each.requestId === requestId)!
+      own.requests = own.requests.filter((each) => each !== asked)
+      send(asked.type === 'question_request' ? { type: 'question_resolved', requestId, outcome: decision === 'cancelled' ? 'cancelled' : 'answered', answers: {} } : { type: 'permission_resolved', requestId, decision })
+    },
+    quiet: (since: number | null) => {
+      own.quietSince = since
+      send({ type: 'quiet', quietSince: since })
+    },
+    ends: (over: object = {}) => {
+      if (own.quietSince !== null) session.quiet(null)
+      send({ type: 'result', isError: false, interrupted: false, at: h.time.now(), ...over })
+    },
+    prompt: () => send({ type: 'prompt', text: 'go on' }),
+    /** The Session goes on under another id: its real one, or that of the conversation after /clear. */
+    renamed: (to: string, newConversation: boolean) => {
+      h.live.delete(current)
+      h.live.set(to, own)
+      const from = current
+      current = to
+      send({ type: 'renamed', from, newConversation })
+      if (newConversation) for (const each of [...own.requests]) session.settle(each.requestId, 'cancelled')
+      send({ type: 'init', cwd: ALPHA.path })
+    },
+  }
+  send({ type: 'init', cwd: ALPHA.path })
+  return session
+}
+
+describe('a request of a Session that still waits for an answer (worfy-polish 417)', () => {
+  const NEEDS = (tool: string) => `Needs permission: ${tool}`
+  const world = (options: Parameters<typeof harness>[1] = {}) => {
+    const h = harness({}, options)
+    const { core, stop } = installAttentionCore(h.sources)
+    const items = () => core.items(ALPHA.id)
+    return { h, core, stop, s: liveSession(h), items, open: () => items().filter((item) => ['new', 'seen', 'snoozed'].includes(item.state)).map((item) => item.text), states: () => items().map((item) => [item.text, item.state]) }
+  }
+
+  it('the end of the turn stands beside its item; the wait since the end of the turn comes too', () => {
+    const { h, core, s, open, stop } = world()
+    s.permission('p1')
+    s.ends()
+    expect(open()).toEqual([NEEDS('Bash'), 'Finished its turn'])
+    h.time.add(SESSION_WAIT_MS)
+    core.tick()
+    expect(open()).toEqual([NEEDS('Bash'), 'Finished its turn', 'Waits for you since the end of its turn'])
+    stop()
+  })
+
+  it('a message of the person closes the others and leaves it; the answer closes it', () => {
+    const { h, core, s, open, states, stop } = world()
+    s.permission('p1')
+    s.ends()
+    h.time.add(SESSION_WAIT_MS)
+    core.tick()
+    s.prompt()
+    expect(open()).toEqual([NEEDS('Bash')])
+    s.settle('p1')
+    expect(open()).toEqual([])
+    // The next turn goes into the items of the day, as before.
+    s.ends()
+    expect(states()).toEqual([[NEEDS('Bash'), 'closed'], ['Finished its turn', 'new'], ['Waits for you since the end of its turn', 'closed']])
+    stop()
+  })
+
+  it('two at once are one item: the answer to one leaves it with the other, the answer to the last closes it', () => {
+    const { s, items, open, stop } = world()
+    s.question('q1', 'Which port?')
+    s.permission('p1')
+    s.permission('p2', 'Write')
+    expect(open()).toEqual([NEEDS('Write')])
+    s.settle('p2')
+    expect(items()).toMatchObject([{ text: NEEDS('Bash'), kind: 'permission', revision: 'p1', state: 'new', events: 3 }])
+    s.settle('p1')
+    expect(items()).toMatchObject([{ text: 'Asks: Which port?', kind: 'question', revision: 'q1', state: 'new', events: 3 }])
+    s.settle('q1')
+    expect(open()).toEqual([])
+    stop()
+  })
+
+  it('the answer to an earlier one leaves the item as it is; a long question comes back whole', () => {
+    const { s, items, stop } = world()
+    const long = `Which port? ${'x'.repeat(200)}`
+    s.question('q1', long)
+    s.permission('p1')
+    s.permission('p2', 'Write')
+    s.settle('p1')
+    expect(items()).toMatchObject([{ text: NEEDS('Write'), state: 'new' }])
+    expect(items()[0]).not.toHaveProperty('whole')
+    s.settle('p2')
+    expect(items()).toMatchObject([{ whole: `Asks: ${long}` }])
+    stop()
+  })
+
+  it('two of two days are two items, and each closes with its own', () => {
+    const { h, s, states, stop } = world({ start: '2026-11-13T12:00:00Z' })
+    s.permission('p1')
+    h.time.add(24 * 60 * MIN)
+    s.permission('p2', 'Write')
+    expect(states()).toEqual([[NEEDS('Bash'), 'new'], [NEEDS('Write'), 'new']])
+    s.settle('p2')
+    expect(states()).toEqual([[NEEDS('Bash'), 'new'], [NEEDS('Write'), 'closed']])
+    s.settle('p1')
+    expect(states()).toEqual([[NEEDS('Bash'), 'closed'], [NEEDS('Write'), 'closed']])
+    stop()
+  })
+
+  it('a turn that goes quiet stands beside it; the answer leaves the quiet, a sign of life closes it', () => {
+    const { h, s, open, stop } = world()
+    s.permission('p1')
+    s.quiet(h.time.now())
+    expect(open()).toEqual([NEEDS('Bash'), 'The turn has gone quiet'])
+    s.settle('p1')
+    expect(open()).toEqual(['The turn has gone quiet'])
+    s.quiet(null)
+    expect(open()).toEqual([])
+    stop()
+  })
+
+  it('asked while the turn is quiet: both stand, and a sign of life leaves the request', () => {
+    const { h, s, open, stop } = world()
+    s.quiet(h.time.now())
+    s.permission('p1')
+    expect(open()).toEqual(['The turn has gone quiet', NEEDS('Bash')])
+    s.quiet(null)
+    expect(open()).toEqual([NEEDS('Bash')])
+    stop()
+  })
+
+  it('a turn that ends with an error: both stand, and the message of the person closes the error alone', () => {
+    const { s, open, stop } = world()
+    s.permission('p1')
+    s.ends({ isError: true, error: 'overloaded' })
+    expect(open()).toEqual([NEEDS('Bash'), 'overloaded'])
+    s.prompt()
+    expect(open()).toEqual([NEEDS('Bash')])
+    stop()
+  })
+
+  it('a request worfy withdraws at the end of the turn or with the agent closes its own item alone, and the wait still comes', () => {
+    const { h, core, s, open, stop } = world()
+    s.permission('p1')
+    s.ends()
+    s.settle('p1', 'cancelled')
+    expect(open()).toEqual(['Finished its turn'])
+    h.time.add(SESSION_WAIT_MS)
+    core.tick()
+    expect(open()).toEqual(['Finished its turn', 'Waits for you since the end of its turn'])
+    s.prompt()
+    s.question('q1', 'Which port?')
+    s.send({ type: 'state', state: 'error', error: 'The agent exited', at: h.time.now() })
+    s.settle('q1', 'cancelled')
+    expect(open()).toEqual(['The agent exited'])
+    stop()
+  })
+
+  it('/clear closes its item, though the Session goes on under another id', () => {
+    const { s, open, stop } = world()
+    s.permission('p1')
+    s.ends()
+    s.prompt()
+    s.renamed('s-2', true)
+    expect(open()).toEqual([])
+    stop()
+  })
+
+  it('asked before the Session had its real id, it goes on under that id', () => {
+    const { s, items, open, stop } = world()
+    s.permission('p1')
+    s.renamed('real', false)
+    expect(open()).toEqual([NEEDS('Bash')])
+    expect(items().map((item) => [item.subject.id, item.state])).toEqual([['s-1', 'closed'], ['real', 'new']])
+    // The `init` of each next turn says nothing new.
+    s.send({ type: 'init', cwd: ALPHA.path })
+    s.settle('p1')
+    expect(items()).toMatchObject([{ state: 'closed', events: 1 }, { state: 'closed', events: 1 }])
+    stop()
+  })
+
+  it('asked in a scheduled run, it is the item of the Schedule while the run lasts, and of the Session once a person leads', () => {
+    const { s, open, stop } = world()
+    markRunSession('s-1')
+    s.permission('p1')
+    s.send({ type: 'init', cwd: ALPHA.path })
+    expect(open()).toEqual([])
+    unmarkRunSession('s-1')
+    s.send({ type: 'init', cwd: ALPHA.path })
+    expect(open()).toEqual([NEEDS('Bash')])
+    stop()
+  })
+
+  it('the Session closes: its item too', () => {
+    const { s, open, stop } = world()
+    s.permission('p1')
+    s.ends()
+    s.send({ type: 'state', state: 'closed', error: null })
+    expect(open()).toEqual([])
+    stop()
+  })
+
+  it('a restart of worfy: the request died with the old process, its item stays until the person or the agent goes on', () => {
+    const root = join(temp, `restart-with-request-${roots++}`)
+    const one = world({ root })
+    one.s.permission('p1')
+    one.s.ends()
+    one.h.quit()
+    one.s.settle('p1', 'cancelled')
+    one.stop()
+
+    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    expect(two.open()).toEqual([NEEDS('Bash'), 'Finished its turn'])
+    two.s.prompt()
+    expect(two.open()).toEqual([])
+    two.stop()
+  })
+
+  it('a restart of worfy with a quiet turn: a message of the person closes the quiet of the old process', () => {
+    const root = join(temp, `restart-with-quiet-prompt-${roots++}`)
+    const one = world({ root })
+    one.s.quiet(one.h.time.now())
+    one.h.quit()
+    one.stop()
+
+    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    expect(two.open()).toEqual(['The turn has gone quiet'])
+    two.s.prompt()
+    expect(two.open()).toEqual([])
+    two.stop()
+  })
+
+  it('a restart of worfy with a quiet turn: a request of the new process takes the item of the old one', () => {
+    const root = join(temp, `restart-with-quiet-${roots++}`)
+    const one = world({ root })
+    one.s.quiet(one.h.time.now())
+    one.h.quit()
+    one.stop()
+
+    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    two.s.permission('p1')
+    expect(two.open()).toEqual([NEEDS('Bash')])
+    two.s.settle('p1')
+    expect(two.open()).toEqual([])
+    two.stop()
+  })
+
+  it('dismissed, it does not come back: not at the end of the turn, a message, or the answer to another request', () => {
+    const { core, s, items, stop } = world()
+    s.permission('p1')
+    s.permission('p2', 'Write')
+    core.mark(ALPHA.id, items()[0]!.id, 'dismissed')
+    s.settle('p2')
+    s.ends()
+    s.prompt()
+    s.ends({ isError: true, error: 'overloaded' })
+    expect(items().map((item) => item.state)).toEqual(['dismissed'])
+    s.settle('p1')
+    expect(items().map((item) => item.state)).toEqual(['dismissed'])
+    stop()
+  })
+
+  it('dismissed yesterday, it does not come back in the item of today, when the request of today is answered', () => {
+    const { h, core, s, states, items, stop } = world()
+    s.permission('p1')
+    core.mark(ALPHA.id, items()[0]!.id, 'dismissed')
+    s.ends()
+    h.time.add(24 * 60 * MIN)
+    s.permission('p2', 'Write')
+    s.settle('p2')
+    expect(states()).toEqual([['Finished its turn', 'dismissed'], [NEEDS('Write'), 'closed']])
+    stop()
+  })
+
+  it('snoozed, it stays so, and what a snooze «until it changes» looks at stays too; it closes with the last request', () => {
+    const { core, s, items, stop } = world()
+    s.permission('p1')
+    s.permission('p2', 'Write')
+    core.mark(ALPHA.id, items()[0]!.id, 'snoozed')
+    s.ends()
+    s.prompt()
+    s.settle('p2')
+    // The view wakes a snooze «until it changes» when the revision does (src/main/assistant/window/view.ts).
+    expect(items()[0]).toMatchObject({ text: NEEDS('Bash'), state: 'snoozed', revision: 'p2' })
+    s.ends()
+    s.prompt()
+    expect(items()[0]).toMatchObject({ text: NEEDS('Bash'), state: 'snoozed', revision: 'p2' })
+    s.settle('p1')
+    expect(items()[0]!.state).toBe('closed')
+    stop()
+  })
+
+  it('seen, it stays seen when the answer to another request leaves it', () => {
+    const { core, s, items, stop } = world()
+    s.permission('p1')
+    s.permission('p2', 'Write')
+    core.mark(ALPHA.id, items()[0]!.id, 'seen')
+    s.settle('p2')
+    expect(items()).toMatchObject([{ text: NEEDS('Bash'), state: 'seen' }])
+    stop()
   })
 })
 

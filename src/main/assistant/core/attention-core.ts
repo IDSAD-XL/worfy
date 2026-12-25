@@ -4,7 +4,8 @@
 //
 // - one item per event: a repeat — the same source, id and revision — gives nothing, after a restart too;
 // - one item per subject per day: the events of one PR, Ticket, Session or Run in one local day are glued into it (each
-//   scheduled run that needs a person is a subject of its own);
+//   scheduled run that needs a person is a subject of its own). A source may keep apart two things that both hold: a
+//   request of a Session that still waits and the end of its turn (Glue, worfy-polish ticket 417);
 // - «nothing happened»: a source names a condition («this Session ended its turn; nothing since») and when it is due;
 //   when nothing came on the subject by then, the condition gives one item. The same condition never gives a second;
 //   a changed one (a new revision) gives a new item and makes the open one of the old revision stale;
@@ -53,6 +54,17 @@ export interface AttentionCoreOptions {
   /** The duty of an event that names none; every item's duty is null when absent. */
   dutyOf?: (event: Omit<AttentionEvent, 'at'>) => string | null
 }
+
+/** Which of the subject's items of one day takes an event; without it, the first one does. */
+export interface Glue {
+  /** The item tells of the same kind of thing: it takes the event. */
+  same(item: AttentionItem): boolean
+  /** What the item tells of still holds: an event of another kind leaves it alone. */
+  holds(item: AttentionItem): boolean
+}
+
+/** What becomes of an open item: it stays, it closes, or it stays and tells of something else that still holds. */
+export type Verdict = 'keep' | 'close' | Pick<AttentionEvent, 'kind' | 'revision' | 'text' | 'whole'>
 
 export type AttentionListener = (scope: string | null, items: readonly AttentionItem[]) => void
 
@@ -182,8 +194,8 @@ export class AttentionCore {
     return () => this.takers.delete(listener)
   }
 
-  /** Takes one event: a new item, the item it was glued into, or null for a repeat. */
-  ingest(event: AttentionEvent): AttentionItem | null {
+  /** Takes one event: a new item, the item it was glued into (`glue` says which), or null for a repeat. */
+  ingest(event: AttentionEvent, glue?: Glue): AttentionItem | null {
     const file = this.load(event.projectId)
     const key = keyOf(event.source, event.id, event.revision)
     if (file.seen[key] !== undefined) return null
@@ -191,9 +203,11 @@ export class AttentionCore {
     const at = event.at ?? now
     file.seen[key] = now
     // Something happened on the subject: its pending condition ends, and an open «nothing happened» item is stale.
-    this.settle(file, event.subject, 'stale')
+    this.endConditions(file, event.subject)
+    for (const item of file.items) if (item.condition !== undefined && isOpen(item) && sameSubject(item.subject, event.subject)) item.state = 'stale'
     const day = dayOf(at, this.timeZone())
-    const glued = file.items.find((item) => item.condition === undefined && sameSubject(item.subject, event.subject) && dayOf(item.startedAt, this.timeZone()) === day)
+    const today = file.items.filter((item) => item.condition === undefined && sameSubject(item.subject, event.subject) && dayOf(item.startedAt, this.timeZone()) === day)
+    const glued = glue === undefined ? today[0] : (today.find((item) => glue.same(item)) ?? today.find((item) => !(isOpen(item) && glue.holds(item))))
     let item: AttentionItem
     if (glued !== undefined) {
       Object.assign(glued, {
@@ -233,10 +247,20 @@ export class AttentionCore {
     return item
   }
 
-  /** The cause of the subject's open items went away (a person answered, the Ticket no longer waits): they close. */
-  resolve(scope: string | null, subject: AttentionSubject): void {
+  /**
+   * The cause of the subject's open items went away (a person answered, the Ticket no longer waits): they close, but for
+   * those `verdict` keeps, and its pending conditions end.
+   */
+  resolve(scope: string | null, subject: AttentionSubject, verdict?: (item: AttentionItem) => Verdict): void {
     const file = this.load(scope)
-    if (this.settle(file, subject, 'closed')) this.save(scope, file)
+    const ended = this.endConditions(file, subject)
+    if (this.judge(file, subject, verdict) || ended) this.save(scope, file)
+  }
+
+  /** One thing about the subject went away by itself: its open items as `verdict` says; the pending conditions stay. */
+  review(scope: string | null, subject: AttentionSubject, verdict: (item: AttentionItem) => Verdict): void {
+    const file = this.load(scope)
+    if (this.judge(file, subject, verdict)) this.save(scope, file)
   }
 
   /**
@@ -246,7 +270,8 @@ export class AttentionCore {
    */
   resolveGone(scope: string | null, subject: AttentionSubject, source: AttentionSource, idPrefix: string): void {
     const file = this.load(scope)
-    let changed = this.settle(file, subject, 'closed')
+    const ended = this.endConditions(file, subject)
+    let changed = this.judge(file, subject) || ended
     const head = `${source}\0${idPrefix}`
     for (const key of Object.keys(file.seen)) {
       if (!key.startsWith(head)) continue
@@ -354,18 +379,31 @@ export class AttentionCore {
     }
   }
 
-  /** Ends the subject's pending conditions and puts its open items (only «nothing happened» ones for `stale`) in `state`. */
-  private settle(file: AttentionFile, subject: AttentionSubject, state: 'stale' | 'closed'): boolean {
-    let changed = false
+  /** Ends the subject's pending conditions; answers whether there was one. */
+  private endConditions(file: AttentionFile, subject: AttentionSubject): boolean {
     const pending = file.conditions.filter((condition) => !sameSubject(condition.subject, subject))
-    if (pending.length !== file.conditions.length) {
-      file.conditions = pending
-      changed = true
-    }
+    if (pending.length === file.conditions.length) return false
+    file.conditions = pending
+    return true
+  }
+
+  /** Does with each open item of the subject what `verdict` says; closes it without one. Answers whether any changed. */
+  private judge(file: AttentionFile, subject: AttentionSubject, verdict: (item: AttentionItem) => Verdict = () => 'close'): boolean {
+    let changed = false
     for (const item of file.items) {
-      if (!isOpen(item) || !sameSubject(item.subject, subject) || (state === 'stale' && item.condition === undefined)) continue
-      item.state = state
+      if (!isOpen(item) || !sameSubject(item.subject, subject)) continue
+      const next = verdict(item)
+      if (next === 'keep') continue
       changed = true
+      if (next === 'close') {
+        item.state = 'closed'
+        continue
+      }
+      // No news of the subject: the state stays, and so does the revision of a snoozed item, whose change ends a snooze
+      // «until it changes» (../window/view.ts).
+      Object.assign(item, { kind: next.kind, text: next.text }, item.state === 'snoozed' ? {} : { revision: next.revision })
+      if (next.whole === undefined) delete item.whole
+      else item.whole = next.whole
     }
     return changed
   }

@@ -12,7 +12,7 @@ import type { PrInboxSnapshot } from '../../../shared/ipc/pr-inbox'
 import { isRunSession } from '../../schedules/run-sessions'
 import { followWorkflows, type WaitsHub } from '../../workflow/waits-notify'
 import { AttentionCore, type AttentionSettings } from './attention-core'
-import { autopilotAttention, healthAttention, limitsAttention, prInboxAttention, projectOfPath, sessionAttention, workflowAttention } from './sources'
+import { autopilotAttention, healthAttention, limitsAttention, prInboxAttention, projectOfPath, sessionAttention, workflowAttention, type LiveSession } from './sources'
 import type { AttentionStore } from './store'
 
 /**
@@ -27,8 +27,8 @@ export interface AttentionSources {
   store: AttentionStore
   settings?: () => AttentionSettings
   projects: () => readonly { id: string; path: string }[]
-  /** The app's SessionRegistry: its events, and whether worfy quits (depart). */
-  sessions: { observe(sink: (sessionId: string, event: AgentEvent) => void): () => void; isDeparting?(): boolean }
+  /** The app's SessionRegistry: its events, whether worfy quits (depart), and its live Sessions. */
+  sessions: { observe(sink: (sessionId: string, event: AgentEvent) => void): () => void; isDeparting?(): boolean; find(sessionId: string): LiveSession | undefined }
   hub: WaitsHub
   prInbox: { snapshot(projectId: string): PrInboxSnapshot; onChange(listener: (projectId: string) => void): () => void }
   health: { subscribe(listener: (report: FirstRunReport) => void): () => void; current(): FirstRunReport | null }
@@ -67,7 +67,7 @@ export function installAttentionCore(sources: AttentionSources): { core: Attenti
 
   const projectOf = (cwd: string): string | null => projectOfPath(sources.projects(), cwd)
   const stops = [
-    sources.sessions.observe(guard('a Session event', sessionAttention(core, projectOf, sources.now, () => sources.sessions.isDeparting?.() ?? false, sources.sessionWaitMs, sources.scheduled ?? isRunSession))),
+    sources.sessions.observe(guard('a Session event', sessionAttention(core, projectOf, sources.now, () => sources.sessions.isDeparting?.() ?? false, sources.sessionWaitMs, sources.scheduled ?? isRunSession, (id) => sources.sessions.find(id)))),
     followWorkflows(
       sources.hub,
       sources.projects,
