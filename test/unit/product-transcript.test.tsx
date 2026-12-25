@@ -422,6 +422,18 @@ describe('a queued message in the chat of a Product Session', () => {
     expect(screen.getByTestId('transcript').lastElementChild?.contains(screen.getByTestId('product-queue-send'))).toBe(true)
   })
 
+  it('«Send queued» that main refuses says why in a toast (worfy-polish ticket 448)', async () => {
+    const { invoke } = await import('../../src/renderer/ipc')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    toasts.setState({ toasts: [] })
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockImplementation(() => Promise.resolve({ ok: false, error: 'agent.queueSend failed: The Session is closed.' }) as never)
+    render(<Product events={[prompt('What could we sell?'), result(false, true)]} queued={chatQueue({ ...two, paused: true }, 'idle')} />)
+    fireEvent.click(screen.getByTestId('product-queue-send'))
+    await vi.waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['Send queued did not go through: The Session is closed.']))
+    toasts.setState({ toasts: [] })
+  })
+
   it('× on a queued round of comments on quotes puts its comments back in the tray (worfy-polish ticket 102)', async () => {
     const { invoke } = await import('../../src/renderer/ipc')
     const call = vi.mocked(invoke)

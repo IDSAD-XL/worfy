@@ -15,17 +15,18 @@ export interface SettingsWindowState {
   open: boolean
   /** The id of the section shown (its file name without the extension); null — the first one. */
   section: string | null
-  /** The edits the section shown holds unsaved, another value after each one; null without any. */
-  unsaved: object | null
 }
 
-export const useSettingsWindow = create<SettingsWindowState>(() => ({ open: false, section: null, unsaved: null }))
+export const useSettingsWindow = create<SettingsWindowState>(() => ({ open: false, section: null }))
+
+/** The edits the section shown holds unsaved, another value after each one; null without any. */
+export const useSettingsUnsaved = create<{ edits: object | null }>(() => ({ edits: null }))
 
 /** The section shown holds `edits` that are not saved, a new value with each edit; null — none. */
 export function useUnsavedEdits(edits: object | null): void {
   useEffect(() => {
-    useSettingsWindow.setState({ unsaved: edits })
-    return () => useSettingsWindow.setState({ unsaved: null })
+    useSettingsUnsaved.setState({ edits })
+    return () => useSettingsUnsaved.setState({ edits: null })
   }, [edits])
 }
 

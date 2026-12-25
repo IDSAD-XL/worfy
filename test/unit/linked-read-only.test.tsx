@@ -534,6 +534,28 @@ describe('a Session', () => {
 })
 
 describe('the Session view, the sidebar and the Orchestrator', () => {
+  it('read-only: "Remove binding" of the Session rail is inactive with the hint; Full access: it removes, and a refusal is a toast', async () => {
+    const bound = { projectId: PROJECT, bindings: [{ sessionId: 's1', agentId: null, target: { kind: 'epic', epic: 'shop' } }] }
+    const draw = async (readOnly: boolean, onM: Record<string, unknown> = {}): Promise<HTMLElement> => {
+      await windowOn(M, readOnly, { 'bindings.get': bound, ...onM })
+      const { default: BindingRail } = await import('../../src/renderer/session/rail/BindingRail')
+      render(<BindingRail projectId={PROJECT} nodeId="node-1" sessionId="s1" claudeSessionId="s1" />)
+      return screen.findByTestId('binding-remove')
+    }
+    const off = await draw(true)
+    expectInactive(off)
+    fireEvent.click(off)
+    expect(fake.sent).not.toContain('bindings.remove')
+    cleanup()
+
+    const refused = await draw(false, { 'bindings.remove': new Error('bindings.remove failed: The disk is full.') })
+    expect(refused.getAttribute('aria-disabled')).toBeNull()
+    fireEvent.click(refused)
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await waitFor(() => expect(toasts.getState().toasts.map(({ text }) => text)).toEqual(['Could not remove the Binding: The disk is full.']))
+    expect(fake.sent).toContain('bindings.remove')
+  })
+
   it('read-only: the message field is off and says why, Interrupt is inactive; Full access: the field takes a message', async () => {
     const draw = async (readOnly: boolean) => {
       await windowOn(M, readOnly)

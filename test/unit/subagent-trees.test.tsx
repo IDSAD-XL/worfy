@@ -314,6 +314,23 @@ describe('hidden Subagent entries', () => {
     await act(async () => answerRead!({ ok: true, value: { sessions: {} } }))
     expect(hook.result.current).toEqual({ [A]: ['toolu_x'] })
   })
+
+  // worfy-polish ticket 448: a refusal is not only in the console.
+  it('Hide and «Show hidden Subagents» that main refuses say why in a toast of the Project', async () => {
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string) => Promise.resolve({ ok: false, error: `${channel} failed: The disk is full.` }),
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    const store = await import('../../src/renderer/claude-home/subagents')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await store.hideSubagents('p-refused', A, ['toolu_x'])
+    await store.showHiddenSubagents('p-refused', A)
+    expect(toasts.getState().toasts.map(({ kind, projectId, text }) => ({ kind, projectId, text }))).toEqual([
+      { kind: 'error', projectId: 'p-refused', text: 'Could not hide the Subagents: The disk is full.' },
+      { kind: 'error', projectId: 'p-refused', text: 'Could not show the hidden Subagents: The disk is full.' },
+    ])
+  })
 })
 
 describe('useSubagentTrees: events of a live Session (worfy-perf ticket 06)', () => {

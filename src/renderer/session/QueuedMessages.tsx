@@ -1,10 +1,9 @@
 import { attachmentLines } from '../../shared/agent/attachments'
-import { invoke } from '../ipc'
 import { MoveAllToBackground } from './MoveToBackground'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import type { ChatQueue } from './product-session'
-import { removeQueuedMessage } from './queue-removals'
+import { removeQueuedMessage, sendQueued } from './queue-removals'
 
 // The Session's queue at the end of a Product Session's chat (worfy-product-session ticket 28, owner
 // 2026-11-09): a message sent while the advisor works is the owner's bubble, dimmed, with «queued», below
@@ -15,12 +14,6 @@ import { removeQueuedMessage } from './queue-removals'
 // foreground command holds has «Move to background» (worfy-polish ticket 205).
 
 const LABELS: Record<ChatQueue['status'], string> = { queued: 'queued', held: 'queued · held', 'not-sent': 'not sent' }
-
-function report(call: string) {
-  return (result: { ok: boolean; error?: string }) => {
-    if (!result.ok) console.error(`${call} failed:`, result.error)
-  }
-}
 
 /** The rows of the queue, oldest first; the Transcript puts them after its last row. */
 export function QueuedRows({ queue, sessionId }: { queue: ChatQueue; sessionId: string | null }) {
@@ -76,11 +69,8 @@ function QueuedMessage({ id, text, status, sessionId, first }: { id: string; tex
 
 function SendQueued({ sessionId }: { sessionId: string }) {
   const readOnly = useReadOnly()
-  const send = () => {
-    void invoke('agent.queueSend', { sessionId }).then(report('agent.queueSend'))
-  }
   return (
-    <button type="button" className="w-session__button w-pmsg__send-queued" data-testid="product-queue-send" {...writeAction(readOnly, send)}>
+    <button type="button" className="w-session__button w-pmsg__send-queued" data-testid="product-queue-send" {...writeAction(readOnly, () => sendQueued(sessionId))}>
       Send queued
     </button>
   )

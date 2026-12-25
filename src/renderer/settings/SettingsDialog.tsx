@@ -20,7 +20,7 @@ import { ListRow } from '../theme/primitives'
 import './settings.css'
 import { SettingsIcon } from './icons'
 import { groupSections, settingsSections, type SettingsSection } from './sections'
-import { askBeforeLeaving, closeSettings, followMenuCommands, selectSection, useSettingsWindow } from './settings-window'
+import { askBeforeLeaving, closeSettings, followMenuCommands, selectSection, useSettingsUnsaved, useSettingsWindow } from './settings-window'
 
 export interface SettingsDialogViewProps {
   sections: readonly SettingsSection[]
@@ -28,7 +28,8 @@ export interface SettingsDialogViewProps {
 
 /** The window over the given sections; open and closed by settings-window.ts. */
 export function SettingsDialogView({ sections: given }: SettingsDialogViewProps) {
-  const { open, section, unsaved } = useSettingsWindow()
+  const { open, section } = useSettingsWindow()
+  const unsaved = useSettingsUnsaved((state) => state.edits)
   const titleId = useId()
   const headingId = useId()
   const groupId = useId()

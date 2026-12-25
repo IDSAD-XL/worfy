@@ -665,7 +665,7 @@ Ticket's card comes from the agents bound to it ([The agent's line on the card](
 #### On a Linked machine
 
 Manual and launch Bindings are stored and transcripts are read on the Project's Machine. On a read-only screen no Node is
-dragged, so nothing is bound. "Remove binding" in the Node's menu is inactive and says why. With write access a Linked machine
+dragged, so nothing is bound. "Remove binding" in the Node's menu and in the Session rail is inactive and says why. With write access a Linked machine
 binds and removes as here.
 
 ### How it works

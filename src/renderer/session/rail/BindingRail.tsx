@@ -1,9 +1,12 @@
 import type { CSSProperties } from 'react'
+import { shownReason } from '../../../shared/ipc/channels'
 import { bindingReason, bindingTargetLabel, bindingWorkflowOf, resolveBinding, type Binding } from '../../../shared/binding/resolve'
 import { bindingTargetTitle, launchOf, manualOf, removeManualBinding, useManualBindings, useSessionSignals } from '../../binding/store'
 import { useLayout } from '../../canvas/useLayout'
 import { focusEpic } from '../../canvas/sources/epics'
-import { useProjects } from '../../projects/useProjects'
+import { writeAction } from '../../projects/read-only'
+import { useProjects, useReadOnly } from '../../projects/useProjects'
+import { showToast } from '../../toast/toasts'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { setView } from '../navigation'
 import type { RailBlockProps } from './index'
@@ -11,7 +14,8 @@ import type { RailBlockProps } from './index'
 // The Binding in the Session rail (ticket 16): what the Session is bound to — a Ticket or an Epic,
 // with its title — and why: «branch worfy-mvp/07», «ticket claim», «/epic-wave», «manual». A
 // Binding made by hand can be removed here, as from the Node's menu on the Canvas; the automatic
-// one then applies again. "Show on Canvas" centers the Canvas on the Epic's frame.
+// one then applies again; on a read-only screen (worfy-link ticket 25) the button is inactive and says why, as the menu's
+// item is. "Show on Canvas" centers the Canvas on the Epic's frame.
 
 // First in the rail: before the Subagents (20).
 export const order = 10
@@ -45,10 +49,12 @@ export interface BindingCardProps {
   title: string | null
   onShow?: (() => void) | undefined
   onRemove?: (() => void) | undefined
+  /** Why "Remove binding" is inactive: the hint of a read-only screen; null or absent — it is not. */
+  readOnly?: string | null
 }
 
 /** The block for a Binding; exported for tests, which pass their own. */
-export function BindingCard({ binding, title, onShow, onRemove }: BindingCardProps) {
+export function BindingCard({ binding, title, onShow, onRemove, readOnly = null }: BindingCardProps) {
   return (
     <div data-testid="binding-rail">
       <div style={styles.header}>
@@ -77,7 +83,7 @@ export function BindingCard({ binding, title, onShow, onRemove }: BindingCardPro
               {bindingReason(binding)}
             </div>
             {binding.source === 'manual' && onRemove ? (
-              <button type="button" style={styles.remove} onClick={onRemove} data-testid="binding-remove">
+              <button type="button" style={styles.remove} data-testid="binding-remove" {...writeAction(readOnly, () => onRemove())}>
                 Remove binding
               </button>
             ) : null}
@@ -97,6 +103,7 @@ export default function BindingRail({ projectId, nodeId, sessionId, claudeSessio
   const manual = useManualBindings(projectId)
   const signals = useSessionSignals(root, session === null ? [] : [session])
   const { model } = useWorkflow(root)
+  const readOnly = useReadOnly()
   const agent = session === null ? null : { sessionId: session, agentId: null }
   const binding =
     agent === null ? null : resolveBinding(
@@ -107,6 +114,7 @@ export default function BindingRail({ projectId, nodeId, sessionId, claudeSessio
     <BindingCard
       binding={binding}
       title={bindingTargetTitle(binding, model)}
+      readOnly={readOnly}
       onShow={
         binding
           ? () => {
@@ -119,7 +127,7 @@ export default function BindingRail({ projectId, nodeId, sessionId, claudeSessio
         agent
           ? () =>
               void removeManualBinding(projectId, agent).then((error) => {
-                if (error !== undefined) console.error('bindings.remove failed:', error)
+                if (error !== undefined) showToast({ kind: 'error', key: `binding-remove:${agent.sessionId}`, projectId, text: `Could not remove the Binding: ${shownReason('bindings.remove', error)}` })
               })
           : undefined
       }

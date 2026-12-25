@@ -490,8 +490,8 @@ describe('what is typed in Settings → Pipeline stays (worfy-polish ticket 448)
 
   it('tells the Settings window what is not saved: an edit, not a form as it was read, and nothing once it is gone', async () => {
     const { view } = await mount(custom())
-    const { useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
-    const unsaved = () => useSettingsWindow.getState().unsaved !== null
+    const { useSettingsUnsaved } = await import('../../src/renderer/settings/settings-window')
+    const unsaved = () => useSettingsUnsaved.getState().edits !== null
     expect(unsaved()).toBe(false)
     type('CI label', 'Builds')
     expect(unsaved()).toBe(true)

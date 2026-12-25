@@ -4,8 +4,12 @@
 // round of quotes (worfy-polish ticket 102) go back to the tray on this alone: a queue that empties
 // otherwise (Autopilot's Start now keeps it aside for the person's Session, a relaunch hands it over)
 // does not mean its messages will not be sent.
+//
+// «Send queued» of both places goes from here too. A refusal of either is a toast (worfy-polish ticket 448).
 
+import { shownReason } from '../../shared/ipc/channels'
 import { invoke } from '../ipc'
+import { showToast } from '../toast/toasts'
 
 type Listener = (sessionId: string, text: string) => void
 
@@ -22,8 +26,15 @@ export function queuedMessageRemoved(sessionId: string, text: string): void {
  */
 export function removeQueuedMessage(sessionId: string, id: string, text: string): void {
   void invoke('agent.queueRemove', { sessionId, id }).then((result) => {
-    if (!result.ok) console.error('agent.queueRemove failed:', result.error)
+    if (!result.ok) showToast({ kind: 'error', key: `queue-remove:${sessionId}`, text: `Could not remove the queued message: ${shownReason('agent.queueRemove', result.error)}` })
     else if (result.value.removed) queuedMessageRemoved(sessionId, text)
+  })
+}
+
+/** Lets a queue held after Interrupt or a crash go again. */
+export function sendQueued(sessionId: string): void {
+  void invoke('agent.queueSend', { sessionId }).then((result) => {
+    if (!result.ok) showToast({ kind: 'error', key: `queue-send:${sessionId}`, text: `Send queued did not go through: ${shownReason('agent.queueSend', result.error)}` })
   })
 }
 
