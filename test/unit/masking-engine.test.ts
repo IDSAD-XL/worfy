@@ -446,6 +446,9 @@ describe('`pass` and `*_PASS` (worfy-polish ticket 459)', () => {
     [`{ user: 'bob', pass: '${VALUE}' }`, "{ user: 'bob', pass: '\u2039PASSWORD_1\u203a' }"],
     [`{"user":"bob","pass":"${VALUE}"}`, '{"user":"bob","pass":"\u2039PASSWORD_1\u203a"}'],
     [`smtp.pass=${VALUE}`, 'smtp.pass=\u2039PASSWORD_1\u203a'],
+    ['pass: v2.1.0kq', 'pass: \u2039PASSWORD_1\u203a'],
+    ['pass: v2kq', 'pass: \u2039PASSWORD_1\u203a'],
+    ['PASS=v2.1.0', 'PASS=\u2039PASSWORD_1\u203a'],
   ])('hides the value in %s', (text, shown) => {
     expect(mask(text, secrets)).toBe(shown)
   })
@@ -457,6 +460,9 @@ describe('`pass` and `*_PASS` (worfy-polish ticket 459)', () => {
     'pass: 98.5%, fail: 1.5%',
     'pass: 1m20s',
     'pass: 2026-12-25',
+    'pass: 2026-12-25T10:00:00Z',
+    'pass: 2026-12-25T10:00:00.123+02:00, fail: none',
+    'pass: v2.1.0',
     'PASS=12',
     'PASS: test_login2',
     'PASS test/unit/a1.test.ts',

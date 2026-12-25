@@ -73,9 +73,9 @@ as text: `the --client-secret option`.
 
 **The name `pass`.** `DB_PASS`, `smtp.pass` and `pass` name a password as `password` does. The word `pass` of a test report
 or of code is none, and what stands beside it stays: a count, a share, a time or a date (`pass: 12 tests`, `pass=1024`), a
-path of a file, an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit outside a line `NAME=value`,
-`PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` and `if ok: pass`. In an object an agent wrote, a number of up to
-five digits and a text with a space under `pass` stay too.
+path of a file, a version (`pass: v2.1.0`), an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit
+outside a line `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` and `if ok: pass`. In an object an
+agent wrote, a number of up to five digits and a text with a space under `pass` stay too.
 
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.

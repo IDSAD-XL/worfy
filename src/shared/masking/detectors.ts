@@ -321,7 +321,8 @@ function isNameOrFolder(name: string, value: string): boolean {
 const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
 /** What else a check says of itself: `{ pass: 'green', fail: 'failed' }`. */
 const OUTCOME = /^(?:pass(?:ed)?|fail(?:ed|ure)?|skip(?:ped)?|succe(?:ss|eded)|error|warn(?:ing)?|green)$/i
-const FILE_PATH = /\/[^/]*\.[a-z]{1,4}$/
+/** A path of a file, a version (`v2.1.0`), a time of ISO 8601. */
+const FILE_OR_VERSION_OR_TIME = /\/[^/]*\.[a-z]{1,4}$|^v\d{1,3}(?:\.\d{1,4}){1,3}$|^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:?\d\d)?$/
 
 /**
  * Whether `pass` is the word and not the name of `value` (worfy-polish ticket 459): `pass: 1024 tests`, `PASS: test_login2`,
@@ -332,7 +333,7 @@ function isWordPass(name: string, value: string, quoted: boolean, environment: b
   if (!/^pass$/i.test(name)) return false
   if (quoted) return OUTCOME.test(value) || /\?\s*$/.test(before)
   if (COUNT.test(value)) return true
-  return !environment && (name.startsWith('P') || !hasDigit(value) || FILE_PATH.test(value))
+  return !environment && (name.startsWith('P') || !hasDigit(value) || FILE_OR_VERSION_OR_TIME.test(value))
 }
 
 /** The values of assignments to a secret name. Code (`password: string`, `token = await …`) is left alone. */

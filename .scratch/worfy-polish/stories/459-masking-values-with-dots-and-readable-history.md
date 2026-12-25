@@ -12,7 +12,7 @@ Linked machine не получала даже запросов разрешен�
 
 ## 2. Пароль с точкой или скобкой — не код
 
-Code: `src/shared/masking/detectors.ts:428-445` · key lines: 444, 429
+Code: `src/shared/masking/detectors.ts:429-446` · key lines: 445, 430
 
 ```ts
 const CODE_WITH_DIGIT =
@@ -43,18 +43,18 @@ function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: b
 
 ## 3. Имя `pass` и слово `pass`
 
-Code: `src/shared/masking/detectors.ts:331-336` · key lines: 333, 334, 335
+Code: `src/shared/masking/detectors.ts:332-337` · key lines: 334, 335, 336
 
 ```ts
 function isWordPass(name: string, value: string, quoted: boolean, environment: boolean, before = ''): boolean {
   if (!/^pass$/i.test(name)) return false
   if (quoted) return OUTCOME.test(value) || /\?\s*$/.test(before)
   if (COUNT.test(value)) return true
-  return !environment && (name.startsWith('P') || !hasDigit(value) || FILE_PATH.test(value))
+  return !environment && (name.startsWith('P') || !hasDigit(value) || FILE_OR_VERSION_OR_TIME.test(value))
 }
 ```
 
-- Что делает: для имени из одного слова `pass` отличает отчёт и код от пароля: число, итог проверки, путь к файлу, значение без цифры.
+- Что делает: для имени из одного слова `pass` отличает отчёт и код от пароля: число, итог проверки, путь к файлу, версию, время, значение без цифры.
 - Почему здесь: ticket просит скрывать значения под `pass` и `DB_PASS`, если `pass: 12 tests`, `--pass` и `if ok: pass` остаются видимыми.
 - Без него: отчёты test-ов в истории потеряли бы числа и имена test-ов.
 - Требование: [Что происходит и что делаем](../issues/459-masking-values-with-dots-and-readable-history.md#что-происходит-и-что-делаем)
@@ -269,6 +269,7 @@ export function AskProblem({ problem, asIs = null }: { problem: string; asIs?: (
 - Девять изменённых test-файлов против кода main: exit 1, 51 красный test. С исправлением они и `linked-texts.test.ts` с `--repeats 9`: exit 0.
 - 150 test-файлов, которые обращаются к Masking и Needs you: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
 - 61 mutant, 60 красных. Оставшийся меняет только лишнее чтение файла.
+- После review: имя Session на Canvas у Linked machine маскируется заново, когда меняется любая часть таблицы, а не только значения; остаток из вставки держит отдельный test. Четыре mutant-а этих мест красные.
 - Сравнение с кодом main на сгенерированных парах «сообщение и история», в том числе с Masking Off и кусками, скрытыми вручную.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast: полный run делает CI.
 
