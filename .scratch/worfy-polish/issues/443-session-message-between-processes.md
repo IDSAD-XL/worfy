@@ -20,8 +20,10 @@ Source: глубокий review ядра Session (Opus, Fable) и scan composer,
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления, и test на «ровно один раз» для каждого из трёх путей, на Claude Code и на Codex.
-- [ ] Прежние test-ы Session, очереди, Orchestrator-а и Autopilot-а зелёные, mutant-ы красные. `docs/features/sessions.md` говорит то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления, и test на «ровно один раз» для каждого из трёх путей, на Claude Code и на Codex.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 8 test files with new cases exit 0; test/contract/session-message-between-processes.test.ts was red on the unchanged code for each item, on both Vendors · mac - · 3c13dff7b1fd1f00a68828d40a4c2cfc344a911e
+- [x] Прежние test-ы Session, очереди, Orchestrator-а и Autopilot-а зелёные, mutant-ы красные. `docs/features/sessions.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 35 test files of Session, queue, Orchestrator and Autopilot exit 0; 23 mutants of the new rules red; docs/features/sessions.md read against the code · mac - · 3c13dff7b1fd1f00a68828d40a4c2cfc344a911e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
