@@ -600,7 +600,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
   "Change account…" opens the GitHub account step of "Add project": it lists the accounts gh knows with their push
   access and marks the Profile's account while gh lists it. Loading the list changes nothing; only an account picked
-  there sets the account and its finish, and Save waits while the accounts load. The review lenses, the ticket lenses and the skills allowed
+  there sets the account and its finish, and Save waits while the accounts load. When they cannot be read, the step gives
+  the reason and says "Nothing changes: the GitHub account and the finish stay as they are." The review lenses, the ticket lenses and the skills allowed
   stay absent when the Profile does not have them and they are left empty; one it has, emptied, is written as an empty
   list, which for the skills allowed means "none". "MCP servers" of a Profile without the list shows the default servers
   its Sessions get, `plugin_worfy_qmd` and `worfy-canvas`: left as it is, the list stays absent, a name typed after them

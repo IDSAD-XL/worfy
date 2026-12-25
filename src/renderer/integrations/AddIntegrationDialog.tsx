@@ -142,6 +142,12 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   // Words main is adding are no edit to lose: the Integration goes on without the window (onLate).
   const question = useDiscardQuestion({ edited: typed === 'unsent', onClose })
 
+  const toCatalogue = (): void => {
+    // The window stays, so the question ends here.
+    question.answerByEdit()
+    setStep({ kind: 'catalogue' })
+  }
+
   const search = useRef<HTMLInputElement>(null)
   const lists = useRef<HTMLDivElement>(null)
   // Back from a form by «← Catalogue», whose button is gone with the focus. On opening the Dialog moves it (initialFocus).
@@ -174,7 +180,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
     >
       <div className="w-int-dialog__head">
         {(step.kind === 'form' && preset === undefined) || step.kind === 'claude-ai' ? (
-          <Button quiet onClick={() => question.leave(() => setStep({ kind: 'catalogue' }))}>
+          <Button quiet onClick={() => question.leave(toCatalogue)}>
             ← Catalogue
           </Button>
         ) : null}

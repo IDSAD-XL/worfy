@@ -59,6 +59,12 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
     if (document.activeElement === document.body) nav.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus()
   }, [section])
 
+  const discardEdits = (): void => {
+    // The window may stay, on another section: the question ends here.
+    answerByEdit()
+    discard()
+  }
+
   const moveTo = (next: number): void => {
     const target = sections[next]
     if (target === undefined) return
@@ -118,7 +124,7 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
       </div>
       <div className="w-settings__footer">
         {asking ? (
-          <DiscardQuestion onKeep={keep} onDiscard={discard} />
+          <DiscardQuestion onKeep={keep} onDiscard={discardEdits} />
         ) : (
           <button ref={cancelButton} type="button" className="w-action w-action--primary" data-testid="settings-close" onClick={closeSettings}>
             Close

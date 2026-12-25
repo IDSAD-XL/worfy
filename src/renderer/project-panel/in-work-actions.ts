@@ -7,8 +7,9 @@ import { currentLayout } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
 import { openPipelineOf } from '../pipeline/open'
 import { projectsNow } from '../projects/useProjects'
-import { nodeSession, openOrchestrator, openSession, setView } from '../session/navigation'
+import { nodeSession, openSession, setView } from '../session/navigation'
 import { markSubagent } from '../session/rail/marked-subagent'
+import { goToOrchestrator } from './go-to-orchestrator'
 import { sessionNodeOf } from './in-work-sources'
 import { chooseTab } from './tab'
 
@@ -49,10 +50,6 @@ export function inWorkActions(projectId: string): InWorkActions {
     },
     // The Orchestrator is the conversation beside the panel: it is opened (started again if it stopped) and sent
     // nothing, as the Canvas's label does (canvas/overlays/FirstEpic.tsx); the person names the first goal.
-    planFirstEpic: () => {
-      void openOrchestrator(projectId).then((refused) => {
-        if (refused !== undefined) console.error('orchestrator.open failed:', refused)
-      })
-    },
+    planFirstEpic: () => goToOrchestrator(projectId),
   }
 }

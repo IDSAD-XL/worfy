@@ -384,6 +384,23 @@ describe('the GitHub account step', () => {
     expect(radios.map(isTicked)).toEqual([false, false, false])
   })
 
+  // worfy-polish ticket 448: "Edit profile" keeps the account and the finish as written, whatever the read of gh gave.
+  it.each<[string, unknown]>([
+    ['main refused the read', { ok: false, error: 'gh timed out' }],
+    ['gh failed', { ok: true, value: { status: 'failed', reason: 'gh timed out' } }],
+    ['gh is missing', { ok: true, value: { status: 'no-gh', reason: 'gh was not found' } }],
+    ['no origin is on GitHub', { ok: true, value: NO_ORIGIN }],
+  ])('where only a person picks, %s: it says that nothing changes, not that the Project gets no account', async (_name, answer) => {
+    ipc.invoke.mockResolvedValue(answer)
+    const onChoose = vi.fn()
+    render(<GithubAccount root="/repos/shop" disabled={false} pickOnly onChoose={onChoose} onBusy={() => undefined} onFirstRun={() => undefined} />)
+    const step = screen.getByTestId('connect-github')
+    await vi.waitFor(() => expect(within(step).queryByTestId('connect-github-loading')).toBeNull())
+    expect(step.textContent).toContain('Nothing changes: the GitHub account and the finish stay as they are.')
+    expect(step.textContent).not.toMatch(/local finish/u)
+    expect(onChoose).not.toHaveBeenCalled()
+  })
+
   it('Connect waits for the accounts', async () => {
     let answer: (step: GithubAccountsStep) => void = () => undefined
     await toForm([], new Promise<GithubAccountsStep>((resolve) => (answer = resolve)))

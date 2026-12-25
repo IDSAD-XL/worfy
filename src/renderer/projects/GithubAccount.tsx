@@ -43,7 +43,8 @@ export interface GithubAccountProps {
   initial?: string | null
   /**
    * Only the person's pick goes to `onChoose`, never a load: "Edit profile" changes a written Profile, where a
-   * load that found gh signed out or the account unknown would replace its account and finish unasked. The
+   * load that found gh signed out or the account unknown would replace its account and finish unasked; when the
+   * accounts cannot be read, the step says that nothing changes (worfy-polish ticket 448). The
    * highlighted row is then the account as written (none when gh does not list it). Left out: every load too.
    */
   pickOnly?: boolean
@@ -132,6 +133,8 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
   }
   const busy = load.kind === 'loading'
 
+  /** What the Project gets without the accounts: "Edit profile" changes nothing, "Add project" connects without one. */
+  const without = (words: string): string => (pickOnly ? 'Nothing changes: the GitHub account and the finish stay as they are.' : words)
   let content
   if (load.kind === 'loading') {
     content = (
@@ -148,7 +151,7 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
         <p role="alert" style={styles.error} data-testid="connect-github-error">
           {load.kind === 'error' ? load.reason : step?.status === 'failed' ? step.reason : ''}
         </p>
-        <p style={styles.secondary}>Without the accounts the Project gets no account and the local finish.</p>
+        <p style={styles.secondary}>{without('Without the accounts the Project gets no account and the local finish.')}</p>
       </>
     )
   } else if (step?.status === 'no-origin') {
@@ -157,7 +160,7 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
         <p style={styles.secondary} data-testid="connect-github-no-origin">
           {step.reason}
         </p>
-        <p style={styles.secondary}>No account is needed: Tickets close with the local finish.</p>
+        <p style={styles.secondary}>{without('No account is needed: Tickets close with the local finish.')}</p>
       </>
     )
   } else if (step?.status === 'no-gh') {
@@ -166,7 +169,7 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
         <p role="alert" style={styles.error} data-testid="connect-github-no-gh">
           {step.reason}
         </p>
-        <p style={styles.secondary}>The Project can be connected without an account, with the local finish.</p>
+        <p style={styles.secondary}>{without('The Project can be connected without an account, with the local finish.')}</p>
       </>
     )
   } else if (step?.status === 'accounts') {

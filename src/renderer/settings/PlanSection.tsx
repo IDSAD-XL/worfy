@@ -71,6 +71,12 @@ export function PlanOffer({ root }: PlanOfferProps) {
     }
   }, [root, generation])
 
+  /** Reload after a conflict: the Profile is read again, and what the last Apply said of the one before goes. */
+  const reload = (): void => {
+    setOutcome(null)
+    setGeneration((count) => count + 1)
+  }
+
   if (read === undefined) return <p style={styles.lead}>Reading the plan…</p>
   if ('error' in read) {
     return (
@@ -150,7 +156,7 @@ export function PlanOffer({ root }: PlanOfferProps) {
       {outcome?.kind === 'conflict' ? (
         <div style={{ ...styles.actions, marginTop: 'var(--space-2)' }} role="alert" data-testid="plan-conflict">
           <span style={{ ...styles.problem, margin: 0 }}>{CHANGED_SINCE_READ}</span>
-          <button type="button" className="w-action" onClick={() => setGeneration((count) => count + 1)} data-testid="plan-reload">
+          <button type="button" className="w-action" onClick={reload} data-testid="plan-reload">
             Reload
           </button>
         </div>

@@ -119,7 +119,8 @@ The questions and permission requests come first, the oldest first. Update first
 open; the other lines lead to their view or Session. A Session's question and its permission request open as the
 Session's own card and are answered the same way as in that Session. An Ask of the Orchestrator itself is one line, and a
 click scrolls the conversation to its card, so the same question is never drawn twice on one screen; its Ask without a
-card (its Session in error) opens the Orchestrator, which is started again if it is down.
+card (its Session in error) opens the Orchestrator, which is started again if it is down. When worfy cannot open it, a
+toast says why.
 
 **The Ask you are at stays open.** Without a choice of yours the first Ask answered in the panel is the open one, and a
 question that comes first takes its place. A click on a line is your choice, and so is the focus or an input in the open

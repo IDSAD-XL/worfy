@@ -49,14 +49,10 @@ export function useDiscardQuestion({ edited, onClose }: { edited: boolean; onClo
     else ask(null)
   }
   const leave = (way: () => void): void => ask(way)
+  const discard = (): void => (asked.current ?? onClose)()
   const answerByEdit = (): void => {
     askedFrom.current = null
     setAsking(false)
-  }
-  // The question is over whatever the way out leaves on screen: the Settings window stays, on another section.
-  const discard = (): void => {
-    answerByEdit()
-    ;(asked.current ?? onClose)()
   }
   return { asking, close, leave, discard, keep, answerByEdit, cancelButton }
 }
