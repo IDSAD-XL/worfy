@@ -81,6 +81,7 @@ import { deliverRestart, NodeGoneError, queueAlone, type RestartMark } from './c
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
+import { ScheduledTurnRefused } from './session/process'
 
 export interface NodeSessionsDeps {
   layout: {
@@ -792,7 +793,7 @@ export class NodeSessions {
    * keeps the model as its pick, so a person who takes the Session over keeps it too.
    * `start.events` gets each event of the Session before the windows do. Answers the Node, the live Session and the
    * give-back: the Session attended from then on, in the Node's own picks (Session.becomeAttended). Throws, leaving the
-   * Node closed with the reason, when the Session cannot start.
+   * Node closed with the reason, when the Session cannot start or refuses the message (ScheduledTurnRefused).
    */
   startScheduled(projectId: string, start: ScheduledStart): { nodeId: string; session: Session; giveBack(): Promise<void> } {
     this.deps.projectPath(projectId)
@@ -809,9 +810,7 @@ export class NodeSessions {
     const nodeId = created.id
     this.deps.settings.write(projectId, nodeId, { ...DEFAULT_SETTINGS, model: start.model })
     this.launch(projectId, nodeId, start.cwd, undefined, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
-    const session = this.runs.get(nodeId)?.session
-    if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text, [], { own: true })
+    const session = this.scheduledTurn(nodeId, start.text)
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 
@@ -836,10 +835,26 @@ export class NodeSessions {
     if (project !== null && !sameSessionAccount(recorded, project, start.vendor)) throw new Error(RESUME_LABELS.account)
     const account = project === null ? null : continuedSessionAccount(recorded, project)
     this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
+    const session = this.scheduledTurn(nodeId, start.text)
+    return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
+  }
+
+  /**
+   * Gives the Session a scheduled run just started on `nodeId` its message. One that refuses it is closed, as no turn of the
+   * run would come: ScheduledTurnRefused.
+   */
+  private scheduledTurn(nodeId: string, text: string): Session {
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text, [], { own: true })
-    return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
+    try {
+      session.send(text, [], { own: true })
+    } catch (error) {
+      session.close()
+      const refused = new ScheduledTurnRefused(error, session.exited())
+      this.setView({ ...this.view(nodeId), state: 'closed', error: refused.message })
+      throw refused
+    }
+    return session
   }
 
   private launch(

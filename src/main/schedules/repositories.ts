@@ -20,9 +20,11 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { INSIDE_ANOTHER, NEEDS_COMMIT, NEEDS_GIT, type SchedulePlace } from '../../shared/schedules/acceptance'
 import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { localName } from '../changes/base'
 import { removeTreeAsync } from '../storage/remove'
 import { profileRunner, readResolvedProfile, type ProfileEnv, type ProfileMissRead, type ProfileRunner, type ResolvedProfile } from '../workflow/profile'
 import type { KeptWorktrees, RunWorktrees } from './run'
+import { ServerFailed } from './reach'
 import { sameSpelling, straightBelow } from './same-folder'
 
 /** Whether a worktree went; `branch kept`: it did, its branch did not. */
@@ -59,13 +61,18 @@ export interface RepositoryGit extends Pick<RunWorktrees, 'isRepository' | 'remo
 /** The repositories the Project's Profile names, by their folders; `none`: it names none, for `reason`, else the read failed. */
 export type ListedRepositories = { ok: true; paths: readonly string[] } | { ok: false; none: boolean; reason: string }
 
-/**
- * The repositories the Profile names (`_resolved.repos`, readResolvedProfile), by `read`, which `fresh` asks to take the
- * environment of the scripts again: once, when the failure points at it.
- */
-export async function profileRepositories(read: (fresh: boolean) => Promise<{ ok: true; profile: ResolvedProfile } | ProfileMissRead>): Promise<ListedRepositories> {
+/** One read of the Profile (readResolvedProfile); `fresh`: with the environment of the scripts taken again. */
+type ProfileRead = (fresh: boolean) => Promise<{ ok: true; profile: ResolvedProfile } | ProfileMissRead>
+
+/** The Profile by `read`, asked again, `fresh`, once when the failure points at the environment. */
+async function profileBy(read: ProfileRead): ReturnType<ProfileRead> {
   const first = await read(false)
-  const answer = !first.ok && first.miss === 'failed' && first.environment ? await read(true) : first
+  return !first.ok && first.miss === 'failed' && first.environment ? read(true) : first
+}
+
+/** The repositories the Profile names (`_resolved.repos`), by `read`. */
+export async function profileRepositories(read: ProfileRead): Promise<ListedRepositories> {
+  const answer = await profileBy(read)
   return answer.ok ? { ok: true, paths: answer.profile.repos.map(({ path }) => path) } : { ok: false, none: answer.miss === 'none', reason: answer.reason }
 }
 
@@ -82,6 +89,46 @@ export function readProfileRepositories(root: string, home: string, envOf: (fres
       })
     return readResolvedProfile({ root, claudeHome: home, env, run, log: () => undefined })
   })
+}
+
+/** A branch on the server of a remote. */
+export interface BasePlace {
+  remote: string
+  branch: string
+}
+
+/**
+ * The branches `base`, a `worktree.base`, may stand for in a clone with `remotes`: `origin/develop` and `develop` are the one
+ * of origin. `upstream/dev`, with a remote `upstream`, is a branch of origin with that whole name or else `dev` of upstream, in
+ * this order (`harness/bin/land` takes the remote alone). Of two remotes that fit, the longer name.
+ */
+export function basePlaces(base: string, remotes: readonly string[]): [BasePlace, BasePlace?] {
+  const own: BasePlace = { remote: 'origin', branch: localName(base) }
+  const name = base.trim().replace(/^refs\/remotes\//u, '')
+  const [remote] = remotes.filter((each) => name.startsWith(`${each}/`) && name.length > each.length + 1).sort((a, b) => b.length - a.length)
+  if (remote === undefined || remote === 'origin') return [own]
+  const other: BasePlace = { remote, branch: name.slice(remote.length + 1) }
+  // Written in full it is that remote's, and no branch of origin.
+  return name === base.trim() ? [own, other] : [other]
+}
+
+/**
+ * The branch a run in the Project of one repository at `root` starts from by its Profile (worfy-polish ticket 430):
+ * `worktree.base` as it is written, which basePlaces reads by the remotes of the clone; null when the Profile names no
+ * branch, and where there is no Profile, no Harness among them. Rejects when the Profile is there and could not be read:
+ * which branch it names is then not known.
+ */
+export async function readBaseBranch(root: string, home: string, envOf: (fresh: boolean) => Promise<ProfileEnv>, runner: typeof profileRunner = profileRunner): Promise<string | null> {
+  const answer = await profileBy(async (fresh) => {
+    const env = await envOf(fresh)
+    return readResolvedProfile({ root, claudeHome: home, env, run: runner(home, env), log: () => undefined })
+  })
+  if (!answer.ok) {
+    if (answer.miss === 'none') return null
+    throw new Error(`the Profile, which may name the branch to start from, could not be read: ${answer.reason}`)
+  }
+  const base = answer.profile.mainBranch?.trim() ?? ''
+  return localName(base) === '' ? null : base
 }
 
 /** The repositories of a run, or why there is no run: `gone` — the Project has none to run in, and its Schedule pauses. */
@@ -226,13 +273,19 @@ async function left(folder: string | null, branch: string | null, repositories: 
 
 /** The worktrees of a run over several repositories, by `git`; `listed` reads the Project's repositories at each start. */
 export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: (root: string) => Promise<ListedRepositories> }): SeveralWorktrees {
-  /** Runs `work` in every repository at once and waits for all; throws with the first that failed, by its name. */
+  /**
+   * Runs `work` in every repository at once and waits for all; throws with the first that failed, by its name. A ServerFailed
+   * only when nothing but the servers failed: any other failure is named before it.
+   */
   const inEach = async <T>(repositories: readonly RunRepository[], work: (each: RunRepository) => Promise<T>): Promise<T[]> => {
     const done = await Promise.allSettled(repositories.map(work))
-    return done.map((each, n) => {
-      if (each.status === 'fulfilled') return each.value
-      throw new Error(`${repositories[n]?.repository ?? ''}: ${messageOf(each.reason)}`)
-    })
+    const failures = done.flatMap((each, n) => (each.status === 'fulfilled' ? [] : [{ reason: each.reason as unknown, repository: repositories[n]?.repository ?? '' }]))
+    const failure = failures.find(({ reason }) => !(reason instanceof ServerFailed)) ?? failures[0]
+    if (failure !== undefined) {
+      const words = `${failure.repository}: ${messageOf(failure.reason)}`
+      throw failure.reason instanceof ServerFailed ? new ServerFailed(words) : new Error(words)
+    }
+    return done.flatMap((each) => (each.status === 'fulfilled' ? [each.value] : []))
   }
 
   return {

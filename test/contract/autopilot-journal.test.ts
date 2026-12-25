@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
+import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readAlive, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
 import { JOURNAL_EVENT_KINDS, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { removeTestTree } from '../remove'
@@ -399,6 +399,35 @@ describe('a stop the run cannot write to its journal (audit-2026-12-21 ticket 09
     await run.write(run.runs.get(FAULT_PROJECT), { kind: 'session-error', session: null, message: 'lost' })
     expect(h.kinds(1)).not.toContain('session-error')
     expect((await h.autopilot.forceStop(FAULT_PROJECT)).message).toBeNull()
+  })
+})
+
+describe('the mark that a run is alive (worfy-polish ticket 444)', () => {
+  it('says the time of the last mark beside the journal, and is neither a line nor a run', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    expect(await readAlive(journal.run)).toBeNull()
+    await journal.alive()
+    await journal.alive()
+    expect(await readAlive(journal.run)).toBe(new Date(T0 + 2000).toISOString())
+    expect(rawLines(journal.file)).toHaveLength(1)
+    expect(readdirSync(journalDir()).sort()).toEqual([`${journal.run}.alive`, `${journal.run}.jsonl`])
+    expect((await listRuns(PROJECT)).map((each) => each.run)).toEqual([journal.run])
+  })
+
+  it('goes with the run-stopped of the run, also when it was asked just before, and is not made again after it', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    void journal.alive()
+    const stopped = journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    await journal.alive()
+    await stopped
+    expect(readdirSync(journalDir())).toEqual([`${journal.run}.jsonl`])
+  })
+
+  it('one that is no time says nothing; a name that is not a run id is refused', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    writeFileSync(join(journalDir(), `${journal.run}.alive`), '')
+    expect(await readAlive(journal.run)).toBeNull()
+    await expect(readAlive('../x')).rejects.toThrow('not a run id')
   })
 })
 

@@ -303,6 +303,21 @@ describe('Record owner check (worfy-acceptance ticket 03)', () => {
     }
   })
 
+  it("ends the default command with the hash of the item's text, and leaves a template of the owner's own as it is (worfy-polish ticket 457)", () => {
+    const itemHash = '7f5f00f1199c4532'
+    const text = (template: string) => {
+      const state = ownerCheckState({ template, decision: { ...decision, itemHash } })
+      return state.enabled ? state.text.split('\n')[0] : state.reason
+    }
+    expect(text(OWNER_CHECK)).toBe(`/worfy:owner-check worfy-acceptance 03 2 pass mac stable 3f2a1b9c ${itemHash}`)
+    expect(text(`  ${OWNER_CHECK} `)).toBe(`/worfy:owner-check worfy-acceptance 03 2 pass mac stable 3f2a1b9c ${itemHash}`)
+    // The owner's own skill or words would get a word they do not know.
+    expect(text('/my-check {epic} {NN} {item} {verdict} {sha}')).toBe('/my-check worfy-acceptance 03 2 pass 3f2a1b9c')
+    expect(text(`${OWNER_CHECK} please`)).toBe('/worfy:owner-check worfy-acceptance 03 2 pass mac stable 3f2a1b9c please')
+    // The default itself names no such word: a worfy of an earlier build on a Linked machine reads the settings too.
+    expect(unknownPlaceholders(defaultActionTemplates('plugin').ownerCheck)).toEqual([])
+  })
+
   it('is refused with the reason when the template is empty (the old Harness has no owner-check skill) or does not render', () => {
     expect(ownerCheckState({ template: defaultActionTemplates('legacy').ownerCheck, decision })).toStrictEqual({ enabled: false, reason: 'Set the Record owner check template in Project settings' })
     expect(ownerCheckState({ template: '/worfy:owner-check {epic} {NN} {item} {tickets}', decision })).toStrictEqual({ enabled: false, reason: '{tickets} has no value in Record owner check' })

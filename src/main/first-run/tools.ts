@@ -23,6 +23,8 @@ export interface ToolRun {
   stderr: string
   /** Not on the PATH, or not executable. */
   missing: boolean
+  /** It gave no answer within the time limit: that says nothing about the tool. */
+  timedOut?: true
 }
 
 /** The extensions windowsProgram looks for, in the order of PATHEXT (`.COM;.EXE;.BAT;.CMD;…` by default). */
@@ -122,7 +124,7 @@ export function runTool(
       settle({ code: typeof code === 'number' ? code : null, stdout, stderr: stderr || error.message, missing: false })
     })
     const timer = setTimeout(() => {
-      settle({ code: null, stdout: '', stderr: `${name} did not answer within ${Math.round(timeoutMs / 1000)} s`, missing: false })
+      settle({ code: null, stdout: '', stderr: `${name} did not answer within ${Math.round(timeoutMs / 1000)} s`, missing: false, timedOut: true })
       kill(child, platform, env)
     }, timeoutMs)
   })

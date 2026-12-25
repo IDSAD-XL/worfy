@@ -2,7 +2,9 @@
 // its data folder (ADR-0005), next to `first-run.json`. Ticket 05 keeps the Demo project there
 // (`demo`); ticket 06 adds whether the user was new or existing, whether the section shows, the
 // steps marked with their times, whether a rework round was seen and whether the notice was shown;
-// ticket 09, the hints of the demo's Stages already shown (`hintsSeen`, not in the snapshot).
+// ticket 09, the hints of the demo's Stages already shown (`hintsSeen`, not in the snapshot);
+// worfy-polish ticket 454, the folder of a demo whose creation has not ended (`creatingDemo`, not in
+// the snapshot either).
 //
 // The file goes through src/main/storage/json-file.ts: the write is atomic (a temporary file renamed
 // over the target), and a file that does not read is set aside and the state starts empty. Keys
@@ -35,8 +37,20 @@ export { demoCostSchema, demoRecordSchema, type DemoCost, type DemoRecord } from
 
 export const GETTING_STARTED_FILE = 'getting-started.json'
 
+/** What the creation put into the demo's folder (contentOf of demo.ts). */
+const demoContentSchema = z.object({ entries: z.number().int().nonnegative(), bytes: z.number().int().nonnegative(), digest: z.string().min(1) })
+export type DemoContent = z.infer<typeof demoContentSchema>
+
+/**
+ * A creation of the demo that has not ended: the folder it made, and what it put there. Left behind
+ * when worfy was closed in the middle.
+ */
+const creatingDemoSchema = z.object({ path: z.string().min(1), content: demoContentSchema })
+export type CreatingDemo = z.infer<typeof creatingDemoSchema>
+
 const fileSchema = z.looseObject({
   demo: z.unknown().optional(),
+  creatingDemo: z.unknown().optional(),
   user: z.unknown().optional(),
   section: z.unknown().optional(),
   steps: z.unknown().optional(),
@@ -106,14 +120,32 @@ export class GettingStartedState {
     return this.demoOf(readJsonFile(this.file, fileSchema))
   }
 
-  /** Sets the Demo project's record (null: none) and keeps the rest of the file. */
+  /**
+   * Sets the Demo project's record (null: none) and keeps the rest of the file. The creation that
+   * was under way has ended with it: one write, so a cut leaves one of the two, never both.
+   */
   setDemo(record: DemoRecord | null): void {
-    // Nothing to drop: no file is written, so a rolled-back creation leaves none behind.
+    // Nothing to drop: no file is written.
     if (record === null && readJsonFile(this.file, fileSchema)?.demo === undefined) return
     this.update((file) => {
       const rest: StateFile = { ...file }
       delete rest.demo
+      delete rest.creatingDemo
       return record === null ? rest : { ...rest, demo: demoRecordSchema.parse(record) }
+    })
+  }
+
+  /** The creation of a demo that has not ended, or null. Writes nothing. */
+  creatingDemo(): CreatingDemo | null {
+    return creatingDemoSchema.safeParse(readJsonFile(this.file, fileSchema)?.creatingDemo).data ?? null
+  }
+
+  /** Records that a demo is being created in `creating.path`, before its Profile is written; null: no longer. */
+  setCreatingDemo(creating: CreatingDemo | null): void {
+    this.update((file) => {
+      const rest: StateFile = { ...file }
+      delete rest.creatingDemo
+      return creating === null ? rest : { ...rest, creatingDemo: creatingDemoSchema.parse(creating) }
     })
   }
 

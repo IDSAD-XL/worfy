@@ -299,6 +299,67 @@ describe('the Work track of a Project', () => {
     expect(view.facts.some((fact) => fact.kind === 'wait' && fact.start === '2026-03-05T14:10:00.000Z')).toBe(false)
   })
 
+  // worfy-polish ticket 449: a Run over a queue is on its second Epic and later ones too, and each Wave is of its own.
+  describe('a Run over a queue of Epics, on its second one', () => {
+    const run = makeRunId(new Date('2026-03-05T14:00:00.000Z'), 'dddddd')
+    const D = 'd0d0d0d0-0000-4000-8000-000000000449'
+    /** The Autopilot of the app: its state names the Epic it works on now, the second of the queue. */
+    const onSecond = { running: (projectId: string, epic: string) => projectId === PROJECT && epic === 'f' }
+
+    beforeEach(async () => {
+      const head = { run, project: PROJECT }
+      const events = [
+        { ...head, epic: 'e', at: '2026-03-05T14:00:00.000Z', kind: 'run-started', epics: ['e', 'f'] },
+        { ...head, epic: 'e', at: '2026-03-05T14:00:01.000Z', kind: 'wave-started', wave: 1, tickets: ['07'] },
+        { ...head, epic: 'e', at: '2026-03-05T15:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['07'] },
+        { ...head, epic: 'e', at: '2026-03-05T15:00:01.000Z', kind: 'epic-finished', outcome: 'done' },
+        { ...head, epic: 'f', at: '2026-03-05T15:00:02.000Z', kind: 'epic-started', index: 2, of: 2 },
+        { ...head, epic: 'f', at: '2026-03-05T15:00:03.000Z', kind: 'wave-started', wave: 1, tickets: ['03'], session: D },
+        { ...head, epic: 'f', at: '2026-03-05T16:00:00.000Z', kind: 'run-suspended', cause: 'update', wave: 1, tickets: ['03'], wait: null },
+        { ...head, epic: 'f', at: '2026-03-05T16:03:00.000Z', kind: 'run-continued', after: 'update' },
+      ]
+      await writeFile(join(data, 'autopilot', `${run}.jsonl`), events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
+      await marker('f-wave-20260305T150010Z', [['2026-03-05T15:00:10Z', 'wave-started', '03']])
+      await session(D, repo, '2026-03-05T15:10:00.000Z', '2026-03-05T15:20:00.000Z')
+    })
+
+    it('goes on, and so does its open Wave', async () => {
+      const view = await service(onSecond).read(PROJECT, WEEK, { wait: true })
+      expect(view.facts.filter((fact) => fact.id === `run:${run}` || fact.id === `wave:${run}:2`).map((fact) => [fact.kind, fact.end, fact.outcome])).toEqual([
+        ['run', null, null],
+        ['wave', null, null],
+      ])
+      // Autopilot on another Epic, or on none: the Run is over at its last line.
+      const over = await service({ running: (_projectId, epic) => epic === 'g' }).read(PROJECT, WEEK, { wait: true })
+      expect(over.facts.find((fact) => fact.id === `run:${run}`)).toMatchObject({ end: '2026-03-05T16:03:00.000Z', outcome: 'stopped' })
+    })
+
+    it('gives each Wave its own Epic, the turns in it that one too, and draws a Wave with a marker once', async () => {
+      const view = await service(onSecond).read(PROJECT, WEEK, { wait: true })
+      expect(() => workTrackViewSchema.parse(view)).not.toThrow()
+      const start = '2026-03-05T14:00:00.000Z'
+      expect(view.facts.filter((fact) => fact.kind === 'wave' && fact.start >= start).map((fact) => [fact.source, fact.epic, fact.ticket])).toEqual([
+        ['journal', 'e', '07'],
+        ['journal', 'f', '03'],
+      ])
+      expect(view.facts.find((fact) => fact.kind === 'wait' && fact.start >= start)).toMatchObject({ title: 'restart (update)', epic: 'f' })
+      // The hours: the Wave of `f` up to now; `e` has its own two Waves and the one sent by hand.
+      const hours = new Map(view.summary.byEpic.map(({ epic, ms }) => [epic, ms]))
+      expect(hours.get('f')).toBe(NOW - Date.parse('2026-03-05T15:00:03.000Z'))
+      expect(hours.get('e')).toBe(Date.parse('2026-03-04T10:00:00.000Z') - Date.parse('2026-03-04T08:00:01.000Z') + 2 * 3_600_000 + 3_599_000)
+      const turn = view.facts.find((fact) => fact.kind === 'turn' && fact.session === D)
+      expect(turn?.parent).toBe(`wave:${run}:2`)
+    })
+
+    it('gives a Wave with no Tickets the Epic its line names', async () => {
+      const path = join(data, 'autopilot', `${run}.jsonl`)
+      const wave = { run, project: PROJECT, epic: 'f', at: '2026-03-05T17:00:00.000Z', kind: 'wave-started', wave: 2, tickets: [] }
+      await writeFile(path, (await readFile(path, 'utf8')) + formatJournalLine(wave as JournalEvent))
+      const view = await service(onSecond).read(PROJECT, WEEK, { wait: true })
+      expect(view.facts.find((fact) => fact.id === `wave:${run}:3`)).toMatchObject({ kind: 'wave', epic: 'f' })
+    })
+  })
+
   it('changes no file in the Claude home, the Harness home or the repository (ADR-0005)', async () => {
     const snapshot = async (): Promise<string[]> => {
       const entries = await readdir(base, { recursive: true, withFileTypes: true })

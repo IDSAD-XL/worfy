@@ -16,7 +16,7 @@ import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { SESSION_SETTINGS_FILE, SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { GIT_IDENTITY_COMMANDS } from '../../src/main/first-run/checks'
-import { DEMO_PROFILE, DemoCreator, demoGit, gateRegistryRepos, type DemoDeps } from '../../src/main/getting-started/demo'
+import { DEMO_PROFILE, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type DemoDeps } from '../../src/main/getting-started/demo'
 import { demoTemplate } from '../../src/main/getting-started/demo-template'
 import { GETTING_STARTED_FILE, GettingStartedState } from '../../src/main/getting-started/state'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -156,16 +156,19 @@ async function app(options: Options = {}) {
     projects,
     openOrchestrator: options.open ? options.open(realOpen) : realOpen,
     state,
+    // What a creation cut short left is removed in test/contract/getting-started-remove.test.ts.
+    removeUnfinished: () => Promise.reject(new Error('nothing unfinished in this test')),
     registeredRepos: gateRegistryRepos(() => join(harnessHome, 'gate')),
+    profileName,
     progress: (step) => progress.push(step),
-  }))
+  }), new DemoQueue())
 
   const { gettingStartedHandlers } = await import('../../src/main/ipc/getting-started')
   const { registerIpc } = await import('../../src/main/ipc/index')
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   await registerIpc(
     { handle: (name, listener) => handlers.set(name, listener) },
-    { modules: { './getting-started.ts': () => Promise.resolve(gettingStartedHandlers(() => creator.create())) }, isTrustedSender: (url) => url === APP_URL },
+    { modules: { './getting-started.ts': () => Promise.resolve(gettingStartedHandlers(() => creator.create(() => Promise.resolve(false)))) }, isTrustedSender: (url) => url === APP_URL },
   )
   const createDemo = async (): Promise<CreateDemoResult> => {
     const listener = handlers.get(`${IPC_CHANNEL_PREFIX}gettingStarted.createDemo`)
@@ -267,7 +270,7 @@ describe('gettingStarted.createDemo', () => {
         ? real(args, stdin)
         : Promise.resolve({ code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', kind: 'write', message: 'the disk is full' }] }), stderr: 'the disk is full' })
     writeFileSync(join(home, 'keep.txt'), 'mine\n')
-    const { createDemo, projectsFile } = await app({ connect: failing })
+    const { createDemo, projectsFile, state } = await app({ connect: failing })
 
     const result = await createDemo()
 
@@ -278,7 +281,8 @@ describe('gettingStarted.createDemo', () => {
     expect(readFileSync(join(home, 'keep.txt'), 'utf8')).toBe('mine\n')
     expect(existsSync(profileDir())).toBe(false)
     expect(existsSync(join(data, 'projects.json')) ? projectsFile().projects : []).toEqual([])
-    expect(existsSync(join(data, GETTING_STARTED_FILE))).toBe(false)
+    expect(state.demo()).toBeNull()
+    expect(state.creatingDemo()).toBeNull()
   })
 
   it('rolls back what it did when the Orchestrator does not open: the Profile removed, the Project out of the list, no folder', async () => {

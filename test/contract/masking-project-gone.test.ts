@@ -5,7 +5,7 @@
 // (test/setup-contract.ts). Where a Linked machine reads the Session: src/main/agent/client-events.ts.
 // The key is put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ import type { Session, SessionRegistry } from '../../src/main/agent/session'
 import type { StoredProject } from '../../src/main/projects/store'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
 vi.mock('electron', () => ({
@@ -80,7 +81,8 @@ const start = (registry: SessionRegistry, cwd: string, resume?: string, vendor: 
   return session
 }
 
-const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'))
+const UNTIL = { timeout: ms(10_000) }
+const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
 
 /** Saves a table with KEY in it for the conversation `id`, as a Session masked before the restart left it. */
 async function savedTable(id: string, vendor: 'claude' | 'codex' = 'claude'): Promise<void> {
@@ -126,7 +128,7 @@ describe('a live Session whose Project leaves the list', () => {
     const messages = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
     const say = async (count: number): Promise<string> => {
       session.send(TEXT)
-      await vi.waitFor(() => expect(messages()).toHaveLength(count))
+      await vi.waitFor(() => expect(messages()).toHaveLength(count), UNTIL)
       await idle(session)
       return messages()[count - 1]!
     }
@@ -229,6 +231,34 @@ describe('a live Session whose Project leaves the list', () => {
     ;(await projects()).remove(inner.id)
     // The own words of both count.
     expect(session.agentText(TEXT)).toBe(`Tell ‹WORD_1› at ${EMAIL} the key ‹API_KEY_1›`)
+  })
+
+  it.each(['its own', 'the one around it'])('lacks the own words of %s when they are lost, and says what the person can do (worfy-polish ticket 437)', async (whose) => {
+    const around = await listed(repo, SECRETS, ['Osprey'])
+    const inner = await listed(repository('repo', 'inner'), SECRETS)
+    const lost = whose === 'its own' ? inner : around
+    writeFileSync(join(root, 'data', 'masking', 'store.json'), JSON.stringify({ version: 2, secrets: { [`words:${lost.id}`]: '["Kestrel"]' } }))
+    vi.resetModules()
+    app = await import('../../src/main/agent/app-registry')
+    const { newMaskingMemory } = await import('../../src/main/agent/session/masking')
+    const memory = newMaskingMemory(false)
+    const why = () => app.appSessionMasking().settings(inner.path, memory)?.ownWordsLost
+    if (whose === 'its own') expect(why()).toMatch(/Check Own words in Project settings and press Save$/u)
+    else expect(why()).toBeUndefined()
+    ;(await projects()).remove(inner.id)
+    expect(why()).toMatch(whose === 'its own' ? /store\.json\.unreadable-\S+\. The Project is not in the list any more: send the message as is, or add the Project again and save Own words in its settings$/u : /Check Own words in Project settings and press Save$/u)
+  })
+
+  it('says what the person can do when its settings cannot be read any more (worfy-polish ticket 437)', async () => {
+    const project = await listed(repo, SECRETS, [])
+    const { newMaskingMemory } = await import('../../src/main/agent/session/masking')
+    const memory = newMaskingMemory(false)
+    const read = () => app.appSessionMasking().settings(repo, memory)
+    expect(read()).toMatchObject(SECRETS)
+    const store = await projects()
+    store.remove(project.id)
+    writeFileSync(join(store.dataDir(project.id), 'settings.json'), '{"masking": {"level": "allPers')
+    expect(read).toThrow(/settings\.json\.unreadable-\S+\. The Project is not in the list any more: send the message as is, or add the Project again and save Masking in its settings$/u)
   })
 
   // A worktree of the inner Project's repository, outside both roots (round 1 of the review of PR #3290).

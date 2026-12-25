@@ -12,7 +12,11 @@
 //   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. A default branch
 //   renamed on the server gives way to the new one (startOf; worfy-polish 398). While the server cannot be reached
 //   (reach.ts) the base is the local default branch, and the line says so (`offline`); a server that is there and does
-//   not say what it has is an Error. No upstream, so a plain `git push` leads nowhere by itself. No git command of the
+//   not say what it has is an Error, which does not count toward the pause after three failures when the server failed
+//   rather than refused, by git's words (ServerFailed). In a Project of one repository whose Profile names `worktree.base`,
+//   read at each start, that branch takes the place of the default one everywhere here, and no other takes its own: gone
+//   from the server, it is an Error with its name; `upstream/dev` may be one of another remote (basePlaces). All of it:
+//   worfy-polish 430. No upstream, so a plain `git push` leads nowhere by itself. No git command of the
 //   run starts a hook of the repository (core.hooksPath points nowhere); the repository's filters still run (ADR-0118,
 //   open question 1, decided the hooks only).
 // - A Project over several repositories, whose folder is none itself (worfy-polish 342; repositories.ts): the run's folder
@@ -59,6 +63,8 @@
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
+// - A clean worktree stays while another Session of worfy works in it, one a person forked from the run's (worfy-polish
+//   ticket 446; cleanUp).
 // - A kept worktree goes only by Remove worktree in the history, after the person confirmed it (removeKeptWorktree;
 //   the Amendment of ADR-0005): its folder with its changes; its branch only while it has no commit past its base.
 //   Refused for a folder or branch a run does not make, a worktree a live Session works in, and a HEAD no branch holds.
@@ -86,15 +92,15 @@ import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
-import { within } from '../agent/session/process'
+import { ScheduledTurnRefused, within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
-import { reaches } from './reach'
-import { namedAfter, removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
+import { reaches, serverFails, ServerFailed } from './reach'
+import { basePlaces, namedAfter, removeKeptRepositories, repositoryRoot, type BasePlace, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
 import type { ReviewingRun, RunReviews } from './reviews'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
@@ -137,6 +143,16 @@ const gitWords = (text: string): string =>
     .join(' ')
     .slice(0, GIT_WORDS_MAX)
 
+/** A git command that failed. `server`: by what it says, the server's failure; one stopped at its limit is none by that alone. */
+class GitFailed extends Error {
+  constructor(
+    message: string,
+    readonly server: boolean,
+  ) {
+    super(message)
+  }
+}
+
 /**
  * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
  * set in gitWorktrees, and only where the Project and the Machine set none (GIT_SSH_COMMAND would win over their own
@@ -148,7 +164,7 @@ export function gitRun(env: NodeJS.ProcessEnv): GitRun {
     new Promise((resolve, reject) => {
       execFile('git', [...args], { cwd, env: environment, timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (error === null) resolve(stdout)
-        else reject(new Error(gitWords(stderr) || gitWords(error.message)))
+        else reject(new GitFailed(gitWords(stderr) || gitWords(error.message), serverFails(stderr)))
       })
     })
 }
@@ -158,6 +174,8 @@ export interface MadeWorktree {
   path: string
   branch: string
   base: string
+  /** The branch `worktree.base` stood for; absent when it started from the default branch. */
+  baseBranch?: string
   offline: boolean
 }
 
@@ -165,8 +183,11 @@ export interface MadeWorktree {
 export interface RunWorktrees {
   /** Whether `root` is a folder git takes for a repository. */
   isRepository(root: string): Promise<boolean>
-  /** Makes the run's worktree; rejects with git's reason. */
-  make(root: string, slug: string, plannedAt: number, timeZone: string): Promise<MadeWorktree>
+  /**
+   * Makes the run's worktree from `profileBase`, the `worktree.base` of the Profile, or from the default branch when it is
+   * null; rejects with git's reason, a ServerFailed when the server failed.
+   */
+  make(root: string, slug: string, plannedAt: number, timeZone: string, profileBase?: string | null): Promise<MadeWorktree>
   /**
    * Removes the worktree and its branch when nothing of the run is in them; answers whether it did, `branch kept` when the
    * worktree is gone and its branch stays. A worktree whose folder is gone and which git lists no more is removed already
@@ -330,53 +351,80 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
   }
 
   /**
-   * The commit a run starts from: the default branch as origin has it now, or, while its server cannot be reached, as this
-   * clone has it (`offline`). A fetch that fails asks the server, once: a branch it no longer has gives way to its default
-   * branch now, one it has is fetched again. No answer from a server that is there, asked twice, or a second failure of the
-   * fetch rejects with the name of the branch. The person's origin/HEAD stays as it is. The talk with the server ends within
-   * START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
+   * The server and the branch `named` stands for (basePlaces). Where it reads as two, `upstream/dev`, the branch of origin
+   * with that whole name goes first while origin has it; when origin does not say, while this clone has it as one of origin's.
    */
-  const startOf = async (root: string): Promise<{ base: string; offline: boolean }> => {
-    const branch = await defaultBranch(root)
-    // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
-    const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
-    const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
+  const placeOf = async (root: string, named: string, ask: (server: string, ref: string) => Promise<string>): Promise<BasePlace> => {
+    const remotes = (await git(root, ['remote']).catch(() => '')).split(/\r?\n/u).filter((name) => name !== '')
+    const [first, second] = basePlaces(named, remotes)
+    if (second === undefined) return first
+    const own = `refs/heads/${first.branch}`
+    const there = await ask(first.remote, own).then(
+      (answer) => branchNow(answer, first.branch)?.ref === own,
+      () => refExists(root, `refs/remotes/${first.remote}/${first.branch}`),
+    )
+    return there ? first : second
+  }
+
+  /**
+   * The commit a run starts from: the branch `named`, the `worktree.base` of the Profile, or the default branch without it,
+   * as its server has it now, or, while that cannot be reached, as this clone has it (`offline`). `branch`: its name on the
+   * server. The fetch names the origin/<branch> it writes: a clone of one other branch would leave there what an earlier
+   * fetch brought. A fetch that fails, also because another one holds that ref, asks the server, once: a default branch it
+   * no longer has gives way to its default branch now, a `named` one to none; one it has is fetched again, into no ref. No
+   * answer from a server that is there, asked twice, or a second failure of the fetch rejects with the name of the branch,
+   * as a ServerFailed when git's words say that the server failed. The person's origin/HEAD stays as it is. The talk with the
+   * server ends within START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
+   */
+  const startOf = async (root: string, named: string | null = null): Promise<{ base: string; offline: boolean; branch: string }> => {
     const until = performance.now() + START_TIMEOUT_MS
     const atMost = (most: number): number => Math.min(most, Math.max(START_LEAST_MS, Math.round(until - performance.now())))
+    // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches the server.
+    const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
+    const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
+    const askOf = (server: string, ref: string): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', server, 'HEAD', ref], atMost(ASK_TIMEOUT_MS))
+    const { remote, branch } = named === null ? { remote: 'origin', branch: await defaultBranch(root) } : await placeOf(root, named, askOf)
     // By its full name: a tag of the same name would win over the short one.
-    const fetch = (ref: string, ...options: string[]): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', ...options, 'origin', ref], atMost(GIT_TIMEOUT_MS))
+    const fetch = (...what: string[]): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', ...what], atMost(GIT_TIMEOUT_MS))
     const commitOf = async (rev: string): Promise<string> => (await git(root, ['rev-parse', '--verify', `${rev}^{commit}`])).trim()
-    const remote = `refs/remotes/origin/${branch}`
+    const tracking = `refs/remotes/${remote}/${branch}`
     const local = `refs/heads/${branch}`
     const firstOf = async (order: readonly string[]): Promise<string> => {
       for (const ref of order) if (await refExists(root, ref)) return commitOf(ref)
-      throw new Error(`no branch ${branch} to start from`)
+      throw new Error(`no branch ${remote === 'origin' ? '' : `${remote}/`}${branch} to start from`)
     }
+    let failure: unknown
     try {
-      await fetch(local)
+      await fetch(remote, `+${local}:${tracking}`)
+      return { base: await commitOf(tracking), offline: false, branch }
     } catch (error) {
       log(`[schedules] git fetch of ${branch} failed; its server is asked what it has`, error)
-      const ask = (): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', 'origin', 'HEAD', local], atMost(ASK_TIMEOUT_MS))
-      const answer = await ask().catch(async () => {
-        // Without an origin there is no server to reach.
-        const url = (await git(root, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
-        if (url === '' || !(await reaches(root, url))) return null
-        // The network may have come back since the question.
-        return ask().catch((refusal: unknown) => {
-          throw new Error(`${branch} could not be fetched, and origin did not say what its default branch is: ${messageOf(refusal)}`)
-        })
-      })
-      if (answer === null) return { base: await firstOf([local, remote]), offline: true }
-      const now = branchNow(answer, branch)
-      if (now === null) throw new Error(`origin has no branch ${branch}, and names no other default branch`, { cause: error })
-      // Into no origin/<branch>: an old origin/main there leaves no room for origin/main/v2.
-      await fetch(now.ref, '--refmap=').catch((again: unknown) => {
-        throw new Error(`${now.ref.slice('refs/heads/'.length)} could not be fetched from origin: ${messageOf(again)}`)
-      })
-      // The commit the server named: that fetch moves no branch of the clone.
-      return { base: await commitOf(now.sha), offline: false }
+      failure = error
     }
-    return { base: await firstOf([remote, local]), offline: false }
+    const ask = (): Promise<string> => askOf(remote, local)
+    const answer = await ask().catch(async () => {
+      // Without the remote there is no server to reach.
+      const url = (await git(root, ['remote', 'get-url', remote]).catch(() => '')).trim()
+      if (url === '' || !(await reaches(root, url))) return null
+      // The network may have come back since the question.
+      return ask().catch((refusal: unknown) => {
+        const reason = `${branch} could not be fetched, and ${remote} did not say which branches it has: ${messageOf(refusal)}`
+        // By git's words alone: one stopped at its limit may as well be a credential helper that waits for a person.
+        throw refusal instanceof GitFailed && refusal.server ? new ServerFailed(reason) : new Error(reason)
+      })
+    })
+    // A local branch of the name is taken for the one of origin alone: a fork's own `dev` is not that of `upstream`.
+    if (answer === null) return { base: await firstOf(remote === 'origin' ? [local, tracking] : [tracking]), offline: true, branch }
+    const now = branchNow(answer, branch)
+    if (named !== null && now?.ref !== local) throw new Error(`${remote} has no branch ${branch}, which worktree.base of the Profile names`, { cause: failure })
+    if (now === null) throw new Error(`${remote} has no branch ${branch}, and names no other default branch`, { cause: failure })
+    // Into no origin/<branch>: an old origin/main there leaves no room for origin/main/v2, and another fetch may hold it.
+    await fetch('--refmap=', remote, now.ref).catch((again: unknown) => {
+      const reason = `${now.ref.slice('refs/heads/'.length)} could not be fetched from ${remote}: ${messageOf(again)}`
+      throw again instanceof GitFailed && again.server ? new ServerFailed(reason) : new Error(reason)
+    })
+    // The commit the server named: that fetch moves no branch of the clone.
+    return { base: await commitOf(now.sha), offline: false, branch }
   }
 
   return {
@@ -406,8 +454,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       await dropBranch(root, branch, base)
     },
 
-    make: async (root, slug, plannedAt, timeZone) => {
-      const { base, offline } = await startOf(root)
+    make: async (root, slug, plannedAt, timeZone, profileBase = null) => {
+      const { base, offline, branch: baseBranch } = await startOf(root, profileBase)
       const name = runBranch(slug, plannedAt, timeZone)
       const folder = runWorktreePath(root, slug, plannedAt, timeZone)
       let refused: unknown = new Error(`every name of ${name} is taken`)
@@ -418,7 +466,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
         if ((await refExists(root, `refs/heads/${named}`)) || (await exists(path))) continue
         try {
           await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
-          return { path, branch: named, base, offline }
+          return { path, branch: named, base, offline, ...(profileBase === null ? {} : { baseBranch }) }
         } catch (error) {
           // The branch this call made before git gave up (the name was free above): it goes, while it is at the base.
           await git(root, ['update-ref', '-d', `refs/heads/${named}`, base]).catch(() => undefined)
@@ -769,6 +817,11 @@ export interface ScheduledRunDeps {
   consentHolds(schedule: Schedule, model: string): boolean
   mayStart(schedule: Schedule): MayStart
   worktrees: RunWorktrees
+  /**
+   * What `worktree.base` of the Profile says for the Project of one repository at `root` (readBaseBranch); null when it names
+   * no branch, or there is no Profile. Rejects when the Profile could not be read. Absent: null.
+   */
+  baseBranch?(root: string): Promise<string | null>
   /** The worktrees of a run in a Project over several repositories (repositories.ts). Without it such a Project is not found. */
   several?: SeveralWorktrees
   /**
@@ -777,10 +830,17 @@ export interface ScheduledRunDeps {
    */
   worktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null>
   /**
-   * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
-   * over several, whose folder `worktree` then is.
+   * Whether a live Session of this worfy works in the folder: one a person forked from the run's has the run's folder, and
+   * the worktree stays under it (worfy-polish ticket 446).
    */
-  approval(open: { projectId: string; root: string; worktree: string; run: string; repositories?: { repository: string; worktree: string }[] }): Promise<ScheduleApproval>
+  sessionLiveIn(path: string): boolean
+  /** Removes the folder for temporary files of a run that ends without a policy of its own (removeScheduleTemp). */
+  removeTemp(run: string): Promise<void>
+  /**
+   * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
+   * over several, whose folder `worktree` then is. `baseBranch`: the branch of the Profile the run started from.
+   */
+  approval(open: { projectId: string; root: string; worktree: string; run: string; baseBranch?: string; repositories?: { repository: string; worktree: string }[] }): Promise<ScheduleApproval>
   /** The private skills of the Project at `root` (projectSkills); asked for a run on Claude Code alone. Never rejects. Absent: none. */
   skills?(root: string): Promise<ProjectSkills>
   startSession(start: RunSessionStart): Promise<RunSession>
@@ -859,6 +919,8 @@ interface Running {
   grace: ReturnType<typeof setTimeout> | null
   /** Whether that turn is due only since the quit ended the last tasks (Session.close does): they were work under way. */
   tasksKilled: boolean
+  /** Whether the Session closed: no event of it comes any more. */
+  sessionClosed: boolean
   /** When the line was last written with the time of the Session's last event. */
   touchedAt: number
   unobserve: () => void
@@ -980,7 +1042,7 @@ export class ScheduledRuns {
     this.busy.add(scheduleId)
     let approval: ScheduleApproval
     try {
-      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(several === null ? {} : { repositories: several }) })
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(line.baseBranch === undefined ? {} : { baseBranch: line.baseBranch }), ...(several === null ? {} : { repositories: several }) })
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
       this.busy.delete(scheduleId)
@@ -1019,6 +1081,8 @@ export class ScheduledRuns {
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
     const reviews = opened ?? this.leftReviews(schedule, project, line)
+    // The quit left it for the run to go on with.
+    await this.deps.removeTemp(line.id).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the folder for temporary files of run ${line.id} was not removed`, error))
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.closeItem(schedule, line.id)
     this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
@@ -1104,22 +1168,23 @@ export class ScheduledRuns {
     let cwd: string
     try {
       if (several === null) {
-        made = await this.deps.worktrees.make(project.root, schedule.slug, line.plannedAt, schedule.rule.timeZone)
+        const profileBase = (await this.deps.baseBranch?.(project.root)) ?? null
+        made = await this.deps.worktrees.make(project.root, schedule.slug, line.plannedAt, schedule.rule.timeZone, profileBase)
         cwd = made.path
-        current = { ...current, worktree: made.path, branch: made.branch, base: made.base, ...(made.offline ? { offline: true as const } : {}) }
+        current = { ...current, worktree: made.path, branch: made.branch, base: made.base, ...(made.baseBranch === undefined ? {} : { baseBranch: made.baseBranch }), ...(made.offline ? { offline: true as const } : {}) }
       } else {
         const places = await this.makeSeveral(schedule, project, several.repositories, line.plannedAt)
         cwd = places.worktree
         current = { ...current, ...places, ...(places.repositories.some((each) => each.offline === true) ? { offline: true as const } : {}) }
       }
     } catch (error) {
-      return this.endedBeforeSession(schedule, project, current, `The ${several === null ? 'worktree' : 'worktrees'} could not be made: ${messageOf(error)}`)
+      return this.endedBeforeSession(schedule, project, current, `The ${several === null ? 'worktree' : 'worktrees'} could not be made: ${messageOf(error)}`, error instanceof ServerFailed)
     }
     this.put(schedule, current)
     let approval: ScheduleApproval
     try {
       const repositories = severalOf(current)
-      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(repositories === null ? {} : { repositories }) })
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(current.baseBranch === undefined ? {} : { baseBranch: current.baseBranch }), ...(repositories === null ? {} : { repositories }) })
     } catch (error) {
       const reason = `The approval policy could not be opened: ${messageOf(error)}`
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, this.closing(schedule, current, { kind: 'error', reason }), made), reason)
@@ -1181,6 +1246,7 @@ export class ScheduledRuns {
         timingOut: null,
         grace: null,
         tasksKilled: false,
+        sessionClosed: false,
         touchedAt: line.lastEventAt ?? this.deps.now(),
         unobserve: () => undefined,
         done,
@@ -1203,6 +1269,7 @@ export class ScheduledRuns {
     }
     // The quit interrupts the turns before it closes the Sessions: no person did, and the close cuts the run off.
     if (event.type === 'result' && event.interrupted && this.deps.departing?.() === true) return
+    if (event.type === 'state' && event.state === 'closed') run.sessionClosed = true
     // The record of the start after: the id the Vendor gave at once, the time of the last event at most once in TOUCH_MS.
     const now = this.deps.now()
     run.line = { ...run.line, lastEventAt: now }
@@ -1242,7 +1309,8 @@ export class ScheduledRuns {
 
   /**
    * Ends the run: how it ended goes on its line at once, then the policy closes, the Session goes to a person or closes,
-   * and the rest is put away (putAway).
+   * and the rest is put away (putAway). The folder for temporary files of a Session that goes to a person stays until that
+   * Session is over (worfy-polish ticket 446).
    */
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
     if (run.finishing) return
@@ -1261,7 +1329,10 @@ export class ScheduledRuns {
       unmarkRunSession(...run.ids)
       given = session.giveBack().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${run.line.id} was not given back`, error))
     }
-    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${run.line.id} did not close`, error))
+    // A person goes on in the Session: its process has the run's folder for its TMPDIR until it exits (worfy-polish 446).
+    const over = outcome.kind === 'needs-you' && !run.sessionClosed ? this.sessionOver(session) : undefined
+    const closed = run.approval?.close(over).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
+    if (over === undefined) await closed
     unmarkRunSession(...run.ids)
     if (given === null) await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
     else if (!(await within(given, GIVE_BACK_WAIT_MS))) this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not answer the give-back: the run ends without it`)
@@ -1270,6 +1341,18 @@ export class ScheduledRuns {
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
     run.done(last)
+  }
+
+  /** Resolves once `session`, live now, closed and its process exited. */
+  private sessionOver(session: RunSession): Promise<void> {
+    return new Promise((over) => {
+      const unobserve = session.observe((_id, event) => {
+        if (event.type !== 'state' || event.state !== 'closed') return
+        unobserve()
+        // Closed already: this waits for the exit.
+        void session.close().then(over, () => over())
+      })
+    })
   }
 
   /** The line of a run that ended with `outcome`, while what it leaves is put away: written at once. */
@@ -1305,7 +1388,8 @@ export class ScheduledRuns {
   /**
    * worfy quits under the run (ADR-0108): no outcome, no notice — the line stays cut off, with the time of the Session's
    * last event, for the start after to decide on (ScheduleScheduler.start). The policy closes; the Session stays a
-   * run's, so that the record of live Sessions never takes it for a person's; its worktree stays. A run past its 2 hours,
+   * run's, so that the record of live Sessions never takes it for a person's; its worktree and its folder for temporary
+   * files stay, for the run to go on with. A run past its 2 hours,
    * whose turn was being interrupted (timeOut), is over: its line says Timed out for the start after to end (closing). So is
    * one whose last turn and last task had ended, and which only waited for a turn that task might start (RunWatch.turnDue).
    */
@@ -1320,16 +1404,23 @@ export class ScheduledRuns {
     const [end] = run.tasksKilled ? [] : run.watch.noTurnCame()
     const outcome: RunOutcome | null = run.timingOut !== null ? { kind: 'timed-out' } : end?.kind === 'end' ? end.outcome : null
     const line = outcome === null ? run.line : this.closing(schedule, run.line, outcome)
-    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
+    await run.approval?.close(outcome === null ? 'keep' : undefined).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
     this.put(schedule, line)
     this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the quit`)
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
   }
 
-  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it. */
+  /**
+   * Removes the worktree of `line` when it is clean, of several each that is; the line without it then. A failure keeps it,
+   * and so does a live Session in any folder of the run: the person removes it later by Remove worktree of the history.
+   */
   private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
     const { repositories } = line
+    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn(folder))) {
+      this.log(`[schedules] the worktree of run ${line.id} stays: a Session works in it`)
+      return line
+    }
     try {
       if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
       if (made === null) return line
@@ -1341,9 +1432,9 @@ export class ScheduledRuns {
     }
   }
 
-  /** The run ended with an Error before any Session: no Session to open, the Schedule is free. */
-  private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string): RunStarted {
-    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: line.closing?.at ?? this.deps.now(), outcome: { kind: 'error', reason } }
+  /** The run ended with an Error before any Session: no Session to open, the Schedule is free. `server`: the server of origin failed. */
+  private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string, server = false): RunStarted {
+    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: line.closing?.at ?? this.deps.now(), outcome: { kind: 'error', reason, ...(server ? { server: true as const } : {}) } }
     delete ended.closing
     this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'error', reason }, null, ended.id))
     this.log(`[schedules] ${schedule.id}: run ${ended.id} failed to start`)
@@ -1530,7 +1621,7 @@ export class ScheduledRuns {
 export function canvasRunSessions(nodes: Pick<NodeSessions, 'startScheduled'>): ScheduledRunDeps['startSession'] {
   return (start) => {
     const { projectId, ...rest } = start
-    return Promise.resolve(runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events })))
+    return runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events }))
   }
 }
 
@@ -1593,15 +1684,24 @@ export interface RunResumed {
 /** The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it. */
 export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed): RunResume {
   const { projectId, ...rest } = resumed
-  return (launch) => Promise.resolve(runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events })))
+  return (launch) => runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events }))
 }
 
-/** A started Session of a run as the run drives it: its events go to the run's listeners. */
-function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): RunSession {
+/**
+ * A started Session of a run as the run drives it: its events go to the run's listeners. One that refused its message rejects
+ * once its process is gone: the run then removes the worktree, which on Windows a process in it holds (worfy-polish 427).
+ */
+async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): Promise<RunSession> {
   const listeners = new Set<(sessionId: string, event: AgentEvent) => void>()
-  const started = start((sessionId, event) => {
-    for (const listener of listeners) listener(sessionId, event)
-  })
+  let started: ReturnType<typeof start>
+  try {
+    started = start((sessionId, event) => {
+      for (const listener of listeners) listener(sessionId, event)
+    })
+  } catch (error) {
+    if (error instanceof ScheduledTurnRefused) await error.exited
+    throw error
+  }
   const { session } = started
   return {
     nodeId: started.nodeId,

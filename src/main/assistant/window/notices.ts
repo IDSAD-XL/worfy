@@ -5,6 +5,7 @@
 //
 // One notification per item. An item seen while worfy is in front never comes later: the window showed it, as the card
 // next to the Assistant's icon. One that came outside work hours waits for them, as long as it waits for the user.
+// Which items these are outlives a restart of worfy (`told`, in the section's own file; worfy-polish 446).
 //
 // The user may turn them off (Settings → Assistant → System notifications, ticket 25): off, none shows, urgent or not,
 // and an item that came while they were off is not told of once they are on again — it is in the window's list.
@@ -21,6 +22,8 @@ export interface AssistantNoticeDeps {
   reveal(): void
   /** Whether the user lets them show (systemNoticesOf the app settings); they do while absent. */
   allowed?(): boolean
+  /** The ids of the items told of, or seen in front, before this start; `write` adds to them. Absent: kept in memory only. */
+  told?: { read(): readonly string[]; write(ids: readonly string[]): void }
 }
 
 export function assistantNoteBody(item: AssistantView['items'][number]): string {
@@ -30,16 +33,22 @@ export function assistantNoteBody(item: AssistantView['items'][number]): string 
 
 export class AssistantNotices {
   /** The items told of, or seen in front: never told of again. */
-  private readonly done = new Set<string>()
+  private done: Set<string> | null = null
 
   constructor(private readonly deps: AssistantNoticeDeps) {}
 
   /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow. */
   look(view: AssistantView): void {
     if (!view.on || !view.workHours) return
-    const due = view.items.filter((item) => item.urgent && item.state === 'new' && !this.done.has(item.id))
+    const done = (this.done ??= new Set(this.deps.told?.read()))
+    const due = view.items.filter((item) => item.urgent && item.state === 'new' && !done.has(item.id))
     if (due.length === 0) return
-    for (const item of due) this.done.add(item.id)
+    for (const item of due) done.add(item.id)
+    try {
+      this.deps.told?.write(due.map((item) => item.id))
+    } catch (error) {
+      console.warn('[assistant] which items a notification told of was not kept: a restart may tell of them again', error)
+    }
     if (this.deps.allowed?.() === false) return
     const tell = (): void => {
       for (const item of due) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())

@@ -426,6 +426,8 @@ function optionsAfter(lines, code, at, end) {
 const REPO_PR = /^([^\s#]+)#(\d+)$/
 // `Repo:` in any spelling the ticket claim and markRepo read (`Repo:`, `**Repo:**`).
 const REPO_LINE = /^\*{0,2}Repo\b[ \t]*\*{0,2}[ \t]*:[ \t]*\*{0,2}[ \t]*/i
+// `Branch:` in any spelling epic-status reads.
+const BRANCH_LINE = /^\*{0,2}Branch[ \t]*\*{0,2}[ \t]*:[ \t]*\*{0,2}[ \t]*/i
 const FIELD_LINE = /^(\*{0,2})(Type|Status|Blocked by|Source|What to build)\b/i
 const now = () => new Date().toISOString().slice(0, 16) + "Z"
 
@@ -819,7 +821,7 @@ for (const [key, val] of extra) {
     const idx = headerLineAt(key)
     if (idx !== -1) {
         const old = lines[idx]
-        lines[idx] = headerLineMatch(key, old)[1] + val
+        lines[idx] = old.match(key === "Branch" ? BRANCH_LINE : REPO_LINE)[0] + val
         console.log(`  ${key.toLowerCase()}: ${old.trim()} -> ${lines[idx].trim()}`)
     } else {
         lines.splice(++last, 0, `${key}: ${val}`)
@@ -847,24 +849,19 @@ process.exit(0)
 // The branch of the ticket as epic-status reads it, so that the claim and the status shown agree: the last `Branch:`
 // line outside code blocks in any spelling (`**Branch:**`), its bold markers and backticks dropped; "" without one.
 function branchOf(lines, code) {
-    let value = ""
-    lines.forEach((raw, i) => {
-        if (code[i]) return
-        const l = raw.replace(/\r$/, "")
-        if (/^\*?\*?branch[ \t]*\*?\*?[ \t]*:/.test(l.toLowerCase())) value = l.replace(/^\*?\*?[^:]*:\*?\*?[ \t]*/, "")
-    })
-    return value.replace(/\*|`/g, "").trim()
+    const at = lastLineAt(BRANCH_LINE, lines, code)
+    return at === -1 ? "" : lines[at].replace(BRANCH_LINE, "").replace(/\*|`/g, "").trim()
 }
 
-// The line `<key>: <value>` in either spelling (`**Branch:**` or `Branch:`): [prefix, value] as a match, or null.
-function headerLineMatch(key, line) {
-    const bold = new RegExp(`^(\\*\\*${key}\\b[ \\t]*\\*{0,2}[ \\t]*:[ \\t]*\\*{0,2}[ \\t]*)(.*)$`, "i")
-    const plain = new RegExp(`^(${key}\\b[ \\t]*:[ \\t]*)(.*)$`, "i")
-    return line.match(bold) || line.match(plain)
+// The index of the last line before `end` that matches `line` and stands outside code blocks, or -1.
+function lastLineAt(line, lines, code, end = lines.length) {
+    return lines.reduce((found, l, i) => (i < end && !code[i] && line.test(l) ? i : found), -1)
 }
-// The index of the last such line of the file, or -1.
+// The line that claim writes is the one the readers take: `Branch:` as branchOf finds it, `Repo:` in the header
+// only. An example in a code block, or a `Repo:` line of a later section, is text of the ticket and stays.
 function headerLineAt(key) {
-    return lines.reduce((found, l, i) => (headerLineMatch(key, l) ? i : found), -1)
+    const s = shape(lines)
+    return key === "Branch" ? lastLineAt(BRANCH_LINE, lines, s.code) : lastLineAt(REPO_LINE, lines, s.code, s.end)
 }
 
 // --- several repositories: Repo:, PR:, Release: ----------------------------------

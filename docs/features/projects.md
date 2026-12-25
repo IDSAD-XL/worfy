@@ -165,7 +165,8 @@ of each Vendor the step is not shown, and nothing else changes.
 3. **Harness.** The Harness plugin must be installed, enabled and of this build's version. Otherwise the dialog names the
    reason and offers "First-run checks…".
 4. **Draft.** A Claude Code Session reads the folder and proposes the Profile. The dialog shows its last action. Stop ends
-   the Session and goes back to Mode with "Stopped: no draft was written." A failure shows the reason with "Back" and
+   the Session and goes back to Mode with "Stopped: no draft was written."; pressed while git or the Harness is still
+   asked, it lets no Session start. A failure shows the reason with "Back" and
    "Try again".
 5. **Review.** A form over the draft: the GitHub account, the name, the commands, the Gate commands, the Ticket branch, the
    finish, the review lenses, the MCP servers, the languages, the attribution and `rules.md`. The mode and the Workflow
@@ -182,8 +183,8 @@ team's reviewers left 30 substantive comments in the last 12 months (`voice: yes
 "Build a reviewer in your team's style?" with "Build" and "Later". "Build" opens a new [Session](sessions.md) in the
 Project's root on Claude Code, whose first message is `/worfy:human-review-setup`. "Later", or closing the toast, saves
 `humanReview.offer: "later"` in the Project's settings, and the offer is not made again, after a restart or a new add
-alike. `voice: no`, no `origin` on GitHub, no gh, a failure or the time limit show nothing; the log gets one line. A Project
-whose reviewer is built already gets no offer. What the reviewer is, how it is built and checked, and who gets it:
+alike. `voice: no`, no `origin` on GitHub, no gh, a failure or the time limit show nothing; the log gets one line. When
+the Profile's account could not be read, the probe does not run, and that line says why. A Project whose reviewer is built already gets no offer. What the reviewer is, how it is built and checked, and who gets it:
 [Team reviewer](human-review.md).
 
 **The reminder to update the team reviewer.** Each time a window makes a Project active, it asks main whether the
@@ -314,6 +315,12 @@ starts in the home folder of that Machine, has "Up" and "Show hidden folders", a
 name. Every step then runs on that Machine, and the dialog says so. It offers no gh sign-in and no first-run screen. The
 Project joins the list there without changing that Machine's active Project, and this window opens it.
 
+The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
+ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
+write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
+In a window of the Linked machine itself the dialog does not outlive a cut of the link longer than 10 seconds: that window
+loads again without it. A draft then runs to its end over there unseen, and a write may have added the Project all the same.
+
 ### How it works
 
 - **worfy is a view over the workflow** ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)). It asks the Harness
@@ -391,6 +398,7 @@ Project joins the list there without changing that Machine's active Project, and
 
 **Main tests.**
 
+- `test/contract/connect-over-link.test.tsx`: "Add project" over a real link that waits less than the draft and the write take.
 - `test/contract/projects-connect.test.ts`: the steps with stand-ins and with the real scripts, the tools of the draft
   Session, the time limits, the attribution held to `bin/profile`.
 - `test/contract/profile-draft-session.test.ts`: after the draft and Connect, the Project has no live and no history
@@ -493,6 +501,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   owner-check, which writes the `owner-check` Evidence line: `{item}` is the item's number in the done section,
   `{verdict}` `pass` or `fail`, `{platform}` `mac`, `windows` or `linux`, `{copy}` `stable`, `installed` or `dev`, and
   `{sha}` the commit of that copy, 7 to 40 hex characters, or `-` when it is not known. A value out of these is refused.
+  The default command gets one more word at its end, a short hash of the item's text, by which the skill refuses an item
+  that changed while the message waited ([Acceptance](acceptance.md)); a template of your own is sent without it.
   The owner's comment is no placeholder: it follows the command after a blank line as the paragraph `Owner's words:`,
   each of its lines a quote (`> …`), so no template puts it inside the command. The text goes to the Project's
   Orchestrator, into its queue while a turn runs, and once it has gone the decision shows as "Sent" until its line
@@ -513,7 +523,9 @@ holds worfy up. Removing the Project from the list does not end its pause.
   only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
   "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
-  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
+  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. An account
+  picked and not changed yet is an edit like the others: it stays through the Integrations tab, closing asks first, and
+  Save saves the rest, keeps the dialog open and says to press "Change account" or pick the account in use again. The consent of
   the Project's [Schedules](schedules.md) does not change with the account.
 - With edits of General not saved a press beside "Project settings…" does not close it, and Esc, Cancel and, on the
   Integrations tab, Close ask "Close without saving your edits?", as "Edit profile…" below does; what this list says is
@@ -561,13 +573,17 @@ holds worfy up. Removing the Project from the list does not end its pause.
   People, Identifiers, Own words), "Detect only", and the Project's own word list, one word a line. Moving the slider
   takes the new level's categories whole; a category switched back to what the level says keeps no override. Level,
   categories and mode are saved with Save in the field `masking` of the Project's settings. A Project without the field,
-  new or connected before it, goes by «Secrets» in Mask mode, and so does one whose field this version cannot read; the
-  field is written only once the person changes Masking, and a saved choice, Off included, stays. The word list
+  new or connected before it, goes by «Secrets» in Mask mode; the
+  field is written only once the person changes Masking, and a saved choice, Off included, stays. After a choice was
+  lost with a damaged settings file, or with a field this version cannot read, messages of the Project wait for a Save here,
+  which writes the field, changed or not. The word list
   is trimmed, without empty lines and repeats, and is never written to the settings file: Save sends it on its own
   channels `projects.masking.words.get` and `projects.masking.words.set` to the Masking store on this Machine, the file
   `masking/store.json` of worfy's data folder (0600). Both
   channels are `local`, so a Linked machine never reads the list; its screen says the list is edited on the Machine of the
-  Project. A list that cannot be read shows why in place of the field, and Save of the other settings works as before.
+  Project. A list that cannot be read shows why in place of the field, and Save of the other settings works as before. A list lost
+  with a damaged file shows an empty field with the reason, and Save writes it as it stands, empty too: the messages of the
+  Project wait for that.
   What these settings mask and what they do not: [Masking](masking.md).
 - "Edit profile…" in "Project settings…" opens the Project's Profile in a form over the dialog. It has the fields of the
   Review step of "Add project" and those that step does not show: the title, the commands, the ticket path, spec, files
@@ -588,7 +604,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
   "Change account…" opens the GitHub account step of "Add project": it lists the accounts gh knows with their push
   access and marks the Profile's account while gh lists it. Loading the list changes nothing; only an account picked
-  there sets the account and its finish, and Save waits while the accounts load. The review lenses, the ticket lenses and the skills allowed
+  there sets the account and its finish, and Save waits while the accounts load. When they cannot be read, the step gives
+  the reason and says "Nothing changes: the GitHub account and the finish stay as they are." The review lenses, the ticket lenses and the skills allowed
   stay absent when the Profile does not have them and they are left empty; one it has, emptied, is written as an empty
   list, which for the skills allowed means "none". "MCP servers" of a Profile without the list shows the default servers
   its Sessions get, `plugin_worfy_qmd` and `worfy-canvas`: left as it is, the list stays absent, a name typed after them
@@ -818,7 +835,8 @@ of the Profile, or `Status` without one; the old `Статус` is read as well.
 Without ADRs the section says "No ADRs in docs/adr/". A file added or removed changes the list without a reload.
 
 **The ADR panel.** A click on a row opens the ADR over the Canvas on the right, at most 680 pixels wide, with the number, the
-title and the status in its header. Esc or Close closes it. A change of the file shows in the open panel, an ADR that is gone
+title and the status in its header. Esc or Close closes it. An Esc pressed in the message field of the chat beside it closes
+the panel alone; the next one interrupts the turn. A change of the file shows in the open panel, an ADR that is gone
 hides it until the file is back, and another Project does not show it. "Go to" of the Command palette lists every ADR by title and finds it by
 number too (`12`, `0012`, `adr 0012`). With the sidebar hidden, such a request waits until the sidebar is shown and is carried
 out once.

@@ -26,6 +26,7 @@ import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
+import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedTurn } from './navigation'
@@ -392,8 +393,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
 
   const interrupt = () => {
     if (sessionId === null) return
-    void invoke('agent.interrupt', { sessionId }).then((result) => {
-      if (!result.ok) console.error('agent.interrupt failed:', result.error)
+    void interruptTurn(sessionId).then((reason) => {
+      if (reason !== null) showToast({ kind: reason === NOTHING_TO_INTERRUPT ? 'info' : 'error', key: 'interrupt', text: reason, testId: 'interrupt-toast' })
     })
   }
 

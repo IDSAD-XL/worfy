@@ -506,7 +506,9 @@ Changes view, which shows a Ticket. A row of the PR inbox without its head or ba
   in the checkout sends the read to GitHub instead. So after a force-push Since my review comes from GitHub when the
   reviewed commit was never fetched, while All changes is still read locally.
 - **Else read from GitHub.** The files come from GitHub's list of the PR's files, page after page. GitHub lists at
-  most 3,000 files of a PR; past that the tree says «GitHub lists the first 3,000 files». A file GitHub sends without
+  most 3,000 files of a PR; past that the tree says «GitHub lists the first 3,000 files». They are always the files of
+  the head GitHub has now: when their links name another commit than the head asked for, the read fails with «GitHub
+  lists the files of 7d0e4b2 for acme/api#7, not of 3f2a9c1» and is not kept. A file GitHub sends without
   a patch — too large, or binary — reads «Large diff · Open on GitHub». An added or removed file, a change of mode or
   a rename without a patch and without a line counted reads «No lines changed»: GitHub does not tell an empty file
   from a binary one, so only a modified file without lines is taken for binary. There is no context past the hunks

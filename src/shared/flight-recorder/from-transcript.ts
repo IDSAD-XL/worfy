@@ -43,6 +43,13 @@ import { parseTranscriptRecord, type TranscriptEntry } from '../transcript/parse
 import { AGENT_TOOLS, readSubagentMeta, summaryLine } from '../transcript/subagents'
 import { findVerdict } from '../workflow/verdict.mjs'
 
+/**
+ * How long before its `wave-started` a Wave's own records may begin: worfy writes the line just
+ * after it sends the prompt (29 ms in the night Run). Longer would take in the end of the Wave before.
+ * Run history (src/main/flight-recorder/transcripts.ts) and Work track (src/main/work-track/wave-parents.ts) allow the same.
+ */
+export const PROMPT_LEAD_MS = 5_000
+
 type Iso = string
 type Json = Record<string, unknown>
 

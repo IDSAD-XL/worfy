@@ -10,11 +10,13 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryInput } from '../../src/shared/ipc/stories'
 import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema'
+import type { Ticket } from '../../src/shared/workflow/types'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
+import type { GithubAccount } from '../../src/main/workflow/profile'
 import { ms } from '../time-scale'
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   waiting: [] as { args: string[]; answer: (out: string) => void }[],
   /** The events every client of the app got (src/main/broadcast.ts stood in): two windows, by their id. */
   clients: [] as { id: number; got: { channel: string; payload: unknown }[] }[],
+  /** What the read of the Profile's `github.account` answers. */
+  account: { account: null, reason: 'no Profile' } as GithubAccount,
 }))
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
@@ -71,7 +75,14 @@ vi.mock('../../src/main/ipc/checks', () => ({
   }),
 }))
 
-const { default: handlers, answersKey, buttonBuildEvents } = await import('../../src/main/ipc/stories')
+// The Profile's GitHub account, as bin/profile answers it: none by default, and no script of this Machine is asked.
+vi.mock('../../src/main/workflow/profile', async (original) => ({
+  ...(await original<object>()),
+  readGithubAccount: () => Promise.resolve(mocks.account),
+}))
+
+const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } = await import('../../src/main/ipc/stories')
+const { ticketPrFromModel } = await import('../../src/main/stories/code')
 const { gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { storyFolder } = await import('../../src/main/stories/one-shot')
 
@@ -109,6 +120,7 @@ beforeEach(async () => {
   mocks.clients = []
   mocks.structured = undefined
   mocks.waiting = []
+  mocks.account = { account: null, reason: 'no Profile' }
   mkdirSync(mocks.root, { recursive: true })
   git(mocks.root, 'init', '-q', '-b', 'main')
   writeFileSync(join(mocks.root, 'a.txt'), 'a')
@@ -451,6 +463,65 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(unknown.status).toBe('failed')
     expect(unknown.reason).toMatch(/not known/u)
     expect(mocks.requests).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 460: whose comments are the verdicts is not known, which is not the same as «no account».
+  it("a Profile whose GitHub account could not be read: the story is not made, and the question goes with the reason", async () => {
+    git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
+    mocks.account = { account: null, reason: 'registry is broken', unread: true }
+    const why = "the Project's GitHub account could not be read from its Profile: registry is broken"
+    const made = (await answering(handle('stories.make', { storyId: 'build-2', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } }) as Promise<unknown>, ofBuild)) as { outcome: unknown }
+    expect(made.outcome).toEqual({ status: 'failed', reason: `The story of PR #212 was not made: ${why}` })
+    expect(mocks.requests).toEqual([])
+
+    mocks.structured = { answer: 'Cents keep the sum exact.', source: 'story', lines: [] }
+    // An id of its own for each repeat: main keeps the outcome of a question by its id.
+    const ask = { questionId: `question-4-${basename(mocks.base)}`, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
+    expect(await answering(handle('stories.ask', ask) as Promise<unknown>, () => true)).toMatchObject({ status: 'answer' })
+    expect(mocks.requests).toHaveLength(1)
+    expect(mocks.requests[0]!.prompt).toContain(`No comment of the PR is taken as a review verdict: ${why}`)
+    expect(mocks.requests[0]!.prompt).not.toContain('names no GitHub account')
+  })
+})
+
+describe("a question about a committed story with `PR -`: gh runs in the repository of the Ticket's `PR:` line (worfy-polish 436)", () => {
+  const layout = { root: '/shop', repos: [{ name: 'app', path: '/shop/app' }, { name: 'lib', path: '/shop/lib' }] }
+  type Header = Partial<Pick<Ticket, 'repo' | 'pr' | 'prs'>>
+  const sourcesOf = (header: Header | null, repos = layout.repos) => {
+    const asked: string[] = []
+    const gh = {
+      prView: (folder: string, number: number) => (asked.push(`view ${folder} ${String(number)}`), Promise.resolve({ title: '', body: '', comments: [] })),
+      prDiff: (folder: string, number: number) => (asked.push(`diff ${folder} ${String(number)}`), Promise.resolve('')),
+    }
+    const ticketPr = ticketPrFromModel(() => Promise.resolve({ tickets: header === null ? [] : [{ epic: 'demo-cart', num: 4, ...header }] }))
+    return { asked, sources: committedPrSources(gh, ticketPr, (root) => Promise.resolve({ root, repos })) }
+  }
+  const read = async (header: Header | null, repos = layout.repos) => {
+    const { asked, sources } = sourcesOf(header, repos)
+    const number = await sources.ticketPr!('/shop', 'demo-cart', 4)
+    if (number !== null) {
+      await sources.prView('/shop', number)
+      await sources.prDiff('/shop', number)
+    }
+    return { number, asked }
+  }
+
+  it('the clone of the repository, and no PR for a name the Project does not have', async () => {
+    expect(await read({ repo: 'lib', pr: 12 })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
+    expect(await read({ prs: [{ repo: 'lib', number: 12 }] })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
+    expect(await read({ repo: 'gone', pr: 12 })).toEqual({ number: null, asked: [] })
+    expect(await read(null)).toEqual({ number: null, asked: [] })
+  })
+
+  it.each([[[]], [[{ name: 'shop', path: '/shop' }]]])('in a Project of one repository (%j) a bare `PR: #N` is the root\'s whatever `Repo:` says, and `PR: lib#N` is not', async (repos) => {
+    expect(await read({ repo: 'lib', pr: 12 }, repos)).toEqual({ number: 12, asked: ['view /shop 12', 'diff /shop 12'] })
+    expect(await read({ prs: [{ repo: 'lib', number: 12 }] }, repos)).toEqual({ number: null, asked: [] })
+  })
+
+  it('the number of the story header itself is read in the folder asked', async () => {
+    const { asked, sources } = sourcesOf(null)
+    await sources.prView('/shop', 212)
+    expect(asked).toEqual(['view /shop 212'])
   })
 })
 

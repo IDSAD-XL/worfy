@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { AttentionEvent, AttentionItem } from '../../src/shared/assistant/attention'
-import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook } from '../../src/shared/assistant/duties'
+import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook, type ProjectRule } from '../../src/shared/assistant/duties'
 import { SOURCE_CHECK_KINDS } from '../../src/shared/assistant/schedule/settings'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { SCHEDULE_ITEM_KINDS, scheduleAttention, scheduleAttentionResolved, sessionAttention } from '../../src/main/assistant/core/sources'
@@ -17,6 +17,7 @@ import { Duties, IGNORED_AFTER_MS } from '../../src/main/assistant/duties/duties
 import { mainCiAttention, type MainCiObservation } from '../../src/main/assistant/duties/main-ci'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
 import { projectRuleAttention } from '../../src/main/assistant/duties/rules'
+import { sourceCheckScheduler } from '../../src/main/assistant/duties/while-enabled'
 import { readProjectAssistantRules, readProjectSettings, writeProjectAssistantRules, writeProjectSettings } from '../../src/main/projects/settings'
 import { removeTree } from '../../src/main/storage/remove'
 
@@ -602,5 +603,112 @@ describe('the items of Schedules (worfy-polish 218, point 2)', () => {
     expect(shown.map((item) => `${item.projectId ?? 'machine'}:${item.kind}`).sort()).toEqual([...SCHEDULE_ITEM_KINDS.map((kind) => `${PROJECT}:${kind}`), 'machine:project-not-found'].sort())
     expect(w.status('waits-for-user').scope.sources).toContain('schedule')
     expect(w.look().shown.find((each) => each.item.source === 'schedule' && each.item.projectId === PROJECT)?.proposals).toEqual([{ action: 'open', mode: 'hand-over', text: 'Open Nightly audit' }])
+  })
+})
+
+describe('what the user put out of sight (worfy-polish 446)', () => {
+  /** A world with one Ticket that waits, and the ids of the items in sight. */
+  const waiting = () => {
+    const w = world()
+    w.core.ingest(waits(1))
+    const all = () => [...w.core.items(null), ...w.core.items(PROJECT)]
+    return { w, all, visible: () => w.duties.visible(all()).map((item) => item.subject.id) }
+  }
+
+  it('the items of a duty that is off, or of other Projects, are out of sight until it is on again and covers them', () => {
+    const { w, visible } = waiting()
+    expect(visible()).toEqual(['worfy-x/1'])
+    w.duties.configure('waits-for-user', { enabled: false })
+    expect(visible()).toEqual([])
+    w.duties.configure('waits-for-user', { enabled: true, projects: ['p-beta'] })
+    expect(visible()).toEqual([])
+    w.duties.configure('waits-for-user', { projects: 'all' })
+    expect(visible()).toEqual(['worfy-x/1'])
+  })
+
+  it('so are those of a paused duty, up to Resume, and those the rule of a dislike hides, up to its deletion', () => {
+    const { w, all, visible } = waiting()
+    w.duties.setPauseAfter(1)
+    const rule = w.duties.rate(all()[0]!, 'dislike')
+    expect(w.status('waits-for-user').paused).not.toBeNull()
+    w.duties.deleteRule(rule!.id)
+    expect(visible()).toEqual([])
+    w.duties.resume('waits-for-user')
+    expect(visible()).toEqual(['worfy-x/1'])
+    w.duties.setPauseAfter(5)
+    w.duties.rate(all()[0]!, 'dislike')
+    expect(visible()).toEqual([])
+    w.duties.deleteRule(w.duties.rules()[0]!.id)
+    expect(visible()).toEqual(['worfy-x/1'])
+  })
+
+  it('an item of no duty is in sight, one of a rule its Project no longer has is not; nothing is counted', () => {
+    const { w, visible } = waiting()
+    const other = (id: string, duty?: string): AttentionEvent => ({ source: 'session', id, revision: 'r1', projectId: PROJECT, subject: { kind: 'session', id, label: id }, kind: 'turn-ended', text: id, ...(duty === undefined ? {} : { duty }) })
+    w.core.ingest(other('s-1'))
+    w.core.ingest(other('s-2', projectRuleDutyId(PROJECT, 'gone')))
+    expect(visible()).toEqual(['worfy-x/1', 's-1'])
+    expect(w.duties.look([]).duties.every((duty) => duty.counters.shown === 0)).toBe(true)
+  })
+
+  it('a Project whose rules cannot be read holds back the items of its own rules alone, until they can; it is told once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const read: string[] = []
+    let broken = true
+    const rule = { id: 'r-1', title: 'Asleep', when: { source: 'session', kinds: ['turn-ended'] }, quietMinutes: 1 } as unknown as ProjectRule
+    const duties = new Duties({
+      now: () => 0,
+      store: { read: () => undefined, write: () => undefined },
+      projects: () => [PROJECT, 'p-beta', 'p-gamma'],
+      projectRules: (id) => {
+        read.push(id)
+        if (id === PROJECT && broken) throw new Error('EACCES')
+        return [rule]
+      },
+    })
+    const item = (projectId: string, duty: string | null): AttentionItem => ({ projectId, duty, source: 'rule', kind: 'rule', id: `${projectId} ${duty}` }) as AttentionItem
+    const items = [item(PROJECT, 'waits-for-user'), item(PROJECT, null), item(PROJECT, projectRuleDutyId(PROJECT, 'r-1')), item('p-beta', projectRuleDutyId('p-beta', 'r-1'))]
+    const others = items.filter((_, i) => i !== 2)
+    expect(duties.visible(items)).toEqual(others)
+    expect(duties.visible(items)).toEqual(others)
+    expect(warn).toHaveBeenCalledTimes(1)
+    // Only the Projects whose rules the items name.
+    expect(new Set(read)).toEqual(new Set([PROJECT, 'p-beta']))
+    broken = false
+    expect(duties.visible(items)).toEqual(items)
+    broken = true
+    duties.visible(items)
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
+  it('who follows the duties hears that the rule of a dislike is gone: «Show again», and a dislike taken back', () => {
+    const { w, all, visible } = waiting()
+    const heard: string[][] = []
+    w.duties.onChange(() => heard.push(visible()))
+    w.duties.deleteRule(w.duties.rate(all()[0]!, 'dislike')!.id)
+    expect(heard).toEqual([['worfy-x/1']])
+    const again = w.duties.rate(all()[0]!, 'dislike')!
+    w.duties.unrate('waits-for-user', all()[0]!.id, 'dislike', again.id, w.duties.runOf('waits-for-user'))
+    expect(heard).toEqual([['worfy-x/1'], ['worfy-x/1']])
+  })
+
+  it('the check of an outside source is on the scheduler only while the duty that shows its items is enabled', () => {
+    const { w } = waiting()
+    const registered: string[] = []
+    const scheduler = { register: (kind: string) => (registered.push(kind), () => void registered.splice(registered.indexOf(kind), 1)) }
+    const run = () => Promise.resolve()
+    w.duties.configure(sourceDutyId('jira'), { enabled: false })
+    const stops = SOURCE_CHECK_KINDS.map((kind) => sourceCheckScheduler(scheduler, w.duties).register(kind, run))
+    expect(registered).toEqual(['slack'])
+    w.duties.configure(sourceDutyId('slack'), { enabled: false })
+    expect(registered).toEqual([])
+    w.duties.configure(sourceDutyId('jira'), { enabled: true })
+    w.duties.configure('work-stalled', { thresholdMinutes: 20 })
+    expect(registered).toEqual(['jira'])
+    for (const stop of stops) stop()
+    expect(registered).toEqual([])
+    w.duties.configure(sourceDutyId('slack'), { enabled: true })
+    expect(registered).toEqual([])
   })
 })

@@ -259,7 +259,7 @@ describe('a Run whose Session has a transcript in two Claude Code folders', () =
       [second, first],
     ]) {
       expect((await readRunTranscripts(of(), { homes })).usage.map((each) => each.ts)).toEqual(TIMES)
-      expect((await new RunReads({ env: {}, homes }).whole(of(), process.platform)).usage.map((each) => each.ts)).toEqual(TIMES)
+      expect((await new RunReads({ env: {}, homes: () => homes }).whole(of(), process.platform)).usage.map((each) => each.ts)).toEqual(TIMES)
     }
   })
 
@@ -267,7 +267,7 @@ describe('a Run whose Session has a transcript in two Claude Code folders', () =
     const [prompt, at] = ['Run the second Wave', '2026-12-08T10:00:00.000Z']
     appendFileSync(fileIn(second), record('user', prompt, at) + record('assistant', 'Sent.', '2026-12-08T10:00:01.000Z'))
     const late = { ...run({ text: prompt }), startedAt: at, waves: [{ number: 2, startedAt: at, finishedAt: '2026-12-08T10:10:00.000Z', tickets: ['e/02'], text: prompt }] }
-    const read = async () => [await readRunTranscripts(late, { homes: [first, second] }), await new RunReads({ env: {}, homes: [first, second] }).whole(late, process.platform)]
+    const read = async () => [await readRunTranscripts(late, { homes: [first, second] }), await new RunReads({ env: {}, homes: () => [first, second] }).whole(late, process.platform)]
     touch(second, NEW_AT)
     for (const { usage, lost } of await read()) {
       expect(usage.map((each) => each.ts)).toEqual([Date.parse('2026-12-08T10:00:01.000Z')])
@@ -283,7 +283,7 @@ describe('a Run whose Session has a transcript in two Claude Code folders', () =
 
   it('a live Run is read on from the copy that became the newest', async () => {
     touch(second, new Date('2026-11-30T10:00:00.000Z'))
-    const reads = new RunReads({ env: {}, homes: [first, second] })
+    const reads = new RunReads({ env: {}, homes: () => [first, second] })
     const live = async () => (await reads.facts('journal', run({ session: SESSION }), process.platform)).transcripts.usage.map((each) => each.ts)
     expect(await live()).toEqual(TIMES.slice(0, 1))
     touch(second, NEW_AT)

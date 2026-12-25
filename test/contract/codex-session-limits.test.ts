@@ -187,6 +187,56 @@ describe('the Limits of a Codex Session', () => {
     }
   })
 
+  // worfy-polish ticket 460. The two go together: the ticket that gives the app-server the account's CODEX_HOME
+  // (worfy-accounts 08) turns this red, and then the windows go to the Session's account.
+  it('a Session recorded under a second account still runs in the first one\'s CODEX_HOME, so its windows are the first account\'s', async () => {
+    vi.stubEnv('WORFY_CODEX_SCRIPT', 'usage-limit-window')
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-session-limits-'))
+    roots.push(root)
+    const homes: (string | undefined)[] = []
+    try {
+      const app = await appServerOptions()
+      expect(app.env).toBeUndefined()
+      const part = codexSessions(() =>
+        Promise.resolve({
+          ...app,
+          runtime: RUNTIME,
+          appPath: REPO,
+          mcp: undefined,
+          ghToken: undefined,
+          log: () => undefined,
+          spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
+            homes.push(options.env?.CODEX_HOME)
+            const child = spawn(scriptNode(), [...args], options)
+            children.push(child)
+            return child
+          },
+        }),
+      )
+      const handle = await part.start({
+        sessionId: 'worfy-session-2',
+        cwd: root,
+        account: { account: 'second', signInFingerprint: null },
+        settings: DEFAULT_SETTINGS,
+        unattended: false,
+        orchestrator: false,
+        permissions: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' }) },
+        refused: () => undefined,
+        stderr: () => undefined,
+        spawned: () => undefined,
+      })
+      handles.push(handle)
+      await handle.send({ text: 'Go on', attachments: [] })
+      for await (const event of handle.events) if (event.type === 'result') break
+      expect(homes).toEqual([process.env.CODEX_HOME])
+      expect(appLimits().windowsOf('codex')).toEqual(windows(100, 64))
+    } finally {
+      appLimits().setWindows('codex', null)
+      appAccountLimits().stop()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('a turn the Limits do not refuse gives no Limits events and records nothing', async () => {
     const { handle, events, recorded } = await session('turn')
     await handle.send({ text: 'Say hello', attachments: [] })

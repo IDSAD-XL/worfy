@@ -122,6 +122,12 @@ function sayNotSent(pull: { repo: string; number: number }, replies: number, rea
 /** Whether a call to main about `call` carries the very text of `typed`. */
 const carries = (call: { item: PrReplyItem; text: string }, typed: Typed): boolean => call.text === typed.text && call.item.kind === typed.kind && call.item.threadId === typed.threadId
 
+/** Typed back to the draft it was typed over: the user changed nothing, whatever the Session wrote since. */
+const isUntouched = (typed: Typed): boolean => typed.text === typed.base
+
+/** Whether what was typed is no change; it is one while a call `underWay` takes another text of that reply to the file. */
+const noChange = (typed: Typed, underWay: readonly { item: PrReplyItem }[]): boolean => isUntouched(typed) && !underWay.some(({ item }) => item.kind === typed.kind && item.threadId === typed.threadId)
+
 const typedNote = (typed: Typed): Note => ({ ...typed, texts: [typed.base, typed.text] })
 
 /** What the last call about a reply said (a Send, or a refused save or discard), with the texts it was about. */
@@ -180,6 +186,10 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     if (!live.current) return
     if (isDrafts(value)) {
       setDrafts(value)
+      // The calls as this answer finds them: React runs the update below later, when one of them may have ended.
+      const underWay = [...calls.current].flat()
+      // Such a field follows the file again, as one never typed in.
+      setTyped((current) => (current.some((each) => noChange(each, underWay)) ? current.filter((each) => !noChange(each, underWay)) : current))
       setError(null)
     } else setError('The drafts came back in an unexpected shape')
   }, [])
@@ -207,8 +217,7 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     keepTyped.current = () => {
       for (const each of typed) {
         const item = holder(typedNote(each), items)
-        // Typed back to the draft it was typed over: the user changed nothing, whatever the Session wrote since.
-        if (each.text === each.base || each.text === item?.body) continue
+        if (isUntouched(each) || each.text === item?.body) continue
         // The same words typed again over the reply that took its place: that one's save keeps them.
         if (item === undefined && typed.some((other) => other.kind === each.kind && other.threadId === each.threadId && other.text === each.text && holder(typedNote(other), items) !== undefined)) continue
         // A blur, a Send or a Discard has taken this very text to main already: its answer decides (settle).
@@ -316,7 +325,8 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     session,
     save: (item) => {
       const body = textOf(item)
-      if (body === item.body) return
+      const mine = typedOf(item)
+      if (body === item.body || (mine !== undefined && noChange(mine, [...calls.current].flat()))) return
       run(
         'prInbox.saveDraft',
         () => invoke('prInbox.saveDraft', { ...pull, item: refOf(item), body }),

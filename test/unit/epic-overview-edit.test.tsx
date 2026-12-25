@@ -240,6 +240,98 @@ describe('«Edit» and «Done»', () => {
 
 // ── Full mode and Silent mode ────────────────────────────────────────────────
 
+describe('typed on while «Done» goes (worfy-polish ticket 448)', () => {
+  /** Holds the answers of `epic.edit`; each is made when it is let go. */
+  function hold(): { next: () => Promise<void> } {
+    const waiting: (() => void)[] = []
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const original = bridge.invoke
+    bridge.invoke = ((channel: string, input: unknown) =>
+      channel === 'epic.edit' ? new Promise((resolve) => waiting.push(() => resolve(original(channel as never, input as never)))) : original(channel as never, input as never)) as WorfyBridge['invoke']
+    return { next: () => act(async () => waiting.shift()!()) }
+  }
+  const FIRST = '## Decision\n\nTwo tills per shop.\n'
+  const LATER = '## Decision\n\nTwo tills per shop, one of them by the door.\n'
+
+  it.each(['full', 'silent'] as const)('%s: the section stays open with the later text over the version just written, and the next «Done» writes it', async (mode) => {
+    setup({ mode })
+    openSpec()
+    const answers = hold()
+    fireEvent.click(editButton('Decision'))
+    const { view } = await editorOf('Decision')
+    type(view, FIRST)
+    fireEvent.click(done())
+    type(view, LATER)
+    await answers.next()
+    expect((await editorOf('Decision')).view.state.doc.toString()).toBe(LATER)
+    expect(files.get(SPEC_PATH)!.text).toContain('Two tills per shop.')
+    fireEvent.click(done())
+    await answers.next()
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Markdown of «Decision»' })).toBeNull())
+    expect(within(specText()).getByText('Two tills per shop, one of them by the door.')).toBeTruthy()
+    const [, second] = callsOf('epic.edit').map((call) => call.input as { version: unknown; heading: string; text: string; was?: string })
+    expect(second).toMatchObject({ heading: '## Decision', text: LATER, version: mode === 'full' ? { kind: 'main', blob: MAIN } : { kind: 'disk', sha256: 'd'.repeat(64), mtimeMs: 2 } })
+    expect(second!.was).toBe(mode === 'full' ? FIRST : undefined)
+  })
+
+  it('a section renamed by «Done» stays open under its new name; «Done» with nothing typed since closes it', async () => {
+    setup()
+    openSpec()
+    const answers = hold()
+    fireEvent.click(editButton('Decision'))
+    const { view } = await editorOf('Decision')
+    type(view, '## Choice\n\nTwo tills.\n')
+    fireEvent.click(done())
+    type(view, '## Choice\n\nThree tills.\n')
+    await answers.next()
+    const open = await editorOf('Choice')
+    expect(open.view.state.doc.toString()).toBe('## Choice\n\nThree tills.\n')
+    // Back to what was written: nothing is left to write.
+    type(open.view, '## Choice\n\nTwo tills.\n')
+    fireEvent.click(done())
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Markdown of «Choice»' })).toBeNull())
+    expect(callsOf('epic.edit')).toHaveLength(1)
+  })
+
+  it.each(['full', 'silent'] as const)('%s: a text written as two sections: the later one is shown beside the file, not opened to write a section twice', async (mode) => {
+    setup({ mode })
+    openSpec()
+    const answers = hold()
+    fireEvent.click(editButton('Decision'))
+    const { view } = await editorOf('Decision')
+    type(view, `${FIRST}\n## Cost\n\nNone.\n`)
+    fireEvent.click(done())
+    type(view, `${LATER}\n## Cost\n\nNone.\n`)
+    await answers.next()
+    const both = await screen.findByRole('region', { name: 'Both versions of «Decision»' })
+    expect(both.textContent).toContain('one of them by the door')
+    expect(files.get(SPEC_PATH)!.text.match(/## Cost/gu)).toHaveLength(1)
+    // Written it was, so it does not say the contrary, and offers no edit that would write «Cost» again.
+    expect(within(both).getByRole('alert').textContent).toBe('Your text went into spec.md as several sections. What you typed after that is not in the file: copy what you need from it, then discard it.')
+    expect(within(both).queryByRole('button', { name: /Edit again/ })).toBeNull()
+    fireEvent.click(within(both).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Both versions of «Decision»' })).toBeNull()
+    expect(editButton('Decision')).toBeTruthy()
+  })
+
+  it('a refused «Done»: both versions hold the text as it was typed last', async () => {
+    setup({ mode: 'silent' })
+    openSpec()
+    const answers = hold()
+    fireEvent.click(editButton('Decision'))
+    const { view } = await editorOf('Decision')
+    type(view, FIRST)
+    fireEvent.click(done())
+    type(view, LATER)
+    editRefusal = 'spec.md changed on disk since it was read'
+    files.set(SPEC_PATH, { ...files.get(SPEC_PATH)!, text: SPEC.replace('One till', 'No till') })
+    await answers.next()
+    const both = await screen.findByRole('region', { name: 'Both versions of «Decision»' })
+    expect(both.textContent).toContain('one of them by the door')
+    expect(both.textContent).toContain('No till per shop.')
+  })
+})
+
 describe('Full mode', () => {
   it('«Done» keeps the edit through epic.edit: the section shows «not in main yet», the overview reads again', async () => {
     const { onEdited } = setup()
@@ -778,6 +870,104 @@ describe('the draft', () => {
     expect((await editorOf('Problem')).view.state.doc.toString()).toBe('## Problem\n\nStill here.\n')
     fireEvent.click(done())
     await waitFor(() => expect(callsOf('epic.edit').map((call) => (call.input as { text: string }).text)).toEqual(['## Problem\n\nStill here.\n']))
+  })
+
+  const DISCARD = 'Discard your text of «Decision»'
+
+  it('«Discard your text» under the editor shows the section as the file has it, writes nothing, and the focus is back on «Edit»', async () => {
+    setup()
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nNot this.\n')
+    editRefusal = 'the disk is full'
+    fireEvent.click(done())
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: DISCARD }))
+    await waitFor(() => expect(document.activeElement).toBe(editButton('Decision')))
+    // The refusal of the discarded text goes with it.
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(specText()).getByText('One till per shop.', { selector: 'p' })).toBeTruthy()
+    fireEvent.click(editButton('Decision'))
+    expect((await editorOf('Decision')).view.state.doc.toString()).toBe('## Decision\n\nOne till per shop.\n')
+    expect(callsOf('epic.edit')).toHaveLength(1)
+  })
+
+  it('with read-only access meanwhile, «Discard your text» still ends the open section', async () => {
+    const first = setup()
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nNot this.\n')
+    first.unmount()
+    state.readOnly = 'The Mac gives this Machine read-only access'
+    setup()
+    openSpec()
+    await editorOf('Decision')
+    fireEvent.click(screen.getByRole('button', { name: DISCARD }))
+    expect(screen.queryByRole('textbox', { name: 'Markdown of «Decision»' })).toBeNull()
+    expect(within(specText()).getByText('One till per shop.', { selector: 'p' })).toBeTruthy()
+  })
+
+  it('«Discard your text» while «Done» waits for its answer does nothing: the answer decides', async () => {
+    setup({ mode: 'silent' })
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nWritten.\n')
+    fireEvent.click(done())
+    fireEvent.click(screen.getByRole('button', { name: DISCARD }))
+    expect(screen.getByRole('textbox', { name: 'Markdown of «Decision»' })).toBeTruthy()
+    await waitFor(() => expect(within(specText()).getByText('Written.', { selector: 'p' })).toBeTruthy())
+  })
+
+  describe.each(['full', 'silent'] as const)('«Done» again after its answer was lost, in %s mode', (each) => {
+    const now = (text: string) =>
+      fileOf(SPEC_PATH, text, each, {
+        version: each === 'full' ? { kind: 'main', blob: MAIN, edit: 'e'.repeat(64) } : { kind: 'disk', sha256: 'e'.repeat(64), mtimeMs: 3 },
+        pending: each === 'full' ? { base: MAIN, main: null } : null,
+        undo: true,
+      })
+    /** «Done» on «Problem» with `text` over a file that is `file` by now. */
+    async function doneOver(text: string, file: string) {
+      const view = setup({ mode: each })
+      openSpec()
+      fireEvent.click(editButton('Problem'))
+      type((await editorOf('Problem')).view, text)
+      files.set(SPEC_PATH, now(file))
+      editRefusal = `${SPEC_PATH} changed since it was read`
+      fireEvent.click(done())
+      return view
+    }
+    const problem = '## Problem\n\nThe till is slow.\n'
+
+    it.each([
+      ['the text', '## Problem\n\nMine.\n', 'Problem'],
+      ['the text without its last line ending', '## Problem\n\nMine.', 'Problem'],
+      ['a renamed section', '## Trouble\n\nMine.\n', 'Trouble'],
+      ['two sections typed in one', '## Problem\n\nMine.\n\n## More\n\nAlso mine.\n', 'Problem'],
+    ])('%s is in the file already: the section closes as written', async (_what, text, title) => {
+      // CRLF as an agent's editor may have left it.
+      const { onEdited } = await doneOver(text, SPEC.replace(problem, text.endsWith('\n') ? text : `${text}\n`).replaceAll('\n', '\r\n'))
+      await waitFor(() => expect(document.activeElement).toBe(editButton(title)))
+      expect(screen.queryByRole('region', { name: /^Both versions of/u })).toBeNull()
+      expect(within(specText()).queryAllByText('not in main yet')).toHaveLength(each === 'full' ? 1 : 0)
+      expect(onEdited).toHaveBeenCalled()
+      expect(callsOf('epic.edit')).toHaveLength(1)
+    })
+
+    it('a section taken out whole is gone from the file already: nothing is shown as refused', async () => {
+      await doneOver('', SPEC.replace(`${problem}\n`, ''))
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Markdown of «Problem»' })).toBeNull())
+      expect(screen.queryByRole('region')).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it.each([
+      ['more than the text', '## Problem\n\nMine.\n', '## Problem\n\nMine.\n\nAnd theirs.\n'],
+      ['only the first of two sections typed', '## Problem\n\nMine.\n\n## More\n\nAlso mine.\n', '## Problem\n\nMine.\n'],
+      ['the section still, and the person took it out', '', '## Problem\n\nTheirs.\n'],
+    ])('the file has %s: both versions as ever', async (_what, text, theirs) => {
+      await doneOver(text, SPEC.replace(problem, theirs))
+      expect(await screen.findByRole('region', { name: 'Both versions of «Problem»' })).toBeTruthy()
+    })
   })
 
   it('keeps the same editor when a read adds a section above it', async () => {

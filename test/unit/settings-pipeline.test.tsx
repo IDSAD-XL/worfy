@@ -385,6 +385,168 @@ describe('Settings → Pipeline', () => {
   })
 })
 
+describe('what is typed in Settings → Pipeline stays (worfy-polish ticket 448)', () => {
+  /** Holds the answers of `pipeline.write` until the test gives them. */
+  const holdWrites = (main: FakeMain): ((answer: PipelineWriteResult) => Promise<void>) => {
+    const waiting: ((result: IpcResult<PipelineWriteResult>) => void)[] = []
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const original = bridge.invoke
+    bridge.invoke = (channel, input) => {
+      if (channel !== 'pipeline.write') return original(channel, input)
+      main.writes.push(input)
+      return new Promise((resolve) => waiting.push(resolve as never))
+    }
+    return (answer) => act(async () => waiting.shift()!({ ok: true, value: answer }))
+  }
+  const value = (label: string): string => screen.getByLabelText<HTMLInputElement>(label).value
+  const written = (main: FakeMain, at: number) => (main.writes[at] as { expected: string; pipeline: PipelineStage[] | null })
+  const SAVED: PipelineWriteResult = { status: 'saved', fingerprint: NEW_FINGERPRINT, warning: null }
+
+  it('an edit made while Save goes on stays, unsaved, and the next Save writes it over the new fingerprint', async () => {
+    const { main } = await mount(custom())
+    const answer = holdWrites(main)
+    type('CI label', 'Builds')
+    fireEvent.click(save())
+    type('CI label', 'Builds and tests')
+    await answer(SAVED)
+    expect(value('CI label')).toBe('Builds and tests')
+    // Not all of it is saved: "Saved." would say so.
+    expect(screen.queryByTestId('pipeline-saved')).toBeNull()
+    expect(save().disabled).toBe(false)
+    fireEvent.click(save())
+    await answer(SAVED)
+    expect(written(main, 1)).toMatchObject({ expected: NEW_FINGERPRINT, pipeline: expect.arrayContaining([{ kind: 'ci', label: 'Builds and tests' }]) })
+    expect(screen.getByTestId('pipeline-saved').textContent).toBe('Saved.')
+  })
+
+  it('"Saved." goes with the next edit and is back when it is taken back; the warning of the history stays', async () => {
+    const { main } = await mount(custom())
+    type('CI label', 'Builds')
+    fireEvent.click(save())
+    await screen.findByTestId('pipeline-saved')
+    type('CI label', 'Buildz')
+    expect(screen.queryByTestId('pipeline-saved')).toBeNull()
+    type('CI label', 'Builds')
+    expect(screen.getByTestId('pipeline-saved')).toBeTruthy()
+    main.write = { ...SAVED, warning: 'commit refused' }
+    type('CI label', 'Buildz')
+    fireEvent.click(save())
+    expect((await screen.findByTestId('pipeline-commit-warning')).textContent).toBe('Saved, but not committed in the Harness history: commit refused')
+    type('CI label', 'Builds')
+    expect(screen.getByTestId('pipeline-commit-warning').textContent).toBe('The last save is not committed in the Harness history: commit refused')
+  })
+
+  it('"Try again" after a busy lock writes the form as it stands, and is inactive over a field that breaks a rule', async () => {
+    const { main } = await mount(custom())
+    main.write = { status: 'busy' }
+    type('CI label', 'Builds')
+    fireEvent.click(save())
+    const retry = (await screen.findByTestId<HTMLButtonElement>('pipeline-retry'))
+    type('CI stuck after', '0h')
+    expect(retry.disabled).toBe(true)
+    type('CI stuck after', '2h')
+    main.write = SAVED
+    fireEvent.click(retry)
+    await screen.findByTestId('pipeline-saved')
+    expect(written(main, 1).pipeline).toContainEqual({ kind: 'ci', label: 'Builds', stuck_after: '2h' })
+    expect([value('CI label'), value('CI stuck after')]).toEqual(['Builds', '2h'])
+  })
+
+  it('"Try again" asks about a Check renamed since the busy answer', async () => {
+    const { main } = await mount(custom())
+    main.write = { status: 'busy' }
+    type('CI label', 'Builds')
+    fireEvent.click(save())
+    await screen.findByTestId('pipeline-busy')
+    type('Check «windows» name', 'pc')
+    fireEvent.click(screen.getByTestId('pipeline-retry'))
+    expect(screen.getByRole('alertdialog').textContent).toContain('2 Tickets have a mark under the old name')
+    expect(main.writes).toHaveLength(1)
+  })
+
+  it('a reset with an edit made meanwhile: the reset is taken, the edit stays', async () => {
+    const { main } = await mount(custom())
+    const answer = holdWrites(main)
+    fireEvent.click(screen.getByTestId('pipeline-reset'))
+    fireEvent.click(screen.getByTestId('pipeline-confirm-yes'))
+    type('CI label', 'Builds')
+    await answer({ ...SAVED, fingerprint: null })
+    expect(value('CI label')).toBe('Builds')
+    expect(kinds()).toEqual(['queued', 'implementing', 'ci', 'check', 'gate-merge', 'done'])
+    expect(save().disabled).toBe(false)
+  })
+
+  it('"Try again" of a reset resets, and an edit made since the busy answer stays, unsaved', async () => {
+    const { main } = await mount(custom())
+    main.write = { status: 'busy' }
+    fireEvent.click(screen.getByTestId('pipeline-reset'))
+    fireEvent.click(screen.getByTestId('pipeline-confirm-yes'))
+    await screen.findByTestId('pipeline-busy')
+    type('CI label', 'Builds')
+    // Busy once more: the rows to compare with are still those of the reset.
+    await act(async () => void fireEvent.click(screen.getByTestId('pipeline-retry')))
+    main.write = { ...SAVED, fingerprint: null }
+    await act(async () => void fireEvent.click(screen.getByTestId('pipeline-retry')))
+    expect(main.writes.map((_each, at) => written(main, at).pipeline)).toEqual([null, null, null])
+    expect(value('CI label')).toBe('Builds')
+    expect(screen.queryByTestId('pipeline-saved')).toBeNull()
+    expect(save().disabled).toBe(false)
+  })
+
+  it('another active Project does not take the place of unsaved edits: it shows once they are saved', async () => {
+    const main = preload(custom())
+    const { default: PipelineSection } = await import('../../src/renderer/settings/PipelineSection')
+    const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+    let revision = 0
+    const activate = (activeId: string) => act(async () => acceptProjectsState({ revision: (revision += 1), activeId, projects: ['demo', 'other'].map((id) => ({ id, name: id, path: `/work/${id}` })) } as never))
+    await activate('other')
+    render(<PipelineSection />)
+    await screen.findByTestId('settings-pipeline')
+    // Without edits the section goes with the window's Project.
+    await activate('demo')
+    await screen.findByTestId('settings-pipeline')
+    type('CI label', 'Builds')
+    await activate('other')
+    expect(value('CI label')).toBe('Builds')
+    main.calls.length = 0
+    await act(async () => void fireEvent.click(save()))
+    expect(main.writes).toEqual([expect.objectContaining({ root: '/work/demo' })])
+    // The other Project's Pipeline is read now.
+    await waitFor(() => expect(main.calls).toContain('pipeline.read'))
+    await waitFor(() => expect(value('CI label')).toBe(''))
+  })
+
+  it('a Check renamed and saved while another edit was typed: its next rename is counted from the saved name', async () => {
+    const { main } = await mount(custom([...PIPELINE.slice(0, 3), { kind: 'check', name: 'pc' }, ...PIPELINE.slice(4)]))
+    const answer = holdWrites(main)
+    type('Check «pc» name', 'windows')
+    fireEvent.click(save())
+    type('CI label', 'Builds')
+    await answer(SAVED)
+    // `windows` is the name the Profile has now, and two Tickets have its mark.
+    fireEvent.click(screen.getByLabelText('Remove Check «windows»'))
+    expect(screen.getByRole('alertdialog').textContent).toContain('2 Tickets have its mark')
+  })
+
+  it('tells the Settings window what is not saved: an edit, not a form as it was read, and nothing once it is gone', async () => {
+    const { view } = await mount(custom())
+    const { useSettingsUnsaved } = await import('../../src/renderer/settings/settings-window')
+    const unsaved = () => useSettingsUnsaved.getState().edits !== null
+    expect(unsaved()).toBe(false)
+    type('CI label', 'Builds')
+    expect(unsaved()).toBe(true)
+    type('CI label', '')
+    expect(unsaved()).toBe(false)
+    type('CI label', 'Builds')
+    fireEvent.click(save())
+    await screen.findByTestId('pipeline-saved')
+    await waitFor(() => expect(unsaved()).toBe(false))
+    type('CI label', 'Buildz')
+    view.unmount()
+    expect(unsaved()).toBe(false)
+  })
+})
+
 // The section as Settings mounts it (its default export) in a window on Linked machine M: the window
 // reads `?machine=` from its address, and its `project` channels go to M through `linked.invoke`.
 describe('Settings → Pipeline in a window on a Linked machine', () => {

@@ -13,7 +13,7 @@ import { countedAt, type UsageLedger } from '../../shared/assistant/budget'
 import type { JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { RunFacts } from '../../shared/flight-recorder/spans'
 import type { LedgerCacheView, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
-import { CACHE_LOSS_CAUSES, cacheLosses, lifetimeOf, newStartEstimate, type CacheLoss, type JournalMark } from '../../shared/usage/cache-loss'
+import { beforePeriod, CACHE_LOSS_CAUSES, cacheLosses, conversationOf, lifetimeOf, newStartEstimate, type CacheLoss, type JournalMark } from '../../shared/usage/cache-loss'
 import { buildLedger, ledgerPlacer, type AssistantCall, type LedgerInput, type LedgerResponse, type SessionBinding } from '../../shared/usage/ledger'
 import { contextOf, type UsageRecord } from '../../shared/usage/response.mjs'
 import { estimateShare, REASONS, shareOf, type NoShareEstimate, type ShareEstimate } from '../../shared/usage/share-estimate.mjs'
@@ -53,6 +53,8 @@ export interface LedgerRun {
   facts: RunFacts
   /** With a `source`, none yet. */
   usage: UsageRecord[]
+  /** What the cache losses need of its conversations before its Waves (RunTranscripts.earlier). With a `source`, none yet. */
+  earlier: UsageRecord[]
   /** Its `limits-hit` and `resumed` lines. */
   marks: JournalMark[]
   /** The Sessions its Waves went to. */
@@ -88,8 +90,8 @@ export interface LedgerQuestion {
   /** The folders whose Sessions usage.json counts: their transcripts are not read. */
   exclude: readonly string[]
   /**
-   * The Claude Code folders of the Project's account (worfy-accounts ticket 07): only their other Sessions share the
-   * window. Absent: every folder of the Machine, as before accounts.
+   * The Claude Code folders of the Project's account (worfy-accounts ticket 07): only their Sessions share the window,
+   * the Project's own among them. Absent: every folder of the Machine is of that account.
    */
   homes?: readonly string[]
   /** The Bindings of the Sessions of the scope's responses (ledgerSessions gives them); none when there are none. */
@@ -146,7 +148,7 @@ const forLedger = (record: UsageRecord & { vendor?: 'codex' }): LedgerResponse =
 function lossesOf(records: readonly UsageRecord[], marksOf: (session: string) => JournalMark[]): CacheLoss[] {
   const conversations = new Map<string, UsageRecord[]>()
   for (const record of records) {
-    const key = `${record.session}\0${record.subagent ?? ''}`
+    const key = conversationOf(record)
     const list = conversations.get(key)
     if (list === undefined) conversations.set(key, [record])
     else list.push(record)
@@ -168,16 +170,21 @@ function calibrationOf(estimate: ShareEstimate | NoShareEstimate, unreadable: nu
   return { estimate: false, reason, why: REASONS[reason], utilization, since, until, weight, unreadable }
 }
 
-/** The Project's transcripts over a period: the Claude Code part, with the Codex part when one is given. */
-async function projectRead(question: { root: string; now: number; canvas: readonly CanvasSession[]; exclude: readonly string[] }, period: Period, transcripts: LedgerTranscripts, codex: ClaudePart | null): Promise<ProjectTranscripts> {
+/**
+ * The Project's transcripts over a period: the Claude Code part, with the Codex part when one is given. From every Claude
+ * Code folder of the Machine, whatever the account; from `homes` alone when given.
+ */
+async function projectRead(question: { root: string; now: number; canvas: readonly CanvasSession[]; exclude: readonly string[] }, period: Period, transcripts: LedgerTranscripts, codex: ClaudePart | null, homes?: readonly string[]): Promise<ProjectTranscripts> {
   const canvas = question.canvas.map(({ id, title, hidden }) => ({ id, title, hidden }))
-  return withCodexPart(await transcripts.claude({ root: question.root, period, now: iso(question.now), canvas, exclude: question.exclude }), codex)
+  return withCodexPart(await transcripts.claude({ root: question.root, period, now: iso(question.now), canvas, exclude: question.exclude, ...(homes === undefined ? {} : { homes }) }), codex)
 }
 
 /** The scope's responses and the facts they are placed by. */
 interface Responses {
   bounds: { start: number; end: number }
   responses: UsageRecord[]
+  /** What the cache losses need of the conversations before the scope (beforePeriod): no response of it. */
+  earlier: UsageRecord[]
   workTrack: LedgerInput['workTrack']
   /** The Run of a scope `run`. */
   run: LedgerRun | null
@@ -191,8 +198,8 @@ async function runsOf(question: Pick<LedgerQuestion, 'runs'>, transcripts: Ledge
       runs.push(each)
       continue
     }
-    const { work, turns, lost, usage } = await transcripts.run(each.source)
-    runs.push({ ...each, facts: { ...each.facts, work, turns, lost }, usage })
+    const { work, turns, lost, usage, earlier } = await transcripts.run(each.source)
+    runs.push({ ...each, facts: { ...each.facts, work, turns, lost }, usage, earlier })
   }
   return runs
 }
@@ -204,25 +211,27 @@ async function responsesOf(question: LedgerQuestion, transcripts: LedgerTranscri
     if (run === undefined) throw new Error(`The Project has no Run ${scope.run}`)
     // The live responses of the Run's Sessions; the ledger and the cache losses keep those within the Run's time.
     const sessions = new Set(run.sessions)
-    return { bounds: { start: run.start, end: run.end + 1 }, responses: [...run.usage, ...live.filter((record) => sessions.has(record.session))], workTrack: [], run }
+    return { bounds: { start: run.start, end: run.end + 1 }, responses: [...run.usage, ...live.filter((record) => sessions.has(record.session))], earlier: run.earlier, workTrack: [], run }
   }
   const bounds = periodBounds(scope.period)
   const read = await projectRead(question, scope.period, transcripts, question.codex)
   const inBounds = (record: UsageRecord): boolean => record.ts >= bounds.start && record.ts < bounds.end
-  let responses = [...read.usage, ...live.filter(inBounds)]
-  if (scope.kind === 'session') responses = responses.filter((record) => record.session === scope.session)
+  const ofScope = (record: UsageRecord): boolean => scope.kind !== 'session' || record.session === scope.session
+  const responses = [...read.usage, ...live.filter(inBounds)].filter(ofScope)
+  const earlier = [...read.earlier, ...beforePeriod(live, bounds.start)].filter(ofScope)
   // The turns and Subagents of a Run's Wave Session get that Wave as their parent, as Work track shows them; the Wave
   // names its Ticket when it was sent with one.
   const facts: WorkFact[] = [...read.facts, ...question.runs.flatMap((each) => each.track.facts)]
   const workTrack = withWaveParents(facts, question.runs.flatMap((each) => each.track.waves), iso(question.now))
-  return { bounds, responses, workTrack, run: null }
+  return { bounds, responses, earlier, workTrack, run: null }
 }
 
 /**
  * The calibration of the current window (estimateShare): U over the weight W of this Machine's Claude responses from
  * the window start — the Project's, the other folders' and the Assistant's calls. The other folders are read once,
- * from the window start (spec.md, the risk that reading transcripts is costly). With the Project's transcripts and the
- * other folders' responses from the window start: null and none without a window.
+ * from the window start (spec.md, the risk that reading transcripts is costly). All from the folders of the account
+ * whose window it is (`homes`): what the Project did on another account took nothing of this window. With those
+ * transcripts of the Project and the other folders' responses from the window start: null and none without a window.
  */
 async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcripts: LedgerTranscripts) {
   const { limits, assistant, root } = question
@@ -230,7 +239,7 @@ async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcr
   const windowMinutes = claudeWindowMinutes('seven_day')
   const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
   const [windowRead, others] = await Promise.all([
-    since === null ? Promise.resolve(null) : projectRead(question, { kind: 'month', start: iso(since) }, transcripts, null),
+    since === null ? Promise.resolve(null) : projectRead(question, { kind: 'month', start: iso(since) }, transcripts, null, question.homes),
     since === null ? Promise.resolve({ usage: [], unreadable: 0 }) : transcripts.others({ root, since: iso(since), exclude: question.exclude, ...(question.homes === undefined ? {} : { homes: question.homes }) }),
   ])
   const estimate = estimateShare({
@@ -241,7 +250,7 @@ async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcr
     records: [...(windowRead?.usage ?? []), ...others.usage],
     calls: assistant?.calls ?? [],
   })
-  return { estimate, unreadable: others.unreadable, windowRead, others: others.usage }
+  return { estimate, unreadable: others.unreadable, since, windowRead, others: others.usage }
 }
 
 /**
@@ -264,7 +273,7 @@ export async function ledgerSessions(question: LedgerQuestion, transcripts: Ledg
 export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<LedgerView> {
   const { projectId, scope, now, canvas, assistant } = question
   const runs = await runsOf(question, transcripts)
-  const { bounds, responses, workTrack, run } = await responsesOf({ ...question, runs }, transcripts)
+  const { bounds, responses, earlier, workTrack, run } = await responsesOf({ ...question, runs }, transcripts)
 
   // The period's row «Other Projects on this Machine» has what of the period falls in the window.
   const { estimate, unreadable, others } = await calibrate(question, transcripts)
@@ -293,7 +302,7 @@ export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTr
   // the Journal of the Run it ran in). In the Run's own scope every response is the Run's.
   const sessionsOf = runs.map((each) => ({ marks: each.marks, sessions: new Set(each.sessions) }))
   const marksFor = (session: string): JournalMark[] => (run !== null ? run.marks : sessionsOf.filter((each) => each.sessions.has(session)).flatMap((each) => each.marks))
-  let losses = lossesOf(responses, marksFor).filter((loss) => loss.record.ts >= bounds.start && loss.record.ts < bounds.end)
+  let losses = lossesOf([...earlier, ...responses], marksFor).filter((loss) => loss.record.ts >= bounds.start && loss.record.ts < bounds.end)
   if (scope.kind === 'ticket') {
     const place = ledgerPlacer(facts)
     losses = losses.filter((loss) => place(forLedger(loss.record)).ticket === scope.ticket)
@@ -327,8 +336,10 @@ export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTr
  */
 export async function ledgerCacheView(question: LedgerCacheQuestion, transcripts: LedgerTranscripts): Promise<LedgerCacheView> {
   const { projectId, session, now, canvas } = question
-  const { estimate, unreadable, windowRead } = await calibrate(question, transcripts)
-  const read = windowRead ?? (await projectRead(question, { kind: 'week', start: iso(now - WEEK_MS) }, transcripts, null))
+  const { estimate, unreadable, since, windowRead } = await calibrate(question, transcripts)
+  // The Session may lie in another account's folder: then the calibration's read of this account's folders is not enough.
+  const whole = question.homes === undefined ? windowRead : null
+  const read = whole ?? (await projectRead(question, since === null ? { kind: 'week', start: iso(now - WEEK_MS) } : { kind: 'month', start: iso(since) }, transcripts, null))
   // The conversations of the Sessions themselves, in time order: a Subagent's cache is its own, and a refusal of the
   // Limits is no response.
   const bySession = new Map<string, UsageRecord[]>()

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
 import { CATEGORIES, enabledCategories, LEVELS, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
-import { PLACEHOLDER } from '../../../shared/masking/placeholders'
+import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke, showSubscribeError, subscribe } from '../../ipc'
 import { draftKey, keepDraftMasking, useDraftMasking, type Back, type DraftMasking, type DraftSession, type KeptPlace } from '../drafts'
@@ -56,13 +56,14 @@ export function pieceAt(text: string, position: number): MaskedPiece | null {
   return maskedPieces(text).find((piece) => piece.start < position && position < piece.end) ?? null
 }
 
-/** The masked values of `text` by category, a value once; the ones sent as is not counted. */
-export function maskedCounts(text: string, reveal: ReadonlySet<string>): { total: number; byCategory: Partial<Record<MaskingCategory, number>> } {
+/** The masked values of `text` by category, a value once by `first` (InputMasking); the ones sent as is not counted. */
+export function maskedCounts(text: string, reveal: ReadonlySet<string>, first: (placeholder: string) => string = (placeholder) => placeholder): { total: number; byCategory: Partial<Record<MaskingCategory, number>> } {
   const seen = new Set<string>()
   const byCategory: Partial<Record<MaskingCategory, number>> = {}
   for (const piece of maskedPieces(text)) {
-    if (seen.has(piece.placeholder) || reveal.has(piece.placeholder) || piece.category === null) continue
-    seen.add(piece.placeholder)
+    const value = first(piece.placeholder)
+    if (seen.has(value) || reveal.has(value) || piece.category === null) continue
+    seen.add(value)
     byCategory[piece.category] = (byCategory[piece.category] ?? 0) + 1
   }
   return { total: seen.size, byCategory }
@@ -107,7 +108,9 @@ export interface InputMasking {
   /** The shield chose for this message: the Project's settings stay as they are. */
   overridden: boolean
   choose(next: ProjectMasking): void
-  /** The placeholders this message sends as is. */
+  /** The one placeholder of the value behind `placeholder`: a paste gives each of its spellings one of its own. */
+  first(placeholder: string): string
+  /** The values this message sends as is, each by its first placeholder, in every spelling. */
   reveal: ReadonlySet<string>
   toggleReveal(placeholder: string): void
   /** Puts `placeholders` on the list this message sends as is (the review sheet, ticket 07), whose text is `text` by then (asIsIn). */
@@ -261,7 +264,9 @@ export function useInputMasking(sessionId: string | null, conversation: string |
   }
   const levelHere = stored !== null && (stored.levelOf === null || isHere(stored.levelOf))
   const override = (levelHere || !empty ? stored?.override : null) ?? null
-  const reveal: ReadonlySet<string> = new Set(asIsHere(stored))
+  const table = useMemo(() => PlaceholderTable.restore({ values: mine?.values ?? {}, foreign: [] }), [mine])
+  const first = (placeholder: string): string => table.first(placeholder)
+  const reveal: ReadonlySet<string> = new Set(asIsHere(stored).map(first))
   // What a send that failed goes by once it is answered: the Session then, and the last Masking main told of its
   // Project; null: none yet.
   const hereNow = useRef(here)
@@ -311,8 +316,12 @@ export function useInputMasking(sessionId: string | null, conversation: string |
     choose: (next) => {
       if (here !== null) setStored((now) => ({ ...here, reveal: [], ...now, override: next, levelOf: here }))
     },
+    first,
     reveal,
-    toggleReveal: (placeholder) => reveals((now) => (now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder])),
+    toggleReveal: (placeholder) => {
+      const same = (each: string) => first(each) === first(placeholder)
+      reveals((now) => (now.some(same) ? now.filter((each) => !same(each)) : [...now, placeholder]))
+    },
     values: mine?.values ?? {},
     keepAsIs: (placeholders, text) => reveals((now) => asIsIn(text, now, placeholders)),
     paste: async (text, by) => {

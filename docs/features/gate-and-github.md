@@ -30,7 +30,7 @@ scripts behind each profile are set per Project (see Gate full). `--help` and `-
 | `[gate] green (<profile>): …` | 0 | `green` | Scripts ran and passed, or the cache answered for them (the line then says `(cache)`). This is the only sign of green. |
 | `[gate] red (<profile>): …` | 2 | `red` | A script failed. Only this code blocks the hooks `TaskCompleted` and `TeammateIdle`. |
 | `[gate] not verified — environment unavailable:` | 0 | `unverified` | A script failed for a reason in the environment and not in the code. |
-| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
+| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, the list of workspaces holds an entry the Gate cannot read (the line names it), a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
 | `[gate] nothing ran (<profile>): … This is not green.` | 0 | `none` | No changes, no checked package touched, or no scripts of this profile. |
 
 Other endings:
@@ -63,12 +63,21 @@ A renamed file counts under both paths. The run takes every package instead in a
 - HEAD is detached, or the counts of commits ahead and behind cannot be read.
 - The branch is more than 50 commits ahead (`GATE_MAX_AHEAD`) or more than 300 behind (`GATE_MAX_BEHIND`).
 
+The packages come from the `packages` list of `pnpm-workspace.yaml`, else from `workspaces` of the root `package.json`. The list of
+the YAML file may be indented or not, or stand in brackets on one line or several, with comments anywhere. An entry is a folder
+(`shared`) or a star as the last folder (`apps/*`); `!` in front takes folders away, there with `**` too (`!**/test/**`),
+wherever it stands in the list.
+Any other entry, such as `packages/**` or `{apps,libs}/*`, or a layout the Gate cannot read is "not verified" with exit code 3 and
+the entry named: a package left out in silence would stand under a green line with none of its scripts run.
+
 A narrowed run takes the packages that hold a changed file and the packages that depend on them, transitively. The root
 scripts run only when `root_if` of the registry entry matches a changed path, or when the entry has no `root_if`. So with a
 `root_if` that leaves documents out, a change of documents alone ends as "nothing ran".
 
 **The cache.** A package whose scripts all passed is remembered by a fingerprint: HEAD, the paths of the package and its
-workspace dependencies, the uncommitted diff of those paths and the content of its untracked files. The same fingerprint
+workspace dependencies, the uncommitted diff of those paths and the content of its untracked files, and the same two of the files
+outside every package, such as a root `tsconfig.base.json` or lock file, which its scripts may read. Documents (`*.md`) and
+`.scratch/` outside the packages do not count, so an edit of a document or a Ticket keeps the cache. The same fingerprint
 with the same scripts, on the same worktree and profile, is answered from the cache without running anything. Only green is
 cached, so a red script always runs again. A run during which the worktree changed adds nothing to the cache (see `tree` below).
 
@@ -206,7 +215,8 @@ verdict line.
   `harness/hooks/tests/gate-verdict-inside.test.sh`: the verdict file, also when a signal comes.
 - `harness/bin/tests/verify.test.sh`: `bin/verify` after green, red, stale, stopped and killed runs.
 - `harness/hooks/tests/gate-notverified.test.sh`, `harness/hooks/tests/gate-unregistered.test.sh`: code 3 and the hook `Stop`.
-- `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: the scope and the size warning.
+- `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: the scope, the layouts of
+  `pnpm-workspace.yaml`, the files outside every package in the cache, and the size warning.
 - `harness/hooks/tests/gate-log.test.sh`, `harness/hooks/tests/gate-timings.test.sh`, `harness/hooks/tests/gate-shim.test.sh`,
   `harness/hooks/tests/gate-args.test.sh`: logs, timings, the launcher and the profile argument.
 
@@ -693,7 +703,20 @@ A marker goes first because a run that checked nothing does not clear it: after 
 - otherwise `running` when any check has not finished;
 - otherwise `passing`.
 
-It counts every check on the head. The merge condition of a Project may read one check (`ci-ok` in worfy's own repository), so the
+One commit may have two runs of a GitHub Actions workflow, for example when a draft PR is marked ready and the second run cancels
+the first; GitHub lists the checks of both. The checks of a cancelled run do not count once a newer run of the same workflow has
+started on the commit, no earlier than the last `CANCELLED` check of the first run ended: the whole run goes, with the name of a
+matrix that never unfolded and with the job that sums up the others (`ci-ok`). A newer run that began before that went beside the
+first one and hides nothing: GitHub also reports a job stopped by its `timeout-minutes` as `CANCELLED`, so a test that hung in the
+`pull_request` run stays `failing` beside a passed `push` run. A run counts as cancelled when at least one of its checks is `CANCELLED` and none failed by itself. One failure is
+allowed, when it is the only one and its job started after every other job of the run had ended, which is how a job that sums up
+the others looks; any other failure keeps the whole run. A run that failed is never hidden by another run, because GitHub's list
+does not say of which event a run is: with `on: [push, pull_request]` a failed `pull_request` run stays `failing` beside a passed
+`push` run. The checks of one run are never merged with each other. A cancelled run that nothing replaced stays `failing`. A check
+without a start time or a run id (a check of another App) hides none and is not hidden, and a run with a `CANCELLED` check that has
+no end time is not hidden either.
+
+It counts every other check on the head. The merge condition of a Project may read one check (`ci-ok` in worfy's own repository), so the
 chip and that condition can differ. The commit statuses `review`, `check/<name>` and `deploy` are marks of agents and not CI, so a
 failed review does not turn CI red.
 
@@ -902,6 +925,11 @@ log, against `test/fixtures/gh/gh-stub.mjs`.
 3. The Health check rows `gh` and `GitHub accounts` and the gh calls of Add project that are not about one account never pass
    the Project's account, so a variable of the environment wins there even when `github.account` is set.
 
+A Profile that could not be read is not the second case: it may name an account, so a feature that goes as the Project's
+account does not run gh as another one. The PR inbox, the PR badges, Run history and the path of a Ticket show a read that
+failed, with that reason; the probe of the review offer does not run; a Codex Session starts without the token and says so
+([Vendors](vendors.md)). A Harness with no registry yet has no Profile, and gh goes as in the second case.
+
 The environment is the login shell's on macOS and the one built from the registry on Windows. On macOS a variable set with
 `launchctl setenv` reaches gh only when a shell startup file exports it; on Windows a `setx GH_TOKEN …` reaches it after the
 next "Check again" or a restart of worfy. One exception: the `codex app-server` process of a Codex Session starts with worfy's own
@@ -913,7 +941,8 @@ there. When gh takes a token from a variable it says so: `alice (keyring), GH_TO
 When that token does not work the row fails — gh itself exits 1 then — even though a stored account works, and gives the
 command that removes the variable (`launchctl unsetenv GH_TOKEN` on macOS, `[Environment]::SetEnvironmentVariable('GH_TOKEN',
 $null, 'User')` on Windows) to copy. worfy never changes an environment variable itself. A timeout of GitHub on the token gh
-uses makes the row `unknown`.
+uses makes the row `unknown`, and so does a gh that gave no answer at all within 15 s: it says nothing about a sign-in, so
+the row asks for none. A row that is not `ok` is checked again on the focus of a window, as GitHub access is.
 
 **The GitHub access row.** Settings → Health has one `GitHub access` row per Project of this Machine with its `origin` on
 github.com, in the group Projects. It is checked after the other rows, without holding up the start, on "Check again", and

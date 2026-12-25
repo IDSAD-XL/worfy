@@ -90,3 +90,6 @@ Background task-ами, повторный старт берёт прерван�
   новой Wave, в том числе по graceful Stop, — Ticket-ы его оборванной Wave берёт следующий Run: их implementer-ы погибли с
   перезапуском, и ждать некого. Ticket-ы Wave, которую Run отправил сам, после graceful Stop по-прежнему ведёт человек.
   Подробнее — [ADR-0108](0108-work-continues-after-a-restart-of-worfy.md).
+- 2026-12-25 — П. 5, второе исключение (`worfy-polish` 444). Wave оставила Ticket в `claimed`, а его продолжение ещё не
+  ушло: ждёт budget или Start window. Ход, который вёл Ticket, закончен, и ждать некого, поэтому после graceful Stop в этот
+  момент такой Ticket берёт следующий Run. `run-stopped` называет его в `tickets`. Правило для Wave в работе прежнее.

@@ -14,13 +14,14 @@
 //   editor and of the Assistant's tools, scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A card whose Accept gives consent names the repositories a run works in, when the Project is over several
 //   (worfy-polish ticket 343), and says when its prompt calls a skill of the Project a run on Codex does not have (369).
+//   On Codex it says that a run calls MCP tools without asking (430).
 // - A card never gives consent to what it does not show (review round 1): for a Schedule in Needs Accept, whose file may
 //   hold a prompt or a model nobody accepted, Accept only saves the changed fields (`schedules.update`), and the card
 //   sends the person to Review and Accept in the Schedules view.
 //
 // Only these clicks change a Schedule, through the channels of the Schedules view; after one the proposal is done and
 // goes. Nothing here is sent to the Assistant.
-import { useId, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal, type ScheduleProposal } from '../../shared/assistant/schedule-proposal'
 import { scheduleRefusal } from '../../shared/schedules/acceptance'
 import type { ScheduleFields } from '../../shared/schedules/schedule'
@@ -28,12 +29,12 @@ import type { WindowProposal } from '../../shared/assistant/window'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
-import { CodexSkills, RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
+import { CodexSkills, CodexTools, RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
 import { editScheduleDraft, READING_PROJECTS, useNextRuns, useReadingPlace, useScheduleForm, useSchedulePlace } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
-import { dismissProposal } from './useAssistant'
+import { dismissProposal, keepFilled, useAssistant } from './useAssistant'
 
 /** Where a Schedule runs, as the Schedules view says it. */
 export const RUNS_ONLY_HERE = 'Runs only on this machine while worfy is open and the machine is awake.'
@@ -68,10 +69,15 @@ function Refused({ text }: { text: string | null }): ReactElement | null {
 function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; fields: ScheduleFields }): ReactElement {
   const { timeZone } = useSchedules()
   const zone = machineZone(timeZone)
-  // The fields as the Assistant left them when the card first drew: the person's changes are the card's from then on.
+  // The fields as the Assistant left them when the card first drew: the person's changes are the card's from then on, and
+  // the next card of the same proposal, on the other tab, opens with them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const draft = useMemo(() => ({ fields, proposalId: proposal.id }), [proposal.id])
+  const draft = useMemo(() => ({ fields, proposalId: proposal.id, filled: useAssistant.getState().filled[proposal.id] }), [proposal.id])
   const state = useScheduleForm({ draft, timeZone: zone })
+  const { form, ruleTouched } = state
+  useEffect(() => {
+    keepFilled(proposal.id, { form, ruleTouched })
+  }, [proposal.id, form, ruleTouched])
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const whyId = useId()
@@ -91,7 +97,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
     await dismissProposal(proposal.id)
   }
 
-  const edit = (): void => editScheduleDraft({ ...draft, filled: { form: state.form, ruleTouched: state.ruleTouched }, onAccepted: () => void dismissProposal(proposal.id) })
+  const edit = (): void => editScheduleDraft({ ...draft, filled: { form, ruleTouched }, onAccepted: () => void dismissProposal(proposal.id) })
 
   return (
     <article className="w-asst-change w-asst-schedule" data-testid="assistant-schedule" data-proposal-id={proposal.id} aria-label={proposal.title}>
@@ -206,6 +212,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
         </div>
       ) : null}
       <RunsIn place={place} className="w-asst-schedule__runs-in" />
+      {accepts && after !== null ? <CodexTools of={after} className="w-asst-schedule__runs-in" /> : null}
       {after !== null ? <CodexSkills of={after} place={place} className="w-asst-schedule__accept-line" /> : null}
       {waiting ? (
         <p className="w-sch-editor__accept-line w-asst-schedule__accept-line" data-testid="schedule-review-and-accept">

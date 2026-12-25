@@ -68,7 +68,6 @@
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
 import { randomUUID } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
 import { baseName, type Attachment } from '../../shared/agent/attachments'
 import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
@@ -78,6 +77,7 @@ import { resolveBinding } from '../../shared/binding/resolve'
 import { emptySignalState, extendSignals } from '../../shared/binding/signals'
 import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../shared/transcript/parse'
 import { subagentFile } from '../../shared/transcript/subagents'
+import { endedInWorkflow, subagentTranscripts } from '../claude-home/subagents'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from './live-sessions'
 import type { QueueEntry } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
@@ -1130,8 +1130,6 @@ export type ReadLastLines = (
 /** When a file was last written, in ms; null when it is not there. */
 export type ModifiedAt = (file: string) => Promise<number | null>
 
-const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
-
 /**
  * How much earlier than the start of the cut-off turn a Subagent's file may have been last written and still be read:
  * the time a record carries is taken before its line is written, and the file's time is the disk's.
@@ -1143,7 +1141,9 @@ export const SUBAGENTS_MAX_BYTES = 64 * 1024 * 1024
 
 /**
  * A Claude Code Session's transcript and the transcripts of its Subagents, read only: `<session>.jsonl` (found by
- * `transcriptPath`, as Resume finds it) and `<session>/subagents/agent-<id>.jsonl` next to it.
+ * `transcriptPath`, as Resume finds it), `<session>/subagents/agent-<id>.jsonl` next to it and the agents of its workflow
+ * scripts (subagentTranscripts). Such an agent ends with no `end_turn` in its transcript (ADR-0035), so its run's
+ * `journal.jsonl` says whether it ended; one that did is left out.
  *
  * With `read.last` only the end of the Session's transcript is kept, back to the start of the turn the restart cut
  * off (cutOffTurn); with `read.modifiedAt` a Subagent whose file was last written before that turn is not read: it
@@ -1185,18 +1185,16 @@ export async function claudeTranscript(
     // The turn's start from the window that held it: past the bound it is not among the lines kept.
     since = last.found === null ? null : cutOffTurn(read.parse(last.found)).since
   }
-  const folder = join(dirname(path), basename(path, '.jsonl'), 'subagents')
   const subagents: SubagentLines[] = []
+  const ended = endedInWorkflow(read.lines)
   let budget = read.subagentBytes ?? SUBAGENTS_MAX_BYTES
-  for (const name of (await read.names(folder)).sort()) {
-    const match = AGENT_FILE.exec(name)
-    if (match === null) continue
-    const agentId = match[1] as string
-    const file = join(folder, name)
+  for (const subagent of await subagentTranscripts(path, read.names)) {
+    const { agentId, file } = subagent
     if (since !== null && read.modifiedAt !== undefined) {
       const modified = await read.modifiedAt(file)
       if (modified !== null && modified < since - SUBAGENT_WRITTEN_MARGIN_MS) continue
     }
+    if (await ended(subagent)) continue
     if (read.last === undefined) {
       subagents.push({ agentId, lines: await read.lines(file) })
       continue

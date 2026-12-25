@@ -22,6 +22,7 @@ import { storyLabels, type StoryFile } from '../../shared/stories/schema'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
+import { FollowedCalls } from '../followed-calls'
 import type { OneShot } from '../vendors/one-shot'
 import { oneShotRefusal, STORY_TOOLS, storyFolder } from './one-shot'
 import { storyDigest } from './store'
@@ -40,9 +41,6 @@ const ASK_VERDICT_MAX_CHARS = 10_000
 
 /** The bound of a note on what could not be read (an error of gh, say). */
 const ASK_NOTE_MAX_CHARS = 1_000
-
-/** How many of the last questions to end main remembers the outcome of, for a window that follows one (StoryAsker.follow). */
-export const ASK_ENDED_KEPT = 20
 
 /** The longest request a question sends; the bounds of its parts keep it under this, and a longer one is not sent. */
 export const ASK_PROMPT_MAX_CHARS = 4 * ASK_PART_MAX_CHARS + ASK_MAX_VERDICTS * ASK_VERDICT_MAX_CHARS + FRAGMENT_MAX_CHARS + STORY_QUESTION_MAX_CHARS + 64_000
@@ -105,7 +103,7 @@ export interface AskMaterial {
 
 /** Where the material of a question is read from; each one may fail, and the question goes on without it. */
 export interface AskSources {
-  /** The PR of Ticket `ticket` of Epic `epic` (its `PR: #N` line), for a story whose header says `PR -`. */
+  /** The PR of Ticket `ticket` of Epic `epic` (its `PR:` line), for a story whose header says `PR -`; asked before the PR is read. */
   ticketPr?: ((root: string, epic: string, ticket: number) => Promise<number | null>) | undefined
   /** The PR's title, description and its comments: the author's login and the body of each. */
   prView(root: string, pr: number): Promise<{ title: string; body: string; comments: readonly { author: string; body: string }[] }>
@@ -113,7 +111,7 @@ export interface AskSources {
   prDiff(root: string, pr: number): Promise<string>
   /** The file of Ticket `ticket` (two digits at least) of Epic `epic`; null when there is none. */
   ticketFile(root: string, epic: string, ticket: string): Promise<{ file: string; text: string } | null>
-  /** The Project's GitHub account (its profile's github.account), whose comments are the verdicts; null when none. */
+  /** The Project's GitHub account (its profile's github.account), whose comments are the verdicts; null when none. Fails when it could not be read. */
   account(root: string): Promise<string | null>
 }
 
@@ -196,12 +194,16 @@ export async function gatherMaterial(root: string, story: StoryFile, step: StepP
         missing.push(`The diff of PR #${String(number)} could not be read: ${messageOf(error)}`)
         return null
       }),
-      sources.account(root).catch(() => null),
+      sources.account(root).then(
+        (login) => ({ login }),
+        (error: unknown) => ({ failed: messageOf(error) }),
+      ),
     ])
     if (view !== null) {
       material.prText = bounded(`${view.title}\n\n${view.body}`)
-      if (account === null) missing.push('The Project names no GitHub account (github.account of its profile): no comment of the PR is taken as a review verdict.')
-      const reviewer = account?.toLowerCase()
+      if ('failed' in account) missing.push(`No comment of the PR is taken as a review verdict: ${account.failed}`)
+      else if (account.login === null) missing.push('The Project names no GitHub account (github.account of its profile): no comment of the PR is taken as a review verdict.')
+      const reviewer = 'login' in account ? account.login?.toLowerCase() : undefined
       const verdicts = view.comments.flatMap((comment) => {
         if (reviewer === undefined || comment.author.toLowerCase() !== reviewer) return []
         const found = findVerdict(comment.body.slice(0, ASK_VERDICT_MAX_CHARS))
@@ -290,9 +292,9 @@ export interface StoryAskerDeps {
 const link = (line: AskAnswer['lines'][number], commit: string): string => `${line.path}:${line.from === line.to ? String(line.from) : `${String(line.from)}-${String(line.to)}`}@${commit}`
 
 export class StoryAsker {
-  private readonly running = new Map<string, { stop: AbortController; outcome: Promise<StoryAskOutcome> }>()
-  /** How the last ASK_ENDED_KEPT questions ended, oldest first: for a window that lost the answer to the link (follow). */
-  private readonly ended = new Map<string, StoryAskOutcome>()
+  private readonly running = new Map<string, { stop: AbortController }>()
+  /** For a window that lost the answer to the link (follow). */
+  private readonly questions = new FollowedCalls<StoryAskOutcome>()
 
   constructor(private readonly deps: StoryAskerDeps) {}
 
@@ -305,13 +307,9 @@ export class StoryAsker {
 
     // Registered before the first wait, so a Stop pressed while the Vendor is asked what it can do is not lost.
     const stop = new AbortController()
-    const outcome = this.answer(request, question, stop, onActivity)
-    this.running.set(request.questionId, { stop, outcome })
+    this.running.set(request.questionId, { stop })
     try {
-      const ended = await outcome
-      this.ended.set(request.questionId, ended)
-      for (const id of [...this.ended.keys()].slice(0, Math.max(0, this.ended.size - ASK_ENDED_KEPT))) this.ended.delete(id)
-      return ended
+      return await this.questions.run(request.questionId, () => this.answer(request, question, stop, onActivity))
     } finally {
       this.running.delete(request.questionId)
     }
@@ -323,10 +321,7 @@ export class StoryAsker {
    * Nothing is asked again.
    */
   follow(questionId: string): Promise<StoryAskOutcome> | null {
-    const run = this.running.get(questionId)
-    if (run !== undefined) return run.outcome
-    const ended = this.ended.get(questionId)
-    return ended === undefined ? null : Promise.resolve(ended)
+    return this.questions.follow(questionId)
   }
 
   /** The question itself, under Stop `stop`; never rejects. */

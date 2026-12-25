@@ -8,6 +8,7 @@ import { invoke, readableReason, windowMachine } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import { Markdown } from '../../markdown/Markdown'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
+import { WINDOW_ESCAPE_ATTRIBUTE } from '../../theme/open-layers'
 import { showRevealed } from '../../toast/revealed'
 import { projectsInScope, showSidebarSection, useSidebarScope } from '../sidebar-scope'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
@@ -113,7 +114,10 @@ interface AdrPanelProps {
   onClose: () => void
 }
 
-/** One ADR, read-only, over the Canvas; Esc or Close closes it. */
+/**
+ * One ADR, read-only, over the Canvas or beside the chat; Close or an Esc pressed anywhere in the window closes it. The
+ * chat's message field leaves it that Esc (WINDOW_ESCAPE_ATTRIBUTE): the next one interrupts the turn.
+ */
 function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
   const { text, error } = useDocText(projectId, adr.path, adr.version)
 
@@ -144,7 +148,7 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
 
   return createPortal(
     // A toast may go over the text of the ADR, never over its header with the buttons (toast/ToastRegion.tsx).
-    <section role="dialog" aria-label={`ADR ${adr.number}`} style={styles.panel} data-testid="adr-panel" data-path={adr.path} data-toast-over="">
+    <section role="dialog" aria-label={`ADR ${adr.number}`} style={styles.panel} data-testid="adr-panel" data-path={adr.path} data-toast-over="" {...{ [WINDOW_ESCAPE_ATTRIBUTE]: '' }}>
       <header style={styles.panelHeader} data-toast-keep-out="">
         <span className="w-mono" style={styles.number}>
           {adr.number}

@@ -42,7 +42,7 @@ const machineProjects: PrSearchProjects = {
 }
 
 /** The row of the PR in the Project's PR inbox as the app's reader last read it; null when it has none. */
-function inboxRow(projectId: string, repo: string, number: number): PrInboxRow | null {
+export function inboxRow(projectId: string, repo: string, number: number): PrInboxRow | null {
   for (const { rows } of sharedPrInbox().snapshot(projectId).groups) {
     const row = rows.find((each) => each.number === number && each.repo.toLowerCase() === repo.toLowerCase())
     if (row !== undefined) return row

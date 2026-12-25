@@ -52,20 +52,21 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { WorkFact as RecorderFact, TurnFact } from '../../shared/flight-recorder/facts'
 import { SubagentParse, TranscriptParse } from '../../shared/flight-recorder/from-transcript'
 import type { VendorId } from '../../shared/vendors/vendor'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
+import { beforePeriod } from '../../shared/usage/cache-loss'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
 import { claudeHomes } from '../storage/vendor-homes'
 import { agentGrowing, sessionGrowing, type AgentParse, type Growing, type SessionParse } from '../usage/transcript-index/parsers'
 import { oneList } from '../usage/transcript-responses'
-import type { HistoryPart } from '../vendors/history'
+import type { HistoryPart, HistorySession } from '../vendors/history'
 
 export { NamesOnly, type Growing } from '../usage/transcript-index/parsers'
 
@@ -87,6 +88,12 @@ export const CODEX_ARCHIVED_SESSION = 'codex-archived'
 const CODEX_ARCHIVED_NAME = 'Codex archived threads'
 /** Where the cache keeps the Codex threads, by id: a name that is no folder. */
 const CODEX_THREADS = 'codex:'
+/**
+ * How long a Codex thread that could not be read is left alone, and how long after a try in vain no other such thread is
+ * tried: a try may hang to the time limit of Codex (30 s), and an open Day is computed again every few seconds. The
+ * Limits ledger (src/main/usage/service.ts) waits as long between its own tries.
+ */
+export const UNREAD_PAUSE_MS = 60_000
 /** How many files are read at once. */
 const READ_AT_ONCE = 8
 const DAY_MS = 24 * 60 * 60_000
@@ -112,6 +119,11 @@ export interface ProjectTranscriptsInput {
   canvas: readonly CanvasSession[]
   /** Folders inside the root whose Sessions are not the Project's: worfy's own (src/main/storage/own-sessions.ts). */
   exclude?: readonly string[]
+  /**
+   * Only the Sessions in these Claude Code folders of the Machine's list, those of one Vendor account (foldersAmong):
+   * what the ledger weighs in that account's window. Absent: every folder of the list.
+   */
+  homes?: readonly string[]
 }
 
 export interface ProjectTranscriptsOptions {
@@ -145,6 +157,8 @@ export interface ProjectTranscripts {
    * responses of a conversation one after the other. None of Codex: its usage is read elsewhere.
    */
   usage: UsageRecord[]
+  /** What the search for cache losses needs of those conversations before the period (beforePeriod); in no total. */
+  earlier: UsageRecord[]
 }
 
 // ── the files ────────────────────────────────────────────────────────────────
@@ -339,7 +353,14 @@ export class TranscriptCache {
   private readonly kept = new Map<string, Map<string, Kept>>()
   /** The read of each file going on now (grow): another read of the file waits for it. */
   private readonly busy = new Map<string, Promise<unknown>>()
-  private readonly now: () => number
+  /**
+   * The Codex threads whose last read failed, with the time each had last changed by then and when the read failed; the
+   * one tried longest ago first (readThreads). A failed read is no parse: nothing of it is kept above.
+   */
+  readonly unread = new Map<string, { updatedAt: number | null; failedAt: number }>()
+  /** When such a thread was last tried again in vain; -Infinity once one came. */
+  retriedAt = -Infinity
+  readonly now: () => number
 
   constructor(private readonly options: TranscriptCacheOptions = {}) {
     this.now = options.now ?? Date.now
@@ -654,20 +675,33 @@ export interface ClaudePart {
   sessions: { info: SessionInfo; first: number }[]
   gaps: SourceGap[]
   usage: UsageRecord[]
+  /** As ProjectTranscripts.earlier. */
+  earlier: UsageRecord[]
 }
 
 const byStart = (a: WorkFact, b: WorkFact): number => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id)
 const byFirst = (a: Read['sessions'][number], b: Read['sessions'][number]): number => a.first - b.first || a.info.id.localeCompare(b.info.id)
 
+/** Those of the folders `homes` that are among `wanted`, compared as their file system compares paths; all with no `wanted`. */
+export function foldersAmong(homes: readonly string[], wanted: readonly string[] | undefined, platform: NodeJS.Platform): readonly string[] {
+  if (wanted === undefined) return homes
+  const rules = platform === 'win32' ? win32 : posix
+  const keyOf = (folder: string): string => (platform === 'win32' || platform === 'darwin' ? rules.resolve(folder).toLowerCase() : rules.resolve(folder))
+  const keys = new Set(wanted.map(keyOf))
+  return homes.filter((home) => keys.has(keyOf(home)))
+}
+
 /** The Claude Code part of the Project's transcripts over the period, from the files of the Claude Code folders `homes`. */
 export async function claudePart(input: ProjectTranscriptsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform): Promise<ClaudePart> {
   const bounds = periodBounds(input.period)
-  const read = await readClaude(input, files, homes, platform, new Map(input.canvas.map((session) => [session.id, session])))
+  const read = await readClaude(input, files, foldersAmong(homes, input.homes, platform), platform, new Map(input.canvas.map((session) => [session.id, session])))
+  const all = oneList(read.usage)
   return {
     facts: read.facts.sort(byStart),
     sessions: read.sessions.sort(byFirst),
     gaps: read.gaps,
-    usage: oneList(read.usage).filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+    usage: all.filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+    earlier: beforePeriod(all, bounds.start),
   }
 }
 
@@ -821,6 +855,64 @@ export async function sessionFiles(root: string, sessions: readonly string[], fi
   return found
 }
 
+/** What is kept of a Codex thread: only the times and the names, as a reason of the parse is the first line of a report. */
+interface ThreadParse {
+  facts: { turns: Pick<TurnFact, 'id' | 'start' | 'end'>[]; work: Stretch[] }
+  lastAt: Iso | undefined
+}
+
+async function parseThread(id: string, root: string, history: HistoryPart): Promise<ThreadParse> {
+  const all = await history.read(id, root)
+  const { turns, work } = new TranscriptParse().appendEntries(all).facts({ session: id, epic: '' })
+  return {
+    facts: {
+      turns: turns.map(({ id, start, end }) => ({ id, start, end })),
+      work: work.map(({ id, name, start, end, outcome, lastSeenAt, agent }) => ({ id, name, start, end, ...(outcome === undefined ? {} : { outcome }), ...(lastSeenAt === undefined ? {} : { lastSeenAt }), ...(agent === undefined ? {} : { agent }) })),
+    },
+    lastAt: all.findLast((entry) => entry.timestamp !== undefined)?.timestamp,
+  }
+}
+
+/**
+ * The parses of these threads by id, each kept in `cache` while the thread is unchanged; none for a thread Codex did not
+ * give. Each read starts a `codex app-server` of its own, so they go one after another. A thread that failed is left
+ * alone for UNREAD_PAUSE_MS, also when it changed meanwhile. Then a call tries it again, after the others and the one
+ * tried longest ago first, and only until such a try fails, which ends those tries for UNREAD_PAUSE_MS: while Codex does
+ * not answer they cost one try a minute, not one for each such thread, and a thread it can never give keeps no other one
+ * waiting (worfy-polish ticket 449).
+ */
+async function readThreads(threads: readonly HistorySession[], root: string, history: HistoryPart, cache: TranscriptCache): Promise<Map<string, ThreadParse>> {
+  const { unread } = cache
+  const start = cache.now()
+  const due = threads.filter(({ id }) => start - (unread.get(id)?.failedAt ?? -Infinity) >= UNREAD_PAUSE_MS)
+  /** Failed, and not changed since. */
+  const again = ({ id, updatedAt }: HistorySession): boolean => unread.get(id)?.updatedAt === updatedAt
+  const known = [...unread.keys()].flatMap((id) => due.find((thread) => thread.id === id) ?? []).filter(again)
+  const parses = new Map<string, ThreadParse>()
+  /** Whether Codex gave the thread. */
+  const read = async ({ id, updatedAt }: HistorySession): Promise<boolean> => {
+    const parse = (): Promise<ThreadParse> => parseThread(id, root, history)
+    try {
+      parses.set(id, updatedAt === null ? await parse() : await cache.get(CODEX_THREADS, id, updatedAt, 0, parse))
+      unread.delete(id)
+      return true
+    } catch {
+      // Last in the order of the tries.
+      unread.delete(id)
+      unread.set(id, { updatedAt, failedAt: cache.now() })
+      return false
+    }
+  }
+  for (const thread of due.filter((each) => !again(each))) await read(thread)
+  for (const thread of known) {
+    if (cache.now() - cache.retriedAt < UNREAD_PAUSE_MS) break
+    // Set before the read: another call meanwhile tries none.
+    cache.retriedAt = cache.now()
+    cache.retriedAt = (await read(thread)) ? -Infinity : cache.now()
+  }
+  return parses
+}
+
 /** The Codex threads of the Project. */
 async function readCodex(input: ProjectTranscriptsInput, history: HistoryPart, cache: TranscriptCache, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const bounds = periodBounds(input.period)
@@ -838,27 +930,12 @@ async function readCodex(input: ProjectTranscriptsInput, history: HistoryPart, c
     read.sessions.push({ info: { id: CODEX_ARCHIVED_SESSION, name: CODEX_ARCHIVED_NAME, vendor: 'codex', hidden: false, archived: true }, first: Infinity })
     read.gaps.push({ source: 'codex', session: CODEX_ARCHIVED_SESSION, ...whole, why: 'Codex archived threads are not read: the Codex history lists only the threads that are not archived' })
   }
-  for (const thread of listed) {
-    if (thread.updatedAt !== null && thread.updatedAt < bounds.start) continue
+  const threads = listed.filter((thread) => thread.updatedAt === null || thread.updatedAt >= bounds.start)
+  const parses = await readThreads(threads, input.root, history, cache)
+  for (const thread of threads) {
     const info = sessionInfo(thread.id, 'codex', thread.cwd, canvas)
-    // Only the times and the names are kept: a reason of the parse is the first line of a report.
-    const entries = async (): Promise<{ facts: { turns: Pick<TurnFact, 'id' | 'start' | 'end'>[]; work: Stretch[] }; lastAt: Iso | undefined } | null> => {
-      try {
-        const all = await history.read(thread.id, input.root)
-        const { turns, work } = new TranscriptParse().appendEntries(all).facts({ session: thread.id, epic: '' })
-        return {
-          facts: {
-            turns: turns.map(({ id, start, end }) => ({ id, start, end })),
-            work: work.map(({ id, name, start, end, outcome, lastSeenAt, agent }) => ({ id, name, start, end, ...(outcome === undefined ? {} : { outcome }), ...(lastSeenAt === undefined ? {} : { lastSeenAt }), ...(agent === undefined ? {} : { agent }) })),
-          },
-          lastAt: all.findLast((entry) => entry.timestamp !== undefined)?.timestamp,
-        }
-      } catch {
-        return null
-      }
-    }
-    const parsed = thread.updatedAt === null ? await entries() : await cache.get(CODEX_THREADS, thread.id, thread.updatedAt, 0, entries)
-    if (parsed === null) {
+    const parsed = parses.get(thread.id)
+    if (parsed === undefined) {
       read.gaps.push({ source: 'codex', session: thread.id, ...whole, why: 'Codex did not give this thread' })
       read.sessions.push({ info, first: bounds.start })
       continue
@@ -903,7 +980,7 @@ export async function readProjectTranscripts(input: ProjectTranscriptsInput, opt
 /** The part of the Project's Codex threads over the period: their facts, Sessions and gaps, and no responses. */
 export async function codexPart(input: ProjectTranscriptsInput, history: HistoryPart, cache: TranscriptCache = appTranscriptCache): Promise<ClaudePart> {
   const { facts, sessions, gaps } = await readCodex(input, history, cache, new Map(input.canvas.map((session) => [session.id, session])))
-  return { facts, sessions, gaps, usage: [] }
+  return { facts, sessions, gaps, usage: [], earlier: [] }
 }
 
 /**
@@ -911,12 +988,13 @@ export async function codexPart(input: ProjectTranscriptsInput, history: History
  * readProjectTranscripts gives them: the transcript index's worker joins them so too (src/main/usage/ledger-view.ts).
  */
 export function withCodexPart(claude: ClaudePart, codex: ClaudePart | null): ProjectTranscripts {
-  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage }
+  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage, earlier: claude.earlier }
   // Codex threads give no responses (their usage is read elsewhere): the Claude part's are the whole list.
   return {
     facts: [...claude.facts, ...codex.facts].sort(byStart),
     sessions: [...claude.sessions, ...codex.sessions].sort(byFirst).map((session) => session.info),
     gaps: [...claude.gaps, ...codex.gaps],
     usage: claude.usage,
+    earlier: claude.earlier,
   }
 }

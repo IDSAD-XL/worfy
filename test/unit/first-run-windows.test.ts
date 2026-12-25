@@ -248,6 +248,17 @@ describe('first-run checks on Windows', () => {
     expect(checkOf(report, 'jq')).toMatchObject({ status: 'warn', detail: 'jq --version failed: jq: error while loading shared libraries', command: 'winget install jqlang.jq' })
   })
 
+  // worfy-polish 452: jq is not needed there, so a slow one is no more than a Warning either.
+  it('jq gave no answer in time: a Warning, with nothing to reinstall; git in the same place could not be checked', async () => {
+    const base = probes(ALL, [`${GIT_CMD}\\git.exe`, GIT_BASH, PWSH])
+    const run: Probes['run'] = (name, args, env, ms) =>
+      (name === 'jq' || name === 'git') && args[0] === '--version' ? Promise.resolve({ code: null, stdout: '', stderr: `${name} did not answer within 15 s`, missing: false, timedOut: true }) : base.run(name, args, env, ms)
+    const report = await runChecks(deps(WIN11, ALL, undefined, { probes: { ...base, run } }))
+    expect(checkOf(report, 'jq')).toMatchObject({ status: 'warn', detail: "Couldn't check: jq did not answer within 15 s", command: null })
+    expect(checkOf(report, 'jq').hint).toMatch(/^Skill steps that call jq/)
+    expect(checkOf(report, 'git')).toMatchObject({ status: 'unknown', hint: '', command: null })
+  })
+
   it('the architecture is the machine\'s: PROCESSOR_ARCHITEW6432, else PROCESSOR_ARCHITECTURE of the Session environment', async () => {
     expect(windowsNativeArch({ PROCESSOR_ARCHITECTURE: 'AMD64' })).toBe('x64')
     expect(windowsNativeArch({ PROCESSOR_ARCHITECTURE: 'ARM64' })).toBe('arm64')
@@ -327,7 +338,7 @@ describe('a tool that does not answer', () => {
       },
     })
     try {
-      expect(run).toEqual({ code: null, stdout: '', stderr: 'hang did not answer within 1 s', missing: false })
+      expect(run).toEqual({ code: null, stdout: '', stderr: 'hang did not answer within 1 s', missing: false, timedOut: true })
       expect(killed).toHaveLength(1)
       expect(killed[0]?.child.exitCode).toBeNull()
       expect(killed[0]?.child.signalCode).toBeNull()
@@ -642,7 +653,7 @@ describe('Limits from terminal (Windows)', () => {
       installHarness: () => Promise.reject(new Error('not in this test')),
       projects: () => Promise.resolve([]),
       binDir: join(root, 'bin'),
-      limits: { settingsFile, bridge, platform: 'win32' },
+      limits: () => ({ settingsFile, bridge, platform: 'win32' }),
     })
   }
 
@@ -685,12 +696,42 @@ describe('Limits from terminal (Windows)', () => {
       installHarness: () => Promise.reject(new Error('not in this test')),
       projects: () => Promise.resolve([]),
       binDir: join(root, 'bin'),
-      limits: { settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] },
+      limits: () => ({ settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] }),
     }).run('limits-bridge')
     expect(done.outcome).toBe('done')
     expect(statusLineCommandOf(readFileSync(settingsFile, 'utf8'))).toBe(`node '${bridge.replace(/\\/g, '/')}' 'bash ~/.claude/statusline.sh'`)
     expect(statusLineCommandOf(readFileSync(second, 'utf8'))).toBe(offer.kind === 'offer' ? offer.command : null)
     expect(limitsBridgeState({ platform: 'win32', settingsFile: second, bridge, account: 'second', exists: existsSync }).kind).toBe('bridged')
+  })
+
+  /** The settings.json of a second Claude Code account in its own folder, with `command` as its statusLine; the row's entry for it. */
+  function secondAccount(name: string, command?: string): { settingsFile: string; account: string; label: string } {
+    const folder = join(root, name)
+    mkdirSync(folder)
+    const file = join(folder, 'settings.json')
+    writeFileSync(file, JSON.stringify(command === undefined ? {} : { statusLine: { type: 'command', command } }))
+    return { settingsFile: file, account: name, label: `Label ${name}` }
+  }
+
+  it('the row looks at every Claude Code account: one that does not run the bridge is named, with "Set up…"; OK once each does (worfy-polish 452)', async () => {
+    const first = `node '${bridge.replace(/\\/g, '/')}'`
+    settings({ type: 'command', command: first })
+    const work = secondAccount('work')
+    const home = secondAccount('home', withBridge('win32', bridge, null, 'home'))
+    const row = async (limitsAccounts: CheckDeps['limitsAccounts']): Promise<Check> => checkOf(await runChecks(deps(WIN11, ALL, undefined, { limitsBridge: bridge, limitsLabel: 'Default', limitsAccounts })), 'limits')
+    expect(await row([home])).toMatchObject({ status: 'ok', actions: [] })
+    expect(await row([home, work])).toMatchObject({ status: 'warn', detail: 'Label work: no statusLine in settings.json', actions: [{ id: 'limits-bridge', label: 'Set up…' }] })
+    // The bridge of another account sends its Limits to that account's file: not connected either.
+    writeFileSync(work.settingsFile, JSON.stringify({ statusLine: { type: 'command', command: first } }))
+    expect(await row([work])).toMatchObject({ status: 'warn', detail: 'Label work: statusLine names another Vendor account than the one of this folder' })
+    // The first account and another one: both named.
+    settings()
+    expect((await row([home, work])).detail).toBe('Default: no statusLine in settings.json; Label work: statusLine names another Vendor account than the one of this folder')
+    // One the action cannot write: no button, as "Set up…" refuses then, and the reason names its file.
+    writeFileSync(work.settingsFile, '{')
+    const broken = await row([home, work])
+    expect(broken).toMatchObject({ status: 'warn', actions: [] })
+    expect(broken.hint).toContain(work.settingsFile)
   })
 
   it('settings.json changed while the dialog was open: refused, the new text left byte for byte', async () => {
@@ -724,7 +765,7 @@ describe('Limits from terminal (Windows)', () => {
         installHarness: () => Promise.reject(new Error('not in this test')),
         projects: () => Promise.resolve([]),
         binDir: join(root, 'bin'),
-        limits,
+        limits: () => limits,
       }).run('limits-bridge')
     const development = await run({ settingsFile, bridge: null, platform: 'win32' })
     expect(development.outcome).toBe('failed')

@@ -1467,6 +1467,28 @@ describe('the summary typed in Finish review and the end of the review (worfy-po
       expect(calls('prReview.start')).toHaveLength(2)
     })
 
+    it('that Start review refused: Refresh asks again, and the summary they typed is still there (worfy-polish 431)', async () => {
+      let refuse = false
+      const start = (input: Record<string, unknown>): IpcResult<unknown> => {
+        if (refuse) return { ok: false, error: 'the profile script did not answer within 15 s' }
+        main.draft ??= draftOf({ startedOn: input.head as string })
+        return { ok: true, value: { repo: REPO, pr: NUMBER, draft: main.draft, problem: null } }
+      }
+      preload({ draft: runs(), answers: { ...answers, 'prReview.start': start } })
+      await mountReview()
+      await typeAndCancel()
+      main.draft = null
+      refuse = true
+      act(changed)
+      await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('did not answer'))
+      refuse = false
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await screen.findByTestId('pr-review-bar')
+      await settle()
+      expect(screen.queryByTestId('pr-review-notice')).toBeNull()
+      expect(await openedSummary()).toBe('The old review.')
+    })
+
     it('Discard of such a draft starts none, whatever main says first', async () => {
       preload({
         draft: runs({ startedOn: NEW_HEAD }),

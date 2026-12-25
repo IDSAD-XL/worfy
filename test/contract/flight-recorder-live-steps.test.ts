@@ -806,6 +806,42 @@ describe('a Wave that names no Session', () => {
     expect(prompts.version).toBe(3)
   })
 
+  // worfy-polish ticket 460: a Machine with several folders of Claude Code (CLAUDE_CONFIG_DIR, a Vendor account).
+  it('keeps what it found in two folders of transcripts apart: a search of one leaves the other', async () => {
+    const second = join(base, 'claude-second', 'projects', projectDirName(root))
+    await mkdir(second, { recursive: true })
+    await writeFile(transcript(SESSION), prompt(SESSION, 2))
+    await writeFile(join(second, `${OTHER}.jsonl`), prompt(OTHER, 3))
+    const prompts = new WavePrompts(plainAgentFs)
+    const both = async () => [[...(await prompts.times(asking()))], [...(await prompts.times(asking({ dir: second })))]]
+    expect(await both()).toEqual([[[SESSION, [at(2)]]], [[OTHER, [at(3)]]]])
+    const { version } = prompts
+    opened.files.length = 0
+    expect(await both()).toEqual([[[SESSION, [at(2)]]], [[OTHER, [at(3)]]]])
+    // Nothing of either changed: no search found another answer, and no transcript was opened again.
+    expect(prompts.version).toBe(version)
+    expect(opened.files).toEqual([])
+    // A transcript of one folder that is gone takes its own times only.
+    await rm(join(second, `${OTHER}.jsonl`))
+    expect(await both()).toEqual([[[SESSION, [at(2)]]], []])
+  })
+
+  it('a live Run whose Project has transcripts in two folders is not read again while nothing of it changes', async () => {
+    await liveRun({ session: undefined })
+    const secondHome = join(base, 'claude-second')
+    const second = join(secondHome, 'projects', projectDirName(root))
+    await mkdir(second, { recursive: true })
+    await writeFile(join(second, `${OTHER}.jsonl`), prompt(OTHER, 30) + says(OTHER, 31, 'nearer? no'))
+    const asked: TranscriptRun = { epic: 'e', root, startedAt: at(0), stoppedAt: null, waves: [{ number: 1, startedAt: at(1), finishedAt: null, tickets: ['e/01'], text: TEXT }] }
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: home }, homes: () => [home, secondHome] })
+    const first = await reads.facts('journal', asked, process.platform)
+    opened.files.length = 0
+    const next = await reads.facts('journal', asked, process.platform)
+    expect(next.gen).toBe(first.gen)
+    expect(next.transcripts).toEqual(first.transcripts)
+    expect(opened.files).toEqual([])
+  })
+
   it('takes no number for the time of a record', async () => {
     const start = 2 * 86_400
     const numbered = (n: number): string => `${JSON.stringify({ timestamp: 9_000, cwd: root, sessionId: SESSION, note: `n ${n} ${'x'.repeat(2_000)}` })}\n`

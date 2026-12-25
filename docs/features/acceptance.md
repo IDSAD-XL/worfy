@@ -38,7 +38,9 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
 
 - the Ticket and the item's number;
 - at its right, the platform the item's `needs:` line names, or "Sent" while a decision waits for its line, or "Not
-  recorded" once it has waited 24 hours;
+  recorded" once it has waited 24 hours or the item has another number since. "Refused" there is main's refusal of the
+  last decision on the item, with the reason in its tooltip; it goes with the item to a new number, and the next decision
+  on the item takes it away;
 - the start of the item's text as plain text, without its manual mark and Markdown markers; for a row of Failed, the
   words of its last `fail` line instead; for a row of Waits for you, its `Blocked reason:`;
 - the Project.
@@ -65,13 +67,22 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
 - **Prepared by the Orchestrator · n of m verified**: the items of the same Ticket that are not manual, each with ✓ for
   verified, ✕ for failed and ○ for not yet;
 - **Open Ticket** (the Ticket's card on the Canvas of its Project, which the view selects first) and **Open PR #N**
-  when the Ticket has a `PR:` line and the repository's page is known.
+  when the Ticket has a `PR:` line and the page of the PR's repository is known. In a Project over several repositories
+  a bare `PR: #N` is of the repository of the Ticket's one `Repo:` line, and only the page of the Project root's own
+  repository is known: for a PR of another one there is no **Open PR**. **Open Ticket**, then **Open PR** on the card
+  (while the Ticket's branch has a pull request there), leads to it.
 
 **The decision row**, under the item:
 
 - a comment field, "Comment (required for Fail)". Fail needs a comment: without one it is inactive, and its tooltip
   says so. In a Project in Full mode a line under the field says that the words go into the repository with the
-  `owner-check` line;
+  `owner-check` line. When the Ticket file changes under typed words and the row shows another item, the words leave the
+  field and stay under it to read and copy, with the text of the item they were for ("Item N changed. This comment was
+  for “…”, not for this item"); they are back in the field when that item is back, or on its row
+  when it has another number now. Of two items of one Ticket with the same text neither takes the words of the other. The
+  words stay with their item while another row is selected, its group is folded or
+  the row goes to another group, until main takes the decision or the window is closed or reloaded: they are in the
+  window's memory alone;
 - **Checked in:** the platform and the copy, each a choice. The platform starts at the one of the window's Machine; the
   copy at the one the item's `needs:` line names, else `stable` when the change is in the Stable copy, else
   `installed`. On the platform of a Linked machine (the window's Machine, or a connected one of the platform chosen),
@@ -88,7 +99,11 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
   the row reads **Sent · waits for the line (pass)** (or `fail`) and the next row is selected. While the item is Sent,
   its Pass and Fail stay inactive ("Sent: the decision waits for its line in the Ticket"), so a second decision is never
   sent by mistake. After 24 hours without the line, the row reads **Not recorded yet (pass)**, with **Send again**, and
-  Pass and Fail are active again. A refusal of main stays under the buttons: an empty template, Autopilot, an item that
+  Pass and Fail are active again. When the item gets another number while its decision waits for the line, its row
+  reads "This item changed or moved after you sent pass, so that decision may not be recorded: look again and
+  decide", with no Send again, and Pass and Fail are active: the skill `owner-check` refuses such a decision and writes
+  nothing (below, "Sent"). A refusal of main stays under the buttons and on the row in the list, with the words in the
+  field: an empty template, Autopilot, an item that
   is no longer a manual item waiting for the owner, a changed text, an Orchestrator without a Session.
 - While Autopilot runs in the item's Project, Pass and Fail are inactive, and the row says why: "Autopilot is running in
   this Project: stop it to record an owner check". On a read-only screen the tooltip of a read-only screen comes first.
@@ -120,7 +135,9 @@ over the link, as on [Evidence](evidence.md). See [Link](link.md), "On a Linked 
 The window reads the queue once with `acceptance.get` and then takes every `acceptance.changed`; the View button's count and the
 sidebar section read the same copy, so the window asks main once whatever shows it. The view only draws: the groups,
 the Stable copy line and the Sent marks come from main. What the window keeps itself is the selection, which groups are
-open, the decisions main has not answered yet, and those it answered before the queue marks them Sent. Whether Autopilot
+open, the words typed, the decisions main has not answered yet, and those it answered while the queue has no Sent mark
+for them. Main marks a decision before it answers, so the window makes such a mark of its own only when main's never
+came, and drops it when main marks the item, an `owner-check` line comes or another item takes the number. Whether Autopilot
 runs comes from `autopilot.state` and `autopilot.changed` for the selected row's Project; the Project's mode from
 `checks.repos`; the Evidence links and previews take the Project's workflow model and the Ticket file's folder, as focus
 mode does. The view opens that model only while it is on screen, and keeps it while the selection moves among the rows
@@ -191,7 +208,18 @@ Inside a group the rows go by Project, in the order of the Project list, then by
 the checkout has a new `owner-check` line with the same verdict; then the mark goes. An older line with the same
 verdict does not count: a Fail sent on an item that already failed waits for a new fail line. 24 hours after it was
 sent without the line, the mark reads "Not recorded yet". A second decision on the item replaces the first. The mark
-also goes when the item no longer waits for the owner, or its text was rewritten. A restart of worfy keeps the marks.
+also goes when the item no longer waits for the owner, or no item of the Ticket has its text any
+more. A restart of worfy keeps the marks.
+
+A decision is made on the item the owner saw. Its message may wait in the Orchestrator's queue while the Ticket file
+changes, so the default command ends with a short hash of the item's text, and the skill `owner-check` refuses a number
+whose item has another text by then, writing nothing. The mark then moves with the item to its new number and says that
+it changed. It stays until the owner decides again on that item, the item no longer waits, or the line comes after all
+(the skill may have written it before the change). When the text itself was rewritten or removed,
+the mark goes and no other row says anything: the owner decided nothing on the item that has the number now. The skill
+compares the hash in the branch of the day's documents PR, so in Full mode it first merges the base into that branch, and
+on a conflict it records nothing and says so. A template of the owner's own carries no hash, and the number alone
+decides, as in a command typed by hand.
 
 ### How it works
 

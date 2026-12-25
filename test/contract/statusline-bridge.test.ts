@@ -559,7 +559,7 @@ describe('the bridge in the Harness home', () => {
       installHarness: () => Promise.reject(new Error('not in this test')),
       projects: () => Promise.resolve([]),
       binDir: join(harnessDir, 'plugin', 'bin'),
-      limits: { settingsFile, bridge: bridgeFile(process.platform, harnessDir), source: resources, platform: process.platform },
+      limits: () => ({ settingsFile, bridge: bridgeFile(process.platform, harnessDir), source: resources, platform: process.platform }),
     }).run('limits-bridge')
 
   /** The statusLine command, run as Claude Code runs it (sh -c; Git Bash on Windows), in the sandbox. */

@@ -332,12 +332,13 @@ describe('the Asks of a Project', () => {
     expect((await get(WINDOW)).asks[0]!.text).toBe(`Bash: curl ${TOKEN}`)
   })
 
-  it('settings that cannot be read hide by the level of secrets', async () => {
+  it('with settings that cannot be read a Linked machine reads that the text is not shown; the windows here read it', async () => {
     live.get(ID)!.requests = [question(`Send ${TOKEN}?`)]
     vi.spyOn(sessions.masking!, 'settings').mockImplementation(() => {
       throw new Error('settings.json is broken')
     })
-    expect((await one(LINKED)).text).toBe('Send ‹API_KEY_1›?')
+    expect((await one(LINKED)).text).toBe(NOT_SHOWN)
+    expect((await one(WINDOW)).text).toBe(`Send ${TOKEN}?`)
     // Of no Session: a word of the Project's own list is known from the settings alone, so the text does not go.
     read = () => ({ ...nothing, autopilot: { last: { id: 'run-1', epic: 'demo', stop: { reason: 'turn-error', at: 1, detail: 'Kestrel refused' } }, cutOff: null, unknownSideEffects: [] } })
     changed(PROJECT)
@@ -390,6 +391,8 @@ describe('a notification', () => {
     ['a turn that failed', () => result(null, `401 for ${TOKEN}`), `401 for ${TOKEN}`, '401 for ‹API_KEY_1›'],
     ['a command that waits', () => permission({ command: `curl ${TOKEN}` }), `Needs permission: Bash curl ${TOKEN}`, 'Needs permission: Bash curl ‹API_KEY_1›'],
     ['a call that waits', () => permission({ [BY_HAND]: [TWO_LINES], key: TOKEN }, 'mcp__x'), `Needs permission: mcp__x {"${BY_HAND}":["${BY_HAND}\\nsecond"],"key":"${TOKEN}"}`, 'Needs permission: mcp__x {"‹SECRET_1›":["‹SECRET_1›\\nsecond"],"key":"‹API_KEY_1›"}'],
+    // worfy-polish ticket 437: hidden by the name it stands under, as in the request itself.
+    ['a call with a password', () => permission({ user: 'app', login: { password: 'kestrel mews 9' } }, 'mcp__x'), 'Needs permission: mcp__x {"user":"app","login":{"password":"kestrel mews 9"}}', 'Needs permission: mcp__x {"user":"app","login":{"password":"‹PASSWORD_1›"}}'],
     ['a parked call', () => ({ ...permission({ command: TOKEN }, `mcp__${BY_HAND}`), parked: { rule: 'outside', targets: [] } }) as AgentEvent, `Parked: mcp__${BY_HAND} in Session`, 'Parked: mcp__‹SECRET_1› in Session'],
     ['a question', () => question(`Send ${TOKEN}?`), `Asks: Send ${TOKEN}?`, 'Asks: Send ‹API_KEY_1›?'],
     ['a turn without words', () => result('  '), 'Finished its turn', 'Finished its turn'],
@@ -425,6 +428,9 @@ describe('a notification', () => {
     expect(tell(result('say one\n  two'))).toEqual(['say one two', 'say ‹SECRET_2›'])
     // The JSON of a call escapes the line break: the value is found before.
     expect(tell(permission({ text: 'one\n  two' }, 'mcp__x'))[1]).toBe('Needs permission: mcp__x {"text":"‹SECRET_2›"}')
+    // A piece hidden by hand in the line itself stands in two texts of the call: it is found in the JSON only.
+    live.get(ID)!.masker.maskPiece('"kestrel","to":"mews"', ID)
+    expect(tell(permission({ from: 'kestrel', to: 'mews' }, 'mcp__x'))[1]).toBe('Needs permission: mcp__x {"from":‹SECRET_3›}')
   })
 
   describe('of a file change that waits', () => {

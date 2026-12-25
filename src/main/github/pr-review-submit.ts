@@ -330,7 +330,8 @@ export class PrReviewSubmitter {
   /**
    * The comments GitHub would refuse on the diff of `pr` at its commit: a file not in it or without lines, a line not
    * in a hunk, a range across hunks. Reads `pulls/{n}/files` when the commit is the head, else
-   * `compare/{base}...{commit}`.
+   * `compare/{base}...{commit}`. GitHub lists only so many files (300 of a compare): when it stopped there, a file it
+   * did not list may be in the diff, and GitHub decides (worfy-polish ticket 431).
    */
   private async offLines(comments: readonly ReviewComment[], reader: GhReader, pr: ChangesPrRef, atHead: boolean): Promise<string[]> {
     if (comments.length === 0) return []
@@ -345,8 +346,9 @@ export class PrReviewSubmitter {
     const off: string[] = []
     for (const comment of comments) {
       const file = hunks.get(comment.path)
-      if (file === undefined) off.push(`${whereOf(comment)} is not a file of the diff`)
-      else if (file === null) off.push(`${whereOf(comment)} is in a file GitHub shows no lines of`)
+      if (file === undefined) {
+        if (listing.truncatedAt === null) off.push(`${whereOf(comment)} is not a file of the diff`)
+      } else if (file === null) off.push(`${whereOf(comment)} is in a file GitHub shows no lines of`)
       else {
         const last = hunkOf(file, comment.side, comment.line)
         if (last === -1) off.push(`${whereOf(comment)} is not on a changed line`)

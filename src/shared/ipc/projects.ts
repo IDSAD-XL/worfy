@@ -241,8 +241,9 @@ const ownWordsSchema = z.object({ words: z.array(z.string().max(200)).max(1000) 
  * The own word list of a Project — clients, companies, projects, internal hosts — as Masking hides them
  * (worfy-prompt-privacy ticket 05). Kept in the Masking store, a 0600 file, never in settings.json (advisor's decision
  * 6). `local`: the list in plain text is seen in Project settings on this Machine only, never by a Linked machine.
+ * `lost`: why the list, answered empty, is not known until it is saved again (worfy-polish ticket 437).
  */
-export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema, 'local')
+export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema.extend({ lost: z.string().optional() }), 'local')
 
 /** Saves the own word list: each word trimmed, empty ones and repeats left out. Answers the list as saved. `local`, as the read. */
 export const projectsMaskingWordsSet = invokeChannel('projects.masking.words.set', z.object({ id: z.string().min(1), ...ownWordsSchema.shape }), ownWordsSchema, 'local')
@@ -416,22 +417,31 @@ export const projectsConnectInspect = invokeChannel(
  * --check finds in it (`draft`), the reason the Harness stops the connection (`harness`: the dialog
  * sends the user to the first-run screen), a refusal of the choice (`refused`), a Stop (`stopped`),
  * or what went wrong (`failed`). While it runs, projects.connect.activity tells the last action.
+ *
+ * With `follow` (worfy-polish ticket 435) nothing starts: the call answers how the draft asked for before under `draftId`
+ * ends, or ended; `unknown` when main knows none: worfy was started anew since. The dialog sends it for a folder of a
+ * Linked machine once the link stopped waiting for the answer. That input has no `root`, so a worfy that does not know
+ * `follow` refuses it as no valid input and starts no second Session. projects.connect.write has the same by `writeId`.
  */
 export const projectsConnectDraft = invokeChannel(
   'projects.connect.draft',
-  z.object({ draftId: z.string().min(1).max(100), root: z.string().min(1), mode: connectModeSchema, workflowFolder: z.string().min(1).nullable() }),
+  z.union([
+    z.object({ draftId: z.string().min(1).max(100), follow: z.literal(true) }),
+    z.object({ draftId: z.string().min(1).max(100), root: z.string().min(1), mode: connectModeSchema, workflowFolder: z.string().min(1).nullable() }),
+  ]),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('draft'), draft: profileDraftSchema, issues: z.array(draftIssueSchema) }),
     z.object({ status: z.literal('harness'), reason: z.string().min(1) }),
     z.object({ status: z.literal('refused'), reason: z.string().min(1) }),
     z.object({ status: z.literal('stopped') }),
     z.object({ status: z.literal('failed'), reason: z.string().min(1), issues: z.array(draftIssueSchema) }),
+    z.object({ status: z.literal('unknown') }),
   ]),
   'project',
   'write',
 )
 
-/** "Stop" of the dialog: ends the draft Session `draftId`; false when none runs under it. */
+/** "Stop" of the dialog: ends the draft `draftId`; false when none runs under it. */
 export const projectsConnectStop = invokeChannel('projects.connect.stop', z.object({ draftId: z.string().min(1).max(100) }), z.object({ stopped: z.boolean() }), 'project', 'write')
 
 /** Step 5: the problems of an edited draft (`bin/project-connect --check`); writes nothing. */
@@ -441,15 +451,20 @@ export const projectsConnectCheck = invokeChannel('projects.connect.check', z.ob
  * Step 6, "Connect": bin/project-connect writes the Profile and the gate registry entries, then the
  * folder is added to the list and becomes active (`added`; `notice` names a skipped qmd step). A
  * draft that fails the check writes nothing (`refused`); a folder the list does not take after the
- * write answers why (`rejected`).
+ * write answers why (`rejected`). `follow` with the `writeId` of a write asked for before: how that one ends, as for
+ * projects.connect.draft.
  */
 export const projectsConnectWrite = invokeChannel(
   'projects.connect.write',
-  z.object({ root: z.string().min(1), draft: profileDraftSchema, vendorAccounts: newProjectAccountsSchema }),
+  z.union([
+    z.object({ writeId: z.string().min(1).max(100), follow: z.literal(true) }),
+    z.object({ root: z.string().min(1), draft: profileDraftSchema, vendorAccounts: newProjectAccountsSchema, writeId: z.string().min(1).max(100).optional() }),
+  ]),
   z.discriminatedUnion('status', [
     addedSchema,
     z.object({ status: z.literal('refused'), issues: z.array(draftIssueSchema) }),
     z.object({ status: z.literal('rejected'), reason: z.string().min(1) }),
+    z.object({ status: z.literal('unknown') }),
   ]),
   'project',
   'write',

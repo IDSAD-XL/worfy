@@ -90,9 +90,9 @@ drawn only when both Tickets have a card on the Canvas.
 **The sidebar and the palette.** The Epics section lists the Epics of the active Project — under "All Projects" of the
 sidebar's Project switcher, then those of every other Project with Epics, each under its name (see
 [App shell](app-shell.md#sidebar)) — with their progress, `N in
-work` and how long ago their last work was ("2h", "3d"); a click centres the frame, and a double click opens the
+work` and how long ago their last work was ("2h", "3d"); a click shows the Canvas and centres the frame, and a double click opens the
 [Epic overview](epic-overview.md): one Epic over the whole main area, with the tabs Overview, Spec, Tickets, Materials
-and Work; Esc or **Back** goes back. The Command palette's "Open epic overview" opens it from the keyboard, one row per
+and Work; Esc or **Back** goes back to the view before the double click. The Command palette's "Open epic overview" opens it from the keyboard, one row per
 Epic, closed Epics too. An Epic's last work is the newest
 status change among its Tickets (the time of the `Status:` line: claim, block, done). An Epic none of whose Tickets has
 changed status yet takes the time its `spec.md` was last written. Epics with a Ticket in work come first, then the rest
@@ -140,7 +140,7 @@ gives the reason in its tooltip.
 | Action | Shown | Active when | What it does |
 |---|---|---|---|
 | Ship ticket | On a Ticket that is `open`, `blocked` or has no status | It is `open`, its PR is not merged with its done mark still in the docs queue, every blocker is done in the checkout or merged so, no Session it launched for this Ticket is alive, the template is set and renders | A new Session Node with the text as its first message, right of the strip of frames at the Ticket's height. Without those on the Canvas, where any new Node goes. From the Command palette no spot is sent: the Node goes where any new Node goes |
-| Run wave | On a frame, unless all its Tickets are done | The ready Wave is not empty and the template is set and renders | The text goes to the Orchestrator, into its queue while a turn runs. Refused while Autopilot runs in the Project |
+| Run wave | On a frame, unless all its Tickets are done | The ready Wave is not empty and the template is set and renders | The text goes to the Orchestrator, into its queue while a turn runs. Refused while Autopilot runs in the Project, and while a Wave of the same Epic sent by hand waits in the queue, runs, or has background tasks at work that began after it did: the refusal names them. One that ended or was removed from the queue is in nobody's way, and neither is a background task from before the Wave. The driver of Codex tells of no background tasks, so there a Wave ends with its turn |
 | Open PR | On a Ticket with a PR | The address is on `https://github.com/` | Opens the PR in the browser and writes nothing to GitHub |
 | Changes | On a Ticket with a worktree branch, a `Branch:` line or in work; such a card has a second line for its actions | Always, on the read-only screen of a Linked machine too | Opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window; **← Canvas** and Esc go back. Reads git and writes nothing |
 | Resolve conflicts, Fix checks, Address comments | On a Ticket whose PR is in the Project's PR inbox and needs one of them: one button for the first reason in the order Resolve conflicts (the PR is in conflict), Fix checks (its CI is failing), Address comments (changes are requested or a thread waits for the user's answer), and «▾» beside it with the other reasons. A Ticket with PRs in several repositories gets an item per PR and reason, each naming its PR. A Project with `"prInbox": false` shows none | The PR is the user's own and not from a fork, the reason is still there, and the template is set and renders. main also refuses while Autopilot runs in the Project and while the Orchestrator is busy with a Wave of the Ticket's Epic (that Wave fixes its own pull requests) | Hands the PR to a Session with the template, filled in with `{repo}`, `{pr}` and `{sha}`: the Claude Code Session bound to the Ticket when its transcript was written to in the last 24 hours, else a new Session Node right of the strip of frames at the Ticket's height; from the Command palette no spot is sent, and the Node goes where any new Node goes. main reads the PR again first; its refusal is the tooltip of the button or of «▾» |
@@ -432,8 +432,9 @@ without selecting the Node; keys pressed in the popover do not select or move th
 
 Only the names of Stages and reasons are shown, never the text of a verdict or a tool's arguments. Each opening asks the
 reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
-(at most 2 `gh` calls, then kept in memory while worfy runs), and `Reading the path of <epic>/<NN>…` shows until it is. A
-source that did not answer is named under the path; a path that could not be read at all says why. A window on a Linked
+(at most 2 `gh` calls, then kept in memory until the Ticket's status changes or worfy quits), and `Reading the path of <epic>/<NN>…` shows until it is. A
+source that did not answer is named under the path, GitHub also when the Profile's account could not be read (`gh` does not
+run then); a path that could not be read at all says why. A window on a Linked
 machine opens the path the same way, from that Machine. The returns of all the Tickets of an Epic, counted by pair
 «from → to», are under **Returns** in the header of its frame ([Epic frames](epic-frames.md)). A Ticket of an Autopilot
 run has the same row of Stages in [Run history](flight-recorder.md#the-detail-panel).
@@ -467,7 +468,13 @@ that every Stage will be computed again. A change is never blocked by Tickets in
 - Saving such a Check renamed.
 - "Reset to default", which removes the Project's own Pipeline.
 
-A Pipeline changed elsewhere since the read saves nothing and offers Reload. Another write in progress offers "Try again". A
+Close, Esc, another section, and Help ▸ worfy Guide or Keyboard Shortcuts over unsaved edits ask first, in the footer of
+the window: "Close without saving your edits?", with "Keep editing" and "Discard edits". What is edited while a Save goes on
+stays in the form, unsaved, and "Saved." shows only while the form is what was saved. When another Project becomes the
+active one over unsaved edits, the section keeps the Project they are for until they are saved or discarded.
+
+A Pipeline changed elsewhere since the read saves nothing and offers Reload. Another write in progress offers "Try again",
+which writes the form as it stands then; after "Reset to default" it resets, and what was edited since stays unsaved. A
 Harness without the editor's script shows the Harness line with its Update, as the version popover of the footer does. A commit that failed in the Harness home's git
 leaves the write in place, with a warning.
 
@@ -551,9 +558,11 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   only when asked. The poll spends at most 30 `gh` calls an interval for all Projects together, and an interval begins
   5 minutes after the last at the earliest, so at most 360 calls in an hour: the quota is one per GitHub account, shared
   with the PR inbox and CI. Tickets read longest ago go first; the rest wait for the next interval. A read when asked
-  is outside that budget and costs at most 2 calls a Ticket. Paths are kept in memory while worfy runs and nothing is
-  written to disk ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several
-  repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
+  is outside that budget and costs at most 2 calls a Ticket. A path is kept with the state and the time of the `Status:`
+  line its Ticket had. When the workflow model has others — a Ticket read in Queued went through its work while no window
+  showed the Project — the next request reads the path again, and the Returns of an Epic read again only the Tickets that
+  changed. Paths are kept in memory while worfy runs and nothing is written to disk
+  ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
   path says so.
 - **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot.
 - **The editor never writes the Profile itself.** It goes through the Harness's `bin/profile-set` with the fingerprint of what
@@ -637,8 +646,8 @@ line. The line of a working agent (a live Session, a running Subagent) is always
 or target is hovered or selected, or both are in the lit Family. A pinned, hidden or archived Node has no line.
 
 **By hand.** Drag one Session, Orchestrator or Subagent Node over a Ticket or a frame: the target is outlined with "Bind to …".
-On the drop the agent is bound and its Node goes back to where it was, so nothing moves. A Ticket beats the frame around it. A
-selection dragged together does not bind. Binding an agent again replaces its manual Binding.
+On the drop the agent is bound and its Node goes back to where it was, so nothing moves and ⌘Z has no step of it. A Ticket beats the frame around it. A
+target hidden by "Show only tag" takes no drop. A selection dragged together does not bind. Binding an agent again replaces its manual Binding.
 
 **Removing.** Right-click a Node bound by hand and choose "Remove binding", or use the button of the same name in the Session
 rail. The automatic Binding applies again. A launch Binding is not removed by this and cannot be removed by hand.
@@ -660,7 +669,7 @@ Ticket's card comes from the agents bound to it ([The agent's line on the card](
 #### On a Linked machine
 
 Manual and launch Bindings are stored and transcripts are read on the Project's Machine. On a read-only screen no Node is
-dragged, so nothing is bound. "Remove binding" in the Node's menu is inactive and says why. With write access a Linked machine
+dragged, so nothing is bound. "Remove binding" in the Node's menu and in the Session rail is inactive and says why. With write access a Linked machine
 binds and removes as here.
 
 ### How it works
@@ -718,7 +727,7 @@ The claim, the Ticket path and the worktree folder are read with `\` as well as 
 | The store of manual and launch Bindings | `src/main/layout/bindings.ts` |
 | IPC | `src/shared/ipc/bindings.ts`, `src/main/ipc/bindings.ts` |
 | The renderer's copy, resolving | `src/renderer/binding/store.ts` |
-| Drop targets; the drag and the menu | `src/renderer/binding/drop.ts`, `src/renderer/canvas/overlays/BindingDrop.tsx` |
+| Drop targets; the drag and the menu | `src/renderer/binding/drop.ts`, `src/renderer/binding/drop-taker.ts`, `src/renderer/canvas/overlays/BindingDrop.tsx` |
 | Anchors and lines | `src/renderer/canvas/sources/workflow-bindings.ts`, `src/renderer/canvas/edges/bindings.ts` |
 | The rail block | `src/renderer/session/rail/BindingRail.tsx` |
 | The readers elsewhere | `src/renderer/canvas/family.ts`, `src/main/layout/archive.ts`, `src/renderer/canvas/arrange-by-epic-command.ts`, `src/renderer/canvas/arrangement-record.ts` |

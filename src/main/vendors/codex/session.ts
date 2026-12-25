@@ -171,9 +171,10 @@ export interface CodexServerOptions {
   ghToken?: (cwd: string) => Promise<string | null>
   /**
    * Told when `ghToken` rejected: the GitHub access row of the Project at `cwd` fails in Health check
-   * (worfy-auth-check ticket 08). `reason` holds no token. Without it nothing is told.
+   * (worfy-auth-check ticket 08). `reason` holds no token; `error` is what `ghToken` rejected with, to tell what
+   * helps, and its text may hold one. Without it nothing is told.
    */
-  githubFailure?: (cwd: string, reason: string) => void
+  githubFailure?: (cwd: string, reason: string, error?: unknown) => void
 }
 
 /** The notice of a Codex Session that starts without GH_TOKEN: the reason, and what it means for the Session. */
@@ -1156,7 +1157,7 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
     const reason = redactSecrets(messageOf(error))
     options.log?.(`[codex] no GH_TOKEN for the Session: ${reason}`)
     session.notice(noGhTokenNotice(reason), 'open-health-check')
-    options.githubFailure?.(opts.cwd, reason)
+    options.githubFailure?.(opts.cwd, reason, error)
   }
   const tokenEnv = withGhToken(options.env ?? process.env, token)
   // The variables of the start (SessionStart.environment): the run's TMPDIR and git environment of an unattended Session
@@ -1250,6 +1251,8 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     appPath: app.getAppPath(),
     clientVersion: app.getVersion(),
+    // The first Codex account's, also for a Session recorded under another one: until worfy-accounts ticket 08 the driver
+    // gives its app-server no CODEX_HOME, so each Session runs in the first account's folder, and these are its windows.
     limits: (windows) => appLimits().setWindows(CODEX_VENDOR, windows),
     knownLimits: () => appLimits().windowsOf(CODEX_VENDOR),
     usage: (record, cwd) => appLiveUsage.note(record, cwd),
@@ -1261,14 +1264,17 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
 
 /**
  * The GitHub access row of the Project a Session at `cwd` works in fails in Health check, which then
- * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing.
+ * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing, and so
+ * does a reason that is neither a refused sign-in nor an unread Profile (gh not installed, no answer in time).
  */
-function appGithubFailure(cwd: string, reason: string): void {
-  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store')])
-    .then(([{ healthReports }, { projectOfFolder }, { projectStore }]) => {
+function appGithubFailure(cwd: string, reason: string, error?: unknown): void {
+  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store'), import('../../github/github-health'), import('../../workflow/profile')])
+    .then(([{ healthReports }, { projectOfFolder }, { projectStore }, { isSignInFailure }, { AccountUnreadError }]) => {
+      if (!(error instanceof AccountUnreadError) && !isSignInFailure(reason)) return
       const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) return
-      healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, "Sign gh in as the Project's GitHub account, then start the Codex Session again")
+      const step = error instanceof AccountUnreadError ? "Repair the Project's Profile, then start the Codex Session again" : "Sign gh in as the Project's GitHub account, then start the Codex Session again"
+      healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, step)
     })
     .catch((error: unknown) => console.warn('[codex] the GitHub access row could not be told:', error instanceof Error ? error.name : 'error'))
 }
@@ -1276,10 +1282,11 @@ function appGithubFailure(cwd: string, reason: string): void {
 /**
  * GH_TOKEN of the Profile's GitHub account for a Session at `cwd`, as the PR tracker takes it
  * (src/main/ipc/checks.ts, appPrOptions): gh with the login shell's environment, or WORFY_GH with
- * worfy's own, and `bin/profile` with the Harness scripts' environment.
+ * worfy's own, and `bin/profile` with the Harness scripts' environment. A Profile that could not be read fails like a
+ * login gh lacks: the Session starts without the token and says so.
  */
 async function appGhToken(cwd: string): Promise<string | null> {
-  const [{ agentEnv }, { accountAuth, ghRunner }, { readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
+  const [{ agentEnv }, { accountAuth, ghRunner }, { accountForGh, readGithubAccount }, { harnessScriptEnv }, { claudeHome }] = await Promise.all([
     import('../../agent/env'),
     import('../../github/prs'),
     import('../../workflow/profile'),
@@ -1288,7 +1295,7 @@ async function appGhToken(cwd: string): Promise<string | null> {
   ])
   const stub = process.env.WORFY_GH
   const run = ghRunner({ command: stub || undefined, env: stub ? () => Promise.resolve(process.env) : async () => (await agentEnv()).env })
-  const account = async (root: string): Promise<string | null> => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+  const account = async (root: string): Promise<string | null> => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
   return (await accountAuth({ account, run })(cwd)).GH_TOKEN ?? null
 }
 

@@ -26,7 +26,8 @@ The shell ends in these cases:
 - The Node leaves the Layout, by any route.
 - The Project leaves the list.
 - The last window or connection that opened the shell goes away.
-- worfy quits. Quitting waits until every shell has exited, for at most 3 seconds.
+- worfy quits. Quitting waits until every shell has exited, for at most 3 seconds. When a shell hangs and the servers of the
+  [Integrations](integrations.md) take longer than that too, the shell is waited for once more: up to 7 seconds in all.
 
 After worfy restarts, the Node starts a new shell in the same folder. The old output is gone.
 
@@ -271,7 +272,7 @@ A refusal is a short note in the line or in the panel. Fix shows the same texts 
 | Limits reached until 14:20 | The Limits reject the request. Another day is named. |
 | Terminal AI is off | The function is off in Settings. |
 | Terminal is busy | A command is running, or a full-screen program holds the Terminal. One that died without leaving the alternate screen, for example when ssh lost its connection, holds it only until its command ends. |
-| Cancelled | A command started in the Terminal, a newer request took its place, or the Node left the screen. |
+| Cancelled | A command started in the Terminal, a newer request took its place, the Node left the screen, or, for Fix, the line changed. |
 | Claude did not answer in time | The 30 seconds ran out. |
 | Claude had no command for that | The answer was empty. |
 | Claude could not answer | Any other failure. |
@@ -280,7 +281,8 @@ A refusal is a short note in the line or in the panel. Fix shows the same texts 
 **Fix.** After a command that ended with an exit code other than 0, the header of the Node shows a Fix button, while zsh
 is connected to Terminal AI and Fix is on in Settings. It stays until a new command starts. A command that started with a
 space never brings it. Pressing it asks for a corrected
-command and puts it into the line. The focus returns to the terminal, so Enter runs it, and the button goes away on every
+command and puts it into the line. A line that changes while Fix is asking stays as typed: the Fix says "Cancelled" at
+once, and the button stays for another try. The focus returns to the terminal, so Enter runs it, and the button goes away on every
 screen. When the user went on to another field while Fix was asking, the focus stays there. Pressing the button takes the
 focus out of a field outside this Node, so nothing typed on there ends up in the line. The field of this Terminal's own panel
 keeps the focus. While the request runs the button reads "Fixing…". A refusal shows in an error toast that names the Terminal,
@@ -397,7 +399,7 @@ and Fix work. Only the panel does not, because the ⌘I shortcut exists on macOS
 | Reading the typed line off the screen | `src/renderer/canvas/nodes/terminal-line.ts` |
 | The Settings section | `src/renderer/settings/TerminalAiSection.tsx`, `src/renderer/settings/useTerminalAi.ts`, `src/main/ipc/terminal-ai.ts`, `src/shared/ipc/terminal-ai.ts` |
 | The link and grey text in zsh | `src/main/terminal/zsh/rc.d/10-assist.zsh` |
-| Suggestion, Next command and Command request in zsh | `src/main/terminal/zsh/rc.d/20-suggest-ai.zsh`, `src/main/terminal/zsh/rc.d/30-next-command.zsh`, `src/main/terminal/zsh/rc.d/40-command-request.zsh` |
+| Suggestion, Next command, Command request and Fix in zsh | `src/main/terminal/zsh/rc.d/20-suggest-ai.zsh`, `src/main/terminal/zsh/rc.d/30-next-command.zsh`, `src/main/terminal/zsh/rc.d/40-command-request.zsh`, `src/main/terminal/zsh/rc.d/50-fix.zsh` |
 | The fake backend for tests | `src/main/terminal-ai/fake-backend.ts` |
 
 A new function that the shell asks for adds its switch in the settings, its time limit, prompt and title in
@@ -412,7 +414,10 @@ answer goes back as `show <id> <text>`, and `10-assist.zsh` draws it if that ask
 
 **Data flow of a Fix.** `FailedCommands` keeps the failed command of each Terminal from the shell events. `terminalAi.fix.state`
 and `terminalAi.fix.changed` tell the Node whether the button is there. `terminalAi.fix.run` calls `runFix`, and the answer goes
-to the shell as `insert`. An answer that arrives after a new command started is dropped.
+to the shell as `insert`. An answer that arrives after a new command started is dropped. Only the shell sees the line, so
+`runFix` tells it of the press with `fix <id>`, again after every `hello` while it asks, and the shell answers `cancel <id>`,
+with nothing of the line, once the line changes. `fixed <id>` before the `insert` marks the answer: one that crossed that
+`cancel` is dropped too, and the line shows "Fix cancelled: the line changed" in grey.
 
 **The channels.** `terminalAi.state`, `terminalAi.setSettings` and `terminalAi.changed` are `local`. The `terminalAi.fix.*` and
 `terminalAi.request*` channels are `project`, so they work with a Terminal of the Project.

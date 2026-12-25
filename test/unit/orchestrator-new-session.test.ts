@@ -92,6 +92,9 @@ function setup() {
     },
   }
   const views: OrchestratorView[] = []
+  /** What `nextConversation` was told, with the conversation the Node named at that moment. */
+  const next: { from: string; to: string | null; named: unknown }[] = []
+  const vendor: { now: 'claude' | 'codex' } = { now: 'claude' }
   const orchestrators = new Orchestrators({
     layout,
     projectPath: () => scratch,
@@ -100,6 +103,8 @@ function setup() {
     transcript: () => Promise.resolve({ model: null, statusBlock: 'the last status block' }),
     broadcast: () => undefined,
     publish: (view) => views.push(view),
+    vendor: () => vendor.now,
+    nextConversation: (_projectId, from, to) => void next.push({ from, to, named: data().sessionId }),
   })
   const data = () => layout.get(PROJECT).layout.nodes[0]!.data
   /** The unattended Orchestrator, as a run has it: its Session is the last one started. */
@@ -109,8 +114,54 @@ function setup() {
   }
   const init = (session: FakeSession, sdkSessionId: string) =>
     session.emit({ type: 'init', sdkSessionId, model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: scratch, claudeCodeVersion: null, slashCommands: [] } as unknown as AgentEvent)
-  return { orchestrators, sessions, views, data, unattended, init }
+  return { orchestrators, sessions, views, data, unattended, init, layout, next, vendor }
 }
+
+describe('what the conversation before had is let go when the Orchestrator starts another one anew (worfy-polish ticket 461)', () => {
+  it('«New Orchestrator Session»: at once, before the Node forgets it; the first init of the new one tells nothing more', async () => {
+    const h = setup()
+    await h.orchestrators.open(PROJECT)
+    await h.orchestrators.newConversation(PROJECT)
+    expect(h.next).toEqual([{ from: 'sdk-0', to: null, named: 'sdk-0' }])
+    h.init(h.sessions.at(-1)!, 'sdk-1')
+    expect(h.next).toHaveLength(1)
+  })
+
+  it('on another Vendor, whose first init the Node still waits for: at once too', async () => {
+    const h = setup()
+    await h.orchestrators.open(PROJECT)
+    h.vendor.now = 'codex'
+    await h.orchestrators.newConversation(PROJECT)
+    expect(h.data()).toMatchObject({ sessionId: 'sdk-0' })
+    expect(h.next).toEqual([{ from: 'sdk-0', to: null, named: 'sdk-0' }])
+  })
+
+  it('the next Wave: with the first init of its session, not before, as a give-back until then goes on with the one before', async () => {
+    const h = setup()
+    await h.unattended()
+    await h.orchestrators.newUnattendedSession(PROJECT)
+    expect(h.next).toEqual([])
+    h.init(h.sessions.at(-1)!, 'sdk-1')
+    expect(h.next).toEqual([{ from: 'sdk-0', to: null, named: 'sdk-0' }])
+  })
+
+  it('not while another Node shows that conversation: the person resumed it from the history meanwhile', async () => {
+    const h = setup()
+    await h.unattended()
+    await h.orchestrators.newUnattendedSession(PROJECT)
+    h.layout.apply(PROJECT, { op: 'create', node: { kind: 'session', x: 900, y: 0, w: 300, h: 180, data: { sessionId: 'sdk-0' } } })
+    h.init(h.sessions.at(-1)!, 'sdk-1')
+    expect(h.data()).toMatchObject({ sessionId: 'sdk-1' })
+    expect(h.next).toEqual([])
+  })
+
+  it('`/clear` hands it to the next conversation, as before', async () => {
+    const h = setup()
+    await h.orchestrators.open(PROJECT)
+    h.init(h.sessions.at(-1)!, 'sdk-1')
+    expect(h.next).toEqual([{ from: 'sdk-0', to: 'sdk-1', named: 'sdk-0' }])
+  })
+})
 
 describe('Orchestrators.setUnattended(false) and parked requests (worfy-auto-approve ticket 07)', () => {
   it('a give-back that waits for the turn ends the requests parked for the owner, so the turn is not held to the limit', async () => {

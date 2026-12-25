@@ -209,6 +209,8 @@ describe('SessionNodes overlay', () => {
         store.setState({
           width: 800,
           height: 600,
+          // The size a request centres by is the element's own (canvas/centre-on.ts); jsdom lays nothing out.
+          domNode: Object.defineProperties(document.createElement('div'), { offsetWidth: { value: 800 }, offsetHeight: { value: 600 } }),
           onNodesChange: (changes: NodeChange[]) => {
             for (const change of changes) {
               if (change.type === 'select' && change.selected) selected.push({ id: change.id, hidden: store.getState().nodeLookup.get(change.id)?.hidden })

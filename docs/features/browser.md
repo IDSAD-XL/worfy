@@ -16,7 +16,8 @@ profile a new Browser gets is under [Browser profile](#browser-profile). The hea
 Forward, Reload, the address bar, the button of the Browser settings sidebar, and the marks below. A selected frame is
 resized by its handles, down to 360 by 200.
 
-**The address bar.** Enter sends the page to the typed address. An address without `://` gets `https://`. A `scheme://`
+**The address bar.** Enter sends the page to the typed address. In an Asleep Browser it wakes the Browser on that
+address, also on the one the bar already shows. An address without `://` gets `https://`. A `scheme://`
 other than `http` or `https`, text with spaces, or an address that still makes no valid URL is refused and the bar is
 marked invalid. Esc leaves the bar as it was and does nothing else. A new Browser has no address and shows an empty
 page. The address a page reaches, by a link or by the bar, is kept
@@ -101,7 +102,8 @@ Live Browsers fit the limit again. A limit lowered in Settings holds at the next
 do, and the others are marked.
 
 **Waking.** A click on the frame wakes a Browser, and so does a Session's call. The page loads the Node's address again
-and main scrolls it back. A wake is a reload, so a form without a `beforeunload` handler loses what was typed. An
+and main scrolls it back, but only the page that went to sleep: on another address, typed while it slept or one the
+site sends it on to, the page stays where it opens. A wake is a reload, so a form without a `beforeunload` handler loses what was typed. An
 Asleep Browser with a picture stays Asleep when a screen shows it again.
 
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its
@@ -197,8 +199,15 @@ a text area or an editable element takes the text. A Session never signs in; see
 `/clear` begins another conversation on the same Session or Orchestrator Node, and its Browsers stay with the Node: the
 new conversation is the opener of those the one before opened, drives what that one drove, and a Browser the user took
 over waits for "Return control to Claude" as before. A call that runs meanwhile goes on. The old conversation resumed on
-another Node gets none of them. An Orchestrator Session started anew begins without them, as without the Binding
-([Workflow](workflow.md)). A Browser brought back from the Trash or by ⌘Z keeps the opener it left with.
+another Node gets none of them.
+
+An Orchestrator Session started anew ("New Orchestrator Session", the next Wave of Autopilot, another Vendor or account)
+begins without them, as without the Binding ([Workflow](workflow.md)). The Browsers of the conversation before stay on
+the Canvas as the user's own: they have no opener, nobody drives them, and any Session may. A conversation another Node
+shows keeps its own.
+
+A closed Browser that ⌘Z brings back keeps the opener it left with, as long as a Node, shown or hidden, is of that
+conversation. After a `/clear` or a new Orchestrator Session none is, and it comes back as the user's own.
 
 #### When a Session leaves the Canvas
 
@@ -300,7 +309,7 @@ and its modifiers go to the page as they are.
 | The IPC contract of the `browser` domain | `src/shared/ipc/browser.ts` |
 | Handlers; which guest a window may hand to main | `src/main/ipc/browser.ts` |
 | Life, control and owner of each Browser | `src/main/browser/live.ts` |
-| The Browsers of a Session after `/clear` | `src/main/browser/carry.ts`, `src/main/agent/next-conversation.ts` |
+| The Browsers of a Session after `/clear`, a new Orchestrator Session and ⌘Z | `src/main/browser/carry.ts`, `src/main/agent/next-conversation.ts` |
 | The rules of sleep and the limit; which window draws the page, as plain functions | `src/main/browser/sleep.ts`, `src/main/browser/owner.ts` |
 | The CDP session on one page; frames for other screens | `src/main/browser/cdp.ts`, `src/main/browser/screencast.ts` |
 | Origin rules | `src/main/browser/origins.ts` |
@@ -333,7 +342,8 @@ sends `browser.input` and `browser.navigate`.
 - `test/e2e/browser-mcp.spec.ts`, `test/contract/browser-tools.test.ts`: the tools, origins, passwords, takeover,
   sign-in.
 - `test/contract/browser-lifecycle.test.ts`, `test/e2e/browser-family.spec.ts`: leaving with a Session, ⌘Z, Family.
-- `test/contract/session-clear-carries.test.ts`, `test/contract/browser-lifecycle.test.ts`: `/clear`.
+- `test/contract/session-clear-carries.test.ts`, `test/contract/browser-lifecycle.test.ts`: `/clear`, a new Orchestrator
+  Session, ⌘Z after either.
 - `test/e2e/browser-screens.spec.ts`, `test/e2e/linked-browser.spec.ts`, `test/contract/browser-frames.test.ts`,
   `test/unit/browser-owner.test.ts`: several windows, frames and a Linked machine.
 - `test/e2e/browser-webview-guard.spec.ts`, `test/unit/browser-editing-commands.test.ts`: the attach check and

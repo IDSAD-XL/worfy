@@ -66,7 +66,7 @@ let shared: Promise<FlightRecorder> | undefined
 
 /** The Profile's values the timeline needs, through `bin/profile` with the Harness scripts' environment; the path of a Ticket (ticket-path.ts) needs the same. */
 export async function appProfile(root: string): Promise<RunProfile> {
-  const [{ readGithubAccount, readPipelineProfile, profileRunner }, { readCrossMachineGate }, { harnessScriptEnv }, { claudeHome }, { DEFAULT_PIPELINE }] = await Promise.all([
+  const [{ accountUnreadReason, readGithubAccount, readPipelineProfile, profileRunner }, { readCrossMachineGate }, { harnessScriptEnv }, { claudeHome }, { DEFAULT_PIPELINE }] = await Promise.all([
     import('../workflow/profile'),
     import('../github/gate-queue'),
     import('../harness/script-env'),
@@ -75,13 +75,18 @@ export async function appProfile(root: string): Promise<RunProfile> {
   ])
   const home = claudeHome()
   const env = await harnessScriptEnv()
-  const read = await readPipelineProfile({ root, claudeHome: home, env })
-  const account = await readGithubAccount({ root, claudeHome: home, env })
-  const gate = await readCrossMachineGate(profileRunner(home, env), root)
+  // At once: a script that hangs is given up after 15 s, and the live timelines wait for this read.
+  const [read, account, gate] = await Promise.all([
+    readPipelineProfile({ root, claudeHome: home, env }),
+    readGithubAccount({ root, claudeHome: home, env }),
+    readCrossMachineGate(profileRunner(home, env), root),
+  ])
+  const unread = accountUnreadReason(account)
+  const accounts = { account: account.account, accountReason: account.reason, ...(unread === null ? {} : { accountUnread: unread }) }
   const crossMachineGate = gate.gate === null ? null : { label: gate.gate.label, checksSection: gate.gate.checksSection }
-  if (!read.ok) return { name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, account: account.account, accountReason: account.reason, crossMachineGate, reason: read.reason }
+  if (!read.ok) return { name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, ...accounts, crossMachineGate, reason: read.reason }
   const { name, mode, finish, pipeline, pipelineReason } = read.profile
-  return { name, mode, finish, pipeline, account: account.account, accountReason: account.reason, crossMachineGate, reason: pipelineReason }
+  return { name, mode, finish, pipeline, ...accounts, crossMachineGate, reason: pipelineReason }
 }
 
 /**

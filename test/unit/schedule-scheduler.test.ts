@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { ServerFailed } from '../../src/main/schedules/reach'
 import { ScheduledRuns, type RunSession, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import {
   CATCH_UP_MS,
@@ -134,6 +135,8 @@ let modelGate: Promise<void> | null
 let useGate: Promise<string | null>
 /** Whether worfy is on its way out (SessionRegistry.isDeparting): between the quit or the Update and `will-quit`. */
 let departing: boolean
+/** While set, the worktree of a run cannot be made, for this. */
+let noWorktree: Error | null
 /** What the scheduler wrote to the log. */
 let logged: string[]
 
@@ -163,10 +166,12 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
     mayStart: () => ({ ok: true }),
     worktrees: {
       isRepository: () => Promise.resolve(true),
-      make: (projectRoot, slug, plannedAt) => Promise.resolve({ path: `${projectRoot}/.claude/worktrees/${slug}-${plannedAt}`, branch: `schedule/${slug}/${plannedAt}`, base: 'abc123', offline: false }),
+      make: (projectRoot, slug, plannedAt) => noWorktree !== null ? Promise.reject(noWorktree) : Promise.resolve({ path: `${projectRoot}/.claude/worktrees/${slug}-${plannedAt}`, branch: `schedule/${slug}/${plannedAt}`, base: 'abc123', offline: false }),
       removeIfClean: () => Promise.resolve(true),
     },
     worktreeInUse: () => useGate,
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () => Promise.resolve(approvalStub()),
     startSession: async () => {
       if (startGate !== null) await startGate
@@ -240,6 +245,7 @@ beforeEach(() => {
   modelGate = null
   useGate = Promise.resolve(null)
   departing = false
+  noWorktree = null
   logged = []
 })
 
@@ -274,6 +280,10 @@ describe('the dates of a rule up to now', () => {
     expect(failuresInRow([closing({ kind: 'timed-out' }), ended(3)], 4)).toBe(0)
     expect(failuresInRow([closing({ kind: 'done' }), error])).toBe(0)
     expect(failuresInRow([{ ...line(null), endedAt: null }, error])).toBe(1)
+    // An Error of the server of origin neither counts nor ends the row, also while its run is put away (worfy-polish 430).
+    const server = { kind: 'error', reason: '503', server: true } as const
+    expect(failuresInRow([line(server), line(server), line(server)])).toBe(0)
+    expect(failuresInRow([line(server), error, closing(server), line({ kind: 'timed-out' }), line(server), error])).toBe(3)
   })
 })
 
@@ -1339,6 +1349,47 @@ describe('ScheduleScheduler: 2 hours, three failures', () => {
     await fail(5)
     expect(store.get(id).paused).toEqual({ kind: 'failures' })
     expect(sessions).toHaveLength(6)
+  })
+
+  describe('an Error of the server of origin (worfy-polish ticket 430)', () => {
+    const SERVER = new ServerFailed('main could not be fetched from origin: The requested URL returned error: 503')
+    const REFUSED = new Error('main could not be fetched from origin: The requested URL returned error: 403')
+    /** The next date of the hourly Schedule: `why` its worktree cannot be made. */
+    const date = async (why: Error): Promise<void> => {
+      noWorktree = why
+      await vi.advanceTimersByTimeAsync(HOUR)
+    }
+    const hourly = (): string => scheduleAt(Date.parse('2026-12-04T09:30:00Z'), { rule: HOURLY })
+
+    it('stays in the history with its reason and never pauses the Schedule, which runs again once the server is back', async () => {
+      const id = hourly()
+      startScheduler()
+      for (let n = 0; n < 5; n++) await date(SERVER)
+      expect(history(id)).toHaveLength(5)
+      expect(history(id)[0]?.outcome).toEqual({ kind: 'error', reason: `The worktree could not be made: ${SERVER.message}`, server: true })
+      expect(notes.at(-1)?.body).toContain('returned error: 503')
+      expect(store.get(id).paused).toBeNull()
+      noWorktree = null
+      await vi.advanceTimersByTimeAsync(HOUR)
+      expect(sessions).toHaveLength(1)
+    })
+
+    it('neither counts toward the three nor starts their count anew, over a restart of worfy too', async () => {
+      const id = hourly()
+      startScheduler()
+      for (const why of [REFUSED, SERVER, REFUSED, SERVER, SERVER]) await date(why)
+      expect(store.get(id).paused).toBeNull()
+      // worfy restarts: the store reads what is on the disk.
+      scheduler?.stop()
+      store = new ScheduleStore(join(root, 'schedules'), { now: () => Date.now() })
+      startScheduler()
+      await date(SERVER)
+      expect(store.get(id).paused).toBeNull()
+      expect(history(id)).toHaveLength(6)
+      await date(REFUSED)
+      expect(history(id)[0]?.outcome).toEqual({ kind: 'error', reason: `The worktree could not be made: ${REFUSED.message}` })
+      expect(store.get(id).paused).toEqual({ kind: 'failures' })
+    })
   })
 
   it('a Done between the failures ends the row: no pause', async () => {

@@ -19,7 +19,8 @@
 // - Run wave: the text goes to the Project's Orchestrator; while a turn runs it waits in the
 //   Orchestrator's queue (ticket 19). Autopilot (worfy-daily ticket 04) sends its Waves the same
 //   way (autopilotWave); while it runs in a Project, "Run wave" by hand is refused there, so a
-//   person's click does not put a second Wave on top of the run's. Autopilot's text must name the
+//   person's click does not put a second Wave on top of the run's. A click on an Epic whose Wave, sent by hand, still
+//   waits in the queue or runs is refused too (./sent-waves.ts, worfy-polish ticket 452). Autopilot's text must name the
 //   Wave's Tickets ({tickets}, ADR-0033); the text, those Tickets and the skipped ones come from
 //   one read of the workflow model, so the run's journal names exactly what went. A run after a
 //   Stop passes the interrupted Wave's Tickets (worfy-week ticket 17): those still in work join it.
@@ -76,6 +77,7 @@ import type { LaunchesSnapshot } from '../../shared/ipc/actions'
 import { isLaunchBinding, type BindingAgent, type ManualBinding } from '../../shared/ipc/bindings'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
+import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import { SESSION_NODE_KIND, type SessionNodeView } from '../../shared/ipc/sessions'
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
 import { ticketOfRow } from '../../shared/pr-inbox/rows'
@@ -93,15 +95,19 @@ import {
   type ProjectSettings,
 } from '../../shared/projects/action-templates'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
+import { visible } from '../../shared/visible'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { itemTextHash } from '../acceptance/sent-store'
 import type { Session } from '../agent/session'
-import { workflowIdentifiers } from '../agent/session/masking'
+import { cutMasked, workflowIdentifiers } from '../agent/session/masking'
+import { errorForLinked } from '../link/caller'
+import { SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
- * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy
- * ticket 03): absent, the Session masks nothing.
+ * The live Session an action talks to, as far as it needs it. `keepUnmasked` (worfy-prompt-privacy ticket 03): absent,
+ * the Session masks nothing.
  */
-export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'agentText'>>
+export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked'>>
 
 export interface LaunchDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -137,6 +143,8 @@ export interface LaunchDeps {
    */
   pollMs?: number
   waitMs?: number
+  /** The Orchestrators' Sessions and their events, by which a second "Run wave" is refused; without it none is. */
+  waves?: WaveDeps
   /** What "Fix checks", "Resolve conflicts" and "Address comments" read and start; without it they are refused. */
   prFollow?: PrFollowDeps
   /**
@@ -250,6 +258,34 @@ export function waveBriefText(epic: string, text: string): string {
 /** Why "Run wave" by hand is refused while Autopilot runs in the Project. */
 export const AUTOPILOT_RUNNING_HINT = 'Autopilot is running in this Project: stop it to run a Wave by hand'
 
+/** The longest name of a background task in a refusal. */
+const TASK_NAME_MAX = 60
+
+/**
+ * A background task as the app names it elsewhere, in one short line with its hidden characters spelled out. A name this
+ * changes is masked whole first: the masking of the error for a Linked machine would miss a value cut in two, or one with
+ * a spelled out character before it.
+ */
+function taskName({ description, taskType, taskId }: BackgroundTask, mask: (text: string) => string): string {
+  const name = (description ?? '').replace(/\s+/g, ' ').trim() || taskType || taskId
+  if (name.length <= TASK_NAME_MAX && visible(name) === name) return name
+  const shown = visible(mask(name))
+  return shown.length > TASK_NAME_MAX ? `${cutMasked(shown, TASK_NAME_MAX - 1)}…` : shown
+}
+
+/**
+ * Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue, runs or left
+ * tasks at work. `mask` — what masks the error of a Linked machine's call.
+ */
+export function waveUnderWayHint(epic: string, now: 'sending' | WaveNow, mask: (text: string) => string = (text) => text): string {
+  if (now === 'sending') return `A Wave of ${epic} is already being sent to the Orchestrator`
+  if (now === 'queued') return `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
+  if (now === 'running') return `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
+  const [first, ...more] = now.tasks
+  const named = first === undefined ? '' : `: "${taskName(first, mask)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
+  return `The last Wave of ${epic} still has background tasks at work${named}. Wait for them to end, or ask the Orchestrator to stop them`
+}
+
 /** Why "Process gate queue" by hand is refused while Autopilot runs in the Project. */
 export const GATE_QUEUE_AUTOPILOT_HINT = 'Autopilot is running in this Project: it processes the gate queue itself'
 
@@ -314,12 +350,17 @@ export class ActionLauncher {
   private readonly starting = new Set<string>()
   /** Actions on a pull request between the click and the Session that takes the text, by Project and PR. */
   private readonly following = new Set<string>()
+  /** "Run wave" clicks between the click and the send, by Project and Epic. */
+  private readonly sendingWaves = new Set<string>()
+  private readonly waves: SentWaves | null
   private revision = 0
   private watching = false
   /** Whether Autopilot runs in a Project now; "Run wave" by hand is refused meanwhile. */
   private autopilot: { running(projectId: string): boolean } | null = null
 
-  constructor(private readonly deps: LaunchDeps) {}
+  constructor(private readonly deps: LaunchDeps) {
+    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves)
+  }
 
   /** Autopilot tells the launcher where it runs, once it exists (src/main/ipc/autopilot.ts). */
   attachAutopilot(autopilot: { running(projectId: string): boolean }): void {
@@ -480,8 +521,17 @@ export class ActionLauncher {
 
   async runWave(projectId: string, epic: string): Promise<RunWaveResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(AUTOPILOT_RUNNING_HINT)
-    const { sessionId, text, delivery } = await this.sendWave(projectId, epic, false)
-    return { sessionId, text, delivery }
+    const key = JSON.stringify([projectId, epic])
+    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
+    // Taken before the first await: of two clicks that arrive together one sends.
+    this.sendingWaves.add(key)
+    try {
+      const { sessionId, text, delivery } = await this.sendWave(projectId, epic, false)
+      return { sessionId, text, delivery }
+    } finally {
+      this.sendingWaves.delete(key)
+    }
   }
 
   /**
@@ -511,7 +561,9 @@ export class ActionLauncher {
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
     const acceptance = this.deps.acceptance
     if (acceptance === undefined) throw new Error('The Acceptance queue is not running: the decision has nowhere to be kept')
-    const state = ownerCheckState({ template: this.deps.settings(projectId).actionTemplates.ownerCheck, decision })
+    // The message may wait in the queue: the hash lets the skill refuse an item that changed meanwhile (worfy-polish 457).
+    const itemHash = itemTextHash(decision.itemText)
+    const state = ownerCheckState({ template: this.deps.settings(projectId).actionTemplates.ownerCheck, decision: { ...decision, itemHash } })
     if (!state.enabled) throw new Error(state.reason)
     const view = await this.deps.orchestrators.open(projectId)
     if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
@@ -519,8 +571,9 @@ export class ActionLauncher {
     const { epic, num, item, itemText, verdict } = decision
     await acceptance.check(projectId, { epic, num, item, itemText, verdict })
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
-    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
-    session.keepUnmasked?.(workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]))
+    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03), and
+    // so does the hash: masked, it would match no item.
+    session.keepUnmasked?.([...workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]), itemHash])
     const delivery = session.send(state.text)
     try {
       await acceptance.markSent(projectId, { epic, num, item, verdict })
@@ -593,10 +646,13 @@ export class ActionLauncher {
     // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
     session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
     // Autopilot's Wave is worfy's own: one whose turn never began is not left in the queue for a person (worfy-polish 279).
-    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }) })
+    // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event. From send() itself: a
+    // second masking may come out otherwise, and the run would wait for a turn it does not know (worfy-polish 427).
+    let given = text
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
+    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery)
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
-    // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
-    return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }
+    return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
   }
 
   /** Settles when every Binding started so far is written or given up; for tests. */

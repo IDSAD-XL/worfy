@@ -28,6 +28,8 @@ const DUMP = ` id | email                     | detail\n----+-------------------
 const pasteOf = (length: number): string => `${DUMP}${'2026-12-01 12:00:01 INFO sync done '.repeat(20)}`.slice(0, length)
 
 let project: ProjectMasking
+/** Why main does not know the own words; null: it does. */
+let ownWordsLost: string | null
 let table: PlaceholderTable
 let sent: OutgoingMessage[]
 /** While set, main answers a paste only once it settles. */
@@ -49,6 +51,7 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
       const copy = PlaceholderTable.restore(table.snapshot())
       const place = ({ start, end, category }: { start: number; end: number; category: MaskingCategory }) => ({ start, end, category })
       return {
+        ...(ownWordsLost === null ? {} : { ownWordsLost }),
         found: maskText(text, only(CATEGORIES), copy).found.map(place),
         planned: maskText(text, only(input.categories as MaskingCategory[]), copy).found.map((value) => ({ ...place(value), placeholder: copy.placeholderFor(value.type, value.value) })),
       }
@@ -65,6 +68,7 @@ beforeEach(() => {
   sent = []
   pasteHeld = null
   project = { level: 'secrets', mode: 'mask' }
+  ownWordsLost = null
   table = new PlaceholderTable()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string, input: Record<string, unknown>) => {
@@ -334,6 +338,19 @@ describe('the review sheet of a long paste', () => {
     expect(sent[0]?.masking).toEqual({ reveal: ['‹API_KEY_1›'] })
     const driver = forDriver(sent[0]?.text ?? '', sent[0]?.masking?.reveal ?? [])
     expect(driver).toBe(text.replace(EMAIL, '‹EMAIL_1›'))
+  })
+
+  it('says that the own words were not looked for when they are lost, and why; nothing of it otherwise (worfy-polish ticket 437)', async () => {
+    project = { level: 'secrets', mode: 'detect' }
+    const { paste } = await mount()
+    await paste(pasteOf(300))
+    expect(within(await openSheet()).queryByRole('status')).toBeNull()
+    await click(screen.getByRole('button', { name: 'Cancel' }))
+    ownWordsLost = 'masking/store.json was damaged'
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    expect(within(sheet).getByRole('status').textContent).toBe('Own words were not looked for: masking/store.json was damaged')
+    expect(model(sheet)).toContain('‹API_KEY_1›')
   })
 
   it('Insert as is gives the model the original: whatever the send would mask goes as is', async () => {

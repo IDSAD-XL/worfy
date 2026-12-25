@@ -20,6 +20,7 @@
 // Pure functions, no fs: the caller reads and writes the file. CommonJS, like pipeline.cjs.
 "use strict"
 
+const { createHash } = require("node:crypto")
 const { codeLines } = require("./code-fence.cjs")
 
 const KINDS = ["commit", "test-run", "ci-check", "gate", "review", "screenshot", "video", "owner-check"]
@@ -228,6 +229,15 @@ function parseDoneSection(markdown, { doneSection, manualMark } = {}) {
 }
 
 /**
+ * The short hash of an item's text, as parseDoneSection gives it: the first 16 hex digits of its SHA-256. A decision
+ * made on an item carries it, so a number that names another item by then does not take the decision. The worfy app
+ * computes the same one (the text needs no other normalization: both readers trim and join its lines the same way).
+ */
+function itemTextHash(text) {
+    return createHash("sha256").update(text).digest("hex").slice(0, 16)
+}
+
+/**
  * The state of an item: { state: "verified" } | { state: "not-verified", reason } | { state: "failed" }.
  *   failed       — the last Evidence line of the item says fail;
  *   verified     — not failed, no unreadable line, and a pass line of a proving kind (any but review; for a
@@ -273,6 +283,7 @@ module.exports = {
     parseEvidenceLine,
     formatEvidence,
     parseDoneSection,
+    itemTextHash,
     itemState,
     sectionHeadings,
 }

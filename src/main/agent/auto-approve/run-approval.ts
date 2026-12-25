@@ -436,6 +436,8 @@ export interface JudgeSource {
   roots?: readonly string[]
   /** The folder above the worktrees of such a run, a plain one (PolicyContext.runFolder). */
   runFolder?: string
+  /** The branch a scheduled run started from by its Profile (PolicyContext.baseBranch). */
+  baseBranch?: string
   /** worfy's data folder (WORFY_DATA_DIR). */
   dataDir: string
   harnessHome: string | null
@@ -539,6 +541,7 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
       checkouts,
       // Not read: a request that neither writes nor runs git is decided without them.
       defaultBranch: 'main',
+      baseBranch: source.baseBranch,
       rebaseUpdateRefs: null,
       remotes: null,
       hooksPath: null,

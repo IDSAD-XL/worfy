@@ -161,6 +161,11 @@ function failureOf(answer: GhAnswer, now: number, who: string, repo: string | nu
   return { notice: notice('failed', words), pauseUntil: null }
 }
 
+/** The notice when gh gave no token of the Project's account (accountAuth): a refused sign-in only when gh said so. */
+function accountNotice(reason: string): PrSearchNotice {
+  return isSignInFailure(reason) ? notice('sign-in', `GitHub refused the sign-in: ${reason}`) : notice('failed', reason)
+}
+
 /** The notice of `X-GitHub-SSO: partial-results; organizations=…`: GitHub names the organizations by id only. */
 function partialOf(answer: GhAnswer): PrSearchNotice | null {
   const sso = answer.headers.get('x-github-sso') ?? ''
@@ -312,7 +317,7 @@ export class PrSearch {
     try {
       env = await this.envOf(project.root, account)
     } catch (error) {
-      return empty([notice('sign-in', `GitHub refused the sign-in: ${messageOf(error)}`)])
+      return empty([accountNotice(messageOf(error))])
     }
     const found: Found[] = []
     const next: Pages = [...pages]
@@ -410,7 +415,7 @@ export class PrSearch {
     try {
       env = await this.envOf(project.root, account)
     } catch (error) {
-      return { ...before, notices: [notice('sign-in', `GitHub refused the sign-in: ${messageOf(error)}`)] }
+      return { ...before, notices: [accountNotice(messageOf(error))] }
     }
     const notices: PrSearchNotice[] = []
     await this.read([{ repo: input.repo, number: input.number }], project.root, env, account, this.viewers.get(account ?? '') ?? null, notices)

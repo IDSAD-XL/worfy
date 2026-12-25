@@ -1,6 +1,6 @@
 // Handlers of the `projectPulse` domain (src/shared/ipc/project-pulse.ts, worfy-polish ticket 99): the live
 // state of every Project of this Machine from the app's one hub (src/main/claude-home/pulse.ts), over the
-// app's registry of live Sessions and its Project list. A window subscribes with its first `projectPulse.get` and
+// app's registry of live Sessions, the Sessions worfy runs (for the busy Codex ones) and its Project list. A window subscribes with its first `projectPulse.get` and
 // stays subscribed until it is gone; a Linked machine's client the same way.
 //
 // A Linked machine sees no Project kept on this Machine only (`localOnly`), as in `projects.list`
@@ -9,8 +9,9 @@
 // name of each live Session goes to it masked, in the answer and in the events, as `claudeHome.live` gives it
 // (worfy-polish ticket 290).
 import { projectPulseChanged, projectPulseGet, type ProjectPulseState } from '../../shared/ipc/project-pulse'
-import { sharedRegistry } from '../agent/app-registry'
+import { madeRegistry, sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
+import type { SessionRegistry } from '../agent/session/registry'
 import { isRemoteCall } from '../link/caller'
 import { ProjectPulseHub, type PulseSources } from '../claude-home/pulse'
 import { ClaudeHomeRegistry, processGoneNow } from '../claude-home/registry'
@@ -69,14 +70,33 @@ export function projectPulseHandlers(
 
 export interface AppPulseParts {
   registry?: ClaudeHomeRegistry
+  /** The Sessions worfy runs; null while none was started. */
+  sessions?: () => Pick<SessionRegistry, 'list' | 'find' | 'vendorOf'> | null
 }
 
-/** The sources of the app: its registry of live Sessions and its Project list. */
+/**
+ * The busy Sessions of worfy whose Vendor writes no registry of live Sessions: those of any Vendor but Claude Code, whose
+ * file in ~/.claude/sessions counts them already.
+ */
+function busyWithNoFile(sessions: Pick<SessionRegistry, 'list' | 'find' | 'vendorOf'>): { cwd: string }[] {
+  return sessions.list().flatMap(({ sessionId, cwd, state }) => {
+    const session = state === 'busy' ? sessions.find(sessionId) : undefined
+    return session === undefined || sessions.vendorOf(session) === 'claude' ? [] : [{ cwd }]
+  })
+}
+
+/** The sources of the app: its registry of live Sessions, the Sessions worfy runs and its Project list. */
 export function appPulseSources(parts: AppPulseParts = {}): PulseSources {
   const registry = parts.registry ?? new ClaudeHomeRegistry({ homes: claudeHomes })
+  // None made — none runs: the poll starts no registry of Sessions.
+  const sessions = parts.sessions ?? (() => madeRegistry()?.registry ?? null)
   return {
     projects: () => projectStore().list(),
     live: () => registry.liveAll(),
+    busyOwn: () => {
+      const own = sessions()
+      return own === null ? [] : busyWithNoFile(own)
+    },
     gone: processGoneNow,
     stamp: () => registry.registryStamp(),
     roots: (path) => registry.roots({ path, local: true }),

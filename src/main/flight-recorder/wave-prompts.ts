@@ -115,7 +115,10 @@ export async function startNear(file: string, from: number): Promise<TailCursor 
 
 /** The searches of one Run, kept from one read to the next. */
 export class WavePrompts {
-  /** What was found, by prompt (its text and its Wave's start) and by file. */
+  /**
+   * What was found, by prompt (the folder searched, its Wave's start and its text) and by file: a Project may have
+   * transcripts in several folders of Claude Code, and a search of one takes the files it does not list for gone.
+   */
   private readonly found = new Map<string, Map<string, Found>>()
   private changes = 0
 
@@ -132,7 +135,7 @@ export class WavePrompts {
   /** The times of the prompt in each transcript of the Project that has any, by Session, in the order of the names. */
   async times(prompt: WavePrompt): Promise<Map<string, Iso[]>> {
     const times = new Map<string, Iso[]>()
-    const key = `${prompt.at}\n${prompt.text}`
+    const key = `${prompt.dir}\n${prompt.at}\n${prompt.text}`
     const found = this.found.get(key) ?? new Map<string, Found>()
     this.found.set(key, found)
     const names = await this.fs.list(prompt.dir)

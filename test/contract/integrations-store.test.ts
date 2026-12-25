@@ -526,7 +526,7 @@ interface Bench {
   call: (channel: string, input: unknown) => Promise<unknown>
 }
 
-function bench(closed: (string | undefined)[] = [], onQuit?: (listener: () => void) => void): Bench {
+function bench(closed: string[] = []): Bench {
   const store = new IntegrationStore(join(root, 'worfy-data', 'integrations'))
   const projects = [
     { id: 'p1', name: 'One' },
@@ -543,7 +543,6 @@ function bench(closed: (string | undefined)[] = [], onQuit?: (listener: () => vo
   const module = integrationsHandlers({ store: () => store, projects: { list: () => projects, dataDir }, check: async () => ({ status: { state: 'signed-in' }, transient: false }),
     accounts: () => VENDOR_ACCOUNTS,
     closeConnections: async (id) => void closed.push(id),
-    ...(onQuit === undefined ? {} : { onQuit }),
   })
   const call = async (channel: string, input: unknown): Promise<unknown> => {
     const handler = module.find((entry) => entry.channel.name === channel)
@@ -622,21 +621,12 @@ describe('the channels integrations.*', () => {
   })
 
   it('remove closes the proxy`s connection of the Integration, so a stdio server`s process ends with it (ticket 06)', async () => {
-    const closed: (string | undefined)[] = []
+    const closed: string[] = []
     const { call } = bench(closed)
     const added = (await call('integrations.add', { projectId: 'p1', service: 'linear', label: 'Linear', auth: 'bearer' })) as { integration: { id: string } }
     expect(closed).toEqual([])
     await call('integrations.remove', { projectId: 'p1', id: added.integration.id })
     expect(closed).toEqual([added.integration.id])
-  })
-
-  it('the app`s quit closes every connection of the proxy (ticket 06; src/main/quit-listeners.ts)', () => {
-    const closed: (string | undefined)[] = []
-    const listeners: (() => void)[] = []
-    bench(closed, (listener) => void listeners.push(listener))
-    expect(listeners).toHaveLength(1)
-    listeners[0]?.()
-    expect(closed).toEqual([undefined])
   })
 
   // worfy-mcp-accounts ticket 01: «On in» and «Accounts».

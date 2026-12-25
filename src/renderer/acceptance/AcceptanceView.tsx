@@ -20,7 +20,8 @@ import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, type OwnerC
 import type { EvidenceItem } from '../../shared/workflow/types'
 import { evidenceCommitOf } from '../../shared/workflow/evidence'
 import { markdownText } from '../../shared/markdown/visible-text'
-import type { WorkflowModel } from '../../shared/workflow/types'
+import { ticketPrsOf, type WorkflowModel } from '../../shared/workflow/types'
+import { useProjectRepos } from '../canvas/badges/use-checks'
 import { ticketTitle } from '../canvas/epic-layout'
 import { EvidenceMatrix } from '../canvas/nodes/EvidenceMatrix'
 import { linkFolderOf, useTicketText } from '../canvas/nodes/ticket-text'
@@ -35,9 +36,10 @@ import { layerOf } from '../theme/open-layers'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
+import { prUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
-import { GROUP_TITLES, moveSelection, rowKey, selectRow, sendDecision, sentOf, toggleGroup, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
+import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
 import './acceptance.css'
 
 /** Why Fail is inactive with an empty comment. */
@@ -82,7 +84,28 @@ function rowDetail(group: AcceptanceGroupName, row: AcceptanceRow): string {
   return fail?.ref ?? plainText(row.item)
 }
 
-function ListRow({ group, row, selected, sent }: { group: AcceptanceGroupName; row: AcceptanceRow; selected: boolean; sent: AcceptanceSent | null }) {
+/** main's refusal of a decision, as the owner reads it: a worfy on the window's Linked machine without the view is told to be updated. */
+const refusalText = (refused: string, elsewhere: string | null): string => (elsewhere === null ? null : olderWorfyText('actions.ownerCheck', refused, elsewhere)) ?? refused
+
+interface ListRowProps {
+  group: AcceptanceGroupName
+  row: AcceptanceRow
+  selected: boolean
+  sent: AcceptanceSent | null
+  /** Why main did not take the last decision of the row; undefined when it did, or none was sent. */
+  refusal: string | undefined
+}
+
+function ListRow({ group, row, selected, sent, refusal }: ListRowProps) {
+  let side: ReactNode = row.kind === 'item' ? (row.item.needs?.platform ?? '') : ''
+  if (sent?.state === 'sent') side = 'Sent'
+  else if (refusal !== undefined)
+    side = (
+      <span className="w-acc-error" title={refusal} data-testid="acceptance-row-refused">
+        Refused
+      </span>
+    )
+  else if (sent !== null) side = 'Not recorded'
   return (
     <li>
       <button type="button" className="w-acc-row" aria-current={selected} data-testid="acceptance-row" data-key={rowKey(row)} data-selected={selected} onClick={() => selectRow(rowKey(row))}>
@@ -91,7 +114,7 @@ function ListRow({ group, row, selected, sent }: { group: AcceptanceGroupName; r
             {ref(row.ticket)}
             {row.kind === 'item' ? ` · ${row.item.index}` : null}
           </span>
-          <span className="w-acc-row__side">{sent !== null ? (sent.state === 'sent' ? 'Sent' : 'Not recorded') : row.kind === 'item' ? (row.item.needs?.platform ?? '') : ''}</span>
+          <span className="w-acc-row__side">{side}</span>
         </span>
         <span className="w-acc-row__detail" title={rowDetail(group, row)}>
           {rowDetail(group, row)}
@@ -103,7 +126,13 @@ function ListRow({ group, row, selected, sent }: { group: AcceptanceGroupName; r
 }
 
 function GroupList({ selected }: { selected: string | null }) {
-  const { state, open, sentHere } = useAcceptance()
+  const store = useAcceptance()
+  const { state, open, sentHere } = store
+  const elsewhere = useWindowMachineName()
+  const refusal = (row: AcceptanceRow): string | undefined => {
+    const reason = refusalOf(store, row)
+    return reason === undefined ? undefined : refusalText(reason, elsewhere)
+  }
   return (
     <nav className="w-acc-list" aria-label="Acceptance groups">
       {(state?.groups ?? [])
@@ -118,7 +147,7 @@ function GroupList({ selected }: { selected: string | null }) {
             {open[group.group] ? (
               <ul className="w-acc-group__rows">
                 {group.rows.map((row) => (
-                  <ListRow key={rowKey(row)} group={group.group} row={row} selected={rowKey(row) === selected} sent={row.kind === 'item' ? sentOf(row, sentHere) : null} />
+                  <ListRow key={rowKey(row)} group={group.group} row={row} selected={rowKey(row) === selected} sent={row.kind === 'item' ? sentOf(row, sentHere) : null} refusal={refusal(row)} />
                 ))}
               </ul>
             ) : null}
@@ -186,9 +215,13 @@ function firstCopy(row: AcceptanceItemRow): OwnerCheckCopy {
 
 /** The decision row: the comment, "Checked in", Pass and Fail, and what became of the decision. */
 function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | undefined }) {
-  const { sending, sentHere, refused, state } = useAcceptance()
+  const store = useAcceptance()
+  const { sending, sentHere, state } = store
   const key = rowKey(row)
-  const [words, setWords] = useState('')
+  // The words by the text of the item they were typed for: the row keeps its number while another item takes it, and
+  // the words do not go with that one (worfy-polish ticket 457). In the store: this row goes with every other selected.
+  const words = typedFor(store, row)?.words ?? ''
+  const kept = keptWords(store, row).filter((each) => each.words.trim() !== '')
   const machines = useBuildMachines()
   const shownOn = windowMachine()
   // The platform of the window's Machine: on a Linked machine, the one its `hello` names; one whose build names none
@@ -213,7 +246,8 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
   const version = linked?.build ?? (here ? (update?.enabled === true ? (update.current?.version ?? null) : commit?.slice(0, 7) ?? null) : null)
   const where: CheckedIn = { platform, copy, sha: commit !== null && OWNER_CHECK_SHA.test(commit) ? commit : '-' }
   const elsewhere = useWindowMachineName()
-  const refusal = refused[key] === undefined ? undefined : elsewhere === null ? refused[key] : (olderWorfyText('actions.ownerCheck', refused[key], elsewhere) ?? refused[key])
+  const refused = refusalOf(store, row)
+  const refusal = refused === undefined ? undefined : refusalText(refused, elsewhere)
   const blocked = readOnly ?? (autopilot ? OWNER_CHECK_AUTOPILOT_HINT : sending[key] !== undefined ? 'Sending…' : sent?.state === 'sent' ? 'Sent: the decision waits for its line in the Ticket' : null)
   const reason = (verdict: OwnerCheckVerdict): string | null => blocked ?? (verdict === 'fail' && words.trim() === '' ? FAIL_NEEDS_WORDS : null)
   const decide = (verdict: OwnerCheckVerdict) => {
@@ -226,7 +260,13 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
   )
   return (
     <section className="w-acc-decision" aria-label="Decision" data-testid="acceptance-decision">
-      <textarea className="w-acc-decision__words" aria-label="Comment" placeholder="Comment (required for Fail)" value={words} onChange={(event) => setWords(event.target.value)} rows={3} data-testid="acceptance-words" />
+      <textarea className="w-acc-decision__words" aria-label="Comment" placeholder="Comment (required for Fail)" value={words} onChange={(event) => typeWords(row, event.target.value)} rows={3} data-testid="acceptance-words" />
+      {kept.map(({ text, words: each }) => (
+        <div key={text} className="w-acc-muted w-acc-decision__kept" data-testid="acceptance-kept-words">
+          Item {row.item.index} changed. This comment was for “{plainText({ ...row.item, text })}”, not for this item:
+          <blockquote>{each}</blockquote>
+        </div>
+      ))}
       {mode === 'full' ? <p className="w-acc-muted w-acc-decision__note">{WORDS_GO_PUBLIC}</p> : null}
       <div className="w-acc-decision__bar">
         <span className="w-acc-decision__where">Checked in:</span>
@@ -240,7 +280,8 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
       <p className="w-acc-decision__status" role="status" data-testid="acceptance-status">
         {autopilot ? OWNER_CHECK_AUTOPILOT_HINT : null}
         {!autopilot && sent?.state === 'sent' ? `Sent · waits for the line (${sent.verdict})` : null}
-        {!autopilot && sent?.state === 'not-recorded' ? (
+        {!autopilot && sent?.changed === true ? `This item changed or moved after you sent ${sent.verdict}, so that decision may not be recorded: look again and decide` : null}
+        {!autopilot && sent?.state === 'not-recorded' && sent.changed !== true ? (
           <>
             Not recorded yet ({sent.verdict}){' '}
             <Button variant="link" aria-disabled={reason(sent.verdict) !== null} title={reason(sent.verdict) ?? undefined} onClick={() => decide(sent.verdict)} data-testid="acceptance-send-again">
@@ -261,6 +302,11 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
   const text = useTicketText(full === undefined ? null : { projectId: ticket.projectId, ticket: full })
   const baseDir = linkFolderOf(text)
   const repoUrl = model?.repoUrl ?? null
+  const projectRepos = useProjectRepos(root)
+  // The queue carries the number alone: the repository it is in is said by the model's Ticket.
+  const single = projectRepos !== undefined && projectRepos.repos.length < 2
+  const pr = ticketPrsOf({ ...full, pr: ticket.pr }, single).find((each) => each.number === ticket.pr)
+  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos })
   const prepared = row.prepared.filter((each) => each.state === 'verified').length
   const needs = item.needs === null ? null : `needs ${item.needs.platform}${item.needs.copy === null ? '' : ` ${item.needs.copy}`}`
   return (
@@ -293,8 +339,8 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
         <Button variant="link" onClick={() => void openAcceptanceTicket(ticket).then(tell)} data-testid="acceptance-open-ticket">
           Open Ticket
         </Button>
-        {ticket.pr !== null && repoUrl !== null ? (
-          <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: `${repoUrl.replace(/\/+$/, '')}/pull/${ticket.pr}` })} data-testid="acceptance-open-pr">
+        {prPage !== null ? (
+          <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: prPage })} data-testid="acceptance-open-pr">
             Open PR #{ticket.pr}
           </Button>
         ) : null}

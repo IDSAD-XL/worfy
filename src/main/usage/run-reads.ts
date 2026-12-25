@@ -20,6 +20,8 @@
 //   and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
+import { join } from 'node:path'
+import { projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailCursor } from '../claude-home/tail'
 import { TailLines } from '../flight-recorder/tail-lines'
 import { readRunTranscripts, streamLines, type ReadLines, type RunTranscripts, type TranscriptRun } from '../flight-recorder/transcripts'
@@ -51,8 +53,11 @@ export interface RunFs extends AgentFs {
 export interface RunReadsOptions {
   /** WORFY_CLAUDE_HOME: where the transcripts are. */
   env: Readonly<Record<string, string | undefined>>
-  /** The Claude Code folders the transcripts are read from; those of the Machine for `env` by default (readRunTranscripts). */
-  homes?: readonly string[]
+  /**
+   * The Claude Code folders the transcripts are read from, asked at each read; the same array while they are the same.
+   * Those of the Machine for `env` by default (readRunTranscripts).
+   */
+  homes?: () => readonly string[]
   /** The stamps of files as the transcript index keeps them; by default the file system is asked each time. */
   fs?: RunFs
   /** The read of a file on from a cursor; readNewLines by default (a test counts the reads). */
@@ -76,11 +81,20 @@ interface Tail {
   busy: Promise<unknown>
 }
 
+/** An answer to the ledger about one Run (RunReads.answers). */
+interface KeptAnswer {
+  version: number
+  live: boolean
+  waited: boolean
+  homes: readonly string[] | undefined
+  answer: Promise<RunTranscripts>
+}
+
 const sameStamp = (a: Stamp | null, b: Stamp | null): boolean => (a === null || b === null ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs && a.isFile === b.isFile)
 
-/** Which Run a question reads: the same key — the same facts, while its files are the same. */
-const keyOf = ({ epic, root, startedAt, stoppedAt, waves, vendor }: TranscriptRun, platform: NodeJS.Platform): string =>
-  JSON.stringify([platform, epic, root, startedAt, stoppedAt, vendor ?? null, waves.map((wave) => [wave.number, wave.startedAt, wave.finishedAt, wave.tickets, wave.session ?? null, wave.text ?? null])])
+/** Which Run a question reads, and from which folders: the same key — the same facts, while its files are the same. */
+const keyOf = ({ epic, root, startedAt, stoppedAt, waves, vendor }: TranscriptRun, homes: readonly string[] | undefined, platform: NodeJS.Platform): string =>
+  JSON.stringify([platform, homes ?? null, epic, root, startedAt, stoppedAt, vendor ?? null, waves.map((wave) => [wave.number, wave.startedAt, wave.finishedAt, wave.tickets, wave.session ?? null, wave.text ?? null])])
 
 /** The files of a live Run: their lines read on, and whether one of them changed since they were read. */
 class RunFiles {
@@ -134,7 +148,7 @@ class RunFiles {
     return this.prompts.version === version
   }
 
-  async read(run: TranscriptRun, where: Pick<RunReadsOptions, 'env' | 'homes'>, platform: NodeJS.Platform): Promise<RunTranscripts> {
+  async read(run: TranscriptRun, where: { env: RunReadsOptions['env']; homes: readonly string[] | undefined }, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.seen.clear()
     this.searched.clear()
     this.asked = []
@@ -189,8 +203,11 @@ const thread = (): string => `${Date.now().toString(36)}-${Math.random().toStrin
 export class RunReads {
   /** The tails of the live Runs, by Journal file. */
   private readonly tails = new Map<string, Tail>()
-  /** The ledger's last answer of each Run, by Journal file, the one asked for last at the end; `waited`: read for a question not answered yet. */
-  private readonly answers = new Map<string, { version: number; live: boolean; waited: boolean; answer: Promise<RunTranscripts> }>()
+  /**
+   * The ledger's last answer of each Run, by Journal file, the one asked for last at the end; `waited`: read for a
+   * question not answered yet; `homes`: the folders it stands for.
+   */
+  private readonly answers = new Map<string, KeptAnswer>()
   private readonly fs: RunFs
   private readonly thread = thread()
   private gens = 0
@@ -199,20 +216,42 @@ export class RunReads {
     this.fs = options.fs ?? plainAgentFs
   }
 
-  /** What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. */
+  /**
+   * What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. Once the
+   * folders are others it stands only when they change nothing in it (overOthers).
+   */
   read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     const known = this.answers.get(source.file)
+    const homes = this.options.homes?.()
     this.answers.delete(source.file)
-    if (known !== undefined && known.version >= source.version) {
-      this.answers.set(source.file, { ...known, waited: true })
+    const current = known !== undefined && known.version >= source.version
+    if (current && known.homes === homes) {
+      known.waited = true
+      this.answers.set(source.file, known)
       return known.answer
     }
-    const answer = this.compute(source, platform)
-    this.answers.set(source.file, { version: source.version, live: source.live, waited: true, answer })
+    const answer = current ? this.overOthers(known, homes ?? [], source, platform) : this.compute(source, platform)
+    this.answers.set(source.file, { version: current ? known.version : source.version, live: source.live, waited: true, homes, answer })
     answer.catch(() => {
       if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
     })
     return answer
+  }
+
+  /**
+   * The answer `known` over another list of folders (worfy-polish ticket 455), read again when a Wave of it had no
+   * transcript — it may lie in a new folder — or a new folder has a copy of a Session of it, which may be the newer one
+   * (ADR-0124, point 3). Any other new folder changes nothing in it.
+   */
+  private async overOthers(known: KeptAnswer, homes: readonly string[], source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
+    const before = await known.answer.catch(() => null)
+    if (before === null || before.lost.length > 0) return this.compute(source, platform)
+    const { root, waves } = source.run
+    const sessions = new Set([...waves, ...before.turns].flatMap(({ session }) => session ?? []))
+    const added = homes.filter((home) => known.homes?.includes(home) !== true)
+    this.fs.begin?.()
+    const copies = await Promise.all(added.flatMap((home) => [...sessions].map((session) => this.fs.stat(join(home, 'projects', projectDirName(root), `${session}.jsonl`)))))
+    return copies.some((stamp) => stamp !== null) ? this.compute(source, platform) : before
   }
 
   /**
@@ -239,7 +278,7 @@ export class RunReads {
     // The folder is listed anew: this answer is kept, and a transcript whose event was lost would be missing from it for good.
     const list = (dir: string): Promise<string[]> => (this.fs.again?.(dir), this.fs.list(dir))
     const prompts = new WavePrompts({ list, stat: (file) => this.fs.stat(file) }, this.options.tail)
-    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, stat: (file) => this.fs.stat(file), prompts: (prompt) => prompts.times(prompt) })
+    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes?.(), platform, stat: (file) => this.fs.stat(file), prompts: (prompt) => prompts.times(prompt) })
   }
 
   /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */
@@ -279,13 +318,14 @@ export class RunReads {
   }
 
   private ofTail(file: string, tail: Tail, run: TranscriptRun, platform: NodeJS.Platform): Promise<LiveFacts> {
-    const key = keyOf(run, platform)
     const read = async (): Promise<LiveFacts> => {
+      const homes = this.options.homes?.()
+      const key = keyOf(run, homes, platform)
       try {
         tail.files.begin()
         const { kept } = tail
         if (kept !== null && kept.key === key && (await tail.files.unchanged())) return kept
-        const transcripts = await tail.files.read(run, this.options, platform)
+        const transcripts = await tail.files.read(run, { env: this.options.env, homes }, platform)
         const { version } = tail.files
         // Read again, and nothing came of it: half a line, a file of the folder that is not the Run's.
         if (kept !== null && kept.key === key && kept.version === version) return kept

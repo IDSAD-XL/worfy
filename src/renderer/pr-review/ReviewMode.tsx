@@ -14,6 +14,9 @@
 //   (Since my review). Submit sends that same commit (ticket 11), so a comment's line and the commit it goes on agree.
 //   A draft with nothing in it (emptyReview, and no summary typed) starts again on the new head by itself; one that did
 //   not leaves Discard active (worfy-polish ticket 327).
+// - A push the row does not know yet: GitHub lists the files of its head only (`otherHead`), so no diff is shown under
+//   the old one; a line says so, the PR is read again at once, and the draft's comments are listed meanwhile (ticket 431
+//   of worfy-polish). A refused Start review is asked again by Refresh, which also takes its notice away.
 // - A scheduled run that ends with nothing written removes its draft (worfy-polish ticket 372). A person who reads the PR
 //   then goes on: Start review makes a draft of their own, and the summary and the comment they typed stay.
 // - A comment typed and not saved keeps Review mode open: Close and Escape say so (leaveReviewMode), and a review
@@ -56,7 +59,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitEnded, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitEnded, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitEnded, OTHER_HEAD_RETRY_MS, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitEnded, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -107,6 +110,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   /** The run took its empty draft away, and Start review is asked again: until its answer no draft is no end of a review. */
   const again = useRef(false)
   const started = useRef(false)
+  /** Why Start review was refused last: Refresh asks again, and its success takes this notice away. */
+  const refusal = useRef<string | null>(null)
   const [startCount, setStartCount] = useState(0)
   const takeAnswer = useCallback(
     (answer: Pick<PrReviewDraftAnswer, 'draft' | 'problem'>) => {
@@ -166,7 +171,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
   const [generation, setGeneration] = useState(0)
   const listFor = JSON.stringify([projectId, subject, scope, hideWhitespace, generation])
-  const [listRead, setListRead] = useState<Read<{ repos: RepoFiles[]; truncatedAt: number | null; additions: number; deletions: number }> | null>(null)
+  const [listRead, setListRead] = useState<Read<{ repos: RepoFiles[]; truncatedAt: number | null; additions: number; deletions: number; otherHead: string | null }> | null>(null)
   useEffect(() => {
     if (subject === null) return
     const of = listFor
@@ -179,7 +184,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       }
       const repos = result.value.repos.map((each) => ({ repo: each.repo, files: each.files, error: each.error }))
       const first = result.value.repos[0]
-      setListRead({ of, value: { repos, truncatedAt: first?.truncatedAt ?? null, additions: first?.additions ?? 0, deletions: first?.deletions ?? 0 }, error: null })
+      setListRead({ of, value: { repos, truncatedAt: first?.truncatedAt ?? null, additions: first?.additions ?? 0, deletions: first?.deletions ?? 0, otherHead: first?.otherHead ?? null }, error: null })
     })
     return () => {
       current = false
@@ -188,6 +193,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listFor])
   const list = listRead?.of === listFor ? listRead : null
+  /** The commit GitHub lists the files of, when it is not the head the row names: nothing of it is shown as this head's. */
+  const otherHead = list?.value?.otherHead ?? null
   const repos = useMemo(() => list?.value?.repos ?? [], [list])
   const entries = useMemo(() => orderedFiles(repos, filter, workflowOpen), [repos, filter, workflowOpen])
   const allEntries = useMemo(() => orderedFiles(repos, '', true), [repos])
@@ -199,14 +206,18 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   useEffect(() => {
     if (!local || subject === null || !filesRead || started.current) return
     started.current = true
+    const refused = refusal.current
+    refusal.current = null
     // A draft keeps marks for at most REVIEW_FILES_MAX files (GitHub lists no more; local git may).
     const files = allEntries.slice(0, REVIEW_FILES_MAX).map((entry) => ({ path: entry.file.path, blob: viewedBlobOf(entry) }))
     void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files, restart: typedSummary(projectId, repo, number) === undefined }).then((answer) => {
-      again.current = false
       if (!answer.ok) {
-        setNotice(failureReason('prReview.start', answer.error))
+        refusal.current = failureReason('prReview.start', answer.error)
+        setNotice(refusal.current)
         return
       }
+      again.current = false
+      if (refused !== null) setNotice((shown) => (shown === refused ? null : shown))
       takeAnswer(answer.value)
       draftChanged()
       const asked = useReviewMode.getState().open
@@ -245,7 +256,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   // ── the comments on lines (ticket 10) ──
   // They stand on their lines while the diff shown is All changes of the commit the draft is numbered on; new ones are
   // made only then, so each is numbered on that commit.
-  const onLines = scope.kind === 'all' && !moved
+  const onLines = scope.kind === 'all' && !moved && otherHead === null
   // A draft whose Submit GitHub did not confirm keeps the texts that went until the next Submit looks on GitHub.
   const canChange = local && subject !== null && draft !== null && draft.state === 'draft' && !submitPending(draft)
   const lineComments = useReviewComments({
@@ -448,7 +459,29 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       window.removeEventListener('focus', onFocus)
     }
   }, [])
+  // Once per list: the answer of a head the row does not know asks GitHub for the PR now — `onRefresh` alone reads nothing
+  // within half a minute of the inbox's last read — and the new head reads its own list. When it is GitHub that is behind,
+  // the row stays, and the files are asked for once more: once per head, or a GitHub that stays behind is asked for ever.
+  const headOid = subject?.headOid ?? null
+  const askedAgainFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (otherHead === null) return
+    if (!local) refreshLatest.current()
+    else {
+      void invoke('prReview.readPull', { projectId, repo, number }).then((answer) => {
+        if (!answer.ok || !answer.value.read) refreshLatest.current()
+      })
+    }
+    if (askedAgainFor.current === headOid) return
+    const timer = setTimeout(() => {
+      askedAgainFor.current = headOid
+      setGeneration((value) => value + 1)
+    }, OTHER_HEAD_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [otherHead, listFor, headOid, local, projectId, repo, number])
   const refresh = (): void => {
+    // Null while a Start review runs: its answer is still to come, and nothing starts twice.
+    if (refusal.current !== null) started.current = false
     refreshNow()
     setGeneration((value) => value + 1)
     if (local) readDraft()
@@ -633,6 +666,14 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
           <button type="button" className="w-pr-inbox-button" data-testid="pr-review-show-new" aria-pressed={since} onClick={() => useReviewMode.setState({ since: !since })}>
             {since ? 'Show all changes' : 'Show new commits'}
           </button>
+        </div>
+      ) : null}
+      {otherHead !== null && subject !== null ? (
+        <div className="w-pr-review-moved" role="status" data-testid="pr-review-other-head">
+          <span>
+            <b>The pull request moved</b> · GitHub has the files of <span className="w-mono">{short(otherHead)}</span>, not of <span className="w-mono">{short(subject.headOid)}</span>. worfy reads the pull request
+            again; press Refresh if this line stays.
+          </span>
         </div>
       ) : null}
       <div className="w-changes__bar">

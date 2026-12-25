@@ -266,18 +266,21 @@ describe('the name of an outside Session in the Layout a Linked machine gets', (
     expect(nameOf(lastOf(atLinked).layout)).toMatch(MASKED)
   })
 
-  it('while the settings cannot be read the name is masked as the history is, by the level of secrets, and anew at each change', () => {
+  it('while the settings cannot be read the name is not shown, a value of the table in it or not, and it is masked again once they can', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    // Put together at run time, so no file of the repository holds a key-shaped string.
-    const token = ['ghp', 'R8kT'.repeat(9)].join('_')
+    const read = masking.settings
     masking.settings = () => {
       throw new Error('settings.json cannot be read')
     }
-    store.apply(PROJECT, outside('s1', `Rotate ${token} of ${HIDDEN}`))
-    expect(nameOf(lastOf(atLinked).layout)).toMatch(/^Rotate ‹[A-Z_]+_1› of Nightjar$/)
+    store.apply(PROJECT, outside('s1', `Notes of ${HIDDEN}`))
+    expect(nameOf(lastOf(atLinked).layout)).toBe('Not shown here: worfy could not mask this text')
     masking.tables = { s1: { '‹WORD_1›': HIDDEN } }
     store.apply(PROJECT, { op: 'move', id: 'session:s1', x: 40, y: 50 })
-    expect(nameOf(lastOf(atLinked).layout)).toMatch(/^Rotate ‹[A-Z_]+_1› of ‹WORD_1›$/)
+    expect(nameOf(lastOf(atLinked).layout)).toBe('Not shown here: worfy could not mask this text')
+    expect(nameOf(lastOf(atWindow).layout)).toBe(`Notes of ${HIDDEN}`)
+    masking.settings = read
+    store.apply(PROJECT, { op: 'move', id: 'session:s1', x: 50, y: 60 })
+    expect(nameOf(lastOf(atLinked).layout)).toBe('Notes of ‹WORD_1›')
   })
 
   it('a table that cannot be read takes the name, not the Layout, from a Linked machine', async () => {
@@ -309,7 +312,7 @@ describe('what is masked again', () => {
     expect(await seenBy(linked, 's2')).toMatch(/^Mail ‹/)
     expect(text).not.toHaveBeenCalled()
     store.apply(PROJECT, { op: 'patchData', id: 'session:s2', data: { name: `Write to ${HIDDEN}` } })
-    expect(text.mock.calls).toEqual([[`Write to ${HIDDEN}`]])
+    expect(text.mock.calls.map(([each]) => each)).toEqual([`Write to ${HIDDEN}`])
     expect(nameOf(lastOf(atLinked).layout, 's2')).toMatch(/^Write to ‹/)
   })
 

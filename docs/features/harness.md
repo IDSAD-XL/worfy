@@ -455,7 +455,7 @@ qmd action.
 Git Bash is required: Claude Code needs it for its Bash tool and for the Harness hooks, and
 `C:\Windows\System32\bash.exe` starts WSL and does not count. `machine-check` looks for it as Claude Code does:
 `CLAUDE_CODE_GIT_BASH_PATH` when it is set, otherwise `bin\bash.exe` of Git for Windows next to the `git.exe` of the
-PATH or in its usual folders. A missing one fails the row with `run: winget install Git.Git`. A missing jq only warns
+PATH or in its usual folders. A missing one fails the row with `run: winget install Git.Git`. A jq that is missing or gave no answer in time only warns
 there: installing the Harness does not need it.
 
 #### From a clone, for development

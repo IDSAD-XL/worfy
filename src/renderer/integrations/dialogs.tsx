@@ -1,7 +1,8 @@
 // The small windows of Project settings → Integrations (worfy-integrations ticket 08; the prototype Card of ticket 02):
 // Rename, Remove from Machine (with the Projects that still use the Integration), Choose tools, and the token of an
 // Integration that needs sign-in. A secret typed here goes to main once, by integrations.setSecret; the window keeps it
-// in its own state only while it is open and never shows it back.
+// in its own state only while it is open and never shows it back. Over something typed or picked, Esc and Cancel ask
+// before the window closes, and a press outside it does nothing (worfy-polish ticket 448).
 //
 // «Add to claude.ai» (worfy-mcp-accounts ticket 03): the step of Add integration for a row «claude.ai only» — what
 // happens, the Project's Claude account the person finishes under on claude.ai, and, after main ran it, which page
@@ -12,22 +13,52 @@ import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus } from '../../shared/integrations/types'
 import type { ClaudeAiAccount, IntegrationToolInfo } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
+import { DiscardQuestion } from '../projects/DiscardQuestion'
+import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { costOf, tokensText } from './cost'
 import { claudeAiAccountText, keepSecrets, sameLabel, secretFields, secretsOf } from './model'
 
-/** A window of these: a heading, the body and the buttons. */
-function Small({ title, onClose, children, footer, testId }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; testId: string }) {
+interface SmallProps {
+  title: string
+  onClose: () => void
+  /** Something typed or picked here that closing would lose. */
+  edited?: boolean
+  children: ReactNode
+  /** What stands in the footer before Cancel. */
+  note?: ReactNode
+  /** The button after Cancel: what the window does. */
+  action: ReactNode
+  testId: string
+}
+
+/** A window of these: a heading, the body, Cancel and the button of what it does. */
+function Small({ title, onClose, edited = false, children, note, action, testId }: SmallProps) {
   const titleId = useId()
+  const { asking, close, keep, discard, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
   return (
-    <Dialog open onClose={onClose} labelledBy={titleId} className="w-int-dialog" data-testid={testId}>
+    <Dialog open onClose={close} closeOnBackdrop={!edited} labelledBy={titleId} className="w-int-dialog" data-testid={testId}>
       <h3 id={titleId} className="w-int-dialog__title">
         {title}
       </h3>
-      <div className="w-int-dialog__body">{children}</div>
-      <div className="w-int-dialog__foot">{footer}</div>
+      <div className="w-int-dialog__body" onChange={answerByEdit}>
+        {children}
+      </div>
+      <div className="w-int-dialog__foot">
+        {asking ? (
+          <DiscardQuestion onKeep={keep} onDiscard={discard} Answer={Button} />
+        ) : (
+          <>
+            {note}
+            <Button ref={cancelButton} onClick={close}>
+              Cancel
+            </Button>
+            {action}
+          </>
+        )}
+      </div>
     </Dialog>
   )
 }
@@ -52,14 +83,12 @@ export function RenameDialog({
     <Small
       title={`Rename ${integration.label}`}
       onClose={onClose}
+      edited={label !== integration.label}
       testId="integration-rename-dialog"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={bad} onClick={() => void onRename(label.trim()).then(setProblem)}>
-            Rename
-          </Button>
-        </>
+      action={
+        <Button variant="primary" disabled={bad} onClick={() => void onRename(label.trim()).then(setProblem)}>
+          Rename
+        </Button>
       }
     >
       <label htmlFor={fieldId} className="w-int-field__label">
@@ -84,13 +113,10 @@ export function RemoveDialog({ integration, projects, onClose, onRemove }: { int
       title={`Remove ${integration.label} from this Machine?`}
       onClose={onClose}
       testId="integration-remove-dialog"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" onClick={onRemove} data-testid="integration-remove-confirm">
-            Remove
-          </Button>
-        </>
+      action={
+        <Button variant="danger" onClick={onRemove} data-testid="integration-remove-confirm">
+          Remove
+        </Button>
       }
     >
       <p className="w-int__note" data-testid="integration-remove-projects">
@@ -116,22 +142,25 @@ export function ChooseToolsDialog({
   const initial = filter === 'all' ? tools.map((tool) => tool.name) : filter === 'read-only' ? tools.filter((tool) => tool.readOnly === true).map((tool) => tool.name) : [...filter]
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(initial))
   const picked = tools.filter((tool) => chosen.has(tool.name))
+  const edited = tools.some((tool) => chosen.has(tool.name) !== initial.includes(tool.name))
   return (
     <Small
       title={`Choose tools — ${integration.label}`}
       onClose={onClose}
+      edited={edited}
       testId="integration-choose-dialog"
-      footer={
+      note={
         <>
           <span className="w-int__note">
             {picked.length} of {tools.length} · {tokensText(costOf(picked).tokens)} tokens
           </span>
           <span className="w-int__spacer" />
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => onChoose(tools.filter((tool) => chosen.has(tool.name)).map((tool) => tool.name))}>
-            Use these tools
-          </Button>
         </>
+      }
+      action={
+        <Button variant="primary" onClick={() => onChoose(tools.filter((tool) => chosen.has(tool.name)).map((tool) => tool.name))}>
+          Use these tools
+        </Button>
       }
     >
       <ul className="w-int-choose">
@@ -169,6 +198,8 @@ export function TokenDialog({
 }) {
   const fields = secretFields(integration)
   const [values, setValues] = useState<Record<string, string>>({})
+  /** What main has kept of them, though the service did not let it in: closing the window loses none of it. */
+  const [saved, setSaved] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
   const baseId = useId()
@@ -182,20 +213,19 @@ export function TokenDialog({
     if ('problem' in kept) return setProblem(kept.problem)
     if (kept.status.state === 'signed-in') return onSignedIn(kept.status)
     onKept()
+    setSaved(values)
     setProblem(kept.status.state === 'error' ? kept.status.message : 'The service did not take it: sign-in needed.')
   }
   return (
     <Small
       title={`Sign in — ${integration.label}`}
       onClose={onClose}
+      edited={fields.some((field) => (values[field.part] ?? '') !== (saved[field.part] ?? ''))}
       testId="integration-token-dialog"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy} onClick={() => void submit()} data-testid="integration-token-save">
-            {busy ? 'Checking…' : 'Sign in'}
-          </Button>
-        </>
+      action={
+        <Button variant="primary" disabled={busy} onClick={() => void submit()} data-testid="integration-token-save">
+          {busy ? 'Checking…' : 'Sign in'}
+        </Button>
       }
     >
       {fields.map((field, index) => (

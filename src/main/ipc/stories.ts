@@ -67,7 +67,7 @@ import { remoteRepos } from '../github/inbox'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
-import { cachedPrCommits, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits } from '../stories/code'
+import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type TicketPr } from '../stories/code'
 import type { StoryFile } from '../../shared/stories/schema'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { askFolder, gatherMaterial, StoryAsker, storyHeadOf, type AskSources } from '../stories/ask'
@@ -80,7 +80,7 @@ import type { OneShot } from '../vendors/one-shot'
 import { vendorDriver } from '../vendors/registry'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
 import { refTree, resolveSource, runGit, type RefGitRunner } from '../workflow/main-ref'
-import { profileRunner, readGithubAccount } from '../workflow/profile'
+import { accountForGh, profileRunner, readGithubAccount } from '../workflow/profile'
 import { readWorkflow } from '../workflow/reader'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces, type ResolveOptions } from './shell'
@@ -233,7 +233,7 @@ const appMaker = (): StoryMaker =>
     diff: (repo, number) => repoGh(repo, ['pr', 'diff', String(number)]),
     checkout: async (repo, branch) => (branch === null ? null : await worktreeOf(repo.folder, branch)) ?? repo.folder,
     viewer: async (projectId) => (await import('./pr-inbox')).sharedPrInbox().snapshot(projectId).viewer,
-    account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account,
+    account: projectAccount,
     language: async (root) => {
       const run = await profileRunner(claudeHome(), await harnessScriptEnv())(root, ['-C', root, '--field', 'language'])
       return run.code === 0 ? profileLanguage(run.stdout) : 'en'
@@ -276,6 +276,26 @@ const ghSources = async (repo: string | null = null): Promise<Pick<AskSources, '
   }
 }
 
+/**
+ * The PR of one question about a committed story: gh runs in the folder asked, or, once the Ticket's `PR:` line gave
+ * the number (a header of `PR -`), in the clone of the repository that line is of. A repository the Project does not
+ * have is no PR: its number would be another repository's.
+ */
+export function committedPrSources(gh: Pick<AskSources, 'prView' | 'prDiff'>, ticketPr: TicketPr, layout: (folder: string) => Promise<Pick<ProjectLayout, 'root' | 'repos'>>): Pick<AskSources, 'prView' | 'prDiff' | 'ticketPr'> {
+  let clone: string | null = null
+  return {
+    ticketPr: async (folder, epic, num) => {
+      const where = await layout(folder)
+      const pr = await ticketPr(folder, epic, num, isSingleRepo(where))
+      if (pr === null) return null
+      clone = repoFolderOf(where, pr.repo)
+      return clone === null ? null : pr.number
+    },
+    prView: (folder, pr) => gh.prView(clone ?? folder, pr),
+    prDiff: (folder, pr) => gh.prDiff(clone ?? folder, pr),
+  }
+}
+
 /** The file of Ticket `ticket` of Epic `epic`: its slug from the workflow model, its text as tickets.read reads it. */
 async function ticketFileOf(root: string, epic: string, ticket: string): Promise<{ file: string; text: string } | null> {
   const num = Number(ticket)
@@ -296,16 +316,16 @@ const asker = (): StoryAsker =>
       const root = request.made?.root
       const sources: AskSources =
         root === undefined
-          ? { ...(await ghSources()), ticketPr, ticketFile: ticketFileOf, account: projectAccount }
-          : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: (_folder, epic, num) => ticketPr(root, epic, num), ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
+          ? { ...committedPrSources(await ghSources(), ticketPr, (folder) => projectLayouts().get(folder)), ticketFile: ticketFileOf, account: projectAccount }
+          : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: async (_folder, epic, num) => (await ticketPr(root, epic, num, false))?.number ?? null, ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
       return gatherMaterial(request.folder, request.story, request.about, sources)
     },
     commit: headOf,
     save: (dataDir, key, answer) => addStoryAnswer(dataDir, key, answer),
   }))
 
-/** The Project's GitHub account (its profile's github.account): the author of its review verdicts. */
-const projectAccount = async (root: string): Promise<string | null> => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+/** The Project's GitHub account (its profile's github.account): the author of its review verdicts; throws when the Profile could not be read. */
+const projectAccount = async (root: string): Promise<string | null> => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
 
 /** The commit at the HEAD of `folder`; null when git cannot say. */
 async function headOf(folder: string): Promise<string | null> {

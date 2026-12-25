@@ -76,6 +76,8 @@ export interface PolicyContext {
   checkouts: ReadonlyArray<{ path: string; branch: string | null }>
   /** The Project's default branch; `main` is protected as well. */
   defaultBranch: string
+  /** The branch a scheduled run started from by its Profile (worfy-polish ticket 430): protected as the default branch is. */
+  baseBranch?: string | undefined
   /**
    * The repositories of a scheduled run over several (worfy-polish ticket 342): the checkouts and the default branch of
    * each. A git command is judged by those of the repository its folder is in (repositoryOf): the branches of another
@@ -665,7 +667,7 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   const sameBranch = (a: string, b: string): boolean => (caseless ? a.toLowerCase() === b.toLowerCase() : a === b)
   const top = repositoryTop(action.cwd, roots)
   const { checkouts, defaults } = repositoryOf(top, prepared)
-  const protectedBranch = (branch: string): boolean => [...defaults, 'main'].some((each) => sameBranch(branch, each))
+  const protectedBranch = (branch: string): boolean => [...defaults, 'main', ...(context.baseBranch === undefined ? [] : [context.baseBranch])].some((each) => sameBranch(branch, each))
   const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, win))
   const elsewhere = (path: string): boolean => !ofRun(path) && !(top !== null && samePath(path, top, win))
   // The branch a fetch, pull or push destination names: git expands `heads/x` and `refs/heads/x` to x.

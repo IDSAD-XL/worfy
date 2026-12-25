@@ -17,7 +17,7 @@ import { IntegrationProxy, signInNeeded, toolsCost, type SessionEntry } from '..
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import type { IntegrationTools } from '../../src/shared/integrations/types'
-import { startServiceStub, STUB_TOOLS, type ServiceStub } from '../fixtures/integrations/service-stub'
+import { CONCURRENT_TOOLS, startServiceStub, STUB_TOOLS, type ServiceStub } from '../fixtures/integrations/service-stub'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -241,6 +241,54 @@ describe('one call that ends early', () => {
   }, ms(20_000))
 })
 
+describe('a call that fails beside another Session`s call (worfy-polish ticket 440)', () => {
+  /** Two Sessions of one Integration, A with a call the service holds. */
+  async function heldCall() {
+    await stub.close()
+    stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha' }, tools: CONCURRENT_TOOLS })
+    const id = addHttp('Acme — alpha', TOKEN_A)
+    const a = await session(id, 'acme-alpha')
+    const b = await session(id, 'acme-alpha')
+    await Promise.all([a.listTools(), b.listTools()])
+    const held = call(a, 'held')
+    await vi.waitFor(() => expect(heldCalls()).toBe(1), { timeout: ms(5_000) })
+    return { id, a, b, held }
+  }
+  const heldCalls = () => stub.log.filter((entry) => entry.tool === 'held').length
+
+  it.each([400, 403, 429, 500, 503])('HTTP %i to one call leaves the other running: it gets its answer, and the service ran it once', async (status) => {
+    const { b, held } = await heldCall()
+    const refused = await call(b, 'http_error', { status })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toMatch(/^Acme — alpha: /u)
+    stub.release()
+    const answer = await held
+    expect(textOf(answer)).toBe('held in alpha')
+    expect(answer.isError).not.toBe(true)
+    expect(heldCalls()).toBe(1)
+    // Neither did worfy send the refused call again.
+    expect(stub.log.filter((entry) => entry.tool === 'http_error')).toHaveLength(1)
+  })
+
+  it('a session the service forgot is opened again for the call that met it; the call still running gets its answer', async () => {
+    const { b, held } = await heldCall()
+    stub.expireSessions()
+    expect(textOf(await call(b, 'whoami'))).toBe('dataset alpha')
+    stub.release()
+    expect(textOf(await held)).toBe('held in alpha')
+    expect(heldCalls()).toBe(1)
+  })
+
+  it('after an HTTP error the next call opens a new connection: a service that lost the session may answer 400 for ever', async () => {
+    const { b, held } = await heldCall()
+    await call(b, 'http_error', { status: 400 })
+    expect(textOf(await call(b, 'whoami'))).toBe('dataset alpha')
+    expect(stub.initialized('alpha')).toBe(2)
+    stub.release()
+    await held
+  })
+})
+
 describe('a changed sign-in', () => {
   it('calls made together after a new secret open one new connection, and the old process ends', async () => {
     const log = join(root, 'spawned.log')
@@ -264,6 +312,21 @@ describe('a changed sign-in', () => {
     expect(textOf(await call(client, 'whoami'))).toBe('dataset alpha')
     expect(stub.initialized('alpha')).toBe(1)
   })
+
+  it('a replaced connection closes once its last call has its answer: the old process ends', async () => {
+    const log = join(root, 'spawned.log')
+    const id = addStdio('Local tool', log, 'stdio-alpha-key')
+    const a = await session(id, 'local-tool')
+    const b = await session(id, 'local-tool')
+    await Promise.all([a.listTools(), b.listTools()])
+    const inFlight = call(a, 'slow', { ms: ms(500) })
+    await vi.waitFor(() => expect(logLines(log).filter((line) => line.startsWith('slow '))).toHaveLength(1), { timeout: ms(5_000) })
+    store.setSecret(id, 'env:STUB_API_KEY', 'stdio-other-key')
+    expect(textOf(await call(b, 'whoami'))).toMatch(/^dataset none;/u)
+    const [first] = spawned(log)
+    expect(textOf(await inFlight)).toBe(`slow done pid=${first}`)
+    await vi.waitFor(() => expect(alive(first ?? -1)).toBe(false), { timeout: ms(5_000) })
+  }, ms(20_000))
 
   it('a call on the connection a new one replaced fails without touching the new one`s status', async () => {
     const log = join(root, 'spawned.log')

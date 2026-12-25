@@ -236,7 +236,7 @@ back to the Canvas. Picking another Project in the sidebar goes back to the Canv
 |---|---|
 | **Code story** on the Epic frame, beside the button of its archived Sessions | Opens the Epic's `story.md`; without one, builds the story of the Epic so far by the button |
 | **Code story** in the Epic frame's **⋯** | Opens `story.md`; only while the Epic has one |
-| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story |
+| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story. In a Project over several repositories the PR is read in the repository its `PR: <repo>#N` line names, a bare `PR: #N` in the one of the Ticket's `Repo:` line; in a Project of one repository a bare `PR: #N` is always its own |
 | **Code story** of a pull request in [Pull requests](pr-inbox.md) | Opens the story of the PR's Ticket when the Tickets root has one; otherwise builds the PR's story by the button, or opens the one kept before. **Rebuild story**, once one is kept, builds it again |
 | **Open code story** in the Command palette (group View) | A row per Epic with `story.md` and per Ticket with a PR story |
 | The toast "The Code story of Epic <epic> is ready" with **Open** | Opens the Epic's story |
@@ -288,7 +288,8 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   none), the last 20. For an Epic before
   its end: its spec and, per Ticket in order, the story of its merged PR with that PR's head; a Ticket without a PR or
   without a story is a chapter that is not ready, and `Start` ends with the list of those Tickets. An empty diff is
-  refused: `PR #N changes nothing: its diff is empty.`
+  refused: `PR #N changes nothing: its diff is empty.` A Profile whose GitHub account could not be read ends the build as
+  "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
 - **The progress bar.** On the Canvas it is a panel under the button, over the frame and the cards; in Pull requests it
   takes the button's place. It shows "Building story…", the last three lines of what the agent reads ("Starting…"
   before the first) and **Stop**. A build ends as "Stopped" ("No story was written."), "Not available" with the

@@ -1,0 +1,351 @@
+// "Run wave" clicked again while the Wave it sent is under way (worfy-polish ticket 452): ActionLauncher over a real
+// Session of the fake agent, whose turns, queue and background tasks say what the Orchestrator does. The second click is
+// refused with the reason while the text waits in the queue or its turn or background tasks go on; a Wave that ended or
+// was taken out of the queue holds nothing, and neither does a background task that lived before the Wave.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionLauncher, waveUnderWayHint, type LaunchDeps } from '../../src/main/actions/launch'
+import { errorTextForLinked } from '../../src/main/agent/client-events'
+import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { errorForLinked, setErrorMasking } from '../../src/main/link/caller'
+import { SessionRegistry, type Session } from '../../src/main/agent/session'
+import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
+import { MaskingStore } from '../../src/main/masking/store'
+import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
+import type { Ticket } from '../../src/shared/workflow/types'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined }, BrowserWindow: { getAllWindows: () => [] } }))
+
+const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'agent-scripts')
+const PROJECT = 'demo-00000452'
+const ticket = (epic: string): Ticket => ({ epic, num: 1, slug: 's', title: 'T', statusRaw: 'open', state: 'open', blockedRaw: '—', blockedNums: [], blockedParsed: true, files: [], filesListed: true, fromBranch: null })
+const ALPHA = '/epic-wave Ticket-ы 01 эпика alpha'
+const BETA = '/epic-wave Ticket-ы 01 эпика beta'
+
+/** The refusal while tasks of alpha's Wave live and no turn runs. */
+const tasksHold = (named: string): string => `The last Wave of alpha still has background tasks at work: ${named}. Wait for them to end, or ask the Orchestrator to stop them`
+
+let scratch: string
+let registry: SessionRegistry | undefined
+
+/** The script `name` of the fake agent, from its lines. */
+function script(name: string, lines: readonly object[]): string {
+  const file = join(scratch, 'scripts', `${name}.jsonl`)
+  writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n'))
+  return file
+}
+
+beforeEach(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'worfy-run-wave-'))
+  mkdirSync(join(scratch, 'scripts'))
+  // A turn that ends when the test says so.
+  script('turns', turn())
+})
+
+/** One turn: it waits for its message, says `tasks` are the live background tasks when given, and ends at the release `turn`. */
+function turn(tasks?: Record<string, string>): object[] {
+  const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: [], mcp_servers: [], model: 'm', permissionMode: 'default', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289' }
+  const result = { type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 }, session_id: '{{session}}' }
+  return [{ fake: 'wait_message' }, init, ...(tasks === undefined ? [] : [live(tasks)]), { fake: 'wait_release', name: 'turn' }, result]
+}
+
+/** The live background tasks, by id, with what each says it does. */
+const live = (tasks: Record<string, string>): object => ({
+  type: 'system',
+  subtype: 'background_tasks_changed',
+  tasks: Object.entries(tasks).map(([id, description]) => ({ task_id: id, task_type: 'local_bash', description })),
+  session_id: '{{session}}',
+})
+
+afterEach(() => {
+  setErrorMasking((_input, error) => error)
+  registry?.closeAll()
+  registry = undefined
+  removeTestTree(scratch)
+})
+
+/**
+ * The launcher over the Orchestrator's Session, which plays `played`; `replace` starts another Session in its place.
+ * `ownWord` — the Project's Masking replaces that word, and the "Run wave" template has it.
+ */
+async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?: string) {
+  const releases = new FakeReleases()
+  const masking = ownWord === undefined ? null : { settings: () => ({ level: 'secrets' as const, ownWords: [ownWord] }), store: new MaskingStore(join(scratch, 'masking', 'store.json')), copiesDir: join(scratch, 'masked') }
+  const sessions = new SessionRegistry(fakeQueryFactory({ scriptsDir: dirname(played), script: basename(played, '.jsonl'), releases }), undefined, undefined, {}, null, masking)
+  registry = sessions
+  const prompts: string[] = []
+  sessions.observe((_id, event) => {
+    if (event.type === 'prompt') prompts.push(event.text)
+  })
+  const start = async (): Promise<Session> => {
+    const started = sessions.start(scratch, undefined, () => undefined)
+    await vi.waitFor(() => expect(started.state).toBe('idle'), { timeout: ms(5000) })
+    return started
+  }
+  let session = await start()
+  const view = (): OrchestratorView => ({ projectId: PROJECT, nodeId: 'o', sessionId: session.id, state: session.state, error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
+  const deps: LaunchDeps = {
+    projectRoot: () => scratch,
+    settings: () => ({ actionTemplates: ownWord === undefined ? DEFAULT_ACTION_TEMPLATES : { ...DEFAULT_ACTION_TEMPLATES, runWave: `/epic-wave {tickets} {epic} for ${ownWord}` } }),
+    branch: () => Promise.resolve('main'),
+    workflow: (root) => Promise.resolve({ root, epics: [], tickets: [ticket('alpha'), ticket('beta')], error: null, branchErrors: [] }),
+    sessions: { create: () => { throw new Error('no Session Node here') } },
+    orchestrators: { open: () => Promise.resolve(view()) },
+    registry: { get: (id) => sessions.get(id) },
+    bindings: { setLaunch: () => undefined },
+    waves: { session: () => session, observe: (listener) => sessions.observe(listener) },
+    pollMs: 1,
+    waitMs: 1000,
+  }
+  const launcher = new ActionLauncher(deps)
+  return {
+    launcher,
+    sessions,
+    another: start,
+    run: (epic = 'alpha') => launcher.runWave(PROJECT, epic),
+    session: () => session,
+    replace: async () => {
+      const old = session
+      session = await start()
+      session.adoptQueue(old.handOverQueue())
+      old.close()
+    },
+    prompts,
+    queue: () => session.queued().items.map((item) => item.text),
+    endTurn: () => releases.release('turn'),
+    endTask: () => releases.release('tasks'),
+    idle: () => vi.waitFor(() => expect(session.state).toBe('idle'), { timeout: ms(5000) }),
+    prompted: (text: string, times = 1) => vi.waitFor(() => expect(prompts.filter((each) => each === text)).toHaveLength(times), { timeout: ms(5000) }),
+  }
+}
+
+describe('Run wave again while its Wave is under way', () => {
+  it('two clicks at once: one text goes, the second click is refused', async () => {
+    const w = await world()
+    const [first, second] = await Promise.allSettled([w.run(), w.run()])
+    expect(first).toMatchObject({ status: 'fulfilled', value: { delivery: 'sent', text: ALPHA } })
+    expect(second).toMatchObject({ status: 'rejected', reason: { message: waveUnderWayHint('alpha', 'sending') } })
+    expect([w.prompts, w.queue()]).toEqual([[ALPHA], []])
+  })
+
+  it('refused while the turn of the Wave runs; the Wave ended — the next click sends', async () => {
+    const w = await world()
+    await w.run()
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+    expect([w.prompts, w.queue()]).toEqual([[ALPHA], []])
+    w.endTurn()
+    await w.idle()
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+  })
+
+  it('refused while the text waits in the queue, then while its turn runs; one Epic does not hold another', async () => {
+    const w = await world()
+    await w.run('beta')
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    await expect(w.run('beta')).rejects.toThrow(waveUnderWayHint('beta', 'running'))
+    expect([w.prompts, w.queue()]).toEqual([[BETA], [ALPHA]])
+    // The queue goes on by itself: beta's Wave is over, alpha's runs.
+    w.endTurn()
+    await w.prompted(ALPHA)
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+    expect(await w.run('beta')).toMatchObject({ delivery: 'queued' })
+  })
+
+  it('taken out of the queue while the Orchestrator does something else: the next click sends', async () => {
+    const w = await world()
+    w.session().send('Look at the flaky test')
+    await w.run()
+    w.session().removeQueued(w.session().queued().items[0]!.id)
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()).toEqual([ALPHA])
+  })
+
+  it('the Wave ended and the Orchestrator answers a message of the person: the next click goes into the queue', async () => {
+    const w = await world()
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    w.session().send('What did you do?')
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()).toEqual([ALPHA])
+  })
+
+  it('refused between the turns of a Wave whose background tasks live, a message of the person answered meanwhile too; sends once they have ended', async () => {
+    const w = await world(join(FIXTURES, 'autopilot-wait-tasks.jsonl'))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    expect(w.session().backgroundTasks()).toHaveLength(2)
+    await expect(w.run()).rejects.toThrow(tasksHold('"Look into the flaky test" and 1 more'))
+    // The script's three turns on messages, the tasks living on through them.
+    for (const text of ['How is it going?', 'And now?', 'Thanks']) {
+      w.session().send(text)
+      await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+      w.endTurn()
+      await w.idle()
+    }
+    w.endTask()
+    await vi.waitFor(() => expect([w.session().backgroundTasks().length, w.session().state]).toEqual([1, 'idle']), { timeout: ms(5000) })
+    await expect(w.run()).rejects.toThrow(tasksHold('"Draft the release notes"'))
+    w.endTask()
+    await vi.waitFor(() => expect([w.session().backgroundTasks(), w.session().state]).toEqual([[], 'idle']), { timeout: ms(5000) })
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
+  })
+
+  // Review round 1: a dev server the person had asked for held every later "Run wave".
+  it('a background task from before the Wave does not hold it, whether the Wave went at once or from the queue', async () => {
+    const w = await world(script('server', [...turn({ server: 'pnpm dev' }), ...turn(), ...turn(), ...turn(), ...turn()]))
+    w.session().send('Start the dev server')
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    // From the queue: the task began while the Wave waited there.
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    w.endTurn()
+    await w.prompted(ALPHA)
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+    w.endTurn()
+    await w.idle()
+    // At once.
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+    w.endTurn()
+    await w.idle()
+    // Nor does it make the turn on a message of the person the Wave's.
+    w.session().send('What did you do?')
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.session().backgroundTasks()).toHaveLength(1)
+  })
+
+  it('a task of the Wave beside one from before it: the refusal names that one alone, in a short line; it ended — the next click sends', async () => {
+    const watch = `Watch the CI of\n  the pull request ${'x'.repeat(80)}`
+    const w = await world(
+      script('both', [...turn({ server: 'pnpm dev' }), ...turn({ server: 'pnpm dev', watch }), { fake: 'wait_release', name: 'tasks' }, live({ server: 'pnpm dev' }), ...turn()]),
+    )
+    w.session().send('Start the dev server')
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await w.run()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(2), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await expect(w.run()).rejects.toThrow(tasksHold(`"Watch the CI of the pull request ${'x'.repeat(26)}…"`))
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('a task from before the Wave that ended and works again under its id holds the Wave', async () => {
+    const [wait, init, ...end] = turn()
+    const w = await world(script('again', [...turn({ helper: 'Look into the flaky test' }), wait!, init!, live({}), live({ helper: 'Fix the flaky test' }), ...end, ...turn()]))
+    w.session().send('Look into the flaky test')
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await w.run()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ description: 'Fix the flaky test' }]), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    await expect(w.run()).rejects.toThrow(tasksHold('"Fix the flaky test"'))
+  })
+
+  it('the text of the Wave typed by hand while its tasks live: they still hold it', async () => {
+    const w = await world(script('typed', [...turn({ watch: 'Watch the CI' }), ...turn(), ...turn()]))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    w.session().send(ALPHA)
+    w.endTurn()
+    await w.idle()
+    await expect(w.run()).rejects.toThrow(tasksHold('"Watch the CI"'))
+  })
+
+  // An invented token of the right shape: cut in two, it is one no longer, and what masks a Linked machine's error misses it.
+  it.each([
+    ['across the 60th character of a name', 'Push the release branch with the token ', ''],
+    ['after a hidden character of a short name', '\u001b', ''],
+    ['beside characters that reorder or ring', 'Use ', ' \u202e\u0007'],
+  ])('a token %s: a Linked machine gets none of it, and no hidden character is left', async (_where, before, after) => {
+    const token = `gh${'p'}_${'a1B2c3D4'.repeat(5).slice(0, 36)}`
+    const w = await world(script('token', turn({ push: `${before}${token}${after}` })), 'Zorblax')
+    setErrorMasking((input, error) => errorTextForLinked(w.sessions, [{ id: PROJECT, path: scratch }], input, error))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    const refused = await w.run().then(
+      () => '',
+      (error: unknown) => (error as Error).message,
+    )
+    expect(refused).toMatch(/still has background tasks at work: ".+"\. Wait/)
+    // The adapter masks it once more, by the input of the call.
+    const there = errorForLinked({ projectId: PROJECT, epic: 'alpha' }, refused)
+    expect(there).toContain('‹API_KEY_1›')
+    expect(there).not.toContain(token.slice(0, 8))
+    expect(there).not.toMatch(/[\p{Cc}\p{Cf}]/u)
+  })
+
+  it('clicks on two Epics at once: both go', async () => {
+    const w = await world()
+    expect(await Promise.all([w.run(), w.run('beta')])).toMatchObject([{ delivery: 'sent' }, { delivery: 'queued' }])
+  })
+
+  it('a message another Session takes does not end the Wave', async () => {
+    const w = await world()
+    await w.run()
+    const other = await w.another()
+    other.send('Something else')
+    await w.prompted('Something else')
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+  })
+
+  it('a Wave whose text Masking changed is known in the queue and at its turn', async () => {
+    const w = await world(undefined, 'Zorblax')
+    w.session().send('Look at the flaky test')
+    const { text, delivery } = await w.run()
+    expect([delivery, text.includes('Zorblax'), w.queue()]).toEqual(['queued', false, [text]])
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    w.endTurn()
+    await w.prompted(text)
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+  })
+
+  it('another Session of the Orchestrator that took over the queue: refused by its queue, then by its turn', async () => {
+    const w = await world()
+    w.session().send('Look at the flaky test')
+    await w.run()
+    await w.session().interrupt()
+    await w.replace()
+    expect(w.queue()).toEqual([ALPHA])
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    w.session().sendQueued()
+    await w.prompted(ALPHA)
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+  })
+
+  it('the Orchestrator closed with the Wave: the next click sends', async () => {
+    const w = await world()
+    await w.run()
+    w.session().close()
+    await w.replace()
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('a refused or failed click holds nothing', async () => {
+    const w = await world()
+    await expect(w.run('nope')).rejects.toThrow('The Project has no Epic nope')
+    await expect(w.run('nope')).rejects.toThrow('The Project has no Epic nope')
+  })
+
+  it("Autopilot's Wave is neither refused nor counted", async () => {
+    const w = await world()
+    await w.launcher.autopilotWave(PROJECT, 'alpha')
+    expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
+  })
+})

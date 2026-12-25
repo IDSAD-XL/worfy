@@ -15,7 +15,8 @@
 // No «Edit» on the header of a Ticket (the lines above its first `##`, bin/ticket's alone), on a file the channel will
 // not edit (`readOnly`: product code, a non-UTF-8 file) and on a Linked machine without full access (ADR-0066).
 // Keyboard: «Edit» is a button; the focus goes into the editor, Esc there moves it to «Done» and keeps the text (the
-// overview does not close), and after «Done» it is back on «Edit».
+// overview does not close), and after «Done» it is back on «Edit», unless the person typed on while «Done» went: then the
+// section stays open with that text, over the version just written.
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicRead } from '../../shared/ipc/epic'
@@ -33,6 +34,16 @@ const MarkdownEditor = lazy(() => import('./MarkdownEditor'))
 const headingOf = (text: string): string | null => {
   const first = text.split('\n', 1)[0] ?? ''
   return /^ {0,3}##(?:[ \t]|$)/u.test(first) ? first.trimEnd() : null
+}
+
+/** Whether `file` has `text`, typed over the section `heading`, already: its «Done» wrote it, and the answer was lost with the link. */
+function isWritten(file: string, heading: string, text: string): boolean {
+  const now = docSegments(file)
+  const typed = docSegments(text)
+  if (typed.length === 0) return now.every((segment) => segment.heading !== heading)
+  // The blank lines before the next section are not part of the comparison.
+  const at = now.findIndex((segment) => segment.text.trimEnd() === typed[0]!.text.trimEnd())
+  return at !== -1 && typed.every((segment, index) => now[at + index]?.text.trimEnd() === segment.text.trimEnd())
 }
 
 /** The sections main and the edit disagree on, each in both versions; keyed by heading, the text before the first one as ''. */
@@ -134,14 +145,21 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   }
 
   const open = (heading: string, initial?: string, over: EpicFile = file) => {
-    if (over.version === null) return
+    if (over.version === null || target === null) return
     const base = lf(sectionText(over.text, heading) ?? '')
     setError(null)
-    openSection(file.path, { heading, base, version: over.version }, initial ?? base)
+    openSection(target.projectId, file.path, { heading, base, version: over.version }, initial ?? base)
   }
   const close = (heading: string) => {
     focusEdit.current = heading
     closeSection(file.path)
+  }
+
+  /** «Discard your text» under the editor: the section as the file has it, also after a load and with read-only access. */
+  const discard = (heading: string) => {
+    if (busy.current) return
+    setError(null)
+    close(heading)
   }
 
   const finish = async () => {
@@ -151,15 +169,25 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       close(editing.heading)
       return
     }
+    const written = (now: EpicFile) => {
+      const heading = headingOf(text) ?? editing.heading
+      keep(now)
+      if (full) markEdited(file.path, heading)
+      const typed = draftOf(file.path)
+      // Typed on while «Done» went (worfy-polish ticket 448): the section stays open, over what was just written.
+      if (typed === undefined || typed === text) close(heading)
+      else if (docSegments(text).length > 1) {
+        // Written as several sections, of which the editor would replace one: another «Done» would write the rest twice.
+        addClash(file.path, { heading, mine: typed, disk: now, late: true })
+        closeSection(file.path)
+      } else openSection(target.projectId, file.path, { heading, base: lf(sectionText(now.text, heading) ?? ''), version: now.version ?? editing.version }, typed)
+      target.onEdited()
+    }
     busy.current = true
     const result = await invoke('epic.edit', { projectId: target.projectId, epic: target.epic, path: file.path, version: editing.version, heading: editing.heading, text, ...(full ? { was: editing.base } : {}) })
     if (result.ok) {
       busy.current = false
-      const heading = headingOf(text) ?? editing.heading
-      keep(result.value)
-      if (target.mode === 'full') markEdited(file.path, heading)
-      close(heading)
-      target.onEdited()
+      written(result.value)
       return
     }
     const reason = failureReason('epic.edit', result.error)
@@ -167,8 +195,12 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       const now = await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path })
       busy.current = false
       if (now.ok) {
+        if (isWritten(now.value.text, editing.heading, text)) {
+          written(now.value)
+          return
+        }
         keep(now.value)
-        addClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
+        addClash(file.path, { heading: editing.heading, mine: draftOf(file.path) ?? text, disk: now.value })
         closeSection(file.path)
         target.onEdited()
         return
@@ -212,18 +244,25 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   // What the refused text stands beside: the file on disk, or in Full mode the unsaved edit, or main once the edit is gone.
   const theirs = (disk: EpicFile) => (!full ? 'On disk now' : disk.pending != null ? 'The unsaved edit now' : 'main now')
 
-  /** A refused write in both versions, with what to do about it. */
+  /** A refused write, or a text typed after its sections were written, in both versions, with what to do about it. */
   const clashView = (clash: Clash) => {
-    const { heading } = clash
+    const { heading, late } = clash
+    const disk = clash.disk ?? file
+    const why =
+      late === true
+        ? `Your text went into ${name} as several sections. What you typed after that is not in the file: copy what you need from it, then discard it.`
+        : full
+          ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.`
+          : `${name} changed on disk since it was read: nothing was written.`
     return (
       <section key={heading} className="w-eo-ed__clash" aria-label={`Both versions of «${headingWords(heading)}»`}>
         <p className="w-eo-ed__error" role="alert">
-          {full ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.` : `${name} changed on disk since it was read: nothing was written.`}
+          {why}
         </p>
-        <BothVersions left="Your text" right={theirs(clash.disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
+        <BothVersions left="Your text" right={theirs(disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(disk.text, heading) ?? '') }]} />
         <div className="w-eo-ed__actions">
-          {writable && editing === null && present(heading) ? (
-            <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, clash.disk)}>
+          {late !== true && writable && editing === null && present(heading) ? (
+            <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, disk)}>
               {full ? 'Edit again over that version' : 'Edit again over the version on disk'}
             </button>
           ) : null}
@@ -302,6 +341,9 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
                 <button type="button" ref={done} className="w-eo-ed__button w-eo-ed__button--primary" onClick={() => void finish()} title={full ? 'Keep the edit in worfy until «Save»' : 'Write the section to the Workflow folder'}>
                   Done
                 </button>
+                <Button variant="danger" quiet aria-label={`Discard your text of «${words}»`} onClick={() => discard(heading)}>
+                  Discard your text
+                </Button>
                 {error !== null ? (
                   <p className="w-eo-ed__error" role="alert">
                     {error}

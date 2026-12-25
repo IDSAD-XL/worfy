@@ -379,6 +379,18 @@ export class AssistantWindow {
     this.save((state) => void (state.card = { told }))
   }
 
+  /** The ids of the items the system notifications need not tell of again (notices.ts). */
+  noticed(): readonly string[] {
+    return this.load().notices?.told ?? []
+  }
+
+  /** Adds `ids` to them and drops those of items the core no longer has. Throws when the file cannot be written. */
+  keepNoticed(ids: readonly string[]): void {
+    const told = new Set([...this.noticed(), ...ids])
+    const kept = this.allItems().flatMap((item) => (told.has(item.id) ? [item.id] : []))
+    this.save((state) => void (state.notices = { told: kept }))
+  }
+
   /** The view the window draws. */
   view(): AssistantView {
     const now = this.deps.now()

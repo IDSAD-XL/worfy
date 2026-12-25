@@ -86,7 +86,8 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   for Figma the only one. A row from Claude plugins asks its server first (below).
 - **With a token** the form takes the token (for Atlassian's API token the e-mail too). For GitHub it also offers «The
   token of the gh account <account>», with the scopes `gh` reports for it; worfy keeps a copy, so after `gh auth
-  refresh` or a logout the Integration keeps the old token until it is given a new one. Saving checks the token with
+  refresh` or a logout the Integration keeps the old token until it is given a new one. While the Profile's account cannot
+  be read there is no such offer, and a sign-in with that token fails with the reason. Saving checks the token with
   the service and then lists the tools: a refused token reads «Sign-in needed», any other answer is an error with the
   service's text, tokens hidden. A refusal from Atlassian is an error with the link to the admin's switch, since a right
   token the admin turned off cannot be told from a wrong one.
@@ -100,6 +101,10 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   already on the Machine, its row shows the sign-in that goes on or says `Sign-in needed`, and the list is read once
   more when the sign-in or the check ends. One that fails then says why in the row or under the list, with the
   Integration's label.
+- **Something typed in the form** (a label, an address, a token, a variable) is not dropped by a slip: a press outside
+  the window does nothing, and Cancel, Esc and «← Catalogue» ask «Close without saving your edits?» with Keep editing
+  and Discard edits. Once the form is sent, Cancel and Esc close it without a question. Rename, Choose tools and the
+  window of a token do the same; a token worfy has already kept is not asked about.
 - **A custom server** takes an address and a way to sign in, or a command with its arguments (separated by spaces) and
   its environment variables. A variable marked Secret goes to worfy's secret store, not into the Integration's list.
 
@@ -294,6 +299,14 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
   connection too. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
+- **A call that fails fails alone.** An HTTP error of the service — 403, 429, 500 — ends the call it answers, and the next
+  call opens a new connection. The calls of other Sessions still running on the old one get their answers, and it closes
+  after the last of them. worfy sends a call again only when the service answered that it forgot the session (404), so it
+  did not run it: any other failed call may have run at the service, and whether to repeat it is the agent's to decide.
+- **Quit ends the servers that run.** Quit and «Restart now» close every connection and wait for the servers worfy started
+  over stdio to end, a few seconds at most; one still running then is killed with the processes found under it, and nothing
+  else is. A process whose server ended before the quit is not found and may stay; on Windows, one whose server ended by
+  itself during the wait too.
 - **The Machine owns it, the Project turns it on.** One sign-in serves every Project of the Machine that turns the
   Integration on. Which Integrations a Project uses, with their filter and the Autopilot tick, is worfy's own setting of
   the Project, not the Profile's.
@@ -451,11 +464,12 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
-| `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret, a secret the service quotes back hidden. |
+| `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, an HTTP error to one call beside a call still running, a changed secret, a secret the service quotes back hidden. |
+| `test/contract/integrations-quit.test.ts` | The quit held until the stdio servers are gone: one that goes on after its stdin closed, with a process of its own, one still opening, one that ends by itself; no server started after the quit began. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; the lines of a sign-in that goes on with its three buttons, one closed or failed giving the row back, Test of a kept token; On in, Off here, «Off: not allowed for …»; Accounts hidden with one account and All, shown with two or when limited; the hint once; the focus on On in when All takes the line away; the tooltips of Off here and Autopilot. |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the question over a typed form, here and in Rename, Choose tools and the token window; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up and the status the proxy knows, a token typed while the service was away and a restart, Remove from Settings, the `gh` account's token. |

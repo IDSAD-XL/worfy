@@ -20,7 +20,7 @@ import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { Select } from '../theme/Select'
-import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
+import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, returnToRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
 import { LimitsBlock } from './LimitsBlock'
 import { epicsText, stopReasonText } from './span-words'
@@ -173,9 +173,10 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
   const focused = useRef(0)
   const lastProject = useRef(activeProjectId)
 
-  // Main stops sending the timeline once the window shows another view.
+  // Main stops sending the timeline once the window shows another view, and sends it again once the window is back.
   useEffect(() => {
-    if (!active) leaveRunHistory()
+    if (active) void returnToRunHistory()
+    else leaveRunHistory()
   }, [active])
 
   // Another Project picked in the sidebar: the Runs on screen are not its own.

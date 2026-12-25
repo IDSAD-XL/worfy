@@ -104,7 +104,8 @@ about a new red row: only the dot.
 
 - **All Projects** mixes the Projects in Sessions, Pull requests, Acceptance, Pipeline, Epics and ADR. Each of Sessions, Epics and
   ADR shows the open Project's list first, then the list of every other Project that has one, each under its name. A
-  click on an Epic of another Project opens that Project and centres the Epic on its Canvas. A click on a Session of
+  click on an Epic shows the Canvas, whatever view was on screen, and centres the Epic on it; an Epic of another Project
+  opens that Project first. A click on a Session of
   another Project opens that Project, then the Session as a click in its own list does, once its Node is on the Canvas
   (within 15 seconds). A click on an ADR of another Project opens that Project, then the ADR.
 - **One Project** opens that Project, as its row in the Projects section does, and the sections show it alone once it is
@@ -162,7 +163,9 @@ The other Projects cost no watcher per Project in each window. Their Sessions an
 main, `projectPulse.get`, and one event, `projectPulse.changed`; their Asks come from main's one hub of Asks, which the
 Project panel reads too (`asks.get`, `asks.changed`). Main keeps one reader
 for every window. It lists the folder of live Sessions in the Claude home every second while a window is subscribed, and
-reads it again when it changed. A process that died without removing its file changes no file, so while a Session is
+reads it again when it changed. Codex writes no such folder, so the busy count adds the Codex Sessions worfy itself runs,
+in a turn now; worfy looks at them at every poll. They are counted and not listed: another Project's group shows no
+Codex Session, and a Codex started outside worfy is not known. A process that died without removing its file changes no file, so while a Session is
 live each poll also asks the system whether its process still runs, which starts no other process. The whole folder,
 with the start-time check that tells a reused process number apart, is read again once a minute. The start time it
 compares may have been read up to 30 seconds before, so a reused number is told within about 90 seconds. A Session of a
@@ -400,12 +403,22 @@ so the toolbar fits the smallest window with the sidebar open. The panel is 560 
 Typing ranks the rows. ↑ and ↓ walk all the rows across the groups and wrap round, and the pointer over a row selects it.
 Enter or a click runs the selected row. Esc or a press outside the panel closes the palette.
 
+The selection stays on its command when the list changes while the palette is open, for example because a Ticket is taken
+or a pull request is merged: a row that comes or goes above it moves the selection with the command. When the selected
+command itself leaves the list, no row is selected, Enter runs nothing, and a line under the list says "“`<command>`” is no
+longer in the list. Select another command." ↑, ↓, the pointer or typing select again. A click runs the row that was
+pressed, also when the list moved under the pointer before the button was released.
+
 The palette is modal. Tab and Shift+Tab stay inside it. While it is open, the window's own ⌘ shortcuts (⌘F, ⌘↩) do
 nothing; the items of the app menu still work. On closing, the focus goes back where it was before the palette opened. Settings opened over the palette with ⌘, lies on
 top of it and takes the keys; when Settings closes, the focus goes back to the palette's field, with the query kept.
 
 A command that worked closes the palette. A command that failed leaves it open with the reason at the bottom, until the
-next typing or pick. While a command runs, another pick does nothing.
+next typing or pick. While a command runs, its row is grey and says "Running…", and another pick does nothing.
+
+Closing the palette does not stop a command that runs. If it fails after that, a toast names the command and the reason. Its
+answer changes nothing in a palette opened since: that one stays open with its query, and other commands run from it. The
+row of the running command says "Running…" there too and does nothing until the answer has come.
 
 **Groups.**
 
@@ -509,6 +522,7 @@ Machine of the Project.
 | The modal window under the panel: focus, Esc, the layer | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/layers.ts` |
 | Building the commands from the window's state | `src/renderer/palette/commands.ts` |
 | Grouping the ranked rows | `src/renderer/palette/groups.ts` |
+| The commands that run, kept when the palette closes | `src/renderer/palette/running.ts` |
 | Ranking (`rankItems`), shared with Canvas find | `src/renderer/find/search-index.ts` |
 | What makes Run wave and Ship ticket active | `src/renderer/canvas/actions/gates.ts`, `src/shared/actions/render-template.ts` |
 | What Run wave, Ship ticket and Process gate queue start | `src/main/actions/launch.ts`, `src/main/ipc/actions.ts` |
@@ -516,7 +530,7 @@ Machine of the Project.
 | The Codex threads the search reads | `src/main/ipc/claude-home.ts`, `src/main/vendors/codex/sessions-on-canvas.ts` |
 
 Main tests: `test/unit/palette-commands.test.tsx`, `test/unit/palette-groups.test.tsx`, `test/unit/palette-dialog.test.tsx`,
-`test/unit/palette-transcripts.test.tsx`, `test/unit/palette-manual-check-row.test.tsx`,
+`test/unit/palette-transcripts.test.tsx`, `test/unit/palette-manual-check-row.test.tsx`, `test/unit/palette-choice.test.tsx`,
 `test/contract/claude-home-search.test.ts`, `test/e2e/palette-find.spec.ts`, `test/e2e/palette-groups.spec.ts`.
 
 ## Shortcuts
@@ -682,7 +696,8 @@ Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`
 Settings are the settings of worfy itself on this Machine. The window opens from "Settings…" of the app menu (⌘,) and from
 the palette. It is modal, with its sections in a column on the left, under the headings of four groups: App, Agents,
 Workflow and Workspace. Each row has an icon before its name. The column scrolls when the rows are taller than the window.
-Esc or Close closes it, and the focus goes back where it was. ↑ and ↓ move through the sections from one group into the next,
+Esc or Close closes it, and the focus goes back where it was; over the unsaved edits of Pipeline it asks first
+([Workflow](workflow.md)). ↑ and ↓ move through the sections from one group into the next,
 and Tab goes round the controls of the window. A group heading is a label: it takes no click and no focus. While it is
 open, ⌘K, ⌘F and ⌘↩ do nothing. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
 Guide are one modal window of the app's own kit: the app behind it is hidden from a screen reader, the toasts are not, and
@@ -844,6 +859,7 @@ the main files, the limits) and **Full page**.
 - **Closing.** Esc, Close or a click outside the window closes it, and the focus goes back where it was. While it is open, no
   key reaches a shortcut of the app.
 - **One modal window.** Opening the Guide closes Settings and Keyboard shortcuts, and either of them closes the Guide.
+  Settings ask first over the unsaved edits of Settings → Pipeline, and the Guide opens on "Discard edits".
 - **Language.** EN / RU in the header switches the Guide between English and Russian. The rest of worfy stays English.
   Until a choice is made, the Guide is Russian when the first language of the system is Russian, and English otherwise. The
   choice is a setting of the Machine and outlives a restart.

@@ -135,6 +135,14 @@ describe('the hint line of a quiet turn (worfy-stuck-agents ticket 06)', () => {
     expect(asked('agent.restart')).toEqual([])
   })
 
+  it('an Interrupt that found no turn to stop: the line says so (worfy-polish ticket 443)', async () => {
+    main.answers['agent.interrupt'] = () => ({ ok: true, value: { interrupted: false } })
+    await mount(busy, quiet(14))
+    fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }))
+    await settle()
+    expect(screen.getByTestId('quiet-turn-reason').textContent).toBe('Nothing to interrupt: no turn runs any more')
+  })
+
   it('Restart asks agent.restart of the Session; nothing more is shown when it restarted', async () => {
     await mount(busy, quiet(14))
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }))

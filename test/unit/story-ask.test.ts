@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { ASK_ENDED_KEPT, readAskAnswer, StoryAsker } from '../../src/main/stories/ask'
+import { ENDED_KEPT } from '../../src/main/followed-calls'
+import { readAskAnswer, StoryAsker } from '../../src/main/stories/ask'
 import { storySchema, type Story } from '../../src/shared/stories/schema'
 import type { Capabilities } from '../../src/shared/vendors/capabilities'
 
@@ -175,16 +176,16 @@ describe('the answer of the invisible agent', () => {
     const followed = asker.follow('q-1')
     expect(asker.stop('q-1')).toBe(true)
     await expect(followed).resolves.toEqual({ status: 'stopped' })
-    // The ends kept are bounded: once ASK_ENDED_KEPT questions more ended, the first one is not known any more.
-    for (let index = 0; index < ASK_ENDED_KEPT; index++) {
+    // The ends kept are bounded: once ENDED_KEPT questions more ended, the first one is not known any more.
+    for (let index = 0; index < ENDED_KEPT; index++) {
       const id = `q-more-${String(index)}`
       const one = asker.ask({ ...request, questionId: id }, () => undefined)
       asker.stop(id)
       await one
     }
     expect(asker.follow('q-1')).toBeNull()
-    // Exactly ASK_ENDED_KEPT are kept: the oldest of them still answers, as does the newest.
+    // Exactly ENDED_KEPT are kept: the oldest of them still answers, as does the newest.
     await expect(asker.follow('q-more-0')).resolves.toEqual({ status: 'stopped' })
-    await expect(asker.follow(`q-more-${String(ASK_ENDED_KEPT - 1)}`)).resolves.toEqual({ status: 'stopped' })
+    await expect(asker.follow(`q-more-${String(ENDED_KEPT - 1)}`)).resolves.toEqual({ status: 'stopped' })
   })
 })

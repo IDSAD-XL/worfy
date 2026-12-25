@@ -684,6 +684,20 @@ describe('the queue over IPC', () => {
   })
 })
 
+describe('agent.interrupt', () => {
+  it('tells the input observers of a turn it interrupts, and answers false and tells nothing when none runs (worfy-polish ticket 443)', async () => {
+    const h = await harness('interrupt')
+    const id = await h.start()
+    const inputs: string[] = []
+    h.registry.observeInput((session, what) => inputs.push(`${what} (${session.state})`))
+    expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: false })
+    expect(inputs).toEqual([])
+    h.registry.get(id).send('count')
+    expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: true })
+    expect(inputs).toEqual(['interrupted the turn (busy)'])
+  })
+})
+
 describe('Session.halt: Stop in Autopilot (worfy-week ticket 17)', () => {
   /** A registry over the fake agent whose queries count their interrupt() calls. */
   async function halting(script: string, dir = fixtures) {

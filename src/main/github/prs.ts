@@ -123,6 +123,7 @@ export function ghRunner(options: GhRunnerOptions = {}): GhRunner {
     const program = windowsOverride(override, platform, options.exists ?? existsSync)
     const start = programStart(program, 'gh')
     const env = options.env ? await options.env() : process.env
+    const timeout = options.timeoutMs ?? 30_000
     // A script started under the Node of scriptRunner: the system cannot say it is missing, Node would.
     const [script] = start.args
     if (script !== undefined && !existsSync(script)) throw new Error(`gh not found (${command})`)
@@ -130,12 +131,14 @@ export function ghRunner(options: GhRunnerOptions = {}): GhRunner {
       execFile(
         start.file,
         [...start.args, ...args],
-        { cwd, env: { ...env, ...extra, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', ...start.env }, encoding: 'utf8', timeout: options.timeoutMs ?? 30_000, maxBuffer: 32 * 1024 * 1024 },
+        { cwd, env: { ...env, ...extra, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', ...start.env }, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024 },
         (error, stdout, stderr) => {
           if (!error) return resolve(output === 'all' ? `${stdout}\n${stderr}` : stdout)
           const code = (error as NodeJS.ErrnoException).code
-          if (code === 'ENOENT') return reject(new Error(`gh not found (${command})`))
-          const reason = firstLine(stderr) || error.message
+          // The system says ENOENT of a program that is not there and of a folder that is not there alike.
+          if (code === 'ENOENT') return reject(new Error(existsSync(cwd) ? `gh not found (${command})` : `the folder ${cwd} does not exist: gh cannot run there`))
+          // Ended by the time limit: Node's own message names only the command.
+          const reason = firstLine(stderr) || (error.killed === true && code == null ? `gh gave no answer in ${timeout / 1000} s` : error.message)
           // An exit code is a number; a timeout, a signal or a too long output leave none.
           if (output === 'all' && typeof code === 'number') return reject(new GhExitError(reason, `${stdout}\n${stderr}`))
           reject(new Error(reason))
@@ -165,6 +168,9 @@ export interface AccountAuthOptions {
   run: GhRunner
 }
 
+/** gh's own words when it has no login for the account asked (`gh auth token -u`, exit 1). */
+const NO_LOGIN = /\bno oauth token found\b/u
+
 /** A token as gh prints it: one word, no whitespace. */
 const TOKEN_SHAPE = /^\S+$/u
 
@@ -182,7 +188,9 @@ export function tokenVariable(host: string): 'GH_TOKEN' | 'GH_ENTERPRISE_TOKEN' 
  * github.com), in the variable gh reads for that host (tokenVariable). Without an account, no
  * extra environment: gh runs as before, with the login shell's own account. With an account gh has
  * no login for, the read fails with a reason naming the account — falling back to the global
- * account would show another account's answer or the same refusal.
+ * account would show another account's answer or the same refusal. Only gh's own answer that it has no
+ * such login is "no gh login for …", which Health check takes as a refused sign-in (isSignInFailure): a gh
+ * that is not installed or gave no answer in time said nothing about the login.
  */
 export function accountAuth(options: AccountAuthOptions): GhAuth {
   return async (root): Promise<GhEnv> => {
@@ -196,7 +204,9 @@ export function accountAuth(options: AccountAuthOptions): GhAuth {
       printed = await options.run(['auth', 'token', '-u', account, ...onHost], root)
     } catch (error) {
       // gh's own reason (no login, gh not found); it never contains a token.
-      throw new Error(`no gh login for ${account}, the Project's GitHub account: ${messageOf(error)}; ${how}`, { cause: error })
+      const reason = messageOf(error)
+      if (!NO_LOGIN.test(reason)) throw new Error(`gh auth token -u ${account} failed: ${reason}`, { cause: error })
+      throw new Error(`no gh login for ${account}, the Project's GitHub account: ${reason}; ${how}`, { cause: error })
     }
     const token = printed.trim()
     // The output is not quoted in the reason: it may be a token in an unexpected shape.
@@ -212,11 +222,13 @@ const checkSchema = z
     __typename: z.string().optional(),
     context: z.string().nullish(),
     name: z.string().nullish(),
+    workflowName: z.string().nullish().catch(null),
     status: z.string().nullish(),
     conclusion: z.string().nullish(),
     state: z.string().nullish(),
     startedAt: z.string().nullish().catch(null),
     completedAt: z.string().nullish().catch(null),
+    detailsUrl: z.string().nullish().catch(null),
   })
   .loose()
 
@@ -250,12 +262,83 @@ export const MARK_CONTEXTS = ['review', 'check/*', 'deploy'] as const
 export const isMark = (context: string | null | undefined): boolean =>
   context != null && MARK_CONTEXTS.some((mark) => (mark.endsWith('/*') ? context.startsWith(mark.slice(0, -1)) && context.length > mark.length - 1 : context === mark))
 
+/** A time of gh, ms since the epoch; NaN when gh gives none. */
+export const checkTime = (time: string | null | undefined): number => Date.parse(realTime(time) ?? '')
+
+/** What withoutReplacedRuns reads of a check. */
+interface RunCheck {
+  conclusion?: string | null | undefined
+  startedAt?: string | null | undefined
+  completedAt?: string | null | undefined
+}
+
+/**
+ * Whether a run ended because it was cancelled: a check of it is CANCELLED, and none failed by itself. A job that sums up
+ * the others (worfy's `ci-ok`) runs after a cancel and fails because of it; it is told by being the only failure and by
+ * starting after every other check of the run ended. Any other failure is a real one, and so is one that cannot be told.
+ */
+function cancelledOnly(checks: readonly RunCheck[]): boolean {
+  if (!checks.some((check) => check.conclusion === 'CANCELLED')) return false
+  const [failed, ...more] = checks.filter((check) => check.conclusion != null && check.conclusion !== 'CANCELLED' && FAILED.has(check.conclusion))
+  return more.length === 0 && (failed === undefined || checks.every((check) => check === failed || checkTime(check.completedAt) < checkTime(failed.startedAt)))
+}
+
+/**
+ * The checks without those of a cancelled run that a newer run of its workflow replaced (worfy-polish ticket 431): one
+ * commit may have two runs, the first cancelled by the second, and GitHub lists the checks of both. The whole run goes, not
+ * check by check: a matrix cancelled before it unfolded has one name that no shard of the next run has, and `ci-ok` of the
+ * cancelled run is red. A run in which a check failed by itself stays, whatever ran after it: gh does not say of which event
+ * a run is, and a push run beside a pull_request run says nothing about it. For the same reason the newer run has to start no
+ * earlier than the cancelled checks ended: GitHub gives a job stopped by its `timeout-minutes` as CANCELLED too, and a run
+ * that went beside it did not replace it. `runOf` names the run and its workflow; null, or no start time, and the check
+ * neither replaces nor goes.
+ */
+export function withoutReplacedRuns<T extends RunCheck>(checks: readonly T[], runOf: (check: T) => { id: number; workflow: string } | null): T[] {
+  const runs = new Map<number, { id: number; workflow: string; start: number; checks: T[] }>()
+  for (const check of checks) {
+    const of = runOf(check)
+    const start = checkTime(check.startedAt)
+    if (of === null || Number.isNaN(start)) continue
+    const run = runs.get(of.id) ?? { ...of, start, checks: [] }
+    run.start = Math.min(run.start, start)
+    run.checks.push(check)
+    runs.set(of.id, run)
+  }
+  const all = [...runs.values()]
+  const replaced = all.filter((run) => {
+    if (!cancelledOnly(run.checks)) return false
+    // NaN when one of them has no end, and then no run is late enough.
+    const cancelEnd = Math.max(...run.checks.filter((check) => check.conclusion === 'CANCELLED').map((check) => checkTime(check.completedAt)))
+    // GitHub gives whole seconds: of two that began in one, the run made later has the larger id.
+    return all.some((other) => other.workflow === run.workflow && other.start >= cancelEnd && (other.start > run.start || (other.start === run.start && other.id > run.id)))
+  })
+  const gone = new Set(replaced.flatMap((run) => run.checks))
+  return checks.filter((check) => !gone.has(check))
+}
+
+/** The run of GitHub Actions in a check's link, `https://<host>/<owner>/<name>/actions/runs/<id>/job/<id>`. */
+const LINKED_RUN = /\/actions\/runs\/(\d+)(?:\/|$)/u
+
+/**
+ * The CI checks of a PR's rollup that count: the agents' marks and the cancelled runs replaced by a newer one left out.
+ * gh gives only the name of a workflow here: two workflow files with one `name` are one workflow to it.
+ */
+const countedChecks = (rollup: readonly GhCheck[] | null | undefined): GhCheck[] =>
+  withoutReplacedRuns(
+    (rollup ?? []).filter((check) => !isMarkStatus(check)),
+    (check) => {
+      const id = LINKED_RUN.exec(check.detailsUrl ?? '')?.[1]
+      return id === undefined || !check.workflowName ? null : { id: Number(id), workflow: check.workflowName }
+    },
+  )
+
 /**
  * CI of a PR in three words: failing if any check failed, else running if any is not done, else passing.
- * The agents' marks are left out: a `review` failure is a verdict, not red CI.
+ * The agents' marks are left out: a `review` failure is a verdict, not red CI. So are the checks of a cancelled run
+ * that a newer one replaced (withoutReplacedRuns).
  */
-export function ciOf(rollup: readonly z.infer<typeof checkSchema>[] | null | undefined): CiState | null {
-  const checks = (rollup ?? []).filter((check) => !(check.state != null && check.status == null && isMark(check.context)))
+export function ciOf(rollup: readonly GhCheck[] | null | undefined): CiState | null {
+  const checks = countedChecks(rollup)
   if (checks.length === 0) return null
   let running = false
   for (const check of checks) {
@@ -356,10 +439,9 @@ export function reviewMarkVerdict(marks: readonly MarkStatus[]): 'VERIFIED' | 'R
 /** A commit status of a mark context: a status with a state and no check run status. */
 const isMarkStatus = (check: GhCheck): boolean => check.state != null && check.status == null && isMark(check.context)
 
-/** Each CI check of a rollup in three states; the agents' marks are left out, as in ciOf. */
+/** Each CI check of a rollup in three states; the agents' marks and the replaced runs are left out, as in ciOf. */
 export function checksOf(rollup: readonly GhCheck[] | null | undefined): CheckFact[] {
-  return (rollup ?? [])
-    .filter((check) => !isMarkStatus(check))
+  return countedChecks(rollup)
     .map((check): CheckFact => {
       const isStatus = check.state != null && check.status == null
       const name = check.name ?? check.context ?? ''

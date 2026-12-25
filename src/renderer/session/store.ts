@@ -20,7 +20,7 @@
 //   sent never gets a `prompt`, so there is nothing to take back;
 // - `queue` and `settings` events are not part of the transcript: the store keeps only the latest
 //   of each (ticket 19), and asks main for both (`agent.controls`) when a view needs them before
-//   any arrived;
+//   any arrived; an ask that failed goes again (useSessionControls, worfy-polish ticket 448);
 // - a `context` event (how full the context window is, worfy-polish ticket 23) is not part of the
 //   transcript either: the store keeps the latest, for the meter under the input field;
 // - a `settings` event that changes the model is a pick in the picker: the store keeps it as
@@ -590,17 +590,34 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   })
 }
 
+/** The wait before the first repeat of a failed `agent.controls`; it doubles up to CONTROLS_RETRY_MAX_MS. */
+export const CONTROLS_RETRY_MS = 1000
+/** An ended Session main no longer knows is asked for as well while a view shows it: once a minute at the most. */
+export const CONTROLS_RETRY_MAX_MS = 60_000
+
+/** The asks under way, by Session: the views of one Session share one. */
+const controlsAsked = new Map<string, Promise<boolean>>()
+
 /**
  * Asks main for a Session's queue and settings, for a view that opened after their last events
- * went out. What events brought in the meantime is newer and stays.
+ * went out. What events brought in the meantime is newer and stays. Resolves to whether main answered.
  */
-export async function loadControls(sessionId: string): Promise<void> {
+export function loadControls(sessionId: string): Promise<boolean> {
+  const under = controlsAsked.get(sessionId)
+  if (under !== undefined) return under
+  const ask = askControls(sessionId).finally(() => controlsAsked.delete(sessionId))
+  controlsAsked.set(sessionId, ask)
+  return ask
+}
+
+async function askControls(sessionId: string): Promise<boolean> {
   const result = await invoke('agent.controls', { sessionId })
   if (!result.ok) {
     console.error(`agent.controls ${sessionId} failed:`, result.error)
-    return
+    return false
   }
   update(sessionId, (log) => ({ ...log, queue: log.queue ?? result.value.queue, settings: log.settings ?? result.value.settings, quietSince: log.quietSince !== undefined ? log.quietSince : result.value.quietSince }))
+  return true
 }
 
 /** Takes the MCP servers main answered for a Session (an action's answer): newer than any event before it. */
@@ -819,14 +836,29 @@ export function keepsTurnBeforeResume(kept: readonly AgentEvent[]): boolean {
   return kept.some((event) => identity(event) !== null || typed(event) !== null)
 }
 
-/** A Session's queue, settings and model pick; asks main for the first two when no event has brought them yet. */
+/**
+ * A Session's queue, settings and model pick; asks main for the first two when no event has brought them yet, again and
+ * again while main does not answer: without them the pickers are off and the queue does not show.
+ */
 export function useSessionControls(sessionId: string | null): Pick<SessionLog, 'queue' | 'settings' | 'modelPick'> {
   const queue = useSession(sessionId, (log) => log?.queue ?? null)
   const settings = useSession(sessionId, (log) => log?.settings ?? null)
   const modelPick = useSession(sessionId, (log) => log?.modelPick ?? null)
   const missing = sessionId !== null && (queue === null || settings === null)
   useEffect(() => {
-    if (missing) void loadControls(sessionId)
+    if (!missing) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let active = true
+    const ask = (wait: number): void => {
+      void loadControls(sessionId).then((answered) => {
+        if (active && !answered) timer = setTimeout(() => ask(Math.min(2 * wait, CONTROLS_RETRY_MAX_MS)), wait)
+      })
+    }
+    ask(CONTROLS_RETRY_MS)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
   }, [sessionId, missing])
   return { queue, settings, modelPick }
 }

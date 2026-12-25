@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, olderCopies, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput, type Stamp } from '../../src/main/work-track/transcripts'
+import { codexPart, CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, olderCopies, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput, type Stamp } from '../../src/main/work-track/transcripts'
 import type { HistoryPart, HistorySession } from '../../src/main/vendors/history'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
 import { ledgerHome, LEDGER_ROOT, S1_RESPONSES, S4, S5_RESPONSES } from './limits-ledger-fixture'
@@ -299,6 +299,103 @@ describe('the threads of Codex', () => {
     expect(codex.read).toHaveLength(2)
   })
 
+  // worfy-polish ticket 449: each read of a thread starts a `codex app-server`; one that failed is no answer to keep.
+  describe('a thread Codex did not give', () => {
+    /** Codex with threads `ids` of the week, each with one turn; it fails to read those in `failing` and counts its reads. */
+    function flakyCodex(ids: readonly string[]) {
+      const failing = new Set<string>()
+      const read: string[] = []
+      const touched = new Map<string, number>()
+      let running = 0
+      const seen = { atOnce: 0 }
+      const history: HistoryPart = {
+        list: async () => ids.map((id) => ({ id, cwd: ROOT, title: null, updatedAt: touched.get(id) ?? Date.parse('2026-03-05T10:05:00.000Z'), origin: 'worfy' })),
+        read: async (id) => {
+          read.push(id)
+          seen.atOnce = Math.max(seen.atOnce, ++running)
+          await new Promise((done) => setImmediate(done))
+          running--
+          if (failing.has(id)) throw new Error('codex app-server did not answer in 30 s')
+          return THREADS['thr1-0001']!
+        },
+      }
+      let now = 0
+      const cache = new TranscriptCache({ now: () => now })
+      /** Reads the week `later` ms after the last read: a minute, the pause between two tries of a thread, by default. */
+      const ask = async (later = 60_000) => {
+        now += later
+        read.length = 0
+        const part = await codexPart({ ...WEEK, canvas: [] }, history, cache)
+        const missing = part.gaps.filter((gap) => gap.why === 'Codex did not give this thread').map((gap) => gap.session)
+        const given = [...new Set(part.facts.map((fact) => fact.session))]
+        return { missing, given, read: [...read] }
+      }
+      return { failing, touched, seen, ask }
+    }
+
+    it('is asked for again at the next read, and its gap is gone once it answers', async () => {
+      const codex = flakyCodex(['t1', 't2'])
+      codex.failing.add('t1')
+      expect(await codex.ask()).toEqual({ missing: ['t1'], given: ['t2'], read: ['t1', 't2'] })
+      codex.failing.clear()
+      // The one that answered is kept, the other is read; then both are.
+      expect(await codex.ask()).toEqual({ missing: [], given: ['t1', 't2'], read: ['t1'] })
+      expect(await codex.ask()).toEqual({ missing: [], given: ['t1', 't2'], read: [] })
+    })
+
+    it('costs one more try in a read while Codex still fails, the next one another thread, and all of them once it answers', async () => {
+      const codex = flakyCodex(['t1', 't2', 't3'])
+      for (const id of ['t1', 't2', 't3']) codex.failing.add(id)
+      expect((await codex.ask()).read).toEqual(['t1', 't2', 't3'])
+      expect(await codex.ask()).toEqual({ missing: ['t1', 't2', 't3'], given: [], read: ['t1'] })
+      expect((await codex.ask()).read).toEqual(['t2'])
+      codex.failing.clear()
+      expect(await codex.ask()).toEqual({ missing: [], given: ['t1', 't2', 't3'], read: ['t3', 't1', 't2'] })
+      expect(codex.seen.atOnce).toBe(1)
+    })
+
+    it('that never answers keeps no other thread from being read, and is read at once when it changed', async () => {
+      const codex = flakyCodex(['t1', 't2', 't3'])
+      codex.failing.add('t1')
+      codex.failing.add('t2')
+      expect((await codex.ask()).given).toEqual(['t3'])
+      codex.failing.delete('t2')
+      expect(await codex.ask()).toEqual({ missing: ['t1', 't2'], given: ['t3'], read: ['t1'] })
+      expect(await codex.ask()).toEqual({ missing: ['t1'], given: ['t2', 't3'], read: ['t2', 't1'] })
+      // A thread that changed since its failed read is a new one to read, whatever still fails.
+      codex.failing.add('t2')
+      codex.touched.set('t2', Date.parse('2026-03-05T11:00:00.000Z'))
+      expect((await codex.ask()).read).toEqual(['t2', 't1'])
+      codex.failing.delete('t1')
+      codex.touched.set('t1', Date.parse('2026-03-05T11:30:00.000Z'))
+      expect(await codex.ask()).toEqual({ missing: ['t2'], given: ['t1', 't3'], read: ['t1', 't2'] })
+    })
+
+    // An open Day is computed again every few seconds, and a try may hang to the time limit of Codex.
+    it('is left alone for a minute, also when it changed, and one try in vain ends the tries of the others for a minute', async () => {
+      const codex = flakyCodex(['t1', 't2'])
+      codex.failing.add('t1')
+      codex.failing.add('t2')
+      await codex.ask()
+      codex.touched.set('t1', Date.parse('2026-03-05T11:00:00.000Z'))
+      expect(await codex.ask(59_999)).toEqual({ missing: ['t1', 't2'], given: [], read: [] })
+      // t1 as a changed thread, then t2 as the one failed before.
+      expect((await codex.ask(1)).read).toEqual(['t1', 't2'])
+      expect((await codex.ask()).read).toEqual(['t1'])
+      expect((await codex.ask(30_000)).read).toEqual([])
+      expect((await codex.ask(30_000)).read).toEqual(['t2'])
+    })
+
+    it('is tried once by two reads at a time', async () => {
+      const codex = flakyCodex(['t1', 't2'])
+      codex.failing.add('t1')
+      codex.failing.add('t2')
+      await codex.ask()
+      const [, both] = await Promise.all([codex.ask(), codex.ask(0)])
+      expect(both.read).toEqual(['t1'])
+    })
+  })
+
   it('a Codex that does not answer is a gap of the whole period, and the transcripts still read', async () => {
     const claude = await home('codex-down')
     const history: HistoryPart = {
@@ -399,6 +496,8 @@ describe('the responses of the Sessions, for the Limits ledger', () => {
       { ...blank, id: 'msg_shared', ts: Date.parse('2026-03-03T09:09:00.000Z'), subagent: 'k1', output: 9 },
     ])
     expect(JSON.stringify(read.usage)).not.toContain('SECRET')
+    // The response before the period is no usage of it: the search for cache losses gets it apart (worfy-polish ticket 455).
+    expect(read.earlier.map((record) => record.id)).toEqual(['msg_early'])
   })
 
   it('cut a line to the id, the model and the usage numbers of its message, and mark a refusal of the Limits without its text', () => {

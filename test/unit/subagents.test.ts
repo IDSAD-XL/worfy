@@ -569,6 +569,10 @@ describe('Subagents of a workflow script', () => {
       a8200000000000260: { label: null, phase: null, end: 'failed', result: null },
       a8300000000000260: { label: 'scout:03', phase: 'Review', end: 'completed', result: 'Synthetic scout notes for 03.' },
     })
+    // An agent that began again after its end works again, until its next end.
+    const again = ['{"type":"started","agentId":"a1"}', '{"type":"failed","agentId":"a1"}', '{"type":"started","agentId":"a1"}']
+    expect(readWorkflowJournal(again).get('a1')?.end).toBeNull()
+    expect(readWorkflowJournal([...again, '{"type":"result","agentId":"a1","result":"ok"}']).get('a1')).toMatchObject({ end: 'completed', result: 'ok' })
     // Lines that are not JSON, records without an agent and unknown types are skipped.
     expect(readWorkflowJournal(['not json', '{"type":"launched"}', '{"type":"paused","agentId":"a1"}']).size).toBe(0)
   })

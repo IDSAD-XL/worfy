@@ -181,6 +181,15 @@ describe('the story of a PR made by the button', () => {
     expect(readFileSync(storiesPath(dataDir), 'utf8')).not.toContain(COLLEAGUE_TEXT)
   })
 
+  // worfy-polish ticket 460: an account that could not be read is not «no account».
+  it("the Project's account could not be read: no request starts and nothing is kept, for that reason", async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const made = await make(new StoryMaker({ ...world, account: () => Promise.reject(new Error("the Project's GitHub account could not be read from its Profile: registry is broken")) }), PR)
+    expect(made.outcome).toEqual({ status: 'failed', reason: "The story of PR #212 was not made: the Project's GitHub account could not be read from its Profile: registry is broken" })
+    expect(requests).toEqual([])
+    expect(existsSync(storiesPath(dataDir))).toBe(false)
+  })
+
   it('Stop during the build keeps nothing', async () => {
     next.hold = true
     const maker = new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} }))
@@ -276,6 +285,44 @@ describe('the story of a PR made by the button', () => {
     // PR #212 of the first repository is not the Ticket 04 PR of `app`: a bare `PR: #N` is the first repository's.
     await make(maker, { kind: 'pr', repo: 'app', number: 212 }, 's2')
     expect(requests[1]!.prompt).not.toContain('=== Ticket 04')
+  })
+
+  it("a bare `PR: #N` is of the repository the Ticket's one `Repo:` line names, not of the Project's first (worfy-polish 436)", async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const maker = new StoryMaker({
+      ...world,
+      repos: () => Promise.resolve([{ ...REPO, slug: 'shop/app', name: 'app', folder: join(base, 'project') }, { slug: 'shop/lib', folder: join(base, 'lib'), name: 'lib' }]),
+      workflow: () => Promise.resolve({ tickets: [ticket(4, 12, { repo: 'app' }), ticket(5, 12, { repo: 'lib' })], epics: [] }),
+    })
+    const made = await make(maker, { kind: 'pr', repo: 'lib', number: 12 })
+    expect(made).toMatchObject({ key: 'shop/lib#12', outcome: { status: 'story' } })
+    expect(prRepos).toEqual(['shop/lib'])
+    expect(requests[0]!.prompt).toContain('=== Ticket 05-coupon.md ===')
+    // PR #12 of the first repository is another PR, with its own Ticket.
+    await make(maker, { kind: 'pr', repo: null, number: 12 }, 's2')
+    expect(prRepos).toEqual(['shop/lib', 'shop/app'])
+    expect(requests[1]!.prompt).toContain('=== Ticket 04-cart-total.md ===')
+  })
+
+  // The one repository has the name of its folder with a Profile, and none without.
+  it.each(['checkout-3', null])('in a Project of one repository (named %s) a bare `PR: #N` is its PR, whatever the `Repo:` line says', async (name) => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const maker = new StoryMaker({ ...world, repos: () => Promise.resolve([{ ...REPO, name }]), workflow: () => Promise.resolve({ tickets: [ticket(4, 212, { repo: 'cart' })], epics: [] }) })
+    expect(await make(maker, { kind: 'pr', repo: null, number: 212 })).toMatchObject({ key: 'shop/demo-cart#212', outcome: { status: 'story' } })
+    expect(requests[0]!.prompt).toContain('=== Ticket 04-cart-total.md ===')
+  })
+
+  it.each(['checkout-3', null])('in a Project of one repository (named %s) `PR: lib#N` is not its PR N, and `PR: <its GitHub name>#N` is', async (name) => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const prs = [{ repo: 'lib', number: 212 }]
+    const maker = new StoryMaker({ ...world, repos: () => Promise.resolve([{ ...REPO, name }]), workflow: () => Promise.resolve({ tickets: [ticket(4, 212, { prs }), ticket(5, 213, { prs: [{ repo: 'demo-cart', number: 213 }] })], epics: [] }) })
+    expect(await make(maker, { kind: 'pr', repo: 'lib', number: 212 })).toEqual({ key: 'lib#212', reused: false, outcome: { status: 'failed', reason: 'lib is not a repository of this Project.' } })
+    expect(ghReads).toEqual([])
+    // Its own PR 212 is another one: the Ticket of `lib#212` is not told of it.
+    await make(maker, { kind: 'pr', repo: null, number: 212 }, 's2')
+    expect(requests[0]!.prompt).not.toContain('=== Ticket 04')
+    expect(await make(maker, { kind: 'pr', repo: 'demo-cart', number: 213 }, 's3')).toMatchObject({ key: 'shop/demo-cart#213' })
+    expect(requests[1]!.prompt).toContain('=== Ticket 05-coupon.md ===')
   })
 
   it('a repository that is not the Project\'s is refused before anything is read', async () => {

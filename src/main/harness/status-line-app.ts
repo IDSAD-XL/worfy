@@ -5,18 +5,18 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import type { VendorAccount } from '../../shared/vendors/account'
+import { DEFAULT_FIRST_ACCOUNT_LABEL, type VendorAccount } from '../../shared/vendors/account'
 import { claudeHome, harnessHome } from '../storage/paths'
 import { vendorAccountStore } from '../vendors/accounts-store'
 import { bridgeFile, refreshBridge } from './status-line'
 
 /**
- * The settings.json of each Claude Code account other than the first whose folder exists, with its id (worfy-accounts
- * ticket 07): "Set up…" points the statusLine of each at the bridge naming its account. A folder not there yet is left
+ * The settings.json of each Claude Code account other than the first whose folder exists, with its id and label
+ * (worfy-accounts ticket 07): "Set up…" points the statusLine of each at the bridge naming its account. A folder not there yet is left
  * alone — worfy makes no folder of a Vendor's.
  */
-export function accountSettingsFiles(accounts: readonly Pick<VendorAccount, 'id' | 'vendor' | 'folder'>[], exists: (path: string) => boolean = existsSync): { settingsFile: string; account: string }[] {
-  return accounts.flatMap((account) => (account.vendor === 'claude' && account.folder !== null && exists(account.folder) ? [{ settingsFile: join(account.folder, 'settings.json'), account: account.id }] : []))
+export function accountSettingsFiles(accounts: readonly Pick<VendorAccount, 'id' | 'vendor' | 'folder' | 'label'>[], exists: (path: string) => boolean = existsSync): { settingsFile: string; account: string; label: string }[] {
+  return accounts.flatMap((account) => (account.vendor === 'claude' && account.folder !== null && exists(account.folder) ? [{ settingsFile: join(account.folder, 'settings.json'), account: account.id, label: account.label ?? account.id }] : []))
 }
 
 /**
@@ -24,13 +24,15 @@ export function accountSettingsFiles(accounts: readonly Pick<VendorAccount, 'id'
  * it from the app's Resources; a dev build has none of its own. The "Limits from terminal" row, its
  * action and the refresh at start read these.
  */
-export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform; accounts: { settingsFile: string; account: string }[] } {
+export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform; label: string; accounts: { settingsFile: string; account: string; label: string }[] } {
+  const accounts = vendorAccountStore().list()
   return {
     settingsFile: join(claudeHome(), 'settings.json'),
     bridge: app.isPackaged ? bridgeFile(process.platform, harnessHome()) : null,
     source: app.isPackaged ? process.resourcesPath : null,
     platform: process.platform,
-    accounts: accountSettingsFiles(vendorAccountStore().list()),
+    label: accounts.find((account) => account.vendor === 'claude' && account.folder === null)?.label ?? DEFAULT_FIRST_ACCOUNT_LABEL,
+    accounts: accountSettingsFiles(accounts),
   }
 }
 

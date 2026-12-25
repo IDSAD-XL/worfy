@@ -595,6 +595,41 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
     expect(field()!.value).toBe('')
   })
 
+  // worfy-polish ticket 461.
+  it('«May have been sent» stays with the words while another Ask stands open, goes with the next send, and with its Ask', async () => {
+    const MAYBE = 'May have been sent: check the transcript before sending again'
+    const alert = () => screen.queryByRole('alert')?.textContent
+    const foldAndOpen = async () => {
+      await click(lineButton('session:s-2:request:req-1'))
+      expect(alert()).toBeUndefined()
+      await click(lineButton(TICKET))
+    }
+    refusals['agent.send'] = 'agent.send: Mini is unreachable'
+    const answer = async () => {
+      fireEvent.change(field()!, { target: { value: WORDS } })
+      await click(screen.getByRole('button', { name: 'Send' }))
+    }
+    await mount([ticketAsk(), permission('s-2', 'req-1')])
+    await answer()
+    expect(alert()).toBe(MAYBE)
+    await foldAndOpen()
+    expect(field()!.value).toBe(WORDS)
+    expect(alert()).toBe(MAYBE)
+
+    // Gone with its Ask: the same Ticket that asks again is a new Ask.
+    await next([permission('s-2', 'req-1')])
+    await next([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    expect(alert()).toBeUndefined()
+
+    await answer()
+    expect(alert()).toBe(MAYBE)
+    delete refusals['agent.send']
+    await click(screen.getByRole('button', { name: 'Send' }))
+    await foldAndOpen()
+    expect(alert()).toBeUndefined()
+  })
+
   it('«Other» and the options picked in a question stay too, and are what Submit sends', async () => {
     questions('q-s-1')
     await mount([question('s-1', 'q-s-1'), ticketAsk()])
@@ -727,6 +762,44 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
     expect(sent('agent.send')).toHaveLength(2)
     expect(field()!.value).toBe('')
     expect(field()!.disabled).toBe(false)
+  })
+
+  // worfy-polish ticket 461.
+  it.each<[string, Ask[][], boolean]>([
+    ['told once the Ticket asked again', [[permission('s-2', 'req-1')], [permission('s-2', 'req-1'), ticketAsk()]], false],
+    ['told once another question took its place in one list', [[permission('s-2', 'req-1'), { ...ticketAsk(), text: 'And which file name?' }]], false],
+    ['told while the same question stands, over a list that changed elsewhere', [[permission('s-2', 'req-1'), ticketAsk()]], true],
+  ])('a lost answer is said under its own question only: %s', async (_when, lists, said) => {
+    let lose = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : new Promise((resolve) => (lose = () => resolve({ ok: false, error: 'agent.send: Mini did not answer in time' }))))
+    await mount([ticketAsk()])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByTestId('ticket-answer-send'))
+    for (const asks of lists) await next(asks)
+    if (field() === null) await click(lineButton(TICKET))
+    lose()
+    await settle()
+    expect(field()).not.toBeNull()
+    expect(screen.queryByRole('alert')?.textContent).toBe(said ? 'May have been sent: check the transcript before sending again' : undefined)
+  })
+
+  it('a lost answer told after its Ask went is not shown under the next Ask of the same Ticket', async () => {
+    let lose = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : new Promise((resolve) => (lose = () => resolve({ ok: false, error: 'agent.send: Mini did not answer in time' }))))
+    await mount([ticketAsk()])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByTestId('ticket-answer-send'))
+    await next([permission('s-2', 'req-1')])
+    lose()
+    await settle()
+    await next([permission('s-2', 'req-1'), ticketAsk()])
+    await click(lineButton(TICKET))
+    expect(field()!.value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('an answer that went is kept no more, and once the hub says «Sent» the next Ask opens, without the focus', async () => {

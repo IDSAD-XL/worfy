@@ -17,6 +17,7 @@ import { useClaudeHome } from '../../claude-home/useClaudeHome'
 import { invoke } from '../../ipc'
 import { activeProject, useProjects } from '../../projects/useProjects'
 import { useWorkflow } from '../../workflow/useWorkflow'
+import { canvasSize, centreOn } from '../centre-on'
 import type { CanvasFlowNode } from '../nodes'
 import { applyLayoutOp, useLayout } from '../useLayout'
 import { bindingSpots } from './session-spots'
@@ -58,8 +59,8 @@ function useFocusRequests(projectId: string): void {
     let tries = 0
     const attempt = (): void => {
       const node = flow.getNode(request.nodeId)
-      const { width, height } = store.getState()
-      if (!node || node.hidden === true || !width || !height) {
+      const size = canvasSize(store.getState())
+      if (!node || node.hidden === true || size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
@@ -67,15 +68,15 @@ function useFocusRequests(projectId: string): void {
       const w = node.width ?? node.measured?.width ?? 0
       const h = node.height ?? node.measured?.height ?? 0
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, flow.getZoom()))
-      void flow.setCenter(node.position.x + w / 2, node.position.y + h / 2, { zoom, duration: 250 })
+      centreOn(flow, size, { x: node.position.x, y: node.position.y, w, h }, zoom)
       // Select only this Node, from the Nodes the Canvas holds. Not resetSelectedElements() and
       // addSelectedNodes(): the second compares with React Flow's own copy, which still says
       // "selected" for a Node that was selected before (e.g. by the click on its Hide button), so
-      // the Node would be deselected and never selected again.
+      // the Node would be deselected and never selected again. A Node "Show only tag" hides is not
+      // selectable (flow-nodes.ts): the selection then goes away, and nothing takes its place.
       const { nodes, edges, triggerNodeChanges, triggerEdgeChanges } = store.getState()
-      triggerNodeChanges(
-        nodes.filter((each) => (each.selected ?? false) !== (each.id === node.id)).map((each) => ({ type: 'select' as const, id: each.id, selected: each.id === node.id })),
-      )
+      const chosen = (each: { id: string }): boolean => each.id === node.id && node.selectable !== false
+      triggerNodeChanges(nodes.filter((each) => (each.selected ?? false) !== chosen(each)).map((each) => ({ type: 'select' as const, id: each.id, selected: chosen(each) })))
       triggerEdgeChanges(edges.filter((edge) => edge.selected === true).map((edge) => ({ type: 'select' as const, id: edge.id, selected: false })))
     }
     attempt()

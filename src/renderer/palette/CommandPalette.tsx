@@ -17,7 +17,12 @@
 // terminal or Claude Desktop alike, and the Project's Codex threads (worfy-multi-vendor ticket 28). Each
 // row ends with the logo of the Vendor whose agent ran the Session (VendorBadge, its name as the
 // tooltip). Picking one opens it in the Session view.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+//
+// The selection is a command, not a place in the list (worfy-polish ticket 458): the list is built again
+// with every change of the Tickets, an Update, the PR inbox or the gate queue, and Enter runs what the
+// person saw selected, or nothing when that command is gone. A command goes on when the palette is
+// closed (running.ts): its refusal is a toast then, and its answer never touches a palette opened later.
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import type { ActionState } from '../../shared/actions/render-template'
 import { TRANSCRIPT_SEARCH, type TranscriptHit } from '../../shared/ipc/claude-home'
 import type { ProjectView } from '../../shared/ipc/projects'
@@ -38,11 +43,13 @@ import { openSession, useNavigation } from '../session/navigation'
 import { VendorBadge } from '../session/VendorBadge'
 import { label, matches } from '../shortcuts/match'
 import { Dialog } from '../theme/kit/Dialog'
+import { showToast } from '../toast/toasts'
 import { useUpdate } from '../update/store'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { buildCommands, forQuery, type CommandGate, type PaletteCommand } from './commands'
 import { groupRows, type RowGroup } from './groups'
 import './palette.css'
+import { runningKey, setCommandRunning, useRunningCommands } from './running'
 
 /** Rows shown at most; the rest are reached by typing more. */
 const SHOWN = 50
@@ -55,6 +62,9 @@ export const TRANSCRIPTS_GROUP = 'In transcripts'
 
 /** Characters of a snippet shown before its match; the row cuts the rest at its end. */
 const SNIPPET_LEAD = 24
+
+/** The most the pointer moves, in px, between the press and the release of a click whose row went from under it. */
+const CLICK_SLOP = 4
 
 /** Lines of a wrapped title before it is cut with "…" in a palette row. */
 const WRAPPED_TITLE_LINES = 3
@@ -144,6 +154,8 @@ const styles = {
   message: { margin: 0, padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
   // A line inside a group that is not a row: the state of the transcript search.
   status: { padding: 'var(--space-1) var(--space-2)', fontSize: 'var(--text-12)', lineHeight: '16px', color: 'var(--text-muted)' },
+  // The selected command is gone from the list: a line of its own under the list, as the problem is.
+  gone: { margin: 0, padding: 'var(--space-2) var(--space-3)', borderTop: '1px solid var(--border)', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   problem: { margin: 0, padding: 'var(--space-2) var(--space-3)', borderTop: '1px solid var(--border)', fontSize: 'var(--text-12)', color: 'var(--blocked-text)', background: 'var(--blocked-bg)' },
 } satisfies Record<string, CSSProperties>
 
@@ -166,6 +178,8 @@ interface RowProps {
   /** The first row of its group. */
   first: boolean
   active: boolean
+  /** It was picked, here or in a palette closed since, and has not ended yet. */
+  running: boolean
   onPick: (command: PaletteCommand) => void
   onHover: () => void
 }
@@ -263,6 +277,7 @@ function PrFollowRow({ gate, ...props }: RowProps & { gate: Extract<CommandGate,
 
 function CommandRow(props: RowProps) {
   const { gate, readOnly } = props.command
+  if (props.running) return <RowButton {...props} state={{ enabled: false, reason: 'Running…' }} />
   // Before the gate: on a read-only screen the action cannot run whatever its own state is.
   if (readOnly !== undefined) return <RowButton {...props} state={{ enabled: false, reason: readOnly }} />
   if (gate === undefined) return <RowButton {...props} state={null} />
@@ -358,10 +373,25 @@ function transcriptsNote(state: TranscriptSearchState): string | null {
   }
 }
 
+/**
+ * What tells the rows apart: the command's id, with a number after a repeated one. One pull request of two
+ * Tickets gives "Fix checks" twice under one id, and ↑/↓ have to pass over both.
+ */
+function rowKeys(rows: readonly PaletteCommand[]): string[] {
+  const seen = new Map<string, number>()
+  return rows.map(({ id }) => {
+    const before = seen.get(id) ?? 0
+    seen.set(id, before + 1)
+    return before === 0 ? id : `${id}\n${before}`
+  })
+}
+
 interface BodyProps {
   commands: readonly PaletteCommand[]
   empty: string
   onClose: () => void
+  /** The Project of the commands: the same command of another Project is another one (running.ts). */
+  projectId?: string | undefined
   /** Where to search transcripts; none — the palette has no "In transcripts" group. */
   transcripts?: TranscriptSource | undefined
 }
@@ -408,7 +438,7 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
     [project, projects, view, model, layout, history, docs, tagFilter, createItems, readOnly, gateQueue, prInbox, update],
   )
   const transcripts = useMemo(() => ({ projectId: project.id, projectRoot: project.path }), [project.id, project.path])
-  return <PaletteBody commands={commands} empty="Nothing matches" onClose={onClose} transcripts={transcripts} />
+  return <PaletteBody commands={commands} empty="Nothing matches" onClose={onClose} projectId={project.id} transcripts={transcripts} />
 }
 
 /** Without a Project only the view commands are left. */
@@ -423,18 +453,27 @@ function EmptyPalette({ projects, onClose }: Omit<PanelProps, 'project'>) {
 }
 
 /** The field and the grouped list over `commands`; exported for the tests of the list. */
-export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps) {
+export function PaletteBody({ commands, empty, onClose, projectId, transcripts }: BodyProps) {
   const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState(0)
+  // The selected command by its row key; null until there is a row to select (the first one).
+  const [picked, setPicked] = useState<{ key: string; id: string; title: string } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const runningKeys = useRunningCommands((state) => state.keys)
+  // Whether this palette is still open when a command it ran ends.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   // Ranked and cut to SHOWN first, then grouped; `shown` is the rows in the order on screen, which
-  // is the order ↑/↓ walk and the index `picked` counts in. Rows for a query only (the manual
-  // checks) are left out while the field is empty.
+  // is the order ↑/↓ walk. Rows for a query only (the manual checks) are left out while the field is empty.
   const groups = useMemo(() => groupRows(rankItems(forQuery(commands, query), query, SHOWN), (command) => command.group), [commands, query])
   const shown = useMemo(() => groups.flatMap((group) => group.rows), [groups])
   // The transcript hits come after the commands, in a group of their own; `rows` is every row on screen.
@@ -447,7 +486,14 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
   const note = transcriptsNote(found)
   const listed = useMemo<RowGroup<PaletteCommand, string>[]>(() => (hits.length > 0 || note !== null ? [...groups, { name: TRANSCRIPTS_GROUP, rows: hits }] : groups), [groups, hits, note])
   const rows = useMemo(() => [...shown, ...hits], [shown, hits])
-  const current = Math.min(picked, Math.max(0, rows.length - 1))
+  const keys = useMemo(() => rowKeys(rows), [rows])
+  const select = (index: number) => setPicked({ key: keys[index]!, id: rows[index]!.id, title: rows[index]!.title })
+  if (picked === null && rows.length > 0) select(0)
+  // -1 when no row is selected: the command selected before has left the list. Of two rows of one id the
+  // one that stays takes the plain id as its key, so the selection looks for that one too.
+  const current = picked === null ? -1 : keys.indexOf(keys.includes(picked.key) ? picked.key : picked.id)
+  // Not while a command picked here runs: a row may go because of it ("Ship ticket" takes the Ticket).
+  const gone = picked !== null && current === -1 && !running && problem === null ? picked : null
 
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('[data-active="true"]')
@@ -459,6 +505,7 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
 
   const pick = useCallback(
     (command: PaletteCommand) => {
+      // A command that runs since an earlier palette does not get here: its row is inactive.
       if (running) return
       setProblem(null)
       const outcome = command.run()
@@ -466,23 +513,46 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
         onClose()
         return
       }
+      const key = runningKey(projectId, command)
       setRunning(true)
-      void outcome.then((failure) => {
+      setCommandRunning(key, true)
+      const ended = (failure: string | undefined) => {
+        setCommandRunning(key, false)
         setRunning(false)
+        // `onClose` closes the palette this body was opened in, and no later one (CommandPalette).
         if (failure === undefined) onClose()
-        else setProblem(failure)
-      })
+        else if (mounted.current) setProblem(failure)
+        else showToast({ kind: 'error', key: `palette:${key}`, testId: 'palette-refused', text: `${command.title}: ${failure}` })
+      }
+      void outcome.then(ended, (error: unknown) => ended(error instanceof Error ? error.message : String(error)))
     },
-    [onClose, running],
+    [onClose, projectId, running],
   )
+
+  // The browser sends no click to a row when another one is under the pointer at the release: the list
+  // moved between the press and the release. The click comes to the list then, and the row pressed is meant.
+  const pressed = useRef<{ id: string | undefined; x: number; y: number } | null>(null)
+  const rowOf = (target: EventTarget): HTMLElement | null => (target instanceof Element ? target.closest<HTMLElement>('[data-command]') : null)
+  const onListMouseDown = (event: ReactMouseEvent<HTMLUListElement>) => {
+    pressed.current = { id: rowOf(event.target)?.dataset['command'], x: event.clientX, y: event.clientY }
+  }
+  const onListClick = (event: ReactMouseEvent<HTMLUListElement>) => {
+    const press = pressed.current
+    pressed.current = null
+    if (press === null || press.id === undefined || rowOf(event.target) !== null) return
+    // The pointer went away with the button held: the person took the press back.
+    if (Math.abs(event.clientX - press.x) > CLICK_SLOP || Math.abs(event.clientY - press.y) > CLICK_SLOP) return
+    ;[...event.currentTarget.querySelectorAll<HTMLElement>('[data-command]')].find((row) => row.dataset['command'] === press.id)?.click()
+  }
 
   // Esc is the kit's: the window closes on it and marks it handled (theme/kit/layer.ts).
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (rows.length === 0) return
-      const step = event.key === 'ArrowDown' ? 1 : rows.length - 1
-      setPicked((current + step) % rows.length)
+      // From no row (-1) ↓ goes to the first one and ↑ to the last.
+      if (event.key === 'ArrowDown') select((current + 1) % rows.length)
+      else select(current <= 0 ? rows.length - 1 : current - 1)
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       // The row decides: an inactive one ignores the click, as an inactive button does.
@@ -514,7 +584,7 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={rows.length > 0 ? optionId(current) : undefined}
+          aria-activedescendant={current !== -1 ? optionId(current) : undefined}
           aria-label="Search or run"
           placeholder="Search or run…"
           spellCheck={false}
@@ -523,7 +593,7 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
-            setPicked(0)
+            setPicked(null)
             setProblem(null)
           }}
           onKeyDown={onKeyDown}
@@ -535,7 +605,8 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
       {listed.length === 0 ? (
         <p style={styles.message}>{empty}</p>
       ) : (
-        <ul ref={list} id={listId} role="listbox" aria-label="Commands" style={styles.list}>
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the click of a row that moved under the pointer; the keys are the field's (onKeyDown).
+        <ul ref={list} id={listId} role="listbox" aria-label="Commands" style={styles.list} onMouseDown={onListMouseDown} onClick={onListClick}>
           {listed.map((group, groupIndex) => {
             const headingId = `${listId}-group-${groupIndex}`
             const start = starts[groupIndex] ?? 0
@@ -553,15 +624,19 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
                       command,
                       first: offset === 0,
                       active: index === current,
-                      onPick: pick,
+                      running: runningKeys.has(runningKey(projectId, command)),
+                      onPick: (picked) => {
+                        select(index)
+                        pick(picked)
+                      },
                       onHover: () => {
-                        if (index !== current) setPicked(index)
+                        if (index !== current) select(index)
                       },
                     }
                     return group.name === TRANSCRIPTS_GROUP ? (
-                      <RowButton key={command.id} {...props} prose hint={snippets.get(command.id)} vendor={vendors.get(command.id)} state={null} />
+                      <RowButton key={keys[index]} {...props} prose hint={snippets.get(command.id)} vendor={vendors.get(command.id)} state={null} />
                     ) : (
-                      <CommandRow key={command.id} {...props} />
+                      <CommandRow key={keys[index]} {...props} />
                     )
                   })}
                   {group.name === TRANSCRIPTS_GROUP && note !== null ? (
@@ -575,6 +650,11 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
           })}
         </ul>
       )}
+      {gone !== null ? (
+        <p role="status" style={styles.gone} data-testid="palette-gone">
+          “{gone.title}” is no longer in the list. Select another command.
+        </p>
+      ) : null}
       {problem !== null ? (
         <p role="alert" style={styles.problem} data-testid="palette-problem">
           {problem}
@@ -586,7 +666,16 @@ export function PaletteBody({ commands, empty, onClose, transcripts }: BodyProps
 
 /** The toolbar's "Search or run… ⌘K" field and the palette it opens. */
 export function CommandPalette() {
-  const [open, setOpen] = useState(false)
+  // The number of the opening on screen, null while closed: a command that ends late closes the palette
+  // it was picked in, never one opened after it.
+  const [opening, setOpening] = useState<number | null>(null)
+  const openings = useRef(0)
+  const open = opening !== null
+  const show = useCallback(() => {
+    openings.current += 1
+    const next = openings.current
+    setOpening((shown) => shown ?? next)
+  }, [])
   const projects = useProjects()
   const project = activeProject(projects)
 
@@ -595,13 +684,13 @@ export function CommandPalette() {
       // ⌘K on macOS, Ctrl+K elsewhere; on Windows Ctrl+K in a Terminal Node is the shell's (match.ts).
       if (!matches(event, SHORTCUTS.palette)) return
       event.preventDefault()
-      setOpen(true)
+      show()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [show])
 
-  const close = useCallback(() => setOpen(false), [])
+  const close = useCallback(() => setOpening((shown) => (shown === opening ? null : shown)), [opening])
 
   return (
     <>
@@ -617,7 +706,7 @@ export function CommandPalette() {
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="palette-trigger"
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         <SearchIcon />
         <span className="w-toolbar__palette-text">Search or run…</span>

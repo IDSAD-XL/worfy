@@ -99,6 +99,17 @@ export interface JournalInput {
 /** A Wave, with the text the Orchestrator got (the transcript reader finds the Wave's prompt by it). */
 export interface JournalWave extends WaveFact {
   text?: string
+  /** The Epic its `wave-started` names, in a Run over a queue; absent — the Run's one Epic. */
+  epic?: string
+}
+
+/**
+ * A Run goes on: its Journal has no run-stopped, it is the Project's newest, and Autopilot works on one of its
+ * Epics — a Run over a queue is on its second Epic and later ones too (worfy-autopilot-queue ticket 18). The one rule
+ * of Run history, Work track and the Limits ledger; `running`: whether the Project's Autopilot works on an Epic.
+ */
+export function runGoesOn({ run, epics }: Pick<JournalFacts, 'run' | 'epics'>, newest: boolean, running: (epic: string) => boolean): boolean {
+  return run.stoppedAt === null && newest && epics.some(running)
 }
 
 /** The Epic forecast of a `forecast` line: shares of the week 0..1, `low`/`high` null under 5 samples, `fit` null without a recommendation. */
@@ -326,7 +337,7 @@ export function journalFacts(input: JournalInput): JournalFacts | null {
     const line = events[index]
     const fact: JournalWave = {
       number: queue ? n + 1 : wave.wave,
-      ...(queue ? { label: `Wave ${wave.wave} · ${wave.epic}` } : {}),
+      ...(queue ? { label: `Wave ${wave.wave} · ${wave.epic}`, epic: wave.epic } : {}),
       startedAt: iso(wave.start),
       finishedAt: wave.end === null ? null : iso(wave.end),
       tickets: wave.tickets.map((num) => key(num, wave.epic)),

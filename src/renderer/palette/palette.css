@@ -4,3 +4,10 @@
 .w-kit-dialog__backdrop.w-palette__backdrop {
   background: transparent;
 }
+
+/* The pointer selects the row it moves over, so the app's hover (theme/tokens.css) adds nothing here. After a
+   change of the list it would be a second mark, on a row that only came under a pointer at rest: Enter does not
+   run that one (worfy-polish ticket 458). */
+.w-palette [role='option']:hover {
+  box-shadow: none;
+}

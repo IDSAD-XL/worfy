@@ -11,7 +11,9 @@
 // goes on the repository whose `origin` it was opened in. worfy-polish 343: an Accept asks where a run would work
 // (placeOfProject) of the same parts. worfy-polish 369: a run on Claude Code gets the Project's private skills
 // (skills.ts), and an Accept is told their names. worfy-polish 372: and starts review drafts in Review mode (reviews.ts), over
-// the drafts of the app and the repositories the PR inbox reads.
+// the drafts of the app and the repositories the PR inbox reads. worfy-polish 430: a run in a Project of one repository starts
+// from the branch its Profile names (projectBaseBranch). worfy-polish 446: the start removes the folders for temporary files old runs left
+// (sweepScheduleTemps).
 import { join, resolve } from 'node:path'
 import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
@@ -35,9 +37,9 @@ import { projectStore } from '../projects/store'
 import { autoApprovalMode } from '../settings/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { readProfileFolder } from '../workflow/profile'
-import { openScheduleApproval, scheduleTempsDir } from './approval'
+import { openScheduleApproval, removeScheduleTemp, scheduleTempsDir, sweepScheduleTemps } from './approval'
 import { mayStart } from './limits'
-import { readProfileRepositories, schedulePlace, severalWorktrees, type ListedRepositories } from './repositories'
+import { readBaseBranch, readProfileRepositories, schedulePlace, severalWorktrees, type ListedRepositories } from './repositories'
 import {
   canvasRunResume,
   canvasRunSessions,
@@ -77,6 +79,9 @@ const appWorktrees = (): ReturnType<typeof gitWorktrees> => gitWorktrees({ git: 
 const projectRepositories = (root: string): Promise<ListedRepositories> =>
   readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))
 
+/** The branch the Profile of the Project at `root` names as `worktree.base`, read at each start of a run too. */
+const projectBaseBranch = (root: string): Promise<string | null> => readBaseBranch(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))
+
 /** The worktrees of a run over the repositories its Project's Profile names. */
 const appSeveral = (): ReturnType<typeof severalWorktrees> => severalWorktrees({ git: appWorktrees(), listed: projectRepositories })
 
@@ -108,8 +113,11 @@ export function appScheduledRuns(): ScheduledRuns {
     consentHolds: (schedule, model) => consentHolds(schedule, model),
     mayStart: (schedule) => mayStart(schedule),
     worktrees: appWorktrees(),
+    baseBranch: projectBaseBranch,
     several: appSeveral(),
     worktreeInUse: appWorktreeInUse,
+    sessionLiveIn,
+    removeTemp: (run) => removeScheduleTemp(dataRoot(), run),
     approval: async ({ projectId, ...run }) =>
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     skills: appSkills,
@@ -223,6 +231,8 @@ export function startSchedules(power: PowerEvents): () => void {
   })
   const stopPower = followPower(scheduler, power)
   const stopPrs = followPullRequests()
+  // Before a run of this start: what goes is settled here, by the histories as the last start left them.
+  void sweepScheduleTemps(dataRoot(), store)
   scheduler.start()
   appScheduler = scheduler
   return () => {

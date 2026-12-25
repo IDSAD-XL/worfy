@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { layoutApply, layoutArchiveCandidates, layoutArchived, layoutChanged, layoutGet, layoutRecentBatches, layoutRestoreBatch, type LayoutChangeEvent } from '../../shared/ipc/layout'
 import type { LayoutState } from '../../shared/layout/types'
 import { sharedRegistry } from '../agent/app-registry'
+import { nodePutBack } from '../browser/carry'
 import { changeWithoutUrls, layoutWithoutUrls, readOnlyClient } from '../browser/read-only'
 import { toEveryWindow } from '../broadcast'
 import { clientOf } from '../clients'
@@ -66,7 +67,10 @@ export default [
   defineHandler(layoutApply, async ({ projectId, op, screen }, { event }) => {
     await store.askBrowsersFirst(projectId, op)
     if (op.op === 'archive') return shownTo(event, await appArchiver().archiveFromScreen(projectId, op, screen ?? null))
-    return shownTo(event, store.apply(projectId, isRemoteCall(event) ? linkedLayouts.fromLinked(projectId, op) : op, screen ?? null))
+    const asked = isRemoteCall(event) ? linkedLayouts.fromLinked(projectId, op) : op
+    // A window creates a Node anew, or puts back one it had (⌘Z): a Browser may name a conversation that is gone by now.
+    const applied = asked.op === 'create' ? { ...asked, node: nodePutBack(store.get(projectId).layout, asked.node) } : asked
+    return shownTo(event, store.apply(projectId, applied, screen ?? null))
   }),
   // The candidates of «Archive finished sessions now», read by the app's archiver (src/main/index.ts).
   defineHandler(layoutArchiveCandidates, ({ projectId }) => appArchiver().candidatesNow(projectId)),

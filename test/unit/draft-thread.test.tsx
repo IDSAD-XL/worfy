@@ -851,6 +851,73 @@ describe('a typed text whose field is gone and that no file holds', () => {
   })
 })
 
+describe('a reply the user typed in and left as it was, while the Session rewrote it (worfy-polish ticket 461)', () => {
+  const saves = (): unknown[] => main.calls.filter((call) => call.channel === 'prInbox.saveDraft').map((call) => (call.input as { body: string }).body)
+  const typeIn = (value: string): void => void fireEvent.change(field(0), { target: { value } })
+  const REWRITTEN_BODY = 'New from the Session'
+
+  it('typed and erased, then rewritten: the field shows the new text, and a blur writes nothing', async () => {
+    await drafts([item(0, { body: 'Old draft' })])
+    typeIn('Old draft!')
+    typeIn('Old draft')
+    await reread([item(0, { body: REWRITTEN_BODY })])
+    await waitFor(() => expect(field(0).value).toBe(REWRITTEN_BODY))
+    fireEvent.blur(field(0))
+    await flush()
+    expect(saves()).toEqual([])
+    expect(main.drafts.items[0]!.body).toBe(REWRITTEN_BODY)
+  })
+
+  it('typed, then rewritten, then erased: a blur writes nothing, and the next read shows the new text', async () => {
+    await drafts([item(0, { body: 'Old draft' })])
+    typeIn('Old draft!')
+    await reread([item(0, { body: REWRITTEN_BODY })])
+    await flush()
+    expect(field(0).value).toBe('Old draft!')
+    typeIn('Old draft')
+    fireEvent.blur(field(0))
+    await flush()
+    expect(saves()).toEqual([])
+    await reread([item(0, { body: REWRITTEN_BODY })])
+    await waitFor(() => expect(field(0).value).toBe(REWRITTEN_BODY))
+  })
+
+  it.each([
+    ['each drawn', false],
+    ['before one draw', true],
+  ])('the old text typed back while a save of another one is on its way is an edit: it is kept, and a blur writes it (the read and the answer of the save %s)', async (_how, together) => {
+    await drafts([item(0, { body: 'Old draft' })])
+    // The answers of these channels wait in `land` until the test lets them go.
+    const waits = new Set(['prInbox.saveDraft', ...(together ? ['prInbox.drafts'] : [])])
+    const land: (() => void)[] = []
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...bridge,
+      invoke: (channel, input) => {
+        const answer = bridge.invoke(channel, input)
+        return waits.has(channel) ? new Promise((resolve) => void answer.then((value) => land.push(() => resolve(value as never)))) : (answer as never)
+      },
+    }
+    typeIn('Another text')
+    fireEvent.blur(field(0))
+    typeIn('Old draft')
+    // The file has the other text already, the answer of its save is still on its way.
+    await reread([item(0, { body: 'Another text' })])
+    await flush()
+    expect(field(0).value).toBe('Old draft')
+    // The read first, then the save: in one turn, with no draw between them.
+    await act(async () => {
+      for (const each of [...land].reverse()) each()
+      waits.clear()
+    })
+    await flush()
+    expect(field(0).value).toBe('Old draft')
+    fireEvent.blur(field(0))
+    await flush()
+    expect(saves()).toEqual(['Another text', 'Old draft'])
+  })
+})
+
 describe('the dialog of Send all as a window of the kit', () => {
   it('takes the focus on opening, keeps Tab inside, and gives the focus back to Send all… on Esc and on Cancel', async () => {
     await drafts([item(0), item(1)])

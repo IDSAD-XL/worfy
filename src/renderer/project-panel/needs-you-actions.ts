@@ -7,8 +7,9 @@ import { openAcceptance } from '../acceptance/open'
 import { askStart, startQueue } from '../autopilot/start-modal'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { projectsNow } from '../projects/useProjects'
-import { openOrchestrator, setView } from '../session/navigation'
+import { setView } from '../session/navigation'
 import { loadOpenRequests } from '../session/store'
+import { goToOrchestrator } from './go-to-orchestrator'
 import { inWorkActions } from './in-work-actions'
 
 /** What the section's lines lead to; the section's own by default (needsYouActions), a test's in a test. */
@@ -53,11 +54,7 @@ export function needsYouActions(projectId: string): NeedsYouActions {
     },
     openAcceptance: () => void openAcceptance(),
     openSchedules: () => setView('schedules'),
-    openOrchestrator: () => {
-      void openOrchestrator(projectId).then((refused) => {
-        if (refused !== undefined) console.error('The Orchestrator could not be opened:', refused)
-      })
-    },
+    openOrchestrator: () => goToOrchestrator(projectId),
     showOrchestratorCard: (sessionId, requestId) => {
       const card = cardInConversation(requestId)
       if (card !== null) {

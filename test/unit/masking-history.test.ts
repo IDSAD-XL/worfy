@@ -2,11 +2,17 @@
 // src/main/agent/session/masking.ts): each value of the Session's table becomes its placeholder, the Project's
 // detectors mask the rest into the same table — in Mask even when the Project is in Detect only —, the fields that name
 // an event's kind or link it stay as they are, and the Project's path is kept.
+// A value a detector finds is hidden whole also when a value of the table stands inside it or across its edge, and a text
+// of an object is looked at with the name it stands under (worfy-polish ticket 437).
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { describe, expect, it, vi } from 'vitest'
-import { cutMasked, EVENT_SHAPE, historyMaskers, type HistoryMasking, type HistoryShape } from '../../src/main/agent/session/masking'
+import { cutMasked, EVENT_SHAPE, historyMaskers, NOT_SHOWN, type HistoryMasking, type HistoryShape } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
+import { toolUse } from '../../src/main/vendors/codex/items'
+import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { enabledCategories } from '../../src/shared/masking/categories'
+import { findValues } from '../../src/shared/masking/detectors'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 
@@ -56,6 +62,13 @@ describe('the history of a Session for a Linked machine', () => {
     expect(b.values()).toEqual({ '‹API_KEY_1›': KEY, '‹EMAIL_1›': EMAIL, '‹API_KEY_2›': OTHER_KEY })
   })
 
+  it('keeps a field that names a kind only as a string, or a list of them: a record there is masked as any other text (worfy-polish ticket 427)', () => {
+    const shape: HistoryShape = { keep: new Set(['kind', 'actions', 'id']) }
+    const masker = bench(() => ({ level: 'secrets' }), (table) => void table.placeholderFor('WORD', 'user')).maskers(SESSION)
+    expect(masker.masked({ kind: 'user', actions: ['user', 'turn-off'], id: 'user' }, shape)).toEqual({ kind: 'user', actions: ['user', 'turn-off'], id: 'user' })
+    expect(masker.masked({ kind: { note: KEY }, actions: ['turn-off', { note: KEY }], id: [[KEY]] }, shape)).toEqual({ kind: { note: '‹API_KEY_1›' }, actions: ['turn-off', { note: '‹API_KEY_1›' }], id: [['‹API_KEY_1›']] })
+  })
+
   it('saves nothing when the table already had every value', () => {
     const b = bench(
       () => ({ level: 'secrets' }),
@@ -79,15 +92,17 @@ describe('the history of a Session for a Linked machine', () => {
     expect(bench(() => null).maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe(`token ${OTHER_KEY}`)
   })
 
-  it('masks at level secrets when the settings cannot be read, and reads them once for all the Sessions of an answer', () => {
+  it('shows no text when the settings cannot be read (worfy-polish ticket 427), and reads them once for all the Sessions of an answer', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       const settings = vi.fn((): MaskingSettings => {
         throw new Error('settings.json is broken')
       })
       const b = bench(settings)
-      expect(b.maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
-      expect(b.maskers({ vendor: 'codex', id: 'thread-1' }).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
+      expect(b.maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe(NOT_SHOWN)
+      // A text with nothing a detector knows is not shown either: it may hold a word of the Project's own list.
+      expect(b.maskers({ vendor: 'codex', id: 'thread-1' }).text('hello')).toBe(NOT_SHOWN)
+      expect(b.maskers(SESSION).text(' \n')).toBe(' \n')
       expect(settings).toHaveBeenCalledTimes(1)
     } finally {
       warn.mockRestore()
@@ -507,5 +522,204 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
   it('leaves a placeholder in the text whole when a short value is all of its name', () => {
     const text = byTable((table) => void table.placeholderFor('SECRET', 'IP_1'))
     expect(text('‹IP_1› of IP_1')).toBe('‹IP_1› of ‹SECRET_1›')
+  })
+})
+
+describe('a value around one the table knows (worfy-polish ticket 437)', () => {
+  const known = (level: MaskingSettings['level'], seed: (table: PlaceholderTable) => void) => {
+    const b = bench(() => ({ level }), seed)
+    const masker = b.maskers(SESSION)
+    return { text: (text: string) => masker.text(text), values: () => (masker.save(), b.values()) }
+  }
+  const acme = (table: PlaceholderTable): void => void table.placeholderFor('WORD', 'Acme')
+
+  it('hides a password with a known word at its start, in its middle and at its end whole, and adds it to the table', () => {
+    const b = known('secrets', acme)
+    expect(b.text('DB_PASSWORD=Acme-2024-prod\nAPI_TOKEN="x7-Acme-prod"\ncurl -u app:prod-2024-Acme https://example.com')).toBe(
+      'DB_PASSWORD=‹PASSWORD_1›\nAPI_TOKEN="‹TOKEN_1›"\ncurl -u app:‹PASSWORD_2› https://example.com',
+    )
+    expect(b.values()).toEqual({ '‹WORD_1›': 'Acme', '‹PASSWORD_1›': 'Acme-2024-prod', '‹TOKEN_1›': 'x7-Acme-prod', '‹PASSWORD_2›': 'prod-2024-Acme' })
+    // The word alone keeps its placeholder.
+    expect(b.text('for Acme')).toBe('for ‹WORD_1›')
+  })
+
+  it('hides an email whose domain is a known word whole, on the level that looks for emails', () => {
+    expect(known('secretsContacts', acme).text('mail anna.made-up@acme.example.com, then Acme')).toBe('mail ‹EMAIL_1›, then ‹WORD_1›')
+    expect(known('secrets', acme).text('mail anna.made-up@acme.example.com')).toBe('mail anna.made-up@‹WORD_1›.example.com')
+  })
+
+  it('hides the union of a known value and a find that only overlap, and says nothing of either', () => {
+    // By hand, with the end of the password and the words after it.
+    const b = known('secrets', (table) => void table.placeholderFor('SECRET', 'prod and more'))
+    expect(b.text('DB_PASSWORD=Kestrel-2024-prod and more of it')).toBe('DB_PASSWORD=‹SECRET_2› of it')
+    expect(b.values()['‹SECRET_2›']).toBe('Kestrel-2024-prod and more')
+  })
+
+  it('gives the union a placeholder of its own, not that of a card or a phone with the same digits', () => {
+    const b = known('allPersonal', (table) => void table.placeholderFor('EMAIL', 'anna@example.com'))
+    const joined = '4242 4242 4242 4242anna@example.com'
+    const seen = b.text(`${joined}; 4242 4242 4242 4242`)
+    const values = b.values()
+    const [first, second] = seen.split('; ')
+    expect(values[first!]).toBe(joined)
+    expect(values[second!]).toBe('4242 4242 4242 4242')
+  })
+
+  it('keeps the placeholder of a known value a find stands inside, or is the same as', () => {
+    const b = known('secrets', (table) => {
+      table.placeholderFor('SECRET', `export GITHUB_TOKEN=${KEY}`)
+      table.placeholderFor('API_KEY', OTHER_KEY)
+    })
+    expect(b.text(`run: export GITHUB_TOKEN=${KEY}; GITHUB_TOKEN=${OTHER_KEY}`)).toBe('run: ‹SECRET_1›; GITHUB_TOKEN=‹API_KEY_1›')
+    expect(Object.keys(b.values())).toEqual(['‹SECRET_1›', '‹API_KEY_1›'])
+  })
+
+  it('still hides what a detector finds only once a value glued to it is out of the way', () => {
+    const b = known('secrets', (table) => void table.placeholderFor('SECRET', 'nightjar'))
+    // The text itself has no key: a letter stands before it.
+    expect(b.text(`see nightjar${KEY} or nightjar`)).toBe('see ‹SECRET_1›‹API_KEY_1› or ‹SECRET_1›')
+  })
+
+  it.each<[string, string, string, string]>([
+    ['digits before a card number', 'Order 2024', 'Order 2024 4111 1111 1111 1111', '‹WORD_1› ‹CARD_1›'],
+    ['digits after a phone number', '1234', 'call +44 20 7946 0958 1234', 'call ‹PHONE_1› ‹WORD_1›'],
+    ['a comma in a row of a table', 'Kestrel, Ltd', 'client,password\nKestrel, Ltd,Zx81Qm4wTr7b\n', 'client,password\n‹WORD_1›,‹PASSWORD_1›\n'],
+    ['the name of a column', 'ON Semiconductor', 'client,password\nON Semiconductor,Zx81Qm4wTr7b\nKestrel,Yw72Pn5vSq8c', 'client,password\n‹WORD_1›,‹PASSWORD_1›\nKestrel,‹PASSWORD_2›'],
+    ['a mark that ends a command', 'Smith & Co', `mysqldump --where="company='Smith & Co'" -pZx81Qm4wTr7b crm`, `mysqldump --where="company='‹WORD_1›'" -p‹PASSWORD_1› crm`],
+    ['such a mark inside a word', 'R&D', `mysqldump --where="team='R&D'" -pZx81Qm4wTr7b crm`, `mysqldump --where="team='‹WORD_1›'" -p‹PASSWORD_1› crm`],
+  ])('still hides what a detector finds only once a value with %s is out of the way', (_name, word, text, seen) => {
+    expect(known('secretsContacts', (table) => void table.placeholderFor('WORD', word)).text(text)).toBe(seen)
+  })
+
+  // What a value of the table changes for the detectors around it is not to be guessed from its characters.
+  it('leaves nothing open that the detectors find once the known values are out of the way, whatever the values are', () => {
+    const words = ['Kestrel', 'Smith & Co', 'R&D', 'ON Semiconductor', 'Kestrel, Ltd', "O'Neil", 'a "q" b', 'x|y', '#ops', '(beta)', 'k=v', '1234', 'and;or', 'C:\\', '$HOME', '-- old', '<b>', 'password']
+    const secret = 'Zx81Qm4wTr7b'
+    const texts = [
+      (word: string) => `mysqldump --where="company='${word}'" -p${secret} crm`,
+      (word: string) => `mysql -u ${word} -p${secret} crm`,
+      (word: string) => `sshpass -p ${secret} ssh ${word}`,
+      (word: string) => `echo ${word} && curl -H "X-Team: ${word}" -u app:${secret} https://example.com`,
+      (word: string) => `client,password\n${word},${secret}\nMerlin,Yw72Pn5vSq8c`,
+      (word: string) => `client\tpassword\n${word}\t${secret}\n`,
+      (word: string) => `| client | password |\n|---|---|\n| ${word} | ${secret} |`,
+      (word: string) => `INSERT INTO users (client, password) VALUES ('${word}', '${secret}');`,
+      (word: string) => `{"client": "${word}", "password": "${secret}"}`,
+      (word: string) => `${word}: password: ${secret}`,
+      (word: string) => `DB_CLIENT=${word} DB_PASSWORD=${secret}`,
+      (word: string) => `postgres://${word}:${secret}@db.example.com/x`,
+      (word: string) => `${word}${KEY} ${KEY}${word}`,
+      (word: string) => `${word} 4111 1111 1111 1111 ${word}`,
+    ]
+    const open: string[] = []
+    let finds = 0
+    for (const level of ['secrets', 'allPersonal'] as const) {
+      for (const word of words) {
+        const seed = (table: PlaceholderTable): void => void table.placeholderFor('WORD', word)
+        for (const text of texts.map((make) => make(word))) {
+          const replaced = byTable(seed)(text)
+          // A short word glued to a key is no word of its own.
+          if (!replaced.includes('‹WORD_1›')) continue
+          const seen = known(level, seed).text(text)
+          for (const { start, end } of findValues(replaced, enabledCategories(level), [])) {
+            finds += 1
+            if (seen.includes(replaced.slice(start, end))) open.push(`${text} -> ${seen}`)
+          }
+        }
+      }
+    }
+    expect(open).toEqual([])
+    // The comparison has something to compare.
+    expect(finds).toBeGreaterThan(words.length * texts.length)
+  })
+
+  it('finds a short known value beside a longer one it is glued to, as before', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('SECRET', 'nightjar')
+      table.placeholderFor('PASSWORD', 'ab12')
+    })
+    expect(text('nightjarab12')).toBe('‹SECRET_1›‹PASSWORD_1›')
+  })
+
+  it('leaves the Project’s path and a placeholder already in the text alone', () => {
+    const b = known('secrets', (table) => void table.placeholderFor('WORD', 'src'))
+    expect(b.text(`PWD_SECRET=${CWD} in src, DB_PASSWORD=‹PASSWORD_7›`)).toBe(`PWD_SECRET=${CWD} in ‹WORD_1›, DB_PASSWORD=‹PASSWORD_7›`)
+  })
+
+  it('with Masking off looks for nothing but the values of the table', () => {
+    expect(byTable(acme)('DB_PASSWORD=Acme-2024-prod')).toBe('DB_PASSWORD=‹WORD_1›-2024-prod')
+  })
+})
+
+describe('a secret in the arguments of a tool, by the name it stands under (worfy-polish ticket 437)', () => {
+  const PASSWORD = 'kestrel-mews-9'
+  const call = (input: unknown): AgentEvent => ({ type: 'tool_use', id: 't1', name: 'mcp__db__connect', input, parentToolUseId: null })
+  const inputOf = (settings: () => MaskingSettings | null, input: unknown, seed?: (table: PlaceholderTable) => void) => {
+    const b = bench(settings, seed)
+    const masker = b.maskers(SESSION)
+    const [event] = masker.masked([call(input)], EVENT_SHAPE)
+    masker.save()
+    return { input: (event as { input: unknown }).input, values: b.values() }
+  }
+  const secrets = (): MaskingSettings => ({ level: 'secrets' })
+
+  it('hides it in an object, a nested one and an array, and puts it into the table of the Session', () => {
+    const { input, values } = inputOf(secrets, {
+      user: 'app',
+      password: PASSWORD,
+      connection: { host: 'db', auth: [{ clientSecret: 'made up, with spaces' }], tokens: [], accessToken: ['first-made-up', 'second-made-up'] },
+      env: { STRIPE_KEY: 'made"up\\quoted' },
+      headers: { Authorization: 'token made-up-1234' },
+      pinPassword: 48151623,
+    })
+    expect(input).toEqual({
+      user: 'app',
+      password: '‹PASSWORD_1›',
+      connection: { host: 'db', auth: [{ clientSecret: '‹SECRET_1›' }], tokens: [], accessToken: ['‹TOKEN_1›', '‹TOKEN_2›'] },
+      env: { STRIPE_KEY: '‹SECRET_2›' },
+      headers: { Authorization: '‹TOKEN_3›' },
+      pinPassword: '‹PASSWORD_2›',
+    })
+    expect(Object.values(values)).toEqual([PASSWORD, 'made up, with spaces', 'first-made-up', 'second-made-up', 'made"up\\quoted', 'token made-up-1234', '48151623'])
+  })
+
+  it('leaves what is no secret: another name, a reference, an empty or a plain value, a number under another name', () => {
+    const input = { url: 'https://example.com', key: 'created_at', primary_key: 'id-1', password: '$DB_PASSWORD', apiKey: '<your key>', token: '', secret: 'none', clientSecret: null, maxTokens: 4096, port: 48151623, pwd: CWD, dryRun: true }
+    expect(inputOf(secrets, input)).toEqual({ input, values: {} })
+  })
+
+  it('leaves the Project’s path alone under a name of a secret, and hides a longer value that begins with it', () => {
+    const { input, values } = inputOf(secrets, { password: CWD, clientSecret: [CWD, `${CWD}/made-up-1`] })
+    expect(input).toEqual({ password: CWD, clientSecret: [CWD, '‹SECRET_1›'] })
+    expect(values).toEqual({ '‹SECRET_1›': `${CWD}/made-up-1` })
+  })
+
+  it.each(['"', "'", '`', '\\', '\n', ' '])('hides a value whole whose first character is %j, which in a text would end it', (mark) => {
+    const value = `${mark}x7${mark}kestrel-mews-9`
+    const { input, values } = inputOf(secrets, { password: value })
+    expect(input).toEqual({ password: '‹PASSWORD_1›' })
+    expect(values).toEqual({ '‹PASSWORD_1›': value })
+  })
+
+  it('with a value of the table inside, a key inside, or as the table has it', () => {
+    const { input } = inputOf(secrets, { password: 'Acme-2024-prod', secret: `prefix ${KEY}`, note: 'Acme', token: 'by-hand-1' }, (table) => {
+      table.placeholderFor('WORD', 'Acme')
+      table.placeholderFor('SECRET', 'by-hand-1')
+    })
+    expect(input).toEqual({ password: '‹PASSWORD_1›', secret: '‹SECRET_2›', note: '‹WORD_1›', token: '‹SECRET_1›' })
+  })
+
+  it('hides nothing with Masking off, nor on a level without secrets; a placeholder stays', () => {
+    const input = { password: PASSWORD, token: '‹TOKEN_5›' }
+    expect(inputOf(() => ({ level: 'off' }), input).input).toEqual(input)
+    expect(inputOf(() => ({ level: 'secrets', categories: { secrets: false } }), input).input).toEqual(input)
+    expect(inputOf(secrets, input).input).toEqual({ password: '‹PASSWORD_1›', token: '‹TOKEN_5›' })
+  })
+
+  it('does so for a call of an MCP tool from Codex, as its item gives the arguments', () => {
+    const item = { type: 'mcpToolCall', id: 'c1', server: 'db', tool: 'connect', status: 'inProgress', arguments: { user: 'app', password: PASSWORD } } as unknown as ThreadItem
+    const event = toolUse(item)!
+    expect(event.input).toEqual({ user: 'app', password: PASSWORD })
+    expect(bench(secrets).maskers(SESSION).masked(event, EVENT_SHAPE).input).toEqual({ user: 'app', password: '‹PASSWORD_1›' })
   })
 })

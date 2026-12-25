@@ -1,16 +1,17 @@
 // The Chat with the Assistant in the running app (src/main/assistant/session/app.ts; worfy-polish ticket 371): where its
 // state lies, that the Limits and the daily limit of the settings hold its compaction, and that its start and end reach
-// who shows them. The decision to wake, the closed list, the Limits and Claude Code are stand-ins; the settings and the
+// who shows them; and that the first message of an automatic wake names no item the user put out of sight (worfy-polish 446). The decision to wake, the closed list, the Limits and Claude Code are stand-ins; the settings and the
 // usage ledger are the app's own, in a temporary data folder.
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsState } from '../../src/shared/agent/limits'
+import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { AssistantSessionSpec } from '../../src/main/vendors/claude/assistant-session'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 
-const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false }))
+const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false, items: [] as AttentionItem[], onWake: null as ((wake: AssistantWake) => void) | null }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-chat-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -23,9 +24,10 @@ vi.mock('electron', () => ({
   shell: {},
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
+vi.mock('../../src/main/assistant/core/app', async (original) => ({ ...(await original<object>()), appAttentionCore: () => ({ items: (scope: string | null) => (scope === null ? app.items : []) }) }))
 vi.mock('../../src/main/assistant/actions/app', () => ({ startClosedList: () => () => undefined }))
 vi.mock('../../src/main/assistant/wake/app', () => ({
-  startAssistantWake: (onWake: (wake: AssistantWake) => void) => ({
+  startAssistantWake: (onWake: (wake: AssistantWake) => void) => (app.onWake = onWake, {
     escalate: () => null,
     userMessage: () => {
       const wake: AssistantWake = { type: 'wake', id: 'user-1', reason: 'user', at: Date.now(), items: [] }
@@ -54,6 +56,7 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
 }))
 
 const { appAssistant, onChatCompacting, startAssistant } = await import('../../src/main/assistant/session/app')
+const { appDuties } = await import('../../src/main/assistant/duties/app')
 const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
 const { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS } = await import('../../src/main/assistant/session/chat')
 const { appSettingsStore } = await import('../../src/main/settings/store')
@@ -65,7 +68,7 @@ let stop: (() => void) | null
 beforeEach(() => {
   // A day of its own for each test: the ledger is the app's one, and counts the wakes of the day.
   vi.useFakeTimers({ now: new Date(2026, 11, 1, 10).getTime() + ++day * DAY })
-  Object.assign(app, { limits: { windows: {} }, started: [], refused: false })
+  Object.assign(app, { limits: { windows: {} }, started: [], refused: false, items: [] })
   vi.stubEnv('WORFY_AGENT', 'real')
   stop = startAssistant({ on: () => undefined } as never)
 })
@@ -114,6 +117,20 @@ describe('the Chat of the running app', () => {
     app.limits = { windows: { five_hour: { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
     app.refused = true
     expect(await say('Hi')).toMatchObject({ outcome: 'no-answer', trouble: { kind: 'limits', until: resetsAt * 1000 } })
+  })
+
+  it('the first message of an automatic wake lists the open items worfy cannot check again, without those the user put out of sight', async () => {
+    const at = Date.now()
+    const item = (source: 'slack' | 'jira'): AttentionItem => ({ id: `${source}-item`, source, projectId: null, subject: { kind: 'message', id: `${source}-1`, label: `${source} label` }, kind: 'message', text: `text of ${source}`, startedAt: at, updatedAt: at, revision: 'r1', state: 'new', duty: `source:${source}`, events: 1 })
+    app.items = [item('slack'), item('jira')]
+    appDuties().configure('source:slack', { enabled: false })
+    app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at, items: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(app.started).toHaveLength(1)
+    expect(app.started[0]?.prompt).toContain('Open items worfy cannot re-check (1)')
+    expect(app.started[0]?.prompt).toContain('text of jira')
+    expect(app.started[0]?.prompt).not.toContain('text of slack')
+    appDuties().configure('source:slack', { enabled: true })
   })
 
   it('the daily limit of the settings holds it, and never the message', async () => {

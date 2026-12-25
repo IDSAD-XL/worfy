@@ -313,6 +313,99 @@ describe('the seven sources', () => {
     stop()
   })
 
+  describe('a cause that went away and came back, with the revision it had (worfy-polish 446)', () => {
+    const row = { repo: 'acme/app', number: 7, title: 'Fix', updatedAt: '2026-11-13T11:30:00Z', mergeStateStatus: 'BLOCKED' }
+    /** PR #7 in Needs a fix, and a function that gives the core a read with it in `group`; a `day` passes before the read. */
+    const pull = () => {
+      let snapshot: PrInboxSnapshot
+      const h = harness({})
+      h.sources.prInbox.snapshot = () => snapshot
+      const { core, stop } = installAttentionCore(h.sources)
+      const read = (group: string, mergeStateStatus = 'BLOCKED', day = 0): void => {
+        h.time.add(day * 24 * 60 * MIN)
+        snapshot = { projectId: ALPHA.id, enabled: true, viewer: 'me', readAt: '2026-11-13T12:00:00Z', groups: [{ group, rows: [{ ...row, mergeStateStatus }] }] } as unknown as PrInboxSnapshot
+        h.prChanged(ALPHA.id)
+      }
+      read('needs-fix')
+      return { core, stop, read, items: () => core.items(ALPHA.id).map((item) => [item.kind, item.state, item.events]) }
+    }
+
+    it('a PR whose job ran again and failed again needs a fix again; the same read twice is one event', () => {
+      const { core, read, items, stop } = pull()
+      core.mark(ALPHA.id, core.items(ALPHA.id)[0]!.id, 'seen')
+      // An approved PR goes to Ready once its job passed.
+      for (const [index, group] of ['waiting', 'ready'].entries()) {
+        read(group)
+        expect(items()).toEqual([['needs-fix', 'closed', index + 1]])
+        read('needs-fix')
+        read('needs-fix')
+        expect(items()).toEqual([['needs-fix', 'new', index + 2]])
+      }
+      stop()
+    })
+
+    it.each(['waiting', 'ready'])('while GitHub works out mergeability (UNKNOWN, read as %s) the item stays as the person left it', (group) => {
+      for (const state of ['new', 'seen', 'snoozed', 'dismissed'] as const) {
+        const { core, read, items, stop } = pull()
+        core.mark(ALPHA.id, core.items(ALPHA.id)[0]!.id, state)
+        read(group, 'UNKNOWN', 1)
+        expect(items()).toEqual([['needs-fix', state, 1]])
+        read('needs-fix', 'DIRTY')
+        expect(items()).toEqual([['needs-fix', state, 1]])
+        // Worked out, and no conflict: the cause is gone.
+        read('waiting', 'BLOCKED')
+        expect(items()).toEqual([['needs-fix', state === 'dismissed' ? 'dismissed' : 'closed', 1]])
+        stop()
+      }
+    })
+
+    it('an answer the user owes is no matter of mergeability: once given, the item closes, UNKNOWN or not', () => {
+      const { read, items, stop } = pull()
+      read('needs-answer', 'UNKNOWN')
+      expect(items()).toEqual([['needs-answer', 'new', 2]])
+      read('waiting', 'UNKNOWN')
+      expect(items()).toEqual([['needs-answer', 'closed', 2]])
+      stop()
+    })
+
+    it('an item the person dismissed stays so when its job fails again', () => {
+      const { core, read, items, stop } = pull()
+      core.mark(ALPHA.id, core.items(ALPHA.id)[0]!.id, 'dismissed')
+      read('waiting', 'BLOCKED', 1)
+      read('needs-fix')
+      expect(items()).toEqual([['needs-fix', 'dismissed', 2]])
+      stop()
+    })
+
+    it('a Health check row that fails, passes and fails with the same words waits again; another row whose id begins the same is no news', () => {
+      const h = harness({})
+      const { core, stop } = installAttentionCore(h.sources)
+      const report = (status: string): FirstRunReport =>
+        ({ checkedAt: '2026-11-13T12:00:00Z', checks: [['login', status], ['login-codex', 'fail']].map(([id, each]) => ({ id, group: 'Vendors', title: id, status: each, severity: 'critical', detail: 'not signed in', hint: '', command: null, actions: [] })) }) as unknown as FirstRunReport
+      const items = () => core.items(null).map((item) => [item.subject.id, item.state, item.events])
+      h.health(report('fail'))
+      h.health(report('ok'))
+      expect(items()).toEqual([['login', 'closed', 1], ['login-codex', 'new', 1]])
+      h.health(report('fail'))
+      expect(items()).toEqual([['login', 'new', 2], ['login-codex', 'new', 1]])
+      stop()
+    })
+
+    it('a Limits window that was reached, allowed and reached again before its reset waits again; the window of another name is no news', () => {
+      const h = harness({})
+      const { core, stop } = installAttentionCore(h.sources)
+      const windows = (status: string): LimitsState =>
+        ({ windows: Object.fromEntries([['seven_day', status], ['seven_day_opus', 'rejected']].map(([name, each]) => [name, { utilization: 1, resetsAt: 1_763_000_000, status: each, receivedAt: 0, source: 'sdk' }])) }) as LimitsState
+      const items = () => core.items(null).map((item) => [item.subject.id, item.state, item.events])
+      h.limits(windows('rejected'))
+      h.limits(windows('allowed'))
+      expect(items()).toEqual([['seven_day', 'closed', 1], ['seven_day_opus', 'new', 1]])
+      h.limits(windows('rejected'))
+      expect(items()).toEqual([['seven_day', 'new', 2], ['seven_day_opus', 'new', 1]])
+      stop()
+    })
+  })
+
   it('the Sessions worfy closes when it quits stay as they are: their items stay open and their conditions armed for the next start', async () => {
     const root = join(temp, 'quit-sessions')
     const h = harness({}, { root })

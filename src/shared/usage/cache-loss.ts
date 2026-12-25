@@ -84,9 +84,29 @@ function journalWait(journal: readonly JournalMark[], from: number, to: number):
   return false
 }
 
+/** The conversation a response is of: its Session's own, or one Subagent's. Each has a cache of its own. */
+export const conversationOf = (record: UsageRecord): string => `${record.session}\0${record.subagent ?? ''}`
+
+/**
+ * What cacheLosses needs of the time before `start` to judge the first response after it: of each conversation among
+ * `records` its last response before `start`, the last one that wrote to the cache when that is another (its lifetime
+ * is the cache's), and a Limits refusal after them. They belong to no total of the period.
+ */
+export function beforePeriod(records: Iterable<UsageRecord>, start: number): UsageRecord[] {
+  const last = new Map<string, { previous: UsageRecord; writer: UsageRecord | undefined; refusal: UsageRecord | undefined }>()
+  for (const record of inOrder([...records].filter((each) => each.ts < start))) {
+    const key = conversationOf(record)
+    const known = last.get(key)
+    if (!record.limitsRefused) last.set(key, { previous: record, writer: wrote(record) ? record : known?.writer, refusal: undefined })
+    else if (known !== undefined) known.refusal = record
+  }
+  return [...last.values()].flatMap(({ previous, writer, refusal }) => [...(writer === undefined || writer === previous ? [] : [writer]), previous, ...(refusal === undefined ? [] : [refusal])])
+}
+
 /**
  * The cache losses of one conversation — a main session or one Subagent, whose responses share a cache. A loss is a
- * response, not the first of the conversation, that wrote more than half of its context (isRewrite). A Limits
+ * response, not the first of the conversation, that wrote more than half of its context (isRewrite): over a period the
+ * records before it must be among `records` (beforePeriod). A Limits
  * refusal is neither a loss nor the previous response: it only marks a Limits wait. The records may come in any
  * order; they are read by time.
  */

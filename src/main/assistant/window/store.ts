@@ -1,8 +1,8 @@
 // What the Assistant's section keeps of its own (worfy-assistant ticket 14): `<WORFY_DATA_DIR>/assistant/window.json`, in
 // worfy's own data folder (ADR-0005), outside every repository — the snoozes of items, the user's likes and dislikes of
-// the Assistant's messages, the conversation, what the speech card told of when it was last closed,
-// and the last text of Summary with the names of its hidden values (worfy-polish 370). The items themselves, the duties and the proposals stay where their
-// tickets keep them (03, 07, 09); only main writes this file, through src/main/storage/json-file.ts.
+// the Assistant's messages, the conversation, what the speech card told of when it was last closed, the items a system
+// notification need not tell of again, and the last text of Summary with the names of its hidden values (worfy-polish
+// 370). The items themselves, the duties and the proposals stay where their tickets keep them (03, 07, 09); only main writes this file, through src/main/storage/json-file.ts.
 import { join } from 'node:path'
 import { z } from 'zod'
 import { conversationMessageSchema, ratingSchema } from '../../../shared/assistant/window'
@@ -43,6 +43,8 @@ export const windowStateSchema = z.object({
    * while both are the same. Absent until the first close: the card then sums up the backlog in one line.
    */
   card: z.object({ told: z.record(z.string(), z.object({ events: z.number().int().nonnegative(), urgent: z.boolean() })) }).optional(),
+  /** The ids of the items a system notification told of, or the user saw while worfy was in front (worfy-polish 446, notices.ts); those the core still has. */
+  notices: z.object({ told: z.array(z.string()) }).optional(),
   /**
    * The last text of Summary (worfy-polish 370, src/main/assistant/summary/teller.ts): with the names of the values Masking
    * hid, never the values; the moment it holds for; and the marks of the state it was written about — hashes, no text.

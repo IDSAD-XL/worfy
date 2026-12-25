@@ -327,6 +327,13 @@ function destroysWork(words) {
     if ((sub === "checkout" || sub === "restore") && !indexOnly && args.some(WIPES_ALL))
         return "`git " + sub + "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
 
+    // Changing the branch with force drops the edits git would otherwise refuse to lose. Of the short options only the
+    // ones without a value may stand before the `f` of a cluster (`-qf`): in `-bfix/x` the `f` is of a branch name. The
+    // words after `--` are paths.
+    const options = args.includes("--") ? args.slice(0, args.indexOf("--")) : args
+    if ((sub === "checkout" || sub === "switch") && options.some((a) => /^(--force|--discard-changes|-[dlmq]*f.*)$/.test(a)))
+        return "`git " + sub + "` with force throws away uncommitted edits. Without the force option git keeps them, or stops and names the files in the way."
+
     if (sub === "reset" && args.includes("--hard")) return "`git reset --hard` wipes both the index and the working tree."
 
     if (sub === "clean" && args.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a)))

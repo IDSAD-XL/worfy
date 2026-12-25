@@ -277,6 +277,56 @@ describe('the pane of an item', () => {
     await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository with the owner-check line'))
   })
 
+  describe('Open PR of a Ticket with a `Repo:` line (worfy-polish 436)', () => {
+    const PAGE = 'https://github.com/example/shop'
+    const ROOT = PROJECTS.projects[0]!.path
+    /** `repo`: the `Repo:` line; `own`: the name in the Profile of the repository the root is, among `repos`. */
+    const shown = async (repo: string, repos: string[], own: string | null = null, header: object = {}) => {
+      await view(FULL, {
+        'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: name === own ? ROOT : `/projects/clones/${name}` })) } }),
+        'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo, pr: 40, ...header }], error: null, branchErrors: [], repoUrl: PAGE } }),
+      })
+      // "Item 2 of 3": the model is read. The mode line: checks.repos is answered.
+      await waitFor(() => expect(textOf(pane())).toContain('Item 2 of 3'))
+      await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository'))
+    }
+    const opened = async (): Promise<unknown[]> => {
+      fireEvent.click(await screen.findByTestId('acceptance-open-pr'))
+      return main.calls.filter((call) => call.channel === 'shell.openExternal').map((call) => call.input)
+    }
+
+    it('of another repository than the root: no link to a PR of the root with the same number', async () => {
+      await shown('lib', ['shop', 'lib'], 'shop')
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+      expect(screen.getByTestId('acceptance-open-ticket')).toBeTruthy()
+    })
+
+    it("of the root's own repository: its PR", async () => {
+      await shown('shop', ['shop', 'lib'], 'shop')
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
+    it("of the root's own repository whose name in the Profile is not the one on GitHub: its PR", async () => {
+      await shown('shop-2', ['shop-2', 'lib'], 'shop-2')
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
+    it("of another clone that has the name the root's repository has on GitHub: no link", async () => {
+      await shown('shop', ['shop-2', 'shop'], 'shop-2')
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+    })
+
+    it('in a Project of one repository `PR: lib#40`: no link to its own PR 40', async () => {
+      await shown('lib', ['shop-2'], 'shop-2', { prs: [{ repo: 'lib', number: 40 }] })
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+    })
+
+    it('in a Project of one repository: its PR, whatever the `Repo:` line calls it', async () => {
+      await shown('storefront', ['shop-2'], 'shop-2')
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+  })
+
   it('shows the screenshot of the main branch commit the model was read from, not of the folder (worfy-results ticket 04)', async () => {
     const sha = 'b'.repeat(40)
     const line = { kind: 'screenshot', verdict: 'pass', ref: '`../evidence/03-cart.png`', platform: 'mac', copy: 'stable', sha: 'abcdef1', scrub: '2026-12-05', line: 13 } as const
@@ -382,6 +432,261 @@ describe('the decision', () => {
     expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false')
     fireEvent.click(screen.getByTestId('acceptance-send-again'))
     await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ num: 4, item: 1, verdict: 'pass', itemText: 'Check that' })]))
+  })
+})
+
+describe('a decision stays with its item (worfy-polish ticket 457)', () => {
+  const at = '2026-11-20T10:00:00.000Z'
+  const failLine = (ref: string): EvidenceItem['evidence'][number] => ({ kind: 'owner-check', verdict: 'fail', ref, platform: 'mac', copy: 'stable', sha: 'abcdef1', scrub: null, line: 12 })
+  const failed = (text = 'Check it') => item(3, 2, text, { item: evidenceItem(2, text, { state: 'failed', evidence: [failLine('2026-11-20: no badge')] }) })
+  const sentRow = item(3, 2, 'Check it', { sent: { verdict: 'fail', at, state: 'sent' } })
+  const buttons = () => ['acceptance-pass', 'acceptance-fail'].map((id) => attrOf(screen.getByTestId(id), 'aria-disabled'))
+  /** Nothing of the last decision holds the row: Pass goes, and Fail waits only for its comment, the sent one being gone. */
+  const decidable = () => {
+    expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false')
+    expect(attrOf(screen.getByTestId('acceptance-fail'), 'title')).toBe('Write what is wrong: Fail needs a comment')
+  }
+  const fail = async (words = 'No badge') => {
+    fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value: words } })
+    fireEvent.click(screen.getByTestId('acceptance-fail'))
+    await waitFor(() => expect(ownerChecks()).toHaveLength(1))
+  }
+
+  it("main's Sent mark comes before the answer of the call, then the item is Failed with no mark: Pass and Fail are active", async () => {
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    await fail()
+    act(() => main.emit('acceptance.changed', queue({ ready: [sentRow] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).toContain('Sent · waits for the line (fail)'))
+    act(() => main.emit('acceptance.changed', queue({ failed: [failed()] })))
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).not.toContain('Sent'))
+    decidable()
+  })
+
+  it('the mark of main came and went before the answer of the call: the window makes none of its own', async () => {
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    await fail()
+    act(() => main.emit('acceptance.changed', queue({ ready: [sentRow] })))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it')] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'title')).not.toBe('Sending…'))
+    decidable()
+  })
+
+  it('another item takes the number before the answer of the call: it is not Sent', async () => {
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    await fail()
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    fireEvent.click(screen.getAllByTestId('acceptance-row')[0]!)
+    await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'title')).not.toBe('Sending…'))
+    expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false')
+    expect(textOf(screen.getAllByTestId('acceptance-row')[0])).not.toContain('Sent')
+  })
+
+  it('Send again: the old Not recorded mark of main during the call is not the mark of this decision, so the window makes its own', async () => {
+    const old = { verdict: 'pass', at, state: 'not-recorded' } as const
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it', { sent: old })] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    fireEvent.click(await screen.findByTestId('acceptance-send-again'))
+    await waitFor(() => expect(ownerChecks()).toHaveLength(1))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it', { sent: old, stable: IN })] })))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it')] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).toContain('Sent · waits for the line (pass)'))
+  })
+
+  it("the window's own mark, with none of main, goes when the item's owner-check line comes, and stays on an unrelated change", async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it')] }))
+    await fail()
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).toContain('Sent · waits for the line (fail)'))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it', { stable: IN })] })))
+    await waitFor(() => expect(screen.getByTestId('acceptance-stable')).toBeTruthy())
+    expect(buttons()).toEqual(['true', 'true'])
+    act(() => main.emit('acceptance.changed', queue({ failed: [failed()] })))
+    await waitFor(decidable)
+  })
+
+  it("the window's own mark does not pass to another item that takes the number", async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it')] }))
+    await fail()
+    await waitFor(() => expect(buttons()).toEqual(['true', 'true']))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false'))
+  })
+
+  it('the item under typed words changed: the words stay on screen with the item they were for, and do not go with the new one', async () => {
+    await view(queue({ ready: [item(3, 2, '(manual) Check **it**')] }))
+    fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value: 'No badge' } })
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check')] })))
+    const kept = await screen.findByTestId('acceptance-kept-words')
+    expect(textOf(kept)).toContain('No badge')
+    expect(textOf(kept)).toContain('Item 2 changed. This comment was for “Check it”, not for this item:')
+    expect((screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value).toBe('')
+    // Fail asks for words about this item; Pass goes without the other item's.
+    expect(attrOf(screen.getByTestId('acceptance-fail'), 'title')).toBe('Write what is wrong: Fail needs a comment')
+    fireEvent.click(screen.getByTestId('acceptance-pass'))
+    await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ itemText: 'A new check', words: '' })]))
+  })
+
+  it('the first item is back under the words: they are in the field again', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it')] }))
+    fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value: 'No badge' } })
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check')] })))
+    await screen.findByTestId('acceptance-kept-words')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it')] })))
+    await waitFor(() => expect((screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value).toBe('No badge'))
+    expect(screen.queryByTestId('acceptance-kept-words')).toBeNull()
+  })
+
+  it("main's mark on an item that changed after the decision: the row says so, Pass and Fail are active, no Send again", async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it now', { sent: { verdict: 'pass', at, state: 'not-recorded', changed: true } })] }))
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).toContain('This item changed or moved after you sent pass'))
+    expect(screen.queryByTestId('acceptance-send-again')).toBeNull()
+    expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false')
+  })
+})
+
+describe('the words typed for a decision (worfy-polish ticket 448)', () => {
+  const words = () => (screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value
+  const type = (value: string) => fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value } })
+  const choose = async (row: string) => {
+    fireEvent.click(screen.getAllByTestId('acceptance-row').find((each) => each.dataset.key === row)!)
+    await waitFor(() => expect(pane().dataset.key).toBe(row))
+  }
+  const group = (name: RegExp) => screen.getByRole('button', { name })
+
+  it('stay with their item while another row is selected, and are not seen there', async () => {
+    await view(queue({ ready: [ROWS.cart, ROWS.search, item(3, 3, 'Another item of the Ticket')] }))
+    type('No badge')
+    await choose(key(4, 1))
+    expect(words()).toBe('')
+    await choose(key(3, 3))
+    expect(words()).toBe('')
+    expect(screen.queryByTestId('acceptance-kept-words')).toBeNull()
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+  })
+
+  it('stay when their group is folded and opened again', async () => {
+    await view(queue({ ready: [ROWS.cart], update: [ROWS.checkout] }))
+    type('No badge')
+    fireEvent.click(group(/Ready to check/))
+    await waitFor(() => expect(pane().dataset.key).toBe(key(5, 1)))
+    fireEvent.click(group(/Ready to check/))
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+  })
+
+  it('stay when their row went into a closed group by itself', async () => {
+    await view(queue({ ready: [ROWS.cart, ROWS.search] }))
+    type('No badge')
+    act(() => main.emit('acceptance.changed', queue({ ready: [ROWS.search], work: [ROWS.cart] })))
+    await waitFor(() => expect(pane().dataset.key).toBe(key(4, 1)))
+    fireEvent.click(group(/In work/))
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+  })
+
+  it('of one of two items with the same text do not go to the other when the first leaves the queue', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] }))
+    type('No badge')
+    await choose(key(3, 5))
+    expect(words()).toBe('')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    expect(words()).toBe('')
+    fireEvent.click(screen.getByTestId('acceptance-pass'))
+    await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ item: 5, words: '' })]))
+    // The first is back: so are its words.
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] })))
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+  })
+
+  it('do not go to an item with the same text that came after they were typed', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it')] }))
+    type('No badge')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] })))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    await waitFor(() => expect(pane().dataset.key).toBe(key(3, 5)))
+    expect(words()).toBe('')
+  })
+
+  it('go with their item to its new number, another Ticket with an item of that text or not', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it'), item(4, 1, 'Check it')] }))
+    type('No badge')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    await choose(key(3, 3))
+    expect(words()).toBe('No badge')
+    await choose(key(3, 2))
+    expect(words()).toBe('')
+    expect(textOf(screen.getByTestId('acceptance-kept-words'))).toContain('No badge')
+  })
+
+  it('are not seen on the same Epic, number and item of another Project', async () => {
+    const other = item(3, 2, ROWS.cart.item.text, { ticket: ticket(3, { projectId: 'other-0000000e', projectName: 'other' }) })
+    await view(queue({ ready: [ROWS.cart, other] }))
+    type('No badge')
+    await choose('other-0000000e\nshop\n3\n2')
+    expect(words()).toBe('')
+  })
+
+  it('go when main took the decision; words changed while it answered stay', async () => {
+    const answers: ((result: IpcResult<unknown>) => void)[] = []
+    await view(queue({ ready: [ROWS.cart, ROWS.search] }), { 'actions.ownerCheck': () => new Promise((resolve) => answers.push(resolve)) })
+    const sent: IpcResult<unknown> = { ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }
+    type('No badge ')
+    fireEvent.click(screen.getByTestId('acceptance-fail'))
+    await waitFor(() => expect(answers).toHaveLength(1))
+    await act(async () => answers[0]!(sent))
+    await waitFor(() => expect(pane().dataset.key).toBe(key(4, 1)))
+    type('Not found')
+    fireEvent.click(screen.getByTestId('acceptance-fail'))
+    await waitFor(() => expect(answers).toHaveLength(2))
+    type('Not found by its code')
+    await act(async () => answers[1]!(sent))
+    expect(words()).toBe('Not found by its code')
+    await choose(key(3, 2))
+    expect(words()).toBe('')
+  })
+
+  it('a refusal goes with its item to a new number, never to the item that took the number, nor to one with the same text', async () => {
+    const refusedRow = () => screen.queryByTestId('acceptance-row-refused')?.closest<HTMLElement>('[data-testid="acceptance-row"]')?.dataset.key
+    const refused: IpcResult<unknown> = { ok: false, error: 'actions.ownerCheck failed: The Orchestrator has no Session' }
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => refused })
+    fireEvent.click(screen.getByTestId('acceptance-pass'))
+    await waitFor(() => expect(refusedRow()).toBe(key(3, 2)))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    expect(refusedRow()).toBe(key(3, 3))
+    await choose(key(3, 2))
+    expect(textOf(screen.getByTestId('acceptance-decision'))).not.toContain('The Orchestrator has no Session')
+    await choose(key(3, 3))
+    expect(textOf(screen.getByTestId('acceptance-decision'))).toContain('The Orchestrator has no Session')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 3, 'Check it'), item(3, 5, 'Check it')] })))
+    expect(refusedRow()).toBe(key(3, 3))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    expect(refusedRow()).toBeUndefined()
+  })
+
+  it("a refusal is read in the list at its own row while another one is selected, and the words are whole; the next decision takes it away", async () => {
+    const reason = 'The Orchestrator has no Session'
+    const answers: ((result: IpcResult<unknown>) => void)[] = []
+    await view(queue({ ready: [ROWS.cart, ROWS.search] }), { 'actions.ownerCheck': () => new Promise((resolve) => answers.push(resolve)) })
+    type('No badge')
+    fireEvent.click(screen.getByTestId('acceptance-fail'))
+    await waitFor(() => expect(answers).toHaveLength(1))
+    await choose(key(4, 1))
+    await act(async () => answers[0]!({ ok: false, error: `actions.ownerCheck failed: ${reason}` }))
+    const mark = await screen.findByTestId('acceptance-row-refused')
+    expect(mark.closest<HTMLElement>('[data-testid="acceptance-row"]')?.dataset.key).toBe(key(3, 2))
+    expect([textOf(mark), attrOf(mark, 'title')]).toEqual(['Refused', reason])
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+    fireEvent.click(screen.getByTestId('acceptance-fail'))
+    await waitFor(() => expect(screen.queryByTestId('acceptance-row-refused')).toBeNull())
   })
 })
 

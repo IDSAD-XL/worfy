@@ -112,7 +112,8 @@ export const LEGACY_HARNESS_TEMPLATES: Readonly<Record<Action, string>> = {
  * request at the head worfy read, `{sha}` (worfy-pr-follow ticket 01): the skill checks the head again itself.
  * "Record owner check" is harness/skills/owner-check/SKILL.md with its seven words (worfy-acceptance ticket 03); the
  * owner's words are not a placeholder: they follow the command as a quote (src/shared/actions/render-template.ts,
- * ownerCheckState), so no template puts free text inside the command.
+ * ownerCheckState), so no template puts free text inside the command. Nor is the skill's optional last word, the hash of
+ * the item's text: ownerCheckState adds it to this command.
  */
 export const PLUGIN_HARNESS_TEMPLATES: Readonly<Record<Action, string>> = {
   shipTicket: '/worfy:ship-ticket {epic} {NN}',
@@ -425,7 +426,8 @@ export const savedProjectSettingsSchema = projectSettingsSchema.extend({
     .optional()
     .catch(undefined),
   // A level, a category or a mode this version does not know (a data folder of a later worfy, a hand edit) reads as
-  // not chosen: DEFAULT_MASKING, «Secrets», and the rest of the file stays.
+  // not chosen, and the rest of the file stays: Project settings show DEFAULT_MASKING, «Secrets». No text goes by it
+  // before a Save there: src/main/projects/settings.ts tells such a value from none (worfy-polish ticket 437).
   masking: projectSettingsSchema.shape.masking.catch(undefined),
 })
 export type SavedProjectSettings = z.output<typeof savedProjectSettingsSchema>

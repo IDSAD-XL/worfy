@@ -225,7 +225,8 @@ describe('the chat of a Product Session', () => {
   })
 
   it('the store keeps the live summary beside the transcript, not in it, and drops it at a new message and at the result', () => {
-    const id = 'narrated'
+    // A Session of its own for each run: the store outlives a repeat of the test.
+    const id = `narrated-${crypto.randomUUID()}`
     acceptAgentEvent({ sessionId: id, event: { type: 'prompt', text: 'What could we sell?' } })
     acceptAgentEvent({ sessionId: id, event: { type: 'narration', lines: ['Reads the roadmap'], first: 0 } })
     acceptAgentEvent({ sessionId: id, event: { type: 'narration', lines: ['Reads the roadmap', 'Compares prices'], first: 0 } })
@@ -420,6 +421,18 @@ describe('a queued message in the chat of a Product Session', () => {
     expect(call).toHaveBeenCalledWith('agent.queueRemove', { sessionId: 's1', id: 'q-2' })
     // The log still ends with the queue: the button stands after the last held message.
     expect(screen.getByTestId('transcript').lastElementChild?.contains(screen.getByTestId('product-queue-send'))).toBe(true)
+  })
+
+  it('«Send queued» that main refuses says why in a toast (worfy-polish ticket 448)', async () => {
+    const { invoke } = await import('../../src/renderer/ipc')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    toasts.setState({ toasts: [] })
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockImplementation(() => Promise.resolve({ ok: false, error: 'agent.queueSend failed: The Session is closed.' }) as never)
+    render(<Product events={[prompt('What could we sell?'), result(false, true)]} queued={chatQueue({ ...two, paused: true }, 'idle')} />)
+    fireEvent.click(screen.getByTestId('product-queue-send'))
+    await vi.waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['Send queued did not go through: The Session is closed.']))
+    toasts.setState({ toasts: [] })
   })
 
   it('× on a queued round of comments on quotes puts its comments back in the tray (worfy-polish ticket 102)', async () => {

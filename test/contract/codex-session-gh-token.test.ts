@@ -35,7 +35,7 @@ afterEach(async () => {
 })
 
 /** Starts a Session on the fake with `env` as worfy's environment; resolves the env the process got and the cwd asked for. */
-async function spawnedEnv(env: NodeJS.ProcessEnv, ghToken?: (cwd: string) => Promise<string | null>, log: string[] = [], failures: { cwd: string; reason: string }[] = []) {
+async function spawnedEnv(env: NodeJS.ProcessEnv, ghToken?: (cwd: string) => Promise<string | null>, log: string[] = [], failures: { cwd: string; reason: string }[] = [], errors: unknown[] = []) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-gh-'))
   roots.push(root)
   let got: NodeJS.ProcessEnv | undefined
@@ -53,7 +53,10 @@ async function spawnedEnv(env: NodeJS.ProcessEnv, ghToken?: (cwd: string) => Pro
         return child
       },
       log: (line: string) => log.push(line),
-      githubFailure: (cwd: string, reason: string) => failures.push({ cwd, reason }),
+      githubFailure: (cwd: string, reason: string, error?: unknown) => {
+        failures.push({ cwd, reason })
+        errors.push(error)
+      },
       ...(ghToken === undefined ? {} : { ghToken: (cwd: string) => (asked.push(cwd), ghToken(cwd)) }),
     }),
   )
@@ -110,11 +113,15 @@ describe('GH_TOKEN of a Codex Session', () => {
 
   it('a token that cannot be had is a notice in the Session with «Open Health check», and the GitHub access row of its folder fails (worfy-auth-check ticket 08)', async () => {
     const failures: { cwd: string; reason: string }[] = []
-    const { handle, root } = await spawnedEnv(bare(), () => Promise.reject(new Error('no gh login for octo-user, the Project\'s GitHub account')), [], failures)
+    const error = new Error("no gh login for octo-user, the Project's GitHub account")
+    const errors: unknown[] = []
+    const { handle, root } = await spawnedEnv(bare(), () => Promise.reject(error), [], failures, errors)
     const notice = await firstNotice(handle)
     expect(notice).toMatchObject({ type: 'notice', kind: 'notification', action: 'open-health-check' })
     expect(notice.text).toBe("GitHub is not available to this Session: no gh login for octo-user, the Project's GitHub account. gh and git push in it run without the Project's GitHub account.")
     expect(failures).toEqual([{ cwd: root, reason: "no gh login for octo-user, the Project's GitHub account" }])
+    // The error itself tells the app which step helps (test/contract/github-account-unread.test.ts).
+    expect(errors).toEqual([error])
   })
 
   it('a token that gh let slip into the reason reaches neither the notice, the log nor the Health check row', async () => {

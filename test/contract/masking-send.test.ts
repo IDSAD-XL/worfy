@@ -7,11 +7,12 @@
 // - every event of the Session (`prompt` and the agent's answers) carries only placeholders;
 // - the line for the model about placeholders goes with the first masked message of the Session, and only with it; also
 //   when worfy restarted between a paste and its message (worfy-polish ticket 306);
+// - another conversation of the Session, begun by /clear, has that line too, after a restart as well (ticket 427);
 // - what is typed into "Other" of a question is masked as a message is, a picked label is not;
 // - Masking off: the text reaches the driver as before, and nothing is written to the store;
 // - Autopilot (faultRun, autopilot-faults-setup.ts): the Epic's, a Ticket's and a branch's name and the Project's path
 //   in the Wave's message stay as they are although each holds a word of the own list, the key and the own word
-//   elsewhere are masked, and the run journal keeps only the masked text.
+//   elsewhere are masked, and the run journal keeps only the masked text; with settings that cannot be read no Wave goes.
 // The keys are put together from pieces when the test runs: scripts/check-personal.mjs and GitHub push protection
 // would see a whole one in the file.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
@@ -21,11 +22,12 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
-import { SessionRegistry } from '../../src/main/agent/session'
+import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
-import { MODEL_LINE } from '../../src/main/agent/session/masking'
+import { MODEL_LINE, NOT_SHOWN } from '../../src/main/agent/session/masking'
 import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
+import { projectMaskingSettings, settingsPath } from '../../src/main/projects/settings'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { typedText } from '../../src/shared/agent/attachments'
@@ -92,6 +94,7 @@ afterEach(async () => {
     await exited
   }
   children = []
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })
@@ -554,6 +557,18 @@ describe.each(['claude', 'codex'] as const)('Send as is of the input field (worf
     expect(prompts).not.toContain(KEY)
   })
 
+  it('the agent gets each spelling of an own word as it was pasted, and one placeholder for all when they stay masked (worfy-polish ticket 427)', async () => {
+    const h = harness(vendor, SECRETS)
+    const spellings = `ask ${CLIENT}, ${CLIENT.toLowerCase()} and ${CLIENT.toUpperCase()}`
+    const text = pasted(h, spellings)
+    expect(text).toBe('ask ‹WORD_1›, ‹WORD_2› and ‹WORD_3›')
+    await h.turn(() => h.session.send(text, [], { reveal: ['‹WORD_1›', '‹WORD_2›', '‹WORD_3›'] }))
+    expect(h.sent()[0]).toBe(spellings)
+    expect(JSON.stringify(h.events).toLowerCase()).not.toContain(CLIENT.toLowerCase())
+    await h.turn(() => h.session.send(text))
+    expect(h.sent()[1]).toBe(`ask ‹WORD_1›, ‹WORD_1› and ‹WORD_1›\n\n${MODEL_LINE}`)
+  })
+
   it('a queued message keeps the placeholder in the queue and its events; the driver gets the value when it goes', async () => {
     const h = harness(vendor, SECRETS)
     const text = pasted(h, `then rotate ${KEY}`)
@@ -681,6 +696,62 @@ describe.each(['claude', 'codex'] as const)('the line for the model after a rest
   })
 })
 
+describe('another conversation of the Session has the line too (worfy-polish ticket 427)', () => {
+  const lines = (h: Harness): boolean[] => h.sent().map((text) => text.includes(MODEL_LINE))
+  /** The Vendor's id of the Session, which it closes: what a Resume names. */
+  const quit = (h: Harness): string => {
+    const id = h.session.sdkId!
+    h.registry.closeAll()
+    return id
+  }
+  /** A turn of the message with KEY, /clear, which begins conversation `cleared-1`. */
+  async function cleared(): Promise<Harness> {
+    const h = harness('claude', SECRETS, 'masking-clear')
+    await h.turn(() => h.session.send(`deploy with ${KEY}`))
+    expect(h.store.lineDue({ vendor: 'claude', id: h.session.sdkId! })).toBe(false)
+    await h.turn(() => h.session.send('/clear'))
+    expect(h.session.sdkId).toBe('cleared-1')
+    return h
+  }
+
+  it('after /clear the next message with a placeholder has the line, the value its placeholder, and no later message the line', async () => {
+    const h = await cleared()
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    await h.turn(() => h.session.send(`once more ${KEY}`))
+    expect(lines(h)).toEqual([true, false, true, false])
+    expect(h.sent()[2]).toBe(`and again ${MASKED_KEY}\n\n${MODEL_LINE}`)
+    // Given in the new conversation, and so after a restart.
+    const again = harness('claude', SECRETS, SCRIPT, quit(h))
+    await again.turn(() => again.session.send(`still ${KEY}`))
+    expect(again.sent()).toEqual([`still ${MASKED_KEY}`])
+  })
+
+  it('worfy restarts right after /clear: the first message with a placeholder has the line, once', async () => {
+    const h = await cleared()
+    expect(h.store.lineDue({ vendor: 'claude', id: 'cleared-1' })).toBe(true)
+    const again = harness('claude', SECRETS, SCRIPT, quit(h))
+    await again.turn(() => again.session.send(`and again ${KEY}`))
+    await again.turn(() => again.session.send(`once more ${KEY}`))
+    expect(again.sent()).toEqual([`and again ${MASKED_KEY}\n\n${MODEL_LINE}`, `once more ${MASKED_KEY}`])
+  })
+
+  it('a message with a placeholder that begins the new conversation itself: its line counts there, and no second one goes', async () => {
+    const h = harness('claude', SECRETS, 'masking-clear')
+    await h.turn(() => h.session.send('hello, nothing hidden here'))
+    const first = h.session.sdkId!
+    await h.turn(() => h.session.send(`deploy with ${KEY}`))
+    expect(h.session.sdkId).toBe('cleared-1')
+    // The conversation before never got it: resumed one day, it has the line due.
+    expect(h.store.lineDue({ vendor: 'claude', id: first })).toBe(true)
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    expect(lines(h)).toEqual([false, true, false])
+    expect(h.store.lineDue({ vendor: 'claude', id: 'cleared-1' })).toBe(false)
+    const again = harness('claude', SECRETS, SCRIPT, quit(h))
+    await again.turn(() => again.session.send(`still ${KEY}`))
+    expect(again.sent()).toEqual([`still ${MASKED_KEY}`])
+  })
+})
+
 it('Codex refuses the turn of the message with the line and lives on: the same message sent again has the line, the next one not (worfy-polish ticket 306)', async () => {
   const h = harness('codex', SECRETS, REFUSED)
   const due = (): boolean => h.store.lineDue({ vendor: 'codex', id: h.session.sdkId ?? h.session.id })
@@ -729,5 +800,52 @@ describe.each(['claude', 'codex'] as const)('Autopilot with Masking on %s', (ven
     expect(journal).not.toContain(KEY)
     expect(journal).not.toContain(CLIENT)
     expect(h.journal(1).find((event) => event.kind === 'wave-started')).toMatchObject({ text: expect.stringContaining(`with ${MASKED_KEY}`) as unknown })
+  })
+})
+
+it('Autopilot: with a damaged settings.json of the Project the Wave does not go, and the run stops with the reason (worfy-polish ticket 427)', async () => {
+  const settingsDir = join(scratch, 'project-data')
+  const file = settingsPath(settingsDir)
+  mkdirSync(settingsDir, { recursive: true })
+  writeFileSync(file, '{"masking": {"level": "allPers')
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const words = new MaskingStore(join(scratch, 'words.json'))
+  const h = faultRun({ masking: () => projectMaskingSettings(settingsDir, PROJECT, words) })
+  expect(await h.start()).toEqual({ refusal: null })
+  await until(() => h.state().status === 'stopped', 'the run to stop', ms(10_000))
+  expect(h.messages()).toEqual([])
+  const why = /Not sent: worfy could not read the Masking settings of the Project: settings\.json was damaged and is kept as settings\.json\.unreadable-/u
+  expect(h.state()).toMatchObject({ reason: 'send-failed', message: expect.stringMatching(why) as unknown })
+})
+
+describe('Autopilot when one read of the Masking settings fails (worfy-polish ticket 427)', () => {
+  /** The error of a file another program holds for a moment. */
+  const busy = (): Error => Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' })
+
+  it.each([1, 2])('read %i alone refused by the system: the Wave goes masked, and the run sees its turn end', async (refused) => {
+    let reads = 0
+    const h = faultRun({
+      masking: () => {
+        reads += 1
+        if (reads === refused) throw busy()
+        return SECRETS
+      },
+    })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.kinds(1).includes('wave-finished'), 'Wave 1 to finish', ms(10_000))
+    expect(reads).toBeGreaterThan(refused)
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the run knows its turns by the text that went, not by a second masking of it, which may come out otherwise', async () => {
+    vi.spyOn(Session.prototype, 'agentText').mockReturnValue(NOT_SHOWN)
+    const h = faultRun({ masking: SECRETS })
+    h.launcher.autopilotGateQueue = () => Promise.resolve(`/worfy:gate-queue with ${KEY}`)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().status === 'stopped', 'the run to end after the turn of the gate queue', ms(20_000))
+    expect(h.kinds(1)).toEqual(expect.arrayContaining(['wave-finished', 'gate-queue', 'run-stopped']))
+    expect(h.journal(1).find((event) => event.kind === 'wave-started')).toMatchObject({ text: expect.stringContaining('/epic-wave') as unknown })
+    expect(h.messages().some((text) => text.includes(`/worfy:gate-queue with ${MASKED_KEY}`))).toBe(true)
   })
 })

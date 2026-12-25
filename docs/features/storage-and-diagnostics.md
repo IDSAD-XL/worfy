@@ -44,7 +44,10 @@ in the list.
 **A state file that cannot be read.** A JSON state file that does not parse or does not match its schema is not
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
 worfy starts empty. The user keeps the data to look at or restore by hand, and the app still starts. When Getting started
-decides whether a user is new, a set-aside Project list counts as an existing user.
+decides whether a user is new, a set-aside Project list counts as an existing user. A Project whose choice of
+Masking was lost with a set-aside `settings.json` sends no message until its Masking is saved again
+([Masking](masking.md), "Settings that cannot be read"). When `masking/store.json` was set aside, a Project that hides own
+words waits the same way for a Save of them.
 
 Four files are not set aside. A window position or a First run mark that cannot be read counts as missing, and the next
 write replaces it. The file with the Limits of the status line is not worfy's to move: worfy only reads it. Of the pause
@@ -62,7 +65,7 @@ Health check at once, without checking anything over the network:
 
 | Where it fails | The row | What takes it back |
 |---|---|---|
-| A Codex Session starts without GH_TOKEN of the Project's GitHub account | GitHub access of the Project, then checked again | The next check of the row |
+| A Codex Session starts without GH_TOKEN of the Project's GitHub account because its sign-in was refused (not because gh is missing or gave no answer) | GitHub access of the Project, then checked again | The next check of the row |
 | A Browser page lands on the profile's sign-in page or gets 401 | Browser profile of the Project | A page that works under that profile |
 | A Linked machine answers with another certificate; the secrets file is set aside | Linked machine | A connection, linking again, or removing the Machine |
 

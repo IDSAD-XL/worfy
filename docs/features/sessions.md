@@ -210,7 +210,8 @@ request worfy cannot match to a Subagent stops the count in the turn it was aske
 While the mark is shown, a line over the input field says `No sign of life for N min: no events, no hook, no output.` with
 two buttons. **Interrupt** is the same as the Session's own Interrupt. **Restart** interrupts the turn, waits for the old
 process to exit and starts a new one that continues the same conversation in the same Session, under the same id. The new
-process takes no message by itself, and a held queue stays held. While background tasks of the Session live, Restart does
+process takes no message by itself, and what was in the queue stays held; a message sent while Restart waits goes to the
+new process once it is up, or after the held ones. While background tasks of the Session live, Restart does
 nothing, because closing the process would end them; the line shows the reason instead of its text: `1 background task of
 this Session is still running, and a Restart would end it. Try again once it finishes.` Restart is refused for an
 unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
@@ -276,7 +277,7 @@ is removed or the file is there again.
 **Queue.** A message sent during a turn waits in a queue in main. The hint beside the send button says "Return to queue"
 then. Messages go one per turn, each after the `result` of the previous turn. The chip "N queued" opens the list, where ×
 removes a message; Esc or a click elsewhere closes the list. An Interrupt or a crash holds the queue: the list title changes to "Held after Interrupt", and nothing
-goes until "Send queued". An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
+goes until "Send queued". When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
@@ -293,19 +294,22 @@ it: no Codex Session, and no Session of a terminal or of another app. It needs t
 Interrupt: on a read-only screen it shows inactive and says why.
 
 **Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
-closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, only closes the popup and
-leaves the turn running; the next Esc in the field interrupts. Interrupt holds
-the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn.
+closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, or an ADR open beside the
+chat, only closes it and leaves the turn running; the next Esc in the field interrupts. Interrupt holds
+the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
+has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
+agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
+stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
 message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
 to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
-began. worfy does not send it again by itself. The same holds for a person's message in an Autopilot run: it stands in the
-Session the person gets back after the run. worfy's own message ("continue", the Wave command of an Autopilot run, its
-continuation after a wait) that the process had taken does not go back to the queue: a notice line says that it was
-not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
+began before the Restart. worfy does not send it again by itself. The same holds for a person's message to an Orchestrator
+at Start now, at Force stop and in an Autopilot run: it stands, held, in the Session the person gets back after the run.
+worfy's own message ("continue", the Wave command of an Autopilot run, its continuation after a wait) that the process had
+taken does not go back to the queue: a notice line says that it was not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
 An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.
@@ -413,6 +417,8 @@ labelled `codex`. Resume of such a Node, or of its history row, continues the sa
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
 **Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
+Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
+after a second, then later each time, once a minute at the most.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
 owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
@@ -496,7 +502,8 @@ time with Back and Next. The options are buttons with descriptions, or switches 
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
 refuses the call. The card has no "Always allow". What is picked and typed in the card stays until the question is answered
 or cancelled: it is there after a Subagent's window, another view or another Session, and the chat and Needs you show the
-same. A window that reloads starts the card empty.
+same. A window that reloads starts the card empty. When Masking could not check what was typed, the answer does not go, and
+the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
@@ -565,7 +572,7 @@ restart in a Session that had no turn yet, which gets another id. A placeholder 
 chosen in, also once that one gets another id; in another Session it goes to the agent as a placeholder. A field with
 nothing in it goes by the Project's settings in the next Session. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
-gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+gives the model the real value of that placeholder in this message, in every spelling the message has of it; the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
 got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
 the next Session of the Node opens the same value there: that Session took the table over ([Masking](masking.md), "The next
@@ -1135,7 +1142,7 @@ Elapsed time reads `45s`, `6m 05s`, `1h 02m`.
 it. A run resumed under the same id is shown once, by its latest call.
 
 **Hide.** "Hide" on an entry hides it, whatever its status. Its children take its place. "Hide finished" hides everything that
-has ended, and "Show hidden Subagents (N)" brings a Session's entries back. The rail says "Every Subagent is hidden" when
+has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why. The rail says "Every Subagent is hidden" when
 nothing is left. Hidden entries survive a restart, up to the latest 20 000 per Session.
 
 #### On a Linked machine

@@ -154,7 +154,13 @@ export function followAssistantRuns(window: AssistantWindow): () => void {
  */
 export function startAssistantWindow(): () => void {
   const window = appAssistantWindow()
-  const notices = new AssistantNotices({ focused: electronWindowNoteDeps.focused, show: electronWindowNoteDeps.show, reveal, allowed: () => systemNoticesOf(appSettingsStore().get()) })
+  const notices = new AssistantNotices({
+    focused: electronWindowNoteDeps.focused,
+    show: electronWindowNoteDeps.show,
+    reveal,
+    allowed: () => systemNoticesOf(appSettingsStore().get()),
+    told: { read: () => window.noticed(), write: (ids) => window.keepNoticed(ids) },
+  })
   const look = (): void => {
     try {
       notices.look(window.view())

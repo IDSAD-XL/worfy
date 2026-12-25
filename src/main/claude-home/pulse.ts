@@ -13,6 +13,10 @@
 //   anyway, as macOS drops some events of it. Each Session goes to the Project whose root or worktree holds
 //   its cwd, the deepest one when several do; the worktrees of each Project are listed again after
 //   `rootsMs` at most.
+// - Codex writes no such registry, so the busy Codex Sessions that worfy runs come from worfy's own Sessions
+//   (`busyOwn`, asked at every poll) and add to `busy` alone: they have no file and no pid to be listed in `live` with.
+//   A Claude Code Session of worfy is in the registry and comes from there only, so no Session counts twice
+//   (worfy-polish ticket 449).
 //
 // Nothing is written anywhere (ADR-0002, ADR-0005).
 import { resolve } from 'node:path'
@@ -30,6 +34,11 @@ export interface PulseSources {
   projects: () => readonly PulseProject[]
   /** Every live Session of the registry (ClaudeHomeRegistry.liveAll). */
   live: () => Promise<LiveSession[]>
+  /**
+   * The Sessions of worfy itself that are busy now and that the registry never holds: those of a Vendor that writes
+   * none (Codex; worfy-polish ticket 449). Asked at every poll: cheap, from memory.
+   */
+  busyOwn: () => readonly { readonly cwd: string }[]
   /** Whether the process of a pid has surely ended; a cheap check without the start time (processGoneNow). */
   gone: (pid: number) => boolean
   /** Equal while the registry folder is unchanged (ClaudeHomeRegistry.registryStamp). */
@@ -54,9 +63,9 @@ export const PULSE_TIMING: PulseTiming = { pollMs: 1000, recheckMs: 60_000, root
 
 export type PulseSend = (state: ProjectPulseState) => void
 
-/** The Project of each live Session: the one whose root or worktree holds its cwd, the deepest when several do. */
-export function assignSessions(projects: readonly { id: string; roots: readonly string[] }[], live: readonly LiveSession[]): Map<string, LiveSession[]> {
-  const out = new Map<string, LiveSession[]>(projects.map((project) => [project.id, []]))
+/** The Project of each Session: the one whose root or worktree holds its cwd, the deepest when several do. */
+export function assignSessions<S extends { readonly cwd: string }>(projects: readonly { id: string; roots: readonly string[] }[], live: readonly S[]): Map<string, S[]> {
+  const out = new Map<string, S[]>(projects.map((project) => [project.id, []]))
   for (const session of live) {
     let best: { id: string; depth: number } | null = null
     const cwd = session.cwd.normalize('NFC')
@@ -144,8 +153,14 @@ export class ProjectPulseHub {
     this.roots.clear()
   }
 
+  /** Equal while the registry and worfy's own busy Sessions that it does not hold are unchanged. */
+  private async stampNow(): Promise<string> {
+    const registry = await this.sources.stamp()
+    return JSON.stringify([registry, ...this.sources.busyOwn().map(({ cwd }) => cwd)])
+  }
+
   /**
-   * One poll: a read when the registry changed; while a Session is live, also when one of its processes ended or
+   * One poll: a read when the registry or a busy Session of worfy's own changed; while a Session is live, also when one of its processes ended or
    * the last read is `recheckMs` old.
    */
   private async tick(): Promise<void> {
@@ -158,13 +173,14 @@ export class ProjectPulseHub {
     try {
       let stamp: string
       try {
-        stamp = await this.sources.stamp()
+        stamp = await this.stampNow()
       } catch (error) {
         console.error('[pulse] the registry of live Sessions could not be listed', error)
         return
       }
       const pids = this.state?.projects.flatMap((project) => project.live.map((session) => session.pid)) ?? []
-      const due = pids.length > 0 && (this.timing.now() - this.readAt >= this.timing.recheckMs || pids.some((pid) => this.sources.gone(pid)))
+      const old = this.timing.now() - this.readAt >= this.timing.recheckMs
+      const due = (old && (pids.length > 0 || this.sources.busyOwn().length > 0)) || pids.some((pid) => this.sources.gone(pid))
       if (stamp !== this.stamp || due) await this.refresh(stamp)
     } finally {
       this.ticking = false
@@ -207,10 +223,12 @@ export class ProjectPulseHub {
     const generation = this.generation
     this.reads += 1
     let live: LiveSession[]
+    let busyOwn: ReturnType<PulseSources['busyOwn']>
     let at: string | null
     try {
       // The stamp first: a change after it is seen by the next poll.
-      at = stamp ?? (await this.sources.stamp())
+      at = stamp ?? (await this.stampNow())
+      busyOwn = this.sources.busyOwn()
       live = await this.sources.live()
     } catch (error) {
       console.error('[pulse] the registry of live Sessions could not be read', error)
@@ -223,10 +241,11 @@ export class ProjectPulseHub {
     // The last subscriber left meanwhile: what was read is not watched from here on, so the next one reads afresh.
     if (generation !== this.generation) return
     const sessions = assignSessions(withRoots, live)
+    const ownSessions = assignSessions(withRoots, busyOwn)
     const next: ProjectPulseState = {
       projects: withRoots.map(({ id }): ProjectPulse => {
         const own = sessions.get(id) ?? []
-        return { projectId: id, live: own, busy: own.filter((session) => session.status === 'busy').length }
+        return { projectId: id, live: own, busy: own.filter((session) => session.status === 'busy').length + (ownSessions.get(id)?.length ?? 0) }
       }),
     }
     this.stamp = at

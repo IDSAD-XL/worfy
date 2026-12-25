@@ -6,6 +6,7 @@
 // The account step (worfy-accounts ticket 05, owner's decisions 5 and 14): which Vendors "Add project" asks an account
 // of — those with two accounts or more on the Machine of the Project (`projects.accounts.choices`); none while each
 // Vendor has one, and then nothing new is shown.
+import { firstVendorAccountId } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 
 /** A Vendor with the accounts to choose from, as `projects.accounts.choices` answers it. */
@@ -18,6 +19,20 @@ export interface AccountChoice {
 /** The Vendors of `choices` with two accounts or more, in their order. */
 export function accountsToChoose(choices: { vendors: readonly AccountChoice[] }): AccountChoice[] {
   return choices.vendors.filter((each) => each.accounts.length >= 2)
+}
+
+/** The Vendor accounts of a Project in Project settings: those it uses, as main last said, and those picked in the fields. */
+export interface ProjectAccounts {
+  used: Partial<Record<VendorId, string>>
+  picked: Partial<Record<VendorId, string>>
+}
+
+/** The account the Project uses for `vendor`: the first without one named. */
+export const usedAccount = ({ used }: ProjectAccounts, vendor: VendorId): string => used[vendor] ?? firstVendorAccountId(vendor)
+
+/** The Vendors whose picked account is not the one the Project uses: only "Change account" applies it. */
+export function unappliedAccounts(accounts: ProjectAccounts): VendorId[] {
+  return (Object.keys(accounts.picked) as VendorId[]).filter((vendor) => accounts.picked[vendor] !== usedAccount(accounts, vendor))
 }
 
 type Listener = () => void

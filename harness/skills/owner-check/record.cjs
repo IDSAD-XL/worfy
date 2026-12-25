@@ -1,0 +1,119 @@
+// Records the owner's decision on a manual item of a ticket: the block "owner-check: record the decision" of
+// SKILL.md beside this file runs it with the words that skill names, in their order. A file and not `node -e`: bash
+// on Windows cuts a command off after about 8,000 characters.
+const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process")
+const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date] = process.argv.slice(2)
+const { parseDoneSection, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
+const privacy = require(path.join(root, "lib", "privacy.cjs"))
+const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
+const stop = (why) => { console.log(`refused: ${why}`); process.exit(1) }
+const script = (name, args) => cp.execFileSync(process.execPath, [path.join(root, "bin", name), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+if (!["pass", "fail"].includes(verdict)) stop(`the verdict is pass or fail, got "${verdict}"`)
+if (!["mac", "windows", "linux"].includes(platform)) stop(`the platform is mac, windows or linux, got "${platform}"`)
+if (!["stable", "installed", "dev"].includes(copy)) stop(`the copy is stable, installed or dev, got "${copy}"`)
+if (sha !== "-" && !/^[0-9a-f]{7,40}$/i.test(sha)) stop(`the sha is 7 to 40 hex digits or -, got "${sha}"`)
+if (hash !== "-" && !/^[0-9a-f]{16}$/.test(hash)) stop(`the hash is 16 hex digits or -, got "${hash}"`)
+if (!/^[0-9]+$/.test(itemArg) || !/^[0-9]+$/.test(nn)) stop(`the ticket and the item are numbers, got "${nn}" and "${itemArg}"`)
+let prof
+try { prof = JSON.parse(script("profile", ["--json"])) } catch { prof = null }
+const opts = { doneSection: prof?.tickets?.done_section, manualMark: prof?.tickets?.manual_mark }
+const scratch = script("ticket", ["root"]).trim()
+const issues = (e) => path.join(scratch, e, "issues")
+const ticketFile = (e, n) => {
+    const dir = issues(e)
+    const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md") && new RegExp(`^0*${Number(n)}-`).test(f)) : []
+    return found.length === 1 ? fs.realpathSync(path.join(dir, found[0])) : null
+}
+// The item: it must be a manual item of this ticket, read by the parser `ticket evidence` reads it with.
+const itemOf = (e, n, k) => {
+    const file = ticketFile(e, n)
+    if (!file) return { why: `no single ticket ${n} in epic ${e}` }
+    const items = parseDoneSection(fs.readFileSync(file, "utf8"), opts)
+    const it = items.find((x) => x.index === k)
+    if (!it) return { why: `${e} ${n} has no item ${k}: its "done" section has ${items.length} checkbox item(s)` }
+    if (!it.manual) return { why: `item ${k} of ${e} ${n} is not a manual item: an owner check proves only a manual item` }
+    return { file, it }
+}
+const first = itemOf(epic, nn, Number(itemArg))
+if (first.why) stop(first.why)
+if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} of ${epic} ${nn} is not the item the owner decided on: its text has changed, or another item has this number now`)
+// The words: one line, no " · " (it splits the fields), personal data replaced by a stand-in.
+let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
+words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
+const STAND_IN = { "home-path": "<home>", host: "<host>", "tailscale-ip": "<ip>", uuid: "<uuid>", email: "<email>", token: "<token>", deny: "<private>" }
+const privacyOptions = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+const replaced = []
+for (const f of privacy.findings(words, privacyOptions).reverse()) {
+    let start = f.index
+    // A home folder path goes whole up to the user name: the root, the home folder and the name become <home>.
+    if (f.rule === "home-path") while (start > 0 && !/[\s"`(<]/.test(words[start - 1])) start--
+    words = words.slice(0, start) + (STAND_IN[f.rule] || "<private>") + words.slice(f.index + f.length)
+    replaced.push(f.rule)
+}
+const left = privacy.findings(words, privacyOptions)
+if (left.length) stop(`the owner words still hold personal data after the stand-ins (${left.map((f) => f.rule).join(", ")}): rewrite them`)
+if (replaced.length) console.log(`owner words: replaced by a stand-in: ${[...new Set(replaced)].join(", ")}`)
+const ref = `${date}: ${words || `${verdict}, no words`}`
+const done = new Set()
+// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
+const record = (e, n, k, lineRef) => {
+    const key = `${e}/${Number(n)}/${k}`
+    if (done.has(key)) return
+    done.add(key)
+    const { file, it, why } = itemOf(e, n, k)
+    if (why) return console.log(`note: not recorded: ${why}`)
+    if (it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy))
+        console.log(`already recorded: ${e} ${n} item ${k}, owner-check ${verdict}, nothing added`)
+    else {
+        const args = ["evidence", e, n, String(k), "owner-check", verdict, "--ref", lineRef, "--platform", platform, "--copy", copy]
+        if (sha !== "-") args.push("--sha", sha)
+        try { process.stdout.write(script("ticket", args)) } catch (err) {
+            process.stdout.write(String(err.stdout || "")); process.stderr.write(String(err.stderr || "")); process.exit(err.status || 1)
+        }
+    }
+    if (verdict !== "pass") return
+    const text = fs.readFileSync(file, "utf8")
+    const now = parseDoneSection(text, opts).find((x) => x.index === k)
+    if (!now.checked) {
+        const lines = text.split("\n")
+        lines[now.line - 1] = lines[now.line - 1].replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[ \]/, (m, lead) => `${lead}[x]`)
+        fs.writeFileSync(file, lines.join("\n"))
+        console.log(`[x] ${e} ${n} item ${k}`)
+    }
+    // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
+    const lines = text.split(/\r?\n/)
+    const end = lines.findIndex((l) => /^## /.test(l))
+    const src = lines.slice(0, end < 0 ? lines.length : end).map((l) => /^Source: owner-check fail \S+ of (\S+) (\d+), item (\d+)/.exec(l)).find(Boolean)
+    if (!src) return
+    const from = itemOf(src[1], src[2], Number(src[3]))
+    if (from.why) return console.log(`note: the reworked item is not recorded: ${from.why}`)
+    if (from.it.text !== it.text) return console.log(`note: the reworked item ${src[3]} of ${src[1]} ${src[2]} is not recorded: its text differs from item ${k} of ${e} ${n}`)
+    record(src[1], src[2], Number(src[3]), `${ref} (rework ${e} ${n})`)
+}
+record(epic, nn, Number(itemArg), ref)
+if (verdict === "fail") {
+    // The rework ticket: same epic, next free number, no blockers, the same manual item with its needs line.
+    const dir = issues(epic)
+    const nnPad = String(Number(nn)).padStart(2, "0")
+    const source = `Source: owner-check fail ${date} of ${epic} ${nnPad}, item ${itemArg}`
+    const names = fs.readdirSync(dir).filter((f) => f.endsWith(".md"))
+    const there = names.find((f) => fs.readFileSync(path.join(dir, f), "utf8").split(/\r?\n/).some((l) => l === source || l.startsWith(`${source} `)))
+    if (there) { console.log(`rework ticket already there: ${there}`); process.exit(0) }
+    const next = String(Math.max(0, ...names.map((f) => Number((/^(\d+)-/.exec(f) || [])[1] || 0))) + 1).padStart(2, "0")
+    const heading = (prof?.tickets?.done_section || "## Done when").replace(/^(?!#)/, "## ")
+    const it = first.it
+    const body = [
+        `# ${next}: Rework of ${epic} ${nnPad}, item ${itemArg}`, "",
+        "Type: task", "Status: open", "Blocked by: None — can start immediately",
+        `${source} — ${path.basename(first.file)}`, "",
+        `**What to build:** the owner checked item ${itemArg} of ${epic} ${nnPad} on ${platform} ${copy} and it failed. In the words of the owner:`, "",
+        `> ${words || "(no words)"}`, "",
+        heading, "",
+        `- [ ] ${it.text}`,
+        ...(it.needs ? [`${it.indent}- needs: ${it.needs.platform}${it.needs.copy ? ` ${it.needs.copy}` : ""}`] : []), "",
+    ]
+    const name = `${next}-rework-${nnPad}-item-${itemArg}.md`
+    fs.writeFileSync(path.join(dir, name), body.join("\n"))
+    // Printed with "/" on every system: path.join would give "\" on Windows, and the owner reads the same form everywhere.
+    console.log(`rework ticket: ${epic}/issues/${name}`)
+}

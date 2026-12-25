@@ -20,6 +20,7 @@ import type { AppSettings } from '../../../shared/settings/app-settings'
 import type { AttentionCore } from '../core/attention-core'
 import type { CheckRun, CheckScheduler } from '../schedule/scheduler'
 import { mainCiAttention, mainCiId } from './main-ci'
+import { whileDutyEnabled, type DutySwitch } from './while-enabled'
 
 /** The kind of the check in the scheduler and in the settings of checks. */
 export const MAIN_CI_KIND = 'main-ci' satisfies CheckKind
@@ -121,12 +122,6 @@ export function mainCiCheck(options: MainCiCheckOptions): MainCiCheck {
   }
 }
 
-/** The duty as the check follows it: whether it is enabled, and its changes (Duties). */
-export interface MainCiDuty {
-  enabled(id: string): boolean
-  onChange(listener: () => void): () => void
-}
-
 /** Whether the check of kind `main-ci` may read (the Assistant on and the check turned on), and the changes of the settings. */
 export interface MainCiSwitch {
   enabled(): boolean
@@ -156,26 +151,20 @@ export function mainCiSwitchOf(settings: { get(): AppSettings; on(event: 'change
  * is disabled; answers the function that stops following and removes the check. Whenever the check stops being read —
  * the duty disabled, the check turned off in `setting`, the stop — what it armed is disarmed.
  */
-export function followMainCiDuty(scheduler: Pick<CheckScheduler, 'register'>, duty: MainCiDuty, check: MainCiCheck, setting?: MainCiSwitch): () => void {
-  let unregister: (() => void) | null = null
-  const follow = (): void => {
-    const enabled = duty.enabled(MAIN_CI_DUTY)
-    if (enabled && unregister === null) unregister = scheduler.register(MAIN_CI_KIND, check.run)
-    else if (!enabled && unregister !== null) {
+export function followMainCiDuty(scheduler: Pick<CheckScheduler, 'register'>, duty: DutySwitch, check: MainCiCheck, setting?: MainCiSwitch): () => void {
+  const stopCheck = whileDutyEnabled(duty, MAIN_CI_DUTY, () => {
+    const unregister = scheduler.register(MAIN_CI_KIND, check.run)
+    return () => {
       unregister()
-      unregister = null
       check.disarm()
     }
-  }
+  })
   const switchedOff = (): void => {
     if (setting?.enabled() === false) check.disarm()
   }
-  const stops = [duty.onChange(follow), ...(setting === undefined ? [] : [setting.onChange(switchedOff)])]
-  follow()
+  const stopSetting = setting?.onChange(switchedOff)
   return () => {
-    for (const stop of stops) stop()
-    unregister?.()
-    unregister = null
-    check.disarm()
+    stopSetting?.()
+    stopCheck()
   }
 }

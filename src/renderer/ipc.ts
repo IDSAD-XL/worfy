@@ -19,6 +19,7 @@ import {
   type IpcResult,
   type WorfyBridge,
 } from '../shared/ipc/channels'
+import { LINK_NO_ANSWER, NOT_KNOWN_THERE } from '../shared/ipc/linked'
 import { showToast } from './toast/toasts'
 
 // Every domain file declares its channels with their marks when it loads; loaded here, the marks
@@ -212,6 +213,23 @@ export function invokeOn<K extends InvokeName>(machine: string | null, channel: 
 /** Subscribes to `channel` of Machine `machine` (null — this Machine); returns the unsubscribe. */
 export function subscribeOn<K extends EventName>(machine: string | null, channel: K, handler: (payload: EventPayload<K>) => void): () => void {
   return clientOn(machine).subscribe(channel, handler)
+}
+
+/**
+ * The answer of a call that may take longer than the link to a Linked machine waits (worfy-polish tickets 201 and 435):
+ * each time the link stops waiting while the call goes on there, `again` asks for the end of the same one (`follow` with
+ * its id), until it answers or nobody wants the answer any more (`wanted`). An answer that is still LINK_NO_ANSWER then
+ * says that nobody wanted it, or that the worfy there is older and cannot be asked. Main keeps the answers
+ * (src/main/followed-calls.ts).
+ */
+export async function followed<T>(asked: Promise<IpcResult<T>>, again: () => Promise<IpcResult<T>>, wanted: () => boolean): Promise<IpcResult<T>> {
+  let result = await asked
+  while (!result.ok && LINK_NO_ANSWER.test(result.error) && wanted()) {
+    const next = await again()
+    if (!next.ok && NOT_KNOWN_THERE.test(next.error)) break
+    result = next
+  }
+  return result
 }
 
 /**

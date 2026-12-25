@@ -38,14 +38,22 @@ export function failureLine(check: Pick<SettingsCheck, 'kind' | 'failures' | 'ne
   return `${CHECK_LABELS[check.kind]}: ${times}, ${next}`
 }
 
+/** «Slack waits for the Limits, next check at 13:00», with the date when that is not today: a weekly window resets days later. */
+export function limitsWaitLine(check: Pick<SettingsCheck, 'kind'> & { nextAt: number }, now: number): string {
+  const date = new Date(check.nextAt)
+  const today = date.toDateString() === new Date(now).toDateString()
+  const day = today ? '' : `${date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}, `
+  return `${CHECK_LABELS[check.kind]} waits for the Limits, next check at ${day}${timeText(check.nextAt)}`
+}
 
 const REFUSALS: Record<CheckNowRefusal, string> = {
-  'not-registered': 'it does not run on this Mac',
+  'not-registered': 'its duty is turned off, or it does not run on this Mac',
   stopped: 'the checks have not started yet',
   asleep: 'the checks wait while the Mac sleeps',
   'assistant-off': 'the Assistant is off',
   'check-off': 'the check is turned off',
   running: 'it is running already',
+  limits: 'the Limits are used up',
 }
 
 /** «The Slack check did not start: the Assistant is off.» — why main started nothing on Check now. */

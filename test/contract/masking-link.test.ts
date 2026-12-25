@@ -438,6 +438,29 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     expect(leaks(b.linkedEvents)).toEqual([])
   })
 
+  // worfy-polish ticket 437.
+  it('a password in the arguments of a tool goes to the Linked machine as a placeholder the Session’s table knows, in the call and in its request', async () => {
+    const b = await started()
+    const input = { user: 'app', login: { password: 'kestrel-mews-9' } }
+    const hidden = { user: 'app', login: { password: '‹PASSWORD_1›' } }
+    b.sink()(SESSION.id, { type: 'tool_use', id: 't1', name: 'mcp__db__connect', input, parentToolUseId: null })
+    b.sink()(SESSION.id, { ...(permission as Extract<OpenRequestEvent, { type: 'permission_request' }>), toolName: 'mcp__db__connect', input })
+    expect(eventsOf(b.windowEvents)).toMatchObject([{ input }, { input }])
+    expect(eventsOf(b.linkedEvents)).toMatchObject([{ input: hidden }, { input: hidden }])
+    expect(valuesNow()).toMatchObject({ '‹PASSWORD_1›': 'kestrel-mews-9' })
+    // Known from then on, wherever it stands.
+    b.sink()(SESSION.id, says('connected with kestrel-mews-9'))
+    expect(eventsOf(b.linkedEvents).at(-1)).toEqual(says('connected with ‹PASSWORD_1›'))
+  })
+
+  it('a password around a word of the Project’s list the Session’s table has goes to the Linked machine whole', async () => {
+    const b = await started()
+    b.answers.ownWords = ['Acme']
+    b.sink()(SESSION.id, says('for Acme'))
+    b.sink()(SESSION.id, { type: 'tool_result', toolUseId: 't1', content: 'DB_PASSWORD=Acme-2024-prod', isError: false, parentToolUseId: null })
+    expect(eventsOf(b.linkedEvents)).toMatchObject([{ text: 'for ‹WORD_1›' }, { content: 'DB_PASSWORD=‹PASSWORD_1›' }])
+  })
+
   it('keeps the ids a Linked machine answers with and worfy’s own words, though a person hid the same words by hand', async () => {
     const store = new MaskingStore(file)
     const table = store.table(SESSION)
@@ -699,6 +722,20 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       ])
     })
 
+    it('goes unmasked by «Send as is» of a window here, and never by one of a Linked machine (worfy-polish ticket 437)', async () => {
+      const b = await started()
+      b.answers.requests = [question]
+      const asIs = { ...typed(`use ${KEY}`), asIs: true as const }
+      expect(await b.linked('agent.answerQuestion', asIs)).toMatchObject({ ok: false })
+      expect(b.answered).toEqual([])
+      expect((await b.window('agent.answerQuestion', typed(`use ${KEY}`))).ok).toBe(true)
+      expect((await b.window('agent.answerQuestion', asIs)).ok).toBe(true)
+      expect(b.answered).toEqual([
+        { requestId: 'q1', picks: [{ selected: [], other: expect.stringMatching(/^use ‹API_KEY_\d+›$/u) }] },
+        { requestId: 'q1', picks: [{ selected: [], other: `use ${KEY}` }] },
+      ])
+    })
+
     it('a value the question does not hold reaches the agent masked, and one it holds as the agent wrote it (worfy-polish ticket 290)', async () => {
       const b = await started()
       b.answers.requests = [question]
@@ -789,6 +826,24 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
         expect(JSON.stringify(answer)).not.toContain(TOKEN)
       }
       expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki']])
+    })
+
+    it('the end of an action asked for again from a Linked machine is masked too, also of an action not known there', async () => {
+      const { b, got } = await withServers('acme-jira', 'wiki')
+      const actionId = '11111111-1111-4111-8111-111111111111'
+      const first = await b.linked('agent.mcpAction', { sessionId: SESSION.id, name: '‹WORD_1›-jira', action: 'sign-in', actionId })
+      const end = await b.linked('agent.mcpAction', { sessionId: SESSION.id, actionId, follow: true })
+      expect(end).toEqual(first)
+      expect(JSON.stringify(end)).toContain(`did not start: used ${keyPlaceholder}`)
+      const unknown = await b.linked('agent.mcpAction', { sessionId: SESSION.id, actionId: '22222222-2222-4222-8222-222222222222', follow: true })
+      for (const answer of [end, unknown]) {
+        expect(answer).toMatchObject({ ok: true, value: { servers: [{ name: '‹WORD_1›-jira' }, { name: 'wiki' }] } })
+        expect(JSON.stringify(answer)).not.toMatch(/acme/iu)
+        expect(leaks([answer])).toEqual([])
+        expect(JSON.stringify(answer)).not.toContain(TOKEN)
+      }
+      expect(got).toEqual([['acme-jira']])
+      expect(await b.window('agent.mcpAction', { sessionId: SESSION.id, actionId, follow: true })).toMatchObject({ ok: true, value: { servers: [{ name: 'acme-jira' }, { name: 'wiki' }] } })
     })
 
     it('from a window goes by the names as they are, and so does the answer', async () => {

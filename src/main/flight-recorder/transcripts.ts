@@ -52,9 +52,10 @@ import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { LostFact, TurnFact, WaveFact, WorkFact } from '../../shared/flight-recorder/facts'
-import { SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
+import { PROMPT_LEAD_MS, SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
 import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { beforePeriod } from '../../shared/usage/cache-loss'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { newestFirst } from '../claude-home/newest-copy'
@@ -70,11 +71,6 @@ type Iso = string
 
 /** How far the prompt of a Wave may lie from its `wave-started` for the search by text. */
 export const WAVE_SLACK_MS = 60_000
-/**
- * How long before its `wave-started` a Wave's own records may begin: worfy writes the line just
- * after it sends the prompt (29 ms in the night Run). Longer would take in the end of the Wave before.
- */
-export const PROMPT_LEAD_MS = 5_000
 /**
  * How many files are read at once. A step of a live Run waits mostly on the reads of the Subagents'
  * files (a hundred in a long Run), not on its own work: read one after the other, they took most of it.
@@ -138,6 +134,8 @@ export interface RunTranscripts {
   lost: LostFact[]
   /** The model responses of the Run's Claude Code transcripts within its Waves, in time order, each once. */
   usage: UsageRecord[]
+  /** What the search for cache losses needs of their conversations before the Run's Waves (beforePeriod); in no total. */
+  earlier: UsageRecord[]
 }
 
 const missing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
@@ -446,8 +444,10 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
     const parse = new TranscriptParse().appendEntries(read.get(session)!)
     const inside = (at: Iso) => ms(at) >= window.start && ms(at) <= window.end
     const subagents = new Map<string, { meta: unknown; parse: SubagentParse }>()
+    // A spawn that failed names its Subagent by the call's id (codex/history.ts, subagentEvents): there is no such thread.
+    const calls = new Set(read.get(session)!.flatMap(({ event }) => (event.type === 'subagent' && event.taskId === event.toolUseId ? [event.taskId] : [])))
     for (const id of parse.agentIdsIn(inside)) {
-      const entries = await entriesOf(id)
+      const entries = calls.has(id) ? null : await entriesOf(id)
       if (entries !== null) subagents.set(id, { meta: null, parse: new SubagentParse().appendEntries(entries) })
     }
     const facts = parse.facts({ session, epic: run.epic, tickets, subagents, inside })
@@ -455,7 +455,7 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
     turns.push(...facts.turns)
   }
   placeByWorktree(work)
-  return { work, turns, lost, usage: [] }
+  return { work, turns, lost, usage: [], earlier: [] }
 }
 
 /** The facts of the transcripts of a Run. */
@@ -558,6 +558,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   const work: WorkFact[] = []
   const turns: TurnFact[] = []
   const usage: UsageRecord[] = []
+  const earlier: UsageRecord[] = []
   for (const [session, window] of windows) {
     const dir = dirOf.get(session) ?? dirs[0] ?? ''
     const file = join(dir, `${session}.jsonl`)
@@ -566,6 +567,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     const { files: subagents, usage: ofSubagents } = await subagentFiles(dir, session, parse.agentIdsIn(inside), readLines, parses)
     const responses = oneList([parses.responsesOf(file, read.get(session)!, { session, subagent: null }), ...ofSubagents])
     usage.push(...responses.filter((record) => record.ts >= window.start && record.ts <= window.end))
+    earlier.push(...beforePeriod(responses, window.start))
     const facts = parse.facts({ session, epic: run.epic, tickets, subagents, inside })
     const placed = await inParallel(
       facts.work,
@@ -578,5 +580,5 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
 
   placeByWorktree(work)
   parses.settle()
-  return { work, turns, lost, usage: oneList([usage]) }
+  return { work, turns, lost, usage: oneList([usage]), earlier }
 }

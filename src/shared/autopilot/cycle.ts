@@ -16,7 +16,9 @@
 // is sent, unless there is none or it is the very Wave just finished (`no-progress`). With none
 // ready, the run stops with `blocked-tickets` when blocked or status-less Tickets have all their
 // blockers done (they would be the Wave if they were open; ADR-0033), else with `no-ready-wave`;
-// the same holds at the start of the run.
+// the same holds at the start of the run. A Wave asked and held back at its boundary (the Start window, the budget) is
+// asked again once the wait is over (`wait-over`), on a fresh read: hours may have passed, and with nothing left to send
+// the run ends as after a finished Wave (worfy-polish ticket 444).
 //
 // Waves are counted per cycle from 1: `wave` is the cycle's count, not the Wave number of the Epic's
 // plan. A run over a queue of Epics starts a cycle for each Epic, so its count starts again at 1 with
@@ -193,6 +195,11 @@ export type CycleEvent =
    * the last Stop of this Epic interrupted (`resume`): those still in work go into the first Wave.
    */
   | { type: 'start'; tickets: readonly CycleTicket[]; resume?: readonly number[] }
+  /**
+   * The wait before the asked Wave is over (the Start window, the budget; run.ts, boundaryResume): the Tickets of a
+   * fresh read, and those the Wave takes along (`resume`, as in `start`; a continuation's Tickets are among them).
+   */
+  | { type: 'wait-over'; tickets: readonly CycleTicket[]; resume: readonly number[] }
   /** "Run wave" went to the Orchestrator for these Tickets. */
   | { type: 'wave-sent'; tickets: number[] }
   /** "Run wave" could not be sent (the template fails, the Orchestrator is gone). */
@@ -352,6 +359,14 @@ function followWork(state: CycleState, tickets: readonly CycleTicket[]): CycleSt
   return state.stopping ? { ...state, inWork: inWorkOf(state, tickets, state.tickets) } : state
 }
 
+/**
+ * The Tickets of the next Wave by a fresh read, in number order: the ready ones and, still in work, those of `resume`
+ * and the ones given back by Checked, include.
+ */
+function nextWave(state: CycleState, tickets: readonly CycleTicket[], resume: readonly number[] = []): number[] {
+  return [...new Set([...readyNums(state, tickets), ...resumedTickets(tickets, state.epic, resumeOf(state, [...resume, ...(state.included ?? [])]))])].sort((a, b) => a - b)
+}
+
 /** The graceful Stop: at once where nothing is under way, else `stopping` (worfy-week ticket 18). */
 function gracefulStop(state: CycleState, tickets: readonly CycleTicket[]): CycleStep {
   if (state.stopping) return stay(state)
@@ -466,7 +481,7 @@ function evaluate(state: CycleState, tickets: readonly CycleTicket[]): CycleStep
     return stay({ ...state, phase: 'settling', holding })
   }
   const finished: CycleEffect = { kind: 'wave-finished', wave: state.wave, tickets: state.tickets }
-  const next = [...new Set([...readyNums(state, tickets), ...resumedTickets(tickets, state.epic, resumeOf(state, state.included ?? []))])].sort((a, b) => a - b)
+  const next = nextWave(state, tickets)
   if (next.length === 0) return nothingReady(state, tickets, [finished])
   if (sameSet(next, state.tickets)) return ladder(state, state.tickets, 'no-progress', [finished])
   return { state: { ...state, phase: 'sending' }, effects: [finished, { kind: 'send-wave' }] }
@@ -492,8 +507,15 @@ export function step(state: CycleState, event: CycleEvent): CycleStep {
       return stop(state, 'session-closed')
     case 'start':
       if (state.phase !== 'starting') return stay(state)
-      if (resumedTickets(event.tickets, state.epic, resumeOf(state, [...(event.resume ?? []), ...(state.included ?? [])])).length === 0 && readyNums(state, event.tickets).length === 0) return nothingReady(state, event.tickets)
+      if (nextWave(state, event.tickets, event.resume).length === 0) return nothingReady(state, event.tickets)
       return { state: { ...state, phase: 'sending' }, effects: [{ kind: 'send-wave' }] }
+    case 'wait-over': {
+      if (state.phase !== 'sending') return stay(state)
+      const next = nextWave(state, event.tickets, event.resume)
+      // None of the Tickets to continue is left to send: what goes now is a Wave as any other, and no stop names them.
+      const asked = state.asked?.kind === 'continue' && !event.resume.some((num) => next.includes(num)) ? unask(state) : state
+      return next.length === 0 ? nothingReady(asked, event.tickets) : { state: asked, effects: [{ kind: 'send-wave' }] }
+    }
     case 'wave-sent': {
       if (state.phase !== 'sending') return stay(state)
       const wave = state.wave + 1

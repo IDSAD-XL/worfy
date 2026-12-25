@@ -23,8 +23,9 @@
 // - the 7-day window of `<WORFY_DATA_DIR>/limits.json`: U, its reset and when it was read.
 //
 // The window is that of the Project's Claude Code account (worfy-accounts ticket 07; owner's decision 9): U comes from
-// that account's Limits file (limitsFileOf), only the other folders of that account are read for W, and the Assistant's
-// calls count only for the first account, which the Assistant goes through. A Machine with one account reads as before.
+// that account's Limits file (limitsFileOf), only the folders of that account are read for W — the Project's own
+// transcripts there too (worfy-polish ticket 455) —, and the Assistant's calls count only for the first account, which
+// the Assistant goes through. A Machine with one account reads as before.
 //
 // The calibration (estimateShare of share-estimate.mjs) divides U by the weight W of every Claude response of this
 // Machine from the window start to the moment U was read: the Project's, the other folders' and the Assistant's calls.
@@ -49,7 +50,7 @@ import { limitsStateSchema, type LimitsState } from '../../shared/agent/limits'
 import { usageLedgerSchema, type UsageLedger } from '../../shared/assistant/budget'
 import { resolveAgentBindings } from '../../shared/binding/agents'
 import type { BindingWorkflow } from '../../shared/binding/resolve'
-import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
+import { journalFacts, runGoesOn, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { RunFacts } from '../../shared/flight-recorder/spans'
 import { agentKey, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
 import type { LedgerCacheView, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
@@ -66,10 +67,10 @@ import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
 import { dataRoot } from '../storage/paths'
-import { claudeHomeFolders, claudeHomes, type VendorHome } from '../storage/vendor-homes'
+import { claudeHomeFolders, type VendorHome } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
-import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
+import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, UNREAD_PAUSE_MS, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
 import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCanvasSession, type LedgerQuestion, type LedgerRun, type LedgerSession, type LedgerTranscripts } from './ledger-view'
 import { appLiveUsage, type LiveUsage } from './live'
 import { otherProjectsCache, readOtherProjectsUsage } from './other-projects'
@@ -191,6 +192,10 @@ interface KeptRun {
   journal: JournalRead
   /** The Run as the ledger reads it, once a read needed it: of one that is over. */
   run: LedgerRun | null
+  /** The threads of a Run on another Vendor its history did not give when `run` was read, the one tried longest ago first. */
+  unread: string[]
+  /** When a thread of `unread` was last asked for in vain (runOf, askAgain): the Run tried longest ago is next. */
+  failedAt: number
 }
 
 /** The Journal lines a cache loss reads: a wait for the Limits. */
@@ -202,6 +207,16 @@ const plainCanvas = (canvas: readonly CanvasSession[]): CanvasSession[] => canva
 const ledgerCanvas = (canvas: readonly LedgerCanvasSession[]): LedgerCanvasSession[] => canvas.map(({ id, title, hidden, orchestrator }) => ({ id, title, hidden, orchestrator }))
 /** A Run with no facts of its transcripts, for a question that reads none. */
 const withoutFacts = (run: LedgerRun): LedgerRun => ({ ...run, facts: { ...run.facts, work: [], turns: [], lost: [] } })
+
+/** `history`, its read putting the id of each Session it does not give into `unread`. */
+const noting = (history: HistoryPart, unread: string[]): Pick<HistoryPart, 'list' | 'read'> => ({
+  list: (cwd) => history.list(cwd),
+  read: (id, cwd) =>
+    history.read(id, cwd).catch((error: unknown) => {
+      unread.push(id)
+      throw error
+    }),
+})
 
 /** A JSON file of worfy's data folder as `schema` reads it; null when it is not there or does not parse. */
 async function readData<T>(file: string, parse: (value: unknown) => { success: true; data: T } | { success: false }): Promise<T | null> {
@@ -242,6 +257,8 @@ export class LedgerService {
   private readonly asked = new Map<string, string>()
   /** The transcripts of the Runs, read in this thread when there is no index. */
   private readonly runReads: RunReads
+  /** When a thread its history did not give was last asked for again in vain (askAgain); -Infinity once one came. */
+  private retriedAt = -Infinity
   /** The reads going on, by what they read: a read of the same while one goes on gets its answer. */
   private readonly pending = new Map<string, Promise<unknown>>()
 
@@ -277,24 +294,30 @@ export class LedgerService {
 
   /**
    * The window the Project's share is of (worfy-accounts ticket 07): the Limits file of its Claude Code account, the
-   * Claude Code folders of that account — only their other Sessions share the window —, and the Assistant's calls only
-   * when the account is the first, the one the Assistant goes through.
+   * Claude Code folders of that account — only their Sessions share the window; none named when every folder of the
+   * Machine is its —, and the Assistant's calls only when the account is the first, the one the Assistant goes through.
    */
-  private async accountWindow(projectId: string): Promise<{ limits: Promise<LimitsState | null>; assistant: Promise<UsageLedger | null>; homes: readonly string[] }> {
+  private async accountWindow(projectId: string): Promise<{ limits: Promise<LimitsState | null>; assistant: Promise<UsageLedger | null>; homes?: readonly string[] }> {
     const data = dataRoot(this.env)
     const account = (this.options.account ?? projectSettingsAccountOf((id) => join(data, id)))(projectId, 'claude')
     const first = isFirstAccount(account)
-    const homes = (await this.homeFolders()).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
+    const all = await this.homeFolders()
+    const own = all.filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
     return {
       limits: readData<LimitsState>(join(data, limitsFileOf(account)), (value) => limitsStateSchema.safeParse(value)),
       assistant: first ? readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)) : Promise.resolve(null),
-      homes,
+      ...(own.length === all.length ? {} : { homes: own }),
     }
   }
 
   /** The Claude Code folders of the Machine with their accounts (the option `homes`). */
   private homeFolders(): Promise<readonly VendorHome[]> {
     return this.options.homes?.() ?? claudeHomeFolders(this.env)
+  }
+
+  /** The same folders without the accounts. */
+  private async folders(): Promise<string[]> {
+    return (await this.homeFolders()).map((home) => home.folder)
   }
 
   private async computeRead(projectId: string, scope: LedgerScope): Promise<LedgerView> {
@@ -313,16 +336,20 @@ export class LedgerService {
       const summary = summaries.find((item) => item.run === scope.run)
       const kept = summary === undefined ? null : await this.journalOf(projectId, summary, summaries[0]?.run, now)
       if (kept === null) throw new Error(`The Project has no Run ${scope.run}`)
+      await this.askAgain(root, [kept])
       runs.push(await this.runOf(projectId, root, kept, now))
     } else {
       const bounds = periodBounds(scope.period)
+      const inPeriod: KeptRun[] = []
       for (const summary of summaries) {
         if (Date.parse(summary.startedAt) >= bounds.end) continue
         // A Run is dropped by its Journal's dates before its transcripts are read.
         const kept = await this.journalOf(projectId, summary, summaries[0]?.run, now)
         if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
-        runs.push(await this.runOf(projectId, root, kept, now))
+        inPeriod.push(kept)
       }
+      await this.askAgain(root, inPeriod)
+      for (const kept of inPeriod) runs.push(await this.runOf(projectId, root, kept, now))
       const history = (await this.options.codex?.()) ?? null
       if (history !== null) codex = await codexPart({ root, period: scope.period, now: iso(now), canvas: plainCanvas(canvas) }, history, this.options.transcriptCache)
     }
@@ -340,7 +367,7 @@ export class LedgerService {
       live,
       codex,
       exclude: this.options.exclude?.() ?? [],
-      homes: window.homes,
+      ...(window.homes === undefined ? {} : { homes: window.homes }),
       bindings: [],
     }
     // The Bindings of the Sessions of the scope's responses, which the transcripts name; then the ledger, in the
@@ -367,7 +394,7 @@ export class LedgerService {
     const window = await this.accountWindow(projectId)
     const [canvas, limits, assistant] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant])
     const platform = this.options.platform ?? process.platform
-    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude?.() ?? [], homes: window.homes })
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude?.() ?? [], ...(window.homes === undefined ? {} : { homes: window.homes }) })
   }
 
   /**
@@ -378,16 +405,15 @@ export class LedgerService {
     if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
     const transcripts: LedgerTranscripts = {
-      claude: async (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
+      claude: async (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), await this.folders(), platform),
       others: async (input) => {
         let unreadable = 0
-        const folders = (await this.homeFolders()).map((home) => home.folder)
-        const usage = await readOtherProjectsUsage(input, { env: this.env, folders, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
+        const usage = await readOtherProjectsUsage(input, { env: this.env, folders: await this.folders(), platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
         return { usage, unreadable }
       },
       run: (source) => this.runReads.read(source, platform),
-      sessionFiles: async (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
-      runFile: async (root, session) => runFile(await claudeHomes(this.env), root, session),
+      sessionFiles: async (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), await this.folders(), platform),
+      runFile: async (root, session) => runFile(await this.folders(), root, session),
     }
     return {
       readRun: async (source) => void (await this.runReads.read(source, platform)),
@@ -411,7 +437,7 @@ export class LedgerService {
     const lines = text.split('\n').filter((line) => line.trim() !== '')
     const journal = journalFacts({ run: summary.run, lines })
     if (journal === null) return null
-    const live = journal.run.stoppedAt === null && newest === summary.run && journal.epics.some((epic) => this.options.running(projectId, epic))
+    const live = runGoesOn(journal, newest === summary.run, (epic) => this.options.running(projectId, epic))
     const stoppedAt = journal.run.stoppedAt ?? (live ? null : (journal.run.lastSeenAt ?? null))
     const entry: KeptRun = {
       file: summary.file,
@@ -428,6 +454,8 @@ export class LedgerService {
         live,
       },
       run: null,
+      unread: [],
+      failedAt: 0,
     }
     if (live) this.runs.delete(summary.file)
     else this.runs.set(summary.file, entry)
@@ -435,8 +463,39 @@ export class LedgerService {
   }
 
   /**
+   * Asks the history again for a thread it did not give of each of these Runs, and lets go the read of a Run it gives one
+   * of now, so runOf reads that Run anew. One after another, the Run tried longest ago first, and only until a try fails,
+   * which ends them for UNREAD_PAUSE_MS: each starts a `codex app-server`, so while Codex does not answer they cost one
+   * a minute for all the Runs (worfy-polish ticket 449), and a thread it can never give keeps no other Run waiting.
+   */
+  private async askAgain(root: string, runs: readonly KeptRun[]): Promise<void> {
+    const start = this.now()
+    const failed = runs.filter((kept) => kept.unread.length > 0 && start - kept.failedAt >= UNREAD_PAUSE_MS).sort((a, b) => a.failedAt - b.failedAt)
+    const codex = failed.length === 0 ? null : ((await this.options.codex?.()) ?? null)
+    if (codex === null) return
+    for (const kept of failed) {
+      const [thread] = kept.unread
+      if (thread === undefined) continue
+      if (this.now() - this.retriedAt < UNREAD_PAUSE_MS) return
+      // Set before the read: another read of the ledger meanwhile tries none.
+      this.retriedAt = this.now()
+      try {
+        await codex.read(thread, root)
+      } catch {
+        kept.failedAt = this.retriedAt = this.now()
+        // Last in the order of the tries.
+        kept.unread = [...kept.unread.filter((id) => id !== thread), thread]
+        return
+      }
+      this.retriedAt = -Infinity
+      kept.run = null
+    }
+  }
+
+  /**
    * A Run as the ledger reads it, made once for a Run that is over. A Claude Run's transcripts are named, not read here
    * (RunSource); a Run of another Vendor is read through its history part: without one its transcripts give nothing.
+   * The threads it did not give are asked for again (askAgain).
    */
   private async runOf(projectId: string, root: string, kept: KeptRun, now: number): Promise<LedgerRun> {
     if (kept.run !== null) return kept.run
@@ -445,10 +504,11 @@ export class LedgerService {
     const run = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor }
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
     const codex = (await this.options.codex?.()) ?? null
-    let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [] }
+    let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [], earlier: [] }
+    const unread: string[] = []
     if (claude) {
       if (live) this.asked.set(file, projectId)
-    } else if (codex !== null) read = await readRunTranscripts(run, { env: this.env, history: () => codex, ...(this.options.platform ? { platform: this.options.platform } : {}) })
+    } else if (codex !== null) read = await readRunTranscripts(run, { env: this.env, history: () => noting(codex, unread), ...(this.options.platform ? { platform: this.options.platform } : {}) })
     const facts: RunFacts = {
       run: { ...journal.run, live },
       now: iso(now),
@@ -462,11 +522,14 @@ export class LedgerService {
       lost: read.lost,
       orchestratorMarks: journal.orchestratorMarks,
     }
+    kept.unread = unread
+    kept.failedAt = this.now()
     kept.run = {
       // A live Run is read anew by every read of the ledger; one that is over, when its Journal changes.
       source: claude ? { file, version: ++named, live, run } : null,
       facts,
       usage: read.usage,
+      earlier: read.earlier,
       marks: kept.journal.marks,
       sessions: [...kept.journal.sessions],
       track: kept.journal.track,

@@ -40,7 +40,7 @@ import { isShadowDecision } from '../../shared/autopilot/auto-approval-summary'
 import { isRunId, journalFileName, parseJournal } from '../../shared/autopilot/journal'
 import type { CrossMachineGate } from '../../shared/flight-recorder/from-github'
 import { githubFacts, githubNoAnswer, type GithubFacts } from '../../shared/flight-recorder/from-github'
-import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
+import { journalFacts, runGoesOn, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { LostFact, RunFacts, StageEventFact, Timeline } from '../../shared/flight-recorder/spans'
 import { applyTimeline, type TimelinePatch } from '../../shared/flight-recorder/patch'
 import { diffRunView, type RunAutoApproval, type RunGithub, type RunListItem, type RunPatch, type RunView } from '../../shared/ipc/runs'
@@ -79,6 +79,8 @@ export interface RunProfile {
   /** `github.account`; null when the Profile names none (`accountReason` says why). */
   account: string | null
   accountReason: string | null
+  /** Why `account` could not be read; gh is then not asked, and GitHub counts as not answered for this reason. Absent when it was read. */
+  accountUnread?: string
   /** `cross_machine_gate`: the label and report heading of the Wait `other-machine`; null without one. */
   crossMachineGate: CrossMachineGate | null
   /** Why the values above are defaults: the Profile could not be read. Null when it was. */
@@ -381,12 +383,9 @@ export class FlightRecorder {
     this.sync()
   }
 
-  /**
-   * A Run goes on: its Journal has no run-stopped, it is the Project's newest, and Autopilot works on one of its
-   * Epics — a Run over a queue is on its second Epic and later ones too (worfy-autopilot-queue ticket 18).
-   */
+  /** Whether the Run goes on (runGoesOn of from-journal.ts). */
   private isLive(projectId: string, facts: JournalFacts, newest: boolean): boolean {
-    return facts.run.stoppedAt === null && newest && facts.epics.some((epic) => this.options.running(projectId, epic))
+    return runGoesOn(facts, newest, (epic) => this.options.running(projectId, epic))
   }
 
   private forget(key: string, entry: OpenRun): void {
@@ -547,7 +546,11 @@ export class FlightRecorder {
     const now = this.now()
     const live = this.isLive(projectId, journal, await this.isNewest(projectId, run))
     const end = journal.run.stoppedAt ?? (live ? null : (journal.run.lastSeenAt ?? null))
-    const profile = entry?.profile ?? (await this.options.profile(root))
+    // An open Run keeps its Profile, but one whose account could not be read only as long as an answer of GitHub.
+    const kept = entry?.profile ?? null
+    const keptAt = kept?.accountUnread === undefined ? null : (entry?.githubAt ?? null)
+    const again = keptAt !== null && now - keptAt >= GITHUB_READ_INTERVAL_MS
+    const profile = kept === null || again ? await this.options.profile(root) : kept
     // Remote `origin`, read at most once here and kept by an open Run: the marks file and the repository page ask it.
     let origin = entry?.origin
     const originOf = async (): Promise<OriginRead> => (origin ??= await this.readOrigin(root))
@@ -574,7 +577,10 @@ export class FlightRecorder {
     if (profile.mode === 'silent' || profile.finish === 'local-green') {
       githubState = { state: 'unused', reason: profile.mode === 'silent' ? 'Silent mode: the Tickets end without a PR' : 'workflow.finish is local-green: the Tickets end without a PR' }
     } else {
-      const read = await this.github.read(root, tickets.map(({ branch }) => branch), { retry })
+      const read =
+        profile.accountUnread === undefined
+          ? await this.github.read(root, tickets.map(({ branch }) => branch), { retry })
+          : { answer: null, error: profile.accountUnread, at: again ? now : (keptAt ?? now) }
       if (read.answer === null) {
         github = githubNoAnswer()
         githubState = { state: 'no-answer', at: read.at, reason: read.error }

@@ -17,7 +17,7 @@
 //
 // The Ask goes when the hub's next list has it no more; a refusal stays under the buttons in main's words. On a
 // read-only screen of a Linked machine every answer is inactive, its tooltip saying why (projects/read-only.ts).
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import type { Ask } from '../../shared/asks/asks'
 import { failureReason } from '../../shared/ipc/channels'
 import { sendProblem } from '../../shared/ipc/linked'
@@ -26,7 +26,7 @@ import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
-import { useAskSending, useAskWords } from './ask-drafts'
+import { useAskProblem, useAskSending, useAskWords } from './ask-drafts'
 import { sessionNodeOf } from './in-work-sources'
 import type { NeedsYouActions } from './needs-you-actions'
 
@@ -36,7 +36,7 @@ const clock = (at: number): string => new Intl.DateTimeFormat('en-GB', { hour: '
 /** One answer of an Ask at a time, and the refusal of the last one; `run` answers main's words, or null when it went. */
 function useAnswer(projectId: string, ask: Ask): { busy: boolean; problem: string | null; answer: (run: () => Promise<string | null>) => void } {
   const [busy, setBusy] = useAskSending(projectId, ask.id)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useAskProblem(projectId, ask.id)
   const answer = (run: () => Promise<string | null>): void => {
     if (busy) return
     setBusy(true)

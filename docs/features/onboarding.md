@@ -68,10 +68,10 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
 | Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
-| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>` |
+| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`; `unknown`, with nothing to install, when it gave no answer within 15 s |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |
-| Command-line tools | node | Version 22 or newer | Failed, with `brew install node` |
-| GitHub | GitHub accounts | `gh auth status` | Failed when gh is missing, and when no account is signed in, with "Sign in…" |
+| Command-line tools | node | Version 22 or newer | Failed, with `brew install node`; `unknown`, with nothing to install, when it gave no answer within 15 s |
+| GitHub | GitHub accounts | `gh auth status` | Failed when gh is missing, and when no account is signed in, with "Sign in…"; `unknown`, without a button, when gh gave no answer within 15 s |
 | worfy | worfy version | The Update state of this copy; only where Update is on (the packaged Stable copy, or `WORFY_UPDATE=1`) | Failed with "<version> available" while an Update waits (not after a roll back from it), with "update failed", the last line of the build log and "Show log" after a failed build, and with "<tool> not found" and its install command when the build did not find git, node or pnpm |
 | Harness | Harness plugin | The installer's state | Failed when not installed ("Install"), on an installer error ("Retry"), and when an older version is installed ("Update"). Warning when disabled, with `claude plugin enable worfy@worfy-harness`, or when the same version from another build is installed ("Replace"); that one fails with "Update" once GitHub says the installed build is the older one. Passed, as `<SHA> from <source>` with "Replace", when the Harness was installed by hand from GitHub or a clone; failed as `not installed, the marketplace from <source>` with "Replace" when only its marketplace was added by hand ([Harness](harness.md#a-harness-installed-by-hand)) |
 | Harness | Plugin dependencies | The plugins the Harness plugin needs | Failed when one is missing, with "Install…". Warning when they could not be checked yet |
@@ -119,8 +119,8 @@ Machine has its `origin` on GitHub. A row that could not be checked (no network,
 critical. A feature that fails on a row says so to the report, and the row is out of `ok` at once, with no request to the
 network. One check of that row follows, at most once a minute per Project. The same feature working again takes the row
 back to `ok` without a check. When a worfy window gets the focus, the rows not in `ok` whose last check is over 5 minutes
-old are checked again. Only a row with a check of its own is checked this way; the Machine's rows wait for "Check again"
-or Settings → Health. There is no timer. Every change of the report goes to the windows.
+old are checked again. Only a row with a check of its own is checked this way, GitHub accounts among them; the other rows of the
+Machine wait for "Check again" or Settings → Health. There is no timer. Every change of the report goes to the windows.
 
 The Harness row is also checked again after each install of the Harness from worfy. Of two answers for a row the one whose
 check began later stays: a check of all rows that began before the install does not put the old version back, at the start
@@ -135,7 +135,7 @@ The list is the same, with these differences. The first line of the dialog says 
 on the PATH of the environment worfy builds for a Session, not of a login shell. A missing tool's command is `winget install`
 with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that does not answer has its whole process tree ended.
 
-- jq is not required: missing or broken, it is a Warning.
+- jq is not required: missing, broken or without an answer in time, it is a Warning.
 - **Git Bash** (Command-line tools): found as Sessions find it. Failed when it is not found, and when
   `CLAUDE_CODE_GIT_BASH_PATH` names a missing file or a file under the Windows folder, such as the WSL launcher.
 - **Windows version** (group Windows): build 19044, Windows 10 21H2, or newer, else Failed. An unreadable build is a Warning.
@@ -144,9 +144,10 @@ with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that do
 - **PowerShell** (group Windows): OK with PowerShell 7. With Windows PowerShell only, a Warning with
   `winget install Microsoft.PowerShell`.
 - **Limits from terminal** (Claude Code): whether the status line of Claude Code runs the Limits bridge in the Harness home
-  (`~/.claude/worfy-harness/statusline-bridge.mjs` on Windows), with its file there, else a Warning. "Set up…" copies the
-  bridge from the app into the Harness home and changes only that one setting, after a dialog that shows the command now and
-  the new one. A development build has no bridge of its own, and the row has no button.
+  (`~/.claude/worfy-harness/statusline-bridge.mjs` on Windows), with its file there, in the folder of every Claude
+  Code account, else a Warning that names each account without it. "Set up…" reads the accounts at the click, copies the
+  bridge from the app into the Harness home and changes only that one setting in each folder, after a dialog that shows the
+  command now and the new one. A development build has no bridge of its own, and the row has no button.
 
 #### On a Linked machine
 
@@ -386,11 +387,24 @@ no prices.
 | The name and the 99 folders after it are taken | Free one of the folders |
 | The Harness cannot be run, or does not know `--no-qmd` | Check or update the Harness in the first-run checks |
 | The Harness has a Profile named `worfy-demo` that this demo did not create | Remove or rename it. worfy leaves it as it is |
+| The Gate registry still has the demo's entry, but its Profile is gone, because a removal was cut short | Take the entry with the profile `worfy-demo` out of `gate/config.json` in the Harness home, then try again |
 | The Harness refuses the Project for another reason | The message gives the Harness's words |
 
 A failure while creating undoes what this call made: the Project leaves the list, the previously active Project is active again, the
 Profile is removed and the folder is deleted. What could not be undone is named after "Not undone:". The checks of the author and the
 home folder come first, so a refusal there creates nothing.
+
+**When worfy was closed in the middle.** The next "Create demo project" puts it right:
+
+- What a creation left is removed and the demo is created anew, when both worfy's own record and the Profile `worfy-demo` name the
+  folder. The Profile, the row in the list and the folder go. The Project's folder in worfy's data folder stays, and the new demo
+  takes it up. This asks nothing while the folder is exactly as worfy left it, its `.git` included, and no Session or Terminal works
+  in it. Otherwise a native dialog asks "Create the demo project again?" and names the folder. It also names the git worktrees of the
+  demo's repository in other folders: they stop working, and their files stay. "Cancel" is the default and changes nothing.
+- A folder that no Profile names, because worfy was closed before step 4, stays, and the demo gets the next free name.
+- A demo that lost its Profile, because its removal was cut short, is connected to the Harness again. Its folder stays as it is.
+
+**When the demo is being removed.** "Create demo project" waits until the removal ends, and a removal waits for a creation.
 
 **How it differs from another Project.** It is in Full mode, and a Ticket finishes locally: a green Gate full, then the branch is merged
 into `main` of that repository. There are no PRs and no CI. Its Pipeline has five Stages: Queued, Implementing, Agent review, Gate &
@@ -409,10 +423,13 @@ the next start and that the running Session kept its settings. The switch change
 context menu of the demo's row in Projects runs the same removal at any step. Nothing removes the demo by
 itself: not Skip, not Done, not a restart. First worfy checks that the folder is the demo it made, and otherwise refuses with nothing
 touched, before asking anything. The folder may not be the root of a disk, the home folder or a folder above it, or overlap worfy's
-data folder. The Harness must also know it as `worfy-demo`, with that Profile tied to this folder alone.
+data folder. The Harness must also know it as `worfy-demo`, with that Profile tied to this folder alone. If worfy was closed during an
+earlier removal, the Profile may be gone already: when there is no Profile `worfy-demo`, no other Project's Gate entry names the
+folder, and the folder still holds the demo's repository with its Ticket, the removal goes on without step 2 below. It asks first, as
+always. An entry of the demo that is still in the Gate registry stays there, and the next creation says what to do with it.
 
-Then a native dialog asks "Remove the demo project?", names the folder and says that this cannot be undone. "Cancel" is the default and
-does nothing. After "Confirm":
+Then a native dialog asks "Remove the demo project?", names the folder and says that this cannot be undone. It also names the git
+worktrees of the demo's repository in other folders. "Cancel" is the default and does nothing. After "Confirm":
 
 1. The demo's Orchestrator stops and cannot open until the removal ends, and every Session and Terminal working inside the folder, or in
    a git worktree of the demo's repository elsewhere, is closed and waited for. The folder of such a worktree is not deleted: what
@@ -467,6 +484,17 @@ the Stages from it ([ADR-0045](../adr/0045-one-ticket-one-repository.md),
 reviewer it starts inherits its model (`model: inherit`); the reviewer's effort comes from its own definition
 ([harness/agents/reviewer.md](../../harness/agents/reviewer.md)), since the demo's profile names no `agents`.
 
+**A creation leaves a record before it can fail.** The Profile's name can be taken once, so a Profile that a cut creation left would
+refuse every later one. worfy therefore writes the folder and a digest of its content into `getting-started.json` (`creatingDemo`)
+before it connects the project, and the record `demo` takes its place at the end. The record alone deletes nothing: the Gate registry
+must tie `worfy-demo` to the same folder. The digest covers `.git` too, so a commit, a stash, a hook or a file that git ignores makes
+worfy ask; the index is compared by `git status`. The number of entries and their size are compared first, so the contents of a large
+folder are not read when it is plain that something was added. A question too many is possible, a deletion without one is not. When worfy quits, a
+`project-connect` of the demo still running is killed, and none is started.
+
+**Every Profile of the demo differs.** Its rules end with the line "Connected at" and the time. A removal killed before the commit in the
+Harness home leaves the old Profile committed there, and writing the same text again would give `project-connect` nothing to commit.
+
 **Removal is proven first.** The removal deletes a folder that a file names, so it trusts the file only when the Harness agrees. The
 Orchestrator is held closed because a window that opens meanwhile would otherwise start a Session in that folder. The record goes before
 the folder, because the Stages watch the folder while the record names it, and a watched folder can be busy on Windows.
@@ -476,10 +504,11 @@ the folder, because the Stages watch the folder while the record names it, and a
 - `src/main/getting-started/demo-template.ts` holds the files and the Profile draft, including the Gate registry entry with the fast
   script `test:fast` and the full script `test`. It does no input or output.
 - `src/main/getting-started/demo.ts` holds `createDemo`, its `DemoCreator` (one creation at a time, a second call gets the same answer),
-  and `DemoCostSwitch`. A record whose folder is there reopens that demo. A record whose folder is gone is dropped, and its Profile is
-  removed only while the Gate registry still ties it to that folder. The Orchestrator opens with `CHEAPER_SETTINGS` before the Project
+  `DemoCostSwitch`, and `DemoQueue`, in which the creations and the removals run one after another. A record whose folder is there reopens that demo, unless neither the Harness nor the folder's content says it is
+  the demo: then only the record is dropped. A record whose folder is gone is dropped, and its Profile is
+  removed only while the Gate registry still ties it to that folder. `clearUnfinished` removes what a cut creation left. The Orchestrator opens with `CHEAPER_SETTINGS` before the Project
   becomes active, because the app opens the active Project's Orchestrator by itself and it would start on the default settings.
-- `src/main/getting-started/remove.ts` holds `removeDemo`, `DemoRemover` and `protectedReason`. `keepClosed` of
+- `src/main/getting-started/remove.ts` holds `removeDemo`, `removeUnfinished`, `DemoRemover` and `protectedReason`. `keepClosed` of
   `src/main/agent/app-orchestrators.ts` holds the Orchestrator closed.
 - `harness/bin/project-connect` connects with `--no-qmd` and removes with `--remove`. `harness/bin/ticket` writes the marks, and
   `marksInFile` of `src/main/workflow/stages.ts` reads the same rule.
@@ -488,6 +517,6 @@ the folder, because the Stages watch the folder while the record names it, and a
 - git, the Harness scripts, the Project list, the Orchestrators and the state come in through `DemoDeps`, `CostDeps` and `RemoveDeps`.
   `src/main/ipc/getting-started.ts` wires the app's. `src/renderer/getting-started/CostSwitch.tsx` is the switch.
 - Main tests: `test/contract/getting-started-demo.test.ts`, `test/contract/getting-started-remove.test.ts`,
-  `test/contract/getting-started-cost.test.ts`, `test/contract/demo-template.test.ts`, which runs the template's own tests and the real
+  `test/contract/getting-started-wiring.test.ts`, `test/contract/getting-started-cost.test.ts`, `test/contract/demo-template.test.ts`, which runs the template's own tests and the real
   `project-connect --check`, `test/unit/demo-template.test.ts`, `test/unit/getting-started-cost-switch.test.tsx` and
   `test/unit/link-caller-local-only.test.ts`.

@@ -119,14 +119,17 @@ The questions and permission requests come first, the oldest first. Update first
 open; the other lines lead to their view or Session. A Session's question and its permission request open as the
 Session's own card and are answered the same way as in that Session. An Ask of the Orchestrator itself is one line, and a
 click scrolls the conversation to its card, so the same question is never drawn twice on one screen; its Ask without a
-card (its Session in error) opens the Orchestrator, which is started again if it is down.
+card (its Session in error) opens the Orchestrator, which is started again if it is down. When worfy cannot open it, a
+toast says why.
 
 **The Ask you are at stays open.** Without a choice of yours the first Ask answered in the panel is the open one, and a
 question that comes first takes its place. A click on a line is your choice, and so is the focus or an input in the open
 Ask: the Asks that come later are lines and close nothing. The choice ends when its Ask goes, or when its answer reads
 "Sent"; then the first of the others opens. What you typed and did not send — an answer to a Ticket, a
 message to a Session in error — stays while another Ask, another tab of the panel, the details of a row or another
-Project is shown, and goes with its Ask; a new window starts without it. The options picked in a question and its "Other"
+Project is shown, and goes with its Ask; a new window starts without it. So does the line under it that says why the
+last answer did not go, or "May have been sent: check the transcript before sending again"; it goes with the next send
+too, and once the Ticket asks another thing. An answer told lost only then is not said under the new question. The options picked in a question and its "Other"
 stay too, and are the same in the chat of its Session ([Questions](sessions.md)). A question that comes while no Ask is
 open and nothing has the focus takes it, so 1–4 and Enter work at once. One that opens in place of another Ask, because
 that one was answered here or elsewhere, does not: the keys you press next answer no question you did not open.

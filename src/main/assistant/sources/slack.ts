@@ -4,7 +4,8 @@
 // only, and shows the user only that. The call itself is ticket 11's (connector-check.ts); this file says what it asks
 // and which tools it may use, and registers the check on the scheduler of checks (ticket 04), whose default for Slack is
 // about every 10 minutes (ASSISTANT_CHECK_DEFAULTS).
-import type { CheckRun, CheckScheduler } from '../schedule/scheduler'
+import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
+import type { CheckRun } from '../schedule/scheduler'
 import type { ConnectorRecipe } from './connector-check'
 
 /** The name Claude Code gives the user's Slack connector of claude.ai. */
@@ -60,6 +61,6 @@ export const slackRecipe: ConnectorRecipe = Object.freeze({
  * Registers the Slack check on `scheduler` as the run `runOf` makes of the recipe — in the app, appSourceCheck
  * (sources/app.ts); answers a function that removes it.
  */
-export function registerSlackCheck(scheduler: Pick<CheckScheduler, 'register'>, runOf: (recipe: ConnectorRecipe) => CheckRun): () => void {
+export function registerSlackCheck(scheduler: { register(kind: SourceCheckKind, run: CheckRun): () => void }, runOf: (recipe: ConnectorRecipe) => CheckRun): () => void {
   return scheduler.register(slackRecipe.kind, runOf(slackRecipe))
 }

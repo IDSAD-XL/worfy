@@ -2,7 +2,7 @@
 // registerIpc (the wrapper the app uses) over a mocked `electron`, with the app's hub (src/main/claude-home/pulse.ts)
 // over a real registry of live Sessions in a temporary Claude home. The answer holds every Project of the Machine
 // with its live and busy Sessions — each Session in the Project whose root or worktree holds its cwd, the deepest
-// one — and nothing else: «N need you» on the card is the count of the hub of Asks since worfy-project-panel ticket 09,
+// one — with the busy Codex Sessions worfy runs, which no registry holds, in `busy` alone, and nothing else: «N need you» on the card is the count of the hub of Asks since worfy-project-panel ticket 09,
 // so the pull requests and the Tickets that wait are no longer here. `projectPulse.changed` reaches every
 // subscribed window after a change of the registry or of the Project list. One hub
 // serves every window and every Project: one read of the registry per change, whatever the number of windows, and
@@ -13,8 +13,11 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { ProjectPulseState } from '../../src/shared/ipc/project-pulse'
+import type { VendorId } from '../../src/shared/vendors/vendor'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -24,6 +27,22 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
 }))
 vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
+
+/** A process of an agent that says nothing: a Session with a message sent stays busy. */
+function quietHandle(): SessionHandle {
+  const nothing = () => Promise.resolve()
+  return {
+    send: nothing,
+    interrupt: nothing,
+    close: () => undefined,
+    setModel: nothing,
+    setEffort: nothing,
+    setPermissionPreset: nothing,
+    models: () => Promise.resolve([]),
+    commands: () => Promise.resolve([]),
+    events: { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<AgentEvent>>(() => undefined) }) },
+  }
+}
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
@@ -69,6 +88,8 @@ let projects: { id: string; path: string }[]
 const projectListeners = new Set<() => void>()
 /** The pids the cheap process check (PulseSources.gone) answers as ended. */
 const gonePids = new Set<number>()
+/** The busy Sessions of worfy the registry does not hold (PulseSources.busyOwn). */
+let busyOwn: { cwd: string }[] = []
 /** The Projects kept on this Machine only. */
 let localOnly = new Set<string>()
 
@@ -119,6 +140,7 @@ function makeHub(Hub: typeof import('../../src/main/claude-home/pulse').ProjectP
     {
       projects: () => projects,
       live: () => registry.liveAll(),
+      busyOwn: () => busyOwn,
       gone: (pid) => gonePids.has(pid),
       stamp: () => registry.registryStamp(),
       roots: (path) => registry.roots({ path, local: true }),
@@ -144,6 +166,7 @@ beforeEach(async () => {
   ]
   projectListeners.clear()
   gonePids.clear()
+  busyOwn = []
   localOnly = new Set()
   writeLive(101, 'alpha-root', alpha, 'busy')
   // A worktree of alpha outside its folder, as git lists it.
@@ -326,6 +349,47 @@ describe('projectPulse.changed', () => {
   })
 })
 
+// worfy-polish ticket 449: Codex writes no registry of live Sessions; those worfy runs are known to worfy itself.
+describe('the busy Codex Sessions of worfy', () => {
+  it('count in `busy` of the Project whose root or worktree holds them, each once, and are not in `live`', async () => {
+    busyOwn = [{ cwd: join(scratch, 'beta') }, { cwd: join(scratch, 'alpha-wt', '07') }, { cwd: join(scratch, 'alpha', 'inner', 'lib') }, { cwd: join(scratch, 'elsewhere') }]
+    const state = await pulse(makeWindow(1))
+    expect(state.projects.map(({ projectId, busy }) => ({ projectId, busy }))).toEqual([
+      { projectId: ALPHA, busy: 3 },
+      { projectId: BETA, busy: 1 },
+      { projectId: INNER, busy: 2 },
+    ])
+    expect(sessionsOf(state, BETA)).toEqual(['beta-root'])
+  })
+
+  it('reach the windows as a turn begins and ends, though no file of the registry changed', async () => {
+    const window = makeWindow(1)
+    expect(byProject(await pulse(window), BETA)?.busy).toBe(0)
+    busyOwn = [{ cwd: join(scratch, 'beta') }]
+    await vi.waitFor(() => expect(byProject(window.sent.at(-1), BETA)?.busy).toBe(1), { timeout: ms(2000), interval: 20 })
+    busyOwn = []
+    await vi.waitFor(() => expect(byProject(window.sent.at(-1), BETA)?.busy).toBe(0), { timeout: ms(2000), interval: 20 })
+    expect(window.sent).toHaveLength(2)
+    // One read of the registry per change, as for a change of its files.
+    expect(hub.reads).toBe(3)
+  })
+
+  it('are looked at again at the whole recheck, though no Session is in the registry: a worktree may be listed only then', async () => {
+    const { ProjectPulseHub } = await import('../../src/main/claude-home/pulse')
+    hub.close()
+    let roots = [join(scratch, 'beta')]
+    const own = { live: () => Promise.resolve([]), stamp: () => Promise.resolve('same'), roots: () => Promise.resolve(roots) }
+    let now = 0
+    hub = new ProjectPulseHub({ ...own, projects: () => [{ id: BETA, path: join(scratch, 'beta') }], busyOwn: () => busyOwn, gone: () => false, onProjectsChange: () => () => undefined }, { pollMs: 20, recheckMs: 60_000, rootsMs: 30_000, now: () => now })
+    busyOwn = [{ cwd: join(scratch, 'beta-wt', '01') }]
+    const window = makeWindow(1)
+    expect(byProject(await pulse(window), BETA)?.busy).toBe(0)
+    roots = [...roots, join(scratch, 'beta-wt', '01')]
+    now = 60_000
+    await vi.waitFor(() => expect(byProject(window.sent.at(-1), BETA)?.busy).toBe(1), { timeout: ms(2000), interval: 20 })
+  })
+})
+
 describe('one hub for every window and every Project', () => {
   it('opens no watcher: the registry folder is polled while a window is subscribed, and no longer once the last window is gone', async () => {
     const watch = vi.spyOn(registry, 'watch')
@@ -396,8 +460,28 @@ describe('what counts in `waits`', () => {
 })
 
 describe('the sources of the app (appPulseSources)', () => {
-  it('are the registry of live Sessions and the Project list alone: no PR inbox and no Stages, the hub of Asks counts those', async () => {
+  it('are the registry of live Sessions, the Sessions worfy runs and the Project list alone: no PR inbox and no Stages, the hub of Asks counts those', async () => {
     const { appPulseSources } = await import('../../src/main/ipc/project-pulse')
-    expect(Object.keys(appPulseSources({ registry })).sort()).toEqual(['gone', 'live', 'onProjectsChange', 'projects', 'roots', 'stamp'])
+    expect(Object.keys(appPulseSources({ registry })).sort()).toEqual(['busyOwn', 'gone', 'live', 'onProjectsChange', 'projects', 'roots', 'stamp'])
+  })
+
+  it('give the busy Codex Sessions worfy runs, not its idle ones nor its Claude Code ones, whose files the registry has', async () => {
+    const { appPulseSources } = await import('../../src/main/ipc/project-pulse')
+    const { SessionRegistry } = await import('../../src/main/agent/session/registry')
+    const part: SessionPart = { start: () => Promise.resolve(quietHandle()), resume: () => Promise.resolve(quietHandle()) }
+    const sessions = new SessionRegistry({ sessionsOf: () => part })
+    const start = (folder: string, vendor: VendorId) => sessions.start(join(scratch, folder), undefined, () => undefined, undefined, undefined, undefined, vendor)
+    try {
+      const codex = start('beta', 'codex')
+      const claude = start('alpha', 'claude')
+      start('alpha', 'codex')
+      for (const session of [codex, claude]) session.send('Do it')
+      await vi.waitFor(() => expect([codex.state, claude.state]).toEqual(['busy', 'busy']), { timeout: ms(2000), interval: 20 })
+      const sources = appPulseSources({ registry, sessions: () => sessions })
+      expect(sources.busyOwn()).toEqual([{ cwd: join(scratch, 'beta') }])
+      expect(appPulseSources({ registry, sessions: () => null }).busyOwn()).toEqual([])
+    } finally {
+      sessions.closeAll()
+    }
   })
 })

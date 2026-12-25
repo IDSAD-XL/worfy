@@ -80,7 +80,7 @@ class FakePage implements CdpContents {
       if (method === 'Runtime.evaluate') {
         const answer = { result: { value: [0, 0], objectId: 'window-1' } }
         const expression = (params as { expression?: string } | undefined)?.expression
-        return expression === '[scrollX, scrollY]' && this.scrollHeld !== undefined ? this.scrollHeld.then(() => answer) : Promise.resolve(answer)
+        return expression === '[scrollX, scrollY, location.href]' && this.scrollHeld !== undefined ? this.scrollHeld.then(() => answer) : Promise.resolve(answer)
       }
       if (method === 'DOMDebugger.getEventListeners') return Promise.resolve({ listeners: this.beforeunload ? [{ type: 'beforeunload' }] : [] })
       if (method === 'Page.captureScreenshot') return Promise.resolve({ data: '/9j/picture' })
@@ -482,7 +482,7 @@ describe('a move of the page to another window loses nothing', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let answer = (): void => undefined
     page.scrollHeld = new Promise<void>((resolve) => (answer = resolve))
-    const scrollAsked = () => page.sent.some((each) => (each.params as { expression?: string } | undefined)?.expression === '[scrollX, scrollY]')
+    const scrollAsked = () => page.sent.some((each) => (each.params as { expression?: string } | undefined)?.expression === '[scrollX, scrollY, location.href]')
     await browsers.input(PROJECT, NODE, wheel, 2)
     await vi.advanceTimersByTimeAsync(live.MOVE_REST_MS + 100)
     for (let turn = 0; turn < 50 && !scrollAsked(); turn += 1) await vi.advanceTimersByTimeAsync(0)
