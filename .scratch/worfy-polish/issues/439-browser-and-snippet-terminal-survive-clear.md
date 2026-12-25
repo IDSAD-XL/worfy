@@ -35,6 +35,8 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 - **Оба пункта подтверждены.** `test/contract/session-clear-carries.test.ts` до исправления: 6 из 6 красные, у Session Node и у Orchestrator-а.
 - **Browser-ы.** Там же, где переносится ручной Binding, `carryBrowsers` (`src/main/browser/carry.ts`) меняет `openedBy`, а `LiveBrowsers.nextConversation` — `controls`, `leftMidCall` и id вызовов, которые идут сейчас. `src/main/mcp/browser-server.ts` после ожидания спрашивает id Session ещё раз. `layout/store.ts` и `ipc/browser.ts` менять не пришлось: они сравнивают данные Node-ов, а те теперь верные.
 - **Терминалы фрагментов** переходят к новой беседе вместе с процессом и выводом. Их блоков в новом чате нет, поэтому они стоят под чатом, «Terminals from before /clear», свёрнутые, со Stop и Close, и считаются в пяти.
+- **После review.** Session, закрытая после `/clear` до следующего сообщения, показывала «No transcript of this Session yet» без терминалов. Теперь полоса есть и там. На снимке нашлось ещё одно: строка «No transcript…» лежала поверх полосы и кнопки Resume и забирала клики. Теперь она стоит в колонке (`session.css`). Test «while main looks for the folder» проверяет и то, под каким id окна узнают о запуске.
+- **Вид полосы** снят в обеих темах, шириной 1100 и 460 px, с работающим и законченным терминалом, свёрнутыми и открытым. Полоса теперь одной ширины с полем ввода. В узком окне длинная команда обрезана многоточием, целиком она в tooltip-е.
 - **Событие `renamed` не подошло.** У возобновлённой Session до первого ответа временный id, и после `/clear` первым сообщением в событии нет id прежней беседы. Его знает владелец Node, поэтому перенос вызывает он (`src/main/agent/next-conversation.ts`).
 
 Кто ещё в `src/main` помнит id Session:
@@ -50,4 +52,6 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 
 Вопрос владельцу: должен ли `lastEditor` у Card переходить к новой беседе? Рекомендация: нет.
 
-Не проверено: настоящие Claude Code и Codex, e2e, Windows, вид новой полосы в окне в обеих темах. gate fast не запускался: полный run делает CI.
+Вне ticket-а, найдено на снимках: вид Session только для чтения весь нарисован с opacity 0.5. Правило `[data-read-only]` (`src/renderer/projects/read-only.css:2`) написано для выключенных кнопок, но подходит и к `data-read-only="true"` на всём виде (`ExternalSessionPanel.tsx:245`). По коду то же ждёт Review mode (`ReviewMode.tsx:581`), даже со значением `false`. Не исправлено.
+
+Не проверено: настоящие Claude Code и Codex, e2e, Windows. Снимки сделаны в отдельной странице с css приложения, без Electron и с отключённой opacity 0.5; клики по полосе поверх css ни один test не проверяет. gate fast не запускался: полный run делает CI.

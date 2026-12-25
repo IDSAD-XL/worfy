@@ -4,12 +4,12 @@
   cursor: default;
 }
 
-/* The terminals run before a /clear, between the chat and the input field: at most a part of the chat's height. */
+/* The terminals run before a /clear, between the chat and the input field and as wide as it: at most a part of the chat's height. */
 .w-snippets-earlier {
   flex: none;
   max-height: 40%;
   overflow-y: auto;
-  padding: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) 24px 0;
   border-top: 1px solid var(--border);
 }
 

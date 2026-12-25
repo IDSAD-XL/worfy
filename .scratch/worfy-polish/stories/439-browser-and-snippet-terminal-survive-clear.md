@@ -123,7 +123,8 @@ function EarlierSnippets({ projectId, sessionId }: { projectId: string; sessionI
 - Почему здесь: ticket требует место, где человек может закрыть терминал. Блока, под которым терминал стоял, в новой беседе нет.
 - Без него: терминал перешёл бы к новому id, но остался бы невидимым.
 - Требование: [Что происходит и что делаем](../issues/439-browser-and-snippet-terminal-survive-clear.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: вид в настоящем окне в обеих темах не проверялся.
+- Где ещё: в виде Session без transcript-а (`ExternalSessionPanel.tsx`), если её закрыли после `/clear` до следующего сообщения.
+- Риски и пробелы test-ов: вид в обеих темах снят в отдельной странице с css приложения, в настоящем окне не проверялся.
 
 ## 7. Что сознательно не меняли
 
@@ -135,7 +136,7 @@ function EarlierSnippets({ projectId, sessionId }: { projectId: string; sessionI
 
 - Новый `session-clear-carries.test.ts` без исправления: 6 из 6 красные, exit 1. С ним четыре test-файла с `--repeats 9`: exit 0.
 - 88 test-файлов Browser, Layout, терминалов, Session и Orchestrator-а: один красный из-за этой правки (`terminal-wiring.test.ts` сверял прежний ключ) исправлен, два под нагрузкой, отдельно exit 0.
-- 15 mutant-ов, все красные. `pnpm typecheck` и eslint изменённых файлов: exit 0.
+- 18 mutant-ов, все красные. `pnpm typecheck` и eslint изменённых файлов: exit 0.
 - e2e, Windows, настоящие Claude Code и Codex не запускались.
 
 ## Проверить себя

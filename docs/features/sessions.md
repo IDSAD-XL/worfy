@@ -369,7 +369,8 @@ closed ([Terminal](terminal.md)).
 
 After `/clear` the terminals of the Session go on, `pnpm dev` with its port for example, and stay with it: they stand
 between the transcript and the input field under "Terminals from before /clear", collapsed, with the same line, Stop and
-Close. They count among the five. The conversation before, opened from the list of Sessions, shows them no more.
+Close, also while the new conversation has no transcript yet. They count among the five. The conversation before, opened
+from the list of Sessions, shows them no more.
 
 **Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
 of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message,

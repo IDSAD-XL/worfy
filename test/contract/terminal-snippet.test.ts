@@ -365,6 +365,8 @@ describe('/clear: another conversation of the same Session (worfy-polish ticket 
     found(FOLDER)
     expect(await run).toEqual({ ok: true, value: undefined })
     expect(await of(b, 's2')).toMatchObject([{ run: 1, exit: null }])
+    // The windows show the Session under its new id: they hear of the start under that one.
+    expect(b.changes.at(-1)).toEqual({ sessionId: 's2', terminals: await of(b, 's2') })
     ptys[0]!.exit(1)
     const again = b.run('make', NEXT)
     await vi.waitFor(async () => expect(await of(b, 's2')).toEqual([]))
