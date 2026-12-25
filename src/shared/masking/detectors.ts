@@ -29,6 +29,8 @@ export interface Found {
   start: number
   end: number
   type: ValueType
+  /** Only a part of what a detector read: the rest beside another find or a placeholder, no value by itself. */
+  rest?: true
 }
 
 /** A detector runs only when the category of `type` is on; its finds are of that category. */
@@ -70,7 +72,7 @@ function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: str
  * `%VAR%`, a printf conversion (`%s`, `%v`, `%-5d`, `%(name)s`), `%{name}`, `<password>`, a template string, and a
  * placeholder in brackets (`[REDACTED]`, `(none)`).
  */
-const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]*\d*(?:\.\d+)?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
+const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]{0,8}\d{0,8}(?:\.\d{1,8})?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
 /**
  * The same, cut where a value ends: a bare value ends before a space, `)` or `}`, a quoted one before a quote inside it,
  * so `${VAR:-x}`, `$(cat file)`, `${{secrets.X}}`, `<your secret>` and `${System.getenv("X")}` may come here cut.
@@ -170,8 +172,10 @@ function looksLikeCode(value: string, quoted: boolean): boolean {
 function plausibleSecret(value: string, quoted = false): boolean {
   // `process.env.JWT_SECRET!`: the non-null assertion of TypeScript is no part of a value.
   const bare = value.replace(/!+$/, '')
-  return value.length >= 4 && isLiteral(value) && !looksLikeCode(value, quoted) && !NOT_A_SECRET.test(bare) && !DOTTED_IDENTIFIER.test(bare)
+  return value.length >= 4 && isLiteral(value) && !looksLikeCode(value, quoted) && !isWordOfCode(bare)
 }
+
+const isWordOfCode = (value: string): boolean => NOT_A_SECRET.test(value) || DOTTED_IDENTIFIER.test(value)
 
 const hasDigit = (value: string): boolean => /[0-9]/.test(value)
 
@@ -345,6 +349,134 @@ function findAssignments(text: string, bareEnd: BareEnd): Found[] {
 }
 
 /**
+ * A name with a type, before a quoted value: `: string =`, `?: string =`, `: Optional[str] =`, `: &'static str =`. A type
+ * is a word of this list or starts with a capital: in `if token: mode = "x"` `mode` is none.
+ */
+const TYPE_NAME = String.raw`(?:&(?:'static )?)?(?:(?:[a-z]\w{0,31}\.)?[A-Z][\w.<>[\]]{0,63}|string|str|bytes|any|unknown|null|undefined)[?!]?`
+const TYPED = String.raw`[?!]?:[ \t]{0,8}${TYPE_NAME}(?:[ \t]?\|[ \t]?${TYPE_NAME}){0,3}[ \t]{0,8}=[ \t]{0,64}`
+/**
+ * `name: string = "value"`, `name := "value"` of Go, `NAME := value` of a Makefile. Groups: the name (1), its separator (2),
+ * the value in double (3) or in single quotes (4), or bare (5). A `:=` right before a bare value is read by ASSIGNMENT.
+ */
+const DECLARATION = new RegExp(
+  String.raw`(?<![A-Za-z0-9_.$-])([A-Za-z_][A-Za-z0-9_.-]{0,127})([ \t]{0,64}(?:${TYPED}|:=[ \t]{0,64}))` +
+    String.raw`(?:"([^"\n]{0,${QUOTED_LIMIT}})|'([^'\n]{0,${QUOTED_LIMIT}})|(?<=:=[ \t]{1,64})([^\s"'${'`'},;&|})\]]{1,${BARE_LIMIT}}))`,
+  'dg',
+)
+
+function findDeclarations(text: string, bareEnd: BareEnd): Found[] {
+  const found: Found[] = []
+  const pattern = new RegExp(DECLARATION.source, DECLARATION.flags)
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const [, name = '', separator = '', doubleQuoted, singleQuoted, bare] = match
+    // After a rejected match the search goes on in its value.
+    pattern.lastIndex = match.index + name.length + separator.length
+    const span = match.indices?.[doubleQuoted !== undefined ? 3 : singleQuoted !== undefined ? 4 : 5]
+    const value = doubleQuoted ?? singleQuoted ?? bare ?? ''
+    const type = secretType(name, false)
+    if (!type || !span || !plausibleSecret(value, bare === undefined) || isNameOrFolder(name, value)) continue
+    // A caption; a variable of Go (`token := token2`) or a word.
+    if (bare === undefined ? /\s/.test(value) : name !== name.toUpperCase() || /^[A-Za-z_]+$/.test(value)) continue
+    const end =
+      bare !== undefined
+        ? bareEnd(span[0], bare.length < BARE_LIMIT ? span[1] : readOn(text, span[1], BARE_REST))
+        : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
+    if (end === null) continue
+    found.push({ start: span[0], end, type })
+    pattern.lastIndex = end
+  }
+  return found
+}
+
+/**
+ * `NAME=value` that starts a line, as in an `.env` file, maybe after `export` or the mark of a diff, a list, a comment or
+ * a quotation. The value goes up to a space or the end of the line, so a mark ASSIGNMENT stops at is a part of it, but
+ * for the marks at its end. A `-` right before the name is the mark of a removed line, not of an option.
+ */
+const LINE_ASSIGNMENT = /^[ \t>#+*-]{0,64}(?<!.-)(?:export[ \t]{1,16})?([A-Za-z_][A-Za-z0-9_.-]{0,127})=([^\s"'`]\S*)/gm
+/** `$(cmd …`, `${X:-y}`, `$'…'`, `{{ x }}`, `f"…"`, `=="…"`, `redis://user:password@host`: left to the other patterns, which know their ends. */
+const HAS_OWN_END = /^(?:\$[({'"]|\{\{|[bfru=]{1,2}["']|[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]{0,512}@)/i
+/** `$X;export`, `null&&run`, `$X|B=1`: a shell line that goes on after the first word (group 1). */
+const SHELL_GOES_ON = /^([^;&|]*)(?:;|&&|\|\|?)(?:[A-Za-z_./-]*$|[A-Za-z_]\w*=)/
+/** A whole call or index, or one of a quoted name: `issue(a,b)`, `config['x']+y`. */
+const CALL = /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]$|\([^()]*\)$|[([]["'`])/
+/** Marks that may follow a value; `!` is the non-null assertion of TypeScript. */
+const MARKS_AT_END = ',;&|)}!'
+/** The marks ASSIGNMENT stops at: at the end of a value they stay in the text, so `x;` and `x` are one value. */
+const SEPARATORS = ',;&|)}]'
+
+/** `value` without the characters of `marks` at its end. */
+function trimEnd(value: string, marks: string): string {
+  let end = value.length
+  while (end > 0 && marks.includes(value[end - 1] ?? '')) end--
+  return value.slice(0, end)
+}
+
+/** Whether `value`, the whole value of a line `name=value`, is code or a reference: `$X;`, `null`, `os.environ["X"]`, `self.token)`. */
+function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: boolean): boolean {
+  const isEmpty = (word: string): boolean => !isLiteral(word) || NOT_A_SECRET.test(word) || isNameOrFolder(name, word)
+  const isCode = (word: string): boolean => isEmpty(word) || DOTTED_IDENTIFIER.test(word)
+  // `{token}` and `issue(a)` end with a mark of their own.
+  const whole = trimEnd(value, ',;!')
+  if (HAS_OWN_END.test(value) || isCode(whole) || CALL.test(whole)) return true
+  const word = trimEnd(whole, MARKS_AT_END)
+  if (word !== whole && isCode(word)) return true
+  const first = SHELL_GOES_ON.exec(value)?.[1]
+  if (first && isEmpty(first)) return true
+  // `issue(a, b)` and the array `(a b)`, cut at their space.
+  if (cutBySpace && /^[\w.]*\([^()]*$/.test(value)) return true
+  if (upper) return false
+  // In code, a form body or a connection string a name in lower case may start a line too: `token=make(x)`,
+  // `password=pw,`, `password=abc1&user=bob`. A name with a dot is of a .properties file, unless its value is a word.
+  if (/^[A-Za-z_]+$/.test(word) || /[,;&|][A-Za-z_][\w.-]*=/.test(value) || /^\{\w+:/.test(value)) return true
+  if (name.includes('.') && !/^(?:this|self)\./.test(name)) return false
+  const head = /^[^,;&|)}]*/.exec(value)?.[0] ?? ''
+  return /[([]|^[{<]/.test(value) || /^[A-Za-z_]+!*$/.test(head) || isCode(head)
+}
+
+/** The values of the lines `NAME=value`, each read whole but for the SEPARATORS at its end. */
+function findLineAssignments(text: string): Found[] {
+  const found: Found[] = []
+  for (const match of text.matchAll(LINE_ASSIGNMENT)) {
+    const [line, name = '', read = ''] = match
+    const upper = name === name.toUpperCase()
+    const type = secretType(name, upper)
+    if (!type) continue
+    // A quote or a backtick at the end closes one opened on a line before; a cut text ends with an ellipsis.
+    const inner = trimEnd(read, `${MARKS_AT_END}\u2026`)
+    const whole = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
+    if (whole.length < 4) continue
+    const bare = trimEnd(whole, SEPARATORS)
+    const value = bare.length < 4 ? whole : bare
+    const end = match.index + line.length
+    const cutBySpace = /^[ \t]+[^\s#]/.test(text.slice(end, end + 64))
+    const start = end - read.length
+    if (!isLineOfCode(name, read, upper, cutBySpace)) found.push({ start, end: start + value.length, type })
+  }
+  return found
+}
+
+/** `define('NAME', 'value')` of PHP. Groups: the name (2), the value in double (3) or in single quotes (4). */
+const DEFINE =
+  /\bdefine\([ \t]{0,8}(["'])([A-Za-z_]\w{0,127})\1[ \t]{0,8},[ \t]{0,8}(?:"((?:[^"\\\n]|\\.){1,8192})"|'((?:[^'\\\n]|\\.){1,8192})')/dg
+
+function findDefines(text: string): Found[] {
+  const found: Found[] = []
+  for (const match of text.matchAll(DEFINE)) {
+    const [, , name = '', doubleQuoted, singleQuoted] = match
+    const value = doubleQuoted ?? singleQuoted ?? ''
+    const span = match.indices?.[doubleQuoted !== undefined ? 3 : 4]
+    const environment = name === name.toUpperCase()
+    const type = secretType(name, environment)
+    // The value is a string of PHP, so brackets in it are its own.
+    if (!type || !span || value.length < 4 || !isLiteral(value) || isWordOfCode(value) || isNameOrFolder(name, value)) continue
+    if (!environment && /\s/.test(value)) continue // a caption, as in findAssignments
+    found.push({ start: span[0], end: span[1], type })
+  }
+  return found
+}
+
+/**
  * The command word of `curl -u user:password`, `wget --user user:password`, httpie's `http -a user:password`
  * (redactSecrets), where a command may start; it may carry a path.
  */
@@ -403,9 +535,10 @@ function findMysqlPasswords(text: string, bareEnd: BareEnd): Found[] {
 
 /**
  * The value of `--password`, `--token` and the like (`names`): bare, or quoted whole and read on to its closing
- * quote past QUOTED_LIMIT, as in redactSecrets.
+ * quote past QUOTED_LIMIT, as in redactSecrets. With `wordIsText`, a word of letters or another option after a space is no value:
+ * `the --client-secret option`, `--client-secret CLIENT_SECRET`, `--client-secret --verbose`.
  */
-function optionValues(type: ValueType, names: string): Detector {
+function optionValues(type: ValueType, names: string, wordIsText = false): Detector {
   const source = String.raw`(?<![A-Za-z0-9-])--(?:${names})(?:=|[ \t]{1,64})(?:"([^"\n]{1,${QUOTED_LIMIT}})|'([^'\n]{1,${QUOTED_LIMIT}})|([^\s'"]+))`
   return {
     type,
@@ -416,6 +549,7 @@ function optionValues(type: ValueType, names: string): Detector {
         const [, doubleQuoted, singleQuoted, bare] = match
         const span = match.indices?.[doubleQuoted !== undefined ? 1 : singleQuoted !== undefined ? 2 : 3]
         if (!span || !plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '', bare === undefined)) continue
+        if (bare !== undefined && wordIsText && text[span[0] - 1] !== '=' && /^(?:--.*|[A-Za-z_]+[`.,:;!?)\]|]{0,4})$/.test(bare)) continue
         const end = bare !== undefined ? bareEnd(span[0], span[1]) : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
         if (end === null) continue
         found.push({ start: span[0], end, type })
@@ -424,6 +558,138 @@ function optionValues(type: ValueType, names: string): Detector {
       return found
     },
   }
+}
+
+// ---- Private keys ----
+
+const KEY_HEADER = /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY( BLOCK)?-----/g
+const NEXT_MARKER = /-----(?:BEGIN |(END [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?-----))/g
+/**
+ * From the end of a line of a key to the start of the next: a line end, maybe with what code puts around a string
+ * (`\n' +`, `',`) and with the mark of a diff or a quotation or a line number, or the `\n` of a string of code or JSON.
+ */
+const ESCAPED_LINE_END = String.raw`(?:\\{1,8}r)?\\{1,8}n`
+const LINE_END = String.raw`["'${'`'}]?[ \t]{0,64}[+,.;\\]?[ \t]{0,64}\r{0,2}\n(?:[ \t]{0,8}[0-9]{1,6}[\t:|\u2192])?[ \t>+*|-]{0,64}["'${'`'}]?`
+const KEY_LINE_END = new RegExp(`(?:${ESCAPED_LINE_END})?${LINE_END}|${ESCAPED_LINE_END}`, 'y')
+/** A header inside a key block: of an encrypted PEM key, and of a PGP block. */
+const PEM_FIELD = /(?:Proc-Type|DEK-Info): [^\n\\"'`]{0,256}/y
+const PGP_FIELD = /(?:Version|Comment|Hash|Charset|MessageID): [^\n\\"'`]{0,256}/y
+/** Base64, also with the `\/` JSON may write for `/`. */
+const BASE64_RUN = /[A-Za-z0-9+/=]*(?:\\{1,8}\/[A-Za-z0-9+/=]*)*/y
+const LONG_BASE64 = /[A-Za-z0-9+/=](?:[A-Za-z0-9+/=]|\\{1,8}\/){39}/g
+/** How far from the header, or from the piece before it, the next piece of a key may stand. */
+const KEY_GAP = 500
+/** What may stand after a short last line of a key: the line's end, or a quote, `\n` or an ellipsis. */
+const AFTER_KEY_LINE = /[ \t]{0,64}(?:$|[\r\n\\"'`\u2026]|\.\.\.)/y
+/** `Please`, `EOF`, `src/main`: words, not a piece of base64. */
+const PLAIN_WORDS = /^(?:(?:[A-Z]?[a-z]+|[A-Z]+)(?:\/|$))+$/
+
+/** Whether `pattern`, a sticky one, matches at `at`. */
+function matchesAt(text: string, pattern: RegExp, at: number): boolean {
+  pattern.lastIndex = at
+  return pattern.test(text)
+}
+
+/** Whether a long run is base64 of a key, not a git SHA or a path. */
+const readsAsKey = (run: string): boolean => /[a-z]/.test(run) && /[A-Z]/.test(run) && /[0-9+]|[A-Z]{3}/.test(run)
+
+/**
+ * Whether the base64 from `start` to `end` is a line of a key, where one is due. A long run is; a shorter one with a digit
+ * or two capitals together; a few characters, the cut last line, only at the end of
+ * their line (`mayBeShort`).
+ */
+function isKeyLine(text: string, start: number, end: number, mayBeShort: boolean): boolean {
+  if (end - start >= 40) return true
+  const run = text.slice(start, end)
+  if (run === '' || PLAIN_WORDS.test(run)) return false
+  return (run.length >= 16 && /[0-9]|[A-Z]{2}/.test(run)) || (mayBeShort && matchesAt(text, AFTER_KEY_LINE, end))
+}
+
+/**
+ * The end of the lines of base64, and of the fields before them, that follow `start`: the end of a private key header,
+ * or, with `inBody`, of a piece of its key. `start` itself when none does.
+ */
+function keyLinesEnd(text: string, start: number, pgp: boolean, inBody: boolean): number {
+  let end = start
+  for (;;) {
+    let at = end
+    let onNewLine = false
+    // An empty line stands before the body only.
+    while (matchesAt(text, KEY_LINE_END, at) && !(inBody && onNewLine)) {
+      at = KEY_LINE_END.lastIndex
+      onNewLine = true
+    }
+    if (!onNewLine) at = readOn(text, end, /[ \t]{0,64}/y)
+    const field = inBody || !onNewLine ? undefined : [PEM_FIELD, ...(pgp ? [PGP_FIELD] : [])].find((each) => matchesAt(text, each, at))
+    if (field) {
+      end = field.lastIndex
+      continue
+    }
+    const last = readOn(text, at, BASE64_RUN)
+    if (!isKeyLine(text, at, last, onNewLine || inBody)) return end
+    end = last
+    inBody = true
+  }
+}
+
+/** The start of the next long piece of base64 after `from`, at most KEY_GAP further and before `limit`; -1 for none. */
+function nextKeyPiece(text: string, from: number, limit: number): number {
+  for (const { 0: run, index } of text.slice(from, Math.min(limit, from + KEY_GAP + 40)).matchAll(LONG_BASE64)) {
+    if (readsAsKey(run)) return from + index
+  }
+  return -1
+}
+
+/**
+ * `gap`, the text between two lines of a key, as a pattern for the next one: another word where one has a digit (a line
+ * number, a time, a commit) and as many spaces as it takes.
+ */
+function sameGap(gap: string): RegExp {
+  const source = gap.replace(/\w+|[ \t]+|[^\w\s]/g, (part) => (/^\w/.test(part) ? (/\d/.test(part) ? '\\w{1,64}' : part) : /\s/.test(part) ? '[ \\t]{1,64}' : `\\${part}`))
+  return new RegExp(source, 'y')
+}
+
+/**
+ * The end of a key that has no end line, from the end of its header to at most `limit`. Its lines may carry any prefix
+ * (`2-`, `web-1 | `, a timestamp) and have a cut (`[...]`) between them: the key goes on to the last long piece of base64,
+ * and from there over shorter ones with the same text between them. `start` itself when no key follows the header: it is
+ * named in a sentence or in code.
+ */
+function keyBodyEnd(text: string, start: number, limit: number, pgp: boolean): number {
+  let end = keyLinesEnd(text, start, pgp, false)
+  let gap: string | null = null
+  for (let piece = nextKeyPiece(text, end, limit); piece !== -1; piece = nextKeyPiece(text, end, limit)) {
+    if (gap === null || piece - end < gap.length) gap = text.slice(end, piece)
+    end = keyLinesEnd(text, readOn(text, piece, BASE64_RUN), pgp, true)
+  }
+  if (!gap) return end
+  const between = sameGap(gap)
+  while (matchesAt(text, between, end)) {
+    const at = between.lastIndex
+    const last = readOn(text, at, BASE64_RUN)
+    if (last === at || PLAIN_WORDS.test(text.slice(at, last)) || !(gap.startsWith(text.slice(last, last + 2)) || matchesAt(text, AFTER_KEY_LINE, last))) break
+    end = last
+  }
+  return end
+}
+
+/**
+ * PEM private keys and PGP private key blocks (gitleaks private-key): up to the end line, or without one, before the
+ * next block or the end of the text, as far as the text reads as a key.
+ */
+function findPrivateKeys(text: string): Found[] {
+  const found: Found[] = []
+  const header = new RegExp(KEY_HEADER.source, 'g')
+  const marker = new RegExp(NEXT_MARKER.source, 'g')
+  for (let match = header.exec(text); match; match = header.exec(text)) {
+    const bodyStart = header.lastIndex
+    marker.lastIndex = bodyStart
+    const next = marker.exec(text)
+    const end = next?.[1] !== undefined ? marker.lastIndex : keyBodyEnd(text, bodyStart, next?.index ?? text.length, match[1] !== undefined)
+    if (end > bodyStart) found.push({ start: match.index, end, type: 'PRIVATE_KEY' })
+    header.lastIndex = end
+  }
+  return found
 }
 
 // ---- Finance ----
@@ -464,8 +730,7 @@ const DATE = '[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2
 
 /** The detectors in order of priority: when two finds overlap, the earlier one wins. */
 const DETECTORS: readonly Detector[] = [
-  // PEM private keys and PGP private key blocks (gitleaks private-key).
-  byPattern('PRIVATE_KEY', /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?-----|$)/dg),
+  { type: 'PRIVATE_KEY', find: findPrivateKeys },
   byPattern('API_KEY', KEY),
   // `sk-…` keys (Anthropic `sk-ant-…`, OpenAI `sk-proj-…`): a digit keeps a branch such as `sk-learn-upgrade-for-models`.
   byPattern('API_KEY', /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/dg, 0, hasDigit),
@@ -535,6 +800,16 @@ const DETECTORS: readonly Detector[] = [
   byPattern('HEX', /(?<![0-9A-Za-z])[0-9a-f]{20,}(?![0-9A-Za-z])/dgi, 0, (value) => /[a-f]/i.test(value) && hasDigit(value)),
 ]
 
+/** Detectors of Secrets that only add to the finds of the others: what they read past one is a find of its own (findValues). */
+const ADDING_DETECTORS: readonly Detector[] = [
+  { type: 'SECRET', find: findLineAssignments },
+  { type: 'SECRET', find: findDeclarations },
+  { type: 'SECRET', find: findDefines },
+  optionValues('PASSWORD', 'db-password', true),
+  optionValues('TOKEN', '(?:access|api|auth)-token', true),
+  optionValues('SECRET', 'client-secret', true),
+]
+
 /** The values of command-forms.ts. They only widen or add to the finds of DETECTORS (findValues). */
 function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
   const found: Found[] = []
@@ -580,6 +855,24 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
   return joined
 }
 
+/** What stands after a value, not a piece of one: `;`, `.`, `)/`. */
+const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
+
+/** The parts of `more` that no flag of `taken` covers, each a find, a `rest` when it is not the whole; their flags are set. */
+function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
+  const parts: Found[] = []
+  for (const { start, end, type } of more) {
+    for (let at = start; at < end; at++) {
+      const from = at
+      while (at < end && taken[at] === 0) at++
+      if (MARKS_ONLY.test(text.slice(from, at))) continue
+      parts.push(from === start && at === end ? { start, end, type } : { start: from, end: at, type, rest: true })
+      taken.fill(1, from, at)
+    }
+  }
+  return parts
+}
+
 /** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
@@ -597,7 +890,9 @@ function findWords(text: string, words: readonly string[]): Found[] {
 /**
  * The values of the enabled categories in `text`, in text order, none overlapping another. Of two finds that
  * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
- * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps.
+ * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps. One of
+ * ADDING_DETECTORS leaves them as they are and takes the rest of its value: `DB_PASSWORD=ab12)cd` is `ab12` and `)cd`. The
+ * table then has `ab12` alone too, and HistoryMasker finds it in a later text.
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const bareEnd = bareEnds(text)
@@ -623,5 +918,9 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
     taken.fill(1, start, end)
     found.push({ start, end, type })
   }
-  return joinFinds(found, forms)
+  const joined = joinFinds(found, forms)
+  if (!categories.has('secrets')) return joined
+  for (const { start, end } of joined) taken.fill(1, start, end)
+  const more = ADDING_DETECTORS.flatMap((detector) => detector.find(text, bareEnd))
+  return [...joined, ...untakenParts(text, taken, more)].sort((a, b) => a.start - b.start)
 }

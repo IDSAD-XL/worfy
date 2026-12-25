@@ -12,7 +12,7 @@ Linked machine видела остаток пароля рядом со слов
 
 ## 2. Detectors читают исходный текст
 
-Code: `src/main/agent/session/masking.ts:685-705` · key lines: 691, 694, 700
+Code: `src/main/agent/session/masking.ts:688-708` · key lines: 694, 697, 703
 
 ```ts
   text(text: string, name?: string): string {
@@ -46,7 +46,7 @@ Code: `src/main/agent/session/masking.ts:685-705` · key lines: 691, 694, 700
 
 ## 3. Второй взгляд есть всегда
 
-Code: `src/main/agent/session/masking.ts:610-620` · key lines: 615, 617
+Code: `src/main/agent/session/masking.ts:613-623` · key lines: 618, 620
 
 ```ts
 function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] {
@@ -192,7 +192,7 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
 
 ## 9. Таблица лежит в том же файле
 
-Code: `src/main/agent/session/masking.ts:1225-1231` · key lines: 1227, 1229
+Code: `src/main/agent/session/masking.ts:1233-1239` · key lines: 1235, 1237
 
 ```ts
   private readTable(id: string | null, wait = true): PlaceholderTable {
@@ -262,7 +262,7 @@ Code: `src/renderer/session/QuestionCard.tsx:398-402` · key lines: 398, 399
 
 ### 1. Почему не хватает искать detector-ами только по исходному тексту?
 Ответ: известное значение само может мешать detector-у: `&` в `Smith & Co` заканчивает команду, запятая ломает строку CSV. По каким символам это случится, заранее не угадать, поэтому второй поиск есть всегда.
-Строки: `src/main/agent/session/masking.ts:610-620`
+Строки: `src/main/agent/session/masking.ts:613-623`
 
 ### 2. Почему потерянные слова записываются на диск, а не держатся в памяти?
 Ответ: повреждённый файл уже отложен, и после перезапуска на его месте ничего нет. Без пометки следующий запуск прочитал бы «слов нет».

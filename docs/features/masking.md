@@ -40,6 +40,33 @@ without quotes ends at the backtick that closes its inline code, and before a `|
 the mark stays in the text, and the table holds the password alone. A mark in the middle, inside quotes or inside the
 inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
+**A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
+goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start and in the
+middle. At its end they stay in the text, as `]`, a quote, a backtick and `…` do: `X;` and `X` get one placeholder, and a
+password that really ends with such a mark shows the mark. `export`, spaces and the mark of a diff, a list, a comment or a
+quotation may stand before the name. A value with a mark in the middle is two values of the table, each with its own
+placeholder: the part before the first mark, when it has 4 characters or more, and the rest from the mark on. So the
+history a Linked machine reads hides the first part alone too: after `DB_PASSWORD=X;./run` it hides `login with X`.
+`A_TOKEN=1234;B=2` is hidden whole in the same way, and so is a value that starts inside it and goes on after a space,
+such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a form body, `password=…&user=bob` ends before
+`&user=`; and as such a line may be code, the value is not hidden when it has letters only before the first mark
+(`password=value,other)`) or a bracket that opens. A name with a dot, as in a `.properties` file, has the first of these
+two rules only, unless it starts with `this.` or `self.`. References and code stay: `TOKEN=$X;export TOKEN`,
+`API_KEY=os.environ["API_KEY"]`. Anywhere else a value without quotes after a name ends at the first of those marks.
+
+**A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
+the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
+base64 of 40 characters or more, whatever stands before it (the `2-` of `grep -n`, the name of a container, a time,
+`[...]`), as long as that piece starts within 500 characters of the header or of the piece before it, and before the next
+`-----BEGIN`. The price: the text between them is hidden too, so a sentence that names the header and has such base64
+close after it loses the words between the two. A git SHA is no such piece. The text after the key stays, and so does a
+header with no key after it.
+
+**A secret in code and in options.** Also hidden: a quoted value after `:=` (`password := "…"`) and after a type
+(`password: string = "…"`), the value of PHP's `define('DB_PASSWORD', '…')`, and of `--client-secret`, `--db-password`,
+`--access-token`, `--api-token` and `--auth-token`. A word of letters after one of these five options and a space is read
+as text: `the --client-secret option`.
+
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.
 
@@ -254,10 +281,16 @@ Masked there too, each by the table of the Session it is about, else by the Proj
   by every Project in turn.
 
 What the detectors find is hidden whole there, also around a value the table knows: with `Acme` on the own word list,
-`DB_PASSWORD=Acme-2024-prod` goes as `DB_PASSWORD=‹PASSWORD_1›`, not with the rest of the password beside the name.
+`DB_PASSWORD=Acme-2024-prod` goes as `DB_PASSWORD=‹PASSWORD_1›`, not with the rest of the password beside the name. A
+value of a line `NAME=value` with a mark in the middle goes as two placeholders there too, as in a message, and a new
+password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
+new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
+text that repeats it is masked. The rest of such a line is a value of the table as well: after a password with
+`|production` right behind it, the same `|production` in a later text is hidden, though it is no secret.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
-`password` of an MCP call `{"user": "app", "password": "…"}` is hidden, in a nested object or a list too, and a number
-under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as in a text.
+`password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
+nested object or a list too, and a number under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as
+in a text.
 
 In what goes there, a value of the Session's table is hidden in another spelling too, with Masking off as well: an email,
 a host, a client's or a person's name in any letter case, a card, a phone or an IBAN with other separators. A spelling
@@ -289,7 +322,7 @@ when it is shorter than eight characters.
   Linked machine are the pair of a name and a value in fields of their own (`{"name": "DB_PASSWORD", "value": "…"}`), a
   list of arguments (`["--password", "…"]`), and an object under such a key (`{"password": {"value": "…"}}`), unless the
   value has a known format or stands in the Session's table. Nor is the rest of a password that the agent itself wrote
-  around a placeholder: `‹WORD_1›-2024-prod`.
+  around a placeholder (`‹WORD_1›-2024-prod`), except in a line `NAME=value` that starts with a secret name.
 - **What a Linked machine gets as it is.** The Project's files, its Tickets among them, and what worfy reads from them,
   from git and from GitHub, the path of a Ticket through its Stages included: the person opened the Project to that
   Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
@@ -392,7 +425,8 @@ detectors in `test/unit/masking-engine.test.ts`; the forms of a command line in 
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;
 settings that cannot be read in `test/contract/masking-unreadable.test.ts`;
-the history as a Linked machine reads it in `test/unit/masking-history.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+the history as a Linked machine reads it in `test/unit/masking-history.test.ts`, with the values of `.env` lines in
+`test/unit/masking-history-env.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in

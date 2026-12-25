@@ -22,6 +22,8 @@ export interface MaskedValue {
   value: string
   type: ValueType
   category: MaskingCategory
+  /** What a detector read past another find or a placeholder (findValues): `;B=2` of `A_TOKEN=x;B=2`, no secret by itself. */
+  rest?: true
   /** The placeholder that replaced the value; absent in Detect only. */
   placeholder?: string
 }
@@ -40,12 +42,13 @@ export interface MaskingResult {
 export function maskText(text: string, settings: MaskingSettings, table: PlaceholderTable): MaskingResult {
   table.noteForeign(text)
   const categories = enabledCategories(settings.level, settings.categories)
-  const found: MaskedValue[] = findValues(text, categories, settings.ownWords ?? []).map(({ start, end, type }) => ({
+  const found: MaskedValue[] = findValues(text, categories, settings.ownWords ?? []).map(({ start, end, type, rest }) => ({
     start,
     end,
     value: text.slice(start, end),
     type,
     category: VALUE_TYPES[type],
+    ...(rest && { rest }),
   }))
   if (settings.mode === 'detect') return { text, found }
 
