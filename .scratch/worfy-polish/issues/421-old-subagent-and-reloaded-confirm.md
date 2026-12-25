@@ -23,7 +23,9 @@ Red test-ы: `scans/chatstart/zz-scan-held-old-subagent.test.ts`, `zz-scan-ask-r
 ## Готово, когда
 
 - [ ] Test-ы на оба пункта, красные без исправления; также: Subagent этой Wave по-прежнему держит свой Ticket, Subagent без Ticket-а из этой Wave держит все, старый файл дописан во время Wave, после reload вторая просьба открывает окно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "worfy-polish ticket 421"` over the 3 changed test files exit 0; the cases of the scan red without the change, exit 1 · mac - · c7a643a1dff23c26df5d1851a42041222895868e
 - [ ] Прежние test-ы Autopilot и quit зелёные, mutant-ы красные. `docs/features/autopilot.md` и `autopilot-chat.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 67 test files of Autopilot, quit and their neighbours exit 0; 10 mutants red; `pnpm lint` exit 0 · mac - · c7a643a1dff23c26df5d1851a42041222895868e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -31,3 +33,21 @@ Red test-ы: `scans/chatstart/zz-scan-held-old-subagent.test.ts`, `zz-scan-ask-r
 - `src/main/autopilot/held-tickets.ts`
 - `src/main/autopilot/run.ts` — вызов `deps.heldTickets`
 - `src/main/autopilot/chat-confirm.ts` — `WindowAsks.ask`
+
+## Итог
+
+- **Подтверждено красными test-ами.** Оба дефекта есть в коде: до исправления старый Subagent держал Tickets Wave, а после reload просьба ждала дальше и вторая отклонялась.
+- **Старый Subagent.** `heldTickets` считает только Subagent-ы, чей файл дописан не раньше начала Wave. Начало берётся из `wave-started` этой Wave (`heldOf` в `src/main/autopilot/run.ts`), поэтому прежний перезапуск worfy его не сдвигает. Время файла или начало Wave неизвестно — Subagent считается, как раньше.
+- **Reload.** `WindowAsks` завершает просьбу, когда в окне появился новый документ, вместо страницы встала страница ошибки или renderer упал. Переход внутри страницы и остановленная загрузка просьбу не завершают. Следующая просьба открывает окно.
+- **Текст отказа.** Прежний `NO_WINDOW_MESSAGE` говорил «No worfy window is open», а после reload окно открыто. Теперь он называет обе причины: окна нет, или то, что спрашивало, закрыто или перезагружено.
+
+Что стоит знать:
+
+- О Subagent-ах прерванной Wave говорит страница `docs/features/autopilot-faults.md`, а не `autopilot.md`: исправлена она и `autopilot-chat.md`.
+- `src/main/quit-grace.ts` не тронут, поэтому чтение времени файла (`modifiedAtOf`) теперь есть в двух файлах.
+- Просьба, посланная упавшей странице или странице, которая ещё грузится после reload, как и раньше, до неё не доходит: агент ждёт до 10 минут или до следующего reload.
+- Test `zz-scan-ask-reload` «after the reload the agent may ask again» как написан остаётся красным: он просит второй раз в том же синхронном шаге, до ответа на первую просьбу. Test в репозитории ждёт этот ответ, как агент.
+
+Проверено: test-файлы Autopilot, quit и соседних модулей, новые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0; 10 mutant-ов, все красные. gate fast не запускался: полный run делает CI.
+
+Не проверено: настоящий reload в окне Electron, настоящий Claude Code, e2e, Windows.
