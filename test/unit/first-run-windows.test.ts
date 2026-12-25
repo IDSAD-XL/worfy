@@ -4,7 +4,7 @@
 // its `brew install` commands. Then the status line command of the Limits bridge for both systems,
 // the "Limits from terminal" row and its action. No real tool runs, except one .cmd on Windows.
 import { execFileSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,10 @@ import type { Check, CheckId, FirstRunReport } from '../../src/shared/ipc/first-
 import type { HarnessStatus } from '../../src/shared/ipc/harness'
 import { removeTestTree } from '../remove'
 import { shellStub } from '../shell-stub'
+import { canLink } from '../contract/counted-fs'
+
+/** On Windows a link needs a right the user may lack (Developer Mode). */
+const LINKS = process.platform !== 'win32' || canLink()
 
 // qmd's own state runs `qmd --version` and `node --version`: its rows are not what this file checks.
 vi.mock('../../src/main/harness/qmd', async (original) => {
@@ -788,6 +792,92 @@ describe('Limits from terminal (Windows)', () => {
     const fresh = join(root, 'new home', 'settings.json')
     writeStatusLine(fresh, null, 'x')
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({ statusLine: { type: 'command', command: 'x' } })
+  })
+
+  it.skipIf(!LINKS)('a settings.json that is a link into a folder of dotfiles stays one: the file it leads to is written, with its mode', async () => {
+    const dotfiles = join(root, 'dotfiles')
+    mkdirSync(dotfiles)
+    const kept = join(dotfiles, 'claude settings.json')
+    writeFileSync(kept, `${JSON.stringify({ theme: 'dark', statusLine: { type: 'command', command: 'bash x.sh' } }, null, 2)}\n`)
+    chmodSync(kept, 0o600)
+    const mode = statSync(kept).mode
+    rmSync(settingsFile, { force: true })
+    symlinkSync(join('..', 'dotfiles', 'claude settings.json'), settingsFile)
+    const link = readlinkSync(settingsFile)
+    expect((await actions(() => Promise.resolve(true)).run('limits-bridge')).outcome).toBe('done')
+    expect(readlinkSync(settingsFile)).toBe(link)
+    expect(JSON.parse(readFileSync(kept, 'utf8'))).toEqual({ theme: 'dark', statusLine: { type: 'command', command: `node '${bridge.replace(/\\/g, '/')}' 'bash x.sh'` } })
+    expect(statSync(kept).mode).toBe(mode)
+    expect(readdirSync(dotfiles)).toEqual(['claude settings.json'])
+  })
+
+  it.skipIf(!LINKS)('a settings.json that is a link to a link: both stay, the file at the end is written', async () => {
+    const kept = join(root, 'kept.json')
+    const middle = join(root, 'middle.json')
+    writeFileSync(kept, '{"theme":"dark"}\n')
+    symlinkSync('kept.json', middle)
+    rmSync(settingsFile, { force: true })
+    symlinkSync(join('..', 'middle.json'), settingsFile)
+    const links = [readlinkSync(settingsFile), readlinkSync(middle)]
+    expect((await actions(() => Promise.resolve(true)).run('limits-bridge')).outcome).toBe('done')
+    expect([readlinkSync(settingsFile), readlinkSync(middle)]).toEqual(links)
+    expect(JSON.parse(readFileSync(kept, 'utf8'))).toEqual({ theme: 'dark', statusLine: { type: 'command', command: `node '${bridge.replace(/\\/g, '/')}'` } })
+  })
+
+  /** Set up with a second account whose settings.json is `second`; the dialogs asked. */
+  async function withSecond(second: string): Promise<{ result: Awaited<ReturnType<FirstRunActions['run']>>; asked: Confirmation[] }> {
+    const asked: Confirmation[] = []
+    const result = await new FirstRunActions({
+      checks: () => runChecks(deps(WIN11, ALL, undefined, { limitsBridge: bridge })),
+      confirm: (confirmation) => {
+        asked.push(confirmation)
+        return Promise.resolve(true)
+      },
+      env: () => Promise.resolve({}),
+      homes: { harnessHome: join(claudeHome, 'worfy-harness'), claudeHome },
+      installHarness: () => Promise.reject(new Error('not in this test')),
+      projects: () => Promise.resolve([]),
+      binDir: join(root, 'bin'),
+      limits: { settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] },
+    }).run('limits-bridge')
+    return { result, asked }
+  }
+
+  it.skipIf(!LINKS)('two accounts whose settings.json lead to one file: refused with that reason before the dialog, nothing written', async () => {
+    settings({ type: 'command', command: 'bash x.sh' })
+    const before = readFileSync(settingsFile, 'utf8')
+    const second = join(root, 'second.json')
+    symlinkSync(join('.claude', 'settings.json'), second)
+    const { result, asked } = await withSecond(second)
+    expect(result.outcome).toBe('failed')
+    expect(result.message).toContain(`${settingsFile} and ${second} are one file, ${realpathSync.native(settingsFile)}. Its status line names one Claude Code account`)
+    expect(asked).toEqual([])
+    expect(readFileSync(settingsFile, 'utf8')).toBe(before)
+    // The first account is set up already: the second would take the one command from it.
+    expect((await actions(() => Promise.resolve(true)).run('limits-bridge')).outcome).toBe('done')
+    const first = readFileSync(settingsFile, 'utf8')
+    expect((await withSecond(second)).result.message).toContain('are one file')
+    expect(readFileSync(settingsFile, 'utf8')).toBe(first)
+  })
+
+  it('two accounts whose folders are one folder with no settings.json yet: refused too, no file made', async () => {
+    rmSync(settingsFile, { force: true })
+    const folder = join(root, 'second account')
+    symlinkSync(claudeHome, folder, 'junction')
+    const { result, asked } = await withSecond(join(folder, 'settings.json'))
+    expect(result.message).toContain('are one file')
+    expect(asked).toEqual([])
+    expect(existsSync(settingsFile)).toBe(false)
+  })
+
+  it.skipIf(!LINKS)('a settings.json that is a link to a file that is not there: refused, the link kept, nothing made where it leads', async () => {
+    rmSync(settingsFile, { force: true })
+    symlinkSync(join('..', 'dotfiles', 'settings.json'), settingsFile)
+    const link = readlinkSync(settingsFile)
+    const result = await actions(() => Promise.resolve(true)).run('limits-bridge')
+    expect(result).toMatchObject({ outcome: 'failed', message: `${settingsFile} is a link to a file that is not there: it was not changed` })
+    expect(readlinkSync(settingsFile)).toBe(link)
+    expect(existsSync(join(root, 'dotfiles'))).toBe(false)
   })
 
   it('a write whose rename is refused leaves no temporary file next to the target', () => {

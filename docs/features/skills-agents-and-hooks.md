@@ -400,7 +400,9 @@ text.
 hook adds a line to the environment file of Claude Code, which runs before every Bash command of the Session and its
 Subagents. The token is computed for each command and is not written to disk. It wins over a `GH_TOKEN` the user
 exported, and the global `gh` account is not touched. Without such a login under `gh`, the Session is told so in one
-line and goes on.
+line and goes on. "No gh login" is said only when `gh` itself says it has no token of the account. It says so of a keychain that
+does not answer too, so the advice begins with `gh auth status`. A `gh` that is not installed, or one that failed for another
+reason, is named as that.
 
 **The worktree lock.** It says who else is writing into this folder, which git does not track. It blocks nothing. A
 Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LOCK_TTL_MIN`), and `beat` stays silent

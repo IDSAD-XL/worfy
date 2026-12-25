@@ -650,20 +650,29 @@ function writeSettings(claudeHome: string, actions: Actions, touching: () => voi
   return true
 }
 
+/** The file a write to `path` goes into: `path`, or the file it leads to when it is a link. A link that leads nowhere is refused. */
+function writtenFile(path: string): string {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() !== true) return path
+  if (!existsSync(path)) throw new Error(`${path} is a link to a file that is not there: it was not changed`)
+  return realpathSync(path)
+}
+
 /**
  * Sets `statusLine.command` of Claude Code's settings.json to `command` and changes no other key —
  * the "Limits from terminal" action of the first-run screen on Windows (worfy-windows ticket 13),
  * with the same change the move writes above (withStatusLineCommand). `expected` is the command the
  * dialog showed, null for none: a file changed since is refused, not overwritten. A missing
- * settings.json is created with the statusLine key alone.
+ * settings.json is created with the statusLine key alone. One that is a link — into a folder of
+ * dotfiles, say — stays one: the file it leads to is written (writtenFile).
  */
 export function writeStatusLine(settingsFile: string, expected: string | null, command: string): void {
-  const original = existsSync(settingsFile) ? readFileSync(settingsFile, 'utf8') : null
+  const file = writtenFile(settingsFile)
+  const original = existsSync(file) ? readFileSync(file, 'utf8') : null
   const now = original === null ? null : statusLineCommandOf(original)
   if (now !== expected) throw new Error(`settings.json changed since the dialog: its statusLine command is now ${now === null ? 'not set' : `"${now}"`}`)
   const settings = original === null ? {} : (JSON.parse(original) as Json)
-  if (original === null) mkdirSync(dirname(settingsFile), { recursive: true })
-  writeAtomically(settingsFile, stringifyLike(original ?? '{\n  "statusLine": null\n}\n', withStatusLineCommand(settings, command)))
+  if (original === null) mkdirSync(dirname(file), { recursive: true })
+  writeAtomically(file, stringifyLike(original ?? '{\n  "statusLine": null\n}\n', withStatusLineCommand(settings, command)))
 }
 
 function removeClaudeJsonRecord(path: string, manifest: Manifest): void {

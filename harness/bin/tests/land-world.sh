@@ -27,7 +27,8 @@ STUBS="$T/stubs"; mkdir -p "$STUBS"
 # them fails; issues — the JSON list `gh issue list` prints ([] without it), issues-fail — reading them fails;
 # pulls-<sha> — the JSON list of the PRs of a commit, pulls-fail — reading them fails; jobs-<id> — the jobs of run <id> as `gh api …/actions/runs/<id>/jobs` prints
 # them (none without it), jobs-fail — reading them fails, jobs-fail-<id> — reading those of run <id> fails; merge-fail-<N> — `pr merge` refused; kill-after-merge-<N> — after the merge of N it
-# kills its parent (land) with SIGKILL. `pr merge` squash-merges refs/pull/<N>/head into main of $GH_ORIGIN and
+# kills its parent (land) with SIGKILL; queue-<N> — a merge queue: `pr merge` of N exits 0 and merges nothing, and N is
+# merged once it was viewed that many times more; blind-<N> — that many views of N fail once it is merged. `pr merge` squash-merges refs/pull/<N>/head into main of $GH_ORIGIN and
 # logs whether $LAND_TEST_LOCK was held. `pr create` gives numbers from 900 and points refs/pull/<n>/head at the
 # pushed branch; kill-before-create — it kills its parent (land) with SIGKILL first and creates nothing.
 cat >"$STUBS/gh.mjs" <<'EOF'
@@ -45,10 +46,30 @@ const out = (v) => process.stdout.write(JSON.stringify(v) + "\n")
 const prJson = (n) => ({ state: "OPEN", mergeStateStatus: "CLEAN", ...JSON.parse(read(`pr-${n}.json`, "{}")) })
 const setPr = (n, v) => fs.writeFileSync(f(`pr-${n}.json`), JSON.stringify({ ...prJson(n), ...v }))
 const cmd = a.slice(0, 2).join(" ")
+// the squash commit is made in the origin itself, without a clone: one parent (main), the merged tree
+const squash = (n) => {
+    const main = g("-C", O, "rev-parse", "refs/heads/main")
+    const tree = g("-C", O, "merge-tree", "--write-tree", main, `refs/pull/${n}/head`)
+    const oid = g("-C", O, "commit-tree", tree, "-p", main, "-m", `squash #${n}`)
+    g("-C", O, "update-ref", "refs/heads/main", oid, main)
+    setPr(n, { state: "MERGED", mergeCommit: { oid } })
+}
+// counts the number in a file of the world down; false once it is 0
+const countDown = (name) => {
+    const left = +read(name, "0")
+    if (left > 0) fs.writeFileSync(f(name), String(left - 1))
+    return left > 0
+}
 // gh-down: every call fails, as with no network
 if (has("gh-down")) { process.stderr.write("error connecting to api.github.com\n"); process.exit(1) }
 if (cmd === "pr view") {
-    const n = a[2], p = prJson(n)
+    const n = a[2]
+    if (has(`queued-${n}`) && !countDown(`queue-${n}`)) {
+        fs.rmSync(f(`queued-${n}`))
+        squash(n)
+    }
+    const p = prJson(n)
+    if (p.state === "MERGED" && countDown(`blind-${n}`)) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
     let mergeable = "MERGEABLE"
     if (has(`mergeable-${n}`)) {
         const lines = read(`mergeable-${n}`).split("\n").filter(Boolean)
@@ -99,12 +120,8 @@ if (cmd === "pr view") {
     fs.appendFileSync(f("locks"), `${n} ${process.env.LAND_TEST_LOCK && fs.existsSync(process.env.LAND_TEST_LOCK) ? "held" : "free"}\n`)
     if (has(`merge-fail-${n}`)) { process.stderr.write(`Pull request #${n} is not mergeable\n`); process.exit(1) }
     if (sha !== headOf(n)) { process.stderr.write("head mismatch\n"); process.exit(1) }
-    // the squash commit is made in the origin itself, without a clone: one parent (main), the merged tree
-    const main = g("-C", O, "rev-parse", "refs/heads/main")
-    const tree = g("-C", O, "merge-tree", "--write-tree", main, `refs/pull/${n}/head`)
-    const oid = g("-C", O, "commit-tree", tree, "-p", main, "-m", `squash #${n}`)
-    g("-C", O, "update-ref", "refs/heads/main", oid, main)
-    setPr(n, { state: "MERGED", mergeCommit: { oid } })
+    if (has(`queue-${n}`)) { fs.writeFileSync(f(`queued-${n}`), ""); process.exit(0) }
+    squash(n)
     if (has(`kill-after-merge-${n}`)) process.kill(process.ppid, "SIGKILL")
 } else if (cmd === "issue list") {
     // the open issues of a label (red_elsewhere): issues — their JSON list ([] without it); issues-fail — gh fails

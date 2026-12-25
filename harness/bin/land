@@ -24,7 +24,7 @@
 //   - the commit status `review` is success. A head with no `review` status at all gets it carried from the
 //     verified head when that one has `review` success (the diff is the same, see above); the new status
 //     says "carried from <old sha>". A `review` that is failure, error or pending on the head is never
-//     overwritten;
+//     overwritten, and a PR that changes nothing outside the tickets root gets none carried: there is no diff to compare;
 //   - every commit status of prs[].checks (`check/<name>`; the orchestrator lists the Checks of the Pipeline
 //     the project's rules require for this PR) is success on the head — a `skipped` mark is a success status
 //     too. These marks are never carried;
@@ -90,7 +90,9 @@
 //     the skills share): `mergeable` UNKNOWN is asked again up to MERGEABLE_RETRIES times, RETRY_S apart;
 //     CONFLICTING or DIRTY — the PR waits with "conflict: rebase" (land rebases nothing); the head must still
 //     be the checked one; the CI check, the marks and the main branch are read again (the lock may have been waited for a long
-//     time); then `gh pr merge <N> --squash --match-head-commit <head>`.
+//     time); then `gh pr merge <N> --squash --match-head-commit <head>`. Its exit 0 is no merge yet: with a merge queue
+//     GitHub only puts the PR into it. The PR is read up to MERGED_READS times, RETRY_S apart, until its state is MERGED;
+//     otherwise it waits as for CI (`gh pr merge exited 0, but the PR is not merged yet …`), so --watch passes again.
 //     A base that moved is no reason to wait: a PR is not rebased only to get a fresh base, the CI run on the
 //     push to the main branch checks the merged PRs together. With branch protection `strict` false GitHub
 //     does not report BEHIND for such a PR; with `strict` true it reports BEHIND and
@@ -124,8 +126,8 @@
 // orchestrator's own edit of files of the tickets root (a result section, a new ticket, a block) as one edit a<k> with
 // the files' bytes and their base at the checkout's HEAD, puts the checkout's copies back to HEAD, and prints `docs
 // queued: a<k> <paths> (<reason>); the checkout's copies are back to HEAD; pending …`; a path outside the tickets root, a
-// file that cannot be read, a new file without --docs now, a file a queued edit already holds or a queue no run of land
-// has written yet — exit 1, nothing queued. The flush writes the
+// file that cannot be read, a new file without --docs now, a file a queued edit already holds, a file saved again
+// while it was being queued or a queue no run of land has written yet — exit 1, nothing queued. The flush writes the
 // edits before the done marks, each file merged with the main branch's by `git merge-file` (applyEdit), and names them in
 // the documents PR: `flushed #N, a<k>; …`, the title `docs: mark the tickets of #N done; queued edits a<k>` (`docs:
 // <reason>` for one edit alone). With `--docs now` the queue is flushed in the same run (an edit the next merge needs). An
@@ -284,6 +286,8 @@ const { ticketsPlace, baseBranch, ticketOfBranch } = require("../lib/tickets-pla
 
 const SHA = /^[0-9a-f]{40}$/
 const MERGEABLE_RETRIES = 6
+// how often a PR is read after `gh pr merge` answered 0, until GitHub shows it merged
+const MERGED_READS = 4
 const seconds = (name, dflt) => {
     const v = Number(process.env[name])
     return Number.isFinite(v) && v > 0 ? v : dflt
@@ -341,8 +345,8 @@ function program(override, usual) {
     if (override.endsWith(".mjs")) return [process.execPath, [override]]
     return [override, []]
 }
-function run([file, pre], args, cwd) {
-    const r = spawnSync(file, [...pre, ...args], { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 64 << 20 })
+function run([file, pre], args, cwd, input, encoding = "utf8") {
+    const r = spawnSync(file, [...pre, ...args], { cwd, input, encoding, windowsHide: true, maxBuffer: 64 << 20 })
     return { code: r.error ? 127 : (r.status ?? 128 + (SIGNALS[r.signal] || 0)), out: r.stdout || "", err: r.error ? r.error.message : r.stderr || "" }
 }
 const sh = (command, cwd, input) => {
@@ -446,11 +450,12 @@ function save(file, st) {
 }
 
 // --- git and gh ------------------------------------------------------------------------------
-function git(args, cwd) {
-    const r = run([GIT, []], args, cwd)
+function gitOut(args, cwd, input, encoding) {
+    const r = run([GIT, []], args, cwd, input, encoding)
     if (r.code !== 0) throw unread(`git ${args.join(" ")} (exit ${r.code}): ${firstLine(r.err)}`)
-    return r.out.trim()
+    return r.out
 }
+const git = (args, cwd, input) => gitOut(args, cwd, input).trim()
 function gh(st, args) {
     const r = run(program(process.env.LAND_GH, ["gh", []]), args, st.repo)
     log(`gh ${args.join(" ")} — exit ${r.code}`)
@@ -507,11 +512,14 @@ function ciWorkflowOf(st, head) {
     return hit.workflowName
 }
 // The PR's diff from its fork point off the main branch, outside the tickets root, without the `index` lines
-// (blob ids change with a rebase even when the change does not).
+// (blob ids change with a rebase even when the change does not). The options take away what a person's git settings may put
+// in the place of the change: another diff program, a text conversion, colours, a submodule left out. Read as latin1, one
+// character for each byte, and not trimmed: as UTF-8 two bytes that are no UTF-8 read the same, and a change may lie in the
+// spaces or the CR at the end of the last line.
 function prDiff(st, sha) {
     const remote = st.remote || "origin"
     const base = git(["merge-base", sha, `refs/remotes/${remote}/${st.branch}`], st.repo)
-    const d = git(["diff", "--binary", base, sha, "--", ".", `:(exclude)${st.tickets_root || ".scratch"}`], st.repo)
+    const d = gitOut(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=none", base, sha, "--", ".", `:(exclude)${st.tickets_root || ".scratch"}`], st.repo, undefined, "latin1")
     return d
         .split("\n")
         .filter((l) => !l.startsWith("index "))
@@ -534,7 +542,8 @@ function sameChange(st, pr, head) {
 }
 const red = (state) => (state === "failure" || state === "error" ? "red" : "waits")
 // The `review` mark on the head. carry — a head with no `review` status at all may get the verified head's
-// success (sameChange has passed); a failure or pending review on the head is a reviewer's and stays.
+// success (sameChange has passed); a failure or pending review on the head is a reviewer's and stays. A PR with no diff
+// outside the tickets root gets none: two empty diffs say nothing of what the review saw.
 function reviewed(st, pr, head, marks, carry) {
     const mark = marks.review
     if (mark && mark.state === "success") return
@@ -542,6 +551,8 @@ function reviewed(st, pr, head, marks, carry) {
     if (!mark && carry && old && old !== head) {
         const was = statuses(st, old).review
         if (was && was.state === "success") {
+            if (prDiff(st, head) === "")
+                throw new Wait(`review is missing on ${short(head)}: the PR changes nothing outside ${st.tickets_root || ".scratch"}, so the mark of ${short(old)} is not carried`)
             const description = `carried from ${short(old)}: the PR diff outside ${st.tickets_root || ".scratch"} is unchanged`
             const r = gh(st, ["api", "-X", "POST", `repos/{owner}/{repo}/statuses/${head}`, "-f", "state=success", "-f", "context=review", "-f", `description=${description}`])
             if (r.code !== 0) throw new Wait(`review could not be carried to ${short(head)}: gh exit ${r.code}: ${firstLine(r.err)}`)
@@ -611,7 +622,7 @@ function documentsCommit(st, sha) {
     if (st.docs_only || ticketsRoot(st)) {
         try {
             if (haveCommit(st, sha)) {
-                const paths = git(["-c", "core.quotePath=false", "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", "-m", "--first-parent", sha], st.repo).split("\0").filter(Boolean)
+                const paths = git(["-c", "core.quotePath=false", "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", "-m", "--first-parent", sha], st.repo).split("\0").filter(Boolean)
                 docs = pathsAreDocuments(st, paths, `the commit ${short(sha)}`)
             }
         } catch (e) {
@@ -1127,9 +1138,10 @@ function profileOf(st) {
 }
 const field = (o, ...keys) => keys.reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), o)
 // The paths a PR changes from its fork point base to head (documentsOnly, verified); -z: a path as it is, not quoted
-// (non-ASCII letters, spaces).
+// (non-ASCII letters, spaces); --ignore-submodules=none: a submodule moved is no change of documents only, whatever the
+// person's git settings or .gitmodules leave out.
 function changedPaths(st, base, head) {
-    return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", base, head], st.repo).split("\0").filter(Boolean)
+    return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", base, head], st.repo).split("\0").filter(Boolean)
 }
 // The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000), and
 // whether it is plain: a regular file added or changed, not deleted (storyExempt). `git diff --raw -z` gives
@@ -1201,7 +1213,8 @@ async function underLock(st, fn) {
         unlock()
     }
 }
-// Merges PR n at head; returns the merge commit. Throws Wait when it may not merge now. verify — the merge
+// Merges PR n at head; returns the merge commit once GitHub shows the PR merged. Throws Wait when it may not merge now, or
+// is not merged yet after `gh pr merge` (a merge queue). verify — the merge
 // condition, read again under the lock: the lock may have been waited for long enough for a mark or a run to change.
 async function mergeOne(st, n, head, verify) {
     return underLock(st, async () => {
@@ -1227,12 +1240,20 @@ async function mergeOne(st, n, head, verify) {
         if (r.code !== 0 && behind)
             throw new Wait(`BEHIND: the base branch requires an up-to-date branch, rebase — gh pr merge exit ${r.code}: ${firstLine(r.err)}`)
         if (r.code !== 0) throw new Wait(`gh pr merge failed (exit ${r.code}): ${firstLine(r.err)}`)
-        let sha = null
-        try {
-            const after = prView(st, n)
-            sha = after.mergeCommit && after.mergeCommit.oid
-        } catch {}
-        return sha || "unknown"
+        for (let read = 1; ; read++) {
+            let seen
+            try {
+                const after = prView(st, n)
+                if (after.state === "MERGED") return (after.mergeCommit && after.mergeCommit.oid) || "unknown"
+                seen = `it is ${after.state}`
+            } catch (e) {
+                if (!(e instanceof Wait)) throw e
+                seen = e.message
+            }
+            if (read >= MERGED_READS) throw new Wait(`gh pr merge exited 0, but the PR is not merged yet (${seen}): GitHub may hold it in a merge queue`, "ci")
+            log(`#${n}: gh pr merge exited 0, not merged yet (${seen}), reading it again in ${T.retry} s`)
+            await sleep(T.retry)
+        }
     })
 }
 
@@ -2115,6 +2136,37 @@ function catBlob(repo, spec) {
     return r.status === 0 ? r.stdout : null
 }
 
+// The file p of --docs-add as it is on disk now: {path relative to the tickets root, bytes and base as the queue keeps them,
+// file relative to the repository, abs, raw — the bytes on disk}. Fails when it may not go into the queue.
+function editFile(p, dir, top, root, docsNow) {
+    let abs, raw
+    try {
+        abs = fs.realpathSync.native(path.resolve(dir, p))
+        raw = fs.readFileSync(abs)
+    } catch (e) {
+        fail(`--docs-add: ${p} cannot be read (${e.code || e.message})`)
+    }
+    const rel = path.relative(path.join(top, root), abs)
+    if (rel.startsWith("..") || path.isAbsolute(rel)) fail(`--docs-add: ${p} is outside the tickets root ${root}: only the files of the tickets root go through the docs queue; commit it by a PR of its own`)
+    const file = path.relative(top, abs).split(path.sep).join("/")
+    const base = catBlob(top, `HEAD:${file}`)
+    // a new file is in neither the checkout nor the main branch until the flush: whatever counts the files there (the
+    // next free ticket number) would take its name again, so it goes only with --docs now
+    if (base === null && !docsNow) fail(`--docs-add: ${p} is a new file: add it with --docs now, so it reaches the main branch in this run (queued, it would be in neither the checkout nor the main branch until the flush)`)
+    // the bytes as git would keep them (its clean filters: CRLF of core.autocrlf back to LF), so they compare with the base;
+    // git gets the bytes read above, not the file, which may be another one by now
+    const bytes = catBlob(top, git(["hash-object", "-w", "--stdin", "--path", file], top, raw)) || raw
+    return { path: rel.split(path.sep).join("/"), bytes: bytes.toString("base64"), base: base === null ? null : base.toString("base64"), file, abs, raw }
+}
+// Whether the file f of --docs-add still holds the bytes editFile read.
+function asRead(f) {
+    try {
+        return fs.readFileSync(f.abs).equals(f.raw)
+    } catch {
+        return false
+    }
+}
+
 // land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]]: puts the orchestrator's own edit of files of the
 // tickets root (a result section, a new ticket, a `ticket block`, a trail) into the docs queue of the checkout <dir> (the
 // working directory by default), so the next flush carries it in the documents PR of the done marks. A path is relative
@@ -2122,9 +2174,11 @@ function catBlob(repo, spec) {
 // (queued, its name would look free to whatever counts the files: the next ticket number), a file a queued edit already
 // holds (the second edit would start from HEAD and its merge could undo the first), a checkout the gate registry has no
 // key for, or a queue no run of land has written yet (it holds the CI settings a flush needs) — exit 1, nothing queued.
-// Under the main-branch lock the files' bytes and their base (the file at the checkout's HEAD) go into the queue as one
-// edit a<k>; then the checkout's copies are put back to HEAD (a new file removed, from the index too), so the fast-forward
-// after the flush is not refused. `--docs now` flushes the queue in the same run, as --docs-flush does (the edit the next
+// Under the main-branch lock the files are read, and their bytes and base (the file at the checkout's HEAD) go into the
+// queue as one edit a<k>; then, still under it, the checkout's copies are put back to HEAD (a new file removed, from the
+// index too), so the fast-forward after the flush is not refused. A file whose bytes on disk are no longer the ones read
+// is not reset: exit 1, nothing queued, no file touched. The same when git cannot reset them; if some are reset already, the
+// edit stays queued, and exit 1 says so. The lock may be waited for long, so nothing read before it is used. `--docs now` flushes the queue in the same run, as --docs-flush does (the edit the next
 // merge needs: a trail before a claim, a block epic-status must see).
 async function addOne(argv) {
     let dir = process.cwd()
@@ -2152,32 +2206,16 @@ async function addOne(argv) {
     if (!peek) fail(`--docs-add: the docs queue ${qf} has no settings yet: a run of land on a state file writes them; until then the edit goes by a documents PR of its own`)
     const root = peek.tickets_root || ".scratch"
     const top = fs.realpathSync.native(git(["rev-parse", "--show-toplevel"], dir))
-    const files = []
-    for (const p of paths) {
-        let abs, bytes
-        try {
-            abs = fs.realpathSync.native(path.resolve(dir, p))
-            bytes = fs.readFileSync(abs)
-        } catch (e) {
-            fail(`--docs-add: ${p} cannot be read (${e.code || e.message})`)
-        }
-        const rel = path.relative(path.join(top, root), abs)
-        if (rel.startsWith("..") || path.isAbsolute(rel)) fail(`--docs-add: ${p} is outside the tickets root ${root}: only the files of the tickets root go through the docs queue; commit it by a PR of its own`)
-        const file = path.relative(top, abs).split(path.sep).join("/")
-        const base = catBlob(top, `HEAD:${file}`)
-        // a new file is in neither the checkout nor the main branch until the flush: whatever counts the files there (the
-        // next free ticket number) would take its name again, so it goes only with --docs now
-        if (base === null && !docsNow) fail(`--docs-add: ${p} is a new file: add it with --docs now, so it reaches the main branch in this run (queued, it would be in neither the checkout nor the main branch until the flush)`)
-        // the bytes as git would keep them (its clean filters: CRLF of core.autocrlf back to LF), so they compare with the base
-        bytes = catBlob(top, git(["hash-object", "-w", "--", file], top)) || bytes
-        files.push({ path: rel.split(path.sep).join("/"), bytes: bytes.toString("base64"), base: base === null ? null : base.toString("base64"), file, abs })
-    }
+    // the files as they are now, one entry per file however often it is named
+    const read = () => [...new Map(paths.map((p) => editFile(p, dir, top, root, docsNow)).map((f) => [f.file, f])).values()]
+    const named = read() // what is refused is refused before the wait for the lock
     fs.mkdirSync(path.dirname(qf), { recursive: true })
     logFile = qf.replace(/\.json$/, "") + ".log"
-    log(`land --docs-add ${files.map((f) => f.file).join(" ")} -C ${dir}`)
+    log(`land --docs-add ${named.map((f) => f.file).join(" ")} -C ${dir}`)
     let line
     let refused = null
     await underLock(peek, async () => {
+        const files = read()
         const q = readQueue(qf)
         // one pending edit per file: a second one would start from HEAD again, and the merge could undo the first
         const taken = files.map((f) => [f, editsOf(q).find((a) => a.files.some((x) => x.path === f.path))]).find(([, a]) => a)
@@ -2187,16 +2225,34 @@ async function addOne(argv) {
         const a = { id: `a${q.edits_made}`, reason, files: files.map(({ path, bytes, base }) => ({ path, bytes, base })), queued: now() }
         q.edits = [...editsOf(q), a]
         save(qf, q)
+        // the bytes are in the queue: the checkout's copies go back to HEAD, unless one was saved again since it was read
+        const changed = files.find((f) => !asRead(f))
+        if (changed) {
+            q.edits = editsOf(q).filter((x) => x !== a)
+            save(qf, q)
+            return (refused = `--docs-add: ${changed.file} changed while it was being queued: nothing is queued and no file of the checkout is touched, run the command again`)
+        }
+        const fresh = files.filter((f) => f.base === null)
+        const known = files.filter((f) => f.base !== null)
+        try {
+            // git first: when it cannot write its index (another git holds the lock), no file has been touched yet
+            if (fresh.length) git(["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", ...fresh.map((f) => f.file)], top)
+            if (known.length) git(["checkout", "-q", "HEAD", "--", ...known.map((f) => f.file)], top)
+            for (const f of fresh) {
+                if (!asRead(f)) throw new Error(`${f.file} changed while it was being queued`)
+                fs.rmSync(f.abs)
+            }
+        } catch (e) {
+            if (!files.every(asRead))
+                return (refused = `--docs-add: ${e.message}: the edit ${a.id} is queued, but not every file of the checkout is back to HEAD. Look at git status, then send the edit (land --docs-flush) or take it out (land --docs-drop ${a.id})`)
+            q.edits = editsOf(q).filter((x) => x !== a)
+            save(qf, q)
+            return (refused = `--docs-add: ${e.message}: nothing is queued and no file of the checkout is touched, run the command again`)
+        }
         line = `docs queued: ${a.id} ${a.files.map((f) => f.path).join(", ")} (${reason}); the checkout's copies are back to HEAD; ${pendingOf(q)}`
         log(line)
     })
     if (refused) fail(refused)
-    // the bytes are in the queue: the checkout's copies go back to HEAD
-    for (const f of files)
-        if (f.base === null) {
-            git(["rm", "-q", "--cached", "--ignore-unmatch", "--", f.file], top)
-            fs.rmSync(f.abs, { force: true })
-        } else git(["checkout", "-q", "HEAD", "--", f.file], top)
     if (docsNow) return flushLoop(qf, watch, false, [line])
     process.stdout.write(line + "\n")
     return 0
