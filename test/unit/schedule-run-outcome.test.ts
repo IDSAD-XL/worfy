@@ -19,10 +19,11 @@ import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approv
 import { PARK_LIMIT_MS, type ParkEnd, type ParkRequest } from '../../src/main/agent/auto-approve/park'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { ScheduledTurnRefused } from '../../src/main/agent/session/process'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -1126,6 +1127,30 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       expect(steps).toEqual(['taken', 'attended', 'back'])
       expect(adopted).toEqual([{ items: [entry], paused: refused || held }])
     }
+  })
+})
+
+describe('a Session that refused the message of its run (worfy-polish ticket 427)', () => {
+  it.each(['a start', 'a continuation after a restart'])('%s fails only once the process of the Session is gone, so the worktree is removed after it', async (which) => {
+    let gone = (): void => undefined
+    const exited = new Promise<void>((done) => {
+      gone = done
+    })
+    const refused = new ScheduledTurnRefused(new Error('Not sent'), exited)
+    const refuse = (): never => {
+      throw refused
+    }
+    const launch = scheduleLaunch(approvalStub())
+    const started =
+      which === 'a start'
+        ? canvasRunSessions({ startScheduled: refuse })({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch, text: PROMPT })
+        : canvasRunResume({ resumeScheduled: refuse }, { projectId: 'demo-0001', nodeId: 'node-1', sessionId: 's1', cwd: WORKTREE, vendor: 'claude', text: PROMPT })(launch)
+    let settled = false
+    const ended = started.catch((error: unknown) => ((settled = true), error))
+    await new Promise((done) => setImmediate(done))
+    expect(settled).toBe(false)
+    gone()
+    expect(await ended).toBe(refused)
   })
 })
 

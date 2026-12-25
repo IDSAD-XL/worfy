@@ -98,10 +98,10 @@ import type { Session } from '../agent/session'
 import { workflowIdentifiers } from '../agent/session/masking'
 
 /**
- * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy
- * ticket 03): absent, the Session masks nothing.
+ * The live Session an action talks to, as far as it needs it. `keepUnmasked` (worfy-prompt-privacy ticket 03): absent,
+ * the Session masks nothing.
  */
-export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'agentText'>>
+export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked'>>
 
 export interface LaunchDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -593,10 +593,12 @@ export class ActionLauncher {
     // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
     session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
     // Autopilot's Wave is worfy's own: one whose turn never began is not left in the queue for a person (worfy-polish 279).
-    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }) })
+    // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event. From send() itself: a
+    // second masking may come out otherwise, and the run would wait for a turn it does not know (worfy-polish 427).
+    let given = text
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
-    // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
-    return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }
+    return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
   }
 
   /** Settles when every Binding started so far is written or given up; for tests. */

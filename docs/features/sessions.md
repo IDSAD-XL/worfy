@@ -489,7 +489,8 @@ whose input has another shape is drawn as any request, its input as JSON.
 **Questions.** Claude Code's AskUserQuestion becomes a question card, in every permission mode. It shows one question at a
 time with Back and Next. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
-refuses the call. The card has no "Always allow".
+refuses the call. The card has no "Always allow". When Masking could not check what was typed, the answer does not go, and
+the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
@@ -548,7 +549,7 @@ restart in a Session that had no turn yet, which gets another id. A placeholder 
 chosen in, also once that one gets another id; in another Session it goes to the agent as a placeholder. A field with
 nothing in it goes by the Project's settings in the next Session. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
-gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+gives the model the real value of that placeholder in this message, in every spelling the message has of it; the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
 got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
 the next Session of the Node opens the same value there: that Session took the table over ([Masking](masking.md), "The next

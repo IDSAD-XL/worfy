@@ -269,11 +269,12 @@ export const agentPermission = invokeChannel(
  * Answers an open question request (Claude Code's AskUserQuestion, worfy-ui ticket 17): one pick
  * per question in the questions' order, or `answers: null` for "Decline". `answered` is false when
  * the request is no longer open; picks that do not answer every question with its own options are
- * refused with an error, and the request stays open.
+ * refused with an error, and the request stays open. `asIs`: what was typed goes to the agent unmasked, by «Send as is»
+ * of a window of this Machine (worfy-polish ticket 437); refused to a Linked machine.
  */
 export const agentAnswerQuestion = invokeChannel(
   'agent.answerQuestion',
-  z.object({ sessionId, requestId: z.string().min(1), answers: z.array(questionPickSchema).min(1).max(4).nullable() }),
+  z.object({ sessionId, requestId: z.string().min(1), answers: z.array(questionPickSchema).min(1).max(4).nullable(), asIs: z.literal(true).optional() }),
   z.object({ answered: z.boolean() }),
   'project',
   'write',
@@ -361,12 +362,13 @@ const reviewedValueSchema = z.object({ start: z.number().int().nonnegative(), en
 
 /**
  * The review sheet of a long paste (ticket 07): the values of every category, where each stands in `text`, and those of
- * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere.
+ * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere. `ownWordsLost`: why
+ * the own words were not looked for (worfy-polish ticket 437).
  */
 export const agentMaskReview = invokeChannel(
   'agent.maskReview',
   z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length) }),
-  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })) }),
+  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })), ownWordsLost: z.string().optional() }),
   'local',
 )
 

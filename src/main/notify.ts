@@ -94,7 +94,7 @@ import { same } from './github/inbox-groups'
 import { notifyOpen } from '../shared/ipc/notify'
 import { textForLinked, type MaskedSessions, type TextOwner, type Words } from './agent/client-events'
 import type { SessionRegistry } from './agent/session'
-import { cutMasked, endMasked } from './agent/session/masking'
+import { cutMasked, endMasked, maskedData, type MaskText } from './agent/session/masking'
 import { createFocusCheck, foregroundPid } from './foreground'
 import { emit } from './ipc/index'
 import { workflowHub } from './ipc/workflow'
@@ -260,7 +260,7 @@ const clip = (text: string, cut = (line: string, max: number): string => line.sl
  * The first file a Codex file change moves, as `<from> → <to>`, and how many more files it changes; null when it moves
  * none (src/main/vendors/codex/approvals.ts, approvalAsk). A long path keeps its end, so the note names where the file goes.
  */
-function movedLine(toolName: string, input: unknown, mask: (text: string) => string): string | null {
+function movedLine(toolName: string, input: unknown, mask: MaskText): string | null {
   const changes = toolName === 'fileChange' ? (input as { changes?: unknown } | null)?.changes : undefined
   if (!Array.isArray(changes)) return null
   const files = changes as ({ path?: unknown; kind?: { move_path?: unknown } | null } | null)[]
@@ -279,17 +279,17 @@ function movedLine(toolName: string, input: unknown, mask: (text: string) => str
 
 /**
  * A request's input in one line, through `mask`: the command of Bash, a moved file (movedLine), the input as JSON
- * otherwise. The JSON escapes a line break in a value, so each string is masked before it is written, and the whole
- * after: a key is a string too.
+ * otherwise. The JSON escapes a line break in a value, so each string is masked before it is written (maskedData), and the whole
+ * after: a value may stand in two of them.
  */
-function inputLine(toolName: string, input: unknown, mask: (text: string) => string): string {
+function inputLine(toolName: string, input: unknown, mask: MaskText): string {
   const moved = movedLine(toolName, input, mask)
   if (moved !== null) return moved
   if (toolName === 'Bash' && typeof input === 'object' && input !== null) {
     const command = (input as Record<string, unknown>).command
     if (typeof command === 'string') return mask(command)
   }
-  const json = JSON.stringify(input, (_key, value: unknown) => (typeof value === 'string' ? mask(value) : value)) as string | undefined
+  const json = JSON.stringify(maskedData(input, mask)) as string | undefined
   return json === undefined ? '' : mask(json)
 }
 

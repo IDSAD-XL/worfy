@@ -145,7 +145,7 @@ export function MaskingBoundary({ text, images, masking }: { text: string; image
 export default function Shield({ text, masking }: ComposerItemProps) {
   const [open, setOpen] = useState(false)
   if (masking === undefined || !masking.ready) return null
-  const { total, byCategory } = maskedCounts(text, masking.reveal)
+  const { total, byCategory } = maskedCounts(text, masking.reveal, masking.first)
   const name = `Masking: ${total} masked, ${LEVEL_LABELS[masking.current.level]}${masking.current.mode === 'detect' ? ', Detect only' : ''}`
   const trigger = (
     <button type="button" className="w-masking__shield" aria-label={name} title={name} data-testid="masking-shield" data-tone={total > 0 ? 'on' : 'zero'} data-mode={masking.current.mode}>
@@ -199,7 +199,7 @@ export function MaskedPieceMenu({ piece, masking, anchor, onClose }: { piece: Ma
   const [problem, setProblem] = useState<string | null>(null)
   const [added, setAdded] = useState(false)
   const value = masking.values[piece.placeholder]
-  const asIs = masking.reveal.has(piece.placeholder)
+  const asIs = masking.reveal.has(masking.first(piece.placeholder))
   const category = piece.category === null ? 'Unknown' : CATEGORY_LABELS[piece.category]
   return (
     <Popover

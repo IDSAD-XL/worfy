@@ -14,7 +14,8 @@ import './composer/masking.css'
 // composer/: every file there is an item of the input field's bar (composer/index.ts).
 //
 // - What the paste holds comes from main (`agent.maskReview`, `local`): the values of every category, the Project's
-//   own words included, and the placeholders a paste by the chosen ones gives, on a copy of the Session's table.
+//   own words included, and the placeholders a paste by the chosen ones gives, on a copy of the Session's table. When
+//   the own words are lost the sheet says that they were not looked for, and why (worfy-polish ticket 437).
 // - Insert masked puts the paste in masked by the sheet's categories and those the send masks (`agent.maskPaste`): a
 //   value the send would mask but the sheet left open stands as a placeholder sent as is (Send as is of ticket 06), so
 //   the model gets it as the sheet showed and the field, and its draft, still hold no real value. Insert as is is the
@@ -39,6 +40,7 @@ interface Review {
   key: string
   found: Value[]
   planned: (Value & { placeholder: string })[]
+  ownWordsLost?: string | undefined
   error: string | null
 }
 
@@ -150,6 +152,11 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
           {shown === null ? 'Looking for values…' : `${lines(paste.text)} · found ${shown.found.length} · masked ${hidden}`}
         </span>
       </div>
+      {shown?.ownWordsLost === undefined ? null : (
+        <div className="w-masking__sheet-lost" role="status" data-testid="masking-sheet-own-words-lost">
+          {`Own words were not looked for: ${shown.ownWordsLost}`}
+        </div>
+      )}
       <div className="w-masking__sheet-mid">
         <div className="w-masking__categories w-masking__sheet-side" role="group" aria-label="Categories of this paste">
           {CATEGORIES.filter((category) => counts.has(category)).map((category) => (

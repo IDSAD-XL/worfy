@@ -15,7 +15,7 @@ import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import { MODEL_LINE } from '../../src/main/agent/session/masking'
-import { hasExited } from '../../src/main/agent/session/process'
+import { hasExited, type ScheduledTurnRefused } from '../../src/main/agent/session/process'
 import { ATTENDED, SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
@@ -437,6 +437,36 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
       expect(shown(session)).toEqual({})
       expect(paste(session, BOB)).toBe('‹EMAIL_1›')
     }
+  })
+
+  it('a scheduled run whose message is not sent, as the Masking settings cannot be read, leaves no Session behind and says why (worfy-polish ticket 427)', async () => {
+    let broken = true
+    // Read at each message, as the settings of the Project are.
+    const h = app(vendor, {
+      get masking(): MaskingSettings {
+        if (broken) throw new Error('settings.json cannot be read')
+        return CONTACTS
+      },
+    })
+    const start = { cwd: repo, vendor, model: 'default', launch: ATTENDED, text: `nightly check of ${ALICE}`, events: () => undefined }
+    const refused = 'Not sent: worfy could not read the Masking settings of the Project: settings.json cannot be read'
+    let error: unknown
+    try {
+      h.nodes.startScheduled(PROJECT, start)
+    } catch (thrown) {
+      error = thrown
+    }
+    expect(error).toMatchObject({ message: refused })
+    // What the run waits for before it removes the worktree: the process, still being started when the message was refused,
+    // came and went. The fake Claude Code has none.
+    await (error as ScheduledTurnRefused).exited
+    expect(children.map(hasExited)).toEqual(vendor === 'codex' ? [true] : [])
+    expect(h.nodes.list(PROJECT)).toEqual([expect.objectContaining({ state: 'closed', error: refused })])
+    await vi.waitFor(() => expect(h.registry.list()).toEqual([]), WAIT)
+    expect(h.given()).toEqual([])
+    broken = false
+    h.nodes.startScheduled(PROJECT, start)
+    await vi.waitFor(() => expect(h.given()).toEqual([withLine('nightly check of ‹EMAIL_1›')]), WAIT)
   })
 
   it('a Node where nothing was masked starts its next Session as before: nothing is saved', async () => {

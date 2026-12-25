@@ -43,6 +43,7 @@ import {
   projectsSettingsSet,
   type ProjectsState,
 } from '../../shared/ipc/projects'
+import { OwnWordsLost } from '../../shared/masking/unreadable'
 import { defaultProjectSettings } from '../../shared/projects/action-templates'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
@@ -64,7 +65,7 @@ import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../pr
 import { projectHolds } from '../projects/holds'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
-import { readProjectSettings, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
+import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
@@ -578,13 +579,22 @@ export default [
   defineHandler(projectsSettingsDefaults, () => defaultProjectSettings(currentHarness().kind)),
 
   defineHandler(projectsSettingsSet, ({ id, settings }) => {
-    const saved = writeProjectSettings(store.dataDir(store.get(id).id), settings)
+    const dataDir = store.dataDir(store.get(id).id)
+    const saved = writeProjectSettings(dataDir, savedByHand(dataDir, settings))
     toEveryWindow((client) => emit(client, projectsSettingsChanged, { id, settings: saved }))
     return saved
   }),
 
   // The own word list of Masking, in plain text: `local` channels, kept in the word store and never in settings.json.
-  defineHandler(projectsMaskingWordsGet, ({ id }) => ({ words: projectWords().words(store.get(id).id) })),
+  defineHandler(projectsMaskingWordsGet, ({ id }) => {
+    try {
+      return { words: projectWords().words(store.get(id).id) }
+    } catch (error) {
+      // Lost for good, and said so: a Save starts the list again. A file that cannot be opened now may be read later.
+      if (error instanceof OwnWordsLost) return { words: [], lost: error.message }
+      throw error
+    }
+  }),
 
   defineHandler(projectsMaskingWordsSet, ({ id, words }) => ({ words: writeProjectWords(projectWords(), store.get(id).id, words) })),
 

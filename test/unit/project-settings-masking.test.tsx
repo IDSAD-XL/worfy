@@ -163,6 +163,23 @@ describe('Masking in Project settings', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it('a word list lost with its file shows an empty field with the reason; Save sends it as it stands (worfy-polish ticket 437)', async () => {
+    main.answers['projects.masking.words.get'] = { ok: true, value: { words: [], lost: 'masking/store.json was damaged' } }
+    const { onClose } = await open()
+    expect(words().value).toBe('')
+    expect(within(masking()).getByText(/Own words cannot be read: masking\/store\.json was damaged/)).toBeTruthy()
+    await save()
+    expect(sent('projects.masking.words.set')).toStrictEqual({ id: PROJECT.id, words: [] })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('a lost word list is no edit of the person: Cancel asks nothing (worfy-polish ticket 437)', async () => {
+    main.answers['projects.masking.words.get'] = { ok: true, value: { words: [], lost: 'masking/store.json was damaged' } }
+    const { onClose } = await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('on a Linked machine the word list is not asked for: it is edited on the Machine of the Project', async () => {
     await open({ machine: 'machine-b' })
     expect(main.calls.some((call) => call.channel === 'projects.masking.words.get')).toBe(false)

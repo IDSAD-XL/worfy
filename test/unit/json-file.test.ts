@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { readJsonFile, writeJsonFile } from '../../src/main/storage/json-file'
+import { readAgain, readJsonFile, setAsidesOf, writeJsonFile } from '../../src/main/storage/json-file'
 import { removeTestTree } from '../remove'
 
 // node:fs as it is, except that writeFileSync is a spy: one test makes a write stop halfway.
@@ -98,6 +98,50 @@ describe('readJsonFile', () => {
   it('returns the parsed value, without keys the schema does not declare', () => {
     writeFileSync(file, JSON.stringify({ name: 'x', count: 2, secret: 'kept-out' }))
     expect(readJsonFile(file, schema)).toStrictEqual({ name: 'x', count: 2 })
+  })
+})
+
+describe('setAsidesOf', () => {
+  it('names the files that were set aside, the last one first, whatever stands in their place by now; none for another file or a missing folder', () => {
+    expect(setAsidesOf(file)).toEqual([])
+    writeFileSync(file, 'first')
+    readJsonFile(file, schema, { now })
+    expect(setAsidesOf(file)).toEqual([ASIDE])
+    writeFileSync(file, 'second')
+    readJsonFile(file, schema, { now: () => new Date('2026-10-06T07:08:09.010Z') })
+    writeJsonFile(file, schema, { name: 'x', count: 1 })
+    expect(setAsidesOf(file)).toEqual(['state.json.unreadable-2026-10-06T07-08-09-010Z', ASIDE])
+    expect(setAsidesOf(join(dir, 'other.json'))).toEqual([])
+    expect(setAsidesOf(join(dir, 'gone', 'state.json'))).toEqual([])
+  })
+})
+
+describe('readAgain (worfy-polish ticket 427)', () => {
+  const refused = (code: string): Error => Object.assign(new Error(`${code}: resource busy or locked`), { code })
+  /** A read that fails with `error` its first `times` times. */
+  const failing = (error: Error, times: number) => {
+    let left = times
+    return vi.fn(() => {
+      if (left-- > 0) throw error
+      return 'saved'
+    })
+  }
+
+  it.each(['EBUSY', 'EPERM', 'EACCES', 'EMFILE'])('a file the system refuses with %s is read again, and a refusal that lasts throws', (code) => {
+    for (const wait of [true, false]) {
+      expect(readAgain(failing(refused(code), 1), { wait })).toBe('saved')
+      const forGood = failing(refused(code), Infinity)
+      expect(() => readAgain(forGood, { wait })).toThrow(code)
+      expect(forGood).toHaveBeenCalledTimes(5)
+    }
+  })
+
+  it('an error about what stands in the file, and a missing file, are not asked again', () => {
+    for (const error of [new Error('settings.json was damaged'), refused('ENOENT')]) {
+      const read = failing(error, 1)
+      expect(() => readAgain(read)).toThrow(error)
+      expect(read).toHaveBeenCalledTimes(1)
+    }
   })
 })
 
