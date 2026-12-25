@@ -1,7 +1,8 @@
 # 415 — Evidence: «Open in default app» говорит, почему не открыл, а новый commit не закрывает скриншот
 
 Type: task
-Status: claimed 2026-12-24T23:48Z
+Status: done 2026-12-25T01:29Z
+PR: #3424
 Branch: worfy-polish/415
 Blocked by: 406
 Source: scan 2026-12-25 (картинки, Evidence, approvals Codex), дефекты 2, 3 и 4; прочитано в коде
@@ -31,6 +32,7 @@ Red test-ы: `scans/pictures/zz-probe-pic-evidence.test.tsx` и `zz-probe-pic-ca
 - [x] Прежние test-ы Evidence, Results и картинок Card зелёные, mutant-ы красные. `docs/features/evidence.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs evidence card-pictures results image acceptance epic-overview shell link-access ipc` exit 0 · mac - · 22bc12a492f259ad8765098113443aa491464a82
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3418 · - - · 710cf4cf1cbfa3bb5005262c278f0615d8800ac1
 
 ## Где в коде
 

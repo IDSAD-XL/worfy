@@ -1,7 +1,8 @@
 # 412 — Canvas: отказы без внутренних имён, картинка с Linked machine загружается сама после обрыва
 
 Type: task
-Status: claimed 2026-12-24T23:40Z
+Status: done 2026-12-25T01:29Z
+PR: #3424
 Branch: worfy-polish/412
 Blocked by: None — can start immediately
 Source: review тикетов 407 и 410, scan хранилища (2026-12-24 и 2026-12-25)
@@ -29,6 +30,7 @@ Source: review тикетов 407 и 410, scan хранилища (2026-12-24 и
 - [x] Прежние test-ы Canvas, Trash и картинок зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 176 test files of the Canvas, the Trash, images and the link: exit 0, 15 mutants red, `pnpm lint` exit 0 · mac - · eaf5fbbde8b5269a962394812c644e87dbd13696
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3417 · - - · 710cf4cf1cbfa3bb5005262c278f0615d8800ac1
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 371 — Assistant: чат — один продолжающийся разговор, со сжатием после паузы
 
 Type: task
-Status: claimed 2026-12-24T04:00Z
+Status: done 2026-12-25T01:29Z
+PR: #3424
 Branch: worfy-polish/371
 Blocked by: 370
 Source: сообщение владельца и его согласие с описанием, 2026-12-24
@@ -47,6 +48,7 @@ Source: сообщение владельца и его согласие с оп
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 103 mutants red, 7 more in review round 3 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3370 · - - · 710cf4cf1cbfa3bb5005262c278f0615d8800ac1
 - [ ] (вручную) Mac Stable: разговор помнит сказанное раньше, после перезапуска worfy тоже.
   - needs: mac stable
 

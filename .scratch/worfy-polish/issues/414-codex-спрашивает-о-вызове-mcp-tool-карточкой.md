@@ -1,7 +1,8 @@
 # 414 — Codex спрашивает о вызове MCP tool карточкой, а не получает отказ
 
 Type: task
-Status: claimed 2026-12-24T23:50Z
+Status: done 2026-12-25T01:29Z
+PR: #3424
 Branch: worfy-polish/414
 Blocked by: 408
 Source: scan 2026-12-25 (картинки, Evidence, approvals Codex), дефект 1; прочитано в коде
@@ -34,6 +35,7 @@ Red test: `worfy-orch/scans/pictures/zz-probe-pic-codex.test.ts`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 120 test files of Codex, permissions and Auto-approval exit 0; 27 mutants red; `pnpm lint` exit 0, the pages read against the code · mac - · 40d8a0fd5009f0ecdce2481e2664ffb527b8a745
   - evidence: test-run pass · after the review: `node scripts/vitest-electron.mjs` over 122 test files exit 0; 46 mutants red; `pnpm lint` exit 0 · mac - · a237f5acf355967997ec316dfa0c15d0c0dcdc9f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3420 · - - · 710cf4cf1cbfa3bb5005262c278f0615d8800ac1
 
 ## Где в коде
 
