@@ -26,6 +26,13 @@ export const KIT_POPUP_ATTRIBUTE = 'data-kit-popup'
 export const PASS_ESCAPE_ATTRIBUTE = 'data-kit-pass-escape'
 
 /**
+ * The mark of a surface that is no popup of the kit and still closes on an Esc pressed anywhere in the
+ * window, by a listener on `window`: the ADR panel (shell/sidebar/AdrSection.tsx). It is not the kit's own
+ * mark, by which the kit's Dialog tells the popups above it from the page behind (theme/kit/Dialog.tsx).
+ */
+export const WINDOW_ESCAPE_ATTRIBUTE = 'data-window-escape'
+
+/**
  * A Base UI popup that is closing: Base UI keeps it in the DOM while it animates out (`data-ending-style`)
  * and, kept mounted, after that (`data-closed`). It is no longer a layer.
  */
@@ -56,10 +63,11 @@ export function openLayers(root: ParentNode = document): Element[] {
  * field that keeps the focus while such a popup is open (the chat's message field) asks this before
  * its own Esc action: Base UI closes the popup on that same press, but only later, on the document,
  * so `defaultPrevented` is still false when React hands the press to the field (ADR-0106). A popup
- * marked to pass an outside Esc (`PASS_ESCAPE_ATTRIBUTE`) leaves the press to the field.
+ * marked to pass an outside Esc (`PASS_ESCAPE_ATTRIBUTE`) leaves the press to the field. A surface
+ * marked `WINDOW_ESCAPE_ATTRIBUTE` counts as a popup here: it takes the press later still, on `window`.
  */
 export function escapeBelongsToPopup(field: Element): boolean {
-  return [...document.querySelectorAll(`[${KIT_POPUP_ATTRIBUTE}]`)].some((popup) => open(popup) && !popup.contains(field) && !popup.hasAttribute(PASS_ESCAPE_ATTRIBUTE))
+  return [...document.querySelectorAll(`[${KIT_POPUP_ATTRIBUTE}], [${WINDOW_ESCAPE_ATTRIBUTE}]`)].some((popup) => open(popup) && !popup.contains(field) && !popup.hasAttribute(PASS_ESCAPE_ATTRIBUTE))
 }
 
 /** The layer `target` (of a key press, say) lies in — itself or the nearest one around it — or null. */

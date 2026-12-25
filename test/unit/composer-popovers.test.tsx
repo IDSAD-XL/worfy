@@ -6,6 +6,8 @@
 // shows neither popover (product-session.ts, PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS), so it has no case here.
 // The popover of a quote comment and the card of a comment (session/QuoteCommentParts.tsx) leave an Esc
 // pressed in the field to the field: it interrupts the turn, and the comment's text stays.
+// The ADR panel (shell/sidebar/AdrSection.tsx) is no popup of the kit, but it closes on an Esc pressed anywhere in
+// the window, so the field leaves it that press as well (worfy-polish ticket 458).
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Popover as QuotePopover } from '../../src/renderer/session/QuoteCommentParts'
@@ -211,5 +213,35 @@ describe('Esc in the message field while a quote comment is open and the agent w
     await settle()
     expect(onInterrupt).toHaveBeenCalledTimes(1)
     expect(onLeave).not.toHaveBeenCalled()
+  })
+})
+
+describe('Esc in the message field while an ADR is open beside the chat and the agent works', () => {
+  it('the first Esc closes the ADR alone; the next one interrupts the turn', async () => {
+    const { field, onInterrupt } = await mountBusy()
+    const adr = { path: 'docs/adr/0001-a.md', number: '0001', title: 'First', status: null, version: 'v1' }
+    const channels: Record<string, unknown> = {
+      'projects.list': { projects: [{ id: 'p1', name: 'one', path: '/repo/one', branch: 'main' }], activeId: 'p1', revision: 1 },
+      'docs.open': { projectId: 'p1', handoff: null, adrs: [adr] },
+      'docs.read': { text: 'text' },
+    }
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const before = bridge.invoke
+    bridge.invoke = (channel, input) => (channel in channels ? Promise.resolve({ ok: true, value: channels[channel] }) : before(channel, input))
+    const { default: AdrSection } = await import('../../src/renderer/shell/sidebar/AdrSection')
+    render(<AdrSection />)
+    await settle()
+    fireEvent.click(screen.getByTestId('sidebar-adr'))
+    expect(screen.getByTestId('adr-panel')).toBeTruthy()
+    act(() => field.focus())
+
+    expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false)
+    await settle()
+    expect(screen.queryByTestId('adr-panel')).toBeNull()
+    expect(onInterrupt).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
   })
 })

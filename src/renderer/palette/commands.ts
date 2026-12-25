@@ -125,6 +125,8 @@ export interface PaletteCommand extends Rankable {
   queryOnly?: boolean | undefined
   /** Set on a read-only screen for a command that would change the Project: the row is inactive with this hint. */
   readOnly?: string | undefined
+  /** Concerns this Machine or this copy of worfy: the same command in every Project, so it runs once over all of them (running.ts). */
+  anyProject?: true | undefined
 }
 
 /** A "New …" item of the Canvas menu (canvas/overlays/create-items.ts). */
@@ -718,6 +720,7 @@ function machineCommands({ linked }: CommandContext): PaletteCommand[] {
         group: 'Action',
         title: 'Reconnect machine…',
         detail: machine.name,
+        anyProject: true,
         run: () => reconnectMachine(machine.id),
       })
     }
@@ -760,6 +763,7 @@ function updateCommands({ update }: CommandContext): PaletteCommand[] {
             ? `worfy ${updateVersionLabel(snapshot, step.version)} available`
             : 'check for a new version',
       keys: ['update', 'upgrade', 'new version', 'check now'],
+      anyProject: true,
       run: () => (step.kind === 'restart' ? restartIntoUpdate(step.when) : step.kind === 'install' ? installUpdateTelling(snapshot) : checkForUpdateNow()),
     },
   ]
@@ -771,6 +775,7 @@ function updateCommands({ update }: CommandContext): PaletteCommand[] {
       title: RESTART_LABEL.now,
       detail: `restart into worfy ${updateVersionLabel(snapshot, step.version)}`,
       keys: ['update', 'restart', 'new version'],
+      anyProject: true,
       run: () => restartIntoUpdate('now'),
     })
   }

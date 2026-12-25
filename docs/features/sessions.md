@@ -294,8 +294,8 @@ it: no Codex Session, and no Session of a terminal or of another app. It needs t
 Interrupt: on a read-only screen it shows inactive and says why.
 
 **Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
-closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, only closes the popup and
-leaves the turn running; the next Esc in the field interrupts. Interrupt holds
+closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, or an ADR open beside the
+chat, only closes it and leaves the turn running; the next Esc in the field interrupts. Interrupt holds
 the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
 has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
 agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to

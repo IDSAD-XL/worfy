@@ -401,12 +401,22 @@ so the toolbar fits the smallest window with the sidebar open. The panel is 560 
 Typing ranks the rows. ↑ and ↓ walk all the rows across the groups and wrap round, and the pointer over a row selects it.
 Enter or a click runs the selected row. Esc or a press outside the panel closes the palette.
 
+The selection stays on its command when the list changes while the palette is open, for example because a Ticket is taken
+or a pull request is merged: a row that comes or goes above it moves the selection with the command. When the selected
+command itself leaves the list, no row is selected, Enter runs nothing, and a line under the list says "“`<command>`” is no
+longer in the list. Select another command." ↑, ↓, the pointer or typing select again. A click runs the row that was
+pressed, also when the list moved under the pointer before the button was released.
+
 The palette is modal. Tab and Shift+Tab stay inside it. While it is open, the window's own ⌘ shortcuts (⌘F, ⌘↩) do
 nothing; the items of the app menu still work. On closing, the focus goes back where it was before the palette opened. Settings opened over the palette with ⌘, lies on
 top of it and takes the keys; when Settings closes, the focus goes back to the palette's field, with the query kept.
 
 A command that worked closes the palette. A command that failed leaves it open with the reason at the bottom, until the
-next typing or pick. While a command runs, another pick does nothing.
+next typing or pick. While a command runs, its row is grey and says "Running…", and another pick does nothing.
+
+Closing the palette does not stop a command that runs. If it fails after that, a toast names the command and the reason. Its
+answer changes nothing in a palette opened since: that one stays open with its query, and other commands run from it. The
+row of the running command says "Running…" there too and does nothing until the answer has come.
 
 **Groups.**
 
@@ -510,6 +520,7 @@ Machine of the Project.
 | The modal window under the panel: focus, Esc, the layer | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/layers.ts` |
 | Building the commands from the window's state | `src/renderer/palette/commands.ts` |
 | Grouping the ranked rows | `src/renderer/palette/groups.ts` |
+| The commands that run, kept when the palette closes | `src/renderer/palette/running.ts` |
 | Ranking (`rankItems`), shared with Canvas find | `src/renderer/find/search-index.ts` |
 | What makes Run wave and Ship ticket active | `src/renderer/canvas/actions/gates.ts`, `src/shared/actions/render-template.ts` |
 | What Run wave, Ship ticket and Process gate queue start | `src/main/actions/launch.ts`, `src/main/ipc/actions.ts` |
@@ -517,7 +528,7 @@ Machine of the Project.
 | The Codex threads the search reads | `src/main/ipc/claude-home.ts`, `src/main/vendors/codex/sessions-on-canvas.ts` |
 
 Main tests: `test/unit/palette-commands.test.tsx`, `test/unit/palette-groups.test.tsx`, `test/unit/palette-dialog.test.tsx`,
-`test/unit/palette-transcripts.test.tsx`, `test/unit/palette-manual-check-row.test.tsx`,
+`test/unit/palette-transcripts.test.tsx`, `test/unit/palette-manual-check-row.test.tsx`, `test/unit/palette-choice.test.tsx`,
 `test/contract/claude-home-search.test.ts`, `test/e2e/palette-find.spec.ts`, `test/e2e/palette-groups.spec.ts`.
 
 ## Shortcuts
