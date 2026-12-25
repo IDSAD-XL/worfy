@@ -379,7 +379,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
                   aria-describedby={error ? `${id}-error` : undefined}
                   onChange={(event) => byHand(setTemplates)({ ...templates, [action]: event.target.value })}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') void save()
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) void save()
                   }}
                 />
                 {error ? (

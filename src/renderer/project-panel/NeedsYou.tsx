@@ -28,6 +28,10 @@
 // A question of a Session shows the real values behind Masking's placeholders, on its card and on its line, as the chat
 // of that Session does (worfy-polish ticket 299, session/transcript-view.ts); a window of a Linked machine the names.
 //
+// The Ask the person is at stays open (worfy-polish ticket 428): the focus or an input in it is its choice, as a click on
+// its line, and what they typed is kept outside the panel (ask-drafts.ts). A question's card that opens in place of another
+// Ask does not take the focus: the next keys were meant for the Ask that went.
+//
 // An Ask goes by itself when it is answered anywhere: the hub's next list has it no more. The Assistant's Dismiss does
 // not hide it (Q42): nothing here reads the Assistant. On a read-only screen of a Linked machine (worfy-link ticket 25)
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
@@ -46,6 +50,7 @@ import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { chooseAsk, useAskDrafts, useAskSending, useAskWords } from './ask-drafts'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
 import { actionTarget, isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, type AnsweredTicket } from './needs-you'
@@ -105,7 +110,7 @@ function useAskMasking({ kind, target, text }: Ask): MaskingView {
 }
 
 /** A Session's open request as its card draws it; while this window has not seen it, main is asked for it once. */
-function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: string; sessionId: string; requestId: string; text: string }) {
+function SessionRequest({ projectId, sessionId, requestId, text, takesFocus }: { projectId: string; sessionId: string; requestId: string; text: string; takesFocus: boolean }) {
   useEffect(ensureAgentEvents, [])
   const { events } = useSessionLog(sessionId)
   const { shown } = useContext(MaskingContext)
@@ -118,7 +123,7 @@ function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: 
     if (missing) void loadOpenRequests(sessionId)
   }, [missing, sessionId, requestId])
   if (request === null) return <p className="w-needs-you__text">{maskedText(text, shown)}</p>
-  return request.type === 'question_request' ? <QuestionCard request={request} sessionId={sessionId} projectId={projectId} /> : <PermissionCard request={request} sessionId={sessionId} />
+  return request.type === 'question_request' ? <QuestionCard request={request} sessionId={sessionId} projectId={projectId} takesFocus={takesFocus} /> : <PermissionCard request={request} sessionId={sessionId} />
 }
 
 export interface TicketAnswerProps {
@@ -180,9 +185,9 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   const { model } = useWorkflow(root)
   const running = useAutopilotEpic(projectId) !== null
   const readOnly = useReadOnly()
-  const [words, setWords] = useState('')
+  const [words, setWords] = useAskWords(projectId, ask.id)
   const [again, setAgain] = useState(false)
-  const [sending, setSending] = useState(false)
+  const [sending, setSending] = useAskSending(projectId, ask.id)
   const [details, setDetails] = useState(false)
   // The revision of the list that stood when «Sent» was kept from here; null: none.
   const [sentIn, setSentIn] = useState<number | null>(null)
@@ -361,10 +366,10 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
 }
 
 /** The body of the Ask standing open. */
-function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { projectId: string; ask: Ask; orchestrator: string | null; actions: NeedsYouActions; go: (() => void) | null; revision: number }) {
+function AskBody({ projectId, ask, orchestrator, actions, go, revision, takesFocus }: Pick<AskItemProps, 'projectId' | 'ask' | 'orchestrator' | 'actions' | 'go' | 'revision' | 'takesFocus'>) {
   const { target } = ask
   if ((ask.kind === 'session-question' || ask.kind === 'permission') && target.kind === 'session' && target.requestId !== undefined) {
-    return <SessionRequest projectId={projectId} sessionId={target.sessionId} requestId={target.requestId} text={ask.text} />
+    return <SessionRequest projectId={projectId} sessionId={target.sessionId} requestId={target.requestId} text={ask.text} takesFocus={takesFocus} />
   }
   if (ask.kind === 'ticket') return <TicketAnswer projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} revision={revision} />
   if (RESUME_KINDS.has(ask.kind)) return <ResumeAsk projectId={projectId} ask={ask} actions={actions} />
@@ -390,6 +395,8 @@ interface AskItemProps {
   /** The id of its body's element. */
   body: string
   isOpen: boolean
+  /** Whether its question's card may take the focus when it appears and nothing has it. */
+  takesFocus: boolean
   /** Opens the Ask in place; null for one whose line leads elsewhere (`go`). */
   choose: (() => void) | null
   go: (() => void) | null
@@ -399,12 +406,14 @@ interface AskItemProps {
 }
 
 /** One Ask of the list: its line, and its body while it stands open. */
-function AskItem({ projectId, ask, name, body, isOpen, choose, go, orchestrator, actions, revision }: AskItemProps) {
+function AskItem({ projectId, ask, name, body, isOpen, takesFocus, choose, go, orchestrator, actions, revision }: AskItemProps) {
   const masking = useAskMasking(ask)
   const sentWord = ask.sent === null ? null : ask.sent.state === 'sent' ? 'Sent' : 'Not recorded yet'
   const word = lineWord(ask)
+  // The person is at the open Ask: it is their choice, and an Ask that comes does not close it.
+  const hold = isOpen ? (choose ?? undefined) : undefined
   return (
-    <li className="w-needs-you__ask" data-testid="needs-you-ask" data-ask={ask.id} data-kind={ask.kind} data-open={isOpen}>
+    <li className="w-needs-you__ask" data-testid="needs-you-ask" data-ask={ask.id} data-kind={ask.kind} data-open={isOpen} onFocus={hold} onChange={hold}>
       <button
         type="button"
         className="w-needs-you__line"
@@ -421,7 +430,7 @@ function AskItem({ projectId, ask, name, body, isOpen, choose, go, orchestrator,
       {isOpen ? (
         <div id={body} className="w-needs-you__body" role="region" aria-label={`${word}: ${name}`}>
           <MaskingContext.Provider value={masking}>
-            <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} />
+            <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} takesFocus={takesFocus} />
           </MaskingContext.Provider>
         </div>
       ) : null}
@@ -443,10 +452,13 @@ export interface NeedsYouListProps {
 
 /** The section over a list of Asks; exported for tests, which pass their own actions. */
 export function NeedsYouList({ projectId, asks, revision, orchestrator, orchestratorIds, actions }: NeedsYouListProps) {
-  const [chosen, setChosen] = useState<string | null>(null)
+  const chosen = useAskDrafts((state) => state.byProject[projectId]?.chosen ?? null)
   const nameOf = useNameOf(projectId, orchestratorIds)
   const id = useId()
   const open = openAsk(asks, orchestratorIds, chosen)
+  // Whether the open Ask took the place of another. Set while rendering, as React advises for state that follows other state.
+  const [stood, setStood] = useState({ open, replaced: false })
+  if (stood.open !== open) setStood({ open, replaced: stood.open !== null })
   const count = needYouCount(asks)
   return (
     <section className="w-needs-you" aria-labelledby={`${id}-heading`} data-testid="needs-you">
@@ -462,7 +474,8 @@ export function NeedsYouList({ projectId, asks, revision, orchestrator, orchestr
             name={nameOf(ask)}
             body={`${id}-${ask.id}`}
             isOpen={ask.id === open}
-            choose={opensInPlace(ask, orchestratorIds) ? () => setChosen(ask.id) : null}
+            takesFocus={!stood.replaced}
+            choose={opensInPlace(ask, orchestratorIds) ? () => chooseAsk(projectId, ask.id) : null}
             go={lead(ask, actions, orchestratorIds)}
             orchestrator={orchestrator}
             actions={actions}

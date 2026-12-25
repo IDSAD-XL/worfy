@@ -196,10 +196,16 @@ archive never takes a Product Session's Node, at any threshold of Settings → C
 | Full mode, files under `docs/product/` differ from the main branch | The Project's Orchestrator gets a message: those files, their topics, the request to save exactly these files with an ordinary docs PR without touching other changes, and the commands that bring the checkout to main after the merge. A busy Orchestrator gets it after its turn | `Asked the Orchestrator to save …` with the files |
 | A file equals an earlier version of main, which main changed or removed since | The message names it apart, "Older than main, do not save", so the old copy does not undo the change. The copy stays on the disk | `… Older than main, not asked to be saved: …` with the files |
 | The main branch is unknown (no `origin`) or could not be read | The message names every changed file and says "Could not compare these files with main" with the reason; it has no commands | `Asked the Orchestrator to save …` with the files |
-| The same files with the same contents asked for before | Nothing is sent again | `The Orchestrator was already asked to save these changes; nothing new to save.` |
+| The same files with the same contents asked for before | Nothing is sent again, unless the agent calls `product_save` with `again: true`: the owner says that the message was taken off the Orchestrator's queue, or that its docs PR was not made | `The Orchestrator was already asked to save these changes; nothing was sent again. …` with how to send it once more |
 | No changes, or every changed file equals main | Nothing is sent | `nothing to save` |
 | Silent mode | Nothing is sent: the folder is outside git | `Silent mode: nothing to save` |
-| Autopilot runs the Orchestrator | Nothing is sent | `Autopilot runs the Orchestrator now: nothing was sent. …` |
+| Autopilot runs the Orchestrator | Nothing is sent. After a Close or an Archive the owner sees the answer as a notice | `Autopilot runs the Orchestrator now: nothing was sent. …` |
+| The signal failed: the Project's profile did not answer, git returned an error, the message did not reach the Orchestrator | Nothing is sent. After a Close or an Archive the owner sees the answer as a notice | `Could not check docs/product for changes: … Nothing was sent.` with the reason |
+
+A Close or an Archive has no agent that hears the answer. So in the last two situations every window shows the error toast
+"The Product Session ended, and its files may not be saved. …" with the answer, while its Project is active and until it is
+closed, and the log gets the same reason. A Linked machine is sent the reason masked. In the other situations nothing is
+shown. To ask again, resume the Session and say "save".
 
 ### How it works
 
@@ -274,6 +280,7 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
 | `src/main/vendors/claude/query.ts` | The Product Session folder of the Project, the Mind map server for a Product Session only |
 | `src/main/mcp/canvas-server.ts` | `autopilot_start` refused in a Product Session |
 | `src/main/product/save-signal.ts` | `SaveSignal`: the `git status` read, the comparison with the main branch, the message to the Orchestrator with the commands for the checkout, the answers |
+| `src/main/agent/app-node-sessions.ts`, `src/renderer/product/not-saved-toast.ts` | `product.notSaved`: the notice when a Close or an Archive could not ask for the save |
 | `src/shared/product/paths.ts` | `productFolder` and the names of a topic folder |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | The two entries "New Product Session" |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | The header, the body, the chat's heading and the agents strip |
@@ -300,6 +307,8 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
 - `test/contract/canvas-tools.test.ts`: `autopilot_start` in a Product Session, the Product Session folder by mode.
 - `test/contract/product-save-signal.test.ts`: the save signal and its answers, also on Close and archive; the files
   named against main, and the message's commands run in a repository with an `origin`.
+- `test/contract/product-save-said.test.ts`, `test/unit/product-not-saved-toast.test.tsx`: the notice after a Close or an
+  Archive that sent nothing, when there is none, and its text on a Linked machine.
 - `test/unit/product-transcript.test.tsx`, `test/unit/session-view.test.tsx`: the rows the chat shows and hides, the
   bubbles, the status line, the queued messages, find, the header and the input field against a plain Session.
 - `test/unit/advisor-status.test.tsx`: the status line of each kind of step, short arguments, its time and when it
@@ -490,7 +499,7 @@ out again.
 | `src/main/mcp/agent-instructions-mind-map.md` | What the agent is told about the Mind map |
 | `src/main/product/topic.ts` | `readTopic`: the map, its Tickets and the nodes of a topic |
 | `src/main/docs/watch.ts` | The watch of the topic folders |
-| `src/shared/ipc/product.ts`, `src/main/ipc/product.ts` | `product.topic`, `product.changed`, `product.layout` and `product.share` |
+| `src/shared/ipc/product.ts`, `src/main/ipc/product.ts` | `product.topic`, `product.changed`, `product.layout`, `product.share` and `product.notSaved` |
 | `src/renderer/product/useMindMap.ts` | One topic kept current in the window |
 | `src/renderer/product/MindMap.tsx`, `src/renderer/product/mind-map-layout.ts` | The map, its card, drag and fold, and its layout |
 | `src/renderer/product/NodeChips.tsx`, `src/renderer/product/node-chips.ts`, `src/renderer/session/Transcript.tsx` | The chips under a message, the light on the Mind map |

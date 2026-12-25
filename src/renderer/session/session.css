@@ -22,6 +22,13 @@
   font-size: var(--text-13);
 }
 
+/* In the place of a transcript it is a row of the column: over it, it would take the clicks of what stands below (worfy-polish ticket 439). */
+.w-session__main > .w-session__empty {
+  position: static;
+  flex: 1;
+  min-height: 0;
+}
+
 /* Header, 44 px */
 .w-session__header {
   flex: none;

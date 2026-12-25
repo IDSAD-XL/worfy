@@ -36,6 +36,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { sessionIdSchema, TRANSCRIPT_SEARCH, type TranscriptHit } from '../../shared/ipc/claude-home'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
 import { cutMasked } from '../agent/session/masking'
+import { newestFirst } from './newest-copy'
 import { oneLineTitle, rootPath, type ClaudeHomeRegistry, type RegistryRoot } from './registry'
 
 export interface SearchLimits {
@@ -164,9 +165,13 @@ export function snippetAround(text: string, index: number, length: number): stri
   return `${from > 0 ? '…' : ''}${text.slice(from, to)}${to < text.length ? '…' : ''}`
 }
 
-/** Transcript files of the Project's folders by Session id, in the registry's folder order. */
+/**
+ * Transcript files of the Project's folders by Session id, the files ClaudeHomeRegistry.transcriptPath opens: the first in
+ * the registry's folder order with one Claude Code folder in the list, the newest of all with several.
+ */
 async function transcriptFiles(registry: ClaudeHomeRegistry, projectRoot: RegistryRoot): Promise<Map<string, string>> {
-  const files = new Map<string, string>()
+  const several = await registry.severalFolders()
+  const copies = new Map<string, string[]>()
   for (const { path: dir } of await registry.transcriptDirs(await registry.roots(projectRoot))) {
     let names: string[]
     try {
@@ -176,8 +181,16 @@ async function transcriptFiles(registry: ClaudeHomeRegistry, projectRoot: Regist
     }
     for (const name of names.sort()) {
       const sessionId = TRANSCRIPT.exec(name)?.[1]
-      if (sessionId !== undefined && !files.has(sessionId)) files.set(sessionId, join(dir, name))
+      if (sessionId === undefined) continue
+      const found = copies.get(sessionId)
+      if (found === undefined) copies.set(sessionId, [join(dir, name)])
+      else if (several) found.push(join(dir, name))
     }
+  }
+  const files = new Map<string, string>()
+  for (const [sessionId, found] of copies) {
+    const [newest] = await newestFirst(found)
+    if (newest !== undefined) files.set(sessionId, newest)
   }
   return files
 }

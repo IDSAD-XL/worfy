@@ -1,6 +1,6 @@
 # Results and Library
 
-> Перевод [английской версии](../results.md), commit `same-pr`.
+> Перевод [английской версии](../results.md), commit `0ebbea74`.
 
 Что сделала работа Project-а, в одном месте. **Result** — то, что сделала работа и что можно открыть: Card, HTML-прототип
 темы Product Session, скриншот или клип из Evidence Ticket-а, или Code story. **Results** — раздел Project panel, который
@@ -183,7 +183,7 @@ Library Project-а Linked machine показывает картинки этой
 | Дни, фильтр, Epic, поиск, 300, Code stories со вчерашнего дня | `src/shared/results/library.ts` |
 | Слой, его плитки и строки, картинки рядом с видимой частью | `src/renderer/results/Library.tsx`, `src/renderer/results/library.css` |
 | Открытие, с фильтром и Epic-ом | `src/renderer/results/library-store.ts` |
-| Команда палитры; View ▸ Library | `src/renderer/palette/commands.ts`, `src/main/menu.ts` |
+| Команда в Command palette; View ▸ Library | `src/renderer/palette/commands.ts`, `src/main/menu.ts` |
 | Где монтируется | `src/renderer/shell/AppShell.tsx` |
 
 **Главные test-ы:** `test/unit/library.test.ts` (дни, фильтр, Epic, поиск, 300, начало вчерашнего дня при переходе на летнее
@@ -277,7 +277,7 @@ viewer, и тогда его шапка называет Epic. Close и Esc за
 
 Прототип из материалов Epic-а может ещё грузить файлы рядом с собой: картинки, CSS, скрипты и шрифты в своей папке и в
 папках под ней. Они читаются так же, как Epic overview читает свои материалы: в Full mode из того же commit-а main, в
-Silent mode из Workflow folder, и только внутри корня Ticket-ов и Workflow folder. Путь из папки прототипа — `..`,
+Silent mode из Workflow folder, и только внутри корня Ticket-ов и Workflow folder. Путь за пределы папки прототипа — `..`,
 абсолютный путь, скрытый файл или папка, ссылка на файл в другом месте — не получает ничего. Прототип темы Product
 Session, открытый из Results, отдаётся один, как раньше ([ADR-0121](../../adr/0121-card-and-prototype-picture.md),
 Amendment 2026-12-09).

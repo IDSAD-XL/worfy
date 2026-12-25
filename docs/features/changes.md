@@ -101,6 +101,10 @@ other file on the Machine, is never read through it.
 No read writes into the repository: not the index, not a ref, not an object, not a lock file. Changes never fetches,
 stages, stashes or refreshes the index; what `origin` has is what the last fetch left.
 
+One exception is git's own. In a partial clone (`git clone --filter=…`) git downloads the contents of a file it does not
+have yet when a diff needs them. Git then adds objects to `.git/objects`; no branch, no index and no file changes. Without
+a network such a file shows git's error.
+
 #### On a Linked machine
 
 A Linked machine reads the changes of a Project on this Machine, with read-only access too: git runs on the Machine
@@ -525,7 +529,8 @@ Changes view, which shows a Ticket. A row of the PR inbox without its head or ba
 ### How it works
 
 GitHub is read only with `gh api <path>` — a GET, never with `--method` or a field — as the GitHub account the
-Project's Profile names, and only while an open screen asks for the files, a file or the commits. The paths are the
+Project's Profile names, and only while an open screen asks for the files, a file or the commits. When the Profile could
+not be read, the read fails with that reason and asks GitHub nothing. The paths are the
 PR's files (`pulls/{n}/files`), its commits (`pulls/{n}/commits`), one commit (`commits/{sha}`) and Since my review
 (`compare/{a}...{head}`). A patch of GitHub is the hunks of a git patch without its headers: it is read by the same
 reading of git's output as a local diff. Why: [ADR-0110](../adr/0110-changes-reads-git-writes-nothing.md), its

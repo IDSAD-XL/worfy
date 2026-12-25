@@ -664,7 +664,7 @@ export function claudeHomeHandlers(
   const subagentsPush = pushHandlers<{ projectRoot: string; sessionId: string }, SubagentsAnswer, SubagentsPatch>(push, {
     channel: claudeHomeWatchSubagents.name,
     source: ({ projectRoot, sessionId }, caller) => {
-      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId))
+      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId), () => registry.severalFolders())
       return {
         topics: transcriptTopics(sessionId),
         read: async (fresh) => {
@@ -701,7 +701,7 @@ export function claudeHomeHandlers(
   const turnPush = pushHandlers<{ projectRoot: string; sessionId: string; turn: TurnQuestion }, AgentTurnAnswer>(push, {
     channel: claudeHomeWatchAgentTurn.name,
     source: ({ projectRoot, sessionId, turn }, caller) => {
-      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId))
+      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId), () => registry.severalFolders())
       return {
         topics: transcriptTopics(sessionId),
         read: async (fresh) => {

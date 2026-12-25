@@ -263,7 +263,7 @@ export const STOP_REASON_WORDS: Readonly<Record<AutopilotStopReason, string>> = 
   'session-closed': "The Orchestrator's Session closed",
   'send-failed': 'A message to the Orchestrator could not be sent',
   'workflow-error': 'The Tickets could not be read',
-  'limits-timeout': 'The Limits did not reset in time',
+  'limits-timeout': 'The wait for the Limits or the API ended',
   'vendor-quota': "The Vendor's quota ran out",
   'background-stalled': 'A background task stopped answering',
   'window-too-short': 'The Start window was too short for any Wave',

@@ -1,6 +1,6 @@
 # Project panel
 
-> Перевод [английской версии](../project-panel.md), commit `same-pr`.
+> Перевод [английской версии](../project-panel.md), commit `3b8d966c`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
 открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
@@ -29,7 +29,7 @@
 **Пути назад к разговору.**
 
 - Каждая другая Session, кроме Product Session, — и Session только для чтения тоже — несёт «← Orchestrator» в начале
-  шапки, на месте значка Session. Кнопка открывает разговор Orchestrator-а, как «Go to Orchestrator» палитры. Шапка уже
+  шапки, на месте значка Session. Кнопка открывает разговор Orchestrator-а, как «Go to Orchestrator» в Command palette. Шапка уже
   1400 пикселей показывает одну стрелку; имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а
   вместо неё сохраняет свою стрелку назад к родителю.
 - «N need you» на карточке Project-а в sidebar открывает этот Project, затем разговор его Orchestrator-а с Project panel
@@ -60,8 +60,8 @@
 Главные test-ы: `test/unit/open-worfy-on.test.tsx` (настройка, вид старта, смена Project-а, Retry, строка Linked
 machine), `test/unit/view-return.test.tsx` (куда Esc ведёт назад), `test/e2e/orchestrator-start.spec.ts` (старт на
 разговоре в собранном приложении в пределах бюджета старта, ответ на вопрос из Needs you, обе темы, доступность, первый
-показ Canvas после старта), `test/e2e/session-back.spec.ts` (окно Subagent-а назад к родителю, палитра — к
-Orchestrator-у).
+показ Canvas после старта), `test/e2e/session-back.spec.ts` (окно Subagent-а назад к родителю, Command palette —
+к Orchestrator-у).
 
 ## Project panel
 
@@ -101,6 +101,7 @@ Project panel открывается на Work; после окна Subagent-а 
 |---|---|---|---|
 | Answer | Вопрос Session с вариантами | Вопрос, его варианты и «Other», по одному вопросу за раз | В эту Session |
 | Allow | Запрос разрешения Session | Команда или действие целиком, Allow, Deny и остальные варианты | В эту Session |
+| Allow | Изменение Profile, которое предлагает агент Session (`profile_propose`) | Строка «Agent proposes <поле> = <значение>»; карточка предложения из Session: Field, Now, Proposed, Reason, Accept и Decline | В эту Session, и её Accept записывает поле |
 | Resume | Run Autopilot-а, оборванный перезапуском | Чем оборван и когда, Resume, Discard | Autopilot |
 | Resume | Run Autopilot-а, кончившийся сбоем | Причина из journal-а run-а, «Start again…», Dismiss | Окно Start Autopilot над его Epic-ом |
 | Resume | Session в ошибке | Ошибка и поле: ваше сообщение продолжает разговор | В эту Session |
@@ -156,8 +157,9 @@ Run, кончившийся сбоем, даёт причину из своег�
 что все Ticket-ы сделаны, готовой Wave нет, остались только заблокированные Ticket-ы или последний Epic очереди ждёт вас.
 «Start again…» открывает окно Start Autopilot над его Epic-ом; Dismiss убирает Ask насовсем, и после перезапуска worfy
 тоже, и так же его убирает следующий run Project-а. Session в ошибке показывает ошибку и поле. У Session, оборванной
-перезапуском, — Continue. У Ticket-а, оставленного из-за неизвестных побочных эффектов, — «Checked, include». Resume у
-Schedule на паузе открывает вид Schedules.
+перезапуском, — Continue, и когда её оборвало раньше, чем она получила свой id, тоже; Node, который пользователь скрыл,
+тоже даёт Ask, а Node в архиве — нет. У Ticket-а, оставленного из-за неизвестных побочных эффектов, — «Checked,
+include». Resume у Schedule на паузе открывает вид Schedules.
 
 **Product Session, которая ждёт**, — её turn кончился, ни один её Subagent и ни одна её фоновая задача не работают, и
 вы с тех пор ничего не написали, — это строка Answer, которая её открывает. Ask уходит с вашим сообщением или когда её
@@ -213,7 +215,8 @@ Ticket-ы, заблокированные без строки `Waits:`: ждут
 
 **Context** держит два блока. **Instructions** перечисляет файлы, которые читают агенты Project-а, из тех, что есть:
 CLAUDE.md каждого репозитория, личный CLAUDE.md в Claude home, AGENTS.md каждого репозитория, rules.md Profile-а и
-правила plugin-а Harness-а, который загружают Session-ы (его правила для каждого агента, для Orchestrator-а и собственные
+правила plugin-а Harness-а, который загружают Session-ы (его правила для каждого агента, его правила shell для Claude
+Code, его правила письма для каждого агента, кроме implementer и scout, его правила для Orchestrator-а и собственные
 правила пользователя в Harness-е). Каждая строка говорит, откуда файл, и его размер; Open открывает его в приложении,
 которое система назначила для Markdown, а файл, который оказался не Markdown или исчез, получает отказ с причиной под
 списком. **Claude memory** — раздел [Settings → Claude memory](claude-memory.md) для этого Project-а.
@@ -223,8 +226,8 @@ CLAUDE.md каждого репозитория, личный CLAUDE.md в Claud
 
 #### On a Linked machine
 
-Окно на Project Linked machine показывает Project panel с Ask-ами тех Project-ов, к которым у него есть доступ. При
-доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory —
+Окно на Project Linked machine показывает Project panel с Ask-ами тех Project-ов, к которым у него есть доступ, а их
+тексты замаскированы ([Masking](masking.md)). При доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory —
 файлы той Machine, на которой работает worfy: такое окно не показывает ни того, ни другого, говорит почему в каждом блоке
 и ничего не спрашивает. Results показывает картинки той Machine, вкладка Pinned Card — её Card, но Pin, Pin a Card и
 Unpin неактивны при любом доступе ([Results and Library](results.md)).

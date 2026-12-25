@@ -130,6 +130,10 @@ async function wired() {
 }
 
 beforeEach(() => {
+  // The app's Snippet terminals outlive a test, and its repeat: a Project that leaves the list takes its own.
+  seen.projects = []
+  for (const listener of seen.onProjects) listener()
+  seen.projects = [PROJECT, OTHER]
   seen.opens.length = 0
   seen.settingsRead.length = 0
   seen.optionsFor.length = 0
@@ -160,8 +164,9 @@ describe('the terminal handlers as the app wires them', () => {
     const run = (sessionId: string, projectId = PROJECT) => call('terminal.snippet.run', { projectId, sessionId, snippetId: 'm1@0', command: 'ls', cols: 80, rows: 14 })
     seen.recorded = join(import.meta.dirname, '../contract')
     for (const sessionId of ['s1', 'w2', 'orchestrator', 'orchestrator-sdk', 'recorded', 'codex', 'terminal-codex']) expect(await run(sessionId), sessionId).toMatchObject({ ok: true })
-    const key = (sessionId: string) => JSON.stringify([PROJECT, sessionId, 'm1@0'])
-    expect(seen.opens).toEqual([
+    const key = (sessionId: string) => [PROJECT, sessionId, 'm1@0']
+    // The last part of a key is the block's first run: a shell keeps its key over `/clear` (worfy-polish ticket 439).
+    expect(seen.opens.map((each) => ({ ...each, key: (JSON.parse(each.key) as unknown[]).slice(0, 3) }))).toEqual([
       { key: key('s1'), cwd: seen.live, shell: 'git-bash' },
       { key: key('w2'), cwd: seen.live, shell: 'git-bash' },
       { key: key('orchestrator'), cwd: seen.orchestrator, shell: 'git-bash' },

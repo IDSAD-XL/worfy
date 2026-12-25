@@ -552,7 +552,7 @@ describe('attachments', () => {
     const { field } = await mount()
     const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' })
     await act(async () => {
-      fireEvent.paste(field, { clipboardData: { files: [png], types: ['Files'] } })
+      fireEvent.paste(field, { clipboardData: { files: [png], types: ['Files'], getData: () => '' } })
     })
     await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip')).toHaveLength(1))
     expect(asked.find((each) => each.channel === 'agent.attach')?.input).toEqual({ sessionId: 's', sources: [{ kind: 'pasted', name: 'image.png', data: 'iVBORw==' }] })

@@ -5,7 +5,7 @@ import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ip
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
-import { roomFor } from './attach-files'
+import { roomFor, WAIT_FOR_IMAGES, WAITS } from './attach-files'
 import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
@@ -120,8 +120,8 @@ const moves = new Map<string, readonly { at: number; by: number }[]>()
 let turns = 0
 /** The attachments of the messages on their way, with the key they were sent from; `gone`: its Node went meanwhile. */
 const underWay = new Set<{ key: string; chips: readonly Chip[]; gone: boolean }>()
-/** What is being attached and main has not answered yet, with the key it is for; `gone`: its Node went meanwhile. */
-const arriving = new Set<{ key: string; gone: boolean }>()
+/** What is being attached or pasted and main has not answered yet, with the key it is for; `wait`: why a send waits for it; `gone`: its Node went meanwhile. */
+const arriving = new Set<{ key: string; wait: string; gone: boolean }>()
 /** An image left a draft since main was told of the images they have. */
 let imageLeft = false
 /** The keys whose storage is behind their draft in memory. */
@@ -202,6 +202,9 @@ function changed(key: string): void {
   timer = setTimeout(flushDrafts, DRAFT_DELAY_MS)
   notify(key)
 }
+
+/** Why a send of the draft under `key` waits: something is still on its way into it; undefined for nothing. What was meant for a Node that went does not count. */
+const waitFor = (key: string): string | undefined => [...arriving].find((each) => each.key === key && !each.gone)?.wait
 
 /** Whether a field has nothing of a message: no text and no attachment. */
 const nothingIn = (key: string): boolean => readDraft(key) === '' && !attachments.has(key)
@@ -346,7 +349,7 @@ export interface Back {
   text: boolean
   /** A text is there already. */
   typed: boolean
-  /** A text or a file is there already, or a file is being attached to it. */
+  /** A text or a file is there already, or is on its way into it. */
   stands: boolean
 }
 
@@ -355,7 +358,7 @@ export function whereBack(key: string, text: string, lost: boolean): Back {
   const apart = !mayJoin(text, readDraft(key))
   const to = apart ? nextApart(key) : key
   const typed = readDraft(to) !== ''
-  return { key: to, apart, text: text !== '' && (!typed || !lost), typed, stands: !nothingIn(to) || [...arriving].some((each) => each.key === to) }
+  return { key: to, apart, text: text !== '' && (!typed || !lost), typed, stands: !nothingIn(to) || waitFor(to) !== undefined }
 }
 
 /** A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have reached main. */
@@ -438,6 +441,13 @@ export function placeNow(key: string, { start, end, since }: KeptPlace): { start
     }
   }
   return now
+}
+
+/** The text of the draft that stays when something goes in place of a kept place of it: what is before and after it, a line each. */
+export function textAround(key: string, place: KeptPlace): string {
+  const text = readDraft(key)
+  const { start, end } = placeNow(key, place)
+  return `${text.slice(0, start)}\n${text.slice(end)}`
 }
 
 /**
@@ -610,8 +620,13 @@ export interface FieldAttachments {
   chips: readonly Chip[]
   /** The attachments as they are now, ahead of the next render: attaching and sending are async. */
   now: () => readonly Chip[]
-  /** Something is being attached: `add` puts in what main took, unless the Node is gone by then; `end`: no more of it comes. */
-  attach: () => { add: (chips: readonly Chip[]) => void; end: () => void }
+  /**
+   * Something is being attached: `add` puts in what main took, unless the Node is gone by then; `end`: no more of it comes.
+   * A pasted text main still masks is on its way too, with a `wait` of its own.
+   */
+  attach: (wait?: string) => { add: (chips: readonly Chip[]) => void; end: () => void }
+  /** Why a send waits: something any field of the draft attaches or pastes is not in it yet, and the message would go without it (worfy-polish ticket 432). */
+  waitFor: () => string | undefined
   remove: (key: number) => void
   /** An image did not load from main's copy (goneChip). */
   gone: (key: number) => void
@@ -646,14 +661,18 @@ export function useAttachments(id: string): FieldAttachments {
     }
     return {
       now,
-      attach: () => {
-        const one = { key: id, gone: false }
+      attach: (wait = WAIT_FOR_IMAGES) => {
+        const one = { key: id, wait, gone: false }
         arriving.add(one)
         return {
           add: (more: readonly Chip[]) => (one.gone ? letGo(more) : keepAttachments(id, [...now(), ...more])),
-          end: () => void arriving.delete(one),
+          end: () => {
+            arriving.delete(one)
+            notify(id)
+          },
         }
       },
+      waitFor: () => waitFor(id),
       remove: (chip: number) => keepAttachments(id, now().filter((other) => other.key !== chip)),
       gone: (chip: number) => each((other) => (other.key === chip ? goneChip(other) : other)),
       room: () => roomFor([...underWay].reduce((sum, message) => sum + (message.key === id ? message.chips.length : 0), [id, ...apartKeys(id)].reduce((sum, each) => sum + readAttachments(each).length, 0))),
@@ -700,12 +719,15 @@ export function useMayBeSent(key: string): boolean {
 }
 
 /**
- * What went wrong at a field that shows `text`. The line about a message that may have been sent goes once the field is
- * emptied; any other reason stays until it is set again.
+ * What went wrong at the field of `key` that shows `text`. The line about a message that may have been sent goes once the
+ * field is emptied, and the one about what a send waits for once it is there; any other reason stays until it is set again.
  */
-export function useFieldProblem(text: string): [string | null, Dispatch<SetStateAction<string | null>>] {
+export function useFieldProblem(key: string, text: string): [string | null, Dispatch<SetStateAction<string | null>>] {
   const [problem, setProblem] = useState<string | null>(null)
   const [shown, setShown] = useState(text)
+  const subscribe = useCallback((listener: () => void) => listen(key, listener), [key])
+  const wait = useSyncExternalStore(subscribe, () => waitFor(key))
+  if (WAITS.has(problem) && problem !== wait) setProblem(null)
   if (shown !== text) {
     setShown(text)
     if (text === '' && (problem === MAY_HAVE_BEEN_SENT || problem === PREVIOUS_MAY_HAVE_BEEN_SENT)) setProblem(null)

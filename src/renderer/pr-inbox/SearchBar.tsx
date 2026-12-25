@@ -205,7 +205,7 @@ function SaveButton({ search, hit, readOnly }: { search: PrSearch; hit: SavedSea
         maxLength={PR_SEARCH_NAME_MAX}
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') confirm()
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) confirm()
         }}
       />
       <div className="w-pr-search__save-query w-mono">
@@ -310,7 +310,7 @@ export function SearchBar({ search, authors, readOnly, invalid, savedHit, fieldR
     }, 0)
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       search.run()
     } else if (event.key === 'Escape') {

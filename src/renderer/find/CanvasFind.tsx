@@ -344,7 +344,7 @@ function FindBar({ projectId, root }: FindBarProps) {
     if (event.key === 'Escape') {
       event.preventDefault()
       closeFind()
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       go(event.shiftKey)
     }

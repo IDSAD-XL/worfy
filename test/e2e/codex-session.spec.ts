@@ -176,7 +176,7 @@ test('a Codex Session on Default: the header names the default model and its def
     const effort = view.getByTestId('session-effort')
     await expect(effort).toHaveText('medium')
     await expect(effort).toHaveAttribute('data-default', 'true')
-    await expect(effort.locator('..')).toHaveAttribute('title', /Codex runs the model's default level/)
+    await expect(effort.locator('..')).toHaveAttribute('title', /or the model's default level/)
 
     const field = view.getByTestId('message-input').getByRole('textbox')
     await field.fill('hi')

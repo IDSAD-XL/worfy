@@ -56,8 +56,9 @@
 // anything is written it refuses (exit 1, the reasons as { ok: false, errors }): the project already in that
 // mode, Full mode for a project of several repositories, uncommitted changes or no branch in the
 // repository or in the Workflow folder, workflow files git ignores on the side they would leave (they would stay
-// behind; the reason names them), a workflow path with files of which git lists none under that name, a file
-// already at its new place, an open PR of a ticket's branch (or gh unable to tell; $PROFILE_SET_GH names the gh to
+// behind; the reason names them), a workflow path with files of which git lists none under that name, or some
+// under a name that differs only in case, a repository behind the main branch on the way to Silent mode (`git
+// pull` first; nothing is fetched here), a file already at its new place, an open PR of a ticket's branch (or gh unable to tell; $PROFILE_SET_GH names the gh to
 // start, for the tests). Then the tracked workflow files
 // are copied to the other side and committed there, removed with `git rm` on this side and committed, and the
 // profile gets mode and workflow.folder (Silent mode: --folder, by default <profile folder>/workflow, made with

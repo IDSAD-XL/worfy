@@ -78,11 +78,18 @@ export const productLayout = invokeChannel('product.layout', productLayoutInputS
  */
 export const productShare = invokeChannel('product.share', z.object({ projectId: z.string().min(1) }), adviceShareSchema, 'project', 'read')
 
+/**
+ * A Product Session was closed or archived and its Project's Orchestrator was not asked to save its files, though some may
+ * wait to be saved (worfy-polish ticket 453): `answer` says why (saveAnswer, src/main/product/save-signal.ts).
+ */
+export const productNotSaved = eventChannel('product.notSaved', z.object({ projectId: z.string().min(1), answer: z.string().min(1) }), 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
     'product.topic': typeof productTopic
     'product.changed': typeof productChanged
     'product.layout': typeof productLayout
     'product.share': typeof productShare
+    'product.notSaved': typeof productNotSaved
   }
 }

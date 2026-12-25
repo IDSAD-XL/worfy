@@ -1360,6 +1360,8 @@ describe('selecting a PR', () => {
     await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))
     await waitFor(() => expect(pane().dataset.number).toBe('40'))
     expect(selectedRows()).toEqual([`${WEB}#40`])
+    // The text typed there and not saved went into its draft (worfy-polish 429).
+    expect(main.calls.filter((call) => call.channel === 'prInbox.saveDraft').map((call) => call.input)).toEqual([{ projectId: 'web-00000001', repo: API, number: 118, item: { index: 0, kind: 'thread', threadId: 'T1', base: 'Draft for 118' }, body: 'Typed by me, not saved yet' }])
     // X back again (a reopened PR) does not take the pane from Y.
     main.inbox['web-00000001'] = answering([X, Y])
     await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))

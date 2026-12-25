@@ -73,6 +73,7 @@ import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinke
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
+import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
 import { clockText, OrchestratorContinue } from './orchestrator-continue'
 import { readTranscriptFacts, type TranscriptFacts } from './orchestrator-transcript'
@@ -302,6 +303,7 @@ export function sharedOrchestrators(): Orchestrators {
       // late write does not create its data folder again.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
       bindings: bindingStore(),
+      nextConversation: appNextConversation,
       vendor: (projectId) => readProjectSettings(projectStore().dataDir(projectStore().get(projectId).id)).defaultVendor,
       // The Project's Vendor account, recorded by its Sessions (worfy-accounts ticket 06).
       account: appSessionAccount,

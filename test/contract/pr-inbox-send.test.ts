@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
 import { PrInbox } from '../../src/main/github/inbox'
 import { draftFilePath, EARLIER_TEXT, IN_FLIGHT, NO_ACCOUNT, POSTS_PER_MINUTE, PrReplySender, UNCONFIRMED, type LintRun, type PrReplySenderOptions } from '../../src/main/github/pr-reply-send'
@@ -21,7 +21,7 @@ import { prInboxHandlers, type PrReplyDraftsAccess } from '../../src/main/ipc/pr
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { readGithubAccount, runHarnessScript, type ProfileRun } from '../../src/main/workflow/profile'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { prInboxDiscard, prInboxDrafts, prInboxSaveDraft, prInboxSend, prReplyDraftsSchema, type PrReplyDrafts, type PrReplySendResult } from '../../src/shared/ipc/pr-inbox'
+import { prInboxDiscard, prInboxDrafts, prInboxSaveDraft, prInboxSend, prReplyDraftsSchema, type PrInboxSnapshot, type PrReplyDrafts, type PrReplySendResult } from '../../src/shared/ipc/pr-inbox'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -60,6 +60,8 @@ interface Setup {
   call: <T>(channel: string, input: unknown) => Promise<IpcResult<T>>
   /** The draft file as it is now. */
   draft: () => { headOid: string; items: Record<string, unknown>[] }
+  /** The reads of one PR the handlers asked the inbox for, out of its turn. */
+  refresh: MockInstance<PrInbox['refresh']>
 }
 
 const threadItem = (body: string, over: Record<string, unknown> = {}) => ({ kind: 'thread', threadId: THREAD, replyTo: REPLY_TO, label: 'needs answer', body, fixPlan: null, state: 'draft', sentUrl: null, ...over })
@@ -159,13 +161,14 @@ async function setup(items: Record<string, unknown>[], options: { replies?: Reco
     ...options.over,
   })
   const inbox = new PrInbox({ run: gh.run, projects: () => [{ id: PROJECT, root, dataDir: join(base, 'data') }], enabled: () => true, account: async () => ME, repos: async () => [API], retryWaitMs: 0 })
+  const refresh = vi.spyOn(inbox, 'refresh')
   mkdirSync(join(base, 'data'))
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
   const drafts: PrReplyDraftsAccess = { sender: () => sender, root: () => root }
   await registerIpc(ipc, { modules: { './pr-inbox.ts': async () => prInboxHandlers(() => inbox, drafts) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
   const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
-  return { gh, root, profileDir, file, sender, call, draft: () => JSON.parse(readFileSync(file, 'utf8')) as { headOid: string; items: Record<string, unknown>[] } }
+  return { gh, root, profileDir, file, sender, call, refresh, draft: () => JSON.parse(readFileSync(file, 'utf8')) as { headOid: string; items: Record<string, unknown>[] } }
 }
 
 /** The calls that would write to GitHub: a method but GET, a REST call with a field or an input, a GraphQL mutation. */
@@ -193,6 +196,65 @@ function ok<T>(result: IpcResult<T>): T {
   if (!result.ok) throw new Error(`refused: ${result.error}`)
   return result.value
 }
+
+// The inbox shows whose move the PR is from its last read: after a Send that is wrong until it is read again
+// (worfy-polish 429).
+describe('the inbox after Send', () => {
+  const answered = {
+    ...inboxPull,
+    updatedAt: '2026-11-10T09:00:00Z',
+    pull: {
+      ...inboxPull.pull,
+      reviewThreads: { nodes: inboxPull.pull.reviewThreads.nodes.map((thread) => ({ ...thread, comments: { nodes: [...thread.comments.nodes, { id: 'C2', databaseId: 9001, author: { login: ME }, body: 'The server drops one try.', createdAt: '2026-11-10T09:00:00Z', url: `https://github.com/${API}/pull/${PR}#discussion_r9001` }] } })) },
+    },
+  }
+  /** The calls that read the PR's details for the inbox. */
+  const details = (gh: GhWorld): string[][] => gh.calls().filter((args) => args[1] === 'graphql' && args.includes(`k0=${PR}`))
+  const groupOf = async (s: Setup): Promise<string | undefined> => ok(await s.call<PrInboxSnapshot>('prInbox.get', { projectId: PROJECT })).groups.find(({ rows }) => rows.some((row) => row.number === PR))?.group
+  /** GitHub has the reply from the moment the POST of the thread's answer lands. */
+  const world = async (): Promise<Setup> => {
+    const s = await setup([threadItem('The server drops one try.'), conversationItem('Thanks.')])
+    expect(await groupOf(s)).toBe('needs-answer')
+    expect(details(s.gh)).toHaveLength(1)
+    writeFileSync(join(s.gh.dir, 'graphql.json'), JSON.stringify({ viewer: ME, pulls: [answered] }))
+    return s
+  }
+
+  it('is read again at once, that PR alone and once for all the replies of a Send', async () => {
+    const s = await world()
+    const answer = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef(), body: 'The server drops one try.' }, { ...conversationRef(1, 'Thanks.'), body: 'Thanks.' }] }))
+    expect(answer.results.map((result) => result.outcome)).toEqual(['sent', 'sent'])
+    await vi.waitFor(async () => expect(await groupOf(s)).not.toBe('needs-answer'))
+    expect(details(s.gh)).toHaveLength(2)
+    expect(s.gh.calls().filter((args) => args.some((arg) => arg.includes('search(')))).toHaveLength(1)
+  })
+
+  it('is not read again when nothing was posted: a refused reply, a save, a Discard', async () => {
+    const s = await world()
+    ok(await s.call('prInbox.saveDraft', { ...pull, item: threadRef(), body: 'See worfy-polish/429 for the reason.' }))
+    const refused = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef('See worfy-polish/429 for the reason.'), body: 'As ADR-0105 says.' }] }))
+    expect(refused.results.map((result) => result.outcome)).toEqual(['refused'])
+    ok(await s.call('prInbox.discard', { ...pull, item: conversationRef(1, 'Thanks.'), body: 'Thanks.' }))
+    expect(s.refresh).not.toHaveBeenCalled()
+  })
+
+  it('is read again when the reply was on GitHub already: the inbox may not know of it', async () => {
+    const s = await world()
+    vi.spyOn(s.sender, 'send').mockResolvedValue({ results: [{ index: 0, outcome: 'already-sent', reason: null, sentUrl: null }], drafts: { repo: API, pr: PR, headOid: HEAD, items: [], problem: null } })
+    ok(await s.call('prInbox.send', { ...pull, items: [{ ...threadRef(), body: 'The server drops one try.' }] }))
+    expect(s.refresh.mock.calls).toEqual([[API, PR]])
+    await s.refresh.mock.results[0]!.value
+  })
+
+  it('a read that fails says why in the inbox, and the answer of Send is as it was', async () => {
+    const s = await world()
+    writeFileSync(join(s.gh.dir, 'graphql.json'), '{')
+    const answer = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...conversationRef(1, 'Thanks.'), body: 'Thanks.' }] }))
+    expect(answer.results.map((result) => result.outcome)).toEqual(['sent'])
+    await vi.waitFor(async () => expect(ok(await s.call<PrInboxSnapshot>('prInbox.get', { projectId: PROJECT })).error).not.toBeNull())
+    expect(await groupOf(s)).toBe('needs-answer')
+  })
+})
 
 describe('Send', () => {
   it('posts once: one POST …/replies whose body is byte for byte the text saved from the field; the draft file says sent with the URL', async () => {
@@ -862,7 +924,7 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     try {
       const { sharedPrReplySender } = await import('../../src/main/ipc/pr-inbox')
       const { options } = sharedPrReplySender() as unknown as { options: PrReplySenderOptions }
-      expect(await options.account('/p')).toEqual({ account: null, reason: UNREAD[0]![2] })
+      expect(await options.account('/p')).toMatchObject({ account: null, reason: UNREAD[0]![2] })
     } finally {
       for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
       vi.resetModules()

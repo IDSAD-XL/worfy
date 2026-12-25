@@ -224,7 +224,7 @@ async function register(bindings: BindingStore, finder: TranscriptFinder, reader
   }
 }
 
-const noTranscripts: TranscriptFinder = { transcriptPath: async () => null }
+const noTranscripts: TranscriptFinder = { transcriptPath: async () => null, severalFolders: async () => false }
 
 describe('the bindings channels', () => {
   it('set stores only what the contract describes: extra keys are dropped, a wrong type is refused and nothing is written', async () => {
@@ -310,7 +310,7 @@ describe('the bindings channels', () => {
   })
 
   it('signals sends only what the contract describes: extra keys are dropped, a wrong type is refused', async () => {
-    const finder: TranscriptFinder = { transcriptPath: async () => '/x/s.jsonl' }
+    const finder: TranscriptFinder = { transcriptPath: async () => '/x/s.jsonl', severalFolders: async () => false }
     let answer: unknown = {
       session: { ...EMPTY_AGENT_SIGNALS, cwd: '/x', raw: 'secret' },
       subagents: [{ agentId: 'a1', signals: { ...EMPTY_AGENT_SIGNALS, task: { epic: 'e', num: 3, path: '/p' } }, extra: 1 }],

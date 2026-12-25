@@ -135,7 +135,7 @@ function AddressBar({ id, url, noProfile, framesOf }: { id: string; url: string 
       }}
       onKeyDown={(event) => {
         if (readOnly !== null) return
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault()
           go(event.currentTarget)
         } else if (event.key === 'Escape') {

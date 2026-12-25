@@ -1,6 +1,6 @@
 # Acceptance
 
-> Перевод [английской версии](../acceptance.md), commit `same-pr`.
+> Перевод [английской версии](../acceptance.md), commit `723266de`.
 
 **Acceptance** — список проверок, которые ждут владельца во всех Project-ах Machine: ручные пункты Ticket-ов, которые ещё
 никто не доказал, и Ticket-ы, которые ждут решения владельца. worfy держит эту очередь в main process, по группам, с Evidence
@@ -27,7 +27,7 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
 - **Needs you** в [Project panel](project-panel.md#needs-you) держит Ready to check своего Project-а одним Ask-ом,
   «N checks are ready», посчитанным так же, как считает View button; щелчок открывает этот вид. Badge View button-а —
   сумма этих Ask-ов по всем Project-ам.
-- В Command palette есть **Acceptance** в группе View. Строка Manual check палитры (находится только при вводе) открывает
+- В Command palette есть **Acceptance** в группе View. Её строка Manual check (находится только при вводе) открывает
   вид на своём пункте, когда пункт есть в очереди, иначе ведёт к своему Ticket-у.
 - Клик по уведомлению «is waiting for you» открывает вид на этом Ticket-е, когда очередь его держит, иначе Pipeline board
   его Project-а ([Notifications](notifications.md)). Очередь, которая не ответила к тому времени, когда уведомление

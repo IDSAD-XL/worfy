@@ -53,7 +53,7 @@ its own, so a `git push` that waited 25 minutes for a permission answers in its 
 you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
 (the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
 has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
-10 minutes) is a mark `quiet N min` on the Agent's lifeline. In a turn read from the files that is 10 minutes or more
+10 minutes) is a mark `quiet N min` on the Agent's lifeline; in a live turn the time the computer slept is no part of it. In a turn read from the files that is 10 minutes or more
 inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
 the journal covers.
 
@@ -207,8 +207,12 @@ Flight Recorder and the Limits ledger.
 
 The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once — through a link, or
 in another letter case on macOS and Windows. A Session whose transcript lies in two folders (one copied into the other)
-is read once, from its newest file. When the login shell did not answer and the Sessions got the minimal environment,
-the list may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
+is read once, from its newest file: the list, the conversation, its Subagents and turns, the search, Work track, the
+Flight Recorder and the Limits ledger alike. An open view goes over to the other file, read from its start, once that one
+becomes the newest. A folder that cannot be read does not keep a conversation from opening from another. With one folder
+in the list nothing more is looked for: of a Session with files in two project folders of it, the conversation and the
+search read the first by name. When the login shell did not answer and the Sessions got the minimal environment, the list
+may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
 take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
 shell's folder never reaches a test.
 
@@ -293,6 +297,7 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
 `test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
+`test/contract/claude-home-two-copies.test.ts`,
 `test/contract/vendor-account-homes.test.ts`, `test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory
@@ -415,9 +420,10 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   Claude Code answers from earlier data and leaves out a window whose reset has passed. The other two sources leave out a window
   they have no data for, so it stays "no data". The newer word wins: the answer removes a window known before it, and data received
   after it brings the window back. The usage request is skipped while the windows the plan has are fresh.
-- **Codex's windows.** Two sources, both full lists that replace what was known: a background poll at the start and every 30 minutes
+- **Codex's windows.** Two sources: a background poll at the start and every 30 minutes, a full list that replaces what was known
   (it asks the account first and forgets the windows once the user is signed out), and the `account/rateLimits/updated` notification
-  during a Codex Session's turn. They are kept in memory only; `limits.json` keeps Claude's form.
+  during a Codex Session's turn, which is merged into the windows last read: a window it leaves out stays, and one with a `limitId`
+  other than `codex`, the quota of one model, changes nothing. They are kept in memory only; `limits.json` keeps Claude's form.
 - **A Codex turn refused by its Limits** gives a `limit_reached` event before the turn's result: the windows are read again on the
   Session's own app-server, and a used-up window with a reset time is the one to wait for; otherwise it is a quota with nothing to
   wait for.

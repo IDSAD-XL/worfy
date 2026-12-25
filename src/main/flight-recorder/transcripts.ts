@@ -49,7 +49,7 @@
 // history part once a Vendor's driver can give the entries since the last read.
 import { createReadStream } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { LostFact, TurnFact, WaveFact, WorkFact } from '../../shared/flight-recorder/facts'
 import { SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
@@ -57,6 +57,7 @@ import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
+import { newestFirst } from '../claude-home/newest-copy'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { claudeHomes } from '../storage/vendor-homes'
 import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
@@ -117,6 +118,8 @@ export interface TranscriptReadOptions extends CanonicalOptions {
   homes?: readonly string[]
   /** Where the lines come from: a streamed read of the whole file, compacted, by default (compactLines); ticket 17 tails. */
   readLines?: ReadLines
+  /** When a transcript was last written, asked for each folder of `homes` when there are several; the file system by default. */
+  stat?: (file: string) => Promise<{ mtimeMs: number } | null>
   /** The parses kept from the last read (ticket 27); none by default: every file is parsed whole. */
   parses?: TranscriptParses
   /** The times of the prompt of a Wave that names no Session (wave-prompts.ts); by default every transcript of the folder is read whole for them. */
@@ -467,8 +470,11 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   const parses = options.parses ?? new TranscriptParses(false)
   parses.begin()
   // The Project's transcript folder in each Claude Code folder of the Machine (worfy-polish ticket 234): a Session is read
-  // from the first that has it.
+  // from the one with its newest transcript (ADR-0124, point 3).
   const dirs = (options.homes ?? (await claudeHomes(options.env))).map((home) => join(home, 'projects', projectDirName(run.root)))
+  /** The folders of `dirs` to read `session` from, its newest transcript first; the one folder without a look. */
+  const dirsWith = async (session: string): Promise<string[]> =>
+    dirs.length < 2 ? dirs : (await newestFirst(dirs.map((dir) => join(dir, `${session}.jsonl`)), options.stat)).map((file) => dirname(file))
   const tickets = [...new Set(run.waves.flatMap((wave) => wave.tickets))]
   const inRoot = (cwd: string): boolean => isInsidePath(cwd.normalize('NFC'), run.root.normalize('NFC'), platform as NodeJS.Platform)
   const ofProject = (lines: readonly string[]): boolean => {
@@ -481,7 +487,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   const sessionLines = async (session: string): Promise<readonly string[] | null> => {
     if (!read.has(session)) {
       read.set(session, null)
-      for (const dir of FILE_ID.test(session) ? dirs : []) {
+      for (const dir of FILE_ID.test(session) ? await dirsWith(session) : []) {
         const lines = await readLines(join(dir, `${session}.jsonl`))
         if (lines === null || !ofProject(lines)) continue
         read.set(session, lines)
@@ -498,7 +504,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   }
   // The prompts of the folders' transcripts for the Waves that have no session, with no `prompts` in the options: each
   // file read once, and only the times kept, so the files are not held while the others are read. A Session found in two
-  // folders keeps the times of the first, as sessionLines reads it from there.
+  // folders keeps the times of its newest transcript, as sessionLines reads it from there.
   const prompts = new Map<string, Map<string, Iso[]>>()
   const promptTimes = async (text: string, startedAt: Iso): Promise<ReadonlyMap<string, readonly Iso[]>> => {
     const asked = options.prompts
@@ -506,7 +512,9 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
       const each = await Promise.all(dirs.map((dir) => asked({ dir, sessionOf, text, at: ms(startedAt), slackMs: WAVE_SLACK_MS, ofProject: inRoot })))
       if (each.length === 1 && each[0] !== undefined) return each[0]
       const merged = new Map<string, readonly Iso[]>()
-      for (const times of each) for (const [session, at] of times) if (!merged.has(session)) merged.set(session, at)
+      for (const [index, times] of each.entries()) {
+        for (const [session, at] of times) if ((await dirsWith(session))[0] === dirs[index]) merged.set(session, at)
+      }
       return merged
     }
     const known = prompts.get(text)
@@ -515,7 +523,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     for (const dir of dirs) {
       for (const name of (await listDir(dir)).sort()) {
         const session = sessionOf(name)
-        if (session === null || found.has(session)) continue
+        if (session === null || (await dirsWith(session))[0] !== dir) continue
         const lines = await readLines(join(dir, name))
         if (lines === null || !ofProject(lines)) continue
         const times = wavePromptTimes(lines, text)

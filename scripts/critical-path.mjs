@@ -6,8 +6,9 @@
 // Sources, all read only:
 //   - the Autopilot run journals, `<worfy data folder>/autopilot/<run>.jsonl` (the format is the
 //     header of src/shared/autopilot/journal.ts): wave-started gives the moment a Ticket was
-//     started, limits-hit / waiting-until → resumed the Limits waits, narrow-round the narrow fix
-//     rounds, session-error and run-stopped the stops of the run while the Ticket's Wave was open;
+//     started, limits-hit / waiting-until → resumed the Limits waits (a pause after a passing 429 of
+//     the API, `cause: 'rate-limited'`, is none), narrow-round the narrow fix rounds, session-error and
+//     run-stopped the stops of the run while the Ticket's Wave was open;
 //   - the Ticket files of a Project, `<root>/.scratch/<epic>/issues/NN-*.md`: their header, one fact
 //     per line (harness/bin/TICKETS.md): `Status: <word> <time>` and `PR: #N`;
 //   - the PRs, from `gh` or from a JSON file of the same shape (`--prs`): opening, the CI checks

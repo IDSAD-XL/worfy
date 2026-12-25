@@ -39,6 +39,8 @@ let table: PlaceholderTable
 let sent: OutgoingMessage[]
 /** While set, main answers a paste only once it settles: the person types meanwhile. */
 let pasteHeld: Promise<void> | null = null
+/** While set, main answers Mask of a selection only once it settles. */
+let pieceHeld: Promise<void> | null = null
 /** While set, main answers the field's Masking, or an attached file, only once it settles. */
 let inputHeld: Promise<void> | null = null
 let attachHeld: Promise<void> | null = null
@@ -88,6 +90,7 @@ beforeEach(() => {
   heard = []
   sent = []
   pasteHeld = null
+  pieceHeld = null
   inputHeld = null
   attachHeld = null
   project = { level: 'secrets', mode: 'mask' }
@@ -97,6 +100,7 @@ beforeEach(() => {
     invoke: async (channel: string, input: Record<string, unknown>) => {
       asked.push(channel)
       if (channel === 'agent.maskPaste' && pasteHeld !== null) await pasteHeld
+      if (channel === 'agent.maskPiece' && pieceHeld !== null) await pieceHeld
       if (channel === 'agent.maskingInput' && inputHeld !== null) await inputHeld
       if ((channel === 'agent.attach' || channel === 'agent.attachPick') && attachHeld !== null) await attachHeld
       try {
@@ -380,6 +384,68 @@ describe('a masked piece and a selection', () => {
     })
     await vi.waitFor(() => expect(field.value).toBe('ask ‹SECRET_1› team; ‹SECRET_1› owns it'))
     expect(count()).toBe('1')
+  })
+
+  describe('Send while main still masks the selection (worfy-polish ticket 432)', () => {
+    const said = () => screen.queryByTestId('input-error')?.textContent ?? null
+    const maskNightjar = async (field: HTMLTextAreaElement) => {
+      await act(async () => {
+        field.setSelectionRange(4, 12)
+        fireEvent.select(field)
+      })
+      await act(async () => void fireEvent.click(screen.getByTestId('masking-mask-selection')))
+    }
+
+    it('sends nothing and says why; then the line goes, and Send takes the placeholder', async () => {
+      const { until, settle } = held()
+      pieceHeld = until
+      const { field, type, send } = await mount()
+      await type('ask Nightjar')
+      await maskNightjar(field)
+      await send()
+      expect(sent).toEqual([])
+      expect(field.value).toBe('ask Nightjar')
+      expect(said()).toBe('Wait for the selected text to be masked.')
+      await settle()
+      await vi.waitFor(() => expect(field.value).toBe('ask ‹SECRET_1›'))
+      expect(said()).toBeNull()
+      await send()
+      expect(sent.map(({ text }) => text)).toEqual(['ask ‹SECRET_1›'])
+    })
+
+    it('another field of the draft says the same, and its line goes with the answer', async () => {
+      const { until, settle } = held()
+      pieceHeld = until
+      const { field, type } = await mount()
+      const other = await mount()
+      const line = () => within(other.view.container).queryByTestId('input-error')?.textContent ?? null
+      await type('ask Nightjar')
+      await act(async () => {
+        field.setSelectionRange(4, 12)
+        fireEvent.select(field)
+      })
+      await act(async () => void fireEvent.click(screen.getByTestId('masking-mask-selection')))
+      await other.send()
+      expect(sent).toEqual([])
+      expect(line()).toBe('Wait for the selected text to be masked.')
+      await settle()
+      await vi.waitFor(() => expect(other.field.value).toBe('ask ‹SECRET_1›'))
+      expect(line()).toBeNull()
+    })
+
+    it('a selection main could not mask holds Send no longer, and the field says what went wrong', async () => {
+      let fail: (reason: Error) => void = () => undefined
+      pieceHeld = new Promise((_, reject) => (fail = reject))
+      const { field, type, send } = await mount()
+      await type('ask Nightjar')
+      await maskNightjar(field)
+      await send()
+      expect(sent).toEqual([])
+      await act(async () => fail(new Error('main is busy')))
+      await vi.waitFor(() => expect(said()).toContain('main is busy'))
+      await send()
+      expect(sent.map(({ text }) => text)).toEqual(['ask Nightjar'])
+    })
   })
 
   it('Mask never cuts a placeholder: a selection inside one is refused, and the text inside one stays whole', async () => {

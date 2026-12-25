@@ -1,6 +1,6 @@
 # Onboarding
 
-> Перевод [английской версии](../onboarding.md), commit `5d1efe69`.
+> Перевод [английской версии](../onboarding.md), commit `d9627d16`.
 
 Как разработчик проходит путь от свежей установки до одного влитого Ticket-а. На странице три раздела. First run описывает
 проверки Machine и действия, которые исправляют найденное. Getting started описывает список из шести шагов в панели в правом верхнем углу окна.
@@ -41,6 +41,13 @@ Health check на rail sidebar-а и строка «Health check» в Command pa
 уже идут за ней. «Next» ведёт к ним. «Close» закрывает диалог как любое другое закрытие, поэтому сама страница больше не появится. При любом
 другом входе First run начинается с проверок.
 
+**Страница «Meet Assistant».** Между страницей приветствия и проверками worfy один раз предлагает [Assistant](assistant.md), пока
+предложение в силе: Assistant выключен, никогда не представлялся, а пользователь его не включал и от него не отказывался. Страница
+говорит, что Assistant делает и чего никогда не делает и что он расходует Claude Limits пользователя; цены она не показывает. «Turn
+on and meet» включает Assistant, и он представляется в своей секции. «Not now» отказывается от предложения насовсем. Обе кнопки ведут
+дальше к проверкам. Если закрыть First run на этой странице, он закрывается как со страницы приветствия, а предложение остаётся
+наверху секции Assistant.
+
 **Проверки.** В каждой строке есть chip (OK, Warning, Failed, Unknown или Running…, пока идёт её действие), что найдено, строка о
 том, что делать, и иногда команда с «Copy» или кнопка действия. Строка не в OK называет свой уровень рядом с именем:
 «Critical» или «Non-critical». Строка, которую не удалось проверить, вместо найденного говорит «Couldn't check: <reason>», и её
@@ -59,25 +66,30 @@ Project, «Projects · <name>»; у входа в Codex и у Linked machine-о�
 
 | Группа | Строка | Что спрашивает | Когда не OK |
 |---|---|---|---|
-| Claude Code | Sign-in | Учётную запись у процесса Claude Code, за 60 с | Failed, если вход не выполнен: запустить `claude`, затем /login. Failed и при отсутствии ответа |
+| Claude Code | Sign-in | Учётную запись у процесса Claude Code, за 60 с | Failed, если вход не выполнен: запустить `claude`, затем /login. Failed и при отсутствии ответа. Когда аккаунтов Claude Code два или больше, название строки заканчивается меткой первого аккаунта, и строка critical, только пока этот аккаунт использует какой-то Project из списка |
+| Claude Code, Codex | Sign-in · `<label>` | По строке на каждый [Vendor account](vendors.md), добавленный после первого: вход, прочитанный в его папке | Failed, если вход не выполнен, с «Sign in…», которая открывает Terminal для входа в этот аккаунт. Строка аккаунта Claude Code critical, только пока его использует какой-то Project из списка; строка аккаунта Codex никогда не critical |
+| Codex | MCP sign-ins · `<label>` | Когда аккаунтов Codex два или больше: хранит ли каждая папка Codex свои входы MCP в файле (`mcp_oauth_credentials_store = "file"` в её `config.toml`) | Warning, non-critical, если нет: тогда аккаунты делят их в системном keychain. «Fix» сначала спрашивает, затем пишет эту строку в `config.toml` той папки; если это ссылка, она остаётся ссылкой, а запись идёт в файл, на который она ведёт, с сохранением его прав |
 | Claude Code | Claude Code in the terminal | `claude --version` против версии в этой сборке | Warning, если его нет, он старее или версия не читается, с `claude update`, кроме случая, когда его нет. Session-ы в worfy в любом случае работают на своей копии |
 | Command-line tools | git, gh, jq | `--version` | Failed, с `brew install <tool>` |
 | Command-line tools | git identity | `user.name` и `user.email`, вне любого репозитория | Warning, с двумя командами `git config --global` |
 | Command-line tools | node | Версия 22 или новее | Failed, с `brew install node` |
 | GitHub | GitHub accounts | `gh auth status` | Failed, если нет gh и если ни одна учётная запись не вошла, с «Sign in…» |
 | worfy | worfy version | Состояние Update этой копии; только там, где Update включён (упакованная копия Stable или `WORFY_UPDATE=1`) | Failed с «<version> available», пока ждёт Update (но не после отката с него), с «update failed», последней строкой log сборки и «Show log» после упавшей сборки, и с «<tool> not found» и командой его установки, когда сборка не нашла git, node или pnpm |
-| Harness | Harness plugin | Состояние установщика | Failed, если не установлен («Install»), при ошибке установщика («Retry») и если стоит более старая версия («Update»). Warning, если выключен, с `claude plugin enable worfy@worfy-harness`, или если стоит та же версия из другой сборки («Replace»); такая строка становится Failed с «Update», когда GitHub говорит, что установленная сборка старее |
+| Harness | Harness plugin | Состояние установщика | Failed, если не установлен («Install»), при ошибке установщика («Retry») и если стоит более старая версия («Update»). Warning, если выключен, с `claude plugin enable worfy@worfy-harness`, или если стоит та же версия из другой сборки («Replace»); такая строка становится Failed с «Update», когда GitHub говорит, что установленная сборка старее. OK, как `<SHA> from <source>` с «Replace», если Harness установлен вручную с GitHub или из clone; Failed, как `not installed, the marketplace from <source>` с «Replace», если вручную добавлен только его marketplace ([Harness](harness.md#a-harness-installed-by-hand)) |
 | Harness | Plugin dependencies | Plugin-ы, нужные plugin-у Harness | Failed, если какого-то нет, с «Install…». Warning, если проверить их пока не удалось |
 | Harness | Harness scripts | `profile --help`, запущенный так же, как при чтении Epic-ов, за 15 с | Failed с exit code или сигналом и словами script-а: тогда worfy не читает Epic-и. Warning без Harness или без этого script-а |
+| Harness | Harness on Claude Code | Contract-набор Harness (настоящий binary против заменителя Messages API: без модели, без ключа, без входа) с копией Harness этой сборки: один раз на собственном Claude Code worfy («<version> (worfy)») и один раз на том, что в терминале («<version> (terminal)»; без `claude` в PATH этой строки нет). Он запускается один раз на пару из версии Claude Code и версии Harness, и ни одна другая строка его не ждёт: пока ответа нет, строка говорит «running the checks…». Ответ хранится в папке данных worfy (`harness-claude.json`), если выполнились все проверки, а «Run again» запускает набор заново. Выход из worfy останавливает идущий запуск | Failed, если упала проверка из набора: строка называет её («guard-reset-hard: the guard did not refuse…»), приходит toast с «Open Health», а «Copy details» копирует ответ каждой проверки. Не проверено, если набор не смог запуститься (binary не стартовал, `claude.cmd` из npm на Windows): о Harness это ничего не говорит. Warning, если Claude Code называет предупреждение plugin-а. У строки терминала на версии новее копии worfy есть «Changelog». Платные eval здесь не запускаются |
 | Harness | Old Harness in ~/.claude | Файлы старого Harness | Warning, с «Move…» |
 | qmd | qmd | Версия 2.8.3 | Warning, если стоит другая версия, или если не установлен: «Install…» либо команда установки node, если node нет или он старше 22.14 (или это 23.0–23.5) (`brew install node`, на Windows `winget install OpenJS.NodeJS.LTS`). Установленный qmd на таком node тоже даёт Warning |
 | qmd | qmd models | Дан ли ответ на вопрос о моделях | Warning с размером и «Skip…», и «Download…», когда qmd установлен. После пропуска строка OK, а «Download…» остаётся, пока qmd установлен |
-| qmd | qmd collections | Коллекции каждого подключённого Project-а с Profile | Warning с «Set up…» или с тем, что поставить сначала |
+| qmd | qmd collections | Коллекции каждого подключённого Project-а с Profile и папки всех коллекций, у которых есть команда для обновления | Warning с «Set up…» или с тем, что поставить сначала. Warning и для коллекции, папки которой больше нет: qmd её не обновляет. Это касается и коллекции удалённого Project-а: строка называет её с командой, которая снова делает clone этой копии или удаляет коллекцию |
 
 У Codex строки нет: это необязательный [Vendor](vendors.md), а вход в него — в Settings → Vendors.
 
 Размер моделей — 2.4 GiB или 2.2 GiB, если у какого-то Profile документы на русском. Строки qmd сообщают о найденном только как
-Warning, потому что без qmd Harness ищет через grep. На ответ инструменту даётся 15 с. Проверка, которая бросила исключение, — Failed
+Warning, потому что без qmd Harness ищет через grep. Они ищут qmd в PATH, затем в глобальной папке npm (`npm prefix -g`), как и
+script-ы Harness, поэтому этой папке не обязательно быть в PATH. На ответ инструменту даётся 15 с. Проверка, которая бросила
+исключение, — Failed
 с этой ошибкой, остальные строки всё равно работают.
 
 **Действия.** Действие, которое что-то меняет, сначала показывает нативный диалог с «Confirm» и «Cancel», где названо, что произойдёт:
@@ -87,10 +99,16 @@ Warning, потому что без qmd Harness ищет через grep. На �
 
 - «Install», «Update», «Replace», «Retry» и «Install…» в строках Harness запускают установщик Harness. Сборка для разработки показывает
   состояние и такой кнопки не предлагает, если `WORFY_CLAUDE_HOME` не указывает на sandbox.
-- «Install…» в строке qmd запускает `npm install -g` для qmd в login shell. Модели — отдельный шаг.
+- «Install…» в строке qmd запускает `npm install -g` для qmd в login shell. Модели — отдельный шаг. Если npm завершился
+  успешно, а qmd нет ни в PATH, ни в глобальной папке npm, действие падает и называет эту папку.
 - «Download…» и «Skip…» отвечают на вопрос о моделях. «Set up…» запускает script коллекций для каждого Project-а, у которого их нет.
+  На установку даётся 10 минут, на загрузку — 2 часа: по истечении лимита worfy завершает команду вместе со всем, что она запустила, и
+  строка говорит, какой лимит истёк. При выходе из worfy он просит их завершиться: программа, которая игнорирует SIGTERM, может его
+  пережить, как и программа на Windows, если `taskkill` не успел запуститься. После лимита или выхода уже загруженные модели
+  остаются, а следующий «Download…» загружает модель, оборванную посередине, с начала, до 1.2 GiB.
 - «Sign in…» спрашивает, затем ставит Terminal Node на Canvas активного Project-а с набранным `gh auth login`, и диалог закрывается.
   Пользователь отвечает на вопросы gh там и проверяет снова. Без Project-а кнопки нет, строка показывает команду для копирования.
+  В окне, которое показывает Linked machine, она ничего не открывает, см. [На Linked machine](#на-linked-machine).
 - «Move…» открывает форму переноса старого Harness, которая спрашивает сама.
 - «Fix» запускает безопасную кнопку своей строки. Строки, где она есть, приходят с Ticket-ами их проверок.
 
@@ -107,6 +125,10 @@ GitHub. Строка, которую не удалось проверить (н�
 своей собственной проверкой; строки Machine ждут «Check again» или Settings → Health. Таймера нет. Каждое изменение отчёта уходит
 в окна.
 
+Строка Harness проверяется снова и после каждой установки Harness из worfy. Из двух ответов для одной строки остаётся тот, чья
+проверка началась позже: проверка всех строк, которая началась до установки, не возвращает старую версию — ни при запуске worfy, ни
+после «Check again». Строки, проверяемые по сети, подчиняются тому же правилу.
+
 **«Start Getting started»** стоит рядом с «Close» у нового пользователя, пока шаг 6 Getting started не отмечен. Кнопка закрывает
 First run так же, как «Close», и показывает панель Getting started, развёрнутую и с фокусом на её заголовке.
 
@@ -122,14 +144,22 @@ First run так же, как «Close», и показывает панель Ge
 - **Windows version** (группа Windows): сборка 19044, Windows 10 21H2, или новее, иначе Failed. Нечитаемая сборка — Warning.
 - **Architecture** (группа Windows): всё, кроме x64, — Warning. Предпочитается архитектура машины, а не процесса worfy.
 - **PowerShell** (группа Windows): OK с PowerShell 7. Только с Windows PowerShell — Warning с `winget install Microsoft.PowerShell`.
-- **Limits from terminal** (Claude Code): запускает ли status line Claude Code bridge Limits этой сборки, иначе Warning. «Set up…» меняет
-  только эту настройку, после диалога с нынешней и новой командой. У сборки для разработки своего bridge нет, и кнопки в строке нет.
+- **Limits from terminal** (Claude Code): запускает ли status line Claude Code bridge Limits из Harness home
+  (`~/.claude/worfy-harness/statusline-bridge.mjs` на Windows) и есть ли там его файл, иначе Warning. «Set up…» копирует bridge из
+  приложения в Harness home и меняет только эту настройку, после диалога с нынешней и новой командой. У сборки для разработки
+  своего bridge нет, и кнопки в строке нет.
 
 #### На Linked machine
 
 First run и Settings → Health всегда описывают Machine, на экране которой показаны. Linked machine не может запускать эти проверки и
 действия здесь. В «Add project» для папки на Linked machine диалог говорит, что Harness настраивается на той Machine, в её собственных
 first-run checks, и что вход в gh делается там же.
+
+Окно, которое показывает Linked machine, всё равно проверяет эту Machine, но Canvas в нём принадлежит Linked machine. Поэтому «Sign
+in…» строки GitHub accounts и строки Vendor account-а там ничего не спрашивает и не открывает Terminal. Её tooltip и строка в диалоге
+после нажатия говорят `Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's
+Canvas.` Команду строки GitHub по-прежнему можно скопировать. Входы, которым Canvas не нужен, работают как обычно и открываются на этой
+Machine: Codex — в браузере, Integration — в своём окне.
 
 ### How it works
 
@@ -198,6 +228,13 @@ n/6», где n — число отмеченных шагов. Клик по pi
 Notice держится, пока пользователь не ответит или не закроет его. Как бы он ни ушёл, в следующем окне или при следующем запуске
 он не вернётся. «Open» показывает панель.
 
+Существующему пользователю так же один раз предлагают Assistant, пока предложение в силе: один notice в углу, «New: Assistant,
+worfy’s own agent, tells you what waits across your Projects and why. It is off until you turn it on.», с «Meet Assistant» и «Not
+now». «Not now» отказывается от предложения насовсем. «Meet Assistant» открывает секцию Assistant, где стоит то же предложение с «Turn
+on and meet». Если notice закрыть любым другим способом, он не возвращается, а предложение остаётся в секции. Новый пользователь
+получает вместо этого предложение на странице «Meet Assistant» в First run. Ничего не навязывается: Assistant остаётся выключенным,
+пока пользователь его не включит.
+
 **Шаги.** Шаг отмечается сам, когда факт верен, в любом порядке, и когда работа сделана другим путём. Первый неотмеченный шаг — текущий,
 и только у него есть кнопка. Кнопка — это короткий путь, а не условие. Отмеченный шаг показывает галочку, а в tooltip — время.
 
@@ -255,7 +292,8 @@ project». «Show steps» возвращает список до следующ�
 
 **Выйти и вернуться.** «Skip» внизу скрывает панель и не оставляет pill, ничего не удаляет и говорит, откуда она возвращается. «Getting started»
 в Command palette показывает панель снова в любой момент, развёрнутой и с фокусом на её заголовке, с Project-ом и без него. «Connect your own project» под шагами не
-входит в demo: «Connect…» открывает тот же «Add project», что и «+» в Projects.
+входит в demo: «Connect…» открывает тот же «Add project», что и «+» в Projects, и то же делает «Connect your own project» на экране
+Done. Обе кнопки работают при скрытом sidebar и оставляют его скрытым.
 Пока Codex есть в этой сборке, в нижней строке панели между «worfy Guide» и «Skip» стоит ссылка «Use Codex too» — и под шагами, и
 под Done. Она необязательна и не является шагом: её ничто не отмечает, и счёт `n/6` её не учитывает. Она открывает Settings →
 Vendors, где находится вход ([Vendors](vendors.md)). Если её не трогать, ничего не меняется; вход в Claude Code остаётся проверкой
@@ -300,6 +338,8 @@ worfy `getting-started.json` ([ADR-0005](../../adr/0005-worfy-own-state-inventor
   отправки в `src/renderer/session/MessageInput.tsx`, которая ещё и называет свой Node. Выбор повторяется после каждого изменения
   состояния и страницы. `src/renderer/getting-started/highlight.css` рисует кольцо как outline самого элемента.
 - `WORFY_GETTING_STARTED_AUTO=0` оставляет панель скрытой для нового пользователя и считает notice показанным, для e2e test-ов.
+- `WORFY_ASSISTANT_OFFER_AUTO=0` не даёт notice с предложением Assistant существующему пользователю показаться самому, для e2e
+  test-ов.
 - Главные test-ы: `test/contract/getting-started-state.test.ts`, `test/unit/getting-started-progress.test.ts`,
   `test/unit/getting-started-panel.test.tsx`, `test/unit/getting-started-hints.test.ts`, `test/unit/getting-started-notice.test.tsx`,
   `test/unit/getting-started-highlight.test.ts`, `test/e2e/getting-started.spec.ts`, `test/e2e/getting-started-entry.spec.ts`,
@@ -360,8 +400,9 @@ Sonnet с effort medium. Opus использует effort модели по ум
 Затем нативный диалог спрашивает «Remove the demo project?», называет папку и говорит, что это нельзя отменить. «Cancel» — вариант по умолчанию, он ничего не делает.
 После «Confirm»:
 
-1. Orchestrator demo останавливается и не может открыться, пока удаление не закончится, а все Session-ы и Terminal-ы, работающие внутри папки, закрываются, и worfy
-   ждёт их завершения.
+1. Orchestrator demo останавливается и не может открыться, пока удаление не закончится, а все Session-ы и Terminal-ы,
+работающие внутри папки или в git worktree репозитория demo в другом месте, закрываются, и worfy ждёт их завершения. Папка
+такого worktree не удаляется: то, что в ней лежит, остаётся, но без своего репозитория.
 2. Снимается Profile с записями в Gate registry и его runs. Если это не удалось, ничего не удаляется, и панель говорит почему.
 3. Project уходит из списка, его папка в папке данных worfy удаляется.
 4. Снимаются шаги 2–6. Шаг 1 остаётся.

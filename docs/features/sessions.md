@@ -367,6 +367,11 @@ For half a second after the end Run and Run again do nothing, so a double click 
 the chat is left and opened again. A Session has at most five, the ended ones included; the sixth is refused until one is
 closed ([Terminal](terminal.md)).
 
+After `/clear` the terminals of the Session go on, `pnpm dev` with its port for example, and stay with it: they stand
+between the transcript and the input field under "Terminals from before /clear", collapsed, with the same line, Stop and
+Close, also while the new conversation has no transcript yet. They count among the five. The conversation before, opened
+from the list of Sessions, shows them no more.
+
 **Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
 of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message,
 the message included, and shows it. The source Session keeps its Node, transcript, draft and queue, and may be running,
@@ -489,7 +494,9 @@ whose input has another shape is drawn as any request, its input as JSON.
 **Questions.** Claude Code's AskUserQuestion becomes a question card, in every permission mode. It shows one question at a
 time with Back and Next. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
-refuses the call. The card has no "Always allow".
+refuses the call. The card has no "Always allow". What is picked and typed in the card stays until the question is answered
+or cancelled: it is there after a Subagent's window, another view or another Session, and the chat and Needs you show the
+same. A window that reloads starts the card empty.
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
@@ -518,6 +525,16 @@ window. ← and → go to the previous and the next image of the message, and so
 sides. From the last image → goes on to the first, and ← from the first to the last. Escape, Close or a click on the
 picture closes it, and the focus goes back to the thumbnail. A sent message shows its images as thumbnails up to 160
 pixels on the longer side, and they open the same way, with the same arrows.
+
+A message does not go while a file is still being read or checked: Send leaves the text in the field and says "Wait for
+the images to be read." The line goes once the file is there or was refused, and the next Send takes it along. A pasted
+text that main still masks holds Send the same way: "Wait for the pasted text to be masked." So does a selection after
+"Mask", until its placeholder is in the field: "Wait for the selected text to be masked."
+
+A picture on the clipboard beside a text, as cells copied from a spreadsheet have it, is left out, and the text is
+pasted. It is attached when the text only names it: the name, the path or the `file:` address of a copied file, an image
+copied from a page, whose HTML is a picture with no words, or one address and nothing else when the clipboard has no
+HTML. The comments on quotes and on lines take a paste by the same rule.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -570,7 +587,9 @@ right, the text the model gets; at the side, the categories found with their cou
 counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
 categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
 the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
-the original. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in Detect only. While the sheet
+the original. One message sends 2000 hidden values as they are at most: a paste that would pass that stays in the sheet,
+which says so and still inserts it masked. Only the values whose placeholders stand in the field count. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in
+Detect only. While the sheet
 is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
 a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
 agent then. A shorter paste goes into the field masked at once, with no sheet.

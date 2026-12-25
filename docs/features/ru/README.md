@@ -1,6 +1,6 @@
 # Документация Feature-ов worfy
 
-> Перевод [английской версии](../README.md), commit `same-pr`.
+> Перевод [английской версии](../README.md), commit `33d32550`.
 
 Постоянная документация worfy в его нынешнем виде: как ведёт себя каждый Feature, по каким принципам работает и как
 реализован. Feature — это возможность продукта, которой пользуется разработчик: Canvas, Terminal, Autopilot. Feature
@@ -41,7 +41,8 @@ Epic-ам и Ticket-ам.
 | [Project panel](project-panel.md) | Старт окна на разговоре Orchestrator-а и «Open worfy on»; Project panel: её вкладки, Needs you и все виды Ask-ов, «Sent» и «Not recorded yet», In work, Context, место и полоса, «N need you» в sidebar, Linked machine |
 | [Results and Library](results.md) | Result: Results в Project panel, её плитки, строка Code stories и 7 дней тишины; Library, её фильтр, поиск, дни и «Show older»; картинки Card-ов и прототипов и права страницы, с которой их снимают; просмотрщик прототипа; файлы Results Linked machine; Pinned Card и «+» |
 | [Masking](masking.md) | Masking: категории и уровни, «Secrets» по умолчанию, где маскируется, поле ввода, чат и Linked machine, подсказки о границах, чего Masking не закрывает |
-| [MCP servers of a Session](mcp-servers.md) | Chip «MCP n/m» и его popover, Reconnect, Sign in, Turn off for this Session, Allow, подхват нового сервера, query инвентаря, статус в Project settings |
+| [Habits](habits.md) | Habit: короткое постоянное указание владельца, хранение и пределы, как он доходит до Claude Code и Codex рядом с каждым сообщением, кто его не получает, чего он не снимает; chip «Habits · N» и его popover; «Don't ask this again» и его черновик |
+| [MCP servers of a Session](mcp-servers.md) | Chip «MCP n/m» и его popover, Reconnect, Sign in, Turn off for this Session, Allow, подхват нового сервера, MCP inventory, статус в Project settings |
 | [Integrations](integrations.md) | Integration: учётная запись сервиса, в который worfy входит и которую держит на Machine, каталог, token или страница входа сервиса, фильтр Tools и его цена, Project settings и Settings → Integrations, Autopilot, Health check, Linked machine |
 | [Product Session](product-session.md) | Product Session, Mind map, критик перед приёмкой spec-а, продуктовые идеи, доля принятых советов |
 | [Orchestrator modes](orchestrator-modes.md) | Меню Modes: Eco mode, Auto-approval, Auto-continue; продолжение ручного хода Orchestrator-а и его обратный отсчёт |

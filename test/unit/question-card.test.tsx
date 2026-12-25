@@ -2,7 +2,7 @@
 // in the transcript (session/QuestionCard.tsx through rows/QuestionRequest.tsx), the "Waits for
 // answer" badge on a Session Node (canvas/badges/WaitsForAnswer.tsx) and the toast of a question
 // whose Session is not on screen (session/question-toast.ts). Against a fake bridge.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -385,6 +385,72 @@ describe('the question card', () => {
     for (const id of ['question-decline', 'question-back', 'question-next', 'question-submit']) expect(answersWithEnter(within(card).getByTestId(id)), id).toBe(false)
     expect(answersWithEnter(card)).toBe(false)
     expect(answersWithEnter(null)).toBe(false)
+  })
+
+  // worfy-polish ticket 428: a Subagent's window, another view or another Session takes the chat away and brings it back.
+  it('the chat taken away and back: the options picked and "Other" are there and are what Submit sends; once the request is resolved nothing is kept', async () => {
+    const { useAskDrafts } = await import('../../src/renderer/project-panel/ask-drafts')
+    let card = await renderCard([request([DATABASE, CHECKS])])
+    fireEvent.change(within(card).getByTestId('question-other'), { target: { value: 'Redis' } })
+    await click(within(card).getByTestId('question-next'))
+    await click(options(card)[1]!)
+    cleanup()
+    await renderLive()
+    card = screen.getByTestId('question-card')
+    expect((within(card).getByTestId('question-other') as HTMLInputElement).value).toBe('Redis')
+    await click(within(card).getByTestId('question-next'))
+    expect(options(card).map((each) => each.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+    await click(within(card).getByTestId('question-submit'))
+    expect(answered()).toEqual([
+      {
+        sessionId: 's1',
+        requestId: 'q-1',
+        answers: [
+          { selected: [], other: 'Redis' },
+          { selected: ['Typecheck'], other: null },
+        ],
+      },
+    ])
+    expect(Object.keys(useAskDrafts.getState().picks)).toEqual(['q-1'])
+    emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'cancelled', answers: {} })
+    expect(useAskDrafts.getState().picks).toEqual({})
+  })
+
+  it.each([
+    ['one choice', [DATABASE], 'SQLite'],
+    ['switches', [CHECKS], 'Typecheck'],
+  ])('a card that comes back with nothing focused puts the focus on what is picked, so Enter sends what it stands on: %s', async (_name, questions, label) => {
+    const card = await renderCard([request(questions)])
+    // The first time, nothing is picked: the first option.
+    expect(document.activeElement).toBe(options(card)[0])
+    await click(options(card)[1]!)
+    cleanup()
+    await renderLive()
+    expect(document.activeElement).toBe(options(screen.getByTestId('question-card'))[1])
+    await key(document.activeElement as HTMLElement, 'Enter')
+    expect(answered()).toEqual([{ sessionId: 's1', requestId: 'q-1', answers: [{ selected: [label], other: null }] }])
+  })
+
+  it('a card that comes back with "Other" filled in and no option picked puts the focus there', async () => {
+    const card = await renderCard([request()])
+    fireEvent.change(within(card).getByTestId('question-other'), { target: { value: 'Redis' } })
+    cleanup()
+    await renderLive()
+    expect(document.activeElement).toBe(screen.getByTestId('question-other'))
+  })
+
+  it('two cards of one request — the chat and Needs you — show the same; a card of another request shows its own', async () => {
+    const { QuestionCard } = await import('../../src/renderer/session/QuestionCard')
+    render(
+      <>
+        <QuestionCard request={request()} sessionId="s1" />
+        <QuestionCard request={request()} sessionId="s1" />
+        <QuestionCard request={request([DATABASE], 'q-2')} sessionId="s1" />
+      </>,
+    )
+    const cards = screen.getAllByTestId('question-card')
+    await click(options(cards[0]!)[1]!)
+    expect(cards.map((card) => options(card)[1]!.getAttribute('data-chosen'))).toEqual(['true', 'true', 'false'])
   })
 
   it('"Decline" sends no answers', async () => {

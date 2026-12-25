@@ -88,9 +88,10 @@ export const epicReadSchema = z.object({
   materials: z.array(epicMaterialSchema),
   /**
    * The unsaved edits of the Project in Full mode, "not in main yet"; `conflict` — main changed the file after the edit's
-   * version; `gone` — main has no such file any more, so no tab shows it: `epic.material` still reads the edit's text.
+   * version; `gone` — main has no such file any more, so no tab shows it: `epic.material` still reads the edit's text;
+   * `notUtf8` — the file is not UTF-8 text, so «Save» does not send the edit.
    */
-  edits: z.array(z.object({ path: z.string(), shown: z.string(), conflict: z.boolean(), gone: z.boolean().optional() })),
+  edits: z.array(z.object({ path: z.string(), shown: z.string(), conflict: z.boolean(), gone: z.boolean().optional(), notUtf8: z.boolean().optional() })),
 })
 export type EpicRead = z.output<typeof epicReadSchema>
 

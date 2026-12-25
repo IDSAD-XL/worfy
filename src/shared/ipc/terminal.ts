@@ -184,6 +184,8 @@ export const snippetTerminalSchema = z.object({
   run: z.number().int().positive(),
   /** Null while it runs. */
   exit: shellExit.nullable(),
+  /** Run in the Session before a `/clear`: its block is not in the Session's chat any more. */
+  earlier: z.boolean().optional(),
 })
 export type SnippetTerminal = z.output<typeof snippetTerminalSchema>
 

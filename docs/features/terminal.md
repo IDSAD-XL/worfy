@@ -188,7 +188,8 @@ gets SIGHUP and, when it is still there, SIGKILL a second later; on Windows the 
 session of its own, a daemon, stays. Run again waits for it, and so do Close and the end of worfy. The `terminal.snippet.*` channels serve windows of this Machine only: they are
 `local`, so a Linked machine cannot call them, and a Card and an agent have no way to them. Main is the one subscriber of
 each shell, so the terminal outlives every view; the kept output has the limit of a Terminal. A removed Project ends its
-Snippet terminals, and quitting worfy ends all.
+Snippet terminals, and quitting worfy ends all. `/clear` ends none: the Session's terminals go to its new conversation with
+their shells and output, marked `earlier`, and the chat shows them under the transcript, since their blocks are not in it.
 
 The "Sign in with gh" dialog of the account step uses the same registry class with `gh` itself as the process, without a
 shell and without the integration. That registry is in `src/main/github/accounts.ts`, the dialog in
@@ -203,7 +204,7 @@ shell and without the integration. That registry is in `src/main/github/accounts
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: the parser and the replay.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: access of a Linked machine.
 - `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
-  `test/unit/snippet-terminal.test.tsx`: Snippet terminals.
+  `test/unit/snippet-terminal.test.tsx`, `test/contract/session-clear-carries.test.ts`: Snippet terminals.
 - Windows: `test/contract/terminal-windows.test.ts`, `test/contract/terminal-git-bash-close.test.ts`,
   `test/unit/terminal-shell.test.ts`, `test/unit/terminal-console.test.ts`, `test/unit/console-request.test.ts`,
   `test/unit/terminal-git-bash-close.test.ts`.

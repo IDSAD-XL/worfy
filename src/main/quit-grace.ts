@@ -28,7 +28,6 @@
 // on Windows) does not wait: the system will not. It departs and writes the records, with no grace and no halt;
 // a shutdown during the grace ends it the same way. The coordinator is registered first in `before-quit`
 // (src/main/index.ts) and holds every quit until step 4 is done.
-import { stat } from 'node:fs/promises'
 import { externalActions } from '../shared/agent/continue-plan'
 import type { AgentEvent } from '../shared/agent/events'
 import type { LiveSession } from '../shared/agent/live-sessions'
@@ -36,7 +35,7 @@ import { unknownSideEffects } from '../shared/agent/unknown-side-effects'
 import type { SuspendCause } from '../shared/autopilot/journal'
 import { QUIT_GRACE_CALLS_MAX, type QuitGraceView } from '../shared/ipc/quit-grace'
 import type { SessionInfo } from './agent/session/types'
-import { subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
+import { modifiedAtOf, subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
 import { ClaudeHomeRegistry } from './claude-home/registry'
 import { claudeHomes } from './storage/vendor-homes'
 
@@ -146,14 +145,6 @@ export interface SubagentCallsDeps extends Pick<HeldTicketsDeps, 'readLines' | '
   since: number
   /** A file's modification time in ms, or null when it cannot be read; tests pass their own. */
   modifiedAt?(file: string): Promise<number | null>
-}
-
-const modifiedAtOf = async (file: string): Promise<number | null> => {
-  try {
-    return (await stat(file)).mtimeMs
-  } catch {
-    return null
-  }
 }
 
 /**

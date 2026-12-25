@@ -1,6 +1,6 @@
 # Code stories
 
-> Перевод [английской версии](../code-stories.md), commit `f21b3ad7`.
+> Перевод [английской версии](../code-stories.md), commit `8c75bfc8`.
 
 **Code story** — короткий рассказ о готовом изменении для того, кто отвечает за код. Он состоит из **шагов** (Story
 step): ключевой фрагмент diff-а с отмеченными главными строками, что делает код, зачем он здесь, что сломается без него,
@@ -43,8 +43,9 @@ Code: `src/cart.ts:12-19` · key lines: 15, 16
 
 - **Заголовок** — `Code story — <epic> <NN>: <title>` у PR Ticket-а, `Code story — PR #<N>: <title>` у PR вне
   Ticket-а и `Code story — <epic>` у Epic-а.
-- **Шапка** — поля `Kind:` (`pr` или `epic`), `Epic:`, `Ticket:` (две цифры), `PR:` (`#<N>` или `-`, пока PR не
-  открыт) и `Language:` — код `language.reports` из Profile. Story, закоммиченная в ветку, commit не называет. У story PR
+- **Шапка** — поля `Kind:` (`pr` или `epic`), `Epic:`, `Ticket:` (не меньше двух цифр), `PR:` (`#<N>` или `-`,
+  пока PR не открыт) и `Language:` — код, который даёт `language.reports` (`user.json` пользователя, иначе `en`). Story,
+  закоммиченная в ветку, commit не называет. У story PR
   по кнопке есть `Commit:` — head её PR; story Epic-а по кнопке вместо него называет head PR каждой главы.
 - **Code-шаг** — один фрагмент (строка `` Code: `<path>:<from>-<to>` · key lines: <n> `` и эти строки файла, скопированные
   точно) и пять полей, каждое — пункт списка `- <label>: <text>`: **What it does**, **Why here**, **Without it**,
@@ -117,6 +118,7 @@ the next ticket.»). Как тумблер пишет Profile — на стра�
 
 **Guard на merge.** При включённом выключателе `land` не вливает PR своего state-файла, который называет Epic и Ticket,
 пока в его head нет ровно одной story этого Ticket-а и `story-check --repo <repo> --head <head>` на ней не зелёный.
+Исключения — в таблице.
 
 | Что находит `land` | Что происходит |
 |---|---|
@@ -126,11 +128,13 @@ the next ticket.»). Как тумблер пишет Profile — на стра�
 | Profile не читается (`bin/profile` exit 1) или `story-check` не может проверить | PR ждёт и не вливается |
 | У checkout-а нет Profile (`bin/profile` exit 3) | Story не требуется |
 | PR без Ticket-а; documents PR | Не проверяется |
+| Story нет, а PR только добавляет или меняет обычные файлы в папках из поля Profile `code_stories.exempt_paths` (`["<folder>/"]`, по умолчанию ни одной) | Вливается; log говорит `no Code story needed: the PR changes only <folders>`. Удалённый или перенесённый файл, symbolic link, submodule, путь с `..`, пустой diff или diff, который не прочитался: story требуется |
 
 Story читается из head PR, никогда из рабочего дерева checkout-а; в Silent mode — из папки, которую печатает
 `ticket root`. В Full mode story, зелёная на этом head, повторно на нём не проверяется.
 
-**Verifier.** Линза «отчёт implementer-а» у reviewer-а считает story тоже утверждением: каждое её высказывание верно по
+**Verifier.** Verifier проверяет story как утверждение, по абзацу Code story линзы documentation у reviewer-а, если только
+его brief не называет reviewer-а этого раунда с этой линзой: тогда story проверяет тот. Каждое её высказывание верно по
 коду, `story-check --repo <the PR's worktree> --head <head>` возвращает 0, и ни одно поле не называет вместо
 `not recorded` причину, которой нет ни в Ticket-е, ни в spec-е, ни в diff-е, ни в отчёте. Неверное высказывание —
 находка того же веса, что дефект в коде.
@@ -143,8 +147,9 @@ review. Фрагмент с личными данными не цитирует�
 красным. В Silent mode `land` печатает `review step of #N is the orchestrator's (tickets outside the repository)`, и
 шаг дописывает Orchestrator в Workflow folder.
 
-**Story Epic-а и `land`.** `land` вливает PR, открывает его documents PR и вливает и его за один run, поэтому
-Orchestrator спрашивает заранее: `land <state file> --epic-story` ничего не вливает и не пишет, а печатает для каждого
+**Story Epic-а и `land`.** `land` читает story Epic-а, когда ставит в очередь документы merge, в том же run-е, который
+вливает PR, поэтому Orchestrator спрашивает заранее: `land <state file> --epic-story` ничего не вливает и не пишет, а
+печатает для каждого
 Epic-а `epic story of <epic> is due: #N (<epic> NN) is its last PR with code` или `is not due: tickets with code still
 open: NN, NN`; exit 3 значит, что Ticket-ы не прочитались, и тогда `land` идёт без story. Ticket с кодом — любой
 Ticket, кроме того, у которого первая строка `Who:` называет владельца (приёмка владельца). Когда story пора, Subagent
@@ -187,14 +192,16 @@ documents PR ждёт красным.
 | Шаг implementer-а | `harness/skills/ship-ticket/story-pr.md`; его называют `harness/agents/implementer.md`, `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/implementer-silent-mode.md` |
 | Раздел `## Code story` в описании PR | `harness/skills/ship-ticket/step-8-pr-and-ci.md` |
 | Поле `code_stories.pr` | `harness/bin/profile`, `harness/profiles/draft.schema.json` |
+| Поле `code_stories.exempt_paths` | `harness/bin/land`, `harness/profiles/draft.schema.json` |
 | Тумблер в Project settings | `src/renderer/shell/ProjectSettings.tsx`, `src/main/ipc/code-stories-setting.ts`, `src/shared/ipc/code-stories-setting.ts` |
 | Guard, шаг review, `--epic-story`, `prs[].files` | `harness/bin/land` |
-| Пункт verifier-а | `harness/agents/reviewer.md` |
-| Агент story Epic-а и шаг review в Silent mode | `harness/skills/epic-wave/SKILL.md` |
+| Абзац линзы documentation и ссылка verifier-а на него | `harness/agents/reviewer.md` |
+| Агент story Epic-а и шаг review в Silent mode | `harness/skills/epic-wave/step-4-code-story.md` |
 | Eval story implementer-а | `harness/evals/implementer-story/` |
 
 **Поток данных.** Implementer пишет story, прогоняет `story-check` и коммитит её в свой PR; шаг 8 ставит на неё ссылку
-в описании PR. Verifier проверяет её вместе с кодом. `land` проверяет её ещё раз перед merge, дописывает шаг review в
+в описании PR. Verifier или reviewer раунда с линзой documentation, которого называет его brief, проверяет её вместе с
+кодом. `land` проверяет её ещё раз перед merge, дописывает шаг review в
 documents PR и для последнего PR Epic-а с кодом кладёт туда же story Epic-а. worfy читает файлы из main branch, а в
 Silent mode — из Workflow folder.
 
@@ -218,8 +225,10 @@ Silent mode — из Workflow folder.
 ### Behaviour
 
 **Где открывается.** Вид Story занимает всю основную область окна, как Run history
-([Flight Recorder](flight-recorder.md)). Esc возвращает на Canvas, как и выбор другого Project-а в sidebar. Когда story
-не открыта, он говорит «No Code story is open. A story opens from an Epic, a Ticket or a pull request.»
+([Flight Recorder](flight-recorder.md)). Esc возвращает туда, откуда story открыли: в разговор Session (ту же Session), на
+Canvas, в Pull requests или в другой вид. Story, открытая из Command palette или из toast-а, возвращает на Canvas. Выбор
+другого Project-а в sidebar тоже возвращает на Canvas. Когда story не открыта, он говорит «No Code story is open. A story
+opens from an Epic, a Ticket or a pull request.»
 
 **Входы.**
 
@@ -244,7 +253,7 @@ Toast появляется, когда worfy впервые видит `story.md
   на этот экран.
 - Клик по правой половине экрана листает вперёд, по левой — назад. Клик по ссылке, кнопке, вкладке полей, блоку кода,
   схеме шага Seams или «Check yourself» экран не листает, как и клик, которым заканчивается выделение текста.
-- Листают и стрелки клавиатуры, и кнопки по краям **Previous screen** и **Next screen**. Подсказка — «← → · Esc Canvas».
+- Листают и стрелки клавиатуры, и кнопки по краям **Previous screen** и **Next screen**. Подсказка — «← → · Esc Back».
 - При ширине от 760 px код слева, текст справа; уже — одна колонка, сначала текст.
 
 **Code-шаг** показывает блок кода и поля на языке story: What it does под заголовком, остальные четыре — вкладками. Блок
@@ -331,6 +340,16 @@ story, `stories.json`, `gh`, Vendor и checkout — её. Открыть и пр
 yourself» и Stop — запись: при доступе только на чтение link их отвергает. Кнопки сборки тогда неактивны с причиной, как
 и тумблер **Code stories for PRs**, который всё равно показывает значение.
 
+Сборка идёт дольше 30 секунд, которые вызов по link ждёт ответа. Когда ответ потерян — «did not answer in time» или «is
+unreachable», — окно спрашивает у Machine идущую сборку и показывает её в полоске до конца. Если сборка там не идёт,
+открывается сохранённая story. Полоска показывает ошибку link, когда сохранённой story нет, после **Rebuild story**, у PR,
+названного без `owner/name`, и когда Machine не отвечает и на этот вопрос.
+
+Ответ на вопрос к строкам тоже может идти дольше этих 30 секунд. При «did not answer in time» полоска остаётся, и окно
+снова ждёт тот же вопрос на той Machine, по его id: модель второй раз не спрашивают, а **Stop** по-прежнему его
+останавливает. Когда соединение потеряно («is unreachable»), возвращается поле, вопрос в нём сохранён, а над ним строка
+словами: «The connection to <Machine> was lost, and the answer did not come. Ask again when <Machine> is back.»
+
 ### How it works
 
 - **Невидимый агент — `oneShot` Vendor-а Project-а**, а не Session ([ADR-0094](../../adr/0094-vendor-seam.md)). Он идёт
@@ -385,16 +404,22 @@ yourself» и Stop — запись: при доступе только на ч�
   чтение, Codex недоступен.
 - `test/contract/story-by-button.test.ts`, `test/contract/stories-handler.test.ts`, `test/contract/story-store.test.ts`:
   материал PR и Epic-а, PR коллеги, сохранённая story и пересборка, Stop, папки, которые сборке можно читать,
-  `stories.json`.
+  `stories.json`, идущие сборки по ключу (два ключа сразу, второе нажатие присоединяется, Stop кончает только свою).
+- `test/unit/story-build-button.test.tsx`: исчезнувшая кнопка не останавливает свою сборку, вернувшаяся показывает
+  полоску только своей сборки (на Canvas тоже, без нажатия), конец сразу после того, как main назвал сборку, полоска на
+  Canvas закрывается без Stop, toast-ы story и сбоя, за которыми никто не следит, нажатие, ответ на которое потерял link.
+- `test/contract/remote-calls.test.ts`: строки и конец сборки на Linked machine приходят по link.
 - `test/contract/story-ask.test.ts`, `test/unit/story-ask.test.ts`, `test/unit/line-question.test.tsx`: вопрос к
-  строкам.
+  строкам и вопрос, ответ на который потерял link (ожидание по id, Stop, потерянное соединение).
 - `test/unit/story-view.test.tsx`, `test/unit/story-entries.test.tsx`, `test/unit/story-toast.test.ts`,
   `test/unit/story-progress.test.tsx`, `test/unit/story-self-check.test.tsx`, `test/unit/markdown.test.tsx`,
   `test/unit/palette-commands.test.tsx`: вид, входы, toast, progress bar, Check yourself и отметки «прочитано», блок
   кода, строки Command palette.
+- `test/unit/view-return.test.tsx`: куда Esc возвращает из вида, по тому, откуда story открыли.
 - `test/unit/link-access.test.ts`: какие каналы Linked machine достаёт при доступе только на чтение.
 - `test/e2e/code-story.spec.ts` с fake агентом и `test/e2e/a11y.spec.ts`: вид на fixture-Epic-е, все входы, вопрос к
-  строке и отметки после перезапуска, story по кнопке без нового Session Node.
+  строке и отметки после перезапуска, story по кнопке без нового Session Node и story, которая собирается дальше, пока
+  открыт другой PR и после reload.
 
 ## What is not there
 

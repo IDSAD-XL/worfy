@@ -18,6 +18,7 @@ import { PrInboxDigest } from '../../src/main/github/inbox-digest'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { accountOncePerProject, prInboxHandlers } from '../../src/main/ipc/pr-inbox'
 import { PR_INBOX_FILE, prInboxSetting } from '../../src/main/projects/pr-inbox-state'
+import { readGithubAccount, type ProfileRun } from '../../src/main/workflow/profile'
 import type { GitRunner } from '../../src/main/workflow/stages'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { Check } from '../../src/shared/ipc/first-run'
@@ -1701,6 +1702,107 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     await account('/p/a')
     await account('/p/a')
     expect(lines).toHaveLength(3)
+  })
+})
+
+// The Profile names an account, and bin/profile does not answer once (worfy-polish 429): the read failed. gh signed in
+// as another login, which has PRs of its own there, never takes the account's place.
+describe('the Profile of the Project could not be read', () => {
+  const OWN = 'dev-personal'
+  const ANSWER = { me: { code: 0, stdout: `${ME}\n`, stderr: '' }, own: { code: 0, stdout: `${OWN}\n`, stderr: '' }, timeout: { code: null, stdout: '', stderr: '' } } satisfies Record<string, ProfileRun>
+
+  /** bin/profile answers `profile.answer`; gh with the token of ME finds API#7, with any other sign-in API#8. */
+  function setup(answer: ProfileRun, registry = true) {
+    const config = join(tempDir(), 'config.json')
+    if (registry) writeFileSync(config, '{}')
+    const mine = world([stubPull(API, 7, { author: ANA, requested: [ME] })])
+    const own = ghWorld(join(tempDir(), 'gh-own'), { accounts: [{ login: OWN, token: 'tok-own' }] })
+    writeFileSync(join(own.dir, 'graphql.json'), JSON.stringify({ viewer: OWN, pulls: [stubPull(API, 8, { author: ANA, requested: [OWN], reviewRequested: true })] }))
+    const profile = { answer }
+    const logged: string[] = []
+    const account = accountOncePerProject((root) => readGithubAccount({ root, claudeHome: '/nowhere', env: { CLAUDE_GATE_CONFIG: config }, log: () => undefined, run: async () => profile.answer }), (line) => void logged.push(line))
+    const run: PrInboxOptions['run'] = (args, cwd, env) => (args.includes(ME) || env?.GH_TOKEN === 'tok-me' ? mine : own).run(args, cwd, env)
+    const inbox = reader(mine, [project('p1', [API])], { account, run })
+    const tick = async (): Promise<PrInboxSnapshot> => {
+      await inbox.tick()
+      clock += INBOX_SEARCH_INTERVAL_MS
+      return inbox.snapshot('p1')
+    }
+    return { profile, inbox, tick, mine, own, logged }
+  }
+
+  it('keeps the rows and the account and says why, twice in a row too; gh is not asked, and the next search comes in time', async () => {
+    const { profile, tick, mine, own, logged } = setup(ANSWER.me)
+    const before = await tick()
+    expect(before).toMatchObject({ viewer: ME, error: null })
+    expect(rowsOf(before)).toEqual([`${API}#7`])
+    const calls = mine.calls().length
+    profile.answer = ANSWER.timeout
+    for (const time of ['first', 'second']) {
+      const during = await tick()
+      expect(during).toMatchObject({ viewer: ME, readAt: before.readAt, signInFailed: false, error: "the Project's GitHub account could not be read from its Profile: the profile script did not answer within 15 s" })
+      expect(rowsOf(during), time).toEqual([`${API}#7`])
+      // The clock stands where the next tick looks.
+      expect(Date.parse(during.nextSearchAt!)).toBe(clock)
+    }
+    expect([mine.calls().length, own.calls().length]).toEqual([calls, 0])
+    // The log line about gh's own account would be untrue here.
+    expect(logged).toEqual([])
+    profile.answer = ANSWER.me
+    expect(await tick()).toMatchObject({ viewer: ME, error: null })
+    expect(own.calls()).toEqual([])
+  })
+
+  it.each<[string, ProfileRun, string]>([
+    ['a script that failed', { code: 1, stdout: '', stderr: 'registry.json is broken\n' }, 'exit code 1: registry.json is broken'],
+    ['a script that crashed', { code: null, signal: 'SIGSEGV', stdout: '', stderr: '' }, 'ended by the signal SIGSEGV'],
+  ])('%s is the same failed read', async (_name, answer, why) => {
+    const { profile, tick, own } = setup(ANSWER.me)
+    await tick()
+    profile.answer = answer
+    const during = await tick()
+    expect(during.error).toContain(why)
+    expect(rowsOf(during)).toEqual([`${API}#7`])
+    expect(own.calls()).toEqual([])
+  })
+
+  it('as the first read: no rows, the reason, and no read of one PR as another account either', async () => {
+    const { profile, inbox, tick, own } = setup(ANSWER.timeout)
+    const first = await tick()
+    expect(first).toMatchObject({ enabled: true, readAt: null })
+    expect(first.error).toContain('did not answer within 15 s')
+    await inbox.refresh(API, 8)
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([])
+    expect(own.calls()).toEqual([])
+    profile.answer = ANSWER.me
+    expect(rowsOf(await tick())).toEqual([`${API}#7`])
+  })
+
+  it.each<[string, ProfileRun, boolean?]>([
+    ['a Profile without the field', { code: 4, stdout: '', stderr: 'no such field\n' }],
+    ['a field that is null', { code: 0, stdout: 'null\n', stderr: '' }],
+    ['an empty field', { code: 0, stdout: '\n', stderr: '' }],
+    ['a Project without a Profile', { code: 3, stdout: '', stderr: 'not registered\n' }],
+    ['a Harness without a registry yet', { code: 1, stdout: '', stderr: 'gate-resolve: registry cannot be read: ENOENT\n' }, false],
+  ])("%s reads with gh's own account, as before, and says so in the log once", async (_name, answer, registry = true) => {
+    const { tick, logged } = setup(answer, registry)
+    await tick()
+    const read = await tick()
+    expect(read).toMatchObject({ viewer: OWN, error: null })
+    expect(rowsOf(read)).toEqual([`${API}#8`])
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toContain("reads with gh's own account")
+  })
+
+  it('an account the person changed in the Profile takes the place of the old one, after a failed read too', async () => {
+    const { profile, tick } = setup(ANSWER.me)
+    await tick()
+    profile.answer = ANSWER.timeout
+    await tick()
+    profile.answer = ANSWER.own
+    const after = await tick()
+    expect(after).toMatchObject({ viewer: OWN, error: null })
+    expect(rowsOf(after)).toEqual([`${API}#8`])
   })
 })
 

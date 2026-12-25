@@ -36,7 +36,7 @@ import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { TerminalRegistry, terminalShellOptions, WINDOWS_CLOSE_BOUND_MS, type OpenResult, type ShellOption, type TerminalSink } from '../terminal/pty'
 import { ShellIntegration } from '../terminal/shell-integration'
-import { SnippetTerminals } from '../terminal/snippets'
+import { appSnippets, SnippetTerminals } from '../terminal/snippets'
 import { ShellLink } from '../terminal-ai/shell-link'
 import type { TerminalShellSetting } from '../../shared/projects/action-templates'
 import {
@@ -359,10 +359,7 @@ async function appFolders(): Promise<SessionFolders> {
   }
 }
 
-let appSnippets: SnippetTerminals | null = null
-
-function sharedSnippets(): SnippetTerminals {
-  if (appSnippets !== null) return appSnippets
+function makeSnippets(): SnippetTerminals {
   const snippets = new SnippetTerminals({
     registry: sharedRegistry,
     folder: async (projectId, sessionId) => sessionFolder(await appFolders(), projectId, sessionId),
@@ -371,9 +368,10 @@ function sharedSnippets(): SnippetTerminals {
     changed: (projectId, sessionId, terminals) => toEveryWindow((target) => emit(target, terminalSnippetChanged, { projectId, sessionId, terminals })),
   })
   projectStore().onChange(() => snippets.keepProjects(new Set(projectStore().list().map((project) => project.id))))
-  appSnippets = snippets
   return snippets
 }
+
+const sharedSnippets = (): SnippetTerminals => appSnippets(makeSnippets)
 
 const appTerminalDeps: TerminalDeps = {
   registry: sharedRegistry,

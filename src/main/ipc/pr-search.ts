@@ -11,7 +11,7 @@ import { harnessScriptEnv } from '../harness/script-env'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
-import { readGithubAccount } from '../workflow/profile'
+import { accountForGh, readGithubAccount } from '../workflow/profile'
 import { prSearchForget, prSearchPull, prSearchRun, prSearchSave, prSearchSaved } from '../../shared/ipc/pr-search'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
 import { sharedPrInbox } from './pr-inbox'
@@ -68,7 +68,7 @@ let shared: PrSearch | undefined
 export function sharedPrSearch(): PrSearch {
   shared ??= new PrSearch({
     run: appGh(),
-    account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account,
+    account: async (root) => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })),
     repos: async (root) => remoteRepos(await repoFolders(root)),
     inboxRow,
     rates: sharedPrInbox(),

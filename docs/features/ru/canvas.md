@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `e3c54550`.
+> Перевод [английской версии](../canvas.md), commit `ee1f15a5`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -113,15 +113,37 @@ zoom. Он рисуется поверх других Node-ов, возвращ�
 полосы, на высоте своего Ticket-а или заголовка своего Epic-а. Node, уже стоящий на Canvas, туда не переносится, когда Binding
 появляется позже.
 
+**Текст Note.** Он сохраняется через 200 мс после последней клавиши и когда фокус уходит из Note. Если main его не принял, потому что
+Linked machine недоступна или по любой другой причине, текст остаётся в Note, а её заголовок говорит «Not saved», с причиной в
+tooltip. worfy отправляет его снова сразу, а затем каждые 5 секунд, пока он не сохранится и пока открыт Canvas его Project-а. Всё это
+время текст хранится на этой Machine, поэтому он на месте и после того, как окно загрузилось заново или worfy перезапустился. Если,
+пока этот текст набирали или пока он ждал, Note изменил кто-то другой, человек или агент, ничего не записывается, даже когда оба окна
+на связи: Note показывает набранный здесь текст под строкой «Changed elsewhere», а «Keep both» ставит другой текст над ним, с пустой
+строкой между ними, и сохраняет оба. В Note, которую за это время очистили, терять нечего, поэтому текст записывается. Если Note
+удалили, toast предлагает «Copy text». О тексте, который набрали в окне Linked machine и который сохранился прямо перед закрытием
+окна, при следующем открытии Canvas не спрашивают, даже если агент или человек на той Machine с тех пор изменил Note: Note
+показывает их текст. После записи из окна другой Linked machine worfy не может этого определить и спрашивает. Linked machine
+с более старым worfy при записи не сравнивает: там изменение, о котором это окно ещё не знает, заменяется.
+
 **Undo.** ⌘Z отменяет до 40 шагов жестов пользователя на этом экране. У каждого Project-а одна история, новый шаг очищает redo.
 Групповой сдвиг или удаление — один шаг. То, что сделали агент, main или другой экран, в историю не входит. Если другой экран
 успел изменить ту же сторону того же Node, шаг выбрасывается с toast «Not undone: this Node was changed on another screen» или
-«Not redone: …». У текста Note свой undo внутри Note.
+«Not redone: …». Undo и redo шага из нескольких Node-ов («Tidy up», «Arrange by Epic», групповой сдвиг, архивация или
+восстановление нескольких Session-ов) пропускают Node-ы, которых в Layout больше нет, и меняют остальные; Browser-ы Session-а,
+который не возвращается, тоже не возвращаются. Шаг, в котором main отказал или от которого не осталось ни одного Node, выбрасывается с
+toast «Undo did not finish: …» или «Redo did not finish: …» и причиной, а следующее ⌘Z берёт шаг перед ним. Причина называет Node
+заголовком, который он показывает, или типом, если заголовка нет; для удаления она называет и то и другое («Note “Buy milk” is on the
+Canvas again; delete it, then restore this one from the Trash»). У текста Note свой undo внутри Note; текста, который заменил агент, в
+нём нет, но агент может его вернуть ([Cards](cards.md)).
 
 **Trash.** Удалить можно Card, Note, Terminal, Session Node и изображение. Заблокированные Node-ы, такие как Orchestrator и
 HANDOFF, нельзя, как и Session Node с работающей Session. Удалённые Node-ы 3 дня лежат в Trash, он открывается кнопкой внизу по
 центру, новые сверху, у каждого Restore. Restore возвращает Node с тем же id, на старое место, если оно свободно, иначе на ближайшее свободное. Card переносится со своими файлами
-и данными, изображение — со своим файлом, если его не показывает другой Node.
+и данными, изображение — со своим файлом, если его не показывает другой Node. В строке стоят тип и заголовок Node. Session названа
+именем, которое её Node показывал при удалении; то же имя называет отказ на ⌘Z этого удаления. Node без заголовка читается как
+«Terminal without a title». Так же читается Session, чей Node показывал не имя, а только «New session» или её id, и Session, удалённая
+в более старом worfy, который имени не хранил. Linked machine видит имя Session со скрытыми Masked value, как на Canvas
+([Masking](masking.md)).
 
 **Archive.** worfy сам убирает с Canvas законченные Session Node-ы, ничего не удаляя. Правило запускается при первом чтении
 Layout-а Project-а и каждые 10 минут. Оно берёт Session Node, Session которого не live, без Keep, не закреплённый и не тронутый
@@ -131,15 +153,36 @@ Layout-а Project-а и каждые 10 минут. Оно берёт Session No
   выключает правило.
 - Включено «…and when their Ticket is done» (по умолчанию включено), и его Ticket готов, через час после последней записи.
 
-Если транскрипт времени не сообщает, счёт идёт от последнего касания Node. Toast говорит «Archived N finished sessions» и даёт
+Если транскрипт времени не сообщает, счёт идёт от последнего касания Node. Последняя запись Codex Session — это последнее изменение
+её thread-а: worfy спрашивает о нём Codex в папке каждого Vendor account-а, и только когда правилу нужно решить о Node Codex. Пока
+Codex не отвечает за 10 секунд или одну из папок нельзя прочитать, его Node-ы остаются; остальные правило тем временем берёт и
+спрашивает снова через 10 минут. Toast говорит «Archived N finished sessions» и даёт
 Undo: он возвращает только эту партию и не является шагом ⌘Z. «Archive N» рядом с Trash показывает архивные Session-ы без Binding,
 новые сверху, с поиском по названию, Restore на каждой строке и «Restore all from today». Session-ы с Binding находятся в истории
-своего Ticket-а или Epic-а. Session, которую продолжили, возвращается. Восстановленный Node встаёт на старое место, если оно
+своего Ticket-а или Epic-а. Session, которую продолжили, возвращается. Codex не говорит, какие из его
+Session-ов работают, поэтому архивная возвращается, когда её thread изменился после архивации и worfy читает список thread-ов: в
+пределах полуминуты, пока окно показывает этот Project, для собственной папки Codex; для thread-а в папке другого Vendor account-а —
+только когда правило спрашивает Codex о другом Node этого Project-а. Восстановленный Node встаёт на старое место, если оно
 свободно, иначе на ближайшее свободное. «Archive finished sessions now» в Command palette — один шаг ⌘Z, и пока настройка Never, берёт
 порог 24 h. Archive в строке под шапкой Session Node сразу отправляет в архив только этот Node, одним шагом ⌘Z. Кнопка
 неактивна и говорит почему, пока Session работает или ещё не начиналась, и у Node-а с Keep или закреплённого. Node Product Session сам в архив не уходит: его не берут ни порог, ни правило Ticket-а, ни
 «Archive finished sessions now», и он остаётся на Canvas, пока пользователь не нажмёт его Archive; Settings → Canvas говорит
-об этом под порогом. Уже заархивированный остаётся в архиве до Restore.
+об этом под порогом. Уже заархивированный остаётся в архиве до Restore. Node, на котором перезапуск оставил оборванный ход или
+очередь, которая ещё ждёт, сам тоже не уходит ([Session](sessions.md#session), «After a restart»): его берёт только его собственный
+Archive.
+
+Каждые 10 минут main читает только те Project-ы, где правило может решить иначе, чем в прошлый раз: изменились их Layout, настройки
+архива, live Session-ы их Node-ов, Node-ы, на которых что-то оставил перезапуск, их worktree или папки их транскриптов, изменились
+Binding или workflow, которых ждёт правило Ticket-а, или Node стал достаточно старым. Раз в час каждый читается в любом
+случае. Project читается каждый раз, пока правило Ticket-а ждёт workflow, за которым main не следит, или Session без
+транскрипта Claude Code. При Never main читает только live Session-ы Project-а, у которого есть архивные Session Node-ы,
+чтобы продолженная вернулась; если таких нет и с запуска не открывали ни одного Project-а, он не запускает процессов и не
+читает файлов.
+
+Trash, Archive и история Ticket-а или Epic-а — это popover-ы. Открытие переводит фокус внутрь, а закрытие возвращает его кнопке.
+Закрывают popover Esc, нажатие вне его, уход из окна (нажатие внутри страницы Browser-а тоже) и смена view; нажатие на toast его не
+закрывает. Когда в окне нет места, popover переходит на другую сторону своей кнопки или сдвигается вдоль края. Нажатие внутри истории
+Ticket-а или Epic-а оставляет этот Node активным.
 
 **Камера.** Сдвиг и zoom сохраняются на Project и на Machine, общие для всех окон, и только если изменились.
 
@@ -191,7 +234,8 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | `src/main/layout/place.ts` | Место нового Node |
 | `src/main/layout/viewports.ts` | Камера на Project и Machine, в `viewports.json` |
 | `src/main/layout/trash.ts`, `src/shared/ipc/trash.ts` | Папки Trash, какие типы можно удалять, отказы, очистка при старте приложения |
-| `src/main/layout/archive.ts` | Правило архива и его таймер |
+| `src/main/layout/archive.ts` | Правило архива, его таймер и какие Project-ы читаются при каждом срабатывании |
+| `src/main/vendors/codex/thread-times.ts` | Когда каждый thread Codex изменился в последний раз, для правила архива |
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | IPC Layout-а и сохранение при выходе |
 | `src/renderer/canvas/Canvas.tsx` | Поверхность React Flow, жесты и клавиши zoom |
 | `src/renderer/canvas/useLayout.ts` | Хранилище Layout-а в окне, оптимистичные операции |
@@ -202,6 +246,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | `src/renderer/canvas/snapping.ts`, `src/renderer/canvas/NodeResizeClamp.tsx` | Прилипание и остановка resize |
 | `src/renderer/canvas/pinning.ts` | Координаты закреплённого Node на экране и на плоскости, место toolbar |
 | `src/renderer/canvas/history.ts` | Undo и redo |
+| `src/renderer/canvas/nodes/note-unsaved.ts` | Текст Note, который main не принял: хранится, сравнивается с текстом main, отправляется снова |
 | `src/renderer/canvas/tidy.ts`, `src/renderer/canvas/arrange-by-epic.ts` | Две команды раскладки |
 | `src/renderer/canvas/overlays/` | Меню, toolbar, Trash, Archive, minimap, надпись read-only, линии прилипания |
 | `src/renderer/settings/CanvasSection.tsx` | Настройки архива |
@@ -210,6 +255,20 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 проверяет операцию по схеме и своим правилам, расставляет Node через `settle`, поднимает revision и сохраняет после 250 мс тишины,
 но не позже 1000 мс после первого изменения. Затем рассылает `layout.changed`, а `acceptLayoutState` держит самую высокую revision.
 Отклонённая операция возвращает Node-ы на места из main.
+
+**Поток данных отклонённого текста Note.** `apply` Canvas-а возвращает причину отказа. Тогда `NoteNode` хранит текст в
+localStorage окна вместе с текстами, поверх которых его набирали. `useResendUnsaved` заново читает Layout из main
+(`layout.get`) и пишет только поверх одного из этих текстов или поверх пустого: это правило `textVersion` для агентов
+([Cards](cards.md)). Каждая запись текста Note называет их в `textOver`, а `LayoutStore.apply` отклоняет её поверх любого
+другого текста, поэтому между сравнением и записью ничего
+не может вклиниться; `layout.changed` уходит без них. Пока на две записи Note нет ответа, следующая ждёт, и текст, набранный последним,
+уходит после ответа. Текст забывается, когда main отвечает, что он записан, когда его показывает `layout.get` или когда
+`layout.changed` приносит текст, отправленный последним; собственная копия окна ничего не доказывает: она может быть старше записи,
+ответ на которую потерян. Запись из окна Linked machine кладёт в данные Note ещё и собственный id (`textWrite`), который более позднее
+изменение от агента или из окна той Machine там оставляет. Окно хранит этот id вместе с текстом. Если он есть в Note, в ней был этот
+текст, поэтому текст забывается, что бы Note ни говорила сейчас. Пока известно, что Linked machine нет на связи, и с её возвращения до
+новой загрузки окна набранное идёт этим путём с самого начала, потому что вызов может ждать link и выполниться после чужого
+изменения.
 
 **Ограничения.** Координаты — до ±10 000 000. Id Node — до 200 символов, тип — до 100. `moveMany`, `archive` и `restore` называют до
 5000 Node-ов.
@@ -222,9 +281,13 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: колёсико.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: команды раскладки.
-- `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: Trash и архив.
+- `test/contract/trash.test.ts`, `test/unit/trash-popover.test.tsx`, `test/contract/layout-archive.test.ts`: Trash и архив.
+- `test/contract/codex-thread-times.test.ts`: что Codex говорит архиву о своих thread-ах, папка за папкой.
+- `test/contract/archive-ticks.test.ts`: какие Project-ы читает срабатывание архива, и те же решения, что при чтении всех.
+- `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: popover-ы Trash, Archive и истории.
 - `test/unit/pinning.test.tsx`, `test/e2e/pin-tags.spec.ts`: закрепление и теги.
 - `test/contract/viewport-store.test.ts`: камера.
+- `test/unit/note-node.test.tsx`, `test/unit/note-unsaved.test.tsx`: текст Note и текст, который main не принял.
 
 ## Find
 
@@ -331,7 +394,8 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 Добавлять изображения нельзя при любом уровне доступа. При Read only вставка или перетаскивание показывает надпись read-only как toast. При Full access
 появляется «Images can't be added to a Linked machine's canvas yet: paste or drop them on this machine's canvas». main тоже отказывает на такой вызов.
 Изображения, которые уже есть на этом Canvas, показываются, без resize handle, и Delete их не трогает. Если Machine недоступна, на плашке написано
-«Image not available: the Linked machine is not reachable».
+«Image not available: the Linked machine is not reachable», а когда link с этой Machine возвращается, изображение само
+загружается снова.
 
 #### Windows
 
@@ -362,8 +426,12 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 
 **Поток данных.** Вставка или перетаскивание проверяет размер, читает байты и посылает их через `canvasImage.add`. `storeImage` проверяет размер и первые
 байты, читает натуральный размер из заголовка и пишет `<Project data folder>/images/<id>.<ext>`, не перезаписывая. Затем renderer создаёт Node одной
-операцией `create` на изображение. Node запрашивает `worfy-image://canvas.<project label>/<file>`, а для Linked machine — с `.<machine label>` после метки.
-Там байты приходят кусками через `images.file` и проверяются снова: 404, если нет файла или Machine неизвестна, 413, если слишком большой, 502, если недоступна.
+операцией `create` на изображение. Node запрашивает `worfy-image://canvas-<project label>/<file>`, а для Linked machine — с
+`.<machine label>` после метки. Перед меткой в host стоит `-`, а не `.`: host, последняя часть которого состоит из одних
+цифр, окно читает как адрес IPv4 и отклоняет, а у примерно 2 % Project-ов метка состоит из одних цифр. main по-прежнему
+читает прежнее написание `canvas.<project label>`, а по link
+хранилище сохраняет своё имя `canvas.<project label>`. Там байты приходят кусками через `images.file` и проверяются снова:
+404, если нет файла или Machine неизвестна, 413, если слишком большой, 502, если недоступна.
 Обслуживаются только GET и HEAD.
 
 **Главные test-ы:**

@@ -95,6 +95,9 @@ describe('⌘F over the live transcripts', () => {
     says('b', 'a plum')
     const input = openBar()
     fireEvent.change(input, { target: { value: 'pear' } })
+    // Enter that ends an input method's composition is the input method's (worfy-polish ticket 432).
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(shown()).toEqual(['1 match', ''])
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(shown()).toEqual(['1 of 1', 'node-a'])
     fireEvent.change(input, { target: { value: 'plum' } })

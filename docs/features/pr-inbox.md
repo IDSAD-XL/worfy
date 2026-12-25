@@ -153,7 +153,7 @@ A search bar stands under the heading: a scope menu, the field, **☆ Save** and
 under them. It finds any pull request the Project's GitHub account can see, not only those of the inbox.
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
-  focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches; typing
+  focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches (not the one that confirms an IME composition); typing
   alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
   and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
@@ -369,7 +369,13 @@ shown here". A plan for a code change, when the skill wrote one, shows under the
   keeps a reply GitHub did not confirm the same way, and the button is inactive for it too, with a tooltip that says so.
 
 An edit is kept in the draft file when the field loses the focus, so the skill keeps the user's text when it runs
-again. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
+again. It is kept too when the field goes away while the user types: the PR was merged and left the list, or another
+Project was chosen. The view then shows the next PR, and a toast says "Your reply to owner/repo#N is kept in its draft";
+the PR, found by the search, shows it. A text main refuses is named with the reason, and **Copy the reply** on the toast copies it. The toast comes too when a
+save, a Send or a Discard under way as the field went away is refused and the draft file does not hold the text, and
+when the draft it was typed over is no more in the file. A Send refused as a whole then, its text still in the draft
+file, says "Your reply to owner/repo#N was not sent: <reason>". A draft typed over and typed back is not written: what the
+Session wrote meanwhile stays. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
 the file; a reply in the conversation keeps it by the text it was typed over. A sent reply shows `Sent`, its text and
 **View on GitHub**. A reply that was not sent shows why under it, and so does a refusal of the whole Send (no
 account, for one); the next read of the file does not wipe it. A reply GitHub took although the draft file could not
@@ -409,6 +415,8 @@ draft file then says `sent` and the comment's URL.
 - **Send all** posts one reply after another, at most 80 a minute, GitHub's limit. The first failure of GitHub stops
   the rest; a reply the check refuses does not.
 - A reply sent already is never sent again, and is neither edited nor discarded.
+- **The inbox after Send.** Once GitHub has a reply, worfy reads that PR again at once, one read for all the replies of a Send,
+  so "Answer N open threads" does not stay until the next search. A Send that posted nothing reads nothing.
 - A token without "Pull requests: write" (a fine-grained token) gets GitHub's refusal, shown under the reply.
 
 **What worfy never does on GitHub**: resolve a thread, request a review, submit a review or leave a pending one, mark
@@ -424,7 +432,10 @@ a notification read, push, or post anything without the click on **Send** or **S
   once and is checked again; the line follows the row. **Open Health check** opens Settings → Health. In a window on a
   Linked machine, whose gh was refused, "Check the gh sign-in on <name>, in its Health check" stands in its place. The next read that
   answers takes the row back to `ok`. A Project whose Profile names no `github.account` reads with gh's own account, and
-  main logs why once per Project;
+  main logs why once per Project. A Profile that could not be read (`bin/profile` gave no answer within 15 s, or failed, while the Harness has a registry) is a
+  failed read instead: the rows stay as last read, the line says "The last read failed: the Project's GitHub account could not be
+  read from its Profile: <reason>", GitHub is not asked as another account, and the next search comes at its usual time. The
+  search fails with the same reason, and a review draft started then has no file marked Viewed from github.com;
 - the notice of the reader when it has one, for example "GitHub notifications unavailable for this token — checking
   every 5 minutes";
 - "Mark seen failed: <reason>" when main could not record a look.
@@ -586,7 +597,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
 Tests: `test/unit/pr-inbox-view.test.tsx`, `test/unit/pr-inbox-open.test.tsx`, `test/e2e/pr-inbox.spec.ts` (with the
 screenshots of the two panes at 1280 and 1600 px in both themes); the reader
 in `test/contract/pr-inbox.test.ts` and `test/unit/pr-inbox-groups.test.ts`; drafts and Send in
-`test/contract/pr-inbox-send.test.ts` and `test/unit/draft-thread.test.tsx`; the search in `test/unit/pr-search-view.test.tsx`,
+`test/contract/pr-inbox-send.test.ts` and `test/unit/draft-thread.test.tsx`; a Profile that could not be read also in
+`test/contract/github-account-unread.test.ts`; the search in `test/unit/pr-search-view.test.tsx`,
 `test/e2e/pr-search.spec.ts` (with its screenshots at 1280 and 1600 px in both themes), `test/contract/pr-search.test.ts`
 and `test/unit/pr-search-query.test.ts`; Review mode in `test/unit/review-mode.test.tsx`, `test/unit/review-comments.test.tsx`, `test/contract/pr-review-draft.test.ts`;
 Submit review in `test/unit/finish-review-dialog.test.tsx`, `test/contract/pr-review-submit.test.ts`

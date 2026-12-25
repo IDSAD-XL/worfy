@@ -91,8 +91,11 @@ one that blocked, failed or said something stays, as a hook of Claude Code does.
 
 - Model: the models the running Codex lists, first "Default (<model>)", the model Codex marks as its default. A change holds
   from the next turn on. On "Default" the header names the model Codex marks as its default once a turn starts.
-- Effort: the levels the picked model lists, lowest first. With no level picked the header shows the model's default level
-  from Codex's list, in muted text, with a tooltip that says so.
+- Effort: the levels the picked model lists, lowest first. With no level picked the header shows, in muted text, the level
+  Codex named when the Session started or resumed, if the model has it, else the model's default level from Codex's list; a
+  tooltip says so. At a start the named level is `model_reasoning_effort` of the user's `config.toml`; at a resume it may be the
+  level of the last turn. "Default" picked after a level goes back to the level shown before. After a resume with a level
+  picked, "Default" is the model's default level.
 - Permissions: three presets in Codex's words, with the description as the tooltip of each row.
 
 | Preset | Description |
@@ -102,8 +105,9 @@ one that blocked, failed or said something stays, as a hook of Claude Code does.
 | Full access | Codex edits any file and runs any command, with network access, without asking. With the Harness's hooks approved, its guard still refuses a write into the protected areas of the home folder, `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script run by a shell ([Skills, agents and hooks](skills-agents-and-hooks.md)). |
 
 A new Codex Session takes the saved choice in Codex's terms: Bypass permissions, the default, is Full access; Accept edits is
-Auto; Ask before tools and Plan only are Read only. Claude Code's `max` effort is the model's default. The choice is saved
-per Node, as for Claude Code.
+Auto; Ask before tools and Plan only are Read only. Every effort level of Claude Code is one of Codex's too, `max` included;
+a level Codex has no name for becomes the model's default. The choice is saved per Node, as for Claude Code, and holds after a
+restart of worfy and a Resume.
 
 **Permission requests of a Codex Session.** Codex asks before a command, a file change or a call of an MCP tool (below), and the same card as for Claude
 Code appears in the transcript, headed "Permission request". A command shows whole, with the folder it runs in, `in
@@ -159,7 +163,8 @@ becomes the Session that last edited the Card, as one that writes a file there.
 **Slash menu of a Codex Session.** "/" opens the same menu as for Claude Code. It lists two commands the app server of Codex
 runs, `/compact` and `/review`, then the Codex skills that are enabled, each with its description. `/review` reviews the
 uncommitted changes, or follows the instructions typed after it. `/compact` and `/review` run only between turns: sent
-during one, they come back as a notice to send again once the turn ends. A message that starts with a skill's name calls
+during one, they come back as a notice to send again once the turn ends. A review is a turn like any other: Interrupt stops it,
+its text shows once, and a message sent meanwhile waits in the queue and starts the next turn. A message that starts with a skill's name calls
 that skill. The last line of the menu, "Not every command is listed", is inactive; its tooltip says that the other Codex
 commands work only in its own terminal.
 
@@ -200,7 +205,8 @@ that reason. `@path` in the text of such a request stays text: Claude Code attac
 (`src/main/vendors/claude/attachments.ts`).
 
 **Limits per Vendor.** The Limits panel of the toolbar has a section per Vendor: Claude Code's 5-hour and 7-day windows, and
-while the user is signed in to Codex, the windows its plan reports, labelled by their length (`5h`, `weekly`), which the toolbar shortens (`weekly` shows as `7d`). The details
+while the user is signed in to Codex, the windows its plan reports, labelled by their length (`5h`, `weekly`), which the toolbar shortens (`weekly` shows as `7d`).
+The separate quota Codex keeps for one model is not shown and changes none of these windows. The details
 are in [Limits](transcripts-and-usage.md#limits).
 
 **Codex Sessions on the Canvas.** The Codex threads of the Project, started in worfy or in a terminal, are in the Session

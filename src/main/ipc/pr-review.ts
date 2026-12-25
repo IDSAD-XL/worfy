@@ -35,7 +35,7 @@ import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
-import { HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
+import { accountForGh, HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { sharedPrInbox } from './pr-inbox'
 
@@ -177,7 +177,7 @@ export function sharedPrReviewSubmitter(): PrReviewSubmitter {
 export function projectGithub(root: string): GhCall {
   if (sharedGithub === undefined) {
     const run = appGh()
-    const auth = accountAuth({ account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account, run })
+    const auth = accountAuth({ account: async (root) => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })), run })
     sharedGithub = (at) => async (args) => run(args, at, await auth(at))
   }
   return sharedGithub(root)

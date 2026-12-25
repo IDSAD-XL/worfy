@@ -97,7 +97,7 @@ export function ChangeAddressDialog({ machine, onClose }: ChangeAddressDialogPro
             setError(undefined)
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void save()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) void save()
           }}
         />
         <span id={`${fieldId}-hint`} style={dialogStyles.hint}>

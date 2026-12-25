@@ -1,12 +1,13 @@
 // Handlers of the `canvasImage` domain (src/shared/ipc/canvas-images.ts): the images on each
 // Project's Canvas, kept in its data folder (src/main/layout/images.ts). When the app starts, the
-// image files no Node of a Project's Layout shows any more are deleted (sweepImages).
+// image files no Node of a Project's Layout or trash shows any more are deleted (sweepImages).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { canvasImageAdd, LINKED_CANVAS_IMAGES } from '../../shared/ipc/canvas-images'
 import { layoutSchema, type LayoutNode } from '../../shared/layout/types'
 import { LAYOUT_FILE, layoutStore } from '../layout/store'
 import { imagesDirOf, storeImage, sweepImages } from '../layout/images'
+import { trashedNodes } from '../layout/trash'
 import { isRemoteCall } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { defineHandler, type HandlerModule } from './index'
@@ -45,7 +46,7 @@ setTimeout(() => {
       // A Project that never had an image has nothing to sweep.
       if (!existsSync(imagesDirOf(dataDir))) continue
       const nodes = trustedNodes(id, dataDir)
-      const removed = sweepImages(dataDir, nodes ?? [], nodes !== null)
+      const removed = sweepImages(dataDir, [...(nodes ?? []), ...trashedNodes(dataDir)], nodes !== null)
       if (removed.length > 0) console.info(`[images] deleted ${removed.length} image file(s) no Node of ${id} shows`)
     } catch (error) {
       console.error(`[images] could not sweep the images of ${id}`, error)

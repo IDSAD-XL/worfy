@@ -10,7 +10,7 @@ import { watchUserInput } from '../canvas/nodes/terminal-user-input'
 import { hasPreloadBridge, invoke, subscribe, windowMachine } from '../ipc'
 import { ICON } from '../markdown/copy-action'
 import { SnippetRunContext, type SnippetRun } from '../markdown/snippet-run'
-import { isPressed, runSnippet, setCollapsed, snippetKey, takePressed, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
+import { isPressed, runSnippet, setCollapsed, snippetKey, takePressed, useEarlierSnippets, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
 import css from './snippet-terminal.css?inline'
 import './snippet-host.css'
 
@@ -36,7 +36,31 @@ export function SnippetRuns({ projectId, sessionId, children }: { projectId: str
           },
     [projectId, session],
   )
-  return <SnippetRunContext.Provider value={run}>{children}</SnippetRunContext.Provider>
+  return (
+    <SnippetRunContext.Provider value={run}>
+      {children}
+      {session === null ? null : <EarlierSnippets projectId={projectId} sessionId={session} />}
+    </SnippetRunContext.Provider>
+  )
+}
+
+/**
+ * The terminals run before a `/clear` (worfy-polish ticket 439), under the chat: their blocks are in the conversation
+ * before it, and what they run goes on and may hold a port. Collapsed at first, so the chat keeps its room.
+ */
+function EarlierSnippets({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const earlier = useEarlierSnippets(projectId, sessionId)
+  if (earlier.length === 0) return null
+  return (
+    <section className="w-snippets-earlier" aria-label="Terminals from before /clear" data-testid="snippets-earlier">
+      <p className="w-snippets-earlier__title">Terminals from before /clear</p>
+      {earlier.map((shown) => (
+        <ShadowBox key={shown.snippetId}>
+          <Box projectId={projectId} sessionId={sessionId} snippetId={shown.snippetId} shown={shown} />
+        </ShadowBox>
+      ))}
+    </section>
+  )
 }
 
 /** A held key presses a button once. */
@@ -97,7 +121,7 @@ function ShadowBox({ children }: { children: ReactNode }) {
 const exitLabel = (exit: NonNullable<Shown['exit']>): string => (exit.signal !== null ? `ended by signal ${exit.signal}` : `exit code ${exit.exitCode}`)
 
 function Box({ shown, ...ref }: SnippetRefs & { shown: Shown }) {
-  const collapsed = useSnippetTerminals((state) => state.collapsed[snippetKey(ref)] === true)
+  const collapsed = useSnippetTerminals((state) => state.collapsed[snippetKey(ref)] ?? shown.earlier === true)
   const head = useRef<HTMLDivElement>(null)
   const call = (channel: 'terminal.snippet.stop' | 'terminal.snippet.close') =>
     void invoke(channel, ref).then((result) => {

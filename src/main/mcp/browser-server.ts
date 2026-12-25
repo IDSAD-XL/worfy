@@ -376,9 +376,11 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
     onSignIn(page.contents.getURL(), page.documentStatus())
     // The Session may have left the Canvas while the Browser woke: main dropped its control then,
     // and nothing would drop one taken now.
-    mayStillDrive(session)
+    // Asked for its id again: a `/clear` meanwhile gave it another one, and its Browsers with it.
+    const now = me()
+    mayStillDrive(now)
     const took = live.control(projectId, id) === null
-    live.drive(projectId, id, session)
+    live.drive(projectId, id, now)
     try {
       await page.attach()
       // The page may have moved before the origin wall stood.
@@ -455,16 +457,17 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
         if (refusal !== null) throw new ToolError(refusal)
       }
       const ticket = await ticketFor(args.ticket)
-      const sessionId = me()
       // Off the Canvas, the Session opens no Browser: one opened now would stay after it, since
       // nothing takes the Session off the Canvas again.
-      mayStillOpen(sessionId)
+      mayStillOpen(me())
       const id = freshId(layout, projectId)
       // The new Browser is Live from the start: with every Live Browser busy no Node is made.
       hold(id)
       await live.wake(projectId, id, 'session')
       // The Session may have left while the Browser woke: no Node is made, and main forgets the
-      // life of the woken Browser at its next check (no Node, no call on it).
+      // life of the woken Browser at its next check (no Node, no call on it). Or a `/clear` gave it
+      // another id meanwhile: the Browser is of the conversation the Session has now.
+      const sessionId = me()
       mayStillOpen(sessionId)
       // Next to the Session's Node; main moves it off any Node it would cover (ADR-0038).
       const visible = layout.get(projectId).layout.nodes.filter(shownOnCanvas)

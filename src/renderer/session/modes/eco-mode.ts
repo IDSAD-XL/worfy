@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { EcoModeState } from '../../../shared/ipc/eco-mode'
-import { invoke, readableReason, subscribe } from '../../ipc'
+import type { ProjectsState } from '../../../shared/ipc/projects'
+import { invokeOn, readableReason, windowMachine } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
-import { useProjects, useReadOnly } from '../../projects/useProjects'
+import { useProjects } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
-import { reasonFrom, useProjectMachine } from './project-machine'
+import { reasonFrom, useModesPlace } from './project-machine'
 
 // Eco mode of the Orchestrator's Project (worfy-throughput ticket 60), the first item of the Modes
 // menu (composer/Modes.tsx, worfy-retry ticket 12). It shows `workflow.agents` of the Project's Profile
@@ -49,12 +50,34 @@ export interface EcoMode {
 /** What the item knows of the Profile at `root`; a value read for another folder does not count. */
 type Shown = { root: string; state: EcoModeState } | undefined
 
-/** Eco mode of Project `projectId`; its toasts stay with that Project. */
-export function useEcoMode(projectId: string): EcoMode {
-  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
-  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
-  const readOnly = useReadOnly()
-  const machine = useProjectMachine()
+/**
+ * The folder of Project `projectId`; undefined while it is not known. The window's list is that of its own Machine:
+ * in a window on a Linked machine the list of this one is asked for a Project `onThisMachine`.
+ */
+function useProjectRoot(projectId: string, onThisMachine: boolean): string | undefined {
+  const pathIn = (state: ProjectsState | undefined): string | undefined => state?.projects.find((project) => project.id === projectId)?.path
+  const shown = pathIn(useProjects())
+  const elsewhere = onThisMachine && windowMachine() !== null
+  const [here, setHere] = useState<ProjectsState>()
+  useEffect(() => {
+    if (!elsewhere) return
+    let active = true
+    void invokeOn(null, 'projects.list').then((result) => {
+      if (active && result.ok) setHere(result.value)
+    })
+    return () => {
+      active = false
+    }
+  }, [elsewhere])
+  return elsewhere ? pathIn(here) : shown
+}
+
+/** Eco mode of Project `projectId`; its toasts stay with that Project. `onThisMachine`: ModesPlace. */
+export function useEcoMode(projectId: string, onThisMachine = false): EcoMode {
+  const root = useProjectRoot(projectId, onThisMachine)
+  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts); for a
+  // Project `onThisMachine` it asks this one.
+  const { ipc, readOnly, machine } = useModesPlace(onThisMachine)
   const [shown, setShown] = useState<Shown>(undefined)
   /** The value being written; null while no write runs. */
   const [writing, setWriting] = useState<boolean | null>(null)
@@ -64,22 +87,22 @@ export function useEcoMode(projectId: string): EcoMode {
   useEffect(() => {
     if (root === undefined) return
     let active = true
-    void invoke('ecoMode.read', { root }).then((result) => {
+    void ipc.invoke('ecoMode.read', { root }).then((result) => {
       if (!active) return
       setShown({ root, state: result.ok ? result.value : { available: false, reason: `could not read the Project's Profile: ${readableReason(result.error)}` } })
     })
     return () => {
       active = false
     }
-  }, [root, generation])
+  }, [ipc, root, generation])
 
   // A write made in another window or on another Machine, with the fingerprint after it.
   useEffect(() => {
     if (root === undefined) return
-    return subscribe('ecoMode.changed', (change) => {
+    return ipc.subscribe('ecoMode.changed', (change) => {
       if (change.root === root) setShown({ root, state: { available: true, on: change.on, fingerprint: change.fingerprint } })
     })
-  }, [root])
+  }, [ipc, root])
 
   const state = shown !== undefined && shown.root === root ? shown.state : undefined
 
@@ -94,7 +117,7 @@ export function useEcoMode(projectId: string): EcoMode {
   const write = async (at: string, next: boolean, expected: string): Promise<void> => {
     const what = next ? 'turned on' : 'turned off'
     setWriting(next)
-    const result = await invoke('ecoMode.set', { root: at, on: next, expected })
+    const result = await ipc.invoke('ecoMode.set', { root: at, on: next, expected })
     setWriting(null)
     if (!result.ok) return failed(`Eco mode was not ${what}: ${readableReason(result.error)}`)
     const done = result.value

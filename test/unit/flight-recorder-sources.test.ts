@@ -110,6 +110,26 @@ describe('journal-walk: one Run', () => {
     ])
   })
 
+  it('a pause after a passing 429 is no Limits wait: it opens none and ends the one it takes over (worfy-polish ticket 425)', () => {
+    const base = { run: 'r', project: 'p', epic: 'e' }
+    const passing = { ...base, kind: 'waiting-until', until: '2026-10-07T05:00:00Z', cause: 'rate-limited', message: 'API Error: Rate limited' }
+    const run = walkRun([
+      { ...base, kind: 'run-started', at: 0 },
+      { ...base, kind: 'wave-started', at: 1_000, wave: 1, tickets: ['01'] },
+      { ...passing, at: 2_000 },
+      { ...base, kind: 'resumed', at: 3_000 },
+      { ...base, kind: 'limits-hit', at: 4_000 },
+      { ...base, kind: 'waiting-until', at: 4_000, until: '2026-10-07T05:00:00Z' },
+      { ...passing, at: 5_000 },
+      { ...base, kind: 'limits-hit', at: 6_000 },
+      { ...base, kind: 'resumed', at: 7_000 },
+    ])
+    expect(run.waits).toEqual([
+      { epic: 'e', cause: 'limits-hit', start: 4_000, end: 5_000, tickets: ['01'] },
+      { epic: 'e', cause: 'limits-hit', start: 6_000, end: 7_000, tickets: ['01'] },
+    ])
+  })
+
   it('starts the Run at its first run-started', () => {
     const base = { run: 'r', epic: 'e' }
     const run = walkRun([

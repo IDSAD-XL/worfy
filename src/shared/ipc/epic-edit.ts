@@ -44,13 +44,19 @@ export const pendingEditSchema = z.object({
 })
 export type PendingEdit = z.output<typeof pendingEditSchema>
 
+/**
+ * Why a file that is not UTF-8 text cannot be edited, in both modes (`readOnly`): its text was read with loss, so a
+ * file written from it, or a commit of it, would change bytes nobody edited.
+ */
+export const NOT_UTF8 = 'not UTF-8 text: worfy keeps the encoding of a file it writes'
+
 /** One document of the overview as an editor needs it: what to show, the version to edit on, what can be undone. */
 export const epicFileSchema = z.object({
   /** Absolute: inside the Tickets root or the Workflow folder. */
   path: z.string(),
   /** The text shown: in Full mode with an unsaved edit, the edit's text. */
   text: z.string(),
-  /** The version `epic.edit` and `epic.undo` are given back; null when the file cannot be edited. */
+  /** The version `epic.edit` and `epic.undo` are given back; null when the file can be neither edited nor undone. */
   version: editVersionSchema.nullable(),
   /** Why the file cannot be edited (product code, a binary or non-UTF-8 file, no commit of main); null when it can. */
   readOnly: z.string().nullable(),
@@ -97,24 +103,27 @@ export const epicDiscard = invokeChannel('epic.discard', z.object(target), epicF
 
 /**
  * What «Save» did (ticket 11). `sent` — one message to the Orchestrator with `files`; `already` — those edits were sent
- * before; `nothing` — no edit to save; `autopilot` — Autopilot runs the Orchestrator, nothing was sent; `silent` —
+ * before, and go again only with `again`; `nothing` — no edit to save; `autopilot` — Autopilot runs the Orchestrator, nothing was sent; `silent` —
  * Silent mode, where «Done» is the save. Paths are those of the repository: `conflicts` — edits whose file main changed
- * after their version, never sent and kept; `dropped` — edits main now carries, removed from the data folder.
+ * after their version, never sent and kept; `dropped` — edits main now carries, removed from the data folder;
+ * `notUtf8` — edits of files that are not UTF-8 text, never sent and kept; absent without one.
  */
 export const epicSaveAnswerSchema = z.object({
   kind: z.enum(['sent', 'already', 'nothing', 'autopilot', 'silent']),
   files: z.array(z.string()),
   conflicts: z.array(z.string()),
   dropped: z.array(z.string()),
+  notUtf8: z.array(z.string()).optional(),
 })
 export type EpicSaveAnswer = z.output<typeof epicSaveAnswerSchema>
 
 /**
  * «Save» of Full mode: hands every unsaved edit of the Project to its Orchestrator, which commits them to a branch from
  * main and opens a docs PR (ADR-0123, point 5). worfy writes nothing to the repository; only this call — the person's
- * «Save» — sends the edits.
+ * «Save» — sends the edits. `again`: «Send again», the person's word that the same edits go once more (the message was
+ * taken off the Orchestrator's queue, or its docs PR was not made).
  */
-export const epicSave = invokeChannel('epic.save', z.object({ projectId: z.string().min(1) }), epicSaveAnswerSchema, 'project', 'write')
+export const epicSave = invokeChannel('epic.save', z.object({ projectId: z.string().min(1), again: z.boolean().optional() }), epicSaveAnswerSchema, 'project', 'write')
 
 declare module './channels' {
   interface IpcContract {

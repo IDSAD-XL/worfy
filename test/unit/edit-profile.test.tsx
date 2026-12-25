@@ -769,6 +769,8 @@ describe('Edit profile', () => {
     expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('move out of the repository /repos/shop into the default Workflow folder beside the profile')
     expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('lessons kept in the repository')
     expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('the Product Session folder')
+    expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('So do a folder behind the main branch and unsaved edits of an Epic.')
+    expect(within(form).getByTestId('move-workflow-summary').textContent).not.toContain('nothing is pushed')
     fireEvent.change(within(form).getByTestId('move-workflow-folder'), { target: { value: '/work/shop-workflow' } })
     expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('into the Workflow folder /work/shop-workflow:')
     await act(async () => {
@@ -779,6 +781,21 @@ describe('Edit profile', () => {
     expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Moved to Silent mode: 12 files, committed in the repository and in the Workflow folder.')
     expect(within(form).getByTestId('edit-profile-folder').textContent).toBe('/work/shop-workflow')
     expect(within(form).getByRole('button', { name: 'Move to Full mode…' })).toBeTruthy()
+  })
+
+  it('Move to Full mode: the confirmation says when the Tickets show, and the answer names the main branch that lacks the commit', async () => {
+    main.answers['profileEdit.read'] = [{ ok: true, value: SILENT_READ }, { ok: true, value: READ }]
+    main.answers['profileEdit.move'] = { ok: true, value: { status: 'moved', mode: 'full', folder: null, files: 12, warning: null, ignored: [], recovered: null, qmd: [], notInMain: { branch: 'dev', main: 'origin/main' } } }
+    const form = await openForm()
+    fireEvent.click(within(form).getByRole('button', { name: 'Move to Full mode…' }))
+    expect(within(form).getByTestId('move-workflow-summary').textContent).toContain('worfy shows the Tickets once that commit is in the main branch; nothing is pushed for you.')
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+    })
+    await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-mode').textContent).toBe('full'))
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe(
+      'Moved to Full mode: 12 files, committed in the repository and in the Workflow folder. worfy shows the Tickets from origin/main, which does not have this commit yet: it is on the branch dev of the repository. The Tickets appear once it is in origin/main.',
+    )
   })
 
   it('an empty Workflow folder moves to the default one, and a relative one is refused before main is asked', async () => {

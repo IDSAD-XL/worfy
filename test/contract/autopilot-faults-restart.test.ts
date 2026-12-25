@@ -490,7 +490,13 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     await inWave1(h)
     await grace.leave('quit')
     implementerHolds(h, 'git push origin demo/01')
-    heldSince(h, Date.parse(waveOne(h).at) - 60_000)
+    // The Run began 10 min before the Wave, and the implementer wrote last between the two (worfy-polish ticket 425).
+    const wave = Date.parse(waveOne(h).at)
+    const lines = readFileSync(journalFile(h), 'utf8').split('\n').filter((line) => line !== '')
+    const earlier = lines.map((line) => JSON.parse(line) as JournalEvent).map((event) => (event.kind === 'run-started' ? { ...event, at: new Date(wave - 600_000).toISOString() } : event))
+    writeFileSync(journalFile(h), earlier.map((event) => JSON.stringify(event)).join('\n') + '\n')
+    expect(Date.parse(h.journal(1).find((event) => event.kind === 'run-started')!.at)).toBe(wave - 600_000)
+    heldSince(h, wave - 60_000)
 
     const autopilot = h.restartApp()
     h.setMarks('none')

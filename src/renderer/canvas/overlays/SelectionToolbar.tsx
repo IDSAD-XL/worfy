@@ -166,7 +166,7 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
     void applyAll(ops, addTagOps(nodes, tag))
   }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submit()
     } else if (event.key === 'Escape') {

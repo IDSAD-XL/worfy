@@ -95,6 +95,8 @@ export interface ResumeInput {
   now: number
   /** When the wait began: the first refusal not followed by a turn that went through. */
   since: number
+  /** Both the Limits and a passing 429 refused since `since`: the reason of a stop names both (worfy-polish ticket 425). */
+  mixed?: true
   /**
    * `wait`: Auto-continue is on for the Project (worfy-retry ticket 05) — a known reset more than
    * MAX_WAIT_MS away is waited for. Absent: past MAX_WAIT_MS the run gives up, as before the switch.
@@ -128,11 +130,13 @@ function resetFromLimits(limits: LimitsState, window: string | null, now: number
 }
 
 /** When the run continues after `hit`. */
-export function resumeAt({ hit, limits, now, since, farReset }: ResumeInput): ResumePlan {
+export function resumeAt({ hit, limits, now, since, mixed, farReset }: ResumeInput): ResumePlan {
   if (hit.quota === true) return { kind: 'quota' }
   const deadline = since + MAX_WAIT_MS
+  const longer = `longer than ${MAX_WAIT_MS / 3_600_000} h`
+  const both = mixed === true ? `Waited since ${new Date(since).toISOString()} for the Limits and for the API, which limited requests, ${longer}` : null
   if (hit.rateLimited === true) {
-    if (now >= deadline) return { kind: 'give-up', reason: `The API has limited requests since ${new Date(since).toISOString()}, longer than ${MAX_WAIT_MS / 3_600_000} h` }
+    if (now >= deadline) return { kind: 'give-up', reason: both ?? `The API has limited requests since ${new Date(since).toISOString()}, ${longer}` }
     return { kind: 'recheck', at: Math.min(now + RECHECK_MS, deadline) }
   }
   const reported = hit.resetsAt === null ? null : toMs(hit.resetsAt)
@@ -142,7 +146,7 @@ export function resumeAt({ hit, limits, now, since, farReset }: ResumeInput): Re
     const at = known.resetsAt + RESUME_MARGIN_MS
     return { kind: 'at', at, ...known, ...(now >= deadline || at > deadline ? { far: true as const } : {}) }
   }
-  if (now >= deadline) return { kind: 'give-up', reason: `Waited for the Limits since ${new Date(since).toISOString()}, longer than ${MAX_WAIT_MS / 3_600_000} h` }
+  if (now >= deadline) return { kind: 'give-up', reason: both ?? `Waited for the Limits since ${new Date(since).toISOString()}, ${longer}` }
   if (known === null) return { kind: 'recheck', at: Math.min(now + RECHECK_MS, deadline) }
   const at = known.resetsAt + RESUME_MARGIN_MS
   if (at > deadline) return { kind: 'give-up', reason: `The Limits reset at ${new Date(known.resetsAt).toISOString()}, more than ${MAX_WAIT_MS / 3_600_000} h after the wait began` }

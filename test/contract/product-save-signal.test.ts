@@ -156,6 +156,27 @@ describe('the save signal', () => {
     onlyReads(gitCalls)
   })
 
+  it('a message taken off the queue is sent again only on again: true, and the answer tells the agent so (worfy-polish ticket 445)', async () => {
+    const { save, queue } = signal()
+    writeFileSync(join(repo, 'docs', 'product', 'roadmap', 'map.md'), '# Roadmap, edited\n')
+    const call = mindMapToolCaller({ productFolder: join(repo, 'docs', 'product'), save: async (again) => saveAnswer(await save.signal(PROJECT, { again })) })
+    const said = async (args: object) => (await call('product_save', args)).content[0] as { text: string }
+    expect((await said({})).text).toContain('Asked the Orchestrator')
+    const [first] = queue.snapshot().items
+    queue.remove(first!.id)
+
+    const already = (await said({})).text
+    expect(already).toContain('already asked to save these changes')
+    expect(already).toContain('product_save with again: true')
+    expect((await said({ again: false })).text).toBe(already)
+    expect(queue.size).toBe(0)
+
+    expect((await said({ again: true })).text).toContain('Asked the Orchestrator')
+    expect(queue.snapshot().items.map((each) => each.text)).toEqual([first!.text])
+    expect((await said({})).text).toBe(already)
+    expect(queue.size).toBe(1)
+  })
+
   it('the same edit made again after a clean state is sent again: "nothing" forgets the last message', async () => {
     const { save, queue, gitCalls } = signal()
     const map = join(repo, 'docs', 'product', 'roadmap', 'map.md')
@@ -1005,6 +1026,22 @@ describe('«Save» of the Epic overview: the unsaved edits outside docs/product 
     unattended = false
     expect((await save.saveOverview(PROJECT, { main: MAIN, edits: [{ ...spec, text: `${spec.text}More.\n` }], conflicts: [] })).kind).toBe('sent')
     expect(queue.size).toBe(2)
+  })
+
+  it('a message taken off the queue is sent again only when the person repeats it, and not under Autopilot (worfy-polish ticket 445)', async () => {
+    let unattended = false
+    const { save, queue } = signal({ unattended: () => unattended })
+    const edits = { main: MAIN, edits: [spec], conflicts: [] }
+    await save.saveOverview(PROJECT, edits)
+    queue.remove(queue.snapshot().items[0]!.id)
+    expect((await save.saveOverview(PROJECT, edits)).kind).toBe('already')
+    unattended = true
+    expect((await save.saveOverview(PROJECT, edits, { again: true })).kind).toBe('autopilot')
+    unattended = false
+    expect(queue.size).toBe(0)
+    expect((await save.saveOverview(PROJECT, edits, { again: true })).kind).toBe('sent')
+    expect(queue.size).toBe(1)
+    expect((await save.saveOverview(PROJECT, edits)).kind).toBe('already')
   })
 
   it('does not change product_save: with docs/product unchanged it still has nothing to save', async () => {
