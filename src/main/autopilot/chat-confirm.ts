@@ -22,8 +22,9 @@
 //   without a window (src/main/clients.ts), it gets no ask, and the `local` channels are closed to it.
 //   The window names the Project, the Epic, the named Tickets and the Session that asks, and counts
 //   down CONFIRM_WAIT_MS (10 minutes, as a Card's `session.ask`); without an answer by then the window
-//   gets `autopilot.confirm.close` and the answer is NO_ONE_CONFIRMED. A window closed meanwhile
-//   answers NO_WINDOW_MESSAGE. One ask per Project at a time. Nothing guards the window against a
+//   gets `autopilot.confirm.close` and the answer is NO_ONE_CONFIRMED. A window closed meanwhile, or
+//   one whose page was reloaded or crashed (the question went with it, worfy-polish ticket 421),
+//   answers NO_WINDOW_MESSAGE, and the agent may ask again. One ask per Project at a time. Nothing guards the window against a
 //   click an agent makes in it (owner's decision 14 of the spec, 2026-11-05).
 // - The person chooses the Run mode of this run in the window (worfy-resource-planner ticket 06,
 //   ADR-0093): Fastest, Budget-aware or Start window, the default of Settings → Autopilot chosen.
@@ -60,6 +61,7 @@ import { waveDurationP90 } from '../../shared/autopilot/wave-duration'
 import { autopilotConfirmAsk, autopilotConfirmClose, type AutopilotConfirmAnswer } from '../../shared/ipc/autopilot-confirm'
 import { autopilotRunOf, type AutopilotRunSettings } from '../../shared/settings/app-settings'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { onNewDocument, onPageGone, type NavigatingClient } from '../clients'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { harnessScriptEnv } from '../harness/script-env'
@@ -87,8 +89,9 @@ export const UNKNOWN_SESSION_MESSAGE = 'worfy cannot tell which Session asked, s
 /** The answer while a dialog of this Project waits already. */
 export const CONFIRM_PENDING_MESSAGE = 'A start of Autopilot in this Project already waits for the user to confirm it. Nothing started.'
 
-/** The answer when the Project's Machine has no worfy window to put the dialog on. */
-export const NO_WINDOW_MESSAGE = "No worfy window is open on the Project's Machine, so no one can confirm a start of Autopilot. Nothing started."
+/** The answer when the Project's Machine has no worfy window to put the dialog on, or the one that asked closed, reloaded or crashed. */
+export const NO_WINDOW_MESSAGE =
+  "No worfy window on the Project's Machine asks the user to confirm this start of Autopilot: none is open, or the one that asked was closed or reloaded. Nothing started."
 
 /** The answer when the window was open for another start already, so the ask was not shown. */
 export const WINDOW_OCCUPIED_MESSAGE = 'The Start Autopilot window of worfy is open for another start, so this one was not shown. Nothing started.'
@@ -119,7 +122,7 @@ export interface AutopilotPrompt {
 /**
  * What became of the ask: the Run mode the person started in — with `epics`, the Epics of the queue the
  * person left ticked, in their order — or why nothing starts; 'no-window': there was no window to show it
- * on, or it closed; 'occupied': the window was busy with another start.
+ * on, or it closed, or its page was reloaded or crashed; 'occupied': the window was busy with another start.
  */
 export type Confirmation = RunMode | { mode: RunMode; epics: readonly string[] } | 'cancel' | 'timeout' | 'no-window' | 'occupied'
 
@@ -141,9 +144,9 @@ export function queueRefusal(queue: readonly string[], chosen: readonly string[]
 
 const ticketsText = (tickets: readonly number[]): string => `${tickets.length === 1 ? 'Ticket' : 'Tickets'} ${tickets.map(ticketNumber).join(', ')}`
 
-/** A window of this Machine as an ask uses it: its page gets the events, and its close ends the ask. */
+/** A window of this Machine as an ask uses it: its page gets the events, and its close, a new document in it or its crash ends the ask. */
 export interface AskWindow {
-  readonly webContents: EventTarget & { readonly id: number; isDestroyed(): boolean }
+  readonly webContents: EventTarget & Pick<NavigatingClient, 'on'> & { readonly id: number; isDestroyed(): boolean }
   isDestroyed(): boolean
   once(event: 'closed', listener: () => void): unknown
   removeListener(event: 'closed', listener: () => void): unknown
@@ -161,11 +164,14 @@ interface PendingAsk {
 /**
  * The asks in the windows of this Machine: each goes to one window as `autopilot.confirm.ask` and
  * waits for that window's `autopilot.confirm.answer`. After `waitMs` the window gets
- * `autopilot.confirm.close` and the answer is 'timeout'; a window closed meanwhile answers 'no-window'.
+ * `autopilot.confirm.close` and the answer is 'timeout'; a window closed meanwhile answers 'no-window', and so does
+ * one whose page is gone: a new document in it (View ▸ Reload) or the end of its renderer.
  */
 export class WindowAsks {
   private readonly pending = new Map<string, PendingAsk>()
   private made = 0
+  /** The webContents whose page is followed: the listeners of clients.ts stay, so each gets them once. */
+  private readonly followed = new WeakSet<AskWindow['webContents']>()
 
   constructor(private readonly waitMs: number = CONFIRM_WAIT_MS) {}
 
@@ -189,6 +195,7 @@ export class WindowAsks {
       }, this.waitMs)
       this.pending.set(id, { sender: owner.webContents.id, done: finish, refused })
       owner.once('closed', onClosed)
+      this.follow(owner.webContents)
       emit(owner.webContents, autopilotConfirmAsk, {
         id,
         projectId: prompt.projectId,
@@ -205,10 +212,22 @@ export class WindowAsks {
     })
   }
 
+  /** Ends the asks that wait in the page of `contents` once that page is gone, with the question in it. */
+  private follow(contents: AskWindow['webContents']): void {
+    if (this.followed.has(contents)) return
+    this.followed.add(contents)
+    const { id } = contents
+    const gone = (): void => {
+      for (const ask of [...this.pending.values()]) if (ask.sender === id) ask.done('no-window')
+    }
+    onNewDocument(contents, gone)
+    onPageGone(contents, gone)
+  }
+
   /**
    * The answer of the window whose webContents id is `sender` to ask `id`; `epics`, with a Run mode: the
    * Epics of the queue left ticked, in their order. An ask that is over (its time was up, its window
-   * closed) takes it and changes nothing; another window's answer is refused. Resolves, once the start went or was
+   * closed, its page gone) takes it and changes nothing; another window's answer is refused. Resolves, once the start went or was
    * refused, to why nothing started after a Run mode; to null when it went, and at once for any other answer.
    */
   answer(id: string, answer: AutopilotConfirmAnswer, sender: number, epics?: readonly string[]): Promise<string | null> {

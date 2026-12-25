@@ -2869,17 +2869,18 @@ export class Autopilot {
     const read = this.deps.heldTickets
     const checkpoint = cut.checkpoint
     if (read === undefined || checkpoint.inWork.length === 0) return []
-    // The SDK session the cut-off Wave went to: `session` of its `wave-started` in the Epic the Run is on.
+    // The cut-off Wave's `wave-started` in the Epic the Run is on: the SDK session it went to, and when it began.
     const waveLine = cut.events.findLast(
       (event): event is Extract<JournalEvent, { kind: 'wave-started' }> => event.kind === 'wave-started' && event.epic === checkpoint.epic && event.wave === checkpoint.wave,
-    )?.session
+    )
     try {
       return await read({
         root,
         run: checkpoint.run,
         epic: checkpoint.epic,
         vendor: checkpoint.vendor,
-        session: waveLine ?? null,
+        session: waveLine?.session ?? null,
+        startedAt: waveLine === undefined ? null : Date.parse(waveLine.at),
         tickets: checkpoint.inWork.map(Number),
         workflow: bindingWorkflowOf(model),
       })
