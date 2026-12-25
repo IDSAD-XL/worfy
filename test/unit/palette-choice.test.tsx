@@ -6,10 +6,12 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
+import { updateSnapshotSchema } from '../../src/shared/ipc/update'
 import { CommandPalette, PaletteBody } from '../../src/renderer/palette/CommandPalette'
 import type { PaletteCommand } from '../../src/renderer/palette/commands'
 import { acceptProjectsState } from '../../src/renderer/projects/useProjects'
 import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
+import { useUpdateStore } from '../../src/renderer/update/store'
 
 const globals = globalThis as { worfy?: WorfyBridge }
 
@@ -134,6 +136,22 @@ describe('the selected command when the list is built again', () => {
     expect(four.run).not.toHaveBeenCalled()
   })
 
+  it('a press and a click on one row run its command once', () => {
+    render(body(five, six))
+    fireEvent.mouseDown(option(five.id)!, { clientX: 100, clientY: 50 })
+    fireEvent.click(option(five.id)!, { clientX: 100, clientY: 50 })
+    expect(five.run).toHaveBeenCalledTimes(1)
+  })
+
+  it('of two rows of one id the second is selected and the first goes: the command is still in the list and selected', () => {
+    const [first, second] = [{ ...five, detail: 'e/05' }, { ...five, detail: 'e/06' }]
+    const view = render(body(first, second, six))
+    fireEvent.keyDown(field(), { key: 'ArrowDown' })
+    view.rerender(body(second, six))
+    expect(active()).toBe(five.id)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('a press taken away to another row, or on a row that is gone by the release, runs nothing', () => {
     const view = render(body(five, six))
     fireEvent.mouseDown(option(five.id)!, { clientX: 100, clientY: 50 })
@@ -178,8 +196,10 @@ describe('the selected command when the list is built again', () => {
 describe('a command that still runs when the palette closes', () => {
   const project = (id: string) => ({ id, name: id, path: `/repo/${id}`, branch: 'main' })
   const projects = (activeId: string): ProjectsState => ({ projects: [project('p1'), project('p2')], activeId, revision: 1 })
-  /** What `sessions.new` and `projects.select` were asked, each to be answered by the test. */
+  /** What `sessions.new`, `projects.select` and `update.check` were asked, each to be answered by the test. */
   let asked: { channel: string; answer: (result: IpcResult<unknown>) => void }[] = []
+  /** Update is on and knows of no newer version: "Update worfy" checks (`update.check`). */
+  const UPDATE = updateSnapshotSchema.parse({ enabled: true, checking: false, running: { commit: 'a'.repeat(40), version: '1.4.0+aaaaaaa' } })
   const calls = (channel: string) => asked.filter((each) => each.channel === channel)
   const shownToasts = () => toasts.getState().toasts.filter((each) => each.testId === 'palette-refused').map(({ kind, text }) => ({ kind, text }))
 
@@ -199,7 +219,7 @@ describe('a command that still runs when the palette closes', () => {
     globals.worfy = {
       invoke: (channel: string) => {
         if (channel === 'projects.list') return Promise.resolve({ ok: true, value: projects('p1') })
-        if (channel !== 'sessions.new' && channel !== 'projects.select') return Promise.resolve({ ok: false, error: 'not in this test' })
+        if (!['sessions.new', 'projects.select', 'update.check'].includes(channel)) return Promise.resolve({ ok: false, error: 'not in this test' })
         return new Promise((answer) => asked.push({ channel, answer }))
       },
       on: () => 0,
@@ -269,6 +289,20 @@ describe('a command that still runs when the palette closes', () => {
     act(() => acceptProjectsState(projects('p2')))
     await open('new session')
     expect(option('new:session')!.getAttribute('aria-disabled')).toBe('false')
+  })
+
+  it('"Update worfy" is one command in every Project: it does not start again after a change of Project', async () => {
+    act(() => useUpdateStore.setState({ snapshot: UPDATE }))
+    await open('update worfy')
+    expect(active()).toBe('update-worfy')
+    enter()
+    await close()
+    act(() => acceptProjectsState(projects('p2')))
+    await open('update worfy')
+    expect(option('update-worfy')!.getAttribute('aria-disabled')).toBe('true')
+    enter()
+    expect(calls('update.check')).toHaveLength(1)
+    act(() => useUpdateStore.setState({ snapshot: null }))
   })
 
   it('a refusal while the palette is still open stands in it, with no toast', async () => {

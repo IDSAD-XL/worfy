@@ -459,7 +459,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
   const list = useRef<HTMLUListElement>(null)
   const [query, setQuery] = useState('')
   // The selected command by its row key; null until there is a row to select (the first one).
-  const [picked, setPicked] = useState<{ key: string; title: string } | null>(null)
+  const [picked, setPicked] = useState<{ key: string; id: string; title: string } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const runningKeys = useRunningCommands((state) => state.keys)
@@ -487,10 +487,11 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
   const listed = useMemo<RowGroup<PaletteCommand, string>[]>(() => (hits.length > 0 || note !== null ? [...groups, { name: TRANSCRIPTS_GROUP, rows: hits }] : groups), [groups, hits, note])
   const rows = useMemo(() => [...shown, ...hits], [shown, hits])
   const keys = useMemo(() => rowKeys(rows), [rows])
-  const select = (index: number) => setPicked({ key: keys[index]!, title: rows[index]!.title })
+  const select = (index: number) => setPicked({ key: keys[index]!, id: rows[index]!.id, title: rows[index]!.title })
   if (picked === null && rows.length > 0) select(0)
-  // -1 when no row is selected: the command selected before has left the list.
-  const current = picked === null ? -1 : keys.indexOf(picked.key)
+  // -1 when no row is selected: the command selected before has left the list. Of two rows of one id the
+  // one that stays takes the plain id as its key, so the selection looks for that one too.
+  const current = picked === null ? -1 : keys.indexOf(keys.includes(picked.key) ? picked.key : picked.id)
   // Not while a command picked here runs: a row may go because of it ("Ship ticket" takes the Ticket).
   const gone = picked !== null && current === -1 && !running && problem === null ? picked : null
 
@@ -512,7 +513,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
         onClose()
         return
       }
-      const key = runningKey(projectId, command.id)
+      const key = runningKey(projectId, command)
       setRunning(true)
       setCommandRunning(key, true)
       const ended = (failure: string | undefined) => {
@@ -623,7 +624,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
                       command,
                       first: offset === 0,
                       active: index === current,
-                      running: runningKeys.has(runningKey(projectId, command.id)),
+                      running: runningKeys.has(runningKey(projectId, command)),
                       onPick: (picked) => {
                         select(index)
                         pick(picked)
