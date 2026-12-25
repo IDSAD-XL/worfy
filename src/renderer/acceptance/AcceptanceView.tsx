@@ -259,7 +259,7 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
       <textarea className="w-acc-decision__words" aria-label="Comment" placeholder="Comment (required for Fail)" value={words} onChange={(event) => typeWords(row, event.target.value)} rows={3} data-testid="acceptance-words" />
       {kept.map(({ text, words: each }) => (
         <div key={text} className="w-acc-muted w-acc-decision__kept" data-testid="acceptance-kept-words">
-          Item {row.item.index} changed. Your comment was for “{plainText({ ...row.item, text })}” and does not go with this item:
+          Item {row.item.index} changed. This comment was for “{plainText({ ...row.item, text })}”, not for this item:
           <blockquote>{each}</blockquote>
         </div>
       ))}

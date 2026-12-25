@@ -98,7 +98,8 @@ refuses a number whose item has another text now; without it the number alone na
 rework Ticket in the same Epic, with no blockers: its `Source:` line names the Epic, the Ticket, the item and the date, and
 its done section is the same manual item with its `needs:` line. A Pass on that item records `owner-check pass` on the
 item it reworks too, and ticks it. In Full mode the lines of one day go into one documents PR, after `evidence-check
---changed`; in Silent mode into the Workflow folder. The reviewer
+--changed`; when that PR is open already, the skill first merges the base into its branch, and a conflict stops it with
+nothing recorded; in Silent mode into the Workflow folder. The reviewer
 writes no line: it checks that each ref exists, that the SHA is on the branch and that `needs` matches.
 
 `review` and `ci-check` are written at the close and not on the branch, because a line on the branch after CI would make a

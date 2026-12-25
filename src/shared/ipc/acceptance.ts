@@ -28,9 +28,9 @@ export const acceptanceSentSchema = z.object({
   /** `sent`: waits for the line; `not-recorded`: 24 hours have passed without it ("Not recorded yet", Send again), or `changed`. */
   state: z.enum(['sent', 'not-recorded']),
   /**
-   * The Ticket file changed after the decision: the item has another number, or its number has another text, so the
-   * skill refuses the decision (worfy-polish ticket 457). Always with `not-recorded`, which is what a window of an
-   * earlier build shows. Absent otherwise.
+   * The Ticket file changed after the decision: the item has another number, so the skill refuses the decision
+   * (worfy-polish ticket 457). Always with `not-recorded`, which is what a window of an earlier build shows. Absent
+   * otherwise.
    */
   changed: z.literal(true).optional(),
 })

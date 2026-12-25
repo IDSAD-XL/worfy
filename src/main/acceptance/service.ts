@@ -77,17 +77,14 @@ const nn = (num: number): string => String(num).padStart(2, '0')
 const ownerLines = (item: EvidenceItem, verdict: 'pass' | 'fail'): number => item.evidence.filter((line) => line.kind === 'owner-check' && line.verdict === verdict).length
 
 /**
- * The item a decision shows on: the one at its number with its text, else the one with its text that has moved, else the
- * one that has its number now. `changed`: not the first of the three, so the skill owner-check refuses the decision by
- * the hash of the text it carries (worfy-polish ticket 457).
+ * The item a decision was made on: the one with the text it names, at its number if it is still there. Never another
+ * item that took the number: the owner decided nothing on that one. `changed`: the item has another number now, so the
+ * skill owner-check refuses the decision by the hash of the text it carries (worfy-polish ticket 457).
  */
 function itemOf(ticket: Ticket, decision: SentDecision): { item: EvidenceItem; changed: boolean } | null {
-  const items = ticket.evidence ?? []
-  const same = (item: EvidenceItem) => itemTextHash(item.text) === decision.textHash
-  const numbered = items.find((item) => item.index === decision.item)
-  if (numbered !== undefined && same(numbered)) return { item: numbered, changed: false }
-  const item = items.find(same) ?? numbered
-  return item === undefined ? null : { item, changed: true }
+  const same = (ticket.evidence ?? []).filter((item) => itemTextHash(item.text) === decision.textHash)
+  const item = same.find((each) => each.index === decision.item) ?? same[0]
+  return item === undefined ? null : { item, changed: item.index !== decision.item }
 }
 
 /**
@@ -315,7 +312,7 @@ export class AcceptanceService {
       projects.push({ projectId: project.id, name: project.name, model })
     }
     const sentOf = (projectId: string, ticket: Ticket, item: EvidenceItem): AcceptanceSent | null => {
-      // The latest of several: an item that moved to the number of another one's decision may show both.
+      // The latest of several: of two items with one text, each decided on, one may be left.
       const decision = (this.sent.get(projectId) ?? []).findLast((each) => each.epic === ticket.epic && each.num === ticket.num && itemOf(ticket, each)?.item.index === item.index)
       if (decision === undefined) return null
       const { verdict, at } = decision

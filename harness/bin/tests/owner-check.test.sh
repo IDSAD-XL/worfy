@@ -6,7 +6,8 @@
 # writes no second line; a sha of "-" leaves the sha to `ticket evidence` (HEAD); Fail writes owner-check fail, leaves
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
 # records the item it reworks too; an item that is not manual, or whose text has another hash than the one given, is
-# refused and nothing is written, and without a hash the number alone decides; the owner's words
+# refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
+# day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
 # Run: bash harness/bin/tests/owner-check.test.sh; exit code 0 — everything passed.
 # SKILL_FILE — check another copy of skills/owner-check/SKILL.md.
@@ -18,6 +19,8 @@ SKILL="${SKILL_FILE:-$SKILLS/owner-check/SKILL.md}"
 
 B="$(blockf 'owner-check: record the decision')"
 [ -n "$B" ] || bad "the record block (# owner-check: record the decision) not found in $SKILL"
+M="$(blockf "owner-check: the base into the day's branch")"
+[ -n "$M" ] || bad "the base block (# owner-check: the base into the day's branch) not found in $SKILL"
 D="$(date +%F)"
 PANEL_HASH=7176bd09b5cdca1d # the first 16 hex digits of the SHA-256 of "(manual) The panel shows the list", the item of ticket02
 NAME="/somebody" AT="@acme.io" # a user name in a home folder path and an email domain, joined only in the words below
@@ -174,6 +177,39 @@ for sh in "${SHELLS[@]}"; do
         && [ -z "$(git -C "$SR" status --porcelain)" ] \
         && ok "$sh: Silent mode — the line and the tick go into the ticket in the Workflow folder, the repository is clean" \
         || bad "$sh: Silent mode: [$out] $(git -C "$SR" status --porcelain)"
+
+    # --- the branch of an open PR behind the base: the base comes in first --------------------------------------
+    # The base (a local branch base-<sh>, the main checkout) got an item above the decided one after the day's branch was cut.
+    BR="$T/behind-$sh"; BT="$T/behind-$sh-day"; BHH="$T/behind-$sh-hh"; BI=".scratch/b-$sh/issues"; F="$BT/$BI/02-demo.md"
+    mkdir -p "$BHH/gate" "$BHH/projects/bp"
+    BENV=("${FENV[@]}" HARNESS_HOME="$BHH")
+    bgit() { "${BENV[@]}" git -C "$@" >/dev/null 2>&1; }
+    git init -q -b main "$BR"; git -C "$BR" config core.autocrlf false; ticket02 "$BR/$BI"
+    bgit "$BR" add -A; bgit "$BR" commit -m base; bgit "$BR" worktree add -b day "$BT"
+    printf '{"repos":[{"key":"bp","match":"%s","profile":"bp"},{"key":"bp","match":"%s","profile":"bp"}]}\n' "$(native "$BR")" "$(native "$BT")" >"$BHH/gate/config.json"
+    printf '{"schema":2,"name":"bp","mode":"full","tickets":{"root":".scratch/","done_section":"## Done when","manual_mark":"manual"}}\n' >"$BHH/projects/bp/profile.json"
+    awk '{ if ($0 == "- [x] Unit test of the list") print "- [ ] (manual) The panel opens"; print }' "$BR/$BI/02-demo.md" >"$T/base-item" && cp "$T/base-item" "$BR/$BI/02-demo.md"
+    bgit "$BR" commit -am 'an item above'
+    base() { out="$(cd "$BT" && "${BENV[@]}" $sh -c "${M//<worktree.base>/main}" 2>&1)"; }
+    words '> Works.'
+    run "$sh" "$BT" BENV "b-$sh" 02 3 pass - "$T/words.txt" "$PANEL_HASH"
+    [[ "$out" == *"refused: "* ]] || bad "$sh: the branch behind the base should not have the decided item at its number: [$out]"
+    base; first="$out"
+    run "$sh" "$BT" BENV "b-$sh" 02 3 pass - "$T/words.txt" "$PANEL_HASH"
+    [[ "$first" == *"EXIT=0"* && "$out" == *"[x] b-$sh 02 item 3"* && "$out" == *"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
+        && grep -qxF -- '- [ ] (manual) The panel opens' "$F" \
+        && ok "$sh: the base comes into the day's branch, and the decision is recorded on its item" || bad "$sh: the base into the branch: [$first] [$out]"
+    bgit "$BT" commit -am 'the line'; tip="$(git -C "$BT" rev-parse HEAD)"
+    base
+    [[ "$out" == *"has main already"* && "$out" == *"EXIT=0"* ]] && [ "$(git -C "$BT" rev-parse HEAD)" = "$tip" ] \
+        && ok "$sh: a branch that has the base gets no commit" || bad "$sh: the base again: [$out]"
+    # The same line changed on both sides: the merge is undone and the exit code says so.
+    awk '{ sub(/The panel shows the list/, "The panel shows five rows"); print }' "$BR/$BI/02-demo.md" >"$T/base-item" && cp "$T/base-item" "$BR/$BI/02-demo.md"
+    bgit "$BR" commit -am 'another text'
+    base
+    [[ "$out" != *"EXIT=0"* && "$out" == *"EXIT="* ]] && [ "$(git -C "$BT" rev-parse HEAD)" = "$tip" ] && [ -z "$(git -C "$BT" status --porcelain)" ] \
+        && ! git -C "$BT" rev-parse -q --verify MERGE_HEAD >/dev/null \
+        && ok "$sh: a conflict with the base is an exit code, and the branch is as it was" || bad "$sh: a conflict with the base: [$out] $(git -C "$BT" status --porcelain)"
 done
 
 finish_blocks
