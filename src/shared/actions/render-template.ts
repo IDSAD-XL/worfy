@@ -29,6 +29,7 @@ import {
   namesWaveTickets,
   OWNER_CHECK_SHA,
   PLACEHOLDERS,
+  PLUGIN_HARNESS_TEMPLATES,
   unknownPlaceholders,
   type Action,
   type OwnerCheckCopy,
@@ -209,6 +210,8 @@ export interface OwnerCheckDecision {
   sha: string
   /** The owner's comment, as typed; may be empty. */
   words: string
+  /** itemTextHash of the item's text as the owner saw it (src/main/acceptance/sent-store.ts); absent: the command names none. */
+  itemHash?: string
 }
 
 /**
@@ -234,6 +237,11 @@ export const OWNER_CHECK_AUTOPILOT_HINT = 'Autopilot is running in this Project:
  * the owner's words (ownerWordsParagraph). The words are no placeholder, so a template never puts them inside the
  * command. Refused, with the reason, when the template is empty (the old Harness has no owner-check skill) or does not
  * render, a `{sha}` that is neither a commit hash nor `-` among them.
+ *
+ * The default command ends with `itemHash`, the skill's optional last word: the message may wait in the queue while the
+ * Ticket file changes, and the skill refuses a number whose item has another text by then (worfy-polish ticket 457). Not
+ * a placeholder: a worfy of an earlier build on a Linked machine refuses settings with a placeholder it does not know.
+ * A template of the owner's own goes as it is, since only the skill owner-check knows the word.
  */
 export function ownerCheckState(input: { template: string; decision: OwnerCheckDecision }): ActionState {
   const { template, decision } = input
@@ -248,7 +256,9 @@ export function ownerCheckState(input: { template: string; decision: OwnerCheckD
     sha: decision.sha,
   }
   const rendered = renderTemplate(template, values, 'ownerCheck')
-  return rendered.ok ? { enabled: true, text: `${rendered.text.trim()}\n\n${ownerWordsParagraph(decision.words)}` } : { enabled: false, reason: rendered.error }
+  if (!rendered.ok) return { enabled: false, reason: rendered.error }
+  const hash = decision.itemHash !== undefined && template.trim() === PLUGIN_HARNESS_TEMPLATES.ownerCheck ? ` ${decision.itemHash}` : ''
+  return { enabled: true, text: `${rendered.text.trim()}${hash}\n\n${ownerWordsParagraph(decision.words)}` }
 }
 
 /**

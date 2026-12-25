@@ -208,6 +208,17 @@
   color: var(--text);
   font: inherit;
 }
+/* The comment typed for the item that had this number before: read and copied, never sent with the new item. */
+.w-acc-decision__kept blockquote {
+  max-height: 120px;
+  margin: 4px 0 0;
+  padding-left: var(--space-2);
+  overflow-y: auto;
+  border-left: 2px solid var(--border);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .w-acc-decision__bar {
   display: flex;
   flex-wrap: wrap;

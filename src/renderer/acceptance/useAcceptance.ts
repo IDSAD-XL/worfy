@@ -47,6 +47,11 @@ export function rowKey(row: AcceptanceRow): string {
   return row.kind === 'item' ? `${projectId}\n${epic}\n${num}\n${row.item.index}` : `${projectId}\n${epic}\n${num}`
 }
 
+/** The row at `key` in any group, open or closed. */
+function rowAt(state: AcceptanceState | null, key: string): AcceptanceRow | undefined {
+  return state?.groups.flatMap((group) => group.rows).find((row) => rowKey(row) === key)
+}
+
 /** The rows ↑ and ↓ move along: those of the open groups, in the order the list shows them. */
 export function shownRows(state: AcceptanceState | null, open: Readonly<Record<AcceptanceGroupName, boolean>>): AcceptanceRow[] {
   return (state?.groups ?? []).flatMap((group) => (open[group.group] ? group.rows : []))
@@ -85,16 +90,24 @@ function reselect(before: readonly AcceptanceRow[], after: readonly AcceptanceRo
   return rowKey(after[0]!)
 }
 
+/** The `owner-check` lines of a row's item. */
+const ownerLines = (row: AcceptanceItemRow): number => row.item.evidence.filter((line) => line.kind === 'owner-check').length
+
+/**
+ * Whether the row now at a key, `after`, still takes the "Sent" of this window for a decision made on `before`: main has
+ * no mark on it, it is the same item by its text (another one may have its number), and no `owner-check` line has come.
+ */
+function stillUnmarked(before: AcceptanceRow | undefined, after: AcceptanceRow | undefined): boolean {
+  if (before?.kind !== 'item' || after?.kind !== 'item' || after.sent !== null) return false
+  return before.item.text === after.item.text && ownerLines(before) === ownerLines(after)
+}
+
 function accept(state: AcceptanceState): void {
   useAcceptanceStore.setState((store) => {
     const before = shownRows(store.state, store.open)
     const after = shownRows(state, store.open)
-    const keys = new Map(state.groups.flatMap((group) => group.rows.map((row) => [rowKey(row), row] as const)))
-    // A decision sent from here stays "Sent" until main marks the row, or the row goes.
-    const sentHere = Object.fromEntries(Object.entries(store.sentHere).filter(([key]) => {
-      const row = keys.get(key)
-      return row?.kind === 'item' && row.sent === null
-    }))
+    // A decision sent from here stays "Sent" until main marks the row, the row goes, or it is no longer the row decided.
+    const sentHere = Object.fromEntries(Object.entries(store.sentHere).filter(([key]) => stillUnmarked(rowAt(store.state, key), rowAt(state, key))))
     return { state, error: null, sentHere, selected: reselect(before, after, store.selected) }
   })
 }
@@ -194,14 +207,23 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
   if (sending[key] !== undefined) return
   useAcceptanceStore.setState((store) => ({ sending: { ...store.sending, [key]: verdict }, refused: without(store.refused, key) }))
   const { projectId, epic, num } = row.ticket
+  // main sends the queue with its mark before it answers, and the mark may even be gone by then (the line came): a mark
+  // of this window made after that would stay with nothing to take it away.
+  let marked = false
+  const off = useAcceptanceStore.subscribe(({ state }) => {
+    const now = rowAt(state, key)
+    if (now?.kind === 'item' && now.sent?.state === 'sent') marked = true
+  })
   const result = await invoke('actions.ownerCheck', { projectId, epic, num, item: row.item.index, itemText: row.item.text, verdict, ...where, words })
+  off()
   useAcceptanceStore.setState((store) => {
     const rest = { sending: without(store.sending, key) }
     if (!result.ok) return { ...rest, refused: { ...store.refused, [key]: failureReason('actions.ownerCheck', result.error) } }
     const rows = shownRows(store.state, store.open)
     const at = rows.findIndex((each) => rowKey(each) === key)
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
-    return { ...rest, sentHere: { ...store.sentHere, [key]: verdict }, selected: store.selected === key ? next : store.selected }
+    const sentHere = !marked && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
+    return { ...rest, sentHere, selected: store.selected === key ? next : store.selected }
   })
 }
 

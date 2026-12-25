@@ -317,6 +317,35 @@ describe('Sent', () => {
     await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Beta 02.1')).toMatchObject({ sent: null }), { timeout: ms(15_000), interval: 50 })
   })
 
+  it('says that the item changed when another item takes its number or its text is rewritten, and a new decision replaces the mark (worfy-polish ticket 457)', async () => {
+    const service = makeService()
+    await register(service)
+    const window = makeWindow(1)
+    await get(window)
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
+    expect(rowOf(window.sent.at(-1), 'Alpha 01.1')).toMatchObject({ sent: { verdict: 'pass', state: 'sent' } })
+    const file = join(alpha, '.scratch', 'demo', 'issues', '01-first.md')
+    const CHIP = '- [ ] (manual) The chip shows the server.'
+
+    // An item added above: the decided one is number 2 now, and the skill refuses number 1.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(CHIP, `- [ ] (manual) A new check.\n${CHIP}`))
+    await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ sent: { verdict: 'pass', state: 'not-recorded', changed: true } }), { timeout: ms(15_000), interval: 50 })
+    expect(rowOf(window.sent.at(-1), 'Alpha 01.1')).toMatchObject({ sent: null })
+    // A decision on the new item leaves the mark of the other; one on the moved item replaces it.
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'fail' })
+    expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ sent: { verdict: 'pass', changed: true } })
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 2, verdict: 'fail' })
+    const moved = rowOf(window.sent.at(-1), 'Alpha 01.2')
+    expect(moved?.kind === 'item' ? moved.sent : null).toEqual({ verdict: 'fail', at: '2026-11-23T12:00:00.000Z', state: 'sent' })
+
+    // Its text rewritten in place: the decision was on the text before.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(CHIP, '- [ ] (manual) The chip shows the port.'))
+    await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ item: { text: '(manual) The chip shows the port.' }, sent: { verdict: 'fail', state: 'not-recorded', changed: true } }), { timeout: ms(15_000), interval: 50 })
+    // The skill had written the line before the text changed: the mark goes with it.
+    writeFileSync(file, readFileSync(file, 'utf8').replace('The chip shows the port.', `The chip shows the port.\n${OWNER_FAIL}`))
+    await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ sent: null }), { timeout: ms(15_000), interval: 50 })
+  })
+
   it('refuses to mark an item that does not wait for the owner', async () => {
     const service = makeService()
     await register(service)
