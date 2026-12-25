@@ -10,16 +10,16 @@ Kind: pr · Epic: worfy-polish · Ticket: 454 · PR: - · Language: ru
 
 ## 2. Запись о создании до Profile
 
-Code: `src/main/getting-started/demo.ts:421-424` · key lines: 422
+Code: `src/main/getting-started/demo.ts:456-459` · key lines: 457
 
 ```ts
   made.creatingBefore = deps.state.creatingDemo()
-  deps.state.setCreatingDemo({ path: folder })
+  deps.state.setCreatingDemo({ path: folder, content: contentOf(folder) })
   await connectDemo(deps, folder)
   made.profile = DEMO_PROFILE
 ```
 
-- Что делает: пишет папку в `getting-started.json`, затем подключает Project к Harness.
+- Что делает: пишет папку и digest её содержимого в `getting-started.json`, затем подключает Project к Harness.
 - Почему здесь: ticket просит запись до `project-connect`: Profile — первое, что мешает следующему созданию.
 - Без него: после обрыва нечем подтвердить, что Profile `worfy-demo` создал этот же demo.
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
@@ -27,7 +27,7 @@ Code: `src/main/getting-started/demo.ts:421-424` · key lines: 422
 
 ## 3. Остатки создания снимаются по двум подтверждениям
 
-Code: `src/main/getting-started/demo.ts:328-340` · key lines: 330, 334
+Code: `src/main/getting-started/demo.ts:361-375` · key lines: 363, 368, 369
 
 ```ts
 async function clearUnfinished(deps: DemoDeps): Promise<void> {
@@ -36,16 +36,18 @@ async function clearUnfinished(deps: DemoDeps): Promise<void> {
   deps.progress?.('Removing what an unfinished creation left')
   const left: UnfinishedDemo = { path: creating.path, projectId: deps.projects.list().find((project) => namesFolder(project.path, creating.path))?.id ?? null }
   if (!existsSync(left.path)) return forget(deps, { ...left, profile: DEMO_PROFILE })
-  const result = await deps.removeUnfinished(left, await untouched(deps, left.path))
+  // Nothing is deleted for a creation that the entry would refuse.
+  if (await profileMissing(deps, left.path)) throw new Refusal(ENTRY_LEFT)
+  const result = await deps.removeUnfinished(left, await untouched(deps, creating))
   if (result.removed) return
   throw new Refusal(
     result.reason ??
-      `worfy was closed before it finished creating the demo in ${left.path}, and that folder holds more than worfy put there, or a Session or Terminal works in it. Nothing was removed: move what you need out of the folder and try again, or press Confirm to delete it.`,
+      `worfy was closed before it finished creating the demo in ${left.path}, and that folder changed since, or a Session or Terminal works in it. Nothing was removed: move what you need out of the folder and try again, or press Confirm to delete it.`,
   )
 }
 ```
 
-- Что делает: сверяет запись с gate registry. Если обе стороны называют одну папку, снимает Profile, строку списка и папку общим кодом удаления demo.
+- Что делает: сверяет запись с gate registry. Если обе стороны называют одну папку, снимает Profile, строку списка и папку общим кодом удаления demo. Если в gate registry есть запись demo, а Profile уже нет, отказывает и говорит, что поправить.
 - Почему здесь: ticket разрешает удалять только то, что подтверждено и записью, и Profile-ом.
 - Без него: каждое следующее создание отказывало бы на занятом имени Profile.
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
@@ -53,24 +55,14 @@ async function clearUnfinished(deps: DemoDeps): Promise<void> {
 
 ## 4. Что считается нетронутой папкой
 
-Code: `src/main/getting-started/demo.ts:302-321` · key lines: 310, 314, 316
+Code: `src/main/getting-started/demo.ts:345-354` · key lines: 347, 349
 
 ```ts
-async function untouched(deps: DemoDeps, folder: string): Promise<boolean> {
-  const { files } = demoTemplate({ root: folder, profileName: DEMO_PROFILE })
-  const ours = (dir: string, prefix: string): boolean =>
-    readdirSync(dir, { withFileTypes: true }).every((entry) => {
-      const name = prefix + entry.name
-      const path = join(dir, entry.name)
-      if (name === '.git') return entry.isDirectory()
-      if (entry.isDirectory()) return Object.keys(files).some((file) => file.startsWith(`${name}/`)) && ours(path, `${name}/`)
-      return entry.isFile() && readFileSync(path, 'utf8') === files[name]
-    })
+async function untouched(deps: DemoDeps, creating: CreatingDemo): Promise<boolean> {
   try {
-    // A git worktree elsewhere would be left without its repository; `--all` counts a stash too.
-    if (!ours(folder, '') || existsSync(join(folder, '.git', 'worktrees'))) return false
-    const commits = await deps.git(['rev-list', '--count', '--all'], folder)
-    return commits.code === 0 && commits.stdout.trim() === '1'
+    if (contentOf(creating.path) !== creating.content) return false
+    const status = await deps.git(['--no-optional-locks', 'status', '--porcelain'], creating.path)
+    return status.code === 0 && status.stdout.trim() === ''
   } catch {
     // Not readable: it is not known to be only worfy's.
     return false
@@ -78,36 +70,36 @@ async function untouched(deps: DemoDeps, folder: string): Promise<boolean> {
 }
 ```
 
-- Что делает: сравнивает каждый файл с template и считает commit-ы. Всё лишнее, изменённое или нечитаемое означает «спросить человека».
-- Почему здесь: по ticket-у файлы человека не удаляются молча.
-- Без него: файл, commit или stash, сделанный человеком в папке после обрыва, пропал бы без вопроса.
+- Что делает: сравнивает digest всей папки вместе с `.git` с записанным при создании, а index проверяет через `git status`. Любое отличие или ошибка чтения означает «спросить человека».
+- Почему здесь: по ticket-у файлы человека не удаляются молча. Review показал, что прежнее сравнение с template пропускало работу внутри `.git`.
+- Без него: файл, commit, stash или hook, появившийся в папке после обрыва, пропал бы без вопроса.
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: после обновления worfy с другим template вопрос появится и для нетронутой папки. Ошибка в эту сторону безопасна.
+- Риски и пробелы test-ов: вопрос появится и для папки, в которой git сам переписал свои файлы. Ошибка в эту сторону безопасна.
 
 ## 5. Удаление без Profile
 
-Code: `src/main/getting-started/remove.ts:162-165` · key lines: 163, 164
+Code: `src/main/getting-started/remove.ts:167-170` · key lines: 168, 169
 
 ```ts
 async function profileGone(deps: RemoveDeps, folder: string): Promise<boolean> {
-  if (!holdsDemo(folder) || (await deps.registeredRepos(DEMO_PROFILE)).length > 0) return false
-  return (await deps.profileName(folder)).code === 3
+  if (!holdsDemo(folder) || !(await profileMissing(deps, folder))) return false
+  return (await deps.registeredRepos(DEMO_PROFILE)).length === 0 || (await profileIsOurs(deps, { profile: DEMO_PROFILE, path: folder }))
 }
 ```
 
-- Что делает: признаёт прежнее удаление оборванным, если Harness не знает ни папку, ни Profile с этим именем, а в папке лежат git и Ticket demo.
+- Что делает: признаёт прежнее удаление оборванным, если Profile нет, ни одна запись gate registry с этим именем не называет другую папку, а в папке лежат git и Ticket demo.
 - Почему здесь: ticket просит продолжать удаление без шага Profile. Проверка содержимого добавлена в этом ticket-е, потому что Profile подтвердить папку уже не может.
 - Без него: «Remove the demo project» отказывал бы всегда.
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: demo, из которого убран файл Ticket-а, удаляется только вручную. Вопрос человеку задаётся всегда.
+- Риски и пробелы test-ов: demo, из которого убран файл Ticket-а, удаляется только вручную. Если `project-connect` убит до gate registry, запись там остаётся: worfy её не правит, а следующее создание говорит, что убрать.
 
 ## 6. Demo, потерявший Profile
 
-Code: `src/main/getting-started/demo.ts:237-252` · key lines: 238, 239, 242
+Code: `src/main/getting-started/demo.ts:259-274` · key lines: 260, 261, 264
 
 ```ts
 async function reopen(deps: DemoDeps, record: DemoRecord): Promise<CreateDemoResult> {
-  if (!(await profileIsOurs(deps, record))) {
+  if (!(await profileIsOurs(deps, record)) || (await profileMissing(deps, record.path))) {
     await connectDemo(deps, record.path)
     const added = await deps.projects.add(record.path, { keepActive: true, localOnly: true })
     if (added.status === 'rejected') return { ok: false, reason: added.reason }
@@ -151,10 +143,54 @@ function quitSignal(): AbortSignal {
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: test проверяет, что сигнал передан и срабатывает; настоящий выход Electron не проверялся.
 
-## 8. Как проверено
+## 8. Вопрос доходит до окна
+
+Code: `src/main/ipc/getting-started.ts:64-72` · key lines: 65, 71, 72
+
+```ts
+export function gettingStartedHandlers(
+  createDemo: (confirm: ConfirmFolder) => Promise<CreateDemoResult> = (confirm) => appCreator().create(confirm),
+  state: () => Pick<GettingStartedState, 'read' | 'setSection' | 'noticeSeen' | 'hintSeen'> = gettingStartedState,
+  setCost: (cost: DemoCost) => Promise<GettingStartedSnapshot> = (cost) => appCostSwitch().set(cost),
+  removeDemo: (confirm: ConfirmFolder) => Promise<RemoveDemoResult> = (confirm) => appRemover().remove(confirm),
+): HandlerModule {
+  return [
+    defineHandler(gettingStartedCreateDemo, (_input, { event }) => createDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(...asked)))),
+    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), removeConfirmation(...asked)))),
+```
+
+- Что делает: передаёт созданию и удалению вопрос, который открывает системное окно с текстом этого действия.
+- Почему здесь: в первой версии PR default export этого модуля терял `confirm`, и создание поверх изменённой папки отказывало всегда; это нашёл review.
+- Без него: «Create the demo project again?» не открылось бы ни разу.
+- Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: test берёт default export с подменённым `dialog`; настоящее окно Electron не проверялось.
+
+## 9. Создание и удаление по очереди
+
+Code: `src/main/getting-started/demo.ts:507-515` · key lines: 511
+
+```ts
+export class DemoQueue {
+  private last: Promise<unknown> = Promise.resolve()
+
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const task = this.last.catch(() => undefined).then(work)
+    this.last = task
+    return task
+  }
+}
+```
+
+- Что делает: запускает каждое следующее действие после конца предыдущего, чем бы оно ни кончилось.
+- Почему здесь: review показал, что создание во время удаления отвечало ok по записи, которую удаление сейчас снимет.
+- Без него: worfy открыл бы demo, папка которого уходит.
+- Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: пока открыт вопрос удаления, создание ждёт ответа на него.
+
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs` на трёх файлах test-ов demo с `--repeats 9`: exit 0.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 34 mutant-а красные.
+- `pnpm typecheck`: exit 0; ESLint изменённых файлов: exit 0. После review добавлен 31 mutant, все красные.
 
 - Требование: [Готово, когда](../issues/454-demo-project-after-a-cut.md#готово-когда)
 
@@ -162,12 +198,12 @@ function quitSignal(): AbortSignal {
 
 ### 1. Почему одной записи `creatingDemo` мало, чтобы удалить папку?
 Ответ: запись переживает и отказ, и ручную уборку, а в папке за это время может оказаться чужое; поэтому Profile должен назвать ту же папку.
-Строки: `src/main/getting-started/demo.ts:330-330`
+Строки: `src/main/getting-started/demo.ts:363-363`
 
 ### 2. `project-connect` убит, когда Profile уже записан, а папку откат удалил. Что сделает следующее создание?
 Ответ: запись осталась, потому что Profile ещё называет эту папку; следующий вызов снимет Profile и создаст demo.
-Строки: `src/main/getting-started/demo.ts:382-384`
+Строки: `src/main/getting-started/demo.ts:417-419`
 
 ### 3. Почему нечитаемый gate registry не принимается за снятый Profile?
-Ответ: `bin/profile` отвечает на него кодом 1, а продолжение разрешает только код 3 — «папка не зарегистрирована».
-Строки: `src/main/getting-started/remove.ts:164-164`
+Ответ: `bin/profile` отвечает на него кодом 1, а продолжение разрешает только код 3 — «папка не зарегистрирована» или «Profile из её записи нет».
+Строки: `src/main/getting-started/demo.ts:229-229`

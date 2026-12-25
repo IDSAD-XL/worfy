@@ -20,8 +20,10 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
 
 - [x] Test-ы на каждый пункт, красные без исправления: для 1 и 2 с временным Harness home и настоящим `project-connect`, обрыв до и после каждого шага; для 1 ещё чужой Profile с тем же именем и файл человека в папке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-remove, -demo and -quit-wiring.test.ts: exit 0; 28 of the new tests red without the fix, all three items among them · mac - · a3c53af837716dd037112874b29e10b6725f7204
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-wiring, -remove and -demo.test.ts: exit 0, 87 passed; the dialog of the creation and the creation during a removal red without the fix · mac - · 98b661bf1c11d3b244c370c6e0aa73a14f5392fe
 - [x] Прежние test-ы Getting started зелёные, mutant-ы красные. `docs/features/onboarding.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0; 34 mutants red, `pnpm typecheck` and `pnpm lint` exit 0 · mac - · a3c53af837716dd037112874b29e10b6725f7204
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0, 166 passed; 31 more mutants red, `pnpm typecheck` and ESLint on the changed files exit 0 · mac - · 98b661bf1c11d3b244c370c6e0aa73a14f5392fe
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -34,17 +36,27 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
 
 - **Создание оборвано.** Папка пишется в `getting-started.json` (`creatingDemo`) до `project-connect`. Следующий «Create demo project» снимает Profile, строку списка и папку, если эту папку называют и запись, и gate registry, и создаёт demo заново. Папка данных
   Project-а остаётся: новое demo на том же месте берёт её Canvas.
-- **Файлы человека.** Нетронутая папка удаляется без вопроса. Если в ней есть лишний или изменённый файл, commit, stash либо git worktree в другом месте или в ней работает Session или Terminal, спрашивает системное окно «Create the demo project again?». «Cancel» ничего не меняет, создание отвечает причиной.
+- **Файлы человека.** Папка удаляется без вопроса, только если она ровно такая, какой её оставило создание: digest всей папки вместе с `.git` пишется в `creatingDemo`, index проверяет `git status`. При любом отличии или если в ней работает Session или Terminal, спрашивает системное окно «Create the demo project again?». «Cancel» ничего не меняет, создание отвечает причиной. Оба окна, создания и удаления, называют git worktrees этого репозитория в других папках.
 - **Папка без Profile** (обрыв раньше `project-connect`) остаётся, demo получает следующее имя. Подтвердить её нечем.
-- **Удаление оборвано.** «Remove the demo project» идёт дальше без шага Profile, если `bin/profile` отвечает, что папка не зарегистрирована, Profile с этим именем нет, а в папке лежат git и Ticket demo. Проверка содержимого добавлена сверх ticket-а: без неё чужая папка на месте demo ушла бы по одной записи. Вопрос задаётся всегда.
+- **Удаление оборвано.** «Remove the demo project» идёт дальше без шага Profile, если `bin/profile` отвечает кодом 3, ни одна запись gate registry с именем `worfy-demo` не называет другую папку, а в папке лежат git и Ticket demo. Проверка содержимого добавлена сверх ticket-а: без неё чужая папка на месте demo ушла бы по одной записи. Вопрос задаётся всегда.
 - **«Create demo project» для demo без Profile** подключает ту же папку к Harness заново, ничего не удаляя, и открывает Orchestrator с моделью из записи. Если на месте demo лежит другая папка, снимается только запись.
 - **Выход worfy.** `project-connect` demo получает сигнал `will-quit`, и при создании, и при удалении. Раньше его обрывал только самый конец процесса worfy (`killRunningHarnessScripts`), поэтому Profile мог записаться уже после `will-quit`. Убитый на записи скрипт оставляет `creatingDemo`, и следующее создание снимает Profile.
 
 Что стоит знать:
 
 - Demo, оборванное прежней версией worfy, записи не имеет: его Profile по-прежнему убирается вручную или через «Remove project…» его строки.
-- Не распознаётся обрыв внутри самого `project-connect`, между папкой Profile и gate registry: это две соседние синхронные записи скрипта Harness.
+- Не распознаётся обрыв внутри самого `project-connect` при записи, между папкой Profile и gate registry: это две соседние синхронные записи скрипта Harness.
 - Если удаление оборвано после того, как строка ушла из списка, а шаг 6 не отмечен, панель Getting started не предлагает ни «Create», ни «Remove». Это renderer, вне следа ticket-а.
 - Test отката после ошибки `project-connect` раньше проверял, что `getting-started.json` нет. Теперь файл есть, и test проверяет, что в нём нет ни `demo`, ни `creatingDemo`.
 
-Проверено: test-ы с временными домашней папкой и Harness home, настоящие git и `project-connect`; `--repeats 9`, `pnpm typecheck`, `pnpm lint`; 34 mutant-а красные. Не проверялись окно Electron, e2e и Windows; gate fast не запускался, полный run делает CI.
+### После review (первый круг)
+
+- **[med] Вопрос не открывался.** Default export `src/main/ipc/getting-started.ts` терял `confirm`, поэтому создание поверх изменённой папки отказывало всегда. Теперь `confirm` обязателен, а `test/contract/getting-started-wiring.test.ts` проверяет сам default export с подменённым `dialog`: вопрос создания, вопрос удаления, шаги, модель Orchestrator-а, сигнал выхода. Он заменил `getting-started-quit-wiring.test.ts`.
+- **Работа внутри `.git`.** Commit, stash, hook, config и файл из `.gitignore` теперь меняют digest, и worfy спрашивает.
+- **Orchestrator** закрыт до конца удаления папки: test проверяет порядок.
+- **`project-connect --remove` убит посередине.** Если Profile ушёл, а запись в gate registry осталась, создание отказывает и говорит, что убрать из `gate/config.json`; удаление идёт до конца. Саму запись worfy не правит: это дело `harness/bin/project-connect`, вне следа ticket-а.
+- **Создание во время удаления** ждёт его конца, и наоборот: очередь одна (`DemoQueue`).
+- **Найдено test-ом по дороге.** Если `--remove` убит до своего commit-а, прежний Profile остаётся в git Harness home, и такой же новый Profile отказывал каждый раз с «nothing to commit». Теперь в правилах Profile demo последней строкой стоит время подключения, и тексты всегда разные.
+- Не обработан `index.lock`, который остаётся в Harness home после убитого git: `project-connect` отказывает словами git.
+
+Проверено: test-ы с временными домашней папкой и Harness home, настоящие git и `project-connect`; `--repeats 9`, `pnpm typecheck`, ESLint; mutant-ы красные: 34 до review и 31 после. Не проверялись окно Electron, e2e и Windows; gate fast не запускался, полный run делает CI.
