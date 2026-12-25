@@ -701,15 +701,16 @@ describe('agent channels on the fake agent', () => {
       for (let minute = 0; minute < minutes; minute += 1) await move(MIN)
     }
     /** A turn that says «Hello » and stands until released, watched with the app's own limits but a quick look. */
-    const quietTurn = async () => {
+    const quietTurn = async ({ lookMs = 5, idle = 0 } = {}) => {
       const { sleepMs } = defaultQuietWatch()
       const clock = () => {
         reads += 1
         return now
       }
-      const h = await harness('long-turn', undefined, undefined, { lookMs: 5, sleepMs, now: clock, outside: () => outside() })
+      const h = await harness('long-turn', undefined, undefined, { lookMs, sleepMs, now: clock, outside: () => outside() })
       const id = await h.start()
       await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
+      now += idle
       await h.ok('agent.send', { sessionId: id, text: 'hello' })
       await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'delta')).toHaveLength(1))
       const since = async () => (await h.ok<{ quietSince: number | null }>('agent.controls', { sessionId: id })).quietSince
@@ -755,6 +756,13 @@ describe('agent channels on the fake agent', () => {
       for (let look = 0; look < 8; look += 1) await move(90_000)
       await vi.waitFor(() => expect(turn.marks()).toEqual([start]))
       expect(now - (await turn.since())!).toBe(12 * MIN)
+      await turn.end()
+    })
+
+    it('the hours before the turn, when nothing looks, are no sleep of the turn: its quiet counts from its start', async () => {
+      const turn = await quietTurn({ lookMs: 100, idle: 5 * HOUR })
+      for (let look = 0; look < 7; look += 1) await move(90_000)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start + 5 * HOUR]))
       await turn.end()
     })
 

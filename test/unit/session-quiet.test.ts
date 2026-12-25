@@ -82,6 +82,8 @@ describe('the computer’s sleep (worfy-polish ticket 420)', () => {
     expect(quietFor(NOW, busy(500 * MIN, { sleeps, taskOutputAt: NOW - 484 * MIN }), THRESHOLD)).toBe(0)
     expect(quietFor(NOW, busy(500 * MIN, { sleeps, taskOutputAt: NOW - 486 * MIN }), THRESHOLD)).toBe(6 * MIN)
     expect(quietFor(NOW, busy(500 * MIN, { sleeps: [slept(480 * MIN, 6 * MIN)], gateOutputAt: NOW - 7 * MIN }), THRESHOLD)).toBe(6 * MIN)
+    // Changed after the wake: the sleep before it takes nothing out.
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps: [slept(480 * MIN, 8 * MIN)], gateOutputAt: NOW - 7 * MIN }), THRESHOLD)).toBe(7 * MIN)
   })
 
   it('moves quietSince on, so that the time since then is the quiet; a quiet shorter than the threshold without it has none', () => {

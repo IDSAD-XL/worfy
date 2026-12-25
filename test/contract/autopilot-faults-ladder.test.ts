@@ -419,6 +419,21 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     expect(checkRecovery(h.recovery({ stop: 'turn-hung', waves: 1 }))).toEqual([])
   })
 
+  it('a sign of life that comes right as the limit is reached keeps the run going', async () => {
+    const h = faultRun({ scripts: ['autopilot-quiet-turn'], marks: 'claimed', quietHungMs: QUIET_HUNG_MS, prs: false })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => (busySession(h)?.backgroundTasks().length ?? 0) === 1 && h.kinds(1).includes('wave-started'), 'the quiet turn of Wave 1')
+    const session = busySession(h)!
+    h.clock.advance(QUIET_MARK_MS + 60_000)
+    await until(() => h.clock.pending().some((timer) => timer.at === START_MS + QUIET_HUNG_MS), 'the limit of a hung turn')
+    // The timer has put its step into the run's queue; the event comes before that step.
+    h.clock.advanceTo(START_MS + QUIET_HUNG_MS)
+    session['signOfLife']({ type: 'alive', hook: null })
+    await pause()
+    expect(h.state().status).toBe('running')
+    h.releases.release('turn')
+  })
+
   it('a hook that runs past the limit is no quiet: no turn-hung while it runs; the quiet counts from its end', async () => {
     // test/fixtures/agent-scripts/autopilot-quiet-hook.jsonl: the Wave's turn starts a hook that runs until the test ends it.
     const h = faultRun({ scripts: ['autopilot-quiet-hook'], marks: 'claimed', quietHungMs: QUIET_HUNG_MS, prs: false })
