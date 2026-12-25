@@ -415,6 +415,25 @@ describe('Close of a Session whose turn runs', () => {
   })
 })
 
+describe('Interrupt of a Session Node (worfy-polish ticket 443)', () => {
+  it.each([
+    [{ ok: true, value: { interrupted: true } }, undefined],
+    [{ ok: true, value: { interrupted: false } }, 'Nothing to interrupt: no turn runs any more'],
+    [{ ok: false, error: 'the Session is gone' }, 'Interrupt did not go through: the Session is gone'],
+  ])('main answers %j: the Node says %s', async (answer, said) => {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const before = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'agent.interrupt' ? (calls.push({ channel, input }), Promise.resolve(answer)) : before(channel, input))
+    views = [{ ...view('live-1'), state: 'busy' }]
+    await mount({ origin: 'worfy' }, 'busy')
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('session-node-interrupt'))
+    })
+    expect(called('agent.interrupt')).toEqual([{ sessionId: 'live-1' }])
+    expect(screen.queryByTestId('session-node-error')?.textContent).toBe(said)
+  })
+})
+
 describe('a file dropped on a Node that takes none', () => {
   it('a read-only Session Node: the cursor says no, and nothing is attached', async () => {
     const onParentDrop = vi.fn()

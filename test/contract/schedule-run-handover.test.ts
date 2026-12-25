@@ -110,9 +110,9 @@ const NO_TASKS = JSON.stringify({ type: 'system', subtype: 'background_tasks_cha
 
 /**
  * A run of `vendor` on `script` under way; `lines` in place of a script of the fixtures. `continued`: a run a restart of
- * worfy cut off, on the Node it had, going on.
+ * worfy cut off, on the Node it had, going on. `startAfter`: the agent's process starts once it settles.
  */
-async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs, continued = false }: { lines?: readonly string[]; tasksGraceMs?: number; continued?: boolean } = {}) {
+async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs, continued = false, startAfter }: { lines?: readonly string[]; tasksGraceMs?: number; continued?: boolean; startAfter?: Promise<void> } = {}) {
   const scriptsDir = lines === undefined ? (vendor === 'claude' ? AGENT_SCRIPTS : CODEX_SCRIPTS) : join(scratch, 'agent-scripts')
   if (lines !== undefined) {
     mkdirSync(scriptsDir)
@@ -132,9 +132,11 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
     void hooks?.({ toolName: 'Bash', toolUseId: 'toolu_sub_push', input: { command: 'git push -u origin HEAD' }, cwd: worktree }, new AbortController().signal)
     await vi.waitFor(() => expect(events.some((event) => event.type === 'permission_request' && event.parked !== undefined)).toBe(true), { timeout: WAIT_MS })
   }
-  const claude = claudeSessions(fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), releases, preToolUse }))
-  const codex = codexSessions(() =>
-    Promise.resolve({
+  const fake = fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), releases, preToolUse })
+  const claude = claudeSessions(startAfter === undefined ? fake : async (request) => (await startAfter, fake(request)))
+  const codex = codexSessions(async () => {
+    await startAfter
+    return {
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO,
       clientVersion: '9.9.9',
@@ -145,8 +147,8 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
         return child
       },
       log: () => undefined,
-    }),
-  )
+    }
+  })
   const sessions = new SessionRegistry({ sessionsOf: (each) => (each === 'claude' ? claude : codex) })
   registry = sessions
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
@@ -343,6 +345,21 @@ describe('a scheduled run a person interrupted', () => {
       await world.session().interrupt()
       await expectHandedOver(world, 'its turn was interrupted')
       expect(world.results()).toEqual([expect.objectContaining({ interrupted: true })])
+    })
+  }
+
+  for (const vendor of ['claude', 'codex'] as const) {
+    it(`${vendor}: while its agent still starts, the run ends too, and its prompt runs in no process (worfy-polish ticket 443)`, async () => {
+      let up: () => void = () => undefined
+      const world = await startRun(vendor, 'interrupt', { startAfter: new Promise<void>((done) => (up = done)) })
+      expect(world.session().state).toBe('busy')
+      expect(await world.session().interrupt()).toBe(true)
+      up()
+      await expectHandedOver(world, 'its turn was interrupted')
+      await vi.waitFor(() => expect(world.session().state).toBe('idle'), { timeout: WAIT_MS })
+      await settle()
+      expect(world.session().queued()).toMatchObject({ items: [{ text: expect.any(String) }], paused: true })
+      expect(world.events.filter((event) => event.type === 'init' || event.type === 'delta')).toEqual([])
     })
   }
 
