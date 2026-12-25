@@ -40,7 +40,7 @@ describe('narratorOptions', () => {
     const options = narratorOptions({ env: ENV, runtime: DEV, cwd: narratorDir(DATA_DIR) })
     expect(options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
     expect(options.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
-    expect(options.env).toMatchObject({ HOME: '/Users/someone', PATH: '/usr/bin:/bin', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(NARRATOR_MAX_OUTPUT_TOKENS) })
+    expect(options.env).toMatchObject({ HOME: '/Users/someone', PATH: '/usr/bin:/bin', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(NARRATOR_MAX_OUTPUT_TOKENS), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
     // Thinking counts against the cap: 256 tokens, enough for the line alone, would let thinking cut it off.
     expect(NARRATOR_MAX_OUTPUT_TOKENS).toBe(4096)
     // The environment it was given stays as it was.

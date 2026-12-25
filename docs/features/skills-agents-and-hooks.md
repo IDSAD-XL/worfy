@@ -364,7 +364,9 @@ again. It names what each role keeps. An Orchestrator keeps the Epic, the Wave n
 decisions taken without the owner. An implementer keeps its Ticket, each item of the Ticket's done section word for word
 with its mark, the worktree, the branch, and the last command that failed with its error and cause. The hook cannot tell a Subagent from a main Session, so one text holds every role,
 and the summary model picks by the conversation. It is plain text, not `additionalContext`, and Claude Code cuts it
-after 10,000 characters. Codex does not read this output.
+after 10,000 characters. Codex does not read this output. The Session of the [Assistant](assistant.md) gets a part of its own,
+`harness/hooks/rules/compaction-assistant.md`: what the user asked and decided, what was promised, and other people's text
+kept apart from the user's words.
 
 **The state after a compaction.** Claude Code and Codex start a Session's `SessionStart` hooks again after a
 compaction, with the source `compact`, and `after-compact.mjs` runs only then. It hands the agent its state from the
@@ -541,7 +543,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
   `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
   which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/rules/writing.md`,
-  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md` and `harness/hooks/rules/compaction.md`. On `PreCompact` it prints the part as
+  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/compaction.md` and `harness/hooks/rules/compaction-assistant.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.
 - `harness/hooks/session-start.mjs`, which asks `bin/profile` for the Project. A Profile may still carry the removed field

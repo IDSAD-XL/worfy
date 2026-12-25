@@ -110,6 +110,8 @@ export interface ProjectTranscriptsInput {
   now: Iso
   /** The Sessions with a Node on the Canvas; any other is named by its id and worktree. */
   canvas: readonly CanvasSession[]
+  /** Folders inside the root whose Sessions are not the Project's: worfy's own (src/main/storage/own-sessions.ts). */
+  exclude?: readonly string[]
 }
 
 export interface ProjectTranscriptsOptions {
@@ -711,6 +713,7 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
     dirs.push(...ownFolders(await files.list(projects), input.root).map((name) => join(projects, name)))
   }
   const root = input.root.normalize('NFC')
+  const excluded = (input.exclude ?? []).map((folder) => folder.normalize('NFC'))
 
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
   let oldest = Infinity
@@ -736,7 +739,9 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
         return null
       }
       const main: SessionParse = await files.grow(dir, name, stamp, sessionGrowing(id, keep))
-      if (main.cwd === undefined || !isInsidePath(main.cwd.normalize('NFC'), root, platform)) return null
+      if (main.cwd === undefined) return null
+      const cwd = main.cwd.normalize('NFC')
+      if (!isInsidePath(cwd, root, platform) || excluded.some((folder) => isInsidePath(cwd, folder, platform))) return null
       if (main.firstAt !== undefined) oldest = Math.min(oldest, Date.parse(main.firstAt))
       return { id, main, live: now - stamp.mtimeMs < LIVE_MS }
     })

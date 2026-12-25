@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantView, WindowItem } from '../../src/shared/assistant/window'
+import { CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -87,6 +87,54 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe('Chat is one conversation that goes on (worfy-polish ticket 371)', () => {
+  const said = (id: string, who: 'you' | 'assistant', text: string, over: Partial<AssistantView['conversation'][number]> = {}) => ({ id, at: NOW, who, text, state: 'done' as const, reason: 'user' as const, rating: null, ...over })
+  const line = (id: string, kind: 'new-chat' | 'not-continued') => said(id, 'assistant', CHAT_LINE_TEXT[kind], { line: kind })
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' })
+  beforeEach(() => useAssistant.setState({ tab: 'chat' }))
+
+  it('New chat asks main for a new conversation; it is off while there is nothing below the last line, and while the Assistant is off', async () => {
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), said('m2', 'assistant', 'Hello')] })} />)
+    await act(async () => fireEvent.click(button()))
+    expect(ipc.invoke).toHaveBeenCalledWith('assistant.newChat')
+    rerender(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), line('l1', 'new-chat'), said('m3', 'assistant', 'Two things wait.', { reason: 'batch' })] })} />)
+    expect(button().disabled).toBe(true)
+    rerender(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), line('l1', 'new-chat'), said('m4', 'you', 'Again')] })} />)
+    expect(button().disabled).toBe(false)
+    rerender(<AssistantPanel view={view({ on: false, conversation: [said('m1', 'you', 'Hi')] })} />)
+    expect(button().disabled).toBe(true)
+  })
+
+  it('has no New chat over an empty Chat, nor on another tab', () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull()
+    act(() => useAssistant.setState({ tab: 'waits' }))
+    rerender(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi')] })} />)
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull()
+  })
+
+  it('a line stands between the messages, is no message of the Assistant and has no rating', () => {
+    render(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), said('m2', 'assistant', 'Hello'), line('l1', 'new-chat'), line('l2', 'not-continued'), said('m3', 'you', 'Again')] })} />)
+    const lines = screen.getAllByTestId('assistant-chat-line')
+    expect(lines.map((each) => [each.getAttribute('data-line'), each.textContent])).toEqual([
+      ['new-chat', 'New chat'],
+      ['not-continued', 'The conversation above could not be continued. Assistant does not remember it: a new one starts here.'],
+    ])
+    expect(lines[0]!.getAttribute('role')).toBe('separator')
+    for (const each of lines) expect(within(each).queryAllByRole('button')).toEqual([])
+    expect(screen.getAllByTestId('assistant-message')).toHaveLength(1)
+  })
+
+  it('an answer that waits for a compaction says so; another one only writes', () => {
+    const conversation = [said('m1', 'you', 'Hi'), said('m2', 'assistant', '', { state: 'pending' })]
+    const { rerender } = render(<AssistantPanel view={view({ conversation, compacting: true })} />)
+    expect(screen.getByTestId('assistant-message').textContent).toBe('Summing up the conversation so far. Your message goes right after.')
+    rerender(<AssistantPanel view={view({ conversation })} />)
+    expect(screen.getByTestId('assistant-message').textContent).toBe('')
+    screen.getByLabelText('Assistant is writing')
+  })
 })
 
 describe('the Assistant section', () => {

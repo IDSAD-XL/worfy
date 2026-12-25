@@ -49,11 +49,12 @@
 // The report runs in this process: spawning the script takes seconds on a loaded Windows runner.
 // Two tests spawn it, once each: the one that checks it writes nothing and the missing folder.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -603,6 +604,41 @@ describe('agent-cost --calibrate on the calibrate fixture', () => {
     expect(c.k).toBeCloseTo(0.58 / 4.5, 12)
     expect(c.low).toBeCloseTo(0.575 / 4.5, 12)
     expect(c.high).toBeCloseTo(0.585 / 4.5, 12)
+  })
+
+  it("leaves the transcripts of the Assistant's own Session out: usage.json counts its calls (worfy-polish ticket 371)", async () => {
+    const dir = tempDir()
+    cpSync(CALIBRATE, dir, { recursive: true })
+    const data = realpathSync(join(dir, 'data'))
+    const transcripts = join(dir, 'config', 'projects', projectDirName(join(data, 'assistant', 'session')))
+    cpSync(join(dir, 'config', 'projects', '-other-repo'), transcripts, { recursive: true })
+    const c = await calibration(['--transcripts', join(dir, 'config', 'projects', '-work-repo')], { CLAUDE_CONFIG_DIR: join(dir, 'config'), WORFY_DATA_DIR: data })
+    expect(c.otherFolders).toBe(1)
+    expect(c.weight.total).toBeCloseTo(4.5, 9)
+  })
+
+  it("without --transcripts neither report takes the Assistant's own Session for one of this repository, when worfy's data folder lies in it", async () => {
+    const dir = tempDir()
+    cpSync(CALIBRATE, dir, { recursive: true })
+    const projects = join(dir, 'config', 'projects')
+    // A data folder inside this repository, by its name alone: nothing is made there.
+    const repository = join(import.meta.dirname, '..', '..')
+    const data = join(repository, 'no-such-data')
+    renameSync(join(projects, '-work-repo'), join(projects, projectDirName(repository)))
+    cpSync(join(projects, '-other-repo'), join(projects, projectDirName(join(data, 'assistant', 'session'))), { recursive: true })
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'config'), WORFY_DATA_DIR: data }
+    const callsOf = async (...args: string[]): Promise<number> => {
+      let out = ''
+      expect(await agentCost(['--json', ...args], { env, home: dir, cwd: dir, out: (text) => (out += text), err: (line) => (out += line) }), out).toBe(0)
+      return (JSON.parse(out) as Report).calls
+    }
+    const here = await callsOf('--transcripts', join(projects, projectDirName(repository)))
+    // Named by hand it is read as any folder.
+    expect(await callsOf('--transcripts', join(projects, projectDirName(join(data, 'assistant', 'session'))))).toBeGreaterThan(0)
+    expect(await callsOf()).toBe(here)
+    const c = await calibration(['--utilization', '58', '--resets-at', '2026-11-30T00:00:00Z'], env)
+    expect(c.weight.thisFolder).toBeCloseTo(2, 9)
+    expect(c.weight.otherFolders).toBeCloseTo(2, 9)
   })
 
   it('prints U, the window start, W, k and its spread, and no name of another folder', async () => {

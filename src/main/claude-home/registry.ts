@@ -18,6 +18,8 @@
 //   ticket 32). A transcript whose cwd is unknown is shown only to this Machine's own callers (a
 //   `local` RegistryRoot) and only in a folder named exactly like a root or worktree; any other
 //   root, a Linked machine's among them, is judged strictly.
+// - no Session of worfy's own (the Assistant's, src/main/storage/own-sessions.ts) is a Project's, also when the
+//   Project's folder holds worfy's data folder (worfy-polish ticket 371).
 //
 // Nothing here writes: no cache file, no marker files, no lock under the Claude home. The history
 // entries read from transcripts are kept in memory (HistoryCache). The watcher only reads directory
@@ -32,6 +34,7 @@ import type { HistorySession, LiveSession } from '../../shared/ipc/claude-home'
 import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
+import { ownSessionFolders } from '../storage/own-sessions'
 import { isInsidePath, projectDirName } from './project-dir'
 import { pollFolder } from './registry-poll'
 import { splitLines } from './tail'
@@ -70,7 +73,8 @@ export const isProjectFolder = (dirName: string, roots: readonly string[]): bool
  * Is `cwd` the root, a worktree or a folder inside one of them? Both sides in NFC, as the folder
  * names are: macOS hands out a name in NFD as often as in NFC.
  */
-const inProject = (cwd: string, roots: readonly string[]): boolean => roots.some((root) => isInsidePath(cwd.normalize('NFC'), root.normalize('NFC')))
+const inside = (cwd: string, folders: readonly string[]): boolean => folders.some((folder) => isInsidePath(cwd.normalize('NFC'), folder.normalize('NFC')))
+const inProject = (cwd: string, roots: readonly string[]): boolean => inside(cwd, roots) && !inside(cwd, ownSessionFolders())
 
 /**
  * Whether a transcript of a folder of the Project (dirMatch) is the Project's, by the cwd it
@@ -411,7 +415,7 @@ function dropUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T
 }
 
-/** The live Sessions of the registry whose cwd lies in one of `roots`; with `roots` null, every one of them. */
+/** The live Sessions of the registry whose cwd lies in one of `roots`; with `roots` null, every one of them but worfy's own. */
 async function liveSessions(home: string, roots: readonly string[] | null, isAlive: NonNullable<RegistryReads['isAlive']>): Promise<LiveSession[]> {
   const dir = join(home, 'sessions')
   // Only <pid>.json: the <pid>.<sha256>.key files next to them are never opened.
@@ -427,7 +431,7 @@ async function liveSessions(home: string, roots: readonly string[] | null, isAli
       const parsed = registryEntrySchema.safeParse(raw)
       if (!parsed.success) return undefined
       const entry = parsed.data
-      if (roots !== null && !inProject(entry.cwd, roots)) return undefined
+      if (roots === null ? inside(entry.cwd, ownSessionFolders()) : !inProject(entry.cwd, roots)) return undefined
       if (!(await isAlive(entry.pid, entry.procStart))) return undefined
       return dropUndefined<LiveSession>({
         pid: entry.pid,

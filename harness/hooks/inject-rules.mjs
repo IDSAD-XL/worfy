@@ -39,6 +39,7 @@
 // hands on to its hooks: there "product" or "assistant" prints rules/<kind>.md and "orchestrator" prints
 // nothing. The Session of the Assistant gets no "common" either: it has no tool but those of its own MCP
 // server, so the rules of reports, tests and the gate are text it pays for on each wake and never uses.
+// Its "compaction" is a part of its own, rules/compaction-assistant.md: it is a talk with the user, not work on a ticket.
 // In any other Session (no variable, or another value) "orchestrator" prints its part and "product" and
 // "assistant" print nothing. A part that is not for this Session prints nothing on stdout or
 // stderr: that is not a failure.
@@ -81,6 +82,8 @@ const KIND_VARIABLE = "WORFY_SESSION_KIND"
 const KINDS = ["product", "assistant"]
 // The form of the part orchestrator for a folder no project profile covers.
 const NO_PROFILE_PART = "orchestrator-no-profile"
+// The part "compaction" of the Session of the Assistant.
+const ASSISTANT_COMPACTION_PART = "compaction-assistant"
 // The part that follows "common" for a Claude Code input only.
 const SHELL_PART = "shell-claude"
 // The part that follows "common", and the Subagents (`agent_type` of SubagentStart) that go without it.
@@ -117,7 +120,7 @@ function main() {
     if (part.includes("/") || part.includes("\\") || part.startsWith(".")) fail(`bad part name '${part}'`)
 
     const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))
-    let text = readPart(here, part)
+    let text = readPart(here, part === "compaction" && process.env[KIND_VARIABLE] === "assistant" ? ASSISTANT_COMPACTION_PART : part)
 
     let root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(here)
     if (!process.env.CLAUDE_PLUGIN_ROOT && process.platform === "win32") root = root.replaceAll("\\", "/")

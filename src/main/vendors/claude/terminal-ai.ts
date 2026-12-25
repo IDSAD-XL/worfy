@@ -23,6 +23,7 @@ import type { TerminalAiFeature, TerminalAiSettings } from '../../../shared/term
 import { API_KEY_VARS, withoutApiKeys, type Env } from '../../agent/env'
 import type { AssistBackend, AssistClaimOptions, AssistProcessOptions, AssistQuery } from '../../terminal-ai/assist'
 import { ASSIST_SYSTEM_PROMPT, assistDir, FEATURE_PROMPTS, FEATURE_TITLES, featureModel } from '../../terminal-ai/options'
+import { PLAIN_PROMPT_ENV } from './attachments'
 import { claudeExecutablePath, type RuntimeInfo } from './options'
 
 export interface PrewarmOptionsInput {
@@ -35,7 +36,8 @@ export interface PrewarmOptionsInput {
 
 /** What the spare process starts with (`prewarm({options})`). */
 export function prewarmOptions(input: PrewarmOptionsInput): Options {
-  const env = withoutApiKeys(input.env)
+  // `curl -d @file` on the screen or in the typed line is text of a command, not a file to read.
+  const env = { ...withoutApiKeys(input.env), ...PLAIN_PROMPT_ENV }
   for (const key of API_KEY_VARS) delete env[key]
   const executable = claudeExecutablePath(input.runtime)
   return {

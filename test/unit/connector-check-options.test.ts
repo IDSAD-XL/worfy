@@ -249,7 +249,7 @@ describe('connectorCheckOptions', () => {
   it('never passes an API key, and caps the answer, thinking included', () => {
     expect(options().env).not.toHaveProperty('ANTHROPIC_API_KEY')
     expect(options().env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
-    expect(options().env).toMatchObject({ HOME: '/Users/someone', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(CONNECTOR_CHECK_MAX_OUTPUT_TOKENS) })
+    expect(options().env).toMatchObject({ HOME: '/Users/someone', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(CONNECTOR_CHECK_MAX_OUTPUT_TOKENS), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
     expect(ENV).toHaveProperty('ANTHROPIC_API_KEY')
   })
 

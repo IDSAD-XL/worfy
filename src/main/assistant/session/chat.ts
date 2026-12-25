@@ -1,0 +1,372 @@
+// The Chat with the Assistant: one Session of Claude Code that goes on (worfy-polish ticket 371; ADR-0114, the Amendment
+// of 2026-12-24). The automatic wakes stay Sessions of their own (runner.ts); both run in one lane (lane.ts).
+//
+// - A message of the person resumes the conversation, after a restart of worfy too: its Session is in chat.json
+//   (chat-store.ts). New chat lets it go; a message already sent stays with the conversation it was written in.
+// - A message goes to the model once. Claude Code says `init` when it takes a message; only when it ended by itself
+//   without one may the same message go again. A transcript that is not there (RESUME_TARGET_GONE) starts a new Session at
+//   once. Any other end says nothing of the conversation, which is still on the disk: it is resumed once more, and only
+//   when that ends so too a new Session takes the message. Cut by a stop or the time limit, which all of these share, or
+//   broken after `init`, it is sent nowhere again: the person sees that no answer came.
+// - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
+//   (prompt.ts). They count as told once the model answered with them.
+// - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
+//   prompt cache of an hour still holds the conversation, and only for one of CHAT_COMPACT_MIN_TOKENS or more. worfy
+//   looks by the clock, a minute at most at a time, so a Mac that slept past the hour, or a worfy started after it,
+//   compacts nothing; the Limits and the daily limit hold it as they hold an automatic wake, and it counts as one.
+//   Whatever becomes of it, the conversation stays: Claude Code writes the summary to the transcript at its end.
+// - The cost: Claude Code reports running totals of the conversation, so each call is noted at the rise since the last
+//   (src/main/agent/turn-cost.ts); a turn cut without a result is counted with the next one.
+import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget'
+import { costSinceLast } from '../../agent/turn-cost'
+import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
+import type { AssistantWake } from '../wake/planner'
+import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
+import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
+import { memoryChanges, memoryDigests, type MemoryView } from './memory'
+import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
+import { ENDED_BY_ITSELF, startupReasonOf } from './trouble'
+
+const MINUTE = 60_000
+
+/**
+ * How long Claude Code's prompt cache keeps the conversation after a request: one hour on a Claude subscription within
+ * its limits, for the Agent SDK as for the terminal (promptCacheTtl of the SDK's types;
+ * https://code.claude.com/docs/en/prompt-caching). It is five minutes on extra usage or an API key; the compaction then
+ * reads the conversation at full price, once, and the next message is still the cheaper one.
+ */
+export const CHAT_CACHE_MS = 60 * MINUTE
+/** When the conversation is compacted after the last message of the person: shortly before its cache runs out. */
+export const CHAT_COMPACT_AFTER_MS = 55 * MINUTE
+/**
+ * The smallest context worth a compaction, in tokens; an estimate from the price list. After the hour the next message
+ * writes the whole context to the cache again, at twice the input price. The compaction reads it at a tenth of that
+ * price and writes a summary of some 3 000 tokens at five times it, which the next message then writes in place of the
+ * conversation. The two are even near 12 000 tokens of conversation, some 37 000 with the system prompt and the tools
+ * (about 25 000), which stay. Below 50 000 the person would lose details of the conversation for next to nothing.
+ */
+export const CHAT_COMPACT_MIN_TOKENS = 50_000
+/** How long one compaction may run before it is closed: a message of the person waits for it. */
+export const CHAT_COMPACT_TIME_LIMIT_MS = 5 * MINUTE
+/** The longest worfy waits between two looks at the clock while a compaction is due. */
+const LOOK_MS = MINUTE
+/** How long the Claude Code of the Chat may take to end after its answer: the next one reads the transcript it wrote. */
+export const CHAT_EXIT_MS = 5_000
+/** The most messages of wakes kept for the conversation; older ones are counted, not told. */
+export const CHAT_NEWS_MAX = 20
+
+/** Why Claude Code ended before `init` when it has no transcript to resume (SDKStartupFailureReason of the SDK). */
+const RESUME_TARGET_GONE = 'resume_target_not_found'
+
+const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
+
+export interface AssistantChatOptions {
+  lane: SessionLane
+  start: AssistantQueryStarter
+  store: ChatStore
+  memory: () => MemoryView
+  itemRecord: ChatPromptInput['itemRecord']
+  ledger: { noteCall(call: UsageCallInput): void; noteWake(id: string, urgent: boolean): void }
+  /** Whether an automatic call may go now: the Limits and the daily limit (assistantWakeGate). */
+  mayCompact: () => boolean
+  newId: () => string
+  now: () => number
+  /** The time limit of one answer, every start of Claude Code for it included. */
+  timeLimitMs: number
+  /** A compaction began or ended. */
+  changed: () => void
+  log: (message: string, error?: unknown) => void
+}
+
+/** How a message of the person ended. */
+export interface ChatAnswer {
+  sessionId: string
+  /** The Claude Code it ended with; null: the lane was stopped before it began. */
+  played: Played | null
+  /** Whether that one took the message (`init`). */
+  began: boolean
+}
+
+/** Told once a new Session took the person's message; `lost`: the conversation before it could not go on. */
+export type NewSessionListener = (start: { lost: boolean }) => void
+
+/** The conversation a message was written in: New chat puts another in its place, and messages under way keep theirs. */
+interface Talk {
+  conversation: ChatConversation | null
+}
+
+/** One Claude Code with the person's message. */
+type Turn = ChatAnswer & { played: Played }
+
+const isGone = ({ played }: Turn): boolean => startupReasonOf(played) === RESUME_TARGET_GONE
+
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0)
+
+/**
+ * The running total of the tokens of the conversation, over every model it used; null when the result names none. Zeros
+ * alone name none either: kept as the total, they would have the next answer cost the whole conversation again.
+ */
+function totalTokens(raw: SdkRecord): CallUsage | null {
+  const models = isRecord(raw.modelUsage) ? Object.values(raw.modelUsage).filter(isRecord) : []
+  if (models.length === 0) return null
+  const sum = (key: string): number => models.reduce((all, model) => all + count(model[key]), 0)
+  const total = { inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheCreationInputTokens: sum('cacheCreationInputTokens'), cacheReadInputTokens: sum('cacheReadInputTokens') }
+  return Object.values(total).some((tokens) => tokens > 0) ? total : null
+}
+
+const tokensSince = (last: CallUsage, total: CallUsage): CallUsage => ({
+  inputTokens: costSinceLast(last.inputTokens, total.inputTokens),
+  outputTokens: costSinceLast(last.outputTokens, total.outputTokens),
+  cacheCreationInputTokens: costSinceLast(last.cacheCreationInputTokens, total.cacheCreationInputTokens),
+  cacheReadInputTokens: costSinceLast(last.cacheReadInputTokens, total.cacheReadInputTokens),
+})
+
+/** The tokens in the context after a message of the main agent; null for any other message. */
+function contextOf(message: SdkRecord): number | null {
+  if (message.type !== 'assistant' || typeof message.parent_tool_use_id === 'string' || !isRecord(message.message) || !isRecord(message.message.usage)) return null
+  const usage = message.message.usage
+  const tokens = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens) + count(usage.output_tokens)
+  return tokens === 0 ? null : tokens
+}
+
+/** The tokens a compaction left, when `message` says one was made; null for any other message. */
+function compactedTo(message: SdkRecord): number | null {
+  if (message.type !== 'system' || message.subtype !== 'compact_boundary') return null
+  return isRecord(message.compact_metadata) ? count(message.compact_metadata.post_tokens) : 0
+}
+
+export class AssistantChat {
+  private state: ChatState
+  private talk: Talk
+  /** The messages of the person under way or waiting. */
+  private messages = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private compaction: AbortController | null = null
+  private stopped = false
+
+  constructor(private readonly options: AssistantChatOptions) {
+    this.state = options.store.read()
+    this.talk = { conversation: this.state.conversation }
+    this.arm()
+  }
+
+  /** Whether the conversation is being compacted now: a message of the person waits for its end. */
+  get compacting(): boolean {
+    return this.compaction !== null
+  }
+
+  /** The person's message: the conversation it is written in goes on with it once what runs in the lane ended. */
+  message(wake: AssistantWake, text: string, onNew?: NewSessionListener): Promise<ChatAnswer> {
+    const talk = this.talk
+    this.messages += 1
+    return this.options.lane.run(async () => {
+      try {
+        return await this.answer(talk, wake, text, onNew)
+      } finally {
+        this.messages -= 1
+        this.arm()
+      }
+    })
+  }
+
+  /** The next message starts a new Session. What wakes said and the conversation was not told goes to the new one. */
+  newChat(): void {
+    this.compaction?.abort()
+    this.talk = { conversation: null }
+    this.save()
+    this.arm()
+  }
+
+  /** Something the Assistant said in the chat outside this conversation: told with the next message of the person. */
+  tell(news: ChatNews): void {
+    const all = [...this.state.news, news]
+    const over = Math.max(0, all.length - CHAT_NEWS_MAX)
+    this.state = { ...this.state, news: all.slice(over), newsLeftOut: this.state.newsLeftOut + over }
+    this.save()
+  }
+
+  /** Nothing starts any more, and nothing is written: another start of the Assistant may hold the file by then. */
+  stop(): void {
+    this.stopped = true
+    clearTimeout(this.timer)
+  }
+
+  private save(): void {
+    if (this.stopped) return
+    this.state = { ...this.state, conversation: this.talk.conversation }
+    try {
+      this.options.store.write(this.state)
+    } catch (error) {
+      this.options.log('[assistant] the state of the chat was not kept', error)
+    }
+  }
+
+  /** Changes the conversation of `talk`; the file follows while it is still the one of the chat. */
+  private change(talk: Talk, change: Partial<ChatConversation>): void {
+    if (talk.conversation === null) return
+    talk.conversation = { ...talk.conversation, ...change }
+    if (talk === this.talk) this.save()
+  }
+
+  private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
+    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false }
+    const resumed = talk.conversation !== null
+    const until = this.options.now() + this.options.timeLimitMs
+    const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
+    let last = await turn(resumed ? null : 'new')
+    if (resumed && this.untaken(last) && !isGone(last)) {
+      this.options.log(`[assistant] Claude Code did not take the message (${startupReasonOf(last.played) ?? last.played.end}): the conversation is resumed once more`)
+      last = await turn(null)
+    }
+    // A Claude Code worfy could not start says nothing of the conversation: it stays for the next message.
+    if (resumed && this.untaken(last) && last.played.end !== 'not-started') {
+      this.options.log('[assistant] the conversation of the chat could not be continued: a new Session starts')
+      last = await turn('lost')
+    }
+    if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
+    return last
+  }
+
+  /** Whether Claude Code ended by itself before it took the message, so the message may go again. */
+  private untaken({ began, played }: Turn): boolean {
+    return !began && ENDED_BY_ITSELF.has(played.end)
+  }
+
+  /** One Claude Code with the person's message: `start` says a new Session's, null the conversation's own. */
+  private async turn(talk: Talk, wake: AssistantWake, text: string, start: ChatPromptInput['start'], until: number, onNew: NewSessionListener | undefined): Promise<Turn> {
+    const { options } = this
+    const before = start === null ? talk.conversation : null
+    const sessionId = before?.sessionId ?? options.newId()
+    const { news, newsLeftOut } = this.state
+    let began = false
+    let told = false
+    let compacted = false
+    let known: Record<string, string> = {}
+    const tookIt = (): void => {
+      if (told) return
+      told = true
+      // Those that came during the answer stay for the next message.
+      if (talk === this.talk) this.state = { ...this.state, news: this.state.news.filter((each) => !news.includes(each)), newsLeftOut: this.state.newsLeftOut - newsLeftOut }
+      this.change(talk, { memory: compacted ? null : known })
+    }
+    const played = await options.lane.play(
+      () => {
+        const memory = options.memory()
+        known = memoryDigests(memory)
+        const told = before?.memory ?? null
+        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: told === null ? { whole: memory } : { changes: memoryChanges(memory, told) }, start })
+        return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new' }, prompt)
+      },
+      {
+        label: 'the Session of the chat',
+        // What is left of it; a clock set back does not make it longer.
+        timeLimitMs: Math.min(options.timeLimitMs, Math.max(0, until - options.now())),
+        exitMs: CHAT_EXIT_MS,
+        onMessage: (message) => {
+          if (message.type === 'system' && message.subtype === 'init' && !began) {
+            began = true
+            const id = typeof message.session_id === 'string' ? message.session_id : sessionId
+            talk.conversation = { ...(before ?? { spent: { costUsd: 0, usage: NO_USAGE }, contextTokens: 0, memory: null }), sessionId: id, lastMessageAt: wake.at, compacted: false }
+            if (talk === this.talk) this.save()
+            if (start !== null) onNew?.({ lost: start === 'lost' })
+          }
+          const left = compactedTo(message)
+          if (left !== null) {
+            // Claude Code compacted a full context by itself: the memory it was told is a summary's words now.
+            compacted = true
+            this.change(talk, { contextTokens: left, memory: null })
+          }
+          const context = contextOf(message)
+          if (context === null) return
+          this.change(talk, { contextTokens: context })
+          tookIt()
+        },
+      },
+    )
+    return { sessionId: talk.conversation?.sessionId ?? sessionId, began, played }
+  }
+
+  /** Notes a call of the conversation at what it cost since the last one. */
+  private note(talk: Talk, { played, began }: { played: Played; began: boolean }, call: Pick<UsageCallInput, 'kind' | 'wakeId'>): void {
+    let usage = NO_USAGE
+    let costUsd = 0
+    const spent = began ? talk.conversation?.spent : undefined
+    if (played.result !== null) {
+      const { event, raw } = played.result
+      const total = totalTokens(raw)
+      usage = total === null ? event.usage : tokensSince(spent?.usage ?? NO_USAGE, total)
+      costUsd = costSinceLast(spent?.costUsd, event.costUsd)
+      // A result that names no totals (a refused start) leaves the last ones.
+      if (spent !== undefined && (total !== null || event.costUsd > 0)) this.change(talk, { spent: { costUsd: event.costUsd > 0 ? event.costUsd : spent.costUsd, usage: total ?? spent.usage } })
+    }
+    try {
+      this.options.ledger.noteCall({ ...call, source: null, model: played.model, usage, costUsd })
+    } catch (error) {
+      this.options.log('[assistant] the usage ledger could not note a call of the chat', error)
+    }
+  }
+
+  /** Whether the compaction of this pause may go by the conversation and the clock: `wait` ms to the next look, or null for never. */
+  private due(): { now: true } | { now: false; wait: number | null } {
+    const { conversation } = this.talk
+    if (this.stopped || conversation === null || conversation.compacted || conversation.contextTokens < CHAT_COMPACT_MIN_TOKENS) return { now: false, wait: null }
+    const pause = this.options.now() - conversation.lastMessageAt
+    if (pause >= CHAT_CACHE_MS) return { now: false, wait: null }
+    // A message of the person is a new pause; the Limits may let go within the hour.
+    if (pause >= CHAT_COMPACT_AFTER_MS) return this.messages === 0 && this.options.mayCompact() ? { now: true } : { now: false, wait: LOOK_MS }
+    return { now: false, wait: Math.min(CHAT_COMPACT_AFTER_MS - pause, LOOK_MS) }
+  }
+
+  /** Looks at the clock again once the compaction may be due. */
+  private arm(): void {
+    clearTimeout(this.timer)
+    const due = this.due()
+    if (!due.now && due.wait === null) return
+    this.timer = setTimeout(() => this.look(), due.now ? 0 : (due.wait ?? 0))
+    this.timer.unref?.()
+  }
+
+  private look(): void {
+    if (!this.due().now) return this.arm()
+    void this.options.lane
+      .run(() => this.compact())
+      .catch((error: unknown) => this.options.log('[assistant] the compaction of the chat broke', error))
+      .finally(() => this.arm())
+  }
+
+  /** The one compaction of this pause; asked again here, as what ran in the lane before it took its time. */
+  private async compact(): Promise<void> {
+    const { options, talk } = this
+    const { conversation } = talk
+    if (conversation === null || !this.due().now) return
+    const wakeId = `chat-compact-${options.newId()}`
+    // Kept before it starts: a worfy that ends during it does not begin another.
+    this.change(talk, { compacted: true })
+    options.ledger.noteWake(wakeId, false)
+    const compaction = new AbortController()
+    this.compaction = compaction
+    options.changed()
+    let done = false
+    let began = false
+    try {
+      const played = await options.lane.play(() => options.start({ sessionId: conversation.sessionId, wakeId, chat: 'resume' }, COMPACT_PROMPT), {
+        label: 'the compaction of the chat',
+        timeLimitMs: CHAT_COMPACT_TIME_LIMIT_MS,
+        exitMs: CHAT_EXIT_MS,
+        signal: compaction.signal,
+        onMessage: (message) => {
+          if (message.type === 'system') began = true
+          const left = compactedTo(message)
+          if (left === null) return
+          done = true
+          this.change(talk, { contextTokens: left, memory: null })
+        },
+      })
+      if (played.end !== 'not-started') this.note(talk, { played, began }, { kind: 'wake', wakeId })
+      if (!done && played.end !== 'dropped') options.log(`[assistant] the chat was not compacted (${played.result?.event.text ?? played.end}); it goes on as it is`)
+    } finally {
+      this.compaction = null
+      options.changed()
+    }
+  }
+}

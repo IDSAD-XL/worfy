@@ -30,7 +30,8 @@ describe('prewarmOptions', () => {
 
   it('drops the API keys of the environment: Claude Code signs in by subscription', () => {
     const options = prewarmOptions({ env: ENV, runtime: DEV })
-    expect(options.env).toEqual({ HOME: '/Users/someone', PATH: '/usr/bin:/bin' })
+    // And `@path` on the screen or in a command stays text (worfy-polish ticket 371).
+    expect(options.env).toEqual({ HOME: '/Users/someone', PATH: '/usr/bin:/bin', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
     expect(ENV.ANTHROPIC_API_KEY).toBe('sk-ant-made-up') // the input is not changed
   })
 
