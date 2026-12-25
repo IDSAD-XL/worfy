@@ -22,11 +22,53 @@ Test не даёт gh и git дойти до github.com.
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления.
-- [ ] git, gh, jq и node без ответа за отведённое время — `unknown`, и First run из-за них не открывается; test с программой, которая не отвечает, для git и node.
-- [ ] Прежние test-ы First run, Health, Run wave и Results зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 7 changed test files: exit 0; the new tests red without the fix · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
+- [x] git, gh, jq и node без ответа за отведённое время — `unknown`, и First run из-за них не открывается; test с программой, которая не отвечает, для git и node.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/first-run-checks.test.ts` exit 0 · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
+- [x] Прежние test-ы First run, Health, Run wave и Results зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 60 test files of the touched modules: exit 0; 23 mutants red, `pnpm typecheck` exit 0 · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/first-run/`, `src/main/ipc/first-run.ts`, `harness/bin/machine-check`, `src/main/actions/launch.ts`, `src/main/results/`
+
+## Итог
+
+Подтвердились все пять пунктов: для каждого есть test, красный без исправления. Ветка стоит на Ticket-е 436.
+
+**1. `gh auth status` без ответа**
+
+- Строка GitHub accounts — `unknown`, «Couldn't check: gh did not answer within 15 s», без «Sign in…» и без команды. Это правило действует и тогда, когда gh завершён сигналом или выдал слишком много текста: про вход и тогда ничего не известно.
+- `harness/bin/machine-check` печатает ту же строку.
+- Строка проверяется снова, когда окно получает focus, если она не в `ok` и ей больше 5 минут (`ghAuthCheck`, `src/main/ipc/first-run.ts`).
+
+**2. «Limits from terminal»**
+
+- Проверка смотрит все аккаунты Claude Code, папка которых есть, и называет по имени каждый, где нет bridge. При одном аккаунте текст прежний.
+- «Set up…» читает список аккаунтов при каждом клике.
+- Если хотя бы одному аккаунту bridge поставить нельзя, кнопки нет: действие тогда не пишет никому.
+
+**3. Run wave**
+
+- Повторный запуск отказан с причиной: Wave отправляется, стоит в очереди или идёт. Идёт она, пока жив её turn или её фоновые задачи. Command palette вызывает тот же метод.
+- Память о Wave хранит новый `src/main/actions/sent-waves.ts`, а не запись Binding, как у PR follow: Binding остаётся после удаления из очереди, и его перезаписывает следующая Wave.
+- Wave, которая кончилась или была убрана из очереди, ничего не держит. Autopilot не изменён.
+- Предел: «continue» для Wave без фоновых задач считается другим сообщением, и следующий клик пройдёт. После restart worfy о Wave не помнит.
+- `test/e2e/ship-ticket.spec.ts` ждал, что второй клик встанет в очередь; теперь ждёт отказа. Локально e2e не запускался.
+
+**4. Results**
+
+- Прочитанные stories остаются в памяти, только пока за Project-ом следит окно. Остальные caches этого чтения не хранят старое: времена commit-ов лежат по SHA, списки папок каждое чтение пишет заново.
+
+**5. git, gh, jq и node без ответа**
+
+- `runTool` отдаёт `timedOut`, строка — `unknown` без «Reinstall it», и First run из-за неё не открывается. Инструмент, которого нет или который ответил ошибкой, остался красным.
+- Следствие: `unknown` не мешает шагу 1 Getting started, как и у других строк (`firstRunPasses`, `src/main/getting-started/progress.ts`). Раньше timeout git или node этот шаг задерживал.
+
+Не тронуто: окно First run и sidebar сами добавляют «Couldn't check:» к тексту, который уже с него начинается (`src/renderer/shell/FirstRunChecks.tsx`, `src/renderer/shell/Sidebar.tsx`), поэтому слова видны дважды. Так было и раньше у timeout GitHub; файлы вне Ticket-а.
+
+Проверено: изменённые test-файлы с `--repeats 9`, test-файлы затронутых модулей по одному, `pnpm typecheck`, eslint на изменённых файлах; 23 mutant-а красные.
+
+Не проверялись окно Electron, e2e, настоящие gh, claude и codex и Windows; gate fast не запускался, полный run делает CI.
