@@ -173,7 +173,7 @@ describe('Session queue', () => {
     h.session.send('then the docs')
     h.session.send('save docs/product', [], { beside: true })
     h.session.send('Update', [], { own: true, update: '0.8.0' })
-    expect(h.session.queuedMarks()).toEqual([{ own: true }, { own: true }, {}, {}, { own: true }, { own: true, update: '0.8.0' }])
+    expect(h.session.queuedMarks().map(({ own, update }) => ({ own, update }))).toEqual([{ own: true }, { own: true }, {}, {}, { own: true }, { own: true, update: '0.8.0' }])
     await vi.waitFor(() => expect(h.results()).toHaveLength(7))
     await idle(h.session)
     expect(own()).toEqual(['continue: true', 'then the docs: true', 'continue, queued: true', 'next Wave: undefined', 'then the docs: undefined', 'save docs/product: true', 'Update: true'])

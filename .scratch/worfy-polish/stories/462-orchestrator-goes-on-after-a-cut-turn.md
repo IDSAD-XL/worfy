@@ -41,7 +41,7 @@ Code: `src/main/agent/continuity.ts:299-300` · key lines: 299, 300
 
 ## 4. Что занимает место Wave, а что нет
 
-Code: `src/main/agent/app-orchestrators.ts:599-611` · key lines: 600, 602, 606, 609
+Code: `src/main/agent/app-orchestrators.ts:601-613` · key lines: 602, 604, 608, 611
 
 ```ts
     if (working) {
@@ -67,7 +67,7 @@ Code: `src/main/agent/app-orchestrators.ts:599-611` · key lines: 600, 602, 606,
 
 ## 5. Сообщение человека, которое ещё ждёт в очереди
 
-Code: `src/main/agent/continuity.ts:608-623` · key lines: 614, 615, 616, 617, 620, 621
+Code: `src/main/agent/continuity.ts:614-629` · key lines: 620, 621, 623, 627, 628, 629
 
 ```ts
   queueChanged(projectId: string): boolean {
@@ -75,26 +75,45 @@ Code: `src/main/agent/continuity.ts:608-623` · key lines: 614, 615, 616, 617, 6
     const ours = (each: { projectId: string }): boolean => each.projectId === projectId
     try {
       const kept = wave?.held?.().find(ours)
-      if (this.deps.outrun?.(projectId) === true) {
+      if (this.deps.behind?.(projectId) === 'message') {
         if (kept === undefined || kept.settled === true || !this.held.some((each) => ours(each) && each.nodeId === '')) return false
         wave?.settle?.(projectId)
         this.outrun.add(projectId)
+        if (this.outrunTold.get(projectId) !== kept.at) this.deps.tell?.(projectId, `worfy: "continue ${kept.epic}" waits for the message in the queue: sending it takes the place of the continue, removing it lets the Epic go on`)
+        this.outrunTold.set(projectId, kept.at)
         return false
       }
       if (!this.outrun.delete(projectId) || kept?.settled !== true) return false
       wave?.hold?.({ ...kept, settled: undefined })
       return true
-    } catch (error) {
-      this.log(`worfy: the Wave of ${projectId} could not be kept by what waits in the queue of its Orchestrator: ${messageOf(error)}`)
 ```
 
-- Что делает: пока в очереди ждёт чужое сообщение, Wave держится, а в файле помечена снятой. Сообщение убрали — пометка снята, и вызов отвечает `true`: Wave можно отправлять. Сообщение ушло — его `prompt` снимает Wave насовсем.
+- Что делает: пока в очереди ждёт чужое сообщение, Wave держится, а в файле помечена снятой. Сообщение убрали — пометка снята, и вызов отвечает `true`: Wave можно отправлять. Сообщение ушло — его `prompt` снимает Wave насовсем. Чат говорит об этом один раз на Wave.
 - Почему здесь: у сообщения в очереди события `prompt` ещё нет, и раздел 4 о нём не знает. Снять Wave сразу нельзя: человек может передумать и убрать сообщение.
 - Без него: ход идёт, человек пишет «Stop the Epic», паузу снимают до конца хода, и «continue <epic>» уходит вслед за его сообщением.
 - Требование: [Что происходит и что делаем](../issues/462-orchestrator-goes-on-after-a-cut-turn.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: worfy упал, пока сообщение ждало, а после старта человек его убрал: Epic сам не продолжится. Из двух ошибок выбрана безопасная.
 
-## 6. Исключение: слово более нового Update
+## 6. Старая записка в удержанной очереди
+
+Code: `src/main/agent/app-orchestrators.ts:630-635` · key lines: 633, 634
+
+```ts
+    behind: (projectId) => {
+      const session = sharedOrchestrators().liveSession(projectId)
+      const queue = session?.queuedMarks() ?? []
+      if (queue.some((each) => !(each.held && stood.get(projectId)?.has(each.id) === true) && !carriesOn(projectId, each))) return 'message'
+      return queue.some((each) => each.held) && (session?.state === 'busy' || session?.state === 'needs_permission') ? 'turn' : null
+    },
+```
+
+- Что делает: сообщения, которые стояли удержанными, когда Update отпустил Wave (`stood`), её не держат. Если очередь удержана и идёт ход, Wave ждёт его конца.
+- Почему здесь: только сборка приложения знает и очередь Session, и момент, когда Wave отпущена.
+- Без него: записка, забытая после Interrupt, держит Epic молча, а «continue <epic>», посланное во время хода, ложится за ней в удержанную очередь.
+- Требование: [Что происходит и что делаем](../issues/462-orchestrator-goes-on-after-a-cut-turn.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: сообщение, которое в тот момент ждало конца хода и не было удержано, Wave держит: оно уйдёт само, раньше Epic-а. С Interrupt проверено только на Claude.
+
+## 7. Исключение: слово более нового Update
 
 Code: `src/main/agent/app-orchestrators.ts:578-579` · key lines: 579
 
@@ -109,9 +128,9 @@ Code: `src/main/agent/app-orchestrators.ts:578-579` · key lines: 579
 - Требование: [Что происходит и что делаем](../issues/462-orchestrator-goes-on-after-a-cut-turn.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: не записаны.
 
-## 7. Новая Wave не наследует отказ старой
+## 8. Новая Wave не наследует отказ старой
 
-Code: `src/main/agent/app-orchestrators.ts:744-749` · key lines: 746
+Code: `src/main/agent/app-orchestrators.ts:754-759` · key lines: 756
 
 ```ts
       .then(async () => {
@@ -119,7 +138,7 @@ Code: `src/main/agent/app-orchestrators.ts:744-749` · key lines: 746
         ledElsewhere.delete(projectId)
         finishing.add(projectId)
         report(await continuity.goOn(projectId))
-      })
+        // One held here before takes this one up; what held it may be older than this one.
 ```
 
 - Что делает: Update отпустил Wave, и то, что человек делал раньше, её уже не держит. Сообщение, которое ещё ждёт в очереди, держит.
@@ -128,10 +147,10 @@ Code: `src/main/agent/app-orchestrators.ts:744-749` · key lines: 746
 - Требование: [Что происходит и что делаем](../issues/462-orchestrator-goes-on-after-a-cut-turn.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: не записаны.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/contract/masking-unreadable.test.ts test/unit/agent-queue.test.ts --repeats 9`: exit 0. На упрощённой версии красные 10 test-ов, на базе 9.
-- Mutant-ы: 18 в первом раунде и 22 (21 красный, один ничего не меняет) после review.
+- Mutant-ы: 18 в первом раунде и 22 (21 красный, один ничего не меняет) и 12 красных во втором раунде после review.
 - 201 test-файлов вокруг изменённых модулей, typecheck, eslint изменённых файлов: exit 0.
 
 ## Проверить себя
@@ -142,8 +161,8 @@ Code: `src/main/agent/app-orchestrators.ts:744-749` · key lines: 746
 
 ### 2. Orchestrator ждал Limits, его удержанную очередь вернули. Почему ожидание начинается снова?
 Ответ: `worked` ставят только сообщение или ход. Удержанная очередь не отправляет ничего.
-Строки: `src/main/agent/app-orchestrators.ts:599-611`
+Строки: `src/main/agent/app-orchestrators.ts:601-613`
 
 ### 3. Человек написал сообщение во время хода, паузу сняли, потом он убрал его из очереди. Уйдёт ли «continue <epic>»?
 Ответ: да, сразу после этого. Пока сообщение ждало, Wave держалась, а не снималась.
-Строки: `src/main/agent/continuity.ts:608-623`
+Строки: `src/main/agent/continuity.ts:614-629`

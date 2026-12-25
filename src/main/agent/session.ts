@@ -164,7 +164,7 @@ import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
-import { MessageQueue, promptMarks, type PromptMarks, type QueueEntry } from './queue'
+import { MessageQueue, promptMarks, type QueuedMarks, type QueueEntry } from './queue'
 import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
@@ -667,8 +667,8 @@ export class Session {
     return this.queue.snapshot()
   }
 
-  /** What the `prompt` event of each queued message will say, oldest first. */
-  queuedMarks(): PromptMarks[] {
+  /** Each queued message, oldest first: whether it is held, and what its `prompt` event will say. */
+  queuedMarks(): QueuedMarks[] {
     return this.queue.marks
   }
 

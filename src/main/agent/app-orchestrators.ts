@@ -577,6 +577,8 @@ export async function continueAfterRestart(): Promise<void> {
    */
   const carriesOn = (projectId: string, { own, update }: PromptMarks): boolean =>
     own === true && (update === undefined || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
+  /** The messages that stood held in the queue of a Project's Orchestrator when its Wave was let go: older than the Wave, they are no answer to it. */
+  const stood = new Map<string, ReadonlySet<string>>()
   const settleHeldWave = (projectId: string): void => {
     try {
       settleWave(updateStateFile(), projectId)
@@ -625,7 +627,14 @@ export async function continueAfterRestart(): Promise<void> {
       const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
       return node !== undefined && readOrchestratorData(node.data).sessionId === sessionId
     },
-    outrun: (projectId) => sharedOrchestrators().liveSession(projectId)?.queuedMarks().some((marks) => !carriesOn(projectId, marks)) === true,
+    behind: (projectId) => {
+      const session = sharedOrchestrators().liveSession(projectId)
+      const queue = session?.queuedMarks() ?? []
+      if (queue.some((each) => !(each.held && stood.get(projectId)?.has(each.id) === true) && !carriesOn(projectId, each))) return 'message'
+      return queue.some((each) => each.held) && (session?.state === 'busy' || session?.state === 'needs_permission') ? 'turn' : null
+    },
+    // Not from within the event of the queue.
+    tell: (projectId, line) => queueMicrotask(() => sharedOrchestrators().liveSession(projectId)?.notice(line)),
     hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
     release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
@@ -739,6 +748,7 @@ export async function continueAfterRestart(): Promise<void> {
   goOnWithWave = (projectId) => {
     working += 1
     if (followed.length === 0) followed = follow()
+    stood.set(projectId, new Set((sharedOrchestrators().liveSession(projectId)?.queuedMarks() ?? []).filter((each) => each.held).map((each) => each.id)))
     void ran
       .catch(() => undefined)
       .then(async () => {
@@ -746,6 +756,8 @@ export async function continueAfterRestart(): Promise<void> {
         ledElsewhere.delete(projectId)
         finishing.add(projectId)
         report(await continuity.goOn(projectId))
+        // One held here before takes this one up; what held it may be older than this one.
+        lift(projectId)
       })
       .catch((error: unknown) => console.error(`[continuity] the Orchestrator of ${projectId} does not go on without the Update`, error))
       .finally(settle)

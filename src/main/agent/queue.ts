@@ -39,6 +39,11 @@ export type PromptMarks = Pick<Extract<AgentEvent, { type: 'prompt' }>, 'own' | 
 export const promptMarks = ({ own, beside, run, asked, update }: MessageMarks): PromptMarks =>
   (own === true || beside === true) && run === undefined && asked !== true ? { own: true, ...(update === undefined ? {} : { update }) } : {}
 
+export interface QueuedMarks extends PromptMarks {
+  id: string
+  held: boolean
+}
+
 /** A message in the queue, as it will be sent. */
 export interface QueueEntry extends MessageMarks {
   id: string
@@ -69,9 +74,10 @@ export class MessageQueue {
     return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), paused: this.held }
   }
 
-  /** What the `prompt` event of each message will say, oldest first. */
-  get marks(): PromptMarks[] {
-    return this.items.map(promptMarks)
+  /** Each message, oldest first: whether it is held, and what its `prompt` event will say. */
+  get marks(): QueuedMarks[] {
+    const held = this.heldIds()
+    return this.items.map((item) => ({ id: item.id, held: held.has(item.id), ...promptMarks(item) }))
   }
 
   /** Puts a message at the end of the queue. */

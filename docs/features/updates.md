@@ -145,7 +145,8 @@ continuations come within the hour (see [Sessions](sessions.md)). In a [paused
 Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user
 works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. A message of the
 user that still waits in the queue holds the continue back, after the lift too: once it goes, the continue is not sent; once
-the user takes it out of the queue, the continue goes. When worfy goes down while that message waits, the next start gives the message back and
+the user takes it out of the queue, the continue goes. The chat says so once. An old message that stood in the held queue before
+the continue came to wait does not hold it: the continue goes past it, after the turn that runs. When worfy goes down while that message waits, the next start gives the message back and
 sends no continue. What worfy sends there by itself is no such work: the message about the turn cut off, the queue behind it, the
 "continue" of Auto-continue, and the request to save `docs/product` or the edits of the Epic overview.
 So a pause pressed again right after them only holds the continue until the next lift, and when worfy goes down before the
