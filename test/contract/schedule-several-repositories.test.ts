@@ -17,6 +17,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openScheduleApproval } from '../../src/main/schedules/approval'
+import { ServerFailed } from '../../src/main/schedules/reach'
 import { schedulePlace, severalWorktrees, type ListedRepositories } from '../../src/main/schedules/repositories'
 import { gitRun, gitWorktrees, removeKeptWorktree, ScheduledRuns, type RunSession, type RunSessionStart, type RunStarted } from '../../src/main/schedules/run'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -43,6 +44,8 @@ let paused: number
 let starts: RunSessionStart[]
 let session: FakeSession
 let gitCalls: string[][]
+/** The repositories whose fetch fails, and with what. */
+let failing: Map<string, Error>
 
 class FakeSession implements RunSession {
   readonly nodeId = 'node-1'
@@ -97,6 +100,7 @@ beforeEach(() => {
   starts = []
   session = new FakeSession()
   gitCalls = []
+  failing = new Map()
 })
 
 afterEach(() => {
@@ -134,7 +138,14 @@ const store = {
 }
 
 function runs(vendor: VendorId = 'claude'): ScheduledRuns {
-  const made = worktrees()
+  const real = worktrees()
+  const made: typeof real = {
+    ...real,
+    startOf: (root) => {
+      const failure = failing.get(root)
+      return failure === undefined ? real.startOf(root) : Promise.reject(failure)
+    },
+  }
   return new ScheduledRuns({
     store: { ...store, get: () => schedule(vendor) },
     project: () => ({ name: 'shop', root: project }),
@@ -142,6 +153,8 @@ function runs(vendor: VendorId = 'claude'): ScheduledRuns {
     consentHolds: () => true,
     mayStart: () => ({ ok: true }),
     worktrees: made,
+    // The `worktree.base` of such a Project is no branch of each repository: each keeps its own default one (worfy-polish 430).
+    baseBranch: () => Promise.resolve('main'),
     several: severalWorktrees({ git: made, listed: () => Promise.resolve(listed) }),
     worktreeInUse: () => Promise.resolve(null),
     approval: ({ root, worktree, run, repositories }) =>
@@ -216,6 +229,22 @@ describe('the worktrees of a run over several repositories', () => {
     expect(git(api, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
     expect(git(web, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('develop')
     expect(lines.get(line.id)).toEqual(line)
+  })
+
+  it('the branch the Profile names is none of theirs: each starts from its own default branch, and the line names none (worfy-polish 430)', async () => {
+    git(join(scratch, 'origin-apps-web'), 'branch', 'main', 'HEAD~1')
+    const { line } = await start()
+    expect(line.baseBranch).toBeUndefined()
+    expect(line.repositories?.map(({ base }) => base)).toEqual(['origin-api', 'origin-apps-web'].map((origin) => git(join(scratch, origin), 'rev-parse', 'HEAD')))
+  })
+
+  it('a failure of the server of one is the server\'s, unless another repository fails by itself: that one is named (worfy-polish 430)', async () => {
+    failing.set(web, new ServerFailed('develop could not be fetched from origin: 503'))
+    expect((await start()).line.outcome).toEqual({ kind: 'error', reason: 'The worktrees could not be made: apps/web: develop could not be fetched from origin: 503', server: true })
+    failing.set(api, new ServerFailed('main could not be fetched from origin: 503'))
+    expect((await start()).line.outcome).toMatchObject({ server: true })
+    failing.set(web, new Error('develop could not be fetched from origin: 403'))
+    expect((await start()).line.outcome).toEqual({ kind: 'error', reason: 'The worktrees could not be made: apps/web: develop could not be fetched from origin: 403' })
   })
 
   it('a branch taken in one repository is taken for all, and stays as it was', async () => {

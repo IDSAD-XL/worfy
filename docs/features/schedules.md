@@ -62,7 +62,10 @@ New schedule and Edit open the same editor. It works with the Assistant turned o
   such a Project [over several](#a-project-over-several-repositories) a line says where a run goes, "Runs in: api,
   apps/web"; a run takes all of them, so there is nothing to choose. In any other Project the reason stands under the
   field, and Accept is inactive.
-- **Vendor**: Claude Code or Codex.
+- **Vendor**: Claude Code or Codex. With Codex a line under the field says: "A run on Codex calls MCP
+  tools without asking, also of integrations “Available to Autopilot”." It is a text only: it asks nothing, and holds neither
+  Accept nor a run. To keep an Integration out of a run, turn that switch off for it
+  ([Integrations](integrations.md)).
 - **Model**: the exact model id, typed. Accept consents to this id.
 - **Prompt**: the exact text each run's Session gets as its first message, in a monospace field, up to 20 000
   characters. Nothing trims or changes it. It calls a skill of the Project by its name, `/human-review`. When the Vendor is
@@ -105,8 +108,8 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
 change any field on the card and press Accept; Edit… opens the editor with what is filled in on the card, a field that is
 not right yet and its error too. main gives the Assistant the names of the Project's own skills, so it writes
-`/human-review` into the prompt, not a path to a file; the card on Codex has the same line as the editor. A change of a Schedule,
-and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
+`/human-review` into the prompt, not a path to a file; the card on Codex has the same two lines as the editor, and so does
+a change that needs a new Accept. A change of a Schedule, and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
 An inactive Accept of a card says why above the buttons, as in the editor, and a card whose Accept gives consent has the
 line "Runs in:" for a Project over several repositories. A Schedule the user could not accept, in a Project where a run
 finds no git repository or not each one its Profile names, or with no dates left, never becomes a card: the Assistant's
@@ -233,19 +236,32 @@ the Limits. The model of a Codex Schedule must be one that a live Codex Session 
 run is "Skipped: model not available"; while no Codex Session runs there is no list, and the id is taken as recorded.
 The model of a Claude Code Schedule is taken as recorded: Claude Code lists its aliases (opus, sonnet), not every id it
 runs.
-Then it fetches the default branch and makes a worktree on a new branch:
+Then it fetches the branch it starts from and makes a worktree on a new one. In a Project of one repository it starts from the
+branch its Profile names (`worktree.base`), else from the default branch:
 
 - the branch `schedule/<slug>/<YYYY-MM-DD-HHmm>`, the date in the rule's time zone;
 - the folder `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, with `-2`, `-3` for a name already taken;
 - the base `origin/<default branch>`, the branch that `origin/HEAD` names in your clone. When the fetch of it fails, worfy asks
-  the server once more. A branch the server no longer has (`main` renamed to `trunk`) gives way to the server's default
+  the server once more. A default branch the server no longer has (`main` renamed to `trunk`) gives way to the server's default
   branch now, and a branch it still has is fetched again; your `origin/HEAD` and the settings of the repository stay as they
-  are. When the server cannot be reached, and in a repository without an `origin`, the base is the local default branch and
-  the line says "offline". When the server is there but refuses, or the second fetch fails, the run is an Error that names
-  the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
+  are. When the server cannot be reached, and in a repository without an `origin`, the base is the local branch and
+  the line says "offline". When the server is there but refuses or [fails](#timing), or the second fetch fails, the run is an
+  Error that names the branch. All of this takes little over three minutes at most. Two refusals still read as "offline": one of a server
   behind a proxy, and one of a server whose ssh alias stands only in a config file that your own `core.sshCommand` names
-  (`ssh -F`). A run does not read the base
-  branch of the Profile (`worktree.base`).
+  (`ssh -F`);
+- the fetch writes `origin/<branch>` of your clone, also in a clone made with `--depth` or `--single-branch`, which would leave
+  an old commit there. When another fetch holds that name at the same moment, worfy fetches again and takes the commit the
+  server names;
+- with `worktree.base` in the Profile, everything above goes for that branch, `origin/develop` and `develop` alike, and no
+  other takes its place: a branch the server does not have is the Error "origin has no branch develop, which worktree.base
+  of the Profile names". worfy reads the Profile at each start, so a Schedule accepted earlier follows it too. A Project
+  without a Profile, or with one that names no branch, starts from the default branch; a Profile that is there and cannot be
+  read is an Error. A push of the run to that branch is refused at once, as one to the default branch is. In a Project
+  [over several repositories](#a-project-over-several-repositories) `worktree.base` is not read.
+- `upstream/dev` in `worktree.base`, in a clone with a remote `upstream`, is `dev` of that remote, unless `origin` has a branch
+  with the whole name `upstream/dev`: that one goes first. When `origin` does not answer, it goes first only where your clone
+  has it. Offline, `dev` of `upstream` is the last one fetched, never your own local `dev`. The run may push to `dev` of no
+  remote.
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
@@ -343,7 +359,8 @@ run takes again at its start: a repository that is gone by then makes the run an
 - **A worktree in each.** `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` is then a plain folder, and the
   worktree of the repository `apps/web` lies in it at `apps/web`. The Session starts in the plain folder, so the
   neighbours lie side by side as in the Project. The branch has one name in all repositories, and a name taken in one of
-  them gets `-2` in all. The base, the fetch and "offline" are each repository's own; the line says "offline" when one is.
+  them gets `-2` in all. The base (the default branch of each, not `worktree.base` of the Profile), the fetch and
+  "offline" are each repository's own; the line says "offline" when one is.
 - **All or nothing.** When one repository fails, no run starts, the worktrees and branches already made for it go, and the
   line is an Error that names the repository. A repository outside the Project's folder, behind a link, inside another one
   of the list or listed twice is refused in the same way. A Profile that names no repository is "Project not found" and
@@ -444,6 +461,13 @@ in the History, the notification, and a search for `owner/name#41` lead to it.
 - Three runs in a row that end Error or Timed out pause the Schedule "after 3 failed runs". Done, Needs you and
   Interrupted end the row; Skipped and Missed lines neither count nor end it. Resume starts the count anew: the runs
   that ended before it no longer count.
+- **A failure of the git server is none of the three.** It is an Error in the History, with its reason and a notification, but
+  it neither counts nor ends the row, so an hourly Schedule goes on by itself once the server is back. A failure is an
+  answer of 5xx or 429, or a connection the server breaks, by the words of git. A refusal counts: no rights, no such
+  repository, a host key that does not fit. So does what worfy cannot tell for sure: an expired certificate, a failure the
+  server puts in other words, and a git command that worfy stopped at its limit while it said nothing. That may be a silent
+  server, and as well a credential helper or an ssh agent that waits for you, which does not pass by itself. In a Project
+  over several repositories a repository that fails for another reason makes the run count.
 - A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
   "Skipped: Project is paused". Run now goes.
 - While a run goes, worfy keeps the Machine from sleeping; between runs it does not.
@@ -528,9 +552,11 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
 | The worktree (of several repositories: any of them) or the Session failed to start | The worktrees already made go | Error (the reason) | — | Yes |
 | Three failures in a row | The Schedule pauses | — | Yes | Yes |
-| The server of `origin` cannot be reached | The worktree starts from the local default branch | The line says "offline" | — | — |
-| The default branch was renamed on the server | The worktree starts from the new one | — | — | — |
-| The server is there, but the default branch could not be fetched | No run | Error (the branch and git's reason) | — | Yes |
+| The server of `origin` cannot be reached | The worktree starts from the local branch | The line says "offline" | — | — |
+| The default branch was renamed on the server, and the Profile names none | The worktree starts from the new one | — | — | — |
+| The branch of the Profile (`worktree.base`) is not on the server | No run | Error (the branch) | — | Yes |
+| The server refuses the branch | No run | Error (the branch and git's reason) | — | Yes |
+| The server fails | No run; none of the three failures | Error (the branch and git's reason) | — | Yes |
 
 Notes on the table:
 
@@ -603,6 +629,8 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
+| The branch the Profile names; whether the server of `origin` is there, and whether it failed | `readBaseBranch` and `basePlaces` in `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
+| The line on MCP tools of a run on Codex | `codexToolsLine` in `src/shared/schedules/acceptance.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
 | The run's approval policy, its push and its other writes to GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` in `src/main/agent/product-guard.ts`; on Codex `harness/hooks/guard.mjs` with `harness/lib/scheduled-run-command.mjs` |
 | The review drafts of a run: what it may name, the limit of 10, their end | `src/main/schedules/reviews.ts`; the drafts themselves — `startForRun` of `src/main/github/pr-review-draft.ts`, `src/main/github/pr-review-agent.ts` |
@@ -620,7 +648,8 @@ Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outc
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/unit/scheduled-rule-build.test.ts`,
 `test/contract/scheduled-run-writes.test.ts`, `test/contract/schedule-accept-place.test.ts`,
-`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
+`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-base-branch.test.ts`, `test/unit/schedule-reach.test.ts`,
+`test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
 `test/contract/schedule-tray-wiring.test.ts`, `test/contract/schedule-review-drafts.test.ts`,

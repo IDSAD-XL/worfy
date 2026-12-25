@@ -4,7 +4,7 @@
 // (src/main/mcp/app-server.ts). What a Project needs for a Schedule is projectRefusal alone, over main's look at its folder
 // (schedulePlace, src/main/schedules/repositories.ts; worfy-polish ticket 343): the look a run takes at its start.
 // codexSkillsLine is no refusal: it tells of a Schedule on Codex whose prompt names a skill Codex does not get
-// (worfy-polish ticket 369).
+// (worfy-polish ticket 369). Nor is codexToolsLine: it says what every run on Codex may do (worfy-polish ticket 430).
 import type { ScheduleFields } from './schedule'
 
 /**
@@ -73,6 +73,14 @@ export function codexSkillsLine({ vendor, prompt }: Pick<ScheduleFields, 'vendor
   const called = new Set(prompt.match(/(?<![\w./-])\/[A-Za-z0-9][\w-]*(?![\w/-])/g))
   const missing = (place.skills ?? []).map((name) => `/${name}`).filter((name) => called.has(name))
   return missing.length === 0 ? null : `A run on Codex does not have ${missing.join(' and ')}: choose Claude Code to use the project's own skills.`
+}
+
+/**
+ * What a Schedule on Codex says where a person accepts it: its runs have full access, and nobody is asked about a tool of an
+ * MCP server; only the Integration's own switch keeps it out. Null on Claude Code.
+ */
+export function codexToolsLine({ vendor }: Pick<ScheduleFields, 'vendor'>): string | null {
+  return vendor === 'codex' ? 'A run on Codex calls MCP tools without asking, also of integrations “Available to Autopilot”.' : null
 }
 
 /** «Fill in Name, Model and Prompt.»; null when none is empty. */

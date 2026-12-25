@@ -13,6 +13,8 @@
 //   lists it. The run's folder above them is none, and it may hold no `.git`: git and the Vendors would take it for the
 //   repository there. The repositories are named by their places in the Project folder, walked again here (repositoryRoot).
 //   A push is judged by the repository it leaves from (PolicyContext.repositories).
+// - The branch a run started from by its Profile (`baseBranch`; worfy-polish ticket 430) is kept from it as the default
+//   branch is: a push there is a hard deny, with no question to the owner.
 // - The mode is the Project's Auto-approval, as at an Autopilot run: the drivers read it at each request, and in Off the
 //   Session starts without TMPDIR and the git environment. One that cannot be read is Off.
 // - `git push` and `gh pr create` have no allow rule: at most park. A push the Vendor does not ask about never gets

@@ -140,7 +140,7 @@ function RunReviews({ reviews, running, projectId, projectKnown }: { reviews: re
 /** `git fetch` failed in the repository of the run, or in this one of several. */
 function Offline() {
   return (
-    <span className="w-sch-muted" data-testid="run-offline" title="git fetch failed: the run started from the local default branch, not from origin">
+    <span className="w-sch-muted" data-testid="run-offline" title="git fetch failed: the run started from the local branch, not from origin">
       offline
     </span>
   )
