@@ -10,7 +10,7 @@ import type { Assistant, AssistantRun } from '../../src/main/assistant/session/r
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 import type { LimitsState } from '../../src/shared/agent/limits'
 
-const app = vi.hoisted(() => ({ assistant: null as Assistant | null, runs: new Set<(run: AssistantRun) => void>(), limits: { windows: {} } as LimitsState }))
+const app = vi.hoisted(() => ({ assistant: null as Assistant | null, runs: new Set<(run: AssistantRun) => void>(), compacting: new Set<() => void>(), limits: { windows: {} } as LimitsState }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-window-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -21,13 +21,19 @@ vi.mock('../../src/main/assistant/session/app', () => ({
     app.runs.add(listener)
     return () => void app.runs.delete(listener)
   },
+  onChatCompacting: (listener: () => void) => {
+    app.compacting.add(listener)
+    return () => void app.compacting.delete(listener)
+  },
 }))
+// The writer of Summary follows the whole app; it has tests of its own.
+vi.mock('../../src/main/assistant/summary/app', () => ({ appAssistantSummary: () => null, startAssistantSummary: () => () => undefined }))
 
 // The Limits the app reads: a stand-in, so no status line file is followed.
 vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
 
 const { composeAssistant } = await import('../../src/main/assistant/session/runner')
-const { appAssistantWindow, followAssistantRuns } = await import('../../src/main/assistant/window/app')
+const { appAssistantWindow, followAssistantRuns, startAssistantWindow } = await import('../../src/main/assistant/window/app')
 const { ASSISTANT_OFF } = await import('../../src/main/assistant/window/view')
 const { removeTree } = await import('../../src/main/storage/remove')
 
@@ -42,6 +48,9 @@ function runningAssistant(): { assistant: Assistant; woke: { reason: string; mes
   let onWake: (wake: AssistantWake) => void = () => undefined
   const assistant = composeAssistant({
     sessions: {
+      newChat: () => undefined,
+      tell: () => undefined,
+      compacting: false,
       stop: () => undefined,
       wake: (wake, message): Promise<AssistantRun> => {
         woke.push({ reason: wake.reason, message })
@@ -96,6 +105,26 @@ describe("the texts of the Assistant's wakes in the app", () => {
     expect(app.runs.size).toBe(0)
     const saved = JSON.parse(readFileSync(join(temp, 'assistant', 'window.json'), 'utf8')) as { conversation: { reason: string; text: string }[] }
     expect(saved.conversation.at(-1)).toMatchObject({ reason: 'morning', text: 'Good morning. Nothing stopped.' })
+  })
+})
+
+describe('the compaction of the conversation in the app (worfy-polish ticket 371)', () => {
+  it('the windows that follow the section hear of its start and its end, until the section stops', async () => {
+    const stop = startAssistantWindow()
+    const heard = vi.fn()
+    const unsubscribe = appAssistantWindow().subscribe(heard)
+    try {
+      await new Promise((done) => setTimeout(done, 0))
+      heard.mockClear()
+      expect(app.compacting.size).toBe(1)
+      for (const listener of app.compacting) listener()
+      await Promise.resolve()
+      expect(heard).toHaveBeenCalledOnce()
+    } finally {
+      unsubscribe()
+      stop()
+    }
+    expect(app.compacting.size).toBe(0)
   })
 })
 

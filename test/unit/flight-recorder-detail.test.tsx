@@ -21,6 +21,7 @@ import { RunHistoryView } from '../../src/renderer/flight-recorder/RunHistoryVie
 import { LANE_ROWS } from '../../src/renderer/flight-recorder/filter'
 import { chooseRun, formatDuration, formatLocal, ORCHESTRATOR_LANE, resetRunHistory, revealSpan, WAIT_LANE, useRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
+import { chooseOption, valueOf } from './own-fields'
 
 const NIGHT: RunView = runViewSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, '../fixtures/flight-recorder/night-run-view.json'), 'utf8')))
 const ITEM: RunListItem = { run: NIGHT.run, epic: 'worfy-pipeline', startedAt: '2026-10-17T22:29:32.707Z', stoppedAt: '2026-10-18T03:17:34.592Z', reason: 'blocked-tickets', live: false, tickets: [], by: 'button', mode: null, forecast: null, actual: null }
@@ -383,9 +384,8 @@ describe('«GitHub did not answer» and «Retry»', () => {
     await act(async () => {
       fireEvent.click(within(screen.getByTestId('run-history-github')).getByRole('button', { name: 'Retry' }))
     })
-    await act(async () => {
-      fireEvent.change(screen.getByTestId('run-history-choose'), { target: { value: TWO_WAVES } })
-    })
+    chooseOption(screen.getByTestId('run-history-choose'), TWO_WAVES)
+    await act(async () => undefined)
     const otherTicket = other.timeline.spans.find((span) => span.kind === 'ticket')!.id
     expect(rowOf(otherTicket)).not.toBeNull()
     // The night Run's answer comes now: the screen keeps showing the Run the person chose.
@@ -393,7 +393,7 @@ describe('«GitHub did not answer» and «Retry»', () => {
       held.answer({ ok: true, value: NIGHT })
       await held.promise
     })
-    expect((screen.getByTestId('run-history-choose') as HTMLSelectElement).value).toBe(TWO_WAVES)
+    expect(valueOf(screen.getByTestId('run-history-choose'))).toBe(TWO_WAVES)
     expect(rowOf(otherTicket)).not.toBeNull()
     expect(rowOf('ticket:worfy-pipeline/07')).toBeNull()
     expect(rowOf(IMPL_07_RETRY)).toBeNull()

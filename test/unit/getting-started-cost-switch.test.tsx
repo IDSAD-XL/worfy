@@ -58,6 +58,8 @@ describe('CostSwitch', () => {
     const { default: CostSwitch } = await import('../../src/renderer/getting-started/CostSwitch')
     render(<CostSwitch cost="cheaper" />)
     fireEvent.click(screen.getByRole('radio', { name: 'Opus — a bit more expensive' }))
+    // Until main answers no other pick goes.
+    for (const option of screen.getAllByRole<HTMLButtonElement>('radio')) expect(option.disabled).toBe(true)
     await waitFor(() => expect(asked).toEqual([{ cost: 'more-expensive' }]))
     await waitFor(() => expect((screen.getByRole('radio', { name: 'Opus — a bit more expensive' }) as HTMLInputElement).disabled).toBe(false))
     expect(screen.queryByRole('alert')).toBeNull()

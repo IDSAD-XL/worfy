@@ -4,7 +4,7 @@
 // scales into the body, the settings sidebar that writes `data.viewport`, and the resize handles of a
 // selected frame. Drawn in React Flow in jsdom with the real frame and layer; main (ipc) is faked.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
+import { ReactFlow, ReactFlowProvider, type Node, type OnNodesChange } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { framePoint } from '../../src/renderer/browser/frames'
 import { useFollowBrowserLives } from '../../src/renderer/browser/lives'
@@ -15,6 +15,7 @@ import { LayoutOpsContext } from '../../src/renderer/canvas/useLayout'
 import type { BrowserProfile } from '../../src/shared/browser/profiles'
 import type { BrowserLife } from '../../src/shared/ipc/browser'
 import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
+import { isTicked } from './own-fields'
 
 const PROJECT = 'view-0c0c0c0c'
 const PROFILE = 'default'
@@ -60,14 +61,14 @@ function browserNode(data: Record<string, unknown>, extra: Partial<Node> = {}, i
   return { id: node.id, type: 'browser', position: { x: 0, y: 0 }, data: { node }, ...extra }
 }
 
-function draw(nodes: Node[], { layer = false } = {}) {
+function draw(nodes: Node[], { layer = false, onNodesChange }: { layer?: boolean; onNodesChange?: OnNodesChange } = {}) {
   const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
   render(
     <div style={{ width: 800, height: 600 }}>
       <LayoutOpsContext.Provider value={{ apply }}>
         <ReactFlowProvider>
           <Lives />
-          <ReactFlow nodes={nodes} edges={[]} nodeTypes={{ browser: BrowserNode }}>
+          <ReactFlow nodes={nodes} edges={[]} onNodesChange={onNodesChange} nodeTypes={{ browser: BrowserNode }}>
             {layer ? <BrowserLayer /> : null}
           </ReactFlow>
         </ReactFlowProvider>
@@ -194,7 +195,7 @@ describe('the settings sidebar of a Browser', () => {
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByTestId('browser-sidebar').getAttribute('aria-label')).toBe('Browser settings')
-    expect((screen.getByTestId('browser-viewport-card') as HTMLInputElement).checked).toBe(true)
+    expect(isTicked(screen.getByTestId('browser-viewport-card'))).toBe(true)
 
     fireEvent.click(screen.getByTestId('browser-viewport-1440x900'))
     expect(apply).toHaveBeenLastCalledWith({ op: 'patchData', id: 'b1', data: { viewport: { w: 1440, h: 900 } } })
@@ -233,6 +234,28 @@ describe('the settings sidebar of a Browser', () => {
     expect(escape).toBe(false)
   })
 
+  // worfy-polish ticket 365: the native radios kept these keys from React Flow; the own ones are buttons.
+  it('keeps its keys: Backspace on a size does not delete the selected frame, an arrow does not move it', async () => {
+    const onNodesChange = vi.fn<OnNodesChange>()
+    draw([browserNode({}, { selected: true })], { onNodesChange })
+    const settings = await screen.findByTestId('browser-settings')
+    fireEvent.click(settings)
+    const card = screen.getByTestId('browser-viewport-card')
+    const changed = (): string[] => onNodesChange.mock.calls.flatMap(([changes]) => changes.map((change) => change.type)).filter((type) => type === 'remove' || type === 'position')
+    fireEvent.keyDown(card, { key: 'Backspace', code: 'Backspace' })
+    fireEvent.keyUp(card, { key: 'Backspace', code: 'Backspace' })
+    fireEvent.keyDown(card, { key: 'ArrowDown', code: 'ArrowDown' })
+    fireEvent.keyUp(card, { key: 'ArrowDown', code: 'ArrowDown' })
+    await act(async () => undefined)
+    expect(changed()).toEqual([])
+    // The same keys on the frame itself do both: the check above can fail.
+    const frame = card.closest<HTMLElement>('.react-flow__node')!
+    fireEvent.keyDown(frame, { key: 'ArrowDown', code: 'ArrowDown' })
+    fireEvent.keyUp(frame, { key: 'ArrowDown', code: 'ArrowDown' })
+    fireEvent.keyDown(frame, { key: 'Backspace', code: 'Backspace' })
+    await waitFor(() => expect(new Set(changed())).toEqual(new Set(['position', 'remove'])))
+  })
+
   it('names the ready sizes by their size alone, not by a device it does not emulate', async () => {
     draw([browserNode({})])
     fireEvent.click(await screen.findByTestId('browser-settings'))
@@ -245,7 +268,7 @@ describe('the settings sidebar of a Browser', () => {
   it('shows the viewport the Node keeps, and «Fit to card» writes null', async () => {
     const apply = draw([browserNode({ viewport: { w: 390, h: 844 } })])
     fireEvent.click(await screen.findByTestId('browser-settings'))
-    expect((screen.getByTestId('browser-viewport-390x844') as HTMLInputElement).checked).toBe(true)
+    expect(isTicked(screen.getByTestId('browser-viewport-390x844'))).toBe(true)
     expect(screen.getByTestId('browser-sidebar').textContent).toContain('The page is 390 × 844 px')
     fireEvent.click(screen.getByTestId('browser-viewport-card'))
     expect(apply).toHaveBeenLastCalledWith({ op: 'patchData', id: 'b1', data: { viewport: null } })

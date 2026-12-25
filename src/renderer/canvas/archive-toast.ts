@@ -17,6 +17,7 @@
 //   the histories of its Tickets (worfy-canvas ticket 09).
 // - The toast closes by itself once none of its batch is archived any more: Undo in another window,
 //   Restore of each of its Sessions, or their Sessions resumed (`layout.changed`).
+import { shownReason } from '../../shared/ipc/channels'
 import type { ArchiveBatchEvent, LayoutChangeEvent } from '../../shared/ipc/layout'
 import { stillInBatch } from '../../shared/layout/derived'
 import { invoke, showSubscribeError, subscribe } from '../ipc'
@@ -35,7 +36,7 @@ const shownBatch = new Map<string, string>()
 /** Asks main to bring the batch back; a refusal (read-only access given meanwhile, a failed write) is told in an error toast. */
 async function undoBatch({ projectId, batch }: ArchiveBatchEvent): Promise<void> {
   const answer = await invoke('layout.restoreBatch', { projectId, batch })
-  if (!answer.ok) showToast({ kind: 'error', key: `archive-undo:${projectId}`, projectId, text: `Could not undo the archive: ${answer.error}` })
+  if (!answer.ok) showToast({ kind: 'error', key: `archive-undo:${projectId}`, projectId, text: `Could not undo the archive: ${shownReason('layout.restoreBatch', answer.error)}` })
 }
 
 /** The toast of one batch, in place of the Project's toast before it: with Undo, or without it on a read-only screen. */

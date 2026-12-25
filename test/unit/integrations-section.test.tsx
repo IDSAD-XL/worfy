@@ -1426,14 +1426,64 @@ describe('«On in» and «Accounts»', () => {
     expect([vendors(A.id), vendors(limited.id), vendors(gone.id)]).toEqual([['claude'], ['claude', 'codex'], ['claude']])
   })
 
-  it('the hint at «Accounts» shows once a Vendor has two accounts or more on the Machine', async () => {
-    listed([{ integration: A, project: entry(A.id) }])
+  it('the hint at «Accounts» stands once, above the rows, when a Vendor has two accounts or more on the Machine', async () => {
+    const rows = [A, B, C].map((each) => ({ integration: each, project: entry(each.id) }))
+    listed(rows)
     await open()
-    expect(within(row(A.id)).getByTestId('integration-accounts-hint').textContent).toContain('every account')
+    const hint = screen.getByTestId('integration-accounts-hint')
+    expect(hint.textContent).toBe('Under Accounts, All lets every account of the Vendor use an Integration: a work one reaches a personal account too. Tick the accounts it is for.')
+    expect(screen.getAllByTestId('integration-row')).toHaveLength(3)
+    expect(hint.nextElementSibling?.contains(row(A.id))).toBe(true)
     cleanup()
-    listed([{ integration: A, project: entry(A.id) }], [ACCOUNTS[0]!, ACCOUNTS[2]!])
+    listed(rows, [ACCOUNTS[0]!, ACCOUNTS[2]!])
     await open()
-    expect(within(row(A.id)).queryByTestId('integration-accounts-hint')).toBeNull()
+    expect(screen.queryByTestId('integration-accounts-hint')).toBeNull()
+  })
+
+  // worfy-polish ticket 365: with one account and All there is nothing to choose, so ticking All takes the line away.
+  it('All that takes the line of its Vendor away hands the focus to «On in» of the same row', async () => {
+    const single = [ACCOUNTS[0]!, ACCOUNTS[2]!]
+    const limited = integration('llll0009', 'Tracker — limited', { accounts: { claude: ['claude-first'] } })
+    const rows = (own: Integration) => [B, own].map((each) => ({ integration: each, project: entry(each.id) }))
+    listed(rows(limited), single)
+    main.answers['integrations.setAccounts'] = () => {
+      listed(rows({ ...limited, accounts: {} }), single)
+      return { ok: true, value: { integration: { ...limited, accounts: {} } } }
+    }
+    await open()
+    const all = within(row(limited.id)).getByLabelText(`Claude Code, all accounts: ${limited.label}`)
+    act(() => all.focus())
+    fireEvent.click(all)
+    await flush()
+    expect(within(row(limited.id)).queryByTestId('integration-accounts-claude')).toBeNull()
+    expect(document.activeElement).toBe(within(row(limited.id)).getByLabelText(`On in: ${limited.label}`))
+  })
+
+  it('a line that goes without the focus in it leaves the focus where it is', async () => {
+    const single = [ACCOUNTS[0]!, ACCOUNTS[2]!]
+    const limited = integration('llll0009', 'Tracker — limited', { accounts: { claude: ['claude-first'] } })
+    listed([{ integration: limited, project: entry(limited.id) }], single)
+    main.answers['integrations.setAccounts'] = () => {
+      listed([{ integration: { ...limited, accounts: {} }, project: entry(limited.id) }], single)
+      return { ok: true, value: { integration: { ...limited, accounts: {} } } }
+    }
+    await open()
+    const all = within(row(limited.id)).getByLabelText(`Claude Code, all accounts: ${limited.label}`)
+    act(() => all.focus())
+    fireEvent.click(all)
+    // The person moves on before main answers.
+    const autopilot = screen.getByLabelText(`Available to Autopilot: ${limited.label}`)
+    act(() => autopilot.focus())
+    await flush()
+    expect(within(row(limited.id)).queryByTestId('integration-accounts-claude')).toBeNull()
+    expect(document.activeElement).toBe(autopilot)
+  })
+
+  it('the tooltips of «Off here» and Autopilot say what the tick does', async () => {
+    listed([{ integration: G, project: entry(G.id) }])
+    await open()
+    expect(screen.getByLabelText(`Off here: ${G.label}`).getAttribute('title')).toBe('On in every Project of this Machine: tick to turn it off in this one.')
+    expect(screen.getByLabelText(`Available to Autopilot: ${G.label}`).getAttribute('title')).toBe('Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window.')
   })
 
   it('a Linked machine with full access changes «On in» and «Accounts» on the Project`s Machine; read-only cannot', async () => {

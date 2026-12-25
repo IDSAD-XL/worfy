@@ -16,6 +16,7 @@ import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
+import { isTicked } from './own-fields'
 
 /** A GitHub token of the right shape, made up. */
 const KEY = `gh${'p'}_${'k3L4m5N6'.repeat(5).slice(0, 36)}`
@@ -125,7 +126,7 @@ async function openSheet(): Promise<HTMLElement> {
 }
 
 const model = (sheet: HTMLElement) => within(sheet).getByTestId('masking-sheet-model').textContent ?? ''
-const category = (sheet: HTMLElement, name: string) => within(sheet).getByRole('checkbox', { name: new RegExp(`^${name}`, 'u') }) as HTMLInputElement
+const category = (sheet: HTMLElement, name: string) => within(sheet).getByRole('checkbox', { name: new RegExp(`^${name}`, 'u') })
 const click = async (element: HTMLElement) => {
   await act(async () => {
     fireEvent.click(element)
@@ -160,8 +161,8 @@ describe('the review sheet of a long paste', () => {
     expect(model(sheet)).toContain('‹API_KEY_1›')
     expect(model(sheet)).not.toContain(KEY)
     expect(model(sheet)).toContain(EMAIL)
-    expect(category(sheet, 'Secrets').checked).toBe(true)
-    expect(category(sheet, 'Contacts').checked).toBe(false)
+    expect(isTicked(category(sheet, 'Secrets'))).toBe(true)
+    expect(isTicked(category(sheet, 'Contacts'))).toBe(false)
     expect(within(sheet).getByTestId('masking-sheet-category-secrets').textContent).toContain('1')
     expect(within(sheet).getByTestId('masking-sheet-category-contacts').textContent).toContain('1')
   })

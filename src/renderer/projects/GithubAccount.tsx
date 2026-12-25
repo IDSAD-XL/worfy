@@ -24,6 +24,7 @@ import { CURSOR_BLINK } from '../../shared/terminal/cursor-answer'
 import { writeReplay } from '../canvas/nodes/terminal-replay'
 import { watchUserInput } from '../canvas/nodes/terminal-user-input'
 import { invoke, invokeOn, subscribe } from '../ipc'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 
 export interface GithubAccountProps {
   root: string
@@ -61,8 +62,6 @@ const styles = {
   secondary: { margin: '0 0 var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-12)', overflowWrap: 'anywhere' },
   error: { margin: '0 0 var(--space-2)', color: 'var(--blocked-text)', fontSize: 'var(--text-12)', overflowWrap: 'anywhere' },
   list: { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', margin: '0 0 var(--space-2)' },
-  row: { display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start', padding: 'var(--space-1) var(--space-2)', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--border)', borderRadius: 'var(--radius-button)' },
-  rowOn: { borderColor: 'var(--accent)', background: 'var(--selected)' },
   rowText: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
   login: { display: 'flex', gap: 'var(--space-2)', alignItems: 'center', fontWeight: 600 },
   detail: { color: 'var(--text-secondary)', fontSize: 'var(--text-12)', overflowWrap: 'anywhere' },
@@ -78,6 +77,9 @@ const styles = {
   command: { display: 'flex', gap: 'var(--space-2)', alignItems: 'center' },
   commandText: { flex: 1, minWidth: 0, padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-button)', background: 'var(--surface-raised)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-12)', overflowWrap: 'anywhere', userSelect: 'text' },
 } satisfies Record<string, CSSProperties>
+
+/** The value of «No account» among the radios; no login is empty. */
+const NO_ACCOUNT = ''
 
 type Load = { kind: 'error'; reason: string } | { kind: 'step'; step: GithubAccountsStep }
 
@@ -168,7 +170,6 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
       </>
     )
   } else if (step?.status === 'accounts') {
-    const name = `connect-github-${root}`
     const hosts = [...new Set(step.repos.map((repo) => repo.host))].join(', ')
     content = (
       <>
@@ -176,48 +177,50 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
           origin: <span style={styles.mono}>{step.repos.map((repo) => repo.slug).join(', ')}</span>
           {step.skipped.length > 0 ? ` · without a GitHub origin: ${step.skipped.join(', ')}` : ''}
         </p>
-        <div role="radiogroup" aria-label="GitHub account" style={styles.list}>
+        <RadioGroup aria-label="GitHub account" style={styles.list} value={chosen === undefined ? null : (chosen ?? NO_ACCOUNT)} onValueChange={(login) => pick(login === NO_ACCOUNT ? null : login)}>
           {step.accounts.length === 0 ? (
             <p style={styles.secondary} data-testid="connect-github-empty">
               {remote ? `gh on ${machineName ?? 'that Machine'} has no account for ${hosts}. Sign in with gh there, or connect without an account.` : `gh has no account for ${hosts}. Sign in with gh, or connect without an account.`}
             </p>
           ) : null}
           {step.accounts.map((account) => (
-            <label key={`${account.host} ${account.login}`} style={{ ...styles.row, ...(chosen === account.login ? styles.rowOn : {}) }} data-testid="connect-github-account" data-login={account.login}>
-              <input type="radio" name={name} checked={chosen === account.login} disabled={disabled} onChange={() => pick(account.login)} />
-              <span style={styles.rowText}>
-                <span style={styles.login}>
-                  <span style={styles.mono}>{account.login}</span>
-                  {account.active ? (
-                    <span className="w-chip w-chip--bordered" style={styles.chipNeutral}>
-                      active
-                    </span>
-                  ) : null}
-                  {account.state !== 'success' ? (
-                    <span className="w-chip w-chip--bordered" style={styles.chipBlocked}>
-                      {account.state || 'unknown state'}
-                    </span>
-                  ) : null}
-                  {step.repos.some((repo) => repo.host !== account.host) || account.host !== 'github.com' ? <span style={styles.detail}>{account.host}</span> : null}
-                </span>
-                {account.push ? (
-                  <span style={styles.detail}>Can push: Tickets finish with a PR and green CI</span>
-                ) : (
-                  <span style={styles.detailBlocked} data-testid="connect-github-reason">
-                    {account.reason}
+            <div key={`${account.host} ${account.login}`} data-testid="connect-github-account" data-login={account.login}>
+              <RadioOption card value={account.login} disabled={disabled}>
+                <span style={styles.rowText}>
+                  <span style={styles.login}>
+                    <span style={styles.mono}>{account.login}</span>
+                    {account.active ? (
+                      <span className="w-chip w-chip--bordered" style={styles.chipNeutral}>
+                        active
+                      </span>
+                    ) : null}
+                    {account.state !== 'success' ? (
+                      <span className="w-chip w-chip--bordered" style={styles.chipBlocked}>
+                        {account.state || 'unknown state'}
+                      </span>
+                    ) : null}
+                    {step.repos.some((repo) => repo.host !== account.host) || account.host !== 'github.com' ? <span style={styles.detail}>{account.host}</span> : null}
                   </span>
-                )}
-              </span>
-            </label>
+                  {account.push ? (
+                    <span style={styles.detail}>Can push: Tickets finish with a PR and green CI</span>
+                  ) : (
+                    <span style={styles.detailBlocked} data-testid="connect-github-reason">
+                      {account.reason}
+                    </span>
+                  )}
+                </span>
+              </RadioOption>
+            </div>
           ))}
-          <label style={{ ...styles.row, ...(chosen === null ? styles.rowOn : {}) }} data-testid="connect-github-none">
-            <input type="radio" name={name} checked={chosen === null} disabled={disabled} onChange={() => pick(null)} />
-            <span style={styles.rowText}>
-              <span style={styles.login}>No account</span>
-              <span style={styles.detail}>gh runs as its active account; Tickets close with the local finish</span>
-            </span>
-          </label>
-        </div>
+          <div data-testid="connect-github-none">
+            <RadioOption card value={NO_ACCOUNT} disabled={disabled}>
+              <span style={styles.rowText}>
+                <span style={styles.login}>No account</span>
+                <span style={styles.detail}>gh runs as its active account; Tickets close with the local finish</span>
+              </span>
+            </RadioOption>
+          </div>
+        </RadioGroup>
       </>
     )
   }

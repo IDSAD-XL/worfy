@@ -111,9 +111,9 @@
 // its agent, the hidden `alive` ones too (hook runs, thinking tokens), or the start of the turn. While a
 // turn runs it looks once a minute (QuietWatch, session/quiet-signs.ts); once the turn has gone the mark
 // (QUIET_MARK_MS) without one, and quietFor (src/shared/agent/quiet.ts) finds no other sign — an open
-// permission request, a hook still running, a background task's output file or the gate's output that
-// grew, a live e2e lock — it sends `quiet` with the time of the last sign. The next event of the agent,
-// or the end of the turn, sends `quiet` null. The Session only reports it: nothing is interrupted.
+// permission request the turn waits for (turnWaits: not one of a Subagent in the background), a hook
+// still running, a background task's output file or the gate's output that grew, a live e2e lock — it
+// sends `quiet` with the time of the last sign. The next event of the agent, or the end of the turn, sends `quiet` null. The Session only reports it: nothing is interrupted.
 //
 // send() is the one point of Masking (worfy-prompt-privacy ticket 03, session/masking.ts): each message — from the
 // input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
@@ -151,7 +151,7 @@ import { McpActionRefused } from '../vendors/mcp'
 import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
-import { PermissionGate } from './permissions'
+import { PermissionGate, UNKNOWN_AGENT } from './permissions'
 import { MessageQueue, type QueueEntry } from './queue'
 import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
@@ -322,7 +322,10 @@ export class Session {
   private readonly permissions = new PermissionGate(
     (event) => this.emit(event),
     (pending) => this.permissionsChanged(pending),
+    (agent) => this.worksBeside(agent),
   )
+  /** The requests that were open when the running turn began: none of them is one the turn waits for. */
+  private openBefore: ReadonlySet<string> = new Set()
   /** The handle of the agent's latest process, kept after it died: the slash menu still lists what it said. */
   private lastHandle: SessionHandle | null = null
   /** When the running turn last showed a sign of life: an event of the agent, or the turn's start. */
@@ -335,6 +338,8 @@ export class Session {
   private readonly taskOutputFiles = new Map<string, string>()
   /** When the quiet of the running turn began, once it was marked; null otherwise. */
   private quietSinceValue: number | null = null
+  /** The state the watch for quiet last followed (watchedState). */
+  private watched: SessionState = 'starting'
   /** The look for quiet while a turn runs; null outside a turn. */
   private looking: ReturnType<typeof setInterval> | null = null
   /** Set while a look reads the files: the next one does not start beside it. */
@@ -1471,6 +1476,7 @@ export class Session {
 
   /** A turn runs: `needs_permission` at once while a background Subagent's request still waits. */
   private turnBegins(): void {
+    this.openBefore = new Set(this.permissions.openRequests().map((request) => request.requestId))
     this.setState('busy')
     this.permissionsChanged(this.permissions.pending)
   }
@@ -1497,11 +1503,36 @@ export class Session {
     this.permissions.cancelOf((agent) => agent !== null && (none || over.has(agent)))
   }
 
+  /**
+   * Whether the main thread goes on while the Subagent `agent` waits for a person (worfy-polish ticket 413): one of the
+   * live background tasks, or of a Vendor whose Subagents all work beside it, unless the main thread waits for them now.
+   */
+  private worksBeside(agent: string): boolean {
+    const waits = this.run?.handle?.waitsForSubagents?.()
+    return waits === undefined ? this.liveTaskList.some((task) => task.taskId === agent) : !waits && agent !== UNKNOWN_AGENT
+  }
+
+  /**
+   * Whether the running turn itself waits for the answer to an open request: the main thread's, or one of a Subagent
+   * it waits for. A request worfy cannot place counts as such in the turn it was asked in.
+   */
+  private turnWaits(): boolean {
+    const forSubagents = this.run?.handle?.waitsForSubagents?.() === true
+    return this.permissions.some((agent, requestId) => agent === null || forSubagents || !(this.openBefore.has(requestId) || this.worksBeside(agent)))
+  }
+
+  /** The Session's state as the watch for quiet reads it: `busy` while a person is asked and the turn goes on without the answer. */
+  private watchedState(): SessionState {
+    return this.stateValue === 'needs_permission' && !this.turnWaits() ? 'busy' : this.stateValue
+  }
+
   /** `needs_permission` while a request is open during a turn, `busy` again once none is. */
   private permissionsChanged(pending: number): void {
     if (this.closing) return
     if (pending > 0 && this.stateValue === 'busy') this.setState('needs_permission')
     else if (pending === 0 && this.stateValue === 'needs_permission') this.setState('busy')
+    // The state may stand while the turn no longer waits, or begins to: its own request, beside one of the background.
+    this.turnWatch()
   }
 
   /** One event of the agent: a sign of life; the Session's state follows it, and its subscribers get it. */
@@ -1606,21 +1637,26 @@ export class Session {
 
   private setState(state: SessionState, error: string | null = null): void {
     if (this.stateValue === state && error === null) return
-    const was = this.stateValue
     this.stateValue = state
     if (!inTurn(state)) for (const done of this.turnEndWaiters.splice(0)) done()
     this.emit({ type: 'state', state, error })
-    this.turnWatch(was, state)
+    this.turnWatch()
+    // Still quiet: a window took the state for the end of the quiet.
+    if (this.quietSinceValue !== null) this.emit({ type: 'quiet', quietSince: this.quietSinceValue })
   }
 
   /**
-   * The watch for a quiet turn follows the state: a turn that starts, or goes on after a person answered,
+   * The watch for a quiet turn follows the state (watchedState): a turn that starts, or goes on after a person answered,
    * counts its quiet from now, and is looked at once a minute; a turn that ends forgets its hooks and its quiet.
    * A turn that starts forgets the hooks too: one that started outside a turn and never ended (between turns no
    * state change clears them) would hold off every quiet mark of the turns after it.
    */
-  private turnWatch(was: SessionState, state: SessionState): void {
-    if (state === 'busy' && was !== 'busy') this.lastSignAt = this.quietWatch.now()
+  private turnWatch(): void {
+    const was = this.watched
+    const state = this.watchedState()
+    if (state === was) return
+    this.watched = state
+    if (state === 'busy') this.lastSignAt = this.quietWatch.now()
     if (state === 'busy' && !inTurn(was)) this.openHooks.clear()
     if (state !== 'busy') this.unquiet()
     if (inTurn(state)) {
@@ -1660,8 +1696,10 @@ export class Session {
    * and `quiet` null when a file shows the turn at work again.
    */
   private async look(): Promise<void> {
-    if (this.lookBusy || this.stateValue !== 'busy') return
-    const facts = { state: this.stateValue, lastSignAt: this.lastSignAt, openHooks: this.openHooks.size, taskOutputAt: null, gateOutputAt: null, e2eLockHeld: false }
+    // The turn may begin to wait for a Subagent, or end that, with no request opened or answered.
+    this.turnWatch()
+    if (this.lookBusy || this.watched !== 'busy') return
+    const facts = { state: this.watched, lastSignAt: this.lastSignAt, openHooks: this.openHooks.size, taskOutputAt: null, gateOutputAt: null, e2eLockHeld: false }
     if (quietSince(this.quietWatch.now(), facts, this.quietWatch.markMs) === null) return
     const signs = this.signs
     const live = new Set(this.liveTaskList.map((task) => task.taskId))
@@ -1670,7 +1708,7 @@ export class Session {
     try {
       const outside = await this.quietWatch.outside({ cwd: this.cwd, taskOutputs })
       // A sign of life or another state meanwhile has decided already.
-      if (this.signs !== signs || this.stateValue !== 'busy' || this.closing) return
+      if (this.signs !== signs || this.watched !== 'busy' || this.closing) return
       const since = quietSince(this.quietWatch.now(), { ...facts, ...outside }, this.quietWatch.markMs)
       if (since === null) {
         this.unquiet()

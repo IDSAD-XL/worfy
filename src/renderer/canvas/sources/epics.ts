@@ -38,6 +38,7 @@ import { useProjects } from '../../projects/useProjects'
 import { usePipeline } from '../../pipeline/usePipeline'
 import { useTicketReturns } from '../../pipeline/useTicketReturns'
 import { usePrInbox } from '../../pr-inbox/usePrInbox'
+import { isFieldTarget } from '../../shortcuts/match'
 import { openLayers } from '../../theme/open-layers'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { limitsLinesOf, useLimitsLedger } from '../badges/limits-share'
@@ -168,7 +169,7 @@ export type EscapePress = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'altK
 
 /**
  * True when a press of Esc on the Canvas may fold the last open done stack: a bare Esc nobody
- * took, outside a text field, with nothing selected on the Canvas — React Flow's Esc takes the
+ * took, outside a field, with nothing selected on the Canvas — React Flow's Esc takes the
  * selection off first, and the active Node of worfy-week ticket 16 is always selected — and no
  * layer open — a dialog, a menu, a Select's list (theme/open-layers.ts) — as each of them closes on
  * the same press. The Canvas's key listener
@@ -177,9 +178,8 @@ export type EscapePress = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'altK
 export function escapeFoldsDoneStack(event: EscapePress, selected: number, doc: ParentNode): boolean {
   if (event.key !== 'Escape' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
   if (selected > 0) return false
-  // A place to type, as the Canvas's other keys see it (isTextTarget in SelectionToolbar.tsx).
-  const target = event.target
-  if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)) return false
+  // A field, as the Canvas's other keys see it.
+  if (isFieldTarget(event.target)) return false
   return openLayers(doc).length === 0
 }
 

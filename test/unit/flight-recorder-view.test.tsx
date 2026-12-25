@@ -23,6 +23,7 @@ import { RunHistoryView } from '../../src/renderer/flight-recorder/RunHistoryVie
 import { chooseRun, formatDuration, formatLocal, holdsRun, resetRunHistory, setTimeWindow, useRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { openOrchestratorModes } from '../../src/renderer/autopilot/start-modal'
+import { chooseOption, optionLabels, valueOf } from './own-fields'
 
 // The link «Modes» of the block «Where the Limits went» opens the Orchestrator's Modes menu: watched, not run.
 vi.mock('../../src/renderer/autopilot/start-modal', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/renderer/autopilot/start-modal')>()), openOrchestratorModes: vi.fn() }))
@@ -188,7 +189,7 @@ describe('the Run history screen over the night Run', () => {
     // impl-04, impl-05 and impl-07 were each sent back once.
     expect(within(header).getByTestId('run-history-retries').textContent).toBe('Retries 3')
     expect(within(header).getByTestId('run-history-by').textContent).toBe('Started by the Autopilot button')
-    expect((screen.getByTestId('run-history-choose') as HTMLSelectElement).value).toBe(NIGHT.run)
+    expect(valueOf(screen.getByTestId('run-history-choose'))).toBe(NIGHT.run)
   })
 
   it('hides «Started by» for a Journal written before run-started.by', async () => {
@@ -326,9 +327,8 @@ describe('a block, another Run and a live timeline', () => {
     const other = '2026-10-21T10-00-00-000Z-bbbbbb'
     const main = await show('p-1', [smallItem({ run: other, startedAt: '2026-10-21T10:00:00.000Z' }), smallItem()], { [SMALL_RUN]: viewOf(smallFacts()), [other]: viewOf(smallFacts({ run: { ...smallFacts().run, id: other } }), other) })
     expect(main.calls).toEqual(['runs.list', `runs.open ${other}`])
-    await act(async () => {
-      fireEvent.change(screen.getByTestId('run-history-choose'), { target: { value: SMALL_RUN } })
-    })
+    chooseOption(screen.getByTestId('run-history-choose'), SMALL_RUN)
+    await act(async () => undefined)
     expect(main.calls.slice(2)).toEqual([`runs.close ${other}`, `runs.open ${SMALL_RUN}`])
     expect(useRunHistory.getState().view?.run).toBe(SMALL_RUN)
   })
@@ -449,8 +449,7 @@ describe('a Run over a queue of Epics and a Run that waited for its Orchestrator
 
   it('names the Epics of the queue in the picker and the header: three at most and «+N», all of them in the tooltip', async () => {
     await show('p-1', [smallItem({ epic: QUEUE[0], epics: QUEUE })], { [SMALL_RUN]: { ...viewOf(queueFacts()), epic: QUEUE[0]!, epics: QUEUE } })
-    const option = within(screen.getByTestId('run-history-choose')).getByRole('option')
-    expect(option.textContent).toBe(`${formatLocal(Date.parse(T('10:00')))} · worfy-faults → worfy-retry → worfy-guide +2`)
+    expect(optionLabels(screen.getByTestId('run-history-choose'))).toEqual([`${formatLocal(Date.parse(T('10:00')))} · worfy-faults → worfy-retry → worfy-guide +2`])
     const epics = screen.getByTestId('run-history-epic')
     expect(epics.textContent).toBe('worfy-faults → worfy-retry → worfy-guide +2')
     expect(epics.parentElement?.textContent).toBe('Epics worfy-faults → worfy-retry → worfy-guide +2')
@@ -806,7 +805,7 @@ describe('a Run that stops on screen, another Project, the focus', () => {
     const main = await show('p-1', items, { [SMALL_RUN]: live('11:00') })
     expect(screen.getByTestId('run-history-reason').textContent).toBe('running')
     expect(screen.getByTestId('run-history-now')).not.toBeNull()
-    expect(screen.getByRole('option').textContent).toContain('· live')
+    expect(screen.getByTestId('run-history-choose').textContent).toContain('· live')
     // Main has the run-stopped line: the list says so too from now on.
     items[0] = smallItem()
     await act(async () => {
@@ -816,7 +815,7 @@ describe('a Run that stops on screen, another Project, the focus', () => {
     expect(screen.getByTestId('run-history-reason').textContent).toBe('stopped: blocked-tickets')
     expect(screen.queryByTestId('run-history-now')).toBeNull()
     expect(main.calls.filter((call) => call === 'runs.list')).toHaveLength(2)
-    expect(screen.getByRole('option').textContent).not.toContain('live')
+    expect(screen.getByTestId('run-history-choose').textContent).not.toContain('live')
   })
 
   it('a Run whose Journal just ends (cut off) says so when it stops on screen, and more stopped timelines read no more lists', async () => {
@@ -872,9 +871,8 @@ describe('a Run that stops on screen, another Project, the focus', () => {
     await show('p-1', items, views)
     const picker = screen.getByTestId('run-history-choose')
     expect(document.activeElement).toBe(picker)
-    await act(async () => {
-      fireEvent.change(picker, { target: { value: RUN_X } })
-    })
+    chooseOption(picker, RUN_X)
+    await act(async () => undefined)
     expect(useRunHistory.getState().view?.run).toBe(RUN_X)
     expect(document.activeElement).toBe(screen.getByTestId('run-history-choose'))
   })

@@ -2,7 +2,7 @@
 // in seconds and milliseconds, the 5-hour and the 7-day window, no reset time, and the wait's limit.
 import { describe, expect, it } from 'vitest'
 import type { LimitsState, LimitWindowState } from '../../src/shared/agent/limits'
-import { isLimitsMessage, MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, toMs } from '../../src/shared/autopilot/resume-at'
+import { isLimitsMessage, isLimitsRefusalText, MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, toMs } from '../../src/shared/autopilot/resume-at'
 
 const NOW = Date.UTC(2026, 9, 6, 1, 0, 0)
 const H = 3_600_000
@@ -75,6 +75,17 @@ describe('resumeAt', () => {
     const reset = since + MAX_WAIT_MS - RESUME_MARGIN_MS
     expect(resumeAt({ hit: { window: 'seven_day', resetsAt: reset }, limits: limits(), now: NOW, since })).toMatchObject({ kind: 'at', at: since + MAX_WAIT_MS })
     expect(resumeAt({ hit: { window: 'seven_day', resetsAt: reset + 1 }, limits: limits(), now: NOW, since })).toMatchObject({ kind: 'give-up' })
+  })
+})
+
+describe('isLimitsRefusalText', () => {
+  it('is a refusal of the Limits, and no rate limiting of the API', () => {
+    expect(isLimitsRefusalText("You've hit your weekly limit · resets Thu 9am")).toBe(true)
+    expect(isLimitsRefusalText('API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited')).toBe(false)
+    expect(isLimitsRefusalText('Server is temporarily limiting requests (not your usage limit) · Rate limited')).toBe(false)
+    expect(isLimitsRefusalText('API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}')).toBe(false)
+    expect(isLimitsRefusalText('Prompt is too long')).toBe(false)
+    expect(isLimitsRefusalText(null)).toBe(false)
   })
 })
 

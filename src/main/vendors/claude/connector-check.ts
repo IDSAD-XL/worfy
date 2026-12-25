@@ -37,6 +37,7 @@ import type { CallUsage } from '../../../shared/assistant/budget'
 import { sdkMessageToEvents } from '../../../shared/vendors/claude/events'
 import { API_KEY_VARS, withoutApiKeys, type Env } from '../../agent/env'
 import type { QueryHandle } from '../../agent/session/types'
+import { PLAIN_PROMPT_ENV } from './attachments'
 import { serverUrlPattern } from './mcp-addresses'
 import { beforeLimit, INVENTORY_POLL_MS, INVENTORY_SETTLE_MS, silentInput, type InventoryQueryStarter } from './mcp-inventory'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
@@ -174,7 +175,7 @@ export function connectorCheckOptions(input: ConnectorCheckOptionsInput): Option
   if (read.length === 0) throw new Error(`${connector.name} has no read tool the recipe names`)
   const allowed = read.map((tool) => mcpToolName(connector.name, tool))
   const others = connector.tools.filter((tool) => !read.includes(tool.name)).map((tool) => mcpToolName(connector.name, tool.name))
-  const env = withoutApiKeys(input.env)
+  const env = { ...withoutApiKeys(input.env), ...PLAIN_PROMPT_ENV }
   for (const key of API_KEY_VARS) delete env[key]
   env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(CONNECTOR_CHECK_MAX_OUTPUT_TOKENS)
   const canUseTool: CanUseTool = (toolName, toolInput) =>

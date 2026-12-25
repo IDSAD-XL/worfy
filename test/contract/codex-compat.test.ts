@@ -393,6 +393,11 @@ const EXCEPTIONS: readonly Exception[] = [
   { kind: 'notify turn/completed', path: 'turn.error.additionalDetails', type: 'string', reason: 'the one failed turn of the live run had no details; worfy shows them when Codex gives some (items.ts)' },
   { kind: 'notify mcpServer/startupStatus/updated', path: 'error', type: 'string', reason: 'every MCP server of the live run started; a failed one has its error (McpServerStatusUpdatedNotification), which worfy shows in its row' },
   { kind: 'notify mcpServer/startupStatus/updated', path: 'failureReason', type: 'string', reason: 'every MCP server of the live run started; one that wants a new sign-in fails with reauthenticationRequired, which worfy shows as needs-auth' },
+  // What an MCP server asks the person for itself (worfy-polish ticket 414): the server of the live run asks for nothing.
+  { kind: 'request mcpServer/elicitation/request', path: '_meta', type: 'null', reason: 'the live elicitation is Codex\'s own approval of a tool call; one of an MCP server needs no _meta (McpServerElicitationRequestParams)' },
+  { kind: 'request mcpServer/elicitation/request', path: 'requestedSchema(object).properties.team', reason: 'the form of an MCP server has fields, that of an approval has none' },
+  { kind: 'request mcpServer/elicitation/request', path: 'url', reason: 'an elicitation in mode url, a page to open, was not recorded' },
+  { kind: 'request mcpServer/elicitation/request', path: 'elicitationId', reason: 'an elicitation in mode url, a page to open, was not recorded' },
 ]
 
 /** Whether `exception` lets through the kind `kind` (no `path`), or the key path `path` of it, which the recordings lack. */

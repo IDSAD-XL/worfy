@@ -27,7 +27,7 @@ import { ensureProject } from '../session/node-sessions'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useEpicFile } from './edits-store'
 import { EditableDoc } from './SectionEditor'
-import { fileLinkOf, firstParagraph } from './spec-text'
+import { fileLinkOf, firstParagraph, titleOf } from './spec-text'
 import './tickets-tab.css'
 
 type OverviewTicket = EpicRead['overview']['tickets'][number]
@@ -48,9 +48,6 @@ const KEYBOARD_AHEAD = 5
 const STATE_WORDS: Readonly<Record<OverviewTicket['state'], string>> = { done: 'done', work: 'in work', blocked: 'blocked', open: 'open', none: 'no status' }
 
 const nn = (num: number): string => String(num).padStart(2, '0')
-
-/** A Ticket's title without the number epic-status may put before it («03 — Receipt» → «Receipt»), as on the Overview tab. */
-const titleOf = (ticket: Pick<OverviewTicket, 'num' | 'title'>): string => ticket.title.replace(/^\s*0*(\d+)\s*[—–:.-]\s*/u, (all, num: string) => (Number(num) === ticket.num ? '' : all)) || ticket.title
 
 /**
  * The words of a result's first paragraph, as the row shows them: links, code marks and emphasis reduced to their

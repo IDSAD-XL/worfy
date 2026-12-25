@@ -132,6 +132,12 @@ describe('escapeFoldsDoneStack', () => {
     }
   })
 
+  it('Esc in an own field, which is a button, does not (worfy-polish ticket 365)', () => {
+    for (const field of ['<button role="checkbox">x</button>', '<button role="radio">x</button>', '<button role="combobox">x</button>']) {
+      expect(escapeFoldsDoneStack(press({ target: page(field).firstElementChild }), 0, page()), field).toBe(false)
+    }
+  })
+
   it('Esc with a selection does not: it takes the selection off first', () => {
     expect(escapeFoldsDoneStack(press(), 1, page())).toBe(false)
   })

@@ -30,7 +30,7 @@
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
 // one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
   integrationAccounts,
@@ -57,7 +57,7 @@ import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
-import { accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
+import { ACCOUNTS_HINT, accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
 import { integrationReason, useSignIns, type SignInOutcome } from './sign-in'
 import { SignInLines } from './SignInLines'
 import './integrations.css'
@@ -136,8 +136,17 @@ const ON_IN_OPTIONS: readonly SelectOption<IntegrationOnIn>[] = [
 export function IntegrationReach({ integration, accounts, usedIn, disabled, onOnIn, onAccounts }: IntegrationReachProps) {
   const label = integration.label
   const vendors = accountsShown(integration, accounts)
+  const lines = useRef<HTMLDivElement>(null)
+  /** The Vendor whose line has the focus. */
+  const focusIn = useRef<VendorId | null>(null)
+  // All ticked may take the Vendor's line away, and the focus with it: it goes to «On in» of the same row.
+  useLayoutEffect(() => {
+    if (focusIn.current === null || vendors.includes(focusIn.current)) return
+    focusIn.current = null
+    lines.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus()
+  }, [vendors])
   return (
-    <div className="w-int__reach" data-testid="integration-reach">
+    <div ref={lines} className="w-int__reach" data-testid="integration-reach">
       {usedIn === undefined ? null : (
         <>
           <span className="w-int__reach-name">Used in</span>
@@ -163,7 +172,15 @@ export function IntegrationReach({ integration, accounts, usedIn, disabled, onOn
               const allowed = integrationAccounts(integration, vendor)
               const ids = ofVendor.map((account) => account.id)
               return (
-                <div key={vendor} className="w-int__vendor" role="group" aria-label={`${VENDOR_LABELS[vendor]} accounts: ${label}`} data-testid={`integration-accounts-${vendor}`}>
+                <div
+                  key={vendor}
+                  className="w-int__vendor"
+                  role="group"
+                  aria-label={`${VENDOR_LABELS[vendor]} accounts: ${label}`}
+                  data-testid={`integration-accounts-${vendor}`}
+                  onFocus={() => (focusIn.current = vendor)}
+                  onBlur={() => (focusIn.current = null)}
+                >
                   <span className="w-int__reach-name">{VENDOR_LABELS[vendor]}</span>
                   <span className="w-int__ticks">
                     <Checkbox
@@ -189,11 +206,6 @@ export function IntegrationReach({ integration, accounts, usedIn, disabled, onOn
                 </div>
               )
             })}
-            {accountsHintNeeded(accounts) ? (
-              <span className="w-int__note" data-testid="integration-accounts-hint">
-                All lets every account of the Vendor use it: a work Integration reaches a personal account too. Tick the accounts it is for.
-              </span>
-            ) : null}
           </div>
         </>
       )}
@@ -493,181 +505,188 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             <span>Add Jira, Linear, Notion… An account already on this Machine turns on here with one click, without a second sign-in.</span>
           </div>
         ) : (
-          <ul className="w-int__rows w-int__rows--worfy">
-            {rows.map(({ integration, project: entry, blocked = [] }) => {
-              const id = integration.id
-              const status = statusOf(id)
-              const signingIn = signIns.running[id] !== undefined
-              const answer = tools[id]
-              const list = toolsOf(id)
-              const hints = list !== null && hasReadOnlyHints(list)
-              const service = serviceEntry(integration.service)?.name ?? integration.service
-              const others = usedIn(id).filter((name) => name !== project.name)
-              // «On in: all» (worfy-mcp-accounts ticket 01): on here unless turned off here; «Accounts» is stronger still.
-              const everywhere = integrationOnIn(integration) === 'all'
-              const notAllowed = notAllowedText(blocked)
-              const on = entry.enabled && !offForEveryVendor(blocked)
-              return (
-                <li key={id} className={`w-int__row${on ? '' : ' w-int__row--off'}`} data-testid="integration-row" data-id={id} data-status={status.state}>
-                  <span className={`w-int__dot w-int__dot--${on ? status.state : 'off'}`} role="img" aria-label={on ? (signingIn ? SIGNING_IN : STATUS_TEXT[status.state]) : 'Off in this Project'} />
-                  <div className="w-int__main">
-                    <div className="w-int__title">
-                      <span className="w-int__label">{integration.label}</span>
-                      <span className={`w-int__flag w-int__flag--${status.state}`} data-testid="integration-status">
-                        {signingIn ? SIGNING_IN : STATUS_TEXT[status.state]}
-                      </span>
-                      {entry.enabled ? null : <span className="w-int__flag w-int__flag--off">Off in this Project</span>}
-                      {everywhere ? (
-                        <span className="w-int__flag" data-testid="integration-on-in-all">
-                          On in all Projects
+          <>
+            {accountsHintNeeded(accounts) ? (
+              <p className="w-int__note" data-testid="integration-accounts-hint">
+                {ACCOUNTS_HINT}
+              </p>
+            ) : null}
+            <ul className="w-int__rows w-int__rows--worfy">
+              {rows.map(({ integration, project: entry, blocked = [] }) => {
+                const id = integration.id
+                const status = statusOf(id)
+                const signingIn = signIns.running[id] !== undefined
+                const answer = tools[id]
+                const list = toolsOf(id)
+                const hints = list !== null && hasReadOnlyHints(list)
+                const service = serviceEntry(integration.service)?.name ?? integration.service
+                const others = usedIn(id).filter((name) => name !== project.name)
+                // «On in: all» (worfy-mcp-accounts ticket 01): on here unless turned off here; «Accounts» is stronger still.
+                const everywhere = integrationOnIn(integration) === 'all'
+                const notAllowed = notAllowedText(blocked)
+                const on = entry.enabled && !offForEveryVendor(blocked)
+                return (
+                  <li key={id} className={`w-int__row${on ? '' : ' w-int__row--off'}`} data-testid="integration-row" data-id={id} data-status={status.state}>
+                    <span className={`w-int__dot w-int__dot--${on ? status.state : 'off'}`} role="img" aria-label={on ? (signingIn ? SIGNING_IN : STATUS_TEXT[status.state]) : 'Off in this Project'} />
+                    <div className="w-int__main">
+                      <div className="w-int__title">
+                        <span className="w-int__label">{integration.label}</span>
+                        <span className={`w-int__flag w-int__flag--${status.state}`} data-testid="integration-status">
+                          {signingIn ? SIGNING_IN : STATUS_TEXT[status.state]}
                         </span>
-                      ) : null}
-                      {notAllowed === null ? null : (
-                        <span className="w-int__flag w-int__flag--off" data-testid="integration-not-allowed">
-                          {notAllowed}
-                        </span>
-                      )}
+                        {entry.enabled ? null : <span className="w-int__flag w-int__flag--off">Off in this Project</span>}
+                        {everywhere ? (
+                          <span className="w-int__flag" data-testid="integration-on-in-all">
+                            On in all Projects
+                          </span>
+                        ) : null}
+                        {notAllowed === null ? null : (
+                          <span className="w-int__flag w-int__flag--off" data-testid="integration-not-allowed">
+                            {notAllowed}
+                          </span>
+                        )}
+                      </div>
+                      <div className={`w-int__sub${status.state === 'error' || status.state === 'needs-sign-in' ? ' w-int__sub--bad' : ''}`} data-testid="integration-sub">
+                        {service} · {signingIn ? whereOf(integration) : subLine(integration, status, answer?.state === 'known' && answer.unanswered === true)}
+                      </div>
+                      {others.length > 0 ? <div className="w-int__sub">Also used in {others.join(', ')}</div> : null}
                     </div>
-                    <div className={`w-int__sub${status.state === 'error' || status.state === 'needs-sign-in' ? ' w-int__sub--bad' : ''}`} data-testid="integration-sub">
-                      {service} · {signingIn ? whereOf(integration) : subLine(integration, status, answer?.state === 'known' && answer.unanswered === true)}
-                    </div>
-                    {others.length > 0 ? <div className="w-int__sub">Also used in {others.join(', ')}</div> : null}
-                  </div>
-                  <span className="w-int__cost" data-testid="integration-cost" title="Counted after this Project's Tools filter: what its Sessions get in every request to the model.">
-                    {status.state === 'checking' && !signingIn ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
-                  </span>
-                  {status.state === 'needs-sign-in' ? (
-                    integration.auth === 'oauth' ? (
-                      <Button disabled={locked} title={`Opens the service’s sign-in page in ${elsewhere === null ? 'your default browser' : `the default browser of ${elsewhere}`}.`} onClick={() => void signIn(id)} data-testid="integration-sign-in">
-                        Sign in
-                      </Button>
+                    <span className="w-int__cost" data-testid="integration-cost" title="Counted after this Project's Tools filter: what its Sessions get in every request to the model.">
+                      {status.state === 'checking' && !signingIn ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
+                    </span>
+                    {status.state === 'needs-sign-in' ? (
+                      integration.auth === 'oauth' ? (
+                        <Button disabled={locked} title={`Opens the service’s sign-in page in ${elsewhere === null ? 'your default browser' : `the default browser of ${elsewhere}`}.`} onClick={() => void signIn(id)} data-testid="integration-sign-in">
+                          Sign in
+                        </Button>
+                      ) : (
+                        <Button
+                          disabled={locked || remote || !usesToken(integration)}
+                          title={remote ? ONLY_ON_PROJECT_MACHINE : usesToken(integration) ? undefined : 'This Integration has no sign-in worfy can do.'}
+                          onClick={() => setOpen({ kind: 'token', id })}
+                          data-testid="integration-sign-in"
+                        >
+                          Sign in
+                        </Button>
+                      )
                     ) : (
-                      <Button
-                        disabled={locked || remote || !usesToken(integration)}
-                        title={remote ? ONLY_ON_PROJECT_MACHINE : usesToken(integration) ? undefined : 'This Integration has no sign-in worfy can do.'}
-                        onClick={() => setOpen({ kind: 'token', id })}
-                        data-testid="integration-sign-in"
+                      <Menu
+                        open={menu?.kind === 'filter' && menu.id === id}
+                        onOpenChange={(next) => setMenu(next ? { kind: 'filter', id } : null)}
+                        label={`Tools of ${integration.label}`}
+                        layer="dialogMenu"
+                        trigger={
+                          <button type="button" className="w-select w-int__filter" disabled={locked} aria-label={`Tools of ${integration.label}: ${filterName(entry.tools)}`} data-testid="integration-filter">
+                            <span className="w-select__value">{filterName(entry.tools)}</span>
+                            <SelectChevron />
+                          </button>
+                        }
                       >
-                        Sign in
-                      </Button>
-                    )
-                  ) : (
+                        <MenuRadioGroup value={entry.tools === 'all' || entry.tools === 'read-only' ? entry.tools : 'chosen'}>
+                          <MenuRadioItem value="all" closeOnClick onClick={() => void setFilter(id, 'all')} testId="integration-filter-all">
+                            <span>All</span>
+                            <span className="w-int__menu-right">{list === null ? '—' : `${list.length} · ${tokensText(costOf(list).tokens)}`}</span>
+                          </MenuRadioItem>
+                          <MenuRadioItem value="read-only" closeOnClick disabled={!hints} onClick={() => void setFilter(id, 'read-only')} testId="integration-filter-read-only">
+                            <span>
+                              Read only
+                              {hints ? null : (
+                                <span className="w-int__why" data-testid="integration-read-only-why">
+                                  {list === null
+                                    ? 'Known after the next successful check.'
+                                    : `Not available: ${service} marks no tool read-only (no readOnlyHint), so worfy cannot tell reads from writes. Use Choose….`}
+                                </span>
+                              )}
+                            </span>
+                            <span className="w-int__menu-right">
+                              {hints && list !== null ? `${filtered(list, 'read-only').length} · ${tokensText(costOf(filtered(list, 'read-only')).tokens)}` : '—'}
+                            </span>
+                          </MenuRadioItem>
+                          <MenuRadioItem value="chosen" closeOnClick disabled={list === null} onClick={() => setOpen({ kind: 'choose', id })} testId="integration-filter-choose">
+                            <span>Choose…</span>
+                          </MenuRadioItem>
+                        </MenuRadioGroup>
+                      </Menu>
+                    )}
+                    {everywhere ? (
+                      <Checkbox
+                        checked={!entry.enabled}
+                        disabled={locked}
+                        title="On in every Project of this Machine: tick to turn it off in this one."
+                        aria-label={`Off here: ${integration.label}`}
+                        onCheckedChange={(off) => void setEnabled(id, !off)}
+                      >
+                        Off here
+                      </Checkbox>
+                    ) : (
+                      <Checkbox checked={entry.enabled} disabled={locked} aria-label={`Enabled in this Project: ${integration.label}`} onCheckedChange={(enabled) => void setEnabled(id, enabled)}>
+                        Enabled
+                      </Checkbox>
+                    )}
+                    <Checkbox
+                      checked={entry.autopilot}
+                      disabled={locked}
+                      title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window."
+                      aria-label={`Available to Autopilot: ${integration.label}`}
+                      onCheckedChange={(autopilot) => void setAutopilot(id, autopilot)}
+                    >
+                      Autopilot
+                    </Checkbox>
                     <Menu
-                      open={menu?.kind === 'filter' && menu.id === id}
-                      onOpenChange={(next) => setMenu(next ? { kind: 'filter', id } : null)}
-                      label={`Tools of ${integration.label}`}
+                      open={menu?.kind === 'more' && menu.id === id}
+                      onOpenChange={(next) => setMenu(next ? { kind: 'more', id } : null)}
+                      label={`More for ${integration.label}`}
                       layer="dialogMenu"
+                      align="end"
                       trigger={
-                        <button type="button" className="w-select w-int__filter" disabled={locked} aria-label={`Tools of ${integration.label}: ${filterName(entry.tools)}`} data-testid="integration-filter">
-                          <span className="w-select__value">{filterName(entry.tools)}</span>
-                          <SelectChevron />
+                        <button type="button" className="w-int__more" aria-label={`More for ${integration.label}`} data-testid="integration-more">
+                          …
                         </button>
                       }
                     >
-                      <MenuRadioGroup value={entry.tools === 'all' || entry.tools === 'read-only' ? entry.tools : 'chosen'}>
-                        <MenuRadioItem value="all" closeOnClick onClick={() => void setFilter(id, 'all')} testId="integration-filter-all">
-                          <span>All</span>
-                          <span className="w-int__menu-right">{list === null ? '—' : `${list.length} · ${tokensText(costOf(list).tokens)}`}</span>
-                        </MenuRadioItem>
-                        <MenuRadioItem value="read-only" closeOnClick disabled={!hints} onClick={() => void setFilter(id, 'read-only')} testId="integration-filter-read-only">
+                      <MenuItem disabled={!entry.enabled || (status.state === 'needs-sign-in' && !(checksToken(integration) && kept.has(id)))} onClick={() => void test(id)} testId="integration-test">
+                        Test
+                      </MenuItem>
+                      <MenuItem disabled={locked} onClick={() => setOpen({ kind: 'rename', id })} testId="integration-rename">
+                        Rename
+                      </MenuItem>
+                      {integration.auth === 'oauth' ? (
+                        <MenuItem disabled={locked || statusOf(id).state === 'checking'} onClick={() => void signIn(id)} testId="integration-re-sign-in">
+                          Re-sign in
+                        </MenuItem>
+                      ) : null}
+                      {integration.auth === 'oauth' ? (
+                        <MenuItem disabled={locked || statusOf(id).state === 'checking'} onClick={() => void signIn(id, 'window')} testId="integration-sign-in-window">
                           <span>
-                            Read only
-                            {hints ? null : (
-                              <span className="w-int__why" data-testid="integration-read-only-why">
-                                {list === null
-                                  ? 'Known after the next successful check.'
-                                  : `Not available: ${service} marks no tool read-only (no readOnlyHint), so worfy cannot tell reads from writes. Use Choose….`}
-                              </span>
-                            )}
+                            Sign in in a worfy window
+                            <span className="w-int__why">For a second account of the same service: the window has cookies of its own.</span>
                           </span>
-                          <span className="w-int__menu-right">
-                            {hints && list !== null ? `${filtered(list, 'read-only').length} · ${tokensText(costOf(filtered(list, 'read-only')).tokens)}` : '—'}
-                          </span>
-                        </MenuRadioItem>
-                        <MenuRadioItem value="chosen" closeOnClick disabled={list === null} onClick={() => setOpen({ kind: 'choose', id })} testId="integration-filter-choose">
-                          <span>Choose…</span>
-                        </MenuRadioItem>
-                      </MenuRadioGroup>
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem disabled={locked || remote || (statuses[id]?.state === 'needs-sign-in' && !kept.has(id))} onClick={() => void signOut(id)} testId="integration-sign-out">
+                        Sign out
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem disabled={locked} onClick={() => void setEnabled(id, !entry.enabled)} testId="integration-toggle">
+                        {entry.enabled ? 'Disable in this Project' : 'Enable in this Project'}
+                      </MenuItem>
+                      <MenuItem disabled={locked || remote} onClick={() => void remove(id, false)} testId="integration-remove">
+                        Remove from Machine…
+                      </MenuItem>
                     </Menu>
-                  )}
-                  {everywhere ? (
-                    <Checkbox
-                      checked={!entry.enabled}
+                    <SignInLines id={id} signIns={signIns} machine={elsewhere} disabled={locked} onUseWindow={() => void signIn(id, 'window')} />
+                    <IntegrationReach
+                      integration={integration}
+                      accounts={accounts}
                       disabled={locked}
-                      title="On in every Project of this Machine: tick to turn it off in this one."
-                      aria-label={`Off here: ${integration.label}`}
-                      onCheckedChange={(off) => void setEnabled(id, !off)}
-                    >
-                      Off here
-                    </Checkbox>
-                  ) : (
-                    <Checkbox checked={entry.enabled} disabled={locked} aria-label={`Enabled in this Project: ${integration.label}`} onCheckedChange={(enabled) => void setEnabled(id, enabled)}>
-                      Enabled
-                    </Checkbox>
-                  )}
-                  <Checkbox
-                    checked={entry.autopilot}
-                    disabled={locked}
-                    title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window."
-                    aria-label={`Available to Autopilot: ${integration.label}`}
-                    onCheckedChange={(autopilot) => void setAutopilot(id, autopilot)}
-                  >
-                    Autopilot
-                  </Checkbox>
-                  <Menu
-                    open={menu?.kind === 'more' && menu.id === id}
-                    onOpenChange={(next) => setMenu(next ? { kind: 'more', id } : null)}
-                    label={`More for ${integration.label}`}
-                    layer="dialogMenu"
-                    align="end"
-                    trigger={
-                      <button type="button" className="w-int__more" aria-label={`More for ${integration.label}`} data-testid="integration-more">
-                        …
-                      </button>
-                    }
-                  >
-                    <MenuItem disabled={!entry.enabled || (status.state === 'needs-sign-in' && !(checksToken(integration) && kept.has(id)))} onClick={() => void test(id)} testId="integration-test">
-                      Test
-                    </MenuItem>
-                    <MenuItem disabled={locked} onClick={() => setOpen({ kind: 'rename', id })} testId="integration-rename">
-                      Rename
-                    </MenuItem>
-                    {integration.auth === 'oauth' ? (
-                      <MenuItem disabled={locked || statusOf(id).state === 'checking'} onClick={() => void signIn(id)} testId="integration-re-sign-in">
-                        Re-sign in
-                      </MenuItem>
-                    ) : null}
-                    {integration.auth === 'oauth' ? (
-                      <MenuItem disabled={locked || statusOf(id).state === 'checking'} onClick={() => void signIn(id, 'window')} testId="integration-sign-in-window">
-                        <span>
-                          Sign in in a worfy window
-                          <span className="w-int__why">For a second account of the same service: the window has cookies of its own.</span>
-                        </span>
-                      </MenuItem>
-                    ) : null}
-                    <MenuItem disabled={locked || remote || (statuses[id]?.state === 'needs-sign-in' && !kept.has(id))} onClick={() => void signOut(id)} testId="integration-sign-out">
-                      Sign out
-                    </MenuItem>
-                    <MenuSeparator />
-                    <MenuItem disabled={locked} onClick={() => void setEnabled(id, !entry.enabled)} testId="integration-toggle">
-                      {entry.enabled ? 'Disable in this Project' : 'Enable in this Project'}
-                    </MenuItem>
-                    <MenuItem disabled={locked || remote} onClick={() => void remove(id, false)} testId="integration-remove">
-                      Remove from Machine…
-                    </MenuItem>
-                  </Menu>
-                  <SignInLines id={id} signIns={signIns} machine={elsewhere} disabled={locked} onUseWindow={() => void signIn(id, 'window')} />
-                  <IntegrationReach
-                    integration={integration}
-                    accounts={accounts}
-                    disabled={locked}
-                    onOnIn={(onIn) => void setOnIn(id, onIn)}
-                    onAccounts={(vendor, allowed) => void setAccountsOf(id, vendor, allowed)}
-                  />
-                </li>
-              )
-            })}
-          </ul>
+                      onOnIn={(onIn) => void setOnIn(id, onIn)}
+                      onAccounts={(vendor, allowed) => void setAccountsOf(id, vendor, allowed)}
+                    />
+                  </li>
+                )
+              })}
+            </ul>
+          </>
         )}
         {problem !== undefined ? (
           <p role="alert" className="w-int__error" data-testid="integrations-problem">

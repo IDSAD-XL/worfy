@@ -330,6 +330,8 @@ describe('the queue of the window', () => {
     fireEvent.drop(row(dialog, 'alpha'), { dataTransfer: transfer })
     await settle()
     fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    // What goes to main is no longer changed.
+    for (const tick of within(dialog).getAllByRole<HTMLButtonElement>('checkbox', { name: /^Include / })) expect(tick.disabled).toBe(true)
     await settle()
     expect(starts()).toEqual([{ projectId: PROJECT, epic: 'charlie', epics: ['charlie', 'alpha'], mode: 'fastest' }])
     expect(screen.queryByRole('dialog')).toBeNull()

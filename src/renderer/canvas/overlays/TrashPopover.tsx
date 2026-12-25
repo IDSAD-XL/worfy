@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Panel } from '@xyflow/react'
 import type { TrashEntry } from '../../../shared/ipc/trash'
+import { kindLabel } from '../../find/search-index'
 import { invoke, subscribe } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
@@ -14,7 +15,8 @@ import './trash.css'
 
 export const order = 30
 
-const KIND_NAMES: Readonly<Record<string, string>> = { card: 'Card', note: 'Note', terminal: 'Terminal', session: 'Session' }
+/** What stands after the kind for a Node without a title, so that the row reads "Session without a title"; never its id. */
+const UNTITLED = 'without a title'
 
 function ago(time: number, now: number): string {
   const minutes = Math.max(0, Math.round((now - time) / 60_000))
@@ -98,9 +100,9 @@ export default function TrashPopover() {
         <ul className="w-trash__list">
           {entries.map((entry) => (
             <li key={entry.label} className="w-trash__entry" data-testid="trash-entry" data-node-id={entry.nodeId}>
-              <span className="w-trash__kind">{KIND_NAMES[entry.kind] ?? entry.kind}</span>
-              <span className="w-trash__title" title={entry.title ?? entry.nodeId}>
-                {entry.title ?? entry.nodeId}
+              <span className="w-trash__kind">{kindLabel(entry.kind)}</span>
+              <span className="w-trash__title" title={entry.title ?? `${kindLabel(entry.kind)} ${UNTITLED}`}>
+                {entry.title ?? UNTITLED}
               </span>
               <span className="w-trash__time">{ago(entry.trashedAt, openedAt)}</span>
               <button type="button" className="w-trash__restore" {...writeAction(readOnly, () => restore(entry))}>

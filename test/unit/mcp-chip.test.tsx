@@ -704,6 +704,17 @@ describe('the rows of Integrations', () => {
     actions: ['sign-in'],
   })
 
+  // worfy-polish ticket 365: main's text is the one the tools of the Integration give the agent.
+  it('a row that needs a sign-in tells the person «Sign in to use it here», not the text for the agent; any other error stays as main says it', () => {
+    render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira, { ...jira, name: 'jira-client-b', status: 'failed', error: 'Bad credentials (401)' }, row('example-calendar', { status: 'needs-auth', tools: null, source: 'claudeai', error: 'needs a login', actions: ['sign-in'] })]} autopilot={false} />)
+    const popover = open()
+    const error = (name: string) => within(rowOf(popover, name)).getByTestId('mcp-row-error').textContent
+    expect(error('jira-client-a')).toBe('Sign in to use it here')
+    expect(popover.textContent).not.toContain('Ask the user')
+    expect(error('jira-client-b')).toBe('Bad credentials (401)')
+    expect(error('example-calendar')).toBe('needs a login')
+  })
+
   it('Sign in opens the default browser through integrations.signIn, never the Vendor’s sign-in, then reads the rows again', async () => {
     acceptAgentEvent({ sessionId: 's-int', event: { type: 'mcp', servers: [jira] } })
     main.answers['integrations.signIn'] = () => ({ ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } })

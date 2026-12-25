@@ -10,7 +10,8 @@
 // plugin (read-guard.ts): its canUseTool checks the path of each Read, Glob and Grep, and those three
 // stay out of `allowedTools`, so every call reaches it. Such a request is also offered only its own tools
 // and the structured answer (SDK option `tools`), and reads the plugin's folder as an extra one. A request
-// without readFolders allows its tools by name.
+// without readFolders allows its tools by name. `@path` in the prompt stays plain text (attachments.ts): an attached
+// file would pass canUseTool by.
 //
 // claudeOneShotQuery is that query, with allowedTools, disallowedTools, outputFormat and canUseTool
 // set; claudeOneShotOver sets them from `readOnlyTools` and `outputSchema` and reads Claude Code's
@@ -25,6 +26,7 @@ import type { CanUseToolHandler } from '../../agent/permissions'
 import type { QueryHandle, QueryRequest } from '../../agent/session'
 import { noteOneTurnResult } from '../../agent/turn-cost'
 import type { OneShot } from '../one-shot'
+import { PLAIN_PROMPT_ENV } from './attachments'
 import { GUARDED_TOOLS, readScope, type ReadScope } from './read-guard'
 
 /** A Claude Code query of a single request: a Session's request plus the request's tools and structured answer. */
@@ -65,7 +67,7 @@ export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise
   ])
   const options = draftSessionOptions({
     cwd: request.cwd,
-    env: (await agentEnv()).env,
+    env: { ...(await agentEnv()).env, ...PLAIN_PROMPT_ENV },
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     stderr: request.stderr,
     settings: request.settings,

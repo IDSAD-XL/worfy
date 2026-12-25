@@ -7,19 +7,23 @@
 // ready-made or typed (browser-viewport.ts, ADR-0087). Only the page's width and height change, so the
 // ready sizes are named by their size, not by a device. The choice goes into the Node's data as
 // `data.viewport` through a Layout operation, as the address does; «Fit to card» writes null.
-// The sidebar takes the keyboard focus when it opens, so Esc closes it at once.
+// The sidebar takes the keyboard focus when it opens, so Esc closes it at once. Its keys are its own (`nokey`): an arrow
+// moves the choice, not the Node, and Backspace does not delete it.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { RadioGroup, RadioOption } from '../../theme/kit/RadioGroup'
 import { useLayoutOps } from '../useLayout'
 import { BROWSER_VIEWPORT_MAX, BROWSER_VIEWPORT_MIN, BROWSER_VIEWPORT_PRESETS, viewportSide, type BrowserPageViewport } from './browser-viewport'
+
+/** The value of a size among the radios, and in its test id. */
+const sizeKey = (size: BrowserPageViewport): string => `${size.w}x${size.h}`
 
 /** The page viewport setting: «Fit to card», a ready size, or a size of its own. */
 function ViewportSetting({ id, viewport }: { id: string; viewport: BrowserPageViewport | null }) {
   const ops = useLayoutOps()
-  const name = useId()
-  const preset = viewport === null ? -1 : BROWSER_VIEWPORT_PRESETS.findIndex((each) => each.w === viewport.w && each.h === viewport.h)
+  const legend = useId()
   /** «Custom» picked and not applied yet: the fields show, nothing is written. */
   const [customPicked, setCustomPicked] = useState(false)
-  const custom = customPicked || (viewport !== null && preset === -1)
+  const custom = customPicked || (viewport !== null && !BROWSER_VIEWPORT_PRESETS.some((each) => sizeKey(each) === sizeKey(viewport)))
   const [typed, setTyped] = useState({ w: String(viewport?.w ?? 1440), h: String(viewport?.h ?? 900) })
   const w = viewportSide(Number(typed.w))
   const h = viewportSide(Number(typed.h))
@@ -29,6 +33,10 @@ function ViewportSetting({ id, viewport }: { id: string; viewport: BrowserPageVi
     if (next?.w === viewport?.w && next?.h === viewport?.h) return
     void ops.apply({ op: 'patchData', id, data: { viewport: next } })
   }
+  const choose = (value: string) => {
+    if (value === 'custom') setCustomPicked(true)
+    else write(BROWSER_VIEWPORT_PRESETS.find((each) => sizeKey(each) === value) ?? null)
+  }
   const apply = (event: FormEvent) => {
     event.preventDefault()
     if (w !== null && h !== null) write({ w, h })
@@ -36,23 +44,24 @@ function ViewportSetting({ id, viewport }: { id: string; viewport: BrowserPageVi
 
   return (
     <fieldset className="w-browser-sidebar__setting" data-testid="browser-viewport-setting">
-      <legend className="w-browser-sidebar__legend">Viewport</legend>
-      <label className="w-browser-sidebar__choice">
-        <input type="radio" name={name} data-testid="browser-viewport-card" checked={viewport === null && !custom} onChange={() => write(null)} />
-        Fit to card
-      </label>
-      {BROWSER_VIEWPORT_PRESETS.map((each, index) => (
-        <label key={`${each.w}x${each.h}`} className="w-browser-sidebar__choice">
-          <input type="radio" name={name} data-testid={`browser-viewport-${each.w}x${each.h}`} checked={!custom && preset === index} onChange={() => write({ w: each.w, h: each.h })} />
-          <span className="w-mono">
-            {each.w} × {each.h}
-          </span>
-        </label>
-      ))}
-      <label className="w-browser-sidebar__choice">
-        <input type="radio" name={name} data-testid="browser-viewport-custom" checked={custom} onChange={() => setCustomPicked(true)} />
-        Custom
-      </label>
+      <legend id={legend} className="w-browser-sidebar__legend">
+        Viewport
+      </legend>
+      <RadioGroup aria-labelledby={legend} className="w-browser-sidebar__choices" value={custom ? 'custom' : viewport === null ? 'card' : sizeKey(viewport)} onValueChange={choose}>
+        <RadioOption value="card" data-testid="browser-viewport-card">
+          Fit to card
+        </RadioOption>
+        {BROWSER_VIEWPORT_PRESETS.map((each) => (
+          <RadioOption key={sizeKey(each)} value={sizeKey(each)} data-testid={`browser-viewport-${sizeKey(each)}`}>
+            <span className="w-mono">
+              {each.w} × {each.h}
+            </span>
+          </RadioOption>
+        ))}
+        <RadioOption value="custom" data-testid="browser-viewport-custom">
+          Custom
+        </RadioOption>
+      </RadioGroup>
       {custom ? (
         <form className="w-browser-sidebar__custom" onSubmit={apply}>
           <input
@@ -98,9 +107,8 @@ export function BrowserSidebar({ id, viewport, onClose }: { id: string; viewport
   const panel = useRef<HTMLElement>(null)
   // Opened from the header's button, the focus would stay there and Esc would go to the Canvas.
   useEffect(() => {
-    const radios = [...(panel.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])]
-    const chosen = radios.find((radio) => radio.checked)
-    if (chosen !== undefined) chosen.focus()
+    const chosen = panel.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+    if (chosen != null) chosen.focus()
     else panel.current?.focus()
   }, [])
   return (
@@ -108,7 +116,7 @@ export function BrowserSidebar({ id, viewport, onClose }: { id: string; viewport
     <aside
       ref={panel}
       tabIndex={-1}
-      className="w-browser-sidebar nodrag nowheel nopan"
+      className="w-browser-sidebar nodrag nowheel nopan nokey"
       data-testid="browser-sidebar"
       aria-label="Browser settings"
       onKeyDown={(event) => {

@@ -132,6 +132,20 @@ export type JournalRow = z.output<typeof journalRowSchema>
  */
 export const MESSAGE_REASONS = ['user', 'urgent', 'batch', 'morning', 'intro'] as const
 
+/**
+ * A line of worfy's own across the conversation (worfy-polish ticket 371): `new-chat` — the person began a new one with
+ * New chat; `not-continued` — the one above could not go on, and a new one began by itself. What is above a line the
+ * Assistant does not remember.
+ */
+export const CHAT_LINES = ['new-chat', 'not-continued'] as const
+export type ChatLine = (typeof CHAT_LINES)[number]
+
+/** The words of a line. A worfy older than the lines shows them as a message of the Assistant. */
+export const CHAT_LINE_TEXT: Readonly<Record<ChatLine, string>> = {
+  'new-chat': 'New chat',
+  'not-continued': 'The conversation above could not be continued. Assistant does not remember it: a new one starts here.',
+}
+
 export const conversationMessageSchema = z.object({
   id: z.string(),
   at: z.number(),
@@ -143,6 +157,8 @@ export const conversationMessageSchema = z.object({
   rating: ratingSchema.nullable(),
   /** A proposal the message hands over — the first setup of the introduction (ticket 16): its card follows the message. */
   proposalId: z.string().nullable().optional(),
+  /** This is no message but a line across the conversation; its words are in `text` too. */
+  line: z.enum(CHAT_LINES).optional(),
 })
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
 
@@ -244,6 +260,8 @@ export const assistantViewSchema = z.object({
    * of, and it says it in one line, «N waiting in Assistant», instead of telling of each item.
    */
   cardBacklog: z.boolean().optional(),
+  /** The conversation is being compacted after a pause (worfy-polish ticket 371): an answer waits for its end. */
+  compacting: z.boolean().optional(),
 })
 export type AssistantView = z.output<typeof assistantViewSchema>
 

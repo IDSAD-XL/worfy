@@ -61,10 +61,14 @@ describe('the state chip of a Session (worfy-stuck-agents ticket 06)', () => {
     expect(view.container.textContent).toBe('busy')
   })
 
-  it('a state other than busy keeps its own label', async () => {
-    await mount('needs_permission', [{ type: 'quiet', quietSince: NOW - 14 * MIN }])
+  it('a state other than busy keeps its own label, unless main says after it that the turn is still quiet (worfy-polish ticket 413)', async () => {
+    const waits: AgentEvent = { type: 'state', state: 'needs_permission', error: null }
+    await mount('needs_permission', [{ type: 'quiet', quietSince: NOW - 14 * MIN }, waits])
     expect(screen.getByText('needs permission')).toBeTruthy()
     expect(screen.queryByText(/quiet/u)).toBeNull()
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    act(() => acceptAgentEvent({ sessionId: SESSION, event: { type: 'quiet', quietSince: NOW - 14 * MIN } }))
+    expect(screen.getByText('needs permission · quiet 14 min')).toBeTruthy()
   })
 })
 
@@ -84,10 +88,12 @@ describe('the state chip in a narrow header (worfy-polish ticket 137)', () => {
 })
 
 describe('stateChip', () => {
-  it('adds the quiet minutes to busy only', async () => {
+  it('adds the quiet minutes while a turn runs, at a request of a background Subagent too (worfy-polish ticket 413)', async () => {
     const { stateChip } = await import('../../src/renderer/session/format')
     expect(stateChip('busy', 14)).toEqual({ status: 'working', label: 'busy · quiet 14 min' })
     expect(stateChip('busy', null)).toEqual({ status: 'working', label: 'busy' })
+    expect(stateChip('needs_permission', 14)).toEqual({ status: 'blocked', label: 'needs permission · quiet 14 min' })
+    expect(stateChip('needs_permission', null)).toEqual({ status: 'blocked', label: 'needs permission' })
     expect(stateChip('idle', 14)).toEqual({ status: 'ready', label: 'idle' })
   })
 })

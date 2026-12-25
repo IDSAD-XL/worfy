@@ -73,12 +73,6 @@
   white-space: nowrap;
 }
 
-.w-habits__switch {
-  flex: none;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
 /* One line of text, as tall as the Select's button. */
 .w-habits__input {
   flex: 1;

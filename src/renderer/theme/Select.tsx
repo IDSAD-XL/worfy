@@ -23,7 +23,7 @@ import { SelectListContainer } from './select-container'
  * again whenever its options change. It is no wider than 480 px and than the window less its margins, starts at the button's left edge and moves left only as far as
  * the window's right edge makes it; a longer option ends in «…» and shows its text as a tooltip. A press outside, a scroll of
  * anything that holds the button, a resize, the window losing focus and the Select becoming
- * disabled close it; a scroll next to the button (a transcript that follows its last row) does not.
+ * disabled close it — on the backdrop of the window it is drawn in, a press closes the list alone; a scroll next to the button (a transcript that follows its last row) does not.
  */
 
 /** The chevron of the button: up and down, as on the pickers of the Session mockup (docs/design/F-session-dark.dc.html:178). */
@@ -315,7 +315,13 @@ export function Select<V extends string = string>(props: SelectProps<V>): ReactE
     if (!shown) return
     const inside = (target: EventTarget | null): boolean => target instanceof Node && (listRef.current?.contains(target) === true || buttonRef.current?.contains(target) === true)
     const onPress = (event: Event) => {
-      if (!inside(event.target)) close()
+      if (inside(event.target)) return
+      close()
+      // On the backdrop of the window the list is drawn in, the press closes the list alone, as Esc does: the window stays.
+      if (container !== null && event.target instanceof Node && event.target.contains(container)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
     }
     // Only a scroll that moves the button leaves the list behind: the scrolled element (or the
     // document) holds the button. A scroll of the list itself, or of something next to the button,
@@ -333,7 +339,7 @@ export function Select<V extends string = string>(props: SelectProps<V>): ReactE
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
     }
-  }, [shown, close])
+  }, [shown, close, container])
 
   const classes = ['w-select', mono ? 'w-select--mono' : null, className ?? null].filter((name) => name !== null).join(' ')
   const list = shown

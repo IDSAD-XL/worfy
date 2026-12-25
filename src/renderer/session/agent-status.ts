@@ -222,13 +222,22 @@ interface Thread {
   calls: readonly Call[]
 }
 
-/** A permission request or a question that waits for the user; `toolUseId` names the call it is about. */
+/**
+ * A permission request or a question that waits for the user; `toolUseId` names the call it is about. `beside`: the turn
+ * goes on without the answer (worfy-polish ticket 413) — main said so of a Subagent in the background, or the request
+ * was open before the turn began.
+ */
 interface Waiting {
   requestId: string
   toolUseId: string | null
-  text: string
+  kind: 'permission' | 'question'
   at: number | null
+  beside: boolean
 }
+
+const WAITING_TEXT = { permission: 'Waiting for your permission', question: 'Waiting for your answer' } as const
+/** What the line of the work says after it of a request beside it. */
+const BESIDE_TEXT = { permission: 'Subagent needs permission', question: 'Subagent waits for answer' } as const
 
 /** The status of a Session's agents: its main thread, its Subagents by the id of their call, what waits for the user. */
 export interface AgentStatus {
@@ -289,12 +298,12 @@ function ending(status: AgentStatus, subagents: ReadonlyMap<string, Thread>, kee
 /**
  * What still waits once the turn ended: not what the main thread or a foreground Subagent asked, but a request of a
  * Subagent in the background (worfy-polish ticket 408). One of no call or of a call this list does not know stays, too: the steps of a
- * Subagent are kept apart (store.ts), and main resolves what it takes off by itself.
+ * Subagent are kept apart (store.ts), and main resolves what it takes off by itself. No later turn waits for any of them.
  */
 function waitingOn(status: AgentStatus): readonly Waiting[] {
   const over = new Set(callsOf(status.main))
   for (const [key, thread] of status.subagents) if (!status.background.has(key)) for (const call of callsOf(thread)) over.add(call)
-  return status.waiting.filter((each) => each.toolUseId === null || !over.has(each.toolUseId))
+  return status.waiting.filter((each) => each.toolUseId === null || !over.has(each.toolUseId)).map((each) => ({ ...each, beside: true }))
 }
 
 /** The status after one more event of the Session; `index` is the event's place in the Session's list of events. */
@@ -302,8 +311,9 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
   switch (event.type) {
     case 'permission_request':
     case 'question_request': {
-      const text = event.type === 'permission_request' ? 'Waiting for your permission' : 'Waiting for your answer'
-      return { ...status, waiting: [...status.waiting, { requestId: event.requestId, toolUseId: event.toolUseId, text, at: at(event) }] }
+      const kind = event.type === 'permission_request' ? 'permission' : 'question'
+      const beside = event.background === true || status.main?.last.step === 'end'
+      return { ...status, waiting: [...status.waiting, { requestId: event.requestId, toolUseId: event.toolUseId, kind, at: at(event), beside }] }
     }
     case 'permission_resolved':
     case 'question_resolved':
@@ -367,7 +377,7 @@ function line(key: string, text: string, since: number | null): AgentStatusLine 
  * the first message and after the end of the turn.
  */
 function threadLine(thread: Thread | null, waiting: Waiting | undefined): AgentStatusLine | null {
-  if (waiting !== undefined) return line(`wait:${waiting.requestId}`, waiting.text, waiting.at)
+  if (waiting !== undefined) return line(`wait:${waiting.requestId}`, WAITING_TEXT[waiting.kind], waiting.at)
   if (thread === null) return null
   const { last, first } = thread
   switch (last.step) {
@@ -440,11 +450,15 @@ export function agentStatusLines(
     const shown = threadLine(thread, waiting.at(-1))
     if (shown !== null) subagents.set(id, shown)
   }
-  const main = threadLine(
-    status.main,
-    status.waiting.filter((each) => !claimed.has(each.requestId)).at(-1),
-  )
-  return { main, subagents }
+  return { main: mainLine(status.main, status.waiting.filter((each) => !claimed.has(each.requestId))), subagents }
+}
+
+/** The main thread's line: a request the turn waits for wins; one beside the turn is named after the work, or alone when there is none. */
+function mainLine(thread: Thread | null, waiting: readonly Waiting[]): AgentStatusLine | null {
+  const work = threadLine(thread, waiting.filter((each) => !each.beside).at(-1))
+  const beside = waiting.filter((each) => each.beside).at(-1)
+  if (beside === undefined || work?.key.startsWith('wait:') === true) return work
+  return work === null ? threadLine(null, beside) : { ...work, text: shownText(`${work.text} · ${BESIDE_TEXT[beside.kind]}`) }
 }
 
 /**

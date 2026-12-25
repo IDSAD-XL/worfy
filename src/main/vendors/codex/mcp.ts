@@ -334,6 +334,8 @@ export interface CodexMcpSession {
    * Integrations are given, which have none: Codex then keeps the developer instructions of its own config.
    */
   developerInstructions: string | null
+  /** The server names of the Integrations among them. */
+  integrations: ReadonlySet<string>
   /** The app-server's environment over `base`: the token under MCP_TOKEN_ENV, and the endpoint reached past any proxy (directToLoopback). */
   env(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   /** The handle with the Session's events watched; its close() also ends the token. */
@@ -529,8 +531,10 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
       canvas.setSessionId(id)
       browser?.setSessionId(id)
     }
+    const integrationNames = new Set(byName.keys())
     return {
       config,
+      integrations: integrationNames,
       developerInstructions: given.length === 0 ? null : given.map((each) => each.instructions).join('\n\n'),
       env: (base) => ({ ...directToLoopback(base), [MCP_TOKEN_ENV]: grant.token }),
       observe: (handle) =>
@@ -544,7 +548,7 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
             }
           },
           grant.revoke,
-          new Set(byName.keys()),
+          integrationNames,
           labelled,
         ),
       close: grant.revoke,

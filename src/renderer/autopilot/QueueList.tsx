@@ -8,6 +8,7 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { KIND } from '../canvas/kind-colours'
 import { isMac } from '../platform'
+import { Checkbox } from '../theme/kit/Checkbox'
 
 /** One Epic of the queue, ticked or not. */
 export interface QueueRow {
@@ -146,7 +147,7 @@ export function QueueList({
             >
               ⋮⋮
             </button>
-            <input type="checkbox" checked={row.on} aria-label={`Include ${row.epic}`} disabled={off} onChange={() => toggle(index)} />
+            <Checkbox checked={row.on} aria-label={`Include ${row.epic}`} disabled={off} onCheckedChange={() => toggle(index)} />
             <span className="w-apstart__queue-n w-mono">{row.on ? ticked.indexOf(row) + 1 : '–'}</span>
             <span className="w-apstart__queue-epic" style={{ background: KIND.epic.band }} aria-hidden="true" />
             <span className="w-apstart__queue-name w-mono">{row.epic}</span>

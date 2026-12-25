@@ -16,7 +16,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator } from '@playwright/test'
-import { launchApp, viewButton, type LaunchedApp } from './helpers'
+import { chooseOption, launchApp, viewButton, type LaunchedApp } from './helpers'
 import { ms } from '../time-scale'
 
 test.setTimeout(ms(180_000))
@@ -107,14 +107,14 @@ test('New schedule with the Assistant off: three dates, Accept; at its date a Se
   await window.getByRole('button', { name: 'New schedule' }).click()
   const editor = window.getByRole('dialog', { name: 'New schedule' })
   await editor.getByLabel('Name', { exact: true }).fill(NAME)
-  await expect(editor.getByLabel('Project', { exact: true })).toHaveValue(SHOP)
-  await expect(editor.getByLabel('Vendor', { exact: true })).toHaveValue('claude')
+  await expect(editor.getByLabel('Project', { exact: true })).toHaveAttribute('data-value', SHOP)
+  await expect(editor.getByLabel('Vendor', { exact: true })).toHaveAttribute('data-value', 'claude')
   await editor.getByLabel('Model', { exact: true }).fill(MODEL)
   await editor.getByLabel('Prompt', { exact: true }).fill(PROMPT)
-  await editor.getByLabel('When', { exact: true }).selectOption('daily')
+  await chooseOption(editor.getByLabel('When', { exact: true }), 'daily')
   await editor.getByLabel('Date', { exact: true }).fill('2026-06-15')
   await editor.getByLabel('Time', { exact: true }).fill('12:00')
-  await editor.getByLabel('Time zone', { exact: true }).selectOption('Europe/Berlin')
+  await chooseOption(editor.getByLabel('Time zone', { exact: true }), 'Europe/Berlin')
   // main counts the dates; the window's own clock is not pinned, so a year may follow the day.
   await expect(editor.getByTestId('schedule-next-run')).toHaveText([/^Mon 15 Jun( 2026)?, 12:00/, /^Tue 16 Jun( 2026)?, 12:00/, /^Wed 17 Jun( 2026)?, 12:00/])
   await editor.getByRole('button', { name: 'Accept' }).click()

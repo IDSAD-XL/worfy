@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { z } from 'zod'
 import { create } from 'zustand'
+import { shownReason } from '../../../shared/ipc/channels'
 import { replacesUnseen, type Layout, type LayoutNode } from '../../../shared/layout/types'
-import { invoke, readableReason, windowMachine } from '../../ipc'
+import { invoke, windowMachine } from '../../ipc'
 import { showToast } from '../../toast/toasts'
 import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
 
@@ -198,9 +199,10 @@ export async function resendUnsaved(projectId: string): Promise<void> {
   // The window's copy may be from before the drop.
   const result = await invoke('layout.get', { projectId })
   if (!result.ok) {
+    const reason = shownReason('layout.get', result.error)
     for (const nodeId of waiting) {
       const note = unsavedNote(prefix + nodeId)
-      if (note !== undefined && note.reason !== result.error) keepUnsaved(prefix + nodeId, { ...note, reason: result.error })
+      if (note !== undefined && note.reason !== reason) keepUnsaved(prefix + nodeId, { ...note, reason })
     }
     return
   }
@@ -229,4 +231,4 @@ export function useResendUnsaved(projectId: string): void {
 }
 
 /** What the mark of an unsaved note says when asked why. */
-export const whyUnsaved = (note: UnsavedNote): string => (note.reason === undefined ? 'Waiting to be saved' : readableReason(note.reason))
+export const whyUnsaved = (note: UnsavedNote): string => note.reason ?? 'Waiting to be saved'

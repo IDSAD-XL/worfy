@@ -121,6 +121,23 @@ describe('what opens the window', () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
+  // The card of a question puts the focus on its first answer option (QuestionCard.tsx).
+  it('"?" on an answer option or a tick opens it; on a Select, whose list a letter searches, it does not', () => {
+    const { plane } = renderPage()
+    const own = (role: string): HTMLElement => {
+      const field = plane.appendChild(document.createElement('button'))
+      field.setAttribute('role', role)
+      return field
+    }
+    press(own('combobox'), { key: '?', shiftKey: true })
+    expect(shortcutsWindow()).toBeNull()
+    for (const role of ['radio', 'checkbox']) {
+      act(() => closeShortcuts())
+      press(own(role), { key: '?', shiftKey: true })
+      expect(shortcutsWindow(), role).not.toBeNull()
+    }
+  })
+
   it('"?" with the primary modifier or after another listener took it does not open it', () => {
     const { plane } = renderPage()
     press(plane, { key: '?', shiftKey: true, metaKey: true })

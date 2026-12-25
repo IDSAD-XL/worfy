@@ -16,6 +16,7 @@ import {
   type RegistryRoot,
 } from '../../src/main/claude-home/registry'
 import { readNewLines } from '../../src/main/claude-home/tail'
+import { ownSessionFolders } from '../../src/main/storage/own-sessions'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers, type LiveSessionsListener, type Subscriber } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -198,6 +199,32 @@ describe('a folder inside a Project (worfy-windows ticket 08)', () => {
       expect(isInsidePath('/p/worfy-other', '/p/worfy', platform)).toBe(false)
       expect(isInsidePath('/anything', '/', platform)).toBe(true)
     }
+  })
+})
+
+// worfy-polish ticket 371: the Session of the Assistant's Chat keeps its transcript, in a folder of worfy's data.
+describe("worfy's own Sessions are no Project's", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('a Project whose folder holds worfy\'s data shows neither the live nor the past Session of the Assistant, nor finds its transcript; its own others show', async () => {
+    const home = await copyOfFixture()
+    vi.stubEnv('WORFY_DATA_DIR', `${DEMO}/data`)
+    const own = ownSessionFolders()[0]!
+    const beside = join(DEMO, 'data', 'assistant')
+    for (const [pid, sessionId, cwd] of [
+      [41007, 'own-7', own],
+      [41008, 'beside-8', beside],
+    ] as const) {
+      await writeFile(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd, status: 'idle', procStart: 'x' }))
+      await mkdir(join(home, 'projects', projectDir(cwd)), { recursive: true })
+      await writeFile(join(home, 'projects', projectDir(cwd), `${sessionId}.jsonl`), `${JSON.stringify({ type: 'user', cwd, message: { content: 'What waits?' } })}\n`)
+    }
+    const registry = new ClaudeHomeRegistry({ home, listWorktrees: noWorktrees, isAlive: alive(41007, 41008) })
+    const { live, history } = await registry.sessions(DEMO)
+    expect(live.map((session) => session.sessionId)).toEqual(['beside-8'])
+    expect(history.map((entry) => entry.sessionId)).toContain('beside-8')
+    expect(history.map((entry) => entry.sessionId)).not.toContain('own-7')
+    expect((await registry.liveAll()).map((session) => session.sessionId)).toEqual(['beside-8'])
   })
 })
 

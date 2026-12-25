@@ -1,0 +1,126 @@
+// The Chat with the Assistant in the running app (src/main/assistant/session/app.ts; worfy-polish ticket 371): where its
+// state lies, that the Limits and the daily limit of the settings hold its compaction, and that its start and end reach
+// who shows them. The decision to wake, the closed list, the Limits and Claude Code are stand-ins; the settings and the
+// usage ledger are the app's own, in a temporary data folder.
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LimitsState } from '../../src/shared/agent/limits'
+import type { AssistantSessionSpec } from '../../src/main/vendors/claude/assistant-session'
+import type { AssistantWake } from '../../src/main/assistant/wake/planner'
+
+const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false }))
+
+const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-chat-app-'))
+vi.stubEnv('WORFY_DATA_DIR', temp)
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', getPreferredSystemLanguages: () => ['en'], on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  Notification: class {},
+  dialog: {},
+  shell: {},
+}))
+vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
+vi.mock('../../src/main/assistant/actions/app', () => ({ startClosedList: () => () => undefined }))
+vi.mock('../../src/main/assistant/wake/app', () => ({
+  startAssistantWake: (onWake: (wake: AssistantWake) => void) => ({
+    escalate: () => null,
+    userMessage: () => {
+      const wake: AssistantWake = { type: 'wake', id: 'user-1', reason: 'user', at: Date.now(), items: [] }
+      onWake(wake)
+      return wake
+    },
+    stop: () => undefined,
+  }),
+}))
+vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => ({
+  ...(await original<typeof import('../../src/main/vendors/claude/assistant-session')>()),
+  claudeAssistantQuery: (spec: AssistantSessionSpec, prompt: string) => {
+    app.started.push({ spec, prompt })
+    return Promise.resolve({
+      close: () => undefined,
+      async *[Symbol.asyncIterator]() {
+        await Promise.resolve()
+        yield { type: 'system', subtype: 'init', session_id: spec.sessionId, model: 'claude-opus-5-6' }
+        if (app.refused) return void (yield { type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', total_cost_usd: 0, usage: {}, modelUsage: {} })
+        if (prompt.startsWith('/compact')) yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 90_000, post_tokens: 3_000 } }
+        else yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 90_000, output_tokens: 1 } } }
+        yield { type: 'result', subtype: 'success', is_error: false, result: 'Yes.', total_cost_usd: 1, usage: {}, modelUsage: { opus: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }
+      },
+    })
+  },
+}))
+
+const { appAssistant, onChatCompacting, startAssistant } = await import('../../src/main/assistant/session/app')
+const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
+const { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS } = await import('../../src/main/assistant/session/chat')
+const { appSettingsStore } = await import('../../src/main/settings/store')
+const { removeTestTree } = await import('../remove')
+
+const DAY = 24 * 60 * 60_000
+let day = 0
+let stop: (() => void) | null
+beforeEach(() => {
+  // A day of its own for each test: the ledger is the app's one, and counts the wakes of the day.
+  vi.useFakeTimers({ now: new Date(2026, 11, 1, 10).getTime() + ++day * DAY })
+  Object.assign(app, { limits: { windows: {} }, started: [], refused: false })
+  vi.stubEnv('WORFY_AGENT', 'real')
+  stop = startAssistant({ on: () => undefined } as never)
+})
+afterEach(() => {
+  stop?.()
+  vi.useRealTimers()
+})
+afterAll(() => {
+  vi.unstubAllEnvs()
+  removeTestTree(temp)
+})
+
+const compactions = (): number => app.started.filter((each) => each.prompt.startsWith('/compact')).length
+const say = async (text: string) => {
+  const run = appAssistant()!.userMessage(text)
+  await vi.advanceTimersByTimeAsync(0)
+  return run
+}
+
+describe('the Chat of the running app', () => {
+  it("keeps its Session in assistant/chat.json of worfy's data folder, and compacts it once in its pause as one automatic wake", async () => {
+    const seen: boolean[] = []
+    const unfollow = onChatCompacting(() => void seen.push(appAssistant()!.compacting()))
+    const run = await say('Hi')
+    expect(run).toMatchObject({ outcome: 'answered' })
+    const file = join(temp, 'assistant', 'chat.json')
+    expect(existsSync(file)).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ conversation: { sessionId: run!.sessionId, lastMessageAt: Date.now() } })
+    const before = appAssistantUsage().automaticWakesToday()
+    await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
+    expect(compactions()).toBe(1)
+    expect(seen).toEqual([true, false])
+    expect(appAssistantUsage().automaticWakesToday()).toBe(before + 1)
+    unfollow()
+  })
+
+  it('the Limits hold the compaction from the share at which they hold an automatic wake, and never the message', async () => {
+    app.limits = { windows: { five_hour: { utilization: 0.81, resetsAt: Date.now() / 1000 + 3 * 3600, status: 'allowed', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
+    expect(await say('Hi')).toMatchObject({ outcome: 'answered' })
+    await vi.advanceTimersByTimeAsync(2 * CHAT_CACHE_MS)
+    expect(compactions()).toBe(0)
+  })
+
+  it('a message the Limits refuse tells when they reset, by what the app knows of them', async () => {
+    const resetsAt = Date.now() / 1000 + 3 * 3600
+    app.limits = { windows: { five_hour: { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
+    app.refused = true
+    expect(await say('Hi')).toMatchObject({ outcome: 'no-answer', trouble: { kind: 'limits', until: resetsAt * 1000 } })
+  })
+
+  it('the daily limit of the settings holds it, and never the message', async () => {
+    appSettingsStore().set({ assistant: { dailyWakeLimit: 1 } })
+    appAssistantUsage().noteWake('wake-1', false)
+    expect(await say('Hi')).toMatchObject({ outcome: 'answered' })
+    await vi.advanceTimersByTimeAsync(2 * CHAT_CACHE_MS)
+    expect(compactions()).toBe(0)
+  })
+})

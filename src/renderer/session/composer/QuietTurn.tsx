@@ -16,8 +16,9 @@ import type { ComposerItemProps } from './index'
 // Interrupt is the Session's own (`agent.interrupt`). Restart (`agent.restart`) interrupts the turn, waits for the
 // old process to exit and starts a new one on the same conversation; while background tasks of the Session live it
 // restarts nothing, and the line shows main's reason instead of its text. Nothing here acts by itself (ADR-0050).
-// The line goes with the quiet: at the next sign of life, the end of the turn, or a permission request (the store
-// ends the quiet at any state but `busy`). On a read-only screen the buttons show and do nothing.
+// The line goes with the quiet: at the next sign of life, the end of the turn, or a permission request the turn waits
+// for. It stays beside a request of a Subagent in the background (worfy-polish ticket 413): the store ends the quiet at
+// any state but `busy`, and main says it again after such a state. On a read-only screen the buttons show and do nothing.
 //
 // An item of the bar (composer/index.ts) on the hint line, drawn over the field as the countdown of Auto-continue
 // is (session.css, `.w-continue`): that one shows while the Orchestrator waits between turns, this one only in a turn.

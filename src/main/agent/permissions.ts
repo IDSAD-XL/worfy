@@ -101,16 +101,28 @@ export class PermissionGate implements PermissionAsker {
 
   /**
    * `emit` gets the request and resolution events; `changed` is called with the number of open
-   * requests each time it changes, so the Session can show `needs_permission`.
+   * requests each time it changes, so the Session can show `needs_permission`. `beside`: whether the main thread
+   * goes on while the Subagent `agent` waits (worfy-polish ticket 413); the request's event says it (`background`).
    */
   constructor(
     private readonly emit: (event: AgentEvent) => void,
     private readonly changed: (pending: number) => void,
+    private readonly beside: (agent: string) => boolean = () => false,
   ) {}
+
+  /** What the event of a request of `agent` says of the turn: nothing unless it goes on without the answer. */
+  private background(agent: string | null | undefined): { background?: true } {
+    return typeof agent === 'string' && this.beside(agent) ? { background: true } : {}
+  }
 
   /** Open requests. */
   get pending(): number {
     return this.open.size
+  }
+
+  /** Whether `named` names an open request: by the Subagent that asked (null: the main thread) and the request's id. */
+  some(named: (agent: string | null, requestId: string) => boolean): boolean {
+    return [...this.open].some(([requestId, { agent }]) => named(agent, requestId))
   }
 
   /** Open requests the approval policy parked for the owner. */
@@ -159,6 +171,7 @@ export class PermissionGate implements PermissionAsker {
       options: request.options.map((option) => ({ ...option })),
       ...(request.parked === undefined ? {} : { parked: { rule: request.parked.rule, targets: [...request.parked.targets] } }),
       ...(request.productWrite === undefined ? {} : { productWrite: { ...request.productWrite } }),
+      ...this.background(request.agent),
     }
     return new Promise<string | null>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
@@ -188,7 +201,7 @@ export class PermissionGate implements PermissionAsker {
     const { signal, questions } = request
     if (signal.aborted) return Promise.resolve({ outcome: 'cancelled' })
     const requestId = randomUUID()
-    const opened: OpenRequestEvent = { type: 'question_request', requestId, toolUseId: request.toolUseId, questions }
+    const opened: OpenRequestEvent = { type: 'question_request', requestId, toolUseId: request.toolUseId, questions, ...this.background(request.agent) }
     return new Promise<QuestionReply>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {

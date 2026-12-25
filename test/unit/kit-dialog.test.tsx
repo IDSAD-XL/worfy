@@ -187,6 +187,26 @@ describe('the modal window of the kit', () => {
     }
   })
 
+  it('a press on the backdrop closes only the open list of a Select, the next one the window (worfy-polish ticket 365)', async () => {
+    await openFromOpener()
+    const choice = within(probe()!).getByRole('combobox')
+    fireEvent.click(choice)
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    // A press in the window goes on to what it lands on, and closes the list too.
+    expect(fireEvent.mouseDown(within(probe()!).getByRole('button', { name: 'Close' }))).toBe(true)
+    await flush()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.click(choice)
+    pressPointer(screen.getByTestId('probe-backdrop'))
+    await flush()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(probe()).not.toBeNull()
+    expect(document.activeElement).toBe(choice)
+    pressPointer(screen.getByTestId('probe-backdrop'))
+    await flush()
+    expect(probe()).toBeNull()
+  })
+
   it('an option of a Select chosen with the mouse keeps the window open', async () => {
     const { window } = await openFromOpener()
     const select = within(window).getByRole('combobox', { name: 'Choice' })

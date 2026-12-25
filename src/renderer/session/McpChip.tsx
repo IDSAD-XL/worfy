@@ -133,6 +133,12 @@ function ownReason(row: McpServerRow): boolean {
   return !row.actions.includes('restart') && row.error !== notStartedReason(1, 'claude') && row.error !== INTEGRATIONS_JOINED
 }
 
+/** In the row of an Integration that needs a sign-in: main's text is the one its tools give the agent («Ask the user to sign in…»). */
+const SIGN_IN_HERE = 'Sign in to use it here'
+
+/** The error line of a row, for the person who reads it. */
+const errorText = (row: McpServerRow, error: string): string => (row.source === 'integration' && row.status === 'needs-auth' ? SIGN_IN_HERE : error)
+
 /** The gap between the chip and its popover. */
 const POPOVER_GAP = 4
 /** The popover keeps this far from the window's edges. */
@@ -250,7 +256,7 @@ function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signI
       </div>
       {row.error === null || (grouped && !ownReason(row)) ? null : (
         <p className="w-mcp__error" data-testid="mcp-row-error">
-          {row.error}
+          {errorText(row, row.error)}
         </p>
       )}
       {failure === null ? null : (

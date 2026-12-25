@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsToChoose } from '../../src/renderer/projects/add-project'
 import { AddProjectAccounts, ProjectAccountField } from '../../src/renderer/projects/ProjectAccount'
+import { isTicked } from './own-fields'
 
 // The Vendor account of a Project in the interface (worfy-accounts ticket 05): the choice of "Add project" with two
 // accounts of a Vendor or more, nothing chosen beforehand; the field of Project settings, whose change names the
@@ -78,7 +79,7 @@ describe('the account step of "Add project"', () => {
     const dialog = screen.getByTestId('add-project-accounts')
     const claude = within(dialog).getByRole('radiogroup', { name: 'Claude account' })
     const codex = within(dialog).getByRole('radiogroup', { name: 'Codex account' })
-    for (const radio of [...within(claude).getAllByRole('radio'), ...within(codex).getAllByRole('radio')]) expect((radio as HTMLInputElement).checked).toBe(false)
+    for (const radio of [...within(claude).getAllByRole('radio'), ...within(codex).getAllByRole('radio')]) expect(isTicked(radio)).toBe(false)
     const next = within(dialog).getByRole('button', { name: 'Continue' }) as HTMLButtonElement
     expect(next.disabled).toBe(true)
     fireEvent.click(within(claude).getByRole('radio', { name: 'Work' }))

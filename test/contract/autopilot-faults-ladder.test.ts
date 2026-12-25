@@ -28,6 +28,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Session } from '../../src/main/agent/session'
+import { createParker } from '../../src/main/agent/auto-approve/park'
 import { QUIET_MARK_MS } from '../../src/shared/agent/quiet'
 import { QUIET_HUNG_MS } from '../../src/shared/autopilot/cycle'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
@@ -331,6 +332,42 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
       interrupt.mockRestore()
       halt.mockRestore()
     }
+  })
+
+  it('the request of a background Subagent parked for the owner does not put the stop off: turn-hung at its usual time (worfy-polish ticket 413)', async () => {
+    const h = faultRun({ scripts: ['autopilot-quiet-turn'], marks: 'claimed', quietHungMs: QUIET_HUNG_MS, prs: false })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => (busySession(h)?.backgroundTasks().length ?? 0) === 1 && h.kinds(1).includes('wave-started'), 'the quiet turn of Wave 1')
+    const session = busySession(h)!
+    // As the driver parks what the approval policy leaves to the owner: on the Session's gate, with the Subagent's id.
+    const parked = createParker(session['permissions'], { clock: h.clock })({
+      toolName: 'Bash',
+      toolUseId: 'toolu_parked',
+      input: { command: 'rm -rf build' },
+      blockedPath: null,
+      rule: 'outside-roots',
+      targets: ['/x/build'],
+      options: [{ id: 'allow', label: 'Allow', kind: 'allow' }],
+      agent: 'task_impl_0001',
+      signal: new AbortController().signal,
+    })
+    expect(session.state).toBe('needs_permission')
+
+    h.clock.advance(QUIET_MARK_MS + 60_000)
+    await until(() => session.controls().quietSince === START_MS, 'the quiet mark of the turn')
+    h.clock.advanceTo(START_MS + QUIET_HUNG_MS - 60_000)
+    await pause()
+    expect(h.state().status).toBe('running')
+    expect(session.parkedRequests()).toBe(1)
+    h.clock.advanceTo(START_MS + QUIET_HUNG_MS)
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ status: 'stopped', reason: 'turn-hung', wave: 1 })
+    // The stop takes the parked request off, as every stop of a run does.
+    expect(await parked).toEqual({ outcome: 'expired' })
+
+    h.releases.release('turn')
+    await until(() => session.state === 'idle', 'the end of the turn')
+    expect(checkRecovery(h.recovery({ stop: 'turn-hung', waves: 1 }))).toEqual([])
   })
 
   it('a hook that runs past the limit is no quiet: no turn-hung while it runs; the quiet counts from its end', async () => {

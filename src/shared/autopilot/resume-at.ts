@@ -156,3 +156,14 @@ export function isLimitsMessage(text: string | null): boolean {
   if (text === null) return false
   return /hit your [\w' -]*limit|usage limit|limit reached|rate[ _-]?limit/i.test(text)
 }
+
+/**
+ * An error of the API: its own rate limiting says «not your usage limit», and isLimitsMessage would still take its
+ * «Rate limited» for the Limits (worfy-retry ticket 01 records the text).
+ */
+const API_ERROR = /^\s*API Error:|not your usage limit/iu
+
+/** Whether the text is a refusal of the Limits (isLimitsMessage) and no error of the API, which passes by itself. */
+export function isLimitsRefusalText(text: string | null): boolean {
+  return text !== null && isLimitsMessage(text) && !API_ERROR.test(text)
+}

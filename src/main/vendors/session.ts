@@ -264,6 +264,12 @@ export interface SessionHandle {
    * cannot. Absent: a Vendor that cannot.
    */
   moveToBackground?(toolUseId: string): Promise<boolean> | null
+  /**
+   * Whether the main thread waits for its Subagents now, for a Vendor whose Subagents all work beside it (Codex:
+   * a `wait` call that has not answered); worfy-polish ticket 413. Absent: a Vendor whose turn waits for each Subagent
+   * that is not among its background tasks (Claude Code).
+   */
+  waitsForSubagents?(): boolean
   /** Ends the process: its events end, and a permission request it still has open is withdrawn. */
   close(): void
   /** null: the Vendor's default model (for Claude, the user's own model from settings.json). */

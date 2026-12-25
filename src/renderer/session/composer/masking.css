@@ -75,6 +75,11 @@
   outline-offset: 1px;
 }
 
+/* Taller than the kit's 360px: the whole menu shows without a scroll where the window has the room. */
+.w-kit-popover.w-masking__popover {
+  max-height: min(440px, var(--available-height));
+}
+
 .w-masking__menu {
   display: flex;
   flex-direction: column;
@@ -105,11 +110,20 @@
   gap: 2px;
 }
 
-.w-masking__category {
-  display: grid;
-  grid-template-columns: 16px 1fr auto;
-  align-items: center;
-  gap: var(--space-1);
+/* The slider of the level: the fill of the ticked boxes under it. */
+.w-masking__menu input[type='range'] {
+  accent-color: var(--primary);
+}
+
+/* A category: a Checkbox over the whole row, its count at the right edge. */
+.w-choice.w-masking__category {
+  width: calc(100% + 2 * var(--space-1));
+}
+.w-masking__category .w-choice__text {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .w-masking__count {

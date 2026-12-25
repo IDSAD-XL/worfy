@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { isTicked } from './own-fields'
 
 /** A throw in the render of "Remove project…" or "Link a machine…", when a test asks for one. */
 const broken = vi.hoisted(() => ({ remove: false, link: false }))
@@ -122,7 +123,7 @@ describe('an answer that comes after its "Add project" was started anew (worfy-p
   }
   function expectUntouched(): void {
     expect(screen.getByTestId('connect-folder').textContent).toBe('/repos/new')
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Full mode/ }).checked).toBe(true)
+    expect(isTicked(screen.getByRole('radio', { name: /Full mode/ }))).toBe(true)
   }
 
   it('a new folder does not take the place of the one in the window', async () => {
@@ -185,7 +186,7 @@ describe('an answer that comes after its "Add project" was started anew (worfy-p
     fireEvent.click(button('Choose another folder…'))
     await act(async () => void fireEvent.click(button('Discard edits')))
     expect(screen.getByTestId('connect-folder').textContent).toBe('/repos/slow')
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Silent mode/ }).checked).toBe(true)
+    expect(isTicked(screen.getByRole('radio', { name: /Silent mode/ }))).toBe(true)
   })
 })
 
@@ -381,7 +382,7 @@ describe('View ▸ Toggle Sidebar with a window of the Projects section open', (
     fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
     await toggleSidebar()
     expect(sidebar()).toBeNull()
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /Full mode/ }).checked).toBe(true)
+    expect(isTicked(screen.getByRole('radio', { name: /Full mode/ }))).toBe(true)
     // Another folder, from the window itself: a folder the Harness knows joins the list at once.
     const added = { ...SHOP, id: 'new-00000002', name: 'new', path: '/repos/new' }
     answers['projects.connect.inspect'] = { status: 'added', project: added, notice: 'Added as it is known.', state: { projects: [SHOP, added], activeId: added.id, revision: 2 } }
