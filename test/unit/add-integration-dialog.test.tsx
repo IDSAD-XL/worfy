@@ -363,6 +363,34 @@ describe('the form of a service', () => {
     expect(asked('integrations.setSecret')).toEqual([])
   })
 
+  it('GitHub: an offer of the gh account`s token that failed says why at the token field, which still takes a token', async () => {
+    main.answers['integrations.ghOffer'] = { ok: false, error: "the Project's GitHub account could not be read from its Profile: no answer" }
+    open()
+    pick('GitHub')
+    await flush()
+    expect(screen.getByTestId('add-integration-gh-problem').textContent).toBe(
+      "The token of the gh account cannot be offered: the Project's GitHub account could not be read from its Profile: no answer",
+    )
+    expect(within(form()).queryByRole('radio', { name: /gh account/u })).toBeNull()
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'typed-value' } })
+    await save()
+    expect(asked('integrations.setSecret')).toEqual([{ id: NEW_ID, part: 'access', value: 'typed-value' }])
+  })
+
+  it('GitHub: no word of a gh account when the Project has none, nor for a service without the offer', async () => {
+    open()
+    pick('GitHub')
+    await flush()
+    expect(screen.queryByTestId('add-integration-gh-problem')).toBeNull()
+    cleanup()
+    main.answers['integrations.ghOffer'] = { ok: false, error: 'refused' }
+    open()
+    pick('Linear')
+    await flush()
+    expect(asked('integrations.ghOffer')).toHaveLength(1)
+    expect(screen.queryByTestId('add-integration-gh-problem')).toBeNull()
+  })
+
   it('a custom server over http takes an https address, or http on this computer, and a header of its own', async () => {
     open()
     pick('Custom server')

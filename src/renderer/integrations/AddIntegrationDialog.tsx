@@ -395,6 +395,8 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
   const [args, setArgs] = useState('')
   const [env, setEnv] = useState<EnvRow[]>([])
   const [gh, setGh] = useState<{ account: string; warning: string } | null>(null)
+  /** Why the gh account's token cannot be offered. */
+  const [ghProblem, setGhProblem] = useState<string | null>(null)
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
   /** The Integration whose sign-in this form runs, once it is added. */
@@ -414,7 +416,9 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
     if (entry.key !== 'github') return
     let active = true
     void call('integrations.ghOffer', { projectId: project.id }).then((result) => {
-      if (active && result.ok) setGh(result.value.offer)
+      if (!active) return
+      if (result.ok) setGh(result.value.offer)
+      else setGhProblem(result.error)
     })
     return () => {
       active = false
@@ -645,6 +649,11 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
               {gh.warning}
             </span>
           ) : null}
+          {ghProblem === null ? null : (
+            <span className="w-int__warn" data-testid="add-integration-gh-problem">
+              The token of the gh account cannot be offered: {ghProblem}
+            </span>
+          )}
           {told?.note == null ? null : (
             <span className="w-int__warn" data-testid="add-integration-way-note">
               {told.note}
