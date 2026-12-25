@@ -90,26 +90,48 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
   ]
   /**
    * The fake files: the session's transcript and its Subagents' ones, in the projects folder `projects` and with the
-   * paths of `paths` — this system's (node:path), or Windows' (path.win32), whose separator is a backslash.
+   * paths of `paths` — this system's (node:path), or Windows' (path.win32), whose separator is a backslash. A Subagent
+   * is named by its id, an agent of a workflow script by `<runId>/<id>`: its file lies in the folder of its run.
    */
   function files(main: object[], subagents: Record<string, object[]>, paths: typeof path.posix = path, projects = '/data/claude/projects/demo') {
     const transcript = paths.join(projects, `${SESSION}.jsonl`)
     const folder = paths.join(projects, SESSION, 'subagents')
     const text = (lines: object[]) => lines.map((line) => JSON.stringify(line))
+    const own = Object.entries(subagents).map(([name, lines]) => {
+      const [agentId = name, run] = name.split('/').reverse()
+      return { run, file: paths.join(run === undefined ? folder : paths.join(folder, 'workflows', run), `agent-${agentId}.jsonl`), lines }
+    })
     return {
       transcriptPath: () => Promise.resolve(transcript),
       readLines: (file: string) => {
         if (file === transcript) return Promise.resolve(text(main))
-        if (paths.dirname(file) !== folder) return Promise.resolve(null)
-        const own = Object.entries(subagents).find(([agentId]) => paths.basename(file) === `agent-${agentId}.jsonl`)
-        return Promise.resolve(own === undefined ? null : text(own[1]))
+        const read = own.find((subagent) => subagent.file === file)
+        return Promise.resolve(read === undefined ? null : text(read.lines))
       },
-      listFiles: (dir: string) => Promise.resolve(dir === folder ? Object.keys(subagents).map((agentId) => `agent-${agentId}.jsonl`) : []),
+      listFiles: (dir: string) => {
+        if (dir === paths.join(folder, 'workflows')) return Promise.resolve([...new Set(own.flatMap(({ run }) => run ?? []))])
+        return Promise.resolve(own.filter(({ file }) => paths.dirname(file) === dir).map(({ file }) => paths.basename(file)))
+      },
     }
   }
 
   it('an implementer of 01 cut in gh pr merge holds 01 only', async () => {
     expect(await heldTickets(files([prompt], { impl01: implementer('impl01', 1, 'gh pr merge 41 --squash') }), cut)).toEqual([{ ticket: 1, actions: [MERGE] }])
+  })
+
+  it('an agent of a workflow script cut in git push holds its Ticket, beside a Subagent that holds another', async () => {
+    const deps = files([prompt], { impl01: implementer('impl01', 1, 'gh pr merge 41 --squash'), 'wf_9f/impl02': implementer('impl02', 2, 'git push origin demo/02') })
+    expect(await heldTickets(deps, cut)).toEqual([
+      { ticket: 1, actions: [MERGE] },
+      { ticket: 2, actions: ['git push origin demo/02'] },
+    ])
+  })
+
+  it('an agent of a workflow script holds its Ticket however many runs the session had before', async () => {
+    // The tree of Subagents shows 200 runs (MAX_WORKFLOW_RUNS); a push past those is still a push.
+    const earlier = Array.from({ length: 200 }, (_each, index): [string, object[]] => [`wf_${String(index).padStart(3, '0')}/a${index}`, []])
+    const deps = files([prompt], { ...Object.fromEntries(earlier), 'wf_last/impl02': implementer('impl02', 2, 'git push origin demo/02') })
+    expect(await heldTickets(deps, cut)).toEqual([{ ticket: 2, actions: ['git push origin demo/02'] }])
   })
 
   it('on Windows: the Subagents\' folder is found beside a transcript path with backslashes', async () => {
@@ -118,8 +140,11 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     vi.doMock('node:path', () => ({ ...path.win32, default: path.win32 }))
     try {
       const { heldTickets: onWindows } = await import('../../src/main/autopilot/held-tickets')
-      const deps = files([prompt], { impl01: implementer('impl01', 1, 'gh pr merge 41 --squash') }, path.win32, 'D:\\data\\claude\\projects\\demo')
-      expect(await onWindows(deps, { ...cut, root: 'D:\\work\\demo' })).toEqual([{ ticket: 1, actions: [MERGE] }])
+      const deps = files([prompt], { impl01: implementer('impl01', 1, 'gh pr merge 41 --squash'), 'wf_9f/impl02': implementer('impl02', 2, 'gh pr merge 41 --squash') }, path.win32, 'D:\\data\\claude\\projects\\demo')
+      expect(await onWindows(deps, { ...cut, root: 'D:\\work\\demo' })).toEqual([
+        { ticket: 1, actions: [MERGE] },
+        { ticket: 2, actions: [MERGE] },
+      ])
     } finally {
       vi.doUnmock('node:path')
       vi.resetModules()

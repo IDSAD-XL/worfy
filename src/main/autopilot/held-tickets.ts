@@ -5,7 +5,8 @@
 //
 // The reading is unknownSideEffects of ticket 16 (src/shared/agent/unknown-side-effects.ts) over the transcript of the
 // Orchestrator's session the cut-off Wave went to (`session` of its `wave-started`): the events of its last turn — the
-// Wave's — and the files of its Subagents, each bound to its Ticket as the canvas binds it. A Subagent bound to a Ticket
+// Wave's — and the files of its Subagents, the agents of a workflow script among them (worfy-polish ticket 444), each
+// bound to its Ticket as the canvas binds it. A Subagent bound to a Ticket
 // of the Wave holds that Ticket; one bound to another Ticket is not the Wave's and holds none. A call of the
 // Orchestrator itself, or of a Subagent bound to no Ticket, cannot be put on one Ticket: it holds every Ticket of the
 // Wave. Only the Subagents that wrote since the Wave began count (worfy-polish ticket 421): the session may be older than
@@ -20,12 +21,12 @@
 // What is not read holds nothing: a Vendor other than Claude Code (Codex keeps its history in its own threads, not read
 // here), a Wave line without a session, a transcript that is gone. Reads only; writes nothing.
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { unknownSideEffects, type InterruptedSubagent } from '../../shared/agent/unknown-side-effects'
 import type { BindingWorkflow } from '../../shared/binding/resolve'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
+import { subagentTranscripts, type SubagentTranscript } from '../claude-home/subagents'
 
 /** A Ticket of the cut-off Wave left to a person, and worfy's summary of each call without a result that holds it. */
 export interface HeldTicket {
@@ -63,7 +64,8 @@ export interface HeldTicketsDeps {
   modifiedAt?(file: string): Promise<number | null>
 }
 
-const readLinesOf = async (path: string): Promise<string[] | null> => {
+/** A file's lines, or null when it cannot be read. Also the quit's coordinator reads with it (src/main/quit-grace.ts). */
+export const readLinesOf = async (path: string): Promise<string[] | null> => {
   try {
     return (await readFile(path, 'utf8')).split('\n').filter((line) => line.trim() !== '')
   } catch {
@@ -88,9 +90,6 @@ export const modifiedAtOf = async (file: string): Promise<number | null> => {
   }
 }
 
-/** A Subagent's own transcript: `agent-<id>.jsonl` in `<session>/subagents/` beside the session's file. */
-const SUBAGENT_FILE = /^agent-(.+)\.jsonl$/u
-
 /** The events of the last turn: from the last prompt on, the Wave's turn in a session that a new Wave started. */
 function lastTurn(events: readonly AgentEvent[]): AgentEvent[] {
   const start = events.findLastIndex((event) => event.type === 'prompt')
@@ -98,27 +97,22 @@ function lastTurn(events: readonly AgentEvent[]): AgentEvent[] {
 }
 
 /**
- * The Interrupted Subagents of a Claude Code session whose transcript is `path`: each `agent-<id>.jsonl` in
- * `<session>/subagents/` beside it, in name order, with its lines; one whose file cannot be read, or that `keep`
- * leaves out, is not among them. Also the quit's coordinator reads the live ones (src/main/quit-grace.ts).
+ * The Interrupted Subagents of a Claude Code session whose transcript is `path`, those of its workflow scripts too
+ * (subagentTranscripts), with their lines; one whose file cannot be read, or that `keep` leaves out, is not among them.
+ * Also the quit's coordinator reads the live ones (src/main/quit-grace.ts).
  */
 export async function subagentsBeside(
   deps: Pick<HeldTicketsDeps, 'readLines' | 'listFiles'>,
   path: string,
-  sessionId: string,
-  keep: (file: string) => Promise<boolean> = () => Promise.resolve(true),
+  keep: (subagent: SubagentTranscript) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<InterruptedSubagent[]> {
   const readLines = deps.readLines ?? readLinesOf
   const listFiles = deps.listFiles ?? listFilesOf
-  const folder = join(dirname(path), sessionId, 'subagents')
   const subagents: InterruptedSubagent[] = []
-  for (const name of (await listFiles(folder)).sort()) {
-    const agentId = SUBAGENT_FILE.exec(name)?.[1]
-    if (agentId === undefined) continue
-    const file = join(folder, name)
-    if (!(await keep(file))) continue
-    const own = await readLines(file)
-    if (own !== null) subagents.push({ agentId, lines: own })
+  for (const subagent of await subagentTranscripts(path, listFiles)) {
+    if (!(await keep(subagent))) continue
+    const own = await readLines(subagent.file)
+    if (own !== null) subagents.push({ agentId: subagent.agentId, lines: own })
   }
   return subagents
 }
@@ -133,7 +127,7 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
   if (lines === null) return []
   const modifiedAt = deps.modifiedAt ?? modifiedAtOf
   const { startedAt } = cut
-  const subagents = await subagentsBeside(deps, path, cut.session, async (file) => {
+  const subagents = await subagentsBeside(deps, path, async ({ file }) => {
     // A time that cannot be parsed (NaN) is not known either: no file is older than it.
     if (startedAt === null || Number.isNaN(startedAt)) return true
     const modified = await modifiedAt(file)

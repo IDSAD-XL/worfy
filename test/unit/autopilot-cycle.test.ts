@@ -366,6 +366,45 @@ describe('the Autopilot cycle', () => {
   })
 })
 
+describe('the wait before a Wave is over (worfy-polish ticket 444)', () => {
+  /** Wave 1 finished, Wave 2 (03) asked and held back at its boundary. */
+  const held = () => run([ok(WAVE1_DONE)], inWave1()).state
+  const stuck = [t(1, 'work'), t(2, 'done'), t(3, 'open', [1, 2])]
+  /** Ticket 01 stayed claimed and its continuation is asked, held back as well. */
+  const continuing = () => run([ok(stuck), { type: 'settle-timeout' }], { ...inWave1(), maxContinuations: 2 }).state
+
+  it('the Wave goes on a fresh read that still has it, and only then', () => {
+    expect(run([{ type: 'wait-over', tickets: WAVE1_DONE, resume: [] }], held())).toEqual({ state: held(), effects: [{ kind: 'send-wave' }] })
+    // Before anything was asked, or once the Wave has gone, the event changes nothing.
+    for (const state of [initialCycle(EPIC), inWave1()]) expect(step(state, { type: 'wait-over', tickets: ALL_DONE, resume: [] })).toEqual({ state, effects: [] })
+  })
+
+  it('nothing left to send: the run ends as after a finished Wave', () => {
+    expect(run([{ type: 'wait-over', tickets: ALL_DONE, resume: [] }], held()).effects).toEqual([{ kind: 'stopped', reason: 'no-ready-wave' }])
+    expect(run([{ type: 'wait-over', tickets: [t(1, 'done'), t(2, 'done'), t(3, 'blocked', [1, 2])], resume: [] }], held()).effects).toEqual([{ kind: 'stopped', reason: 'blocked-tickets', tickets: [3] }])
+    expect(run([{ type: 'wait-over', tickets: [t(1, 'done'), t(2, 'done'), t(3, 'open', [1, 2])], resume: [] }], { ...held(), named: [1, 2] }).effects).toEqual([{ kind: 'stopped', reason: 'tickets-done' }])
+  })
+
+  it('a continuation goes while its Ticket is still in work, with no other Ticket ready', () => {
+    const next = run([{ type: 'wait-over', tickets: stuck, resume: [1] }], continuing())
+    expect(next.effects).toEqual([{ kind: 'send-wave' }])
+    expect(run([{ type: 'wave-sent', tickets: [1] }], next.state).effects).toEqual([{ kind: 'wave-started', wave: 2, tickets: [1], continuation: { attempt: 1, of: 2, cause: 'wave-unfinished' } }])
+  })
+
+  it('a Ticket closed meanwhile is continued no more: the Wave it held back is a plain one, and with none the run is over', () => {
+    const next = run([{ type: 'wait-over', tickets: WAVE1_DONE, resume: [1] }], continuing())
+    expect(next.effects).toEqual([{ kind: 'send-wave' }])
+    expect(run([{ type: 'wave-sent', tickets: [3] }], next.state).effects).toEqual([{ kind: 'wave-started', wave: 2, tickets: [3] }])
+    const over = run([{ type: 'wait-over', tickets: ALL_DONE, resume: [1] }], continuing())
+    expect(over.effects).toEqual([{ kind: 'stopped', reason: 'no-ready-wave' }])
+    expect(over.state).not.toHaveProperty('asked')
+  })
+
+  it('a Ticket given back by Checked, include keeps the Wave', () => {
+    expect(run([{ type: 'include', ticket: 1 }, { type: 'wait-over', tickets: [t(1, 'work'), t(2, 'done'), t(3, 'done')], resume: [] }], held()).effects).toEqual([{ kind: 'send-wave' }])
+  })
+})
+
 describe('the graceful Stop (worfy-week ticket 18)', () => {
   // 01 claimed, 02 still open: the Wave's turn has started one implementer so far.
   const ONE_IN_WORK = [t(1, 'work'), t(2, 'open'), t(3, 'open', [1, 2])]

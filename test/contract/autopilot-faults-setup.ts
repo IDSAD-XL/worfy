@@ -61,7 +61,7 @@ import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { mainRedFileName, readMainRed } from '../../src/main/gate/state'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { heldTickets } from '../../src/main/autopilot/held-tickets'
-import { openRun, readRecentRuns, reopenRun } from '../../src/main/autopilot/journal'
+import { openRun, readAlive, readRecentRuns, reopenRun } from '../../src/main/autopilot/journal'
 import { Autopilot, type AutopilotDeps, type TasksClock } from '../../src/main/autopilot/run'
 import { ghRunner, PrTracker } from '../../src/main/github/prs'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -74,6 +74,8 @@ import { codexSessions } from '../../src/main/vendors/codex/session'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { QUIET_MARK_MS } from '../../src/shared/agent/quiet'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
+import type { AutopilotBudget } from '../../src/shared/autopilot/budget'
+import type { StartWindow } from '../../src/shared/autopilot/run-mode'
 import { parseJournal, type JournalEvent, type TicketStatusState } from '../../src/shared/autopilot/journal'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
@@ -200,6 +202,12 @@ export interface FaultRunOptions {
   masking?: MaskingSettings | (() => MaskingSettings)
   /** The Vendor account the Orchestrators give the Project's Sessions (worfy-accounts ticket 06); absent: none recorded. */
   account?: SessionAccount
+  /** How often a run marks that it is alive, real time (AutopilotDeps.aliveEveryMs; default the app's). */
+  aliveEveryMs?: number
+  /** The Start window of a Run in `start-window` (AutopilotDeps.runSettings; the mode is the start's). */
+  window?: StartWindow
+  /** The budget of the Limits before each Wave (AutopilotDeps.budget); absent: no budget stops one. */
+  budget?: AutopilotBudget
   /** The Project's "Run wave" template, given the Project's root; the default template when absent. */
   runWave?: (repo: string) => string
 }
@@ -627,12 +635,12 @@ export function faultRun(options: FaultRunOptions = {}) {
   const gateDir = join(scratch, 'gate')
   mkdirSync(join(gateDir, 'state'), { recursive: true })
   writeFileSync(join(gateDir, 'config.json'), JSON.stringify({ repos: [{ key: 'demo', match: repo }] }))
-  if (options.mainRed === true) {
+  const redMain = (): void =>
     writeFileSync(
       join(gateDir, 'state', mainRedFileName('demo')),
       JSON.stringify({ sha: 'abc1234', pr: 41, since: '2026-11-05T09:00:00Z', url: 'https://github.com/o/r/actions/runs/1', line: 'main red since PR #41', at: '2026-11-05T09:01:00Z' }),
     )
-  }
+  if (options.mainRed === true) redMain()
 
   // The Claude home's folder of the Project for the external calls of a cut-off Wave (worfy-continuity ticket 06).
   const transcripts = join(scratch, 'transcripts')
@@ -644,13 +652,24 @@ export function faultRun(options: FaultRunOptions = {}) {
   const setPaused = (value: boolean): void => {
     paused = value
   }
+  /** Why the run's reads of the workflow fail (failWorkflow); null: they do not. */
+  let unreadable: string | null = null
+  const failWorkflow = (message: string): void => {
+    unreadable = message
+  }
+  /** Called as each read of the workflow by the run begins (onWorkflowRead). */
+  let workflowRead: () => void = () => undefined
+  const onWorkflowRead = (listener: () => void): void => {
+    workflowRead = listener
+  }
   const deps: AutopilotDeps = {
     paused: () => paused,
     projectRoot: () => repo,
     selfRefusal: () => Promise.resolve(null),
     // Each read is kept in workflowReads until it settles.
     workflow: (root) => {
-      const read = workflow(root)
+      workflowRead()
+      const read = unreadable === null ? workflow(root) : Promise.reject(new Error(unreadable))
       workflowReads.add(read)
       const settled = (): void => void workflowReads.delete(read)
       read.then(settled, settled)
@@ -669,6 +688,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     // The checkpoint of the Project's last Run (worfy-continuity ticket 02): resumable from its journals.
     pastRuns: (projectId) => readRecentRuns(projectId, { env }),
     reopenJournal: (run) => reopenRun(run, { env }),
+    aliveAt: (run) => readAlive(run, { env }),
+    ...(options.aliveEveryMs === undefined ? {} : { aliveEveryMs: options.aliveEveryMs }),
     heldTickets: (cut) =>
       heldTickets(
         {
@@ -711,6 +732,8 @@ export function faultRun(options: FaultRunOptions = {}) {
           },
         }
       : {}),
+    ...(options.window === undefined ? {} : { runSettings: () => ({ mode: 'fastest' as const, window: options.window! }) }),
+    ...(options.budget === undefined ? {} : { budget: { settings: () => options.budget!, runs: (projectId: string) => readRecentRuns(projectId, { env }) } }),
     ...(options.backgroundStallMs === undefined ? {} : { backgroundStallMs: options.backgroundStallMs }),
     ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
     ...(options.quietHungMs === undefined ? {} : { quietHungMs: options.quietHungMs }),
@@ -847,6 +870,12 @@ export function faultRun(options: FaultRunOptions = {}) {
     statusWrites,
     setStatus,
     setMarks,
+    /** Every later read of the workflow by the run fails with this message. */
+    failWorkflow,
+    /** Calls the listener as each later read of the workflow by the run begins. */
+    onWorkflowRead,
+    /** Puts land's main-red marker in place now, in the middle of the run (`mainRed`: from its start). */
+    redMain,
     watchers,
     journals,
     journal,
