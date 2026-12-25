@@ -38,22 +38,32 @@ Source: review тикетов 407 и 410, scan хранилища (2026-12-24 и
 
 ## Итог
 
-- **Имя канала.** Отказ `layout.apply` и `layout.get` доходит до человека без имени канала, в том числе когда Linked machine недоступна («Mini is unreachable»). Имя снимает `useLayout.ts`, поэтому
-  то же верно для undo, для первой операции и для строки «The canvas could not be loaded: …». Консоль хранит ответ main целиком. То же для Trash при обрыве связи (`trashReason`).
+- **Имя канала.** Отказ `layout.apply` и `layout.get` доходит до человека без имени канала, в том числе когда Linked machine недоступна («Mini is unreachable»). Имя снимает одна функция,
+  `shownReason` в `src/shared/ipc/channels.ts`: любой отказ вызова, от кого бы он ни пришёл, и без id Machine. Через неё идут undo, первая операция, «The canvas could not be loaded: …», Trash,
+  «Could not undo the archive: …», «… could not be added: …», архив из Command palette и причина у «Not saved» на Note. Консоль хранит ответ main целиком.
 - **Где ticket ошибся.** Отказ из `history.ts` около 949 (`ipcTrash.send`) человек не видит: он нужен только возврату Browser-ов и пишется в консоль. Эта строка не менялась.
 - **Trash.** Строка без заголовка читается «Session without a title»: вид стоит слева, «without a title» — на месте заголовка, tooltip даёт фразу целиком. Id нет нигде.
-- **Отказ о картинке.** «The picture of this image is in worfy's data folder again; restart worfy, which deletes a picture no Node shows, then restore the image from the Trash». Совет опирается
-  на `sweepImages`: при старте worfy удаляет файл, который не показывает ни один Node, если файл старше 10 минут.
+- **Отказ о картинке.** «The picture of this image is in worfy's data folder again; restart worfy in 10 minutes or later, which deletes a picture no Node shows, then restore the image from
+  the Trash». Совет опирается на `sweepImages`: при старте worfy удаляет файл, который не показывает ни один Node, если файл старше 10 минут. Если в записи Trash файла уже нет, а в папке картинок он
+  есть (возврат оборвался и не откатился), это единственная копия: Restore считает её возвращённой.
 - **Картинка с Linked machine.** После короткого обрыва связи (до 10 секунд) окно не загружается заново, поэтому картинка оставалась плашкой. Теперь она загружается снова, когда `linked.changed`
-  сообщил о перемене, а Machine на связи и открыла доступ к Project-ам. Таймера нет. «Image too large» и «Image not available» для пропавшего файла ведут себя как раньше.
+  сообщил о перемене, а Machine на связи и открыла доступ к Project-ам. Таймера нет. Если main отдаёт картинку
+  сразу после неудачи, она загружается ещё раз, один раз на неудачу. «Image too large» и «Image not available» для пропавшего файла ведут себя как раньше.
 
 Что стоит знать:
 
 - Trash не хранит заголовок Session, поэтому «without a title» стоит и у Session, у которой на Canvas заголовок был. Чтобы показать его, записи Trash нужен id Session или заголовок: это
   другая форма данных в `src/shared/ipc/trash.ts`, отдельный ticket.
 - Если Machine не ответила за 30 секунд, а соединение не рвалось и ничего о связи не изменилось, окно ни о чём не узнаёт, и плашка остаётся до загрузки окна.
-- Имя канала ещё может показать «Could not undo the archive: …» (`archive-toast.ts`) и «… could not be added: …» (`image-drop.ts`): этих файлов в «Где в коде» нет.
+- `failureReason` не изменён: по нему `src/main/link/ipc-adapter.ts` отличает слова handler-а от остальных отказов и маскирует только первые. Остальной renderer пользуется прежними функциями.
+- Единственную копию картинки спасает Restore. Если до него перезапустить worfy, `sweepImages` её удалит, как и раньше.
 
 Проверено: 14 новых и изменённых test-ов красные без исправления; изменённые файлы с `--repeats 9`; 176 файлов test-ов Canvas, Trash, картинок и связи; 15 mutant-ов на новом коде красные.
 Настоящий Chromium на странице с этими компонентами: после ответа 502 картинка с тем же адресом запрошена снова и показана. Не проверялись окно Electron, две настоящие машины и Windows.
 gate fast не запускался: полный run делает CI.
+
+Раунд 1 (VERIFIED, пять low): 12 test-ов красные до исправления, 16 mutant-ов красные. Отказ «images folder leads off this machine» проверен дважды: с подменённой проверкой ссылок на любой
+системе и с настоящей ссылкой в `test/contract/remote-guards-links.test.ts`, который идёт только на Windows и здесь не запускался.
+
+С `--repeats 9` в `test/unit/palette-commands.test.tsx` красные два прежних test-а («archives main's candidates…» и «"Remove machine…"…»): они хранят состояние между повторами. Их текст не менялся, без повторов
+они зелёные. Новые и изменённые test-ы этого файла с повторами зелёные.

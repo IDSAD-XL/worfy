@@ -48,16 +48,19 @@ export default function ImageNode({ id, data, selected }: CanvasNodeProps) {
   const src = image.success && projectId !== undefined ? imageSrc(projectId, image.data.file) : null
   const linked = useLinked()
   // The address a failed load was for, why it failed once main has told, and what the window knew of the link then:
-  // a Node whose file changes tries again.
-  const [failed, setFailed] = useState<{ src: string; status: ImageStatus; revision: number | undefined } | null>(null)
-  // `ok` counts too: main was asked why a moment after the load failed, and the Machine may have been back by then.
+  // a Node whose file changes tries again. `again`: main serves the image by now, so it loads once more.
+  const [failed, setFailed] = useState<{ src: string; status: ImageStatus | 'again'; revision: number | undefined } | null>(null)
+  // `ok` counts too: the second load may have failed as the link broke off again.
   const lostLink = failed !== null && (failed.status === 'unreachable' || failed.status === 'ok')
   if (lostLink && failed.revision !== linked?.revision && linked?.machines.some((each) => each.id === windowMachine() && each.online && each.sharing !== 'no')) setFailed(null)
-  const shown = src !== null && failed?.src !== src
-  const failure = IMAGE_FAILURE_TEXT[src !== null && failed?.src === src ? failed.status : 'missing']
+  const plate = failed !== null && failed.src === src && failed.status !== 'again' ? failed.status : null
+  const shown = src !== null && plate === null
+  const failure = IMAGE_FAILURE_TEXT[plate ?? 'missing']
   const onError = (address: string) => {
+    // A Linked machine may be back between the failure and the question why; one more load per failure, so a broken image does not go on for ever.
+    const once = imagesOfLinkedMachine() && !(failed?.src === address && failed.status === 'again')
     setFailed({ src: address, status: 'missing', revision: linked?.revision })
-    void imageFailure(address).then((status) => setFailed((current) => (current?.src === address ? { ...current, status } : current)))
+    void imageFailure(address).then((status) => setFailed((current) => (current?.src === address ? { ...current, status: status === 'ok' && once ? 'again' : status } : current)))
   }
   return (
     <div className="w-node-surface w-image" data-testid="image-node" data-node-id={id}>

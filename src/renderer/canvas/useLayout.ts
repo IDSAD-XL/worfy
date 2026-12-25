@@ -3,12 +3,12 @@
 // serves every Canvas.
 import { createContext, useContext, useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { failureReason } from '../../shared/ipc/channels'
+import { shownReason } from '../../shared/ipc/channels'
 import type { LayoutChangeEvent } from '../../shared/ipc/layout'
 import { EMPTY_LAYOUT, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { readSessionNodeData, readWorfySessionNodeData, SESSION_KIND, worfySessionTitle } from '../claude-home/session-nodes'
 import { claudeHomeNow } from '../claude-home/useClaudeHome'
-import { invoke, readableReason, showSubscribeError, subscribe } from '../ipc'
+import { invoke, showSubscribeError, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { projectsNow } from '../projects/useProjects'
 import { dropGoneDrafts } from '../session/drafts'
@@ -84,7 +84,7 @@ export function useLayout(projectId: string): UseLayout {
       if (result.ok) acceptLayoutState(result.value)
       else {
         console.error('layout.get failed:', result.error)
-        setError({ projectId, message: readableReason(failureReason('layout.get', result.error)) })
+        setError({ projectId, message: shownReason('layout.get', result.error) })
       }
     })
     return () => {
@@ -117,7 +117,7 @@ export async function sendLayoutOp(projectId: string, op: LayoutOpInput, screen?
     return { revision: result.value.revision }
   }
   console.error(`layout.apply ${op.op} failed:`, result.error)
-  return readableReason(failureReason('layout.apply', result.error))
+  return shownReason('layout.apply', result.error)
 }
 
 /** What the Canvas adds to a screen channel: its own answer to a refusal, and its Layout before main's first answer. */

@@ -240,6 +240,24 @@ describe('an image of a Linked machine that did not load while the Machine was o
     expect(picture()).toBeNull()
   })
 
+  it('main serves the image a moment after the load failed: it loads once more at once, and only once', async () => {
+    imageMain.status = 'ok'
+    renderNode(200, 100)
+    await failLoad()
+    expect(picture()).not.toBeNull()
+    await failLoad()
+    expect(picture()).toBeNull()
+    expect(screen.getByRole('img', { name: 'Image not available' })).toBeTruthy()
+    expect(imageMain.asked).toHaveLength(2)
+    // News of the link is a new reason to try, with one more load of its own.
+    tell()
+    expect(picture()).not.toBeNull()
+    await failLoad()
+    expect(picture()).not.toBeNull()
+    await failLoad()
+    expect(picture()).toBeNull()
+  })
+
   it('the Machine came back before main said why: it loads again as soon as main has', async () => {
     let say: (status: ImageStatus) => void = () => undefined
     imageMain.pending.push(new Promise<ImageStatus>((resolve) => (say = resolve)))
@@ -371,11 +389,11 @@ describe('addImages: pasted and dropped files become image Nodes', () => {
   it("main's refusal is shown and makes no Node; so is a failed call", async () => {
     const d = deps([
       { ok: true, value: { ok: false, error: 'logo.svg is an SVG image, which the canvas does not take: use a PNG, JPEG, GIF or WebP' } },
-      { ok: false, error: 'main is gone' },
+      { ok: false, error: 'canvasImage.add failed: the disk is full' },
     ])
     expect(await addImages([file('logo.svg'), file('x.png')], { x: 0, y: 0 }, d.value)).toBe(0)
     expect(d.sent).toEqual([])
-    expect(d.refused).toEqual(['logo.svg is an SVG image, which the canvas does not take: use a PNG, JPEG, GIF or WebP', 'x.png could not be added: main is gone'])
+    expect(d.refused).toEqual(['logo.svg is an SVG image, which the canvas does not take: use a PNG, JPEG, GIF or WebP', 'x.png could not be added: the disk is full'])
   })
 
   it('a pasted image without a name is called "Pasted image"; a file that cannot be read is refused', async () => {

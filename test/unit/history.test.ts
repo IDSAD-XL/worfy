@@ -1072,7 +1072,7 @@ describe('history: deleting to the trash', () => {
     expect(trashReason(reason, { node: session, entry, title: 'Fix the login' })).toBe(titled)
   })
 
-  it.each(['trash.put: Mini is unreachable', 'trash.restore: Mini did not answer in time'])("a Linked machine that is away is named without the channel: %s", (reason) => {
+  it.each(['trash.put: Mini is unreachable', 'trash.restore: Mini did not answer in time', 'trash.restore: Mini answered outside the contract'])("a Linked machine that is away is named without the channel: %s", (reason) => {
     expect(trashReason(reason, { node: session })).toBe(reason.slice(reason.indexOf(': ') + 2))
   })
 

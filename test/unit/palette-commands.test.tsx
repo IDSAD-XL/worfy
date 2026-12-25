@@ -693,15 +693,20 @@ describe('palette commands', () => {
     it("tells main's reason when it cannot name the candidates, and sends nothing", async () => {
       const { historyOf } = await import('../../src/renderer/canvas/history')
       const { applied } = await stubMain([], { 'layout.archiveCandidates': 'layout.archiveCandidates failed: the automatic archive is not running' })
-      expect(await archiveCommand()!.run()).toMatch(/the automatic archive is not running/)
+      expect(await archiveCommand()!.run()).toBe('the automatic archive is not running')
       expect(applied).toEqual([])
       expect(historyOf('p1').size).toBe(0)
+    })
+
+    it('names no channel when the link to the Machine is what failed', async () => {
+      await stubMain([], { 'layout.archiveCandidates': 'layout.archiveCandidates: the link service has not started yet' })
+      expect(await archiveCommand()!.run()).toBe('the link service has not started yet')
     })
 
     it("tells main's reason when it refuses the archive (every candidate kept meanwhile), and leaves no step", async () => {
       const { historyOf } = await import('../../src/renderer/canvas/history')
       await stubMain([{ id: 'session:a', sessionId: 'a', rule: 'idle' }], { 'layout.apply': 'layout.apply failed: nothing to archive: the Sessions are kept' })
-      expect(await archiveCommand()!.run()).toMatch(/nothing to archive/)
+      expect(await archiveCommand()!.run()).toBe('nothing to archive: the Sessions are kept')
       expect(historyOf('p1').size).toBe(0)
     })
   })

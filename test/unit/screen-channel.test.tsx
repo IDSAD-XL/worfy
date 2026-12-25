@@ -59,6 +59,9 @@ describe('screenChannel', () => {
     ["the handler's own words", 'layout.apply failed: Node n1 is pinned to the screen; unpin it before a move', 'Node n1 is pinned to the screen; unpin it before a move'],
     ['a Linked machine that is away', 'layout.apply: Mini is unreachable', 'Mini is unreachable'],
     ['one that does not answer', 'layout.apply: Mini did not answer in time', 'Mini did not answer in time'],
+    ['one outside the contract', 'layout.apply: Mini answered outside the contract', 'Mini answered outside the contract'],
+    ['one that is not linked, without its id', 'layout.apply: Machine 6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b is not linked', 'The Machine is not linked'],
+    ['input main does not take', 'layout.apply: invalid input\n✖ Required', 'invalid input\n✖ Required'],
   ])("a refusal is answered without the channel's name, which the console keeps: %s", async (_what, error, says) => {
     const { applyLayoutOp, screenChannel } = await import('../../src/renderer/canvas/useLayout')
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -71,6 +74,7 @@ describe('screenChannel', () => {
   it.each([
     ['layout.get failed: the Project is not in the list', 'the Project is not in the list'],
     ['layout.get: Mini is unreachable', 'Mini is unreachable'],
+    ['layout.get: the link service has not started yet', 'the link service has not started yet'],
   ])("a Layout that could not be loaded says why without the channel's name: %s", async (error, says) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     ;(globalThis as { worfy?: WorfyBridge }).worfy = { invoke: () => Promise.resolve({ ok: false, error }), on: () => 1, off: () => undefined } as unknown as WorfyBridge

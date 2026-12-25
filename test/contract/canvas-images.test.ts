@@ -4,11 +4,11 @@
 // <Project data folder>/images/<id>.<ext> and nowhere else (ADR-0005); its size and type come from
 // its bytes; a deleted image Node takes its file to the trash and back; the files no Node shows are
 // deleted when the app starts.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { base64Length } from '../../src/shared/agent/attachments'
 import { CANVAS_IMAGE_LIMIT_BYTES, IMAGE_FILE_PATTERN, LINKED_CANVAS_IMAGES, type CanvasImageResult, type ImageNodeData } from '../../src/shared/ipc/canvas-images'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -17,6 +17,13 @@ import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
+
+/** `away`: every folder counts as one a link leads off the machine from. The real walk finds such a link on Windows only (remote-guards-links.test.ts). */
+const folder = vi.hoisted(() => ({ away: false }))
+vi.mock('../../src/main/remote-links', async (original) => {
+  const actual = await original<typeof import('../../src/main/remote-links')>()
+  return { ...actual, leadsToRemoteSync: (...args: Parameters<typeof actual.leadsToRemoteSync>) => folder.away || actual.leadsToRemoteSync(...args) }
+})
 
 const PROJECT = 'demo-0a1b2c3d'
 const DAY = 24 * 60 * 60 * 1000
@@ -356,10 +363,33 @@ describe('trash: an image Node takes its file along', () => {
     const result = await call('trash.restore', { projectId: PROJECT, label: entry.label })
     expect(result).toEqual({
       ok: false,
-      error: "trash.restore failed: The picture of this image is in worfy's data folder again; restart worfy, which deletes a picture no Node shows, then restore the image from the Trash",
+      error: "trash.restore failed: The picture of this image is in worfy's data folder again; restart worfy in 10 minutes or later, which deletes a picture no Node shows, then restore the image from the Trash",
     })
     expect(nodeOf('pic')).toBeUndefined()
     expect(readFileSync(join(imagesDir(), image.file), 'utf8')).toBe('another')
+    expect(existsSync(join(trashDir(), entry.label, image.file))).toBe(true)
+  })
+
+  it('a file that a broken-off restore left in the images folder, the only copy, counts as put back', async () => {
+    const image = await imageNode('pic')
+    const bytes = readFileSync(join(imagesDir(), image.file))
+    const entry = await put('pic')
+    renameSync(join(trashDir(), entry.label, image.file), join(imagesDir(), image.file))
+    await restore(entry.label)
+    expect(nodeOf('pic')?.data).toEqual(image)
+    expect(readFileSync(join(imagesDir(), image.file))).toEqual(bytes)
+    expect(readdirSync(trashDir())).toEqual([])
+  })
+
+  it('an images folder that leads off the machine: the refusal names no file, and the entry stays', async () => {
+    const image = await imageNode('pic')
+    const entry = await put('pic')
+    folder.away = true
+    onTestFinished(() => void (folder.away = false))
+    expect(await call('trash.restore', { projectId: PROJECT, label: entry.label })).toEqual({
+      ok: false,
+      error: 'trash.restore failed: The images folder leads off this machine, or cannot be checked; the image is not put back',
+    })
     expect(existsSync(join(trashDir(), entry.label, image.file))).toBe(true)
   })
 
