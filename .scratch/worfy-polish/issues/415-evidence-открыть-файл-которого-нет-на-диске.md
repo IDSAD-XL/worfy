@@ -26,8 +26,10 @@ Red test-ы: `scans/pictures/zz-probe-pic-evidence.test.tsx` и `zz-probe-pic-ca
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления.
-- [ ] Прежние test-ы Evidence, Results и картинок Card зелёные, mutant-ы красные. `docs/features/evidence.md` говорит то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/evidence-matrix.test.tsx test/contract/card-pictures.test.ts test/contract/evidence-from-commit.test.ts --repeats 9 -t "ticket 415"` exit 0 · mac - · 22bc12a492f259ad8765098113443aa491464a82
+- [x] Прежние test-ы Evidence, Results и картинок Card зелёные, mutant-ы красные. `docs/features/evidence.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs evidence card-pictures results image acceptance epic-overview shell link-access ipc` exit 0 · mac - · 22bc12a492f259ad8765098113443aa491464a82
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -35,3 +37,24 @@ Red test-ы: `scans/pictures/zz-probe-pic-evidence.test.tsx` и `zz-probe-pic-ca
 - `src/renderer/canvas/nodes/EvidenceMatrix.tsx` — `openFile`, `preview`
 - `src/renderer/canvas/nodes/EvidencePreview.tsx`
 - `src/main/results/card-pictures.ts` — `capture`, `keep`
+
+## Итог
+
+- **Отказ виден.** «Open in default app» и ссылка строки показывают toast. Файла нет в папке: «12-shot.png is not in the Project folder, which seems to lag behind the main branch. Pull the
+  main branch there, then open the file again». Другой отказ назван своей причиной. Если Ticket-ы читаются из папки, совета про pull нет: только «is not in the Project folder».
+- **Другая версия на диске.** Файл открывается, и toast говорит, что он отличается от показанного. Сравнивает main по байтам: окно читать эти файлы не может. Для этого появился канал
+  `images.differsOnDisk`. На диск ничего не пишется.
+- **Новый commit.** Открытый скриншот не закрывается, клип не начинается заново. Мешал не только commit в `key`: строки стояли под номером строки файла, и Evidence, добавленная выше,
+  тоже закрывала overlay. После «File not found» новый commit по-прежнему даёт ещё одну попытку.
+- **Картинка Card.** О сохранённой картинке список узнаёт всегда, один раз.
+
+Что решено и что стоит знать:
+
+- Файл, изменённый новым commit-ом, превью берёт при следующем открытии матрицы. Contact sheet открывается отдельно и всегда берётся из последнего commit-а.
+- Toast стоит, пока его не закроют: в этот момент поверх окна уже другая программа, и сообщение на 4 секунды человек бы не увидел. Следующее открытие файла его убирает.
+- Кроме файлов из «Где в коде» изменены `src/main/images/protocol.ts`, `src/main/ipc/images.ts`, `src/shared/ipc/images.ts` (сравнение) и `src/main/ipc/shell.ts`, `src/shared/ipc/shell.ts`
+  (слова «does not exist» стали общей константой, по ним окно узнаёт отсутствие файла).
+- «Отстала от main» — предположение: файл могли и удалить. Поэтому в тексте «seems to».
+
+Проверено: новые test-ы красные без исправления, 23 mutant-а красные; ещё одно условие mutant показал лишним, оно убрано. 99 файлов test-ов вокруг Evidence, Results, картинок, Acceptance и IPC
+зелёные. gate fast не запускался: полный run делает CI. Не проверялись окно Electron, e2e и Windows.
