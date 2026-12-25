@@ -20,6 +20,7 @@ ADR-0118 меняется только через Amendment. Строки в UI 
 
 - [x] Test-ы на пункты 1–3, красные без исправления; для 1 также несколько репозиториев, нет такой ветки, offline, Schedule, принятый до этой версии; для 2 смешанный ряд ошибок и перезапуск worfy между ними.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/schedule-base-branch.test.ts` exit 0 · mac - · a74f53e15b6cf76f5a603fa35a8e1e290e8ee355
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on schedule-base-branch, schedule-several-lines and schedule-worktree exit 0, round 2 · mac - · 7fda158868b1ffb9cb85d840e4e53fa9c0ba1181
 - [x] Прежние test-ы Schedules зелёные, mutant-ы красные. `docs/features/schedules.md` и ADR-0118 говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 61 test files of Schedules and the Approval policy exit 0, 31 mutants red · mac - · a74f53e15b6cf76f5a603fa35a8e1e290e8ee355
 - [ ] CI PR-а зелёный.
