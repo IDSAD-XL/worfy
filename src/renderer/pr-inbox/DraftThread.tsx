@@ -125,6 +125,9 @@ const carries = (call: { item: PrReplyItem; text: string }, typed: Typed): boole
 /** Typed back to the draft it was typed over: the user changed nothing, whatever the Session wrote since. */
 const isUntouched = (typed: Typed): boolean => typed.text === typed.base
 
+/** Whether what was typed is no change; it is one while a call `underWay` takes another text of that reply to the file. */
+const noChange = (typed: Typed, underWay: readonly { item: PrReplyItem }[]): boolean => isUntouched(typed) && !underWay.some(({ item }) => item.kind === typed.kind && item.threadId === typed.threadId)
+
 const typedNote = (typed: Typed): Note => ({ ...typed, texts: [typed.base, typed.text] })
 
 /** What the last call about a reply said (a Send, or a refused save or discard), with the texts it was about. */
@@ -179,18 +182,17 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   const pull = { projectId, repo, number }
   const items = drafts?.items ?? []
 
-  /** Whether what was typed is no change; it is one while a call takes another text of that reply to the file. */
-  const noChange = useCallback((each: Typed): boolean => isUntouched(each) && ![...calls.current].flat().some(({ item }) => item.kind === each.kind && item.threadId === each.threadId), [])
-
   const take = useCallback((value: unknown): void => {
     if (!live.current) return
     if (isDrafts(value)) {
       setDrafts(value)
+      // The calls as this answer finds them: React runs the update below later, when one of them may have ended.
+      const underWay = [...calls.current].flat()
       // Such a field follows the file again, as one never typed in.
-      setTyped((current) => (current.some(noChange) ? current.filter((each) => !noChange(each)) : current))
+      setTyped((current) => (current.some((each) => noChange(each, underWay)) ? current.filter((each) => !noChange(each, underWay)) : current))
       setError(null)
     } else setError('The drafts came back in an unexpected shape')
-  }, [noChange])
+  }, [])
 
   const load = useCallback((): void => {
     // Without the preload (a unit test of the view that sets none) there is no main to ask.
@@ -324,7 +326,7 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     save: (item) => {
       const body = textOf(item)
       const mine = typedOf(item)
-      if (body === item.body || (mine !== undefined && noChange(mine))) return
+      if (body === item.body || (mine !== undefined && noChange(mine, [...calls.current].flat()))) return
       run(
         'prInbox.saveDraft',
         () => invoke('prInbox.saveDraft', { ...pull, item: refOf(item), body }),

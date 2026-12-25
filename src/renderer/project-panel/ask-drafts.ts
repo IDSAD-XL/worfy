@@ -22,6 +22,8 @@ interface ProjectDrafts {
   words: Readonly<Record<string, string>>
   /** Why the last answer did not go, or that it may have been sent, by the Ask's id. */
   problems: Readonly<Record<string, string>>
+  /** How many questions have ended by the Ask's id: a Ticket that asks again, or another thing, has the same id. */
+  ended: Readonly<Record<string, number>>
   /** The Asks whose answer is on its way. */
   sending: Readonly<Record<string, true>>
 }
@@ -34,7 +36,7 @@ interface AskDrafts {
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([each]) => each !== id))
 
-const NONE: ProjectDrafts = { chosen: null, words: {}, problems: {}, sending: {} }
+const NONE: ProjectDrafts = { chosen: null, words: {}, problems: {}, ended: {}, sending: {} }
 
 export const useAskDrafts = create<AskDrafts>(() => ({ byProject: {}, picks: {} }))
 
@@ -59,11 +61,13 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const isSent = (asks: AskList['asks'] | undefined): boolean => asks?.find((ask) => ask.id === held.chosen)?.sent?.state === 'sent'
     const here = new Set(list.asks.map((ask) => ask.id))
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
-    // An Ask the list before did not have is a new one: what is kept by its id came late, from the one that went.
-    const stays = (id: string): boolean => here.has(id) && before?.asks.some((ask) => ask.id === id) !== false
-    if (chosen === held.chosen && [held.words, held.problems].every((all) => Object.keys(all).every(stays))) return held
-    const kept = (all: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(all).filter(([id]) => stays(id)))
-    return { ...held, chosen, words: kept(held.words), problems: kept(held.problems) }
+    // The questions this list has no more: the Ask went, or asks another thing in the same place.
+    const over = new Set((before?.asks ?? []).filter((old) => list.asks.find((ask) => ask.id === old.id)?.text !== old.text).map((ask) => ask.id))
+    const words = Object.entries(held.words).filter(([id]) => here.has(id))
+    if (chosen === held.chosen && over.size === 0 && words.length === Object.keys(held.words).length) return held
+    const problems = Object.entries(held.problems).filter(([id]) => !over.has(id))
+    const ended = { ...held.ended, ...Object.fromEntries([...over].map((id) => [id, (held.ended[id] ?? 0) + 1])) }
+    return { ...held, chosen, words: Object.fromEntries(words), problems: Object.fromEntries(problems), ended }
   })
 }
 
@@ -73,10 +77,19 @@ export function useAskWords(projectId: string, askId: string): [string, (words: 
   return [words, (next) => change(projectId, (held) => ({ ...held, words: next === '' ? without(held.words, askId) : { ...held.words, [askId]: next } }))]
 }
 
-/** What the last answer of an Ask said when it did not go, or may not have; null: nothing. And what sets it. */
+/**
+ * What the last answer of an Ask said when it did not go, or may not have; null: nothing. And what sets it, for the
+ * question drawn with it: once that one has ended, what its answer says is dropped.
+ */
 export function useAskProblem(projectId: string, askId: string): [string | null, (problem: string | null) => void] {
   const problem = useAskDrafts((state) => state.byProject[projectId]?.problems[askId] ?? null)
-  return [problem, (next) => change(projectId, (held) => ({ ...held, problems: next === null ? without(held.problems, askId) : { ...held.problems, [askId]: next } }))]
+  const drawn = useAskDrafts((state) => state.byProject[projectId]?.ended[askId] ?? 0)
+  const set = (next: string | null): void =>
+    change(projectId, (held) => {
+      if ((held.ended[askId] ?? 0) !== drawn) return held
+      return { ...held, problems: next === null ? without(held.problems, askId) : { ...held.problems, [askId]: next } }
+    })
+  return [problem, set]
 }
 
 /** Whether an answer of an Ask is on its way, and what says so. */

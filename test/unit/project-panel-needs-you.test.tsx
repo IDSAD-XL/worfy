@@ -765,6 +765,26 @@ describe('the Ask the person is at stays, and so does what they typed', () => {
   })
 
   // worfy-polish ticket 461.
+  it.each<[string, Ask[][], boolean]>([
+    ['told once the Ticket asked again', [[permission('s-2', 'req-1')], [permission('s-2', 'req-1'), ticketAsk()]], false],
+    ['told once another question took its place in one list', [[permission('s-2', 'req-1'), { ...ticketAsk(), text: 'And which file name?' }]], false],
+    ['told while the same question stands, over a list that changed elsewhere', [[permission('s-2', 'req-1'), ticketAsk()]], true],
+  ])('a lost answer is said under its own question only: %s', async (_when, lists, said) => {
+    let lose = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const plain = bridge.invoke
+    bridge.invoke = (channel, input) => (channel !== 'agent.send' ? plain(channel, input) : new Promise((resolve) => (lose = () => resolve({ ok: false, error: 'agent.send: Mini did not answer in time' }))))
+    await mount([ticketAsk()])
+    fireEvent.change(field()!, { target: { value: WORDS } })
+    await click(screen.getByTestId('ticket-answer-send'))
+    for (const asks of lists) await next(asks)
+    if (field() === null) await click(lineButton(TICKET))
+    lose()
+    await settle()
+    expect(field()).not.toBeNull()
+    expect(screen.queryByRole('alert')?.textContent).toBe(said ? 'May have been sent: check the transcript before sending again' : undefined)
+  })
+
   it('a lost answer told after its Ask went is not shown under the next Ask of the same Ticket', async () => {
     let lose = (): void => undefined
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy

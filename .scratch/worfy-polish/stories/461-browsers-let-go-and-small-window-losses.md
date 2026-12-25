@@ -79,31 +79,31 @@ Code: `src/main/browser/cdp.ts:868-877` · key lines: 873
 
 ## 5. Стёртая правка ответа не перекрывает новый текст Session
 
-Code: `src/renderer/pr-inbox/DraftThread.tsx:183-193` · key lines: 183, 190
+Code: `src/renderer/pr-inbox/DraftThread.tsx:185-195` · key lines: 190, 192
 
 ```tsx
-  const noChange = useCallback((each: Typed): boolean => isUntouched(each) && ![...calls.current].flat().some(({ item }) => item.kind === each.kind && item.threadId === each.threadId), [])
-
   const take = useCallback((value: unknown): void => {
     if (!live.current) return
     if (isDrafts(value)) {
       setDrafts(value)
+      // The calls as this answer finds them: React runs the update below later, when one of them may have ended.
+      const underWay = [...calls.current].flat()
       // Such a field follows the file again, as one never typed in.
-      setTyped((current) => (current.some(noChange) ? current.filter((each) => !noChange(each)) : current))
+      setTyped((current) => (current.some((each) => noChange(each, underWay)) ? current.filter((each) => !noChange(each, underWay)) : current))
       setError(null)
     } else setError('The drafts came back in an unexpected shape')
-  }, [noChange])
+  }, [])
 ```
 
 - Что делает: если текст вернули к тому, поверх которого печатали, это не правка. При чтении файла такое поле снова идёт за файлом. Тем же условием `save` пропускает запись при blur.
 - Почему здесь: ticket называет `save` в `DraftThread.tsx` и правило «Без правок человека blur ничего не пишет».
 - Без него: blur пишет старый текст поверх того, что Session написала заново.
 - Требование: [Что происходит и что делаем](../issues/461-browsers-let-go-and-small-window-losses.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: пока в пути сохранение другого текста того же ответа, возврат к старому считается правкой. На это есть отдельный test.
+- Риски и пробелы test-ов: пока в пути сохранение другого текста того же ответа, возврат к старому считается правкой. Список сохранений берётся до `setTyped`: ответ на чтение и ответ на сохранение могут прийти до одной отрисовки. Это нашёл review, на оба порядка есть test.
 
 ## 6. «May have been sent» хранится рядом со словами
 
-Code: `src/renderer/project-panel/ask-drafts.ts:57-68` · key lines: 63, 66
+Code: `src/renderer/project-panel/ask-drafts.ts:59-72` · key lines: 65, 68, 69
 
 ```ts
 export function followList(list: AskList, before: AskList | undefined): void {
@@ -111,17 +111,19 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const isSent = (asks: AskList['asks'] | undefined): boolean => asks?.find((ask) => ask.id === held.chosen)?.sent?.state === 'sent'
     const here = new Set(list.asks.map((ask) => ask.id))
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
-    // An Ask the list before did not have is a new one: what is kept by its id came late, from the one that went.
-    const stays = (id: string): boolean => here.has(id) && before?.asks.some((ask) => ask.id === id) !== false
-    if (chosen === held.chosen && [held.words, held.problems].every((all) => Object.keys(all).every(stays))) return held
-    const kept = (all: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(all).filter(([id]) => stays(id)))
-    return { ...held, chosen, words: kept(held.words), problems: kept(held.problems) }
+    // The questions this list has no more: the Ask went, or asks another thing in the same place.
+    const over = new Set((before?.asks ?? []).filter((old) => list.asks.find((ask) => ask.id === old.id)?.text !== old.text).map((ask) => ask.id))
+    const words = Object.entries(held.words).filter(([id]) => here.has(id))
+    if (chosen === held.chosen && over.size === 0 && words.length === Object.keys(held.words).length) return held
+    const problems = Object.entries(held.problems).filter(([id]) => !over.has(id))
+    const ended = { ...held.ended, ...Object.fromEntries([...over].map((id) => [id, (held.ended[id] ?? 0) + 1])) }
+    return { ...held, chosen, words: Object.fromEntries(words), problems: Object.fromEntries(problems), ended }
   })
 }
 ```
 
-- Что делает: при каждом новом списке Ask-ов убирает слова и строку отказа тех Ask-ов, которых больше нет.
-- Почему здесь: ticket просит хранить строку рядом с черновиком в `ask-drafts.ts`. Ask, которого не было в прошлом списке, считается новым: поздний отказ прежнего к нему не относится.
+- Что делает: при каждом новом списке Ask-ов убирает слова ушедших Ask-ов и строку отказа вопросов, которые кончились, и считает, сколько их кончилось. Отправка помнит это число: отказ, пришедший после конца её вопроса, `useAskProblem` не пишет.
+- Почему здесь: ticket просит хранить строку рядом с черновиком в `ask-drafts.ts`. У следующего вопроса того же Ticket-а тот же id, поэтому одного id мало; это нашёл review.
 - Без него: свернул вопрос, открыл снова, и не видно, что ответ мог уже уйти.
 - Требование: [Что происходит и что делаем](../issues/461-browsers-let-go-and-small-window-losses.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: так же хранятся строки остальных Ask-ов, например «Not dismissed». Своего test-а есть только у ответа на Ticket и у сообщения в Session с ошибкой.
@@ -166,4 +168,4 @@ export function canvasSize({ domNode, width, height }: Pick<ReactFlowState, 'dom
 
 ### 3. Человек вернул старый текст, пока сохраняется другой. Почему это правка?
 Ответ: в файл вот-вот попадёт другой текст, а человек хочет старый. Если его отбросить, в файле останется не то, что он видел.
-Строки: `src/renderer/pr-inbox/DraftThread.tsx:183-193`
+Строки: `src/renderer/pr-inbox/DraftThread.tsx:185-195`

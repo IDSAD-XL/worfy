@@ -882,31 +882,36 @@ describe('a reply the user typed in and left as it was, while the Session rewrot
     await waitFor(() => expect(field(0).value).toBe(REWRITTEN_BODY))
   })
 
-  it('the old text typed back while a save of another one is on its way is an edit: it is kept, and a blur writes it', async () => {
+  it.each([
+    ['each drawn', false],
+    ['before one draw', true],
+  ])('the old text typed back while a save of another one is on its way is an edit: it is kept, and a blur writes it (the read and the answer of the save %s)', async (_how, together) => {
     await drafts([item(0, { body: 'Old draft' })])
-    let land = (): void => undefined
+    // The answers of these channels wait in `land` until the test lets them go.
+    const waits = new Set(['prInbox.saveDraft', ...(together ? ['prInbox.drafts'] : [])])
+    const land: (() => void)[] = []
     const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
     ;(globalThis as { worfy?: WorfyBridge }).worfy = {
       ...bridge,
       invoke: (channel, input) => {
-        if (channel !== 'prInbox.saveDraft' || land.name === 'landed') return bridge.invoke(channel, input)
         const answer = bridge.invoke(channel, input)
-        return new Promise((resolve) => {
-          land = function landed() {
-            resolve(answer as never)
-          }
-        })
+        return waits.has(channel) ? new Promise((resolve) => void answer.then((value) => land.push(() => resolve(value as never)))) : (answer as never)
       },
     }
     typeIn('Another text')
     fireEvent.blur(field(0))
     typeIn('Old draft')
-    // The file has the other text already, its answer is still on its way.
+    // The file has the other text already, the answer of its save is still on its way.
     await reread([item(0, { body: 'Another text' })])
     await flush()
     expect(field(0).value).toBe('Old draft')
-    await act(async () => land())
+    // The read first, then the save: in one turn, with no draw between them.
+    await act(async () => {
+      for (const each of [...land].reverse()) each()
+      waits.clear()
+    })
     await flush()
+    expect(field(0).value).toBe('Old draft')
     fireEvent.blur(field(0))
     await flush()
     expect(saves()).toEqual(['Another text', 'Old draft'])

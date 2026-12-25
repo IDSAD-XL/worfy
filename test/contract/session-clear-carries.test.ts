@@ -203,6 +203,14 @@ describe.each(['session', 'orchestrator'] as const)('/clear in the %s Node', (ki
     await h.windowApplies({ op: 'create', node })
     expect(h.nodeOf('browser-own')?.data.openedBy).toBe(first)
 
+    // A hidden Node still is of the conversation.
+    await h.windowApplies({ op: 'remove', id: node.id })
+    await h.windowApplies({ op: 'hide', id: h.nodeId, hidden: true })
+    await h.windowApplies({ op: 'create', node })
+    expect(h.nodeOf(h.nodeId)?.hidden).toBe(true)
+    expect(h.nodeOf('browser-own')?.data.openedBy).toBe(first)
+    await h.windowApplies({ op: 'hide', id: h.nodeId, hidden: false })
+
     await h.windowApplies({ op: 'remove', id: node.id })
     await h.next('/clear')
     await h.windowApplies({ op: 'create', node })
