@@ -1032,21 +1032,31 @@ class ClaudeFolderRegistry {
   }
 
   /**
-   * Path of a Session's transcript among the Project's folders, or null. For this Machine's own
-   * callers a transcript whose cwd is unknown is found: the Orchestrator starts a new Session when
+   * Paths of a Session's transcript among the Project's folders: the first one found, or with `all` every one. For this
+   * Machine's own callers a transcript whose cwd is unknown is found: the Orchestrator starts a new Session when
    * its saved one is not found (src/main/agent/orchestrator.ts), and that cannot be undone.
    */
-  async transcriptPath(projectRoot: RegistryRoot, sessionId: string): Promise<string | null> {
-    if (!TRANSCRIPT.test(`${sessionId}.jsonl`)) return null
+  async transcriptPaths(projectRoot: RegistryRoot, sessionId: string, all: boolean): Promise<string[]> {
+    if (!TRANSCRIPT.test(`${sessionId}.jsonl`)) return []
     const roots = await this.roots(projectRoot)
     const strict = strictOf(projectRoot)
+    const paths: string[] = []
     for (const { path: dir, match } of await this.transcriptDirs(roots)) {
-      const entries = await listDir(dir)
+      let entries: Awaited<ReturnType<typeof listDir>>
+      try {
+        entries = await listDir(dir)
+      } catch (error) {
+        // A folder that cannot be read hides no copy found before it.
+        if (paths.length > 0) continue
+        throw error
+      }
       if (!entries.some((entry) => entry.isFile && entry.name === `${sessionId}.jsonl`)) continue
       const path = join(dir, `${sessionId}.jsonl`)
-      if (belongs(await startCwd(path), roots, strict, match)) return path
+      if (!belongs(await startCwd(path), roots, strict, match)) continue
+      paths.push(path)
+      if (!all) break
     }
-    return null
+    return paths
   }
 
   /**
@@ -1352,12 +1362,19 @@ export class ClaudeHomeRegistry {
   }
 
   /**
-   * Path of a Session's transcript among the Project's folders, or null. Of a Session whose transcript lies in two folders
-   * of the list, the newest file: the one `sessions` lists it by.
+   * Path of a Session's transcript among the Project's folders, or null. With several folders in the list, the newest of
+   * all its files: the one `sessions` lists it by. With one folder the first found, and no other is looked for. A folder
+   * that cannot be read is passed over when another has the file; when none has it, its error is thrown: the transcript
+   * may lie there.
    */
   async transcriptPath(projectRoot: RegistryRoot, sessionId: string): Promise<string | null> {
-    const paths = await Promise.all((await this.each()).map((folder) => folder.transcriptPath(projectRoot, sessionId)))
-    return (await newestFirst(paths.filter((path) => path !== null)))[0] ?? null
+    const folders = await this.each()
+    const asked = await Promise.allSettled(folders.map((folder) => folder.transcriptPaths(projectRoot, sessionId, folders.length > 1)))
+    const [newest] = await newestFirst(asked.flatMap((one) => (one.status === 'fulfilled' ? one.value : [])))
+    if (newest !== undefined) return newest
+    const failed = asked.find((one) => one.status === 'rejected')
+    if (failed !== undefined) throw failed.reason
+    return null
   }
 
   /** Whether the list names more than one folder now, so that a Session may have a copy of its transcript in another. */

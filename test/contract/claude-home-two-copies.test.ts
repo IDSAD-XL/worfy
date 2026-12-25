@@ -5,7 +5,7 @@
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newestFirst } from '../../src/main/claude-home/newest-copy'
@@ -59,6 +59,24 @@ function subagentIn(home: string, agentId: string): void {
   writeFileSync(join(folder, `agent-${agentId}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Look' }))
 }
 
+/** The Session's transcript in the folder of `<repo>/sub` too, in the same Claude Code folder, with `text` as its last message. */
+function secondFolderIn(home: string, text: string, at: Date): string {
+  const dir = join(home, 'projects', projectDirName(join(repo, 'sub')))
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `${SESSION}.jsonl`)
+  writeFileSync(file, record('user', PROMPT, '2026-12-01T09:59:00.000Z') + record('assistant', text, at.toISOString()))
+  utimesSync(file, at, at)
+  return file
+}
+
+/** The system refuses to list every folder `refused` names, as with no rights on it; put back by the test's end. */
+async function refuseList(refused: (path: string) => boolean): Promise<void> {
+  const real = await vi.importActual<typeof fsPromises>('node:fs/promises')
+  const list = real.readdir as (path: string, options?: unknown) => Promise<never>
+  vi.mocked(fsPromises.readdir).mockImplementation(((path: string, options?: unknown) =>
+    refused(path) ? Promise.reject(Object.assign(new Error(`EACCES: permission denied, scandir '${path}'`), { code: 'EACCES' })) : list(path, options)) as never)
+}
+
 const touch = (home: string, at: Date): void => utimesSync(fileIn(home), at, at)
 
 const registryOver = (...homes: string[]): ClaudeHomeRegistry => new ClaudeHomeRegistry({ homes: async () => homes, listWorktrees: async () => [], isAlive: async () => false })
@@ -83,6 +101,7 @@ beforeEach(() => {
 const closers: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const close of closers.splice(0)) await close()
+  vi.mocked(fsPromises.readdir).mockReset()
   vi.clearAllMocks()
   removeTestTree(scratch)
 })
@@ -116,6 +135,47 @@ describe('a Session with a transcript in two Claude Code folders', () => {
     touch(second, OLD_AT)
     expect(await registryOver(first, second).transcriptPath({ path: repo, local: true }, SESSION)).toBe(fileIn(first))
     expect(await registryOver(second, first).transcriptPath({ path: repo, local: true }, SESSION)).toBe(fileIn(second))
+  })
+
+  it('opens from the newest of all its files when one Claude Code folder holds it twice, and the search reads that file', async () => {
+    touch(second, new Date('2026-12-05T10:00:00.000Z'))
+    const newest = secondFolderIn(first, 'Ended with the numbat.', NEW_AT)
+    for (const registry of [registryOver(first, second), registryOver(second, first)]) {
+      const root = { path: repo, local: true } as const
+      expect((await registry.sessions(root)).history.map((session) => session.modifiedAt)).toEqual([NEW_AT.getTime()])
+      expect(await registry.transcriptPath(root, SESSION)).toBe(newest)
+      expect((await new TranscriptSearch(registry).search(root, 'numbat')).hits).toHaveLength(1)
+    }
+  })
+
+  it('with one Claude Code folder that holds it twice, the search reads the file the conversation opens', async () => {
+    secondFolderIn(first, 'Ended with the numbat.', NEW_AT)
+    const registry = registryOver(first)
+    const root = { path: repo, local: true } as const
+    expect(await registry.transcriptPath(root, SESSION)).toBe(fileIn(first))
+    const search = async (query: string) => (await new TranscriptSearch(registry).search(root, query)).hits.map((hit) => hit.sessionId)
+    expect(await search('quokka')).toEqual([SESSION])
+    expect(await search('numbat')).toEqual([])
+  })
+
+  it('opens though another folder of the list cannot be read; the error is given when no folder has it', async () => {
+    const root = { path: repo, local: true } as const
+    await refuseList((path) => path === join(second, 'projects'))
+    expect(await registryOver(first, second).transcriptPath(root, SESSION)).toBe(fileIn(first))
+    expect(await registryOver(second, first).transcriptPath(root, SESSION)).toBe(fileIn(first))
+    rmSync(fileIn(first))
+    await expect(registryOver(first, second).transcriptPath(root, SESSION)).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(registryOver(second).transcriptPath(root, SESSION)).rejects.toMatchObject({ code: 'EACCES' })
+  })
+
+  it('opens though a project folder after the one that has it cannot be read; before it the error is given', async () => {
+    const root = { path: repo, local: true } as const
+    const other = dirname(secondFolderIn(first, 'Ended with the numbat.', OLD_AT))
+    rmSync(join(second, 'projects'), { recursive: true })
+    await refuseList((path) => path === other)
+    expect(await registryOver(first, second).transcriptPath(root, SESSION)).toBe(fileIn(first))
+    await refuseList((path) => path === dirname(fileIn(first)))
+    await expect(registryOver(first, second).transcriptPath(root, SESSION)).rejects.toMatchObject({ code: 'EACCES' })
   })
 
   it('a file that is gone is no copy', async () => {
