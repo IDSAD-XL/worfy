@@ -342,8 +342,11 @@ describe('the worktree of a scheduled run', () => {
       /** The runs' worktrees whose git meets `server` in place of origin, in the commands `which` alone, and stops at `limit`. */
       const against = (url: string, which: (args: readonly string[]) => boolean, limit = Infinity): Promise<MadeWorktree> => {
         const real = gitRun({ ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file:http', GIT_ASKPASS: '' })
+        // From outside the scratch folder: git-remote-http and a credential helper outlive the git that is stopped, and
+        // Windows removes no folder a process works in.
+        const outside = (args: readonly string[]): string[] => ['--git-dir', join(project, '.git'), '-c', `url.${url}.insteadOf=${git(project, 'config', 'remote.origin.url')}`, ...args]
         const each = gitWorktrees({
-          git: (cwd, args, limitMs = Infinity) => (which(args) ? real(cwd, ['-c', `url.${url}.insteadOf=${git(project, 'config', 'remote.origin.url')}`, ...args], Math.min(limitMs, limit)) : real(cwd, args)),
+          git: (cwd, args, limitMs = Infinity) => (which(args) ? real(tmpdir(), outside(args), Math.min(limitMs, limit)) : real(cwd, args)),
           noHooks: join(scratch, 'no-hooks'),
           log: () => undefined,
         })
