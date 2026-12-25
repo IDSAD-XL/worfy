@@ -1975,6 +1975,79 @@ describe('Remove project (worfy-polish ticket 79): projects.removal.preview, pro
     expect(readFileSync(join(profileDir, 'workflow', '01-ticket.md'), 'utf8')).toBe('# 01')
   })
 
+  // worfy-polish ticket 464: the app's Layout store and the channels as the app wires them.
+  describe('files of worfy that cannot be written', () => {
+    /** A write to `file` cannot succeed, on any system: a folder with a file in it stands in its place. */
+    function block(file: string): void {
+      removeTestTree(file)
+      mkdirSync(file)
+      writeFileSync(join(file, 'in-the-way'), '')
+    }
+
+    /** The Project shop with a Note on its Canvas that is not on the disk yet, and layout.json blocked. */
+    async function shopUnsaved() {
+      const shop = makeRepo('shop')
+      const project = (await addOk(shop)).project
+      const profileDir = profileOf('shop', { mode: 'full' }, [shop])
+      stubConnect(0, JSON.stringify({ name: 'shop', removed: { profileDir, gateKeys: ['shop'], runs: null, qmd: { status: 'skipped', reason: 'skipped: --no-qmd', removed: [], kept: [] }, leftover: [] } }))
+      const { layoutStore } = await import('../../src/main/layout/store')
+      const layouts = layoutStore()
+      layouts.get(project.id)
+      block(join(dataDir, project.id, 'layout.json'))
+      layouts.apply(project.id, { op: 'create', node: { id: 'n1', kind: 'note', x: 0, y: 0, w: 220, h: 120, data: { text: 'n1' } } })
+      // The tries of a Layout that never got written end with the test.
+      onTestFinished(() => layouts.forget(project.id))
+      return { project, layouts, input: { id: project.id, confirmed: { profile: 'shop', folderMissing: false, paths: [shop] } } }
+    }
+    const listedIds = async () => (await value<State>('projects.list')).projects.map((each) => each.id)
+
+    it('"Remove project…" is refused while the Canvas cannot be written, and goes through once the person agreed to lose the changes', async () => {
+      const { project, layouts, input } = await shopUnsaved()
+      expect(await value('projects.removeProject', input)).toStrictEqual({
+        status: 'refused',
+        reason: expect.stringMatching(/^The Canvas of the Project could not be saved: .+\. Nothing was removed\.$/),
+        workflowFolder: null,
+        canvasNotSaved: true,
+      })
+      expect(connects()).toStrictEqual([])
+      expect(asked).toStrictEqual([])
+      expect(await listedIds()).toStrictEqual([project.id])
+      expect(layouts.unsaved().map((each) => each.projectId)).toStrictEqual([project.id])
+
+      expect(await value('projects.removeProject', { ...input, loseCanvas: true })).toMatchObject({ status: 'removed', state: { projects: [] } })
+      expect(connects()).toStrictEqual(['--remove shop'])
+      expect(layouts.unsaved()).toStrictEqual([])
+    })
+
+    it('"Remove from list" of a list that cannot be written either says so without a path; the Project and its Canvas stay', async () => {
+      const { project, layouts } = await shopUnsaved()
+      block(join(dataDir, 'projects.json'))
+      expect(await call('projects.remove', { id: project.id, loseCanvas: true })).toStrictEqual({
+        ok: false,
+        error: expect.stringMatching(/^projects\.remove failed: worfy could not write its list of Projects: [^/\\]+\. The Project stays in the list\.$/),
+      })
+      expect(await listedIds()).toStrictEqual([project.id])
+      expect(layouts.unsaved().map((each) => each.projectId)).toStrictEqual([project.id])
+    })
+
+    it('"Remove project…" with such a list says the Profile is gone and the Project stays, without a path', async () => {
+      const { project, layouts, input } = await shopUnsaved()
+      block(join(dataDir, 'projects.json'))
+      expect(await value('projects.removeProject', { ...input, loseCanvas: true })).toStrictEqual({
+        status: 'refused',
+        reason: expect.stringMatching(/^The Harness removed the Profile shop\. worfy could not write its list of Projects: [^/\\]+\. The Project stays in the list\.$/),
+        workflowFolder: null,
+      })
+      expect(connects()).toStrictEqual(['--remove shop'])
+      expect(await listedIds()).toStrictEqual([project.id])
+      expect(layouts.unsaved().map((each) => each.projectId)).toStrictEqual([project.id])
+    })
+
+    it('a refusal that is not about the disk keeps its words', async () => {
+      expect(await call('projects.remove', { id: 'gone-00000000' })).toStrictEqual({ ok: false, error: expect.stringMatching(/^projects\.remove failed: (?!worfy could not write)/) })
+    })
+  })
+
   it('reveal of a Full mode Project is refused: its Profile has no Workflow folder', async () => {
     const shop = makeRepo('shop')
     const project = (await addOk(shop)).project

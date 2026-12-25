@@ -700,7 +700,9 @@ describe('the Projects of Linked machines', () => {
 
   // worfy-polish ticket 464.
   describe('"Remove from list" of a Project whose Canvas cannot be written', () => {
-    const NOT_SAVED = 'The Canvas of the Project could not be saved: the disk is full. The Project stays in the list.'
+    const REASON = 'The Canvas of the Project could not be saved: the disk is full. The Project stays in the list.'
+    /** As main sends it: registerIpc puts the channel in front of what the handler threw. */
+    const NOT_SAVED = `projects.remove failed: ${REASON}`
     const removes = (calls: [string, unknown][]) => calls.filter(([channel, input]) => channel === 'projects.remove' || (channel === 'linked.invoke' && (input as { channel: string }).channel === 'projects.remove'))
 
     async function askToRemove(row: number, notSaved: string) {
@@ -716,7 +718,8 @@ describe('the Projects of Linked machines', () => {
     it('asks with the reason and the loss; Cancel removes nothing', async () => {
       const calls = await askToRemove(1, NOT_SAVED)
       const dialog = await screen.findByRole('dialog', { name: 'Remove studio two without saving its Canvas?' })
-      expect(dialog.textContent).toContain(NOT_SAVED)
+      expect(within(dialog).getByRole('alert').textContent).toBe(REASON)
+      expect(dialog.textContent).toContain('as long as worfy can write its list of Projects')
       expect(dialog.textContent).toContain('everything changed on its Canvas since the last save is lost')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(screen.queryByTestId('remove-unsaved')).toBeNull())
@@ -733,9 +736,10 @@ describe('the Projects of Linked machines', () => {
       ])
     })
 
-    it('another refusal is a message of the section, as before', async () => {
-      await askToRemove(1, 'No Project with id studio-two-00000002')
-      expect((await screen.findByTestId('projects-error')).textContent).toBe('No Project with id studio-two-00000002')
+    it('another refusal is a message of the section, without the name of the channel', async () => {
+      const reason = 'worfy could not write its list of Projects: the disk is read-only. The Project stays in the list.'
+      await askToRemove(1, `projects.remove failed: ${reason}`)
+      expect((await screen.findByTestId('projects-error')).textContent).toBe(reason)
       expect(screen.queryByTestId('remove-unsaved')).toBeNull()
     })
   })

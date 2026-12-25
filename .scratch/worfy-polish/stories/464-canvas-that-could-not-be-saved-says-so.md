@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 464 · PR: - · Language: ru
 
 ## 2. Отказ записи назван один раз, повтор поставлен
 
-Code: `src/main/layout/store.ts:603-623` · key lines: 609, 616, 617
+Code: `src/main/layout/store.ts:605-625` · key lines: 611, 618, 619
 
 ```ts
   private save(projectId: string, wait?: (ms: number) => void): string | null {
@@ -136,13 +136,13 @@ function show(saving: LayoutSavingEvent): void {
 
 ## 7. Удаление отказывает, пока Canvas не записан
 
-Code: `src/main/ipc/projects.ts:560-566` · key lines: 561, 562
+Code: `src/main/ipc/projects.ts:576-582` · key lines: 577, 578
 
 ```ts
   defineHandler(projectsRemove, async ({ id, loseCanvas }, { event }) => {
     const unsaved = layoutStore().flush(id)
     if (unsaved !== null && loseCanvas !== true) throw new Error(`${CANVAS_NOT_SAVED}${unsaved}. The Project stays in the list.`)
-    store.remove(id, { keepActive: isRemoteCall(event) })
+    removeFromList(id, { keepActive: isRemoteCall(event) })
     layoutStore().forget(id)
     return visibleTo(event, await store.states())
   }),
@@ -152,7 +152,7 @@ Code: `src/main/ipc/projects.ts:560-566` · key lines: 561, 562
 - Почему здесь: ticket требует, чтобы Project остался в списке, пока Layout не записан. Согласие на потерю добавлено по брифу: при диске, который остаётся полным, у человека должен быть выход.
 - Без него: `forget` выбрасывал правки, и вернувшийся Project открывался со старым Canvas.
 - Требование: [Что происходит и что делаем](../issues/464-canvas-that-could-not-be-saved-says-so.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Linked machine со старым worfy `loseCanvas` не знает и удаляет по-старому.
+- Риски и пробелы test-ов: Linked machine со старым worfy `loseCanvas` не знает и удаляет по-старому. Если не пишется и `projects.json`, удалить нельзя и с согласием: `removeFromList` называет причину без пути.
 
 ## 8. «Remove project…» спрашивает до того, как что-то закрыто
 
@@ -174,21 +174,20 @@ Code: `src/main/projects/remove.ts:330-334` · key lines: 331, 333
 
 ## 9. Выход ждёт, но не дольше секунды
 
-Code: `src/main/layout/store.ts:631-639` · key lines: 632, 634
+Code: `src/main/layout/store.ts:636-643` · key lines: 638, 639
 
 ```ts
   flushAll(): void {
-    let left = QUIT_WAIT_MS
     const wait = (ms: number): void => {
-      const now = Math.min(ms, left)
-      left -= now
+      const now = Math.min(ms, this.quitWaitLeft)
+      this.quitWaitLeft -= now
       if (now > 0) this.sleep(now)
     }
     for (const projectId of this.entries.keys()) this.save(projectId, wait)
   }
 ```
 
-- Что делает: пробует записать каждый Project и ждёт занятый файл, пока общий запас ожидания не кончился. Дальше пробует без ожидания.
+- Что делает: пробует записать каждый Project и ждёт занятый файл, пока общий запас ожидания не кончился. Дальше пробует без ожидания. Остаток лежит в store: Terminal-ы, связь и Integrations задерживают выход, и `will-quit` приходит несколько раз.
 - Почему здесь: ticket просит ждать, как запись с `saveFirst`, и чтобы выход и Update не висели.
 - Без него: antivirus, который держит файл мгновение, стоил бы последних правок, а несколько занятых файлов без предела складывали бы ожидание.
 - Требование: [Что происходит и что делаем](../issues/464-canvas-that-could-not-be-saved-says-so.md#что-происходит-и-что-делаем)
@@ -205,6 +204,7 @@ Code: `src/main/layout/store.ts:631-639` · key lines: 632, 634
 - `node scripts/vitest-electron.mjs --repeats 9` по 7 изменённым test-файлам: exit 0. На коде до исправления 12 новых test-ов Layout красные.
 - 151 test-файл затронутых модулей: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
 - 20 mutant-ов красные. Один сначала выжил (повтор после ухода Project-а из списка), test дополнен.
+- После review: 6 test-файлов с `--repeats 9` exit 0, ещё 12 mutant-ов красные, среди них все выжившие у reviewer-а.
 - Не проверено: приложение на экране, e2e, настоящий полный диск, Windows.
 
 - Требование: [Готово, когда](../issues/464-canvas-that-could-not-be-saved-says-so.md#готово-когда)

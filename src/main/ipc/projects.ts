@@ -61,6 +61,7 @@ import { accountAuth, ghRunner } from '../github/prs'
 import { bundledHarnessDir } from '../harness/bundled'
 import { currentHarness, harnessHomes, locateHarness, profileRegistryFiles, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
+import { saveFailure } from '../layout/save-retry'
 import { layoutStore } from '../layout/store'
 import { isRemoteCall, localProjectRefusal, setLocalProjects } from '../link/caller'
 import { browseFolder } from '../projects/browse'
@@ -275,6 +276,21 @@ async function addWithAccounts<T>(
 
 // ── "Remove project…" (worfy-polish ticket 79, src/main/projects/remove.ts) ─────────────────────
 
+/**
+ * Takes the Project out of the list. A list the system refuses to write is said in the words of a person: the error's own
+ * text names projects.json by its path. Any other refusal (the active Project, an unknown id) keeps its words. Either way
+ * the Project is still listed.
+ */
+function removeFromList(id: string, options?: { keepActive: boolean }): void {
+  try {
+    store.remove(id, options)
+  } catch (error) {
+    if (typeof (error as NodeJS.ErrnoException).code !== 'string') throw error
+    console.error('[projects] could not write the list of Projects', error)
+    throw new Error(`worfy could not write its list of Projects: ${saveFailure(error)}. The Project stays in the list.`, { cause: error })
+  }
+}
+
 /** The removal's Project list, gate registry and bin/profile; the Orchestrators, watches and Sessions are added per removal. */
 const removalBase = (): Omit<ProjectRemovalDeps, 'stopOrchestrators' | 'holdWatches' | 'sessions'> => ({
   projects: {
@@ -283,7 +299,7 @@ const removalBase = (): Omit<ProjectRemovalDeps, 'stopOrchestrators' | 'holdWatc
     saveCanvas: (id) => layoutStore().flush(id),
     // As projects.remove does: the Layout, written while the Project is listed (saveCanvas), is forgotten once it is out.
     remove: (id) => {
-      store.remove(id)
+      removeFromList(id)
       layoutStore().forget(id)
     },
   },
@@ -560,7 +576,7 @@ export default [
   defineHandler(projectsRemove, async ({ id, loseCanvas }, { event }) => {
     const unsaved = layoutStore().flush(id)
     if (unsaved !== null && loseCanvas !== true) throw new Error(`${CANVAS_NOT_SAVED}${unsaved}. The Project stays in the list.`)
-    store.remove(id, { keepActive: isRemoteCall(event) })
+    removeFromList(id, { keepActive: isRemoteCall(event) })
     layoutStore().forget(id)
     return visibleTo(event, await store.states())
   }),

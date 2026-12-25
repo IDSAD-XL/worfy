@@ -1016,6 +1016,28 @@ describe('layout store: a Layout that cannot be written', () => {
       }
     })
 
+    // The shells, the link and the Integrations each hold the quit and quit again: `will-quit` comes several times.
+    it('the limit holds for the whole quit: a flushAll that comes again waits only what is left, and still tries', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const busy = new Map([[file(PROJECT), Infinity]])
+      const { local, waits, written, move, putBack } = await storeOnWindows(busy)
+      const waited = () => waits.reduce((sum, ms) => sum + ms, 0)
+      try {
+        local.apply(PROJECT, note('n1'))
+        local.flushAll()
+        expect(waited()).toBe(move.MOVE_RETRIES * move.MOVE_RETRY_MS)
+        expect(waited()).toBeLessThan(QUIT_WAIT_MS)
+        for (let n = 0; n < 3; n++) local.flushAll()
+        expect(waited()).toBe(QUIT_WAIT_MS)
+        busy.clear()
+        local.flushAll()
+        expect(written).toEqual([file(PROJECT)])
+      } finally {
+        local.forget(PROJECT)
+        putBack()
+      }
+    })
+
     it('a save waits once for a file held for a moment, so nothing is said; while it lasts, the tries do not wait', async () => {
       vi.useFakeTimers()
       const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')

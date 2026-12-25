@@ -635,6 +635,9 @@ holds worfy up. Removing the Project from the list does not end its pause.
   the loss: everything changed on the Canvas since the last save. The Project added again opens with the Canvas as it was
   last saved. The dialog of "Remove project…" has "Try again" too. A change made while `project-connect` runs, which cannot be
   written either, leaves the Project in the list without its Profile, and "Remove from list" takes it out.
+- When worfy cannot write its list of Projects either, as on a disk that refuses every file, no removal goes through, not even
+  with the loss of the Canvas. The refusal gives the reason without a path, and the Project and its Canvas stay as they
+  are. "Remove project…" finds this out last, so the reason says that the Harness removed the Profile already.
 - "Remove project…" is there only on the rows of this Machine. It also takes the Project out of this Machine's Harness, so
   its folders can be connected again. A dialog asks first. It lists what goes: the Profile and its folder, the gate registry
   entries with their paths, the agents' marks in `runs/<profile>/`, the qmd collections the Profile names (one that another

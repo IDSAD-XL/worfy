@@ -382,6 +382,8 @@ export class LayoutStore {
   private readonly listeners = new Set<(change: LayoutChange) => void>()
   private readonly readers = new Set<(projectId: string) => void>()
   private readonly savingListeners = new Set<(saving: LayoutSaving) => void>()
+  /** What is left of QUIT_WAIT_MS. */
+  private quitWaitLeft = QUIT_WAIT_MS
   private readonly write: NonNullable<LayoutStoreOptions['write']>
   private readonly delayMs: number
   private readonly maxDelayMs: number
@@ -627,12 +629,14 @@ export class LayoutStore {
     return this.save(projectId, this.sleep)
   }
 
-  /** Writes every Layout with unsaved changes now: the app quits. All the waits together take QUIT_WAIT_MS at most. */
+  /**
+   * Writes every Layout with unsaved changes now: the app quits. All the waits together take QUIT_WAIT_MS at most, over all
+   * calls: a part that holds the quit (the shells, the link, the Integrations) quits again, and `will-quit` comes once more.
+   */
   flushAll(): void {
-    let left = QUIT_WAIT_MS
     const wait = (ms: number): void => {
-      const now = Math.min(ms, left)
-      left -= now
+      const now = Math.min(ms, this.quitWaitLeft)
+      this.quitWaitLeft -= now
       if (now > 0) this.sleep(now)
     }
     for (const projectId of this.entries.keys()) this.save(projectId, wait)

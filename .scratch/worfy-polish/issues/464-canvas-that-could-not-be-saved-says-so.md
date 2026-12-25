@@ -52,4 +52,11 @@ Source: остаток scan-а Canvas от 2026-12-24, перечитан в к�
 
 Проверено: 151 test-файл затронутых модулей; изменённые test-файлы с `--repeats 9`; `pnpm typecheck`; eslint изменённых файлов — всё exit 0. 20 mutant-ов красные; один сначала выжил (повтор после удаления Project-а), test дополнен.
 
+После review (VERIFIED, четыре замечания low), ещё один commit:
+
+- Не пишется и `projects.json`: оба удаления отказывают словами `saveFailure`, без пути («worfy could not write its list of Projects: …»), Project и его Canvas остаются. «Remove project…» узнаёт это последним и говорит, что Profile уже удалён. Окно обещает удаление, только пока список Project-ов пишется. Отказ в Sidebar теперь без имени channel-а.
+- Секунда ожидания на выходе одна на весь выход: остаток хранит store, а `will-quit` приходит несколько раз.
+- Test-ы: «Remove project…» с настоящим Layout store через handler-ы; отказ с префиксом «projects.remove failed: », как его шлёт main; повтор камер, снятый удачной записью. 12 mutant-ов красные, среди них все выжившие у reviewer-а.
+- Проверено: 6 изменённых и соседних test-файлов с `--repeats 9`, `pnpm typecheck`, eslint изменённых файлов — exit 0.
+
 Не проверено: окно приложения и вид окон на экране, e2e, настоящий полный диск, Windows (её проверит CI). Весь набор и gate fast по брифу не запускались.

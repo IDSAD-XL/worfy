@@ -622,7 +622,7 @@ const remove = async (machine: string | null, project: ProjectView, loseCanvas =
   if (result.ok) return acceptMachineProjects(machine, result.value)
   const reason = failureReason('projects.remove', result.error)
   if (reason.startsWith(CANVAS_NOT_SAVED)) setLosing({ machine, project, reason })
-  else fail(result.error)
+  else fail(reason)
 }
 
 /**

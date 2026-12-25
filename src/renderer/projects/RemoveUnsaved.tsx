@@ -6,9 +6,12 @@ import { MachineDialogFrame } from '../machines/ChangeAddressDialog'
 import { dialogStyles } from '../machines/machine-dialogs'
 import { Button } from '../theme/Button'
 
-/** What a removal loses while the Canvas cannot be written. */
+/**
+ * What a removal loses while the Canvas cannot be written. It promises the removal only while projects.json can be written:
+ * on a disk that refuses every file of worfy, main refuses the removal too.
+ */
 export const CANVAS_LOSS =
-  'You can remove the Project all the same. Then everything changed on its Canvas since the last save is lost: the text of notes, new Nodes and where they stand. Added again, the Project opens with the Canvas as it was last saved.'
+  'You can remove the Project all the same, as long as worfy can write its list of Projects. Then everything changed on its Canvas since the last save is lost: the text of notes, new Nodes and where they stand. Added again, the Project opens with the Canvas as it was last saved.'
 
 /** The button that takes the loss. */
 export const REMOVE_AND_LOSE = 'Remove and lose the changes'

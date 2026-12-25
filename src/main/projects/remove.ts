@@ -404,7 +404,11 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
         workflowFolder: null,
       }
     }
-    deps.projects.remove(project.id)
+    try {
+      deps.projects.remove(project.id)
+    } catch (error) {
+      return { status: 'refused', reason: `The Harness removed the Profile ${preview.profile}. ${messageOf(error)}`, workflowFolder: null }
+    }
     const notes = notesOf(run)
     if (others.length > 0) {
       notes.push(`${others.map((other) => other.name).join(', ')} stay${others.length === 1 ? 's' : ''} in the list without a Profile: Remove from list takes ${others.length === 1 ? 'it' : 'them'} out, or Add project connects ${others.length === 1 ? 'its folder' : 'their folders'} again.`)
