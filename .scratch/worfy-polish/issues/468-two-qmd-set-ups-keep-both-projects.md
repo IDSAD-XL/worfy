@@ -23,8 +23,10 @@ Source: остатки scan-а First run и ticket-а 387, 2026-12-24, пере�
 
 - [x] Test-ы на каждый пункт, красные без исправления. Для 1: два запуска `qmd-collections` для двух Project-ов, первый задержан на clone; в `index.yml` collections обоих. Для 2: запуск чинит `index.yml`, второй ничего не меняет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on test/contract/harness-qmd-copy.test.ts, harness-qmd.test.ts and first-run-checks.test.ts exit 0, the new tests with `--repeats 9` exit 0; without the fix 12 of them and the one of the limit red · mac - · a84232da931326736e755001c9811c814c964dd8
+  - evidence: test-run pass · after review: `node scripts/vitest-electron.mjs` on harness-qmd-copy, harness-qmd, first-run-checks and projects-connect exit 0, the new tests with `--repeats 9` exit 0; 10 more mutants red · mac - · e00426becb65b127e92b01503950a9ede08384e8
 - [ ] Прежние test-ы qmd зелёные на Mac, Linux и Windows, mutant-ы красные. Lock, оставленный убитым процессом, не держит следующий запуск. `docs/features/harness.md` говорит то же, что код.
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh` and `project-connect.test.sh` exit 0 on the Mac; `pnpm typecheck` exit 0; 14 mutants red; Linux and Windows are left to CI · mac - · a84232da931326736e755001c9811c814c964dd8
+  - evidence: test-run pass · after review: `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh` and `plugin-neutral.test.sh` exit 0 on the Mac; `pnpm typecheck` exit 0; eslint of the changed files exit 0 · mac - · e00426becb65b127e92b01503950a9ede08384e8
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

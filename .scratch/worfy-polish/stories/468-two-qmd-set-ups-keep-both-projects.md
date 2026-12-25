@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 468 · PR: - · Language: ru
 
 ## 2. Файл читается заново под lock-ом
 
-Code: `harness/bin/qmd-collections:331-344` · key lines: 339, 341, 342
+Code: `harness/bin/qmd-collections:333-346` · key lines: 341, 343, 344
 
 ```js
 function editIndex(plan) {
@@ -37,7 +37,7 @@ function editIndex(plan) {
 
 ## 3. Отказ под lock-ом отпускает lock
 
-Code: `harness/bin/qmd-collections:264-271` · key lines: 266, 271
+Code: `harness/bin/qmd-collections:266-273` · key lines: 268, 273
 
 ```js
 // Whether this process holds the lock: only then it may let go of it. A refusal under the lock ends the process at
@@ -58,7 +58,7 @@ process.on("exit", letGo)
 
 ## 4. Потерянные collections возвращаются
 
-Code: `harness/bin/qmd-collections:456-461` · key lines: 458, 460
+Code: `harness/bin/qmd-collections:458-463` · key lines: 460, 462
 
 ```js
 // A connected project gets back only what index.yml lost of these three; the rest is as the person has it.
@@ -75,7 +75,59 @@ if (named.length > 0) {
 - Требование: [Что происходит и что делаем](../issues/468-two-qmd-set-ups-keep-both-projects.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: строка «qmd collections» в First run такой Project не показывает, скрипт для него запускают из терминала.
 
-## 5. Предел времени назван
+## 5. Непонятная строка — отказ до возврата
+
+Code: `harness/bin/qmd-collections:466-479` · key lines: 473, 477, 479
+
+```js
+function refuseUnread(now) {
+    if (named.length === 0) return
+    const refuse = (what) =>
+        die(1, `${what}: a collection is its plain name and a colon, indented by two spaces, its fields are indented by four, with no comment behind them; write it that way and run qmd-collections again — nothing changed`)
+    let all
+    try {
+        all = indexCollections(now.text ?? "")
+    } catch (error) {
+        refuse(error.message)
+    }
+    const hidden = all.find((c) => lost.includes(c.name) && !now.collections.has(c.name))
+    if (hidden) refuse(`line ${hidden.nameLine + 1} of ${INDEX_YML} is not in the form qmd writes`)
+}
+refuseUnread(index)
+```
+
+- Что делает: читает файл тем же строгим разбором, которым `qmd-copy.cjs` ищет чужих читателей копии. Непонятная строка или имя, которое видно только этому разбору (в кавычках), — отказ с номером строки.
+- Почему здесь: найдено на review. Проверка стоит до clone, а потом ещё раз под lock-ом.
+- Без него: рядом с `site-docs: # my notes` появлялся второй блок `site-docs:`, и qmd не читал файл ни для одного Project-а.
+- Требование: [Итог](../issues/468-two-qmd-set-ups-keep-both-projects.md#итог)
+- Риски и пробелы test-ов: Project, который подключают впервые, этой проверки не проходит, как и раньше.
+
+## 6. «Add project» не говорит «added» зря
+
+Code: `harness/bin/project-connect:702-713` · key lines: 707, 708
+
+```js
+// Whether a failed qmd-collections had set the collections up: the profile names some, and index.yml has each of them.
+// Not by a change of index.yml, which another project or qmd itself may have written meanwhile.
+const collectionsSetUp = () => {
+    try {
+        const { qmd } = JSON.parse(fs.readFileSync(path.join(HARNESS_HOME, profileRel), "utf8"))
+        const keys = fs.readFileSync(indexYml(), "utf8").split("\n").map((line) => /^\s+(["']?)([^:]+)\1\s*:/.exec(line)?.[2])
+        return isObject(qmd) && Array.isArray(qmd.collections) && qmd.collections.length > 0 && qmd.collections.every((name) => keys.includes(name))
+    } catch {
+        return false
+    }
+}
+// The qmd field qmd-collections wrote into profile.json joins the connection commit.
+```
+
+- Что делает: после отказа `qmd-collections` считает collections записанными, только когда Profile их называет и каждая есть в `index.yml`.
+- Почему здесь: найдено на review. Окно worfy показывает замечание только при ответе «skipped», а его выбирает это место.
+- Без него: файл, изменённый в это время другим Project-ом, читался бы как успех, и человек не узнал бы, что поиска нет.
+- Риски и пробелы test-ов: в shell test-е вместо `qmd-collections` стоит stub, который отказывает и дописывает чужую collection; настоящие 2 минуты ожидания lock-а не ждали.
+- Требование: [Итог](../issues/468-two-qmd-set-ups-keep-both-projects.md#итог)
+
+## 7. Предел времени назван
 
 Code: `src/main/harness/qmd.ts:494-497` · key lines: 496, 497
 
@@ -92,18 +144,19 @@ Code: `src/main/harness/qmd.ts:494-497` · key lines: 496, 497
 - Требование: [Что происходит и что делаем](../issues/468-two-qmd-set-ups-keep-both-projects.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: в test-е таймер на 30 минут срабатывает через 1,5 секунды, настоящие 30 минут не ждали.
 
-## 6. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Lock нового вида не заведён, и clone пропавшей копии у подключённого Project-а, у которого все collections на месте, по-прежнему идёт под lock-ом. Имена и пути, которые человек поправил сам, остаются.
 
 - Требование: [Итог](../issues/468-two-qmd-set-ups-keep-both-projects.md#итог)
 
-## 7. Как проверено
+## 9. Как проверено
 
 - Без исправления красные 12 test-ов в `harness-qmd-copy.test.ts` и test предела в `first-run-checks.test.ts`.
 - `node scripts/vitest-electron.mjs` на трёх файлах test-ов qmd и First run: exit 0. Новые test-ы с `--repeats 9`: exit 0.
 - `bash harness/bin/tests/qmd-collections.test.sh`, `qmd.test.sh`, `project-connect.test.sh`, `plugin-neutral.test.sh`: exit 0.
 - `pnpm typecheck`: exit 0; `eslint` на изменённых файлах: exit 0. 14 mutant-ов красные.
+- После review: те же test-ы и shell test-ы ещё раз, exit 0. Ещё 10 mutant-ов красные.
 
 - Требование: [Готово, когда](../issues/468-two-qmd-set-ups-keep-both-projects.md#готово-когда)
 
@@ -111,12 +164,12 @@ Lock нового вида не заведён, и clone пропавшей ко
 
 ### 1. Почему первое чтение в `editIndex` делается без lock-а?
 Ответ: чтобы запуск, которому нечего менять, не ждал чужого обновления индекса, которое может держать lock минутами.
-Строки: `harness/bin/qmd-collections:338-339`
+Строки: `harness/bin/qmd-collections:340-341`
 
 ### 2. Что останется после отказа под lock-ом, если убрать обработчик `exit`?
 Ответ: папка lock-а. Отказ кончает процесс через `process.exit`, и `finally` не выполняется.
-Строки: `harness/bin/qmd-collections:264-271`
+Строки: `harness/bin/qmd-collections:266-273`
 
 ### 3. Почему у подключённого Project-а не возвращаются все три collections?
 Ответ: Profile мог назвать не все, а остальные человек убрал или поправил сам. Возвращается только названное и потерянное.
-Строки: `harness/bin/qmd-collections:456-461`
+Строки: `harness/bin/qmd-collections:458-463`
