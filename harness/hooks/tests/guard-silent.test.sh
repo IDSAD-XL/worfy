@@ -401,6 +401,11 @@ for c in 'git checkout .' 'git checkout HEAD -- .' 'git checkout -- "."' 'git ch
          'git restore -qSW .' 'git restore --staged --work .' 'git checkout ./' 'git checkout -- *' 'git restore . src'; do
     wipes "$c" 'over the whole tree'
 done
+for c in 'git checkout -f' 'git checkout -f main' 'git checkout main -f' 'git checkout --force main' 'git checkout -qf main' \
+         'git checkout -fq main' 'git checkout -fb fix/x' 'git checkout -f -b fix/x' 'git switch -f main' 'git switch --force main' \
+         'git switch --discard-changes main' 'git switch -qf -' 'cd x && git -C "/a b" switch -f main'; do
+    wipes "$c" 'with force throws away uncommitted edits'
+done
 for c in 'git clean --force' 'git clean -d -f'; do wipes "$c" 'force flag'; done
 for c in 'git stash clear' 'git stash drop' '(cd x && git stash pop)'; do wipes "$c" "someone else's entry"; done
 for c in 'git stash' 'git stash -u' 'git stash save wip' 'git stash push' 'git stash push -u' 'git stash push -- src/main.ts' \
@@ -413,6 +418,10 @@ for c in 'git stash push -m "tag"' 'git stash push -u -m "tag"' 'git stash push 
          'git stash push --include-untracked --message tag' 'git stash list --format="%H %gs"' 'git stash apply abc123' \
          'git restore --staged .' 'git restore -S .' 'git restore -qS .' 'git restore --staged --source=HEAD~1 :/' 'git restore --staged src/a.ts' \
          'git restore src/a.ts' 'git checkout -- src/a.ts' 'git checkout HEAD -- "*.md"' 'git reset' 'git reset --soft HEAD~1' \
+         'git checkout main' 'git switch main' 'git switch -' 'git checkout -b fix/x' 'git checkout -bfix/x' 'git checkout -qbfix/x' \
+         'git checkout -B fix/x' 'git switch -c fix/x' 'git switch -cfix/x' 'git switch -C fix/x' 'git switch --force-create fix/x' \
+         'git checkout fix-f' 'git checkout --conflict=diff3 main' 'git switch -m main' 'git checkout main -- -f' \
+         'git commit -m "git checkout -f main is refused"' \
          'git reset HEAD -- .' 'git clean -nd' 'git add . && git status' '(cd x && git status)' \
          'if true; then git status; fi' 'bash -c "git status"' 'git -C "/a b" status' \
          'git commit -m "x; git stash pop is refused"' "git commit -m 'why: && git reset --hard && loses edits'" 'git commit -m "says \`git stash pop\` is refused"' \

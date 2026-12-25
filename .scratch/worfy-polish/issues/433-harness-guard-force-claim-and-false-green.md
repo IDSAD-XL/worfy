@@ -1,0 +1,29 @@
+# 433 — Harness: guard останавливает `checkout -f`, `claim` не трогает примеры, gate не отвечает green без test-ов
+
+Type: task
+Status: claimed 2026-12-25T04:20Z
+Branch: worfy-polish/433
+Blocked by: —
+Source: scan harness, 2026-12-25; все пункты показаны красными test-ами на ee1f15a52
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит и что делаем
+
+1. Agent с правками в worktree выполняет `git checkout -f main` или `git switch --discard-changes main`, guard молчит, правки пропадают. `git reset --hard` и `git checkout -f .` он останавливает. `harness/hooks/guard.mjs:323-333`, `destroysWork`: у `checkout` смотрится только путь вида `.`, `switch` не проверяется. Отказ для `checkout` и `switch` с `-f`, `--force`, `--discard-changes`, также в склеенных коротких опциях. Имя ветки, которое содержит `-f`, и значение другой опции (`-b fix/x`, `-bfix/x`) отказа не дают.
+2. `ticket claim --branch` переписывает строку `Branch:` в примере внутри code block, а в header ничего не пишет: вторая Session тоже получает exit 0, и двое работают над одним ticket-ом. `--repo` так же переписывает `Repo:` в любом разделе. `harness/bin/ticket:866-868`, `headerLineAt`. Чтение (`branchOf`, 849-857) и запись должны видеть одну и ту же строку.
+3. Gate отвечает green, не запустив test-ы пакета, если `pnpm-workspace.yaml` записан не так, как он ждёт: комментарий после записи или внутри списка, список без отступа, `packages: [...]`. `harness/hooks/gate-resolve.mjs`, `workspaceGlobs()`. Эти записи читаются; запись, которую gate не понял, даёт «not verified» с причиной, а не green.
+4. После green незакоммиченная правка корневого файла настроек (`tsconfig.base.json`) ломает test пакета, а gate отвечает green из cache. Решение Orchestrator-а: ответ из cache не должен быть green для дерева, которое отличается от проверенного; fingerprint учитывает и изменённые файлы корня, которые не лежат ни в одном пакете. Посмотри, что `docs/features/gate-and-github.md` говорит о fingerprint, и сохрани цену: правка только документов или ticket-ов не должна сбрасывать cache, если сейчас не сбрасывает.
+
+Комментарии в `harness/` (и в test-ах) не называют ticket-ов worfy и путей его исходников.
+
+## Готово, когда
+
+- [ ] Test-ы на каждый пункт в `harness/test`, красные без исправления; прежние test-ы guard, ticket, gate и verify зелёные; mutant-ы красные.
+- [ ] Test-ы проходят на bash 5.2 и на Windows (Git Bash) в CI.
+- [ ] Страницы `docs/features`, `harness/bin/TICKETS.md` говорят то же, что код. CI PR-а зелёный.
+
+## Где в коде
+
+- `harness/hooks/guard.mjs`, `gate-resolve.mjs`, `gate.mjs`, `harness/bin/ticket`
+- test-ы scan-а и пробные исправления: `scans/harness/`, `fixes.diff`

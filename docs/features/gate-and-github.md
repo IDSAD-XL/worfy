@@ -30,7 +30,7 @@ scripts behind each profile are set per Project (see Gate full). `--help` and `-
 | `[gate] green (<profile>): …` | 0 | `green` | Scripts ran and passed, or the cache answered for them (the line then says `(cache)`). This is the only sign of green. |
 | `[gate] red (<profile>): …` | 2 | `red` | A script failed. Only this code blocks the hooks `TaskCompleted` and `TeammateIdle`. |
 | `[gate] not verified — environment unavailable:` | 0 | `unverified` | A script failed for a reason in the environment and not in the code. |
-| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
+| `[gate] not verified: …` | 3 | `unverified` | The project is not registered, the registry cannot be read, the list of workspaces holds an entry the Gate cannot read (the line names it), a resolver crashed, or the Gate itself failed (the last case leaves no verdict for worfy to read). |
 | `[gate] nothing ran (<profile>): … This is not green.` | 0 | `none` | No changes, no checked package touched, or no scripts of this profile. |
 
 Other endings:
@@ -63,12 +63,20 @@ A renamed file counts under both paths. The run takes every package instead in a
 - HEAD is detached, or the counts of commits ahead and behind cannot be read.
 - The branch is more than 50 commits ahead (`GATE_MAX_AHEAD`) or more than 300 behind (`GATE_MAX_BEHIND`).
 
+The packages come from the `packages` list of `pnpm-workspace.yaml`, else from `workspaces` of the root `package.json`. The list of
+the YAML file may be indented or not, or stand in brackets on one line or several, with comments anywhere. An entry is a folder
+(`shared`) or a star as the last folder (`apps/*`); `!` in front takes folders away, there with `**` too (`!**/test/**`).
+Any other entry, such as `packages/**` or `{apps,libs}/*`, or a layout the Gate cannot read is "not verified" with exit code 3 and
+the entry named: a package left out in silence would stand under a green line with none of its scripts run.
+
 A narrowed run takes the packages that hold a changed file and the packages that depend on them, transitively. The root
 scripts run only when `root_if` of the registry entry matches a changed path, or when the entry has no `root_if`. So with a
 `root_if` that leaves documents out, a change of documents alone ends as "nothing ran".
 
 **The cache.** A package whose scripts all passed is remembered by a fingerprint: HEAD, the paths of the package and its
-workspace dependencies, the uncommitted diff of those paths and the content of its untracked files. The same fingerprint
+workspace dependencies, the uncommitted diff of those paths and the content of its untracked files, and the same two of the files
+outside every package, such as a root `tsconfig.base.json` or lock file, which its scripts may read. Documents (`*.md`) and
+`.scratch/` outside the packages do not count, so an edit of a document or a Ticket keeps the cache. The same fingerprint
 with the same scripts, on the same worktree and profile, is answered from the cache without running anything. Only green is
 cached, so a red script always runs again. A run during which the worktree changed adds nothing to the cache (see `tree` below).
 
@@ -206,7 +214,8 @@ verdict line.
   `harness/hooks/tests/gate-verdict-inside.test.sh`: the verdict file, also when a signal comes.
 - `harness/bin/tests/verify.test.sh`: `bin/verify` after green, red, stale, stopped and killed runs.
 - `harness/hooks/tests/gate-notverified.test.sh`, `harness/hooks/tests/gate-unregistered.test.sh`: code 3 and the hook `Stop`.
-- `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: the scope and the size warning.
+- `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: the scope, the layouts of
+  `pnpm-workspace.yaml`, the files outside every package in the cache, and the size warning.
 - `harness/hooks/tests/gate-log.test.sh`, `harness/hooks/tests/gate-timings.test.sh`, `harness/hooks/tests/gate-shim.test.sh`,
   `harness/hooks/tests/gate-args.test.sh`: logs, timings, the launcher and the profile argument.
 

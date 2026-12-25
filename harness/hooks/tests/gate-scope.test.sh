@@ -23,6 +23,11 @@
 #     of the workspace that depends on it, not its old green from the cache (the fingerprint of a
 #     package covers its workspace dependencies);
 #   - under GATE_SCOPE=all, the root scripts run even when root_if matches none of the changed paths;
+#   - pnpm-workspace.yaml in any layout pnpm reads (a list not indented, comments, a list in brackets)
+#     puts the changed package in the scope; an entry the gate cannot read is "not verified", exit 3,
+#     with the entry as the reason, never green;
+#   - after a green run, an uncommitted edit of a file outside every package (a root tsconfig) runs the
+#     scripts of the packages again; an edit of a document, a ticket or another package does not;
 #   - a plan the gate cannot read (the old tab-separated form) is "not verified", exit 3, not green.
 # Run: bash harness/hooks/tests/gate-scope.test.sh; exit code 0 means everything passed.
 # HOOKS_DIR runs the test on another copy of the hooks (for example, on the version before an edit).
@@ -131,6 +136,9 @@ if [ "$WIN" -ne 1 ]; then
 fi
 D="$T/dependent"    # key "d": packages/api depends on packages/shared, only shared changes
 F="$T/fingerprint"  # key "f": the same two packages, checked with GATE_SCOPE=all before and after an edit in shared
+W="$T/listed"       # key "w": pnpm-workspace.yaml in one layout after another, apps/web changed
+C="$T/cached"       # key "c": apps/web and apps/api, green, then an edit outside both
+O="$T/rootpkg"      # key "o": the root is a workspace itself, next to apps/web
 R="$T/rootall"      # key "r": a root script limited by root_if to .ts, checked with GATE_SCOPE=all
 # $1 = repository: workspaces packages/shared and packages/api, api depends on shared ("pkg-shared"),
 # committed; origin/main is that commit.
@@ -142,12 +150,15 @@ deprepo() {
 }
 deprepo "$D"
 deprepo "$F"
+newrepo "$W" apps/web apps/old "libs/ui"
+newrepo "$C" apps/web apps/api
+newrepo "$O" . apps/web
 # The root of «rootall» has a "check" script and no workspaces.
 newrepo "$R"
 jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
 git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
 git -C "$R" update-ref refs/remotes/origin/main HEAD
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" '{repos: [
+jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" '{repos: [
     {key: "m", match: $m, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "s", match: $s, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "q", match: $q, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -159,6 +170,9 @@ jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "
     {key: "y", match: $y, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "d", match: $d, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "f", match: $f, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "w", match: $w, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "c", match: $c, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "o", match: $o, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "r", match: $r, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}},
     {key: "e", match: $e, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}}
 ]}' >"$CLAUDE_GATE_CONFIG"
@@ -291,7 +305,7 @@ else
     warn="$(printf '%s\n' "$out" | grep '^\[gate\] x: changes outside workspaces')"
     if [[ "$warn" == *'"top\ttab.md"'* && "$warn" == *'"top\nbreak.md"'* ]]; then
         ok "files outside workspaces with a tab or a line break: the warning names them escaped, in quotes, on one line"
-    else bad "the warning about files outside workspaces: «$warn», out: ${out:0:600}"; fi
+    else bad "the warning about files outside workspaces: «${warn}», out: ${out:0:600}"; fi
 fi
 
 # --- 9a. A dependent workspace, its fingerprint, and root scripts under GATE_SCOPE=all ------------
@@ -313,7 +327,7 @@ echo 'export const more = 1' >>"$F/packages/shared/mod.ts"
 out="$(cd "$F" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 second="$(green_line)"
 fresh="${second%% (cache*}"
-if [ -n "$first" ] && [ "$rc" -eq 0 ] && [ -n "$second" ] && [[ "$fresh" == *" f/packages/api:check"* ]] && [[ "$fresh" == *" f/packages/shared:check"* ]]; then
+if [ -n "$first" ] && [ "$rc" -eq 0 ] && [ -n "$second" ] && [[ "$second" != *"(cache)" ]] && [[ "$fresh" == *" f/packages/api:check"* ]] && [[ "$fresh" == *" f/packages/shared:check"* ]]; then
     ok "GATE_SCOPE=all, an uncommitted edit in packages/shared after a green run: the script of packages/api runs again, not from the cache"
 else bad "GATE_SCOPE=all, an edit in packages/shared after a green run: first green «${first}», then rc=$rc, «${second}», out: ${out:0:600}"; fi
 
@@ -324,6 +338,100 @@ out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(green_line)" = "[gate] green (fast): r/.:check" ]; then
     ok "GATE_SCOPE=all with only notes.md changed and root_if on .ts: the root script runs"
 else bad "GATE_SCOPE=all with only notes.md changed and root_if on .ts: rc=$rc, out: ${out:0:600}"; fi
+
+# --- 9b. The layouts of pnpm-workspace.yaml ---------------------------------------------------------
+# apps/web is changed in every case. An entry dropped in silence would leave it out of the scope, and
+# the run would say green or "nothing ran" without its script.
+echo 'export const more = 1' >>"$W/apps/web/mod.ts"
+commit "$W" "a change in apps/web"
+listed() { # <description> <pnpm-workspace.yaml, for printf>
+    printf "$2" >"$W/pnpm-workspace.yaml"
+    gate "$W"
+    if [ "$rc" -eq 0 ] && [ "$(green_line)" = "[gate] green (fast): w/apps/web:check" ]; then ok "pnpm-workspace.yaml, $1: the script of apps/web runs"
+    else bad "pnpm-workspace.yaml, $1: rc=$rc, out: ${out:0:600}"; fi
+}
+listed "an indented list" 'packages:\n  - "apps/*"\n'
+listed "a list not indented" 'packages:\n- libs/*\n- "apps/*"\nallowBuilds:\n  esbuild: true\n'
+listed "a comment after an entry" "packages:\n  - 'libs/*' # the libraries\n  - apps/* # the applications\n"
+listed "comments and an empty line in the list" 'packages: # all of them\n  - "libs/*"\n# applications\n\n  # more\n  - "apps/*"\n'
+listed "a list in brackets" 'packages: ["libs/*", "apps/*"] # all\nallowBuilds: {}\n'
+listed "a list in brackets without quotes" 'packages: [libs/*, apps/* ]\n'
+listed "a list in brackets on several lines" 'packages: [\n  "libs/*", # the libraries\n  # applications\n  "apps/*",\n]\n'
+listed "line breaks of Windows" 'packages:\r\n  - "libs/*"\r\n  - "apps/*"\r\n'
+listed "a key in quotes after other keys" 'nodeLinker: hoisted\n"packages":\n  - apps/web\n'
+listed "./ in front and / at the end" 'packages:\n  - ./apps/*/\n'
+listed "entries that take other folders away" 'packages:\n  - "apps/*"\n  - "!**/test/**"\n  - "!apps/old"\n'
+
+# apps/web taken away: it is no package of the workspace, so its script is not said to have passed.
+taken() {
+    printf "$2" >"$W/pnpm-workspace.yaml"
+    gate "$W"
+    if [ "$rc" -eq 0 ] && [ -z "$(green_line)" ] && [[ "$out" == *"[gate] nothing ran (fast)"* ]]; then ok "pnpm-workspace.yaml, $1: apps/web is not in the scope"
+    else bad "pnpm-workspace.yaml, $1: rc=$rc, out: ${out:0:600}"; fi
+}
+taken "!apps/web" 'packages:\n  - "apps/*"\n  - "!apps/web"\n'
+taken "!**/web/**" 'packages:\n  - "apps/*"\n  - "!**/web/**"\n'
+taken "no list of packages" 'allowBuilds:\n  packages: true\n'
+
+# What the gate cannot read is said, with the entry, in the output and in the verdict file.
+unlisted() { # <description> <pnpm-workspace.yaml, for printf> <the entry in the reason>
+    printf "$2" >"$W/pnpm-workspace.yaml"
+    gate "$W"
+    local reason
+    reason="$(cat "$T/state"/verdict-*.json | jq -r --arg w "$(git -C "$W" rev-parse --show-toplevel | tr -d '\r')" 'select(.worktree == $w) | "\(.outcome) \(.exit) \(.reason)"' | tr -d '\r')"
+    if [ "$rc" -eq 3 ] && [[ "$out" == *"[gate] not verified: the workspaces are not known, pnpm-workspace.yaml holds an entry the gate cannot read: $3 "* ]] &&
+        [ -z "$(green_line)" ] && [ "$reason" = "unverified 3 the workspaces are not known, pnpm-workspace.yaml holds an entry the gate cannot read: $3" ]; then
+        ok "pnpm-workspace.yaml, $1: not verified, exit 3, the entry named"
+    else bad "pnpm-workspace.yaml, $1: rc=$rc, verdict «${reason}», out: ${out:0:600}"; fi
+}
+unlisted "a glob over any folders" 'packages:\n  - "apps/**"\n' '"apps/**"'
+unlisted "a glob in the middle" 'packages:\n  - "*/web"\n' '"*/web"'
+unlisted "braces in an entry" 'packages:\n  - "{apps,libs}/*"\n' '"{apps,libs}/*"'
+unlisted "an entry of another kind" 'packages:\n  - "libs/*"\n  - *apps\n' '- *apps'
+unlisted "a value that is no list" 'packages: *all\n' 'packages: *all'
+unlisted "a list in brackets that does not end" 'packages: ["apps/*"\n' 'packages: ["apps/*"'
+unlisted "the whole file in braces" '{ packages: ["apps/*"] }\n' '{ packages: ["apps/*"] }'
+
+# --- 9c. The cache and the files outside every package ----------------------------------------------
+# Both packages are changed on the branch and green. $1 = description, $2 = "cache" or "again", $3 = the
+# repository: how the next run must answer for apps/web.
+answers() {
+    gate "$3"
+    local line key=c
+    [ "$3" = "$O" ] && key=o
+    line="$(green_line)"
+    if [ "$rc" -eq 0 ] && { { [ "$2" = again ] && [[ "${line%% (cache*}" == *" $key/apps/web:check"* ]] && [[ "$line" != *"(cache)" ]]; } ||
+        { [ "$2" = cache ] && [[ "$line" == *"cache"*"$key/apps/web:check"* || "$line" == *"$key/apps/web:check"*"(cache)" ]]; }; }; then ok "$1"
+    else bad "$1: rc=$rc, green line «${line}», out: ${out:0:600}"; fi
+}
+echo '{ "strict": false }' >"$C/tsconfig.base.json"
+echo '# Notes' >"$C/README.md"
+echo 'export const more = 1' >>"$C/apps/web/mod.ts"
+commit "$C" "a change in apps/web"
+answers "the first run of apps/web runs its script" again "$C"
+answers "nothing edited: apps/web is answered from the cache" cache "$C"
+echo '{ "strict": true }' >"$C/tsconfig.base.json"
+answers "an uncommitted edit of the root tsconfig.base.json: apps/web runs again" again "$C"
+answers "the same edit once more: from the cache" cache "$C"
+mkdir -p "$C/config" "$C/docs" "$C/.scratch/ep/issues"
+echo '{}' >"$C/config/lint.json"
+answers "a new file in a folder that is no package: apps/web runs again" again "$C"
+echo 'more' >>"$C/README.md"
+echo 'a guide' >"$C/docs/Guide.MD"
+echo '# 01' >"$C/.scratch/ep/issues/01-x.md"
+echo '{}' >"$C/.scratch/ep/state.json"
+answers "documents and tickets edited: from the cache" cache "$C"
+echo 'export const more = 1' >>"$C/apps/api/mod.ts"
+answers "an edit in apps/api, on which apps/web does not depend: apps/web from the cache" cache "$C"
+echo 'export const last = 1' >>"$C/apps/web/mod.ts"
+answers "an edit in apps/web itself: apps/web runs again" again "$C"
+# With the root a workspace too, its files are still outside apps/web.
+echo '{ "strict": false }' >"$O/tsconfig.base.json"
+echo 'export const more = 1' >>"$O/apps/web/mod.ts"
+commit "$O" "a change in apps/web"
+answers "the root is a workspace: the first run of apps/web runs its script" again "$O"
+echo '{ "strict": true }' >"$O/tsconfig.base.json"
+answers "the root is a workspace: an edit of its tsconfig.base.json runs apps/web again" again "$O"
 
 # --- 10. A plan the gate cannot read -----------------------------------------------------------------
 # A resolver that prints the old tab-separated plan (an old copy of the hooks), or JSON of another
