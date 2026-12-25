@@ -388,6 +388,13 @@ function appIdleWatch(): IdleWatch {
   })
 }
 
+/** Sends `text`, the word of the Update `version`, to the Project's Orchestrator (WaveBoundaryOptions.send). */
+export async function tellOrchestrator(projectId: string, text: string, version: string): Promise<void> {
+  const session = (await import('../agent/app-orchestrators')).sharedOrchestrators().liveSession(projectId)
+  if (session === null) throw new Error('its Orchestrator is not open')
+  session.send(text, [], { own: true, update: version })
+}
+
 /**
  * The wait for a Wave boundary over the app's parts (worfy-dev-speed ticket 07): the Projects whose open Orchestrator
  * no Autopilot run holds and whose workflow has an Epic in work, and their Orchestrator Sessions. The modules are
@@ -420,11 +427,7 @@ function appWaveBoundary(restarts: Restarts, idle: IdleWatch): WaveBoundary {
       }
       return found
     },
-    send: async (projectId, text) => {
-      const session = (await orchestrators()).liveSession(projectId)
-      if (session === null) throw new Error('its Orchestrator is not open')
-      session.send(text, [], { own: true })
-    },
+    send: tellOrchestrator,
     // Restarts itself, not UpdateService.restart: that one is the owner's press.
     restart: (when) => restarts.restart(when, 'worfy'),
     pending: () => restarts.pending,

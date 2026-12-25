@@ -74,7 +74,7 @@ describe('MessageQueue', () => {
 
   it('a message that goes by itself passes the held ones, which stay held; a hold of the queue takes it in', () => {
     const queue = new MessageQueue(() => {})
-    const goes = (text: string) => queue.add(text, [], undefined, false, undefined, true)
+    const goes = (text: string) => queue.add(text, [], undefined, {}, true)
     const held = queue.add('held')
     queue.pause()
     goes('one')
@@ -94,7 +94,7 @@ describe('MessageQueue', () => {
     const queue = new MessageQueue(() => {})
     const held = queue.add('held')
     queue.pause()
-    queue.add('goes', [], undefined, false, undefined, true)
+    queue.add('goes', [], undefined, {}, true)
     queue.remove(held.id)
     expect(queue.snapshot()).toMatchObject({ items: [{ text: 'goes' }], paused: false })
   })
@@ -160,6 +160,42 @@ describe('Session queue', () => {
     await vi.waitFor(() => expect(next.received()).toEqual(['finish this Wave', 'then push']))
     h.registry.closeAll()
     next.registry.closeAll()
+  })
+
+  it("the prompt says it is worfy's own word when no person and no Autopilot run sends it now (worfy-polish ticket 462)", async () => {
+    const h = harness('turn')
+    await idle(h.session)
+    const own = () => h.events().flatMap((event) => (event.type === 'prompt' ? [`${event.text}: ${String(event.own)}`] : []))
+    h.session.send('continue', [], { own: true })
+    h.session.send('continue, queued', [], { own: true })
+    h.session.send('next Wave', [], { own: true, run: 'run-1' })
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'then the docs', attachments: [], beside: true }], paused: false })
+    h.session.send('then the docs')
+    h.session.send('save docs/product', [], { beside: true })
+    h.session.send('Update', [], { own: true, update: '0.8.0' })
+    expect(h.session.queuedMarks().map(({ own, update }) => ({ own, update }))).toEqual([{ own: true }, { own: true }, {}, {}, { own: true }, { own: true, update: '0.8.0' }])
+    await vi.waitFor(() => expect(h.results()).toHaveLength(7))
+    await idle(h.session)
+    expect(own()).toEqual(['continue: true', 'then the docs: true', 'continue, queued: true', 'next Wave: undefined', 'then the docs: undefined', 'save docs/product: true', 'Update: true'])
+
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], beside: true }], paused: true })
+    h.session.sendQueued()
+    await vi.waitFor(() => expect(own().at(-1)).toBe('and the tests: undefined'))
+    h.registry.closeAll()
+  })
+
+  it('worfy quits before a request to save docs/product reached the agent: the record keeps it as a message of a person (worfy-polish ticket 462)', async () => {
+    for (const [marks, kept] of [
+      [{ beside: true }, ['save docs/product']],
+      [{ own: true }, []],
+    ] as const) {
+      const h = harness('turn')
+      await idle(h.session)
+      h.session.send('save docs/product', [], marks)
+      // What the record of live Sessions takes.
+      expect(h.session.unconfirmed()).toEqual(kept)
+      h.registry.closeAll()
+    }
   })
 
   it('Interrupt stops the turn and the queue: nothing goes by itself until Send queued', async () => {

@@ -33,7 +33,6 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import { codexRequestWords } from '../../shared/agent/codex-request'
-import { waveBoundaryVersion } from '../../shared/agent/continue-plan'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
@@ -79,6 +78,7 @@ import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
 import { clockText, OrchestratorContinue } from './orchestrator-continue'
 import { readTranscriptFacts, type TranscriptFacts } from './orchestrator-transcript'
+import type { PromptMarks } from './queue'
 import { SessionSettingsStore } from './session-settings'
 
 /** Projects whose Orchestrator may not be opened for now, with how many holds each has. */
@@ -564,8 +564,21 @@ export async function continueAfterRestart(): Promise<void> {
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id
   /** The Projects whose Orchestrator got a message or began a turn since this start, whichever its Session was then. */
   const worked = new Set<string>()
-  /** The Projects of wavesGoOn whose Wave waits (a pause, a Run): the turns that finish the Wave before it are not the work that takes its place. */
+  /** Of these, the Projects where that work takes the place of the Wave a restart cut off: not what `finishing` tells of. */
+  const ledElsewhere = new Set<string>()
+  /**
+   * The Projects whose Orchestrator finishes the Wave before the one that waits (wavesGoOn), or goes on with what the
+   * restart cut off (carriesOn): the turns no message began are not the work that takes the place of the Wave.
+   */
   const finishing = new Set<string>()
+  /**
+   * Whether a message goes on with the work the Orchestrator has, so it takes no Wave's place. The word of an Update does
+   * for the Wave of that Update alone: after a newer one's the Orchestrator starts no Wave before the next restart.
+   */
+  const carriesOn = (projectId: string, { own, update }: PromptMarks): boolean =>
+    own === true && (update === undefined || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
+  /** The messages that stood held in the queue of a Project's Orchestrator when its Wave was let go: older than the Wave, they are no answer to it. */
+  const stood = new Map<string, ReadonlySet<string>>()
   const settleHeldWave = (projectId: string): void => {
     try {
       settleWave(updateStateFile(), projectId)
@@ -574,15 +587,26 @@ export async function continueAfterRestart(): Promise<void> {
     }
   }
   const observe = (): (() => void) => sharedRegistry().observe((sessionId, event) => {
+    if (event.type === 'queue') {
+      const projectId = projectOf(sessionId)
+      // One about to go is out of the queue already: its `prompt` comes before the lift.
+      if (projectId !== undefined && continuity.queueChanged(projectId)) queueMicrotask(() => lift(projectId))
+      return
+    }
     const working = event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')
     const idle = event.type === 'state' && event.state === 'idle'
     if (!working && !idle) return
     const projectId = projectOf(sessionId)
     if (projectId === undefined) return
     if (working) {
-      if (finishing.has(projectId) && (event.type !== 'prompt' || waveBoundaryVersion(event.text) !== null)) return
-      if (worked.has(projectId)) return
+      if (event.type !== 'prompt' && finishing.has(projectId)) return
       worked.add(projectId)
+      if (event.type === 'prompt' && carriesOn(projectId, event)) {
+        finishing.add(projectId)
+        return
+      }
+      if (ledElsewhere.has(projectId)) return
+      ledElsewhere.add(projectId)
       // The Wave of a restart is not its to get any more, at a later start either.
       settleHeldWave(projectId)
     }
@@ -596,12 +620,21 @@ export async function continueAfterRestart(): Promise<void> {
     paused: (projectId) => projects.paused(projectId),
     untouched: (projectId, nodeId, sessionId) => {
       if (nodeId !== null) return sharedNodeSessions().keepsRestart(nodeId)
+      // A Wave has no session of its own; it waits behind the turn of the record.
+      if (sessionId === null) return !ledElsewhere.has(projectId)
       if (worked.has(projectId)) return false
-      if (sessionId === null) return true
       // "New Orchestrator Session" during the pause: the Session cut off is no longer the Orchestrator's.
       const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
       return node !== undefined && readOrchestratorData(node.data).sessionId === sessionId
     },
+    behind: (projectId) => {
+      const session = sharedOrchestrators().liveSession(projectId)
+      const queue = session?.queuedMarks() ?? []
+      if (queue.some((each) => !(each.held && stood.get(projectId)?.has(each.id) === true) && !carriesOn(projectId, each))) return 'message'
+      return queue.some((each) => each.held) && (session?.state === 'busy' || session?.state === 'needs_permission') ? 'turn' : null
+    },
+    // Not from within the event of the queue.
+    tell: (projectId, line) => queueMicrotask(() => sharedOrchestrators().liveSession(projectId)?.notice(line)),
     hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
     release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
@@ -655,7 +688,7 @@ export async function continueAfterRestart(): Promise<void> {
       held: () => heldWaves(updateStateFile()),
       hold: (held) => {
         holdWave(updateStateFile(), held)
-        if (worked.has(held.projectId)) settleHeldWave(held.projectId)
+        if (ledElsewhere.has(held.projectId)) settleHeldWave(held.projectId)
       },
       release: (projectId) => releaseWave(updateStateFile(), projectId),
       settle: settleHeldWave,
@@ -715,13 +748,16 @@ export async function continueAfterRestart(): Promise<void> {
   goOnWithWave = (projectId) => {
     working += 1
     if (followed.length === 0) followed = follow()
+    stood.set(projectId, new Set((sharedOrchestrators().liveSession(projectId)?.queuedMarks() ?? []).filter((each) => each.held).map((each) => each.id)))
     void ran
       .catch(() => undefined)
       .then(async () => {
-        // What it did before its Wave was let go is no reason to keep it from going on; what waits here of this start keeps its own.
-        if (!continuity.heldProjects().includes(projectId)) worked.delete(projectId)
+        // What it did before its Wave was let go is no reason to keep it from going on.
+        ledElsewhere.delete(projectId)
         finishing.add(projectId)
         report(await continuity.goOn(projectId))
+        // One held here before takes this one up; what held it may be older than this one.
+        lift(projectId)
       })
       .catch((error: unknown) => console.error(`[continuity] the Orchestrator of ${projectId} does not go on without the Update`, error))
       .finally(settle)
