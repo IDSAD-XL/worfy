@@ -521,11 +521,13 @@ pixels on the longer side, and they open the same way, with the same arrows.
 
 A message does not go while a file is still being read or checked: Send leaves the text in the field and says "Wait for
 the images to be read." The line goes once the file is there or was refused, and the next Send takes it along. A pasted
-text that main still masks holds Send the same way: "Wait for the pasted text to be masked."
+text that main still masks holds Send the same way: "Wait for the pasted text to be masked." So does a selection after
+"Mask", until its placeholder is in the field: "Wait for the selected text to be masked."
 
 A picture on the clipboard beside a text, as cells copied from a spreadsheet have it, is left out, and the text is
-pasted. It is attached when the text only names it: the name or the path of a copied file, or an image copied from a
-page, whose HTML is a picture with no words. The comments on quotes and on lines take a paste by the same rule.
+pasted. It is attached when the text only names it: the name, the path or the `file:` address of a copied file, an image
+copied from a page, whose HTML is a picture with no words, or one address and nothing else when the clipboard has no
+HTML. The comments on quotes and on lines take a paste by the same rule.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -579,7 +581,7 @@ counts for this paste only, and the right side follows it. "Insert masked" puts 
 categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
 the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
 the original. One message sends 2000 hidden values as they are at most: a paste that would pass that stays in the sheet,
-which says so and still inserts it masked. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in
+which says so and still inserts it masked. Only the values whose placeholders stand in the field count. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in
 Detect only. While the sheet
 is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
 a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy

@@ -4,7 +4,7 @@ import { MAX_SENT_AS_IS } from '../../shared/ipc/agent'
 import { invoke } from '../ipc'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
-import { CATEGORY_LABELS, maskedPieces, type HeldPaste, type InputMasking } from './composer/masking-input'
+import { asIsIn, CATEGORY_LABELS, maskedPieces, type HeldPaste, type InputMasking } from './composer/masking-input'
 import './composer/masking.css'
 
 // The review sheet of a long paste (worfy-prompt-privacy ticket 07; the epic's spec, the part on the interface; the
@@ -63,7 +63,8 @@ const lines = (text: string): string => {
   return `${count} ${count === 1 ? 'line' : 'lines'}`
 }
 
-export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: { sessionId: string; paste: HeldPaste; masking: InputMasking; onInsert: (text: string) => void; onClose: () => void }) {
+/** `around`: the text of the field that stays when the paste goes in. */
+export function MaskingSheet({ sessionId, paste, around, masking, onInsert, onClose }: { sessionId: string; paste: HeldPaste; around: () => string; masking: InputMasking; onInsert: (text: string) => void; onClose: () => void }) {
   const { level, categories, mode } = masking.current
   const byMessage = enabledCategories(level, categories)
   // What the send masks of a text in the field: what the sheet leaves open of those goes as is.
@@ -110,13 +111,14 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
     // The values the send would mask that the sheet left open: their placeholders, new in this paste, go as is.
     const left = (category: MaskingCategory | null) => category !== null && sendMasks.has(category) && !chosen.has(category)
     const asIs = [...new Set(maskedPieces(text).filter((piece) => left(piece.category) && !paste.text.includes(piece.placeholder)).map((piece) => piece.placeholder))]
-    const count = new Set([...masking.reveal, ...asIs]).size
+    const whole = `${around()}\n${text}`
+    const count = asIsIn(whole, masking.reveal, asIs).length
     if (asIs.length > 0 && count > MAX_SENT_AS_IS) {
       setRefused(`The message would send ${count} hidden values as they are, and it takes ${MAX_SENT_AS_IS} at most. Insert the paste masked, or cancel, choose Off on the shield and paste again.`)
       setInserting(false)
       return
     }
-    masking.keepAsIs(asIs)
+    masking.keepAsIs(asIs, whole)
     onInsert(text)
   }
   const toggle = (category: MaskingCategory) =>

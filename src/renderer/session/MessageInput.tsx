@@ -10,7 +10,7 @@ import { ariaKeys, label as shortcutLabel } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { escapeBelongsToPopup } from '../theme/open-layers'
-import { attachFiles as attachFilesIn, pastedImages, takeAttached, WAIT_FOR_PASTE, type FileKind } from './attach-files'
+import { attachFiles as attachFilesIn, pastedImages, takeAttached, WAIT_FOR_MASK, WAIT_FOR_PASTE, type FileKind } from './attach-files'
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
@@ -22,7 +22,7 @@ import { ImageGallery } from './MessageAttachments'
 import { opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { ApartMessages } from './ApartMessage'
-import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
+import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
@@ -634,6 +634,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         setAt(null)
       }}
       onError={setError}
+      hold={() => files.attach(WAIT_FOR_MASK).end}
     />
   )
   const boundary = <MaskingBoundary text={text} images={chips.some((chip) => chip.attachment.kind === 'image')} masking={masking} />
@@ -657,6 +658,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
         key={held.text}
         sessionId={sessionId}
         paste={held}
+        around={() => textAround(key, held)}
         masking={masking}
         onClose={() => {
           setHeld(null)

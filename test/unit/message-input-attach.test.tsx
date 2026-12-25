@@ -348,6 +348,30 @@ describe('the images of a paste', () => {
     expect(taken(files, 'a.png\nand what I think of it')).toEqual([])
   })
 
+  it('a file whose name Finder shows with a slash, for the colon it has on the disk, stays a picture', () => {
+    for (const plain of ['a/b.png', 'a/b', '/Pictures/a:b.png', 'a:b.png']) expect(taken([shot('a:b.png')], plain)).toEqual(['a:b.png'])
+    expect(taken([shot('b.png')], 'ratio:b.png')).toEqual([])
+  })
+
+  it('copied files stay pictures beside their addresses, the escapes read; one that does not read breaks nothing', () => {
+    const files = [shot('a b.png'), shot('100%.png')]
+    expect(taken(files, 'file:///Pictures/a%20b.png\r\nfile:///Pictures/100%.png')).toHaveLength(2)
+    // The escapes are of an address only: a path has the name as it is.
+    expect(taken([shot('a%20b.png')], '/Pictures/a%20b.png')).toHaveLength(1)
+    expect(taken([shot('a b.png')], '/Pictures/a%20b.png')).toEqual([])
+  })
+
+  it('one address with no HTML is the address of the image; an address among words, or in a cell, is text', () => {
+    for (const plain of ['https://example.com/cat.png?w=200', 'http://example.com/cat\n', 'file:///Pictures/other%20name.png', 'data:image/png;base64,AAAA', 'blob:https://example.com/1']) {
+      expect(taken([shot()], plain)).toEqual(['image.png'])
+    }
+    expect(taken([shot()], 'see https://example.com/cat.png')).toEqual([])
+    expect(taken([shot()], 'https://example.com/a\thttps://example.com/b')).toEqual([])
+    expect(taken([shot()], 'https://example.com/a\nhttps://example.com/b')).toEqual([])
+    expect(taken([shot()], 'https://example.com', '<table><tr><td>https://example.com</td></tr></table>')).toEqual([])
+    expect(taken([shot()], 'Note: words')).toEqual([])
+  })
+
   it('an image of a page stays a picture: its HTML is an <img> with no words, whatever the plain text says', () => {
     const html = '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat"/>'
     expect(taken([shot()], '', html)).toEqual(['image.png'])

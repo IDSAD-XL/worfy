@@ -205,6 +205,16 @@ describe('Send while main still masks a pasted text (worfy-polish ticket 432)', 
 describe('the most values a message sends as is (worfy-polish ticket 432)', () => {
   const rows = (from: number, count: number) => `id,email\n${Array.from({ length: count }, (_, index) => `${from + index},user${from + index}@example.com`).join('\n')}\n`
   const press = async (name: string) => click(within(await openSheet()).getByRole('button', { name }))
+  /** A field with `count` placeholders in it, from ‹EMAIL_10000› on, that go as is already. */
+  const mountAsIs = async (count: number) => {
+    const node = ++mounts
+    const mounted = await mount({ node })
+    const { keepDraftMasking } = await import('../../src/renderer/session/drafts')
+    const reveal = Array.from({ length: count }, (_, index) => `‹EMAIL_${index + 10_000}›`)
+    await act(async () => void fireEvent.change(mounted.field, { target: { value: reveal.join(' ') } }))
+    await act(async () => keepDraftMasking(`chat:p-00000001/node-${node}`, { sessionId: 's', conversation: 's', levelOf: null, reveal }))
+    return mounted
+  }
   beforeEach(() => {
     project = { level: 'secretsContacts', mode: 'mask' }
   })
@@ -240,12 +250,37 @@ describe('the most values a message sends as is (worfy-polish ticket 432)', () =
     expect(sent[0]?.masking?.reveal).toHaveLength(MAX_SENT_AS_IS)
   })
 
+  it.each([
+    ['the field was cleared', async (field: HTMLTextAreaElement) => void (await act(async () => void fireEvent.change(field, { target: { value: '' } })))],
+    ['the paste goes in place of them', async (field: HTMLTextAreaElement) => field.setSelectionRange(0, field.value.length)],
+  ])('the values of an earlier paste do not count, nor go with the message, once their text is not in the field: %s', async (_name, leave) => {
+    const { field, paste, send } = await mountAsIs(MAX_SENT_AS_IS)
+    await leave(field)
+    await paste(rows(1, 40))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_40›'))
+    expect(field.value).not.toContain('‹EMAIL_10000›')
+    await send()
+    expect(sent[0]?.masking?.reveal).toEqual(Array.from({ length: 40 }, (_, index) => `‹EMAIL_${index + 1}›`))
+  })
+
+  it('a text cut out of the field and pasted back through the sheet still goes as is', async () => {
+    const { field, paste, send } = await mount()
+    await paste(rows(1, 40))
+    await press('Insert as is')
+    await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_1›'))
+    const cut = field.value
+    await act(async () => void fireEvent.change(field, { target: { value: '' } }))
+    await paste(cut)
+    await press('Insert masked')
+    await vi.waitFor(() => expect(field.value).toBe(cut))
+    await send()
+    expect(sent[0]?.masking?.reveal).toHaveLength(40)
+  })
+
   it('a masked paste is never refused, though more than that go as is already by hand', async () => {
-    const node = ++mounts
-    const { field, paste } = await mount({ node })
-    const { keepDraftMasking } = await import('../../src/renderer/session/drafts')
-    const reveal = Array.from({ length: MAX_SENT_AS_IS + 1 }, (_, index) => `‹EMAIL_${index + 10}›`)
-    await act(async () => keepDraftMasking(`chat:p-00000001/node-${node}`, { sessionId: 's', conversation: 's', levelOf: null, reveal }))
+    const { field, paste } = await mountAsIs(MAX_SENT_AS_IS + 1)
+    field.setSelectionRange(0, 0)
     await paste(pasteOf(400))
     await press('Insert masked')
     await vi.waitFor(() => expect(field.value).toContain('‹EMAIL_1›'))

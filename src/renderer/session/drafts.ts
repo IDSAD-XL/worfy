@@ -5,7 +5,7 @@ import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ip
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
-import { roomFor, WAIT_FOR_IMAGES, WAIT_FOR_PASTE } from './attach-files'
+import { roomFor, WAIT_FOR_IMAGES, WAITS } from './attach-files'
 import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
@@ -443,6 +443,13 @@ export function placeNow(key: string, { start, end, since }: KeptPlace): { start
   return now
 }
 
+/** The text of the draft that stays when something goes in place of a kept place of it: what is before and after it, a line each. */
+export function textAround(key: string, place: KeptPlace): string {
+  const text = readDraft(key)
+  const { start, end } = placeNow(key, place)
+  return `${text.slice(0, start)}\n${text.slice(end)}`
+}
+
 /**
  * Puts `inserted` in place of a kept place of the draft; answers where it stands now. An empty line parts it from a
  * message that came back right before it, or into the middle of it.
@@ -720,7 +727,7 @@ export function useFieldProblem(key: string, text: string): [string | null, Disp
   const [shown, setShown] = useState(text)
   const subscribe = useCallback((listener: () => void) => listen(key, listener), [key])
   const wait = useSyncExternalStore(subscribe, () => waitFor(key))
-  if ((problem === WAIT_FOR_IMAGES || problem === WAIT_FOR_PASTE) && problem !== wait) setProblem(null)
+  if (WAITS.has(problem) && problem !== wait) setProblem(null)
   if (shown !== text) {
     setShown(text)
     if (text === '' && (problem === MAY_HAVE_BEEN_SENT || problem === PREVIOUS_MAY_HAVE_BEEN_SENT)) setProblem(null)

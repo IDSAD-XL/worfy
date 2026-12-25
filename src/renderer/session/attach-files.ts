@@ -21,12 +21,33 @@ export type FileKind = 'pasted' | 'dropped'
 export const WAIT_FOR_IMAGES = 'Wait for the images to be read.'
 /** Why a message does not go while main still masks a text pasted into it. */
 export const WAIT_FOR_PASTE = 'Wait for the pasted text to be masked.'
+/** Why a message does not go while main still gives a selection of it a placeholder (Mask). */
+export const WAIT_FOR_MASK = 'Wait for the selected text to be masked.'
+/** Every reason a send waits for. */
+export const WAITS: ReadonlySet<string | null> = new Set([WAIT_FOR_IMAGES, WAIT_FOR_PASTE, WAIT_FOR_MASK])
 
-/** Whether every line of `text` names one of `files`: Finder puts the names of copied files beside them, and may hide an extension; other programs put their paths. */
-function namesOf(text: string, files: readonly File[]): boolean {
-  const names = new Set(files.flatMap(({ name }) => [name, name.replace(/\.[^.]+$/, '')]).map((name) => name.normalize('NFC')))
-  return text.split(/[\r\n]+/).every((line) => line.trim() === '' || names.has((line.trim().split(/[\\/]/).at(-1) ?? '').normalize('NFC')))
+/** A name of a file to compare: in one Unicode form, and with `:` as `/`, since Finder shows the `:` of a name on the disk as `/`. */
+const sameName = (name: string): string => name.normalize('NFC').replaceAll(':', '/')
+
+/** The last part of a path, or of the address of a file, whose escapes are read. */
+function lastPart(line: string): string {
+  const part = line.split(/[\\/]/).at(-1) ?? ''
+  if (!/^file:/i.test(line)) return part
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
 }
+
+/** Whether every line of `text` names one of `files`: Finder puts the names of copied files beside them, and may hide an extension; other programs put their paths or addresses. */
+function namesOf(text: string, files: readonly File[]): boolean {
+  const names = new Set(files.flatMap(({ name }) => [name, name.replace(/\.[^.]+$/, '')]).map(sameName))
+  return text.split(/[\r\n]+/).every((line) => line.trim() === '' || [line.trim(), lastPart(line.trim())].some((each) => names.has(sameName(each))))
+}
+
+/** Whether `text` is one address and nothing else. */
+const isAddress = (text: string): boolean => /^(?:https?:|file:|blob:|data:image\/)\S+$/i.test(text.trim())
 
 /** Whether `html` is a picture with no words: an image copied from a page of a browser. */
 function onlyPicture(html: string): boolean {
@@ -38,12 +59,17 @@ function onlyPicture(html: string): boolean {
  * The images a paste into a text field attaches; none when it pastes as text (worfy-polish ticket 432). A spreadsheet puts
  * a picture of the copied cells beside their text, and the text is what was copied. A text that only names the picture is
  * none: the name or the path of a copied file, the address or the title of an image of a page.
+ *
+ * Two texts cannot be told from such a name, and the picture is taken: a link copied as text with a picture beside it and
+ * no HTML, and words that are the picture's own name (a picture with no file is `image.png`). A link in a cell of a
+ * spreadsheet has HTML with words, so it pastes as text.
  */
 export function pastedImages(clipboard: DataTransfer): File[] {
   const files = [...clipboard.files]
   const images = files.filter((file) => file.type.startsWith('image/'))
   if (images.length === 0) return []
-  return namesOf(clipboard.getData('text/plain'), files) || onlyPicture(clipboard.getData('text/html')) ? images : []
+  const [plain, html] = [clipboard.getData('text/plain'), clipboard.getData('text/html')]
+  return namesOf(plain, files) || (html.trim() === '' ? isAddress(plain) : onlyPicture(html)) ? images : []
 }
 
 /** The `agent.attach` call; the renderer's `invoke`, or a fake in a test. */

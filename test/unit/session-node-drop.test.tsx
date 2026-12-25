@@ -855,6 +855,32 @@ describe('a send while Resume is on its way', () => {
     expect(module.readAttachments(key)).toEqual([])
   })
 
+  it('a Node deleted and put back while its file is read: the file, which comes to nobody, does not hold Send (worfy-polish ticket 432)', async () => {
+    const { dropGoneDrafts } = await import('../../src/renderer/session/drafts')
+    let checked: () => void = () => undefined
+    const until = new Promise<void>((done) => (checked = done))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const { invoke } = bridge
+    bridge.invoke = async (channel, input) => {
+      const answered = await invoke(channel, input)
+      if (channel === 'agent.attach') await until
+      return answered
+    }
+    await drop(await mountRunning(), [png()])
+    await vi.waitFor(() => expect(called('agent.attach')).toHaveLength(1))
+    const of = (...ids: string[]) => ({ nodes: ids.map((id) => ({ id, data: {} })), viewport: { x: 0, y: 0, zoom: 1 } }) as unknown as Parameters<typeof dropGoneDrafts>[2]
+    act(() => dropGoneDrafts(PROJECT.id, of(NODE), of()))
+    cleanup()
+    await mountRunning()
+    const field = screen.getByTestId<HTMLInputElement>('session-node-input')
+    fireEvent.change(field, { target: { value: 'look' } })
+    await act(async () => void fireEvent.submit(field.closest('form')!))
+    expect(screen.queryByTestId('session-node-error')).toBeNull()
+    expect(called('agent.send')).toMatchObject([{ text: 'look', attachments: [] }])
+    await act(async () => checked())
+    expect(chips()).toHaveLength(0)
+  })
+
   it('a drop meanwhile takes the room the message on its way leaves: 10 chips sent, 10 more taken', async () => {
     views = []
     const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'finished')
