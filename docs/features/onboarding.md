@@ -386,6 +386,7 @@ no prices.
 | The name and the 99 folders after it are taken | Free one of the folders |
 | The Harness cannot be run, or does not know `--no-qmd` | Check or update the Harness in the first-run checks |
 | The Harness has a Profile named `worfy-demo` that this demo did not create | Remove or rename it. worfy leaves it as it is |
+| The Gate registry still has the demo's entry, but its Profile is gone, because a removal was cut short | Take the entry with the profile `worfy-demo` out of `gate/config.json` in the Harness home, then try again |
 | The Harness refuses the Project for another reason | The message gives the Harness's words |
 
 A failure while creating undoes what this call made: the Project leaves the list, the previously active Project is active again, the
@@ -396,10 +397,13 @@ home folder come first, so a refusal there creates nothing.
 
 - What a creation left is removed and the demo is created anew, when both worfy's own record and the Profile `worfy-demo` name the
   folder. The Profile, the row in the list and the folder go. The Project's folder in worfy's data folder stays, and the new demo
-  takes it up. This asks nothing while the folder holds only what worfy put there and no Session or Terminal works in it. Otherwise
-  a native dialog asks "Create the demo project again?" and names the folder. "Cancel" is the default and changes nothing.
+  takes it up. This asks nothing while the folder is exactly as worfy left it, its `.git` included, and no Session or Terminal works
+  in it. Otherwise a native dialog asks "Create the demo project again?" and names the folder. It also names the git worktrees of the
+  demo's repository in other folders: they stop working, and their files stay. "Cancel" is the default and changes nothing.
 - A folder that no Profile names, because worfy was closed before step 4, stays, and the demo gets the next free name.
 - A demo that lost its Profile, because its removal was cut short, is connected to the Harness again. Its folder stays as it is.
+
+**When the demo is being removed.** "Create demo project" waits until the removal ends, and a removal waits for a creation.
 
 **How it differs from another Project.** It is in Full mode, and a Ticket finishes locally: a green Gate full, then the branch is merged
 into `main` of that repository. There are no PRs and no CI. Its Pipeline has five Stages: Queued, Implementing, Agent review, Gate &
@@ -419,11 +423,12 @@ context menu of the demo's row in Projects runs the same removal at any step. No
 itself: not Skip, not Done, not a restart. First worfy checks that the folder is the demo it made, and otherwise refuses with nothing
 touched, before asking anything. The folder may not be the root of a disk, the home folder or a folder above it, or overlap worfy's
 data folder. The Harness must also know it as `worfy-demo`, with that Profile tied to this folder alone. If worfy was closed during an
-earlier removal, the Profile may be gone already: when the Harness knows neither the folder nor a Profile `worfy-demo`, and the
-folder still holds the demo's repository with its Ticket, the removal goes on without step 2 below. It asks first, as always.
+earlier removal, the Profile may be gone already: when there is no Profile `worfy-demo`, no other Project's Gate entry names the
+folder, and the folder still holds the demo's repository with its Ticket, the removal goes on without step 2 below. It asks first, as
+always. An entry of the demo that is still in the Gate registry stays there, and the next creation says what to do with it.
 
-Then a native dialog asks "Remove the demo project?", names the folder and says that this cannot be undone. "Cancel" is the default and
-does nothing. After "Confirm":
+Then a native dialog asks "Remove the demo project?", names the folder and says that this cannot be undone. It also names the git
+worktrees of the demo's repository in other folders. "Cancel" is the default and does nothing. After "Confirm":
 
 1. The demo's Orchestrator stops and cannot open until the removal ends, and every Session and Terminal working inside the folder, or in
    a git worktree of the demo's repository elsewhere, is closed and waited for. The folder of such a worktree is not deleted: what
@@ -479,9 +484,14 @@ reviewer it starts inherits its model (`model: inherit`); the reviewer's effort 
 ([harness/agents/reviewer.md](../../harness/agents/reviewer.md)), since the demo's profile names no `agents`.
 
 **A creation leaves a record before it can fail.** The Profile's name can be taken once, so a Profile that a cut creation left would
-refuse every later one. worfy therefore writes the folder into `getting-started.json` (`creatingDemo`) before it connects the project,
-and the record `demo` takes its place at the end. The record alone deletes nothing: the Gate registry must tie `worfy-demo` to the same
-folder. When worfy quits, a `project-connect` of the demo still running is killed, and none is started.
+refuse every later one. worfy therefore writes the folder and a digest of its content into `getting-started.json` (`creatingDemo`)
+before it connects the project, and the record `demo` takes its place at the end. The record alone deletes nothing: the Gate registry
+must tie `worfy-demo` to the same folder. The digest covers `.git` too, so a commit, a stash, a hook or a file that git ignores makes
+worfy ask; the index is compared by `git status`. A question too many is possible, a deletion without one is not. When worfy quits, a
+`project-connect` of the demo still running is killed, and none is started.
+
+**Every Profile of the demo differs.** Its rules end with the line "Connected at" and the time. A removal killed before the commit in the
+Harness home leaves the old Profile committed there, and writing the same text again would give `project-connect` nothing to commit.
 
 **Removal is proven first.** The removal deletes a folder that a file names, so it trusts the file only when the Harness agrees. The
 Orchestrator is held closed because a window that opens meanwhile would otherwise start a Session in that folder. The record goes before
@@ -492,7 +502,7 @@ the folder, because the Stages watch the folder while the record names it, and a
 - `src/main/getting-started/demo-template.ts` holds the files and the Profile draft, including the Gate registry entry with the fast
   script `test:fast` and the full script `test`. It does no input or output.
 - `src/main/getting-started/demo.ts` holds `createDemo`, its `DemoCreator` (one creation at a time, a second call gets the same answer),
-  and `DemoCostSwitch`. A record whose folder is there reopens that demo, unless neither the Harness nor the folder's content says it is
+  `DemoCostSwitch`, and `DemoQueue`, in which the creations and the removals run one after another. A record whose folder is there reopens that demo, unless neither the Harness nor the folder's content says it is
   the demo: then only the record is dropped. A record whose folder is gone is dropped, and its Profile is
   removed only while the Gate registry still ties it to that folder. `clearUnfinished` removes what a cut creation left. The Orchestrator opens with `CHEAPER_SETTINGS` before the Project
   becomes active, because the app opens the active Project's Orchestrator by itself and it would start on the default settings.
@@ -505,6 +515,6 @@ the folder, because the Stages watch the folder while the record names it, and a
 - git, the Harness scripts, the Project list, the Orchestrators and the state come in through `DemoDeps`, `CostDeps` and `RemoveDeps`.
   `src/main/ipc/getting-started.ts` wires the app's. `src/renderer/getting-started/CostSwitch.tsx` is the switch.
 - Main tests: `test/contract/getting-started-demo.test.ts`, `test/contract/getting-started-remove.test.ts`,
-  `test/contract/getting-started-quit-wiring.test.ts`, `test/contract/getting-started-cost.test.ts`, `test/contract/demo-template.test.ts`, which runs the template's own tests and the real
+  `test/contract/getting-started-wiring.test.ts`, `test/contract/getting-started-cost.test.ts`, `test/contract/demo-template.test.ts`, which runs the template's own tests and the real
   `project-connect --check`, `test/unit/demo-template.test.ts`, `test/unit/getting-started-cost-switch.test.tsx` and
   `test/unit/link-caller-local-only.test.ts`.

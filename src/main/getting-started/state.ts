@@ -37,8 +37,11 @@ export { demoCostSchema, demoRecordSchema, type DemoCost, type DemoRecord } from
 
 export const GETTING_STARTED_FILE = 'getting-started.json'
 
-/** A creation of the demo that has not ended: the folder it made. Left behind when worfy was closed in the middle. */
-const creatingDemoSchema = z.object({ path: z.string().min(1) })
+/**
+ * A creation of the demo that has not ended: the folder it made, and the digest of what it put there
+ * (contentOf of demo.ts). Left behind when worfy was closed in the middle.
+ */
+const creatingDemoSchema = z.object({ path: z.string().min(1), content: z.string().min(1) })
 export type CreatingDemo = z.infer<typeof creatingDemoSchema>
 
 const fileSchema = z.looseObject({

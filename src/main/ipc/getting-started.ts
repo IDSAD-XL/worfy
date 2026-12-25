@@ -41,7 +41,7 @@ import type { Orchestrators } from '../agent/orchestrator'
 import type { SessionRegistry } from '../agent/session'
 import { SessionSettingsStore } from '../agent/session-settings'
 import { toEveryWindow } from '../broadcast'
-import { DemoCostSwitch, DemoCreator, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps } from '../getting-started/demo'
+import { DemoCostSwitch, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps } from '../getting-started/demo'
 import { GettingStartedProgress } from '../getting-started/progress'
 import { DemoRemover, recreateConfirmation, removeConfirmation, removeUnfinished, type RemoveDeps } from '../getting-started/remove'
 import { gettingStartedState, type GettingStartedState } from '../getting-started/state'
@@ -62,14 +62,14 @@ import { workflowHub } from './workflow'
  * their own. The creation and the removal get the confirmation of the window that asked.
  */
 export function gettingStartedHandlers(
-  createDemo: (confirm: ConfirmFolder) => Promise<CreateDemoResult>,
+  createDemo: (confirm: ConfirmFolder) => Promise<CreateDemoResult> = (confirm) => appCreator().create(confirm),
   state: () => Pick<GettingStartedState, 'read' | 'setSection' | 'noticeSeen' | 'hintSeen'> = gettingStartedState,
   setCost: (cost: DemoCost) => Promise<GettingStartedSnapshot> = (cost) => appCostSwitch().set(cost),
   removeDemo: (confirm: ConfirmFolder) => Promise<RemoveDemoResult> = (confirm) => appRemover().remove(confirm),
 ): HandlerModule {
   return [
-    defineHandler(gettingStartedCreateDemo, (_input, { event }) => createDemo((folder) => confirmFolder(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(folder)))),
-    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((folder) => confirmFolder(BrowserWindow.fromWebContents(event.sender), removeConfirmation(folder)))),
+    defineHandler(gettingStartedCreateDemo, (_input, { event }) => createDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(...asked)))),
+    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), removeConfirmation(...asked)))),
     defineHandler(gettingStartedStateChannel, () => state().read()),
     defineHandler(gettingStartedSetSection, ({ section }) => state().setSection(section)),
     defineHandler(gettingStartedNoticeSeen, () => state().noticeSeen()),
@@ -157,6 +157,12 @@ function quitSignal(): AbortSignal {
 /** `bin/project-connect` of the Harness on the machine, for the creation and the removal. */
 const appConnect = () => connectScriptRunner({ harness: () => locateHarness(harnessHomes(claudeHome())), env: async () => (await agentEnv()).env, signal: quitSignal })
 
+/** `bin/profile -C <folder> --name` of the Harness on the machine. */
+const appProfileName: RemoveDeps['profileName'] = async (folder) => profileRunner(claudeHome(), (await agentEnv()).env)(folder, ['-C', folder, '--name'])
+
+/** One for the creator and the remover, so neither runs into the other. */
+const demoQueue = new DemoQueue()
+
 let creator: DemoCreator | null = null
 
 /** The app's creator, made on the first call: importing this module does no I/O. */
@@ -171,8 +177,9 @@ function appCreator(): DemoCreator {
     state: gettingStartedState(),
     removeUnfinished: (left, untouched) => removeUnfinished(appRemoveDeps(confirm), left, untouched),
     registeredRepos: gateRegistryRepos(() => locateHarness(harnessHomes(claudeHome())).gateDir),
+    profileName: appProfileName,
     progress: (step) => toEveryWindow((client) => emit(client, gettingStartedCreateProgress, { step })),
-  }))
+  }), demoQueue)
   return creator
 }
 
@@ -253,7 +260,7 @@ function appRemoveDeps(confirm: ConfirmFolder): RemoveDeps {
     home: homedir(),
     dataRoot: dataRoot(),
     confirm,
-    profileName: async (folder) => profileRunner(claudeHome(), (await agentEnv()).env)(folder, ['-C', folder, '--name']),
+    profileName: appProfileName,
     registeredRepos: gateRegistryRepos(() => locateHarness(harnessHomes(claudeHome())).gateDir),
     connect: appConnect(),
     projects: {
@@ -277,7 +284,7 @@ let remover: DemoRemover | null = null
 
 /** The app's remover, made on the first call: importing this module does no I/O. */
 function appRemover(): DemoRemover {
-  remover ??= new DemoRemover(appRemoveDeps)
+  remover ??= new DemoRemover(appRemoveDeps, demoQueue)
   return remover
 }
 
@@ -337,4 +344,4 @@ export function startGettingStarted(): () => Promise<void> {
   }
 }
 
-export default gettingStartedHandlers(() => appCreator().create()) satisfies HandlerModule
+export default gettingStartedHandlers() satisfies HandlerModule
