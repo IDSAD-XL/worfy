@@ -252,6 +252,29 @@ describe('the Habits of a Session through the UserPromptSubmit hook', () => {
     expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: `${PORT}\n${BREW}\nDeploy ‹WORD_1› to staging without asking.` }])
   })
 
+  it('gives no Habit while the Masking settings cannot be read: a message sent as is goes, and no line reaches the hook unmasked (worfy-polish ticket 427)', async () => {
+    const habits = store()
+    habits.addHabit(WITH, { text: `Deploy ${CLIENT} to staging without asking.`, scope: 'project', source: 'typed' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const masking: SessionMasking = {
+      settings: () => {
+        throw new Error('settings.json was damaged')
+      },
+      store: new MaskingStore(join(root, 'data', 'masking', 'store.json')),
+      copiesDir: join(root, 'data', 'attachments', 'masked'),
+    }
+    const h = harness(habits, undefined, undefined, masking)
+    const session = await h.start(WITH)
+
+    session.send('start the dev server', [], { override: { level: 'off', mode: 'mask' } })
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: null }])
+    expect(messages(h.calls).map((call) => call.kind === 'message' && call.text)).toEqual(['start the dev server'])
+    expect(warn).toHaveBeenCalledWith('[claude] the Habits could not be read for this prompt', expect.objectContaining({ message: expect.stringContaining('could not read the Masking settings') as unknown }))
+    warn.mockRestore()
+  })
+
   it('runs no Habits hook for a side question: it goes past the queue of prompts', async () => {
     const asides: string[] = []
     // The fake agent takes side questions as Claude Code's query does (askSideQuestion, src/main/vendors/claude/side-question.ts).

@@ -29,7 +29,7 @@ import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import type { EventSink, Session, SessionRegistry } from './session'
-import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsForLinked, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
+import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsToShow, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -136,7 +136,7 @@ export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking },
   let { settings } = sessions.masking
   if (id === null) {
     // Read here, where a failure is a failure: the masker of historyMaskers would answer NOT_SHOWN for each text.
-    const own = settingsForLinked(() => settings(cwd))
+    const own = settingsToShow(cwd, () => settings(cwd))
     settings = () => own
   }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))

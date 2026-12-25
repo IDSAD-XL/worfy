@@ -56,6 +56,13 @@ describe('the history of a Session for a Linked machine', () => {
     expect(b.values()).toEqual({ '‹API_KEY_1›': KEY, '‹EMAIL_1›': EMAIL, '‹API_KEY_2›': OTHER_KEY })
   })
 
+  it('keeps a field that names a kind only as a string, or a list of them: a record there is masked as any other text (worfy-polish ticket 427)', () => {
+    const shape: HistoryShape = { keep: new Set(['kind', 'actions', 'id']) }
+    const masker = bench(() => ({ level: 'secrets' }), (table) => void table.placeholderFor('WORD', 'user')).maskers(SESSION)
+    expect(masker.masked({ kind: 'user', actions: ['user', 'turn-off'], id: 'user' }, shape)).toEqual({ kind: 'user', actions: ['user', 'turn-off'], id: 'user' })
+    expect(masker.masked({ kind: { note: KEY }, actions: ['turn-off', { note: KEY }], id: [[KEY]] }, shape)).toEqual({ kind: { note: '‹API_KEY_1›' }, actions: ['turn-off', { note: '‹API_KEY_1›' }], id: [['‹API_KEY_1›']] })
+  })
+
   it('saves nothing when the table already had every value', () => {
     const b = bench(
       () => ({ level: 'secrets' }),

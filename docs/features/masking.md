@@ -67,7 +67,7 @@ less than the ones on disk.
 worfy sets a damaged settings file aside as `settings.json.unreadable-<time>`, beside its place, and the choice in it is
 lost until the person looks at Masking in Project settings and presses Save. Until then the messages of that Project do
 not go, after a restart of worfy too. What worfy itself writes into the settings meanwhile is no such choice. A choice
-counts as lost while the settings hold none and a file set aside is no JSON, so nobody can say what stood there, or has a
+counts as lost while the settings hold none and a file set aside is no JSON object, so nobody can say what stood there, or has a
 `masking` field. One set aside for another reason, with no Masking in it, stops nothing.
 
 **Mask and Detect only.** Mask replaces what it finds. Detect only shows what Masking would hide and sends the text as
@@ -322,7 +322,7 @@ when it is shorter than eight characters.
 |---|---|
 | Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
-| Settings that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`setAsideOf`) |
+| Settings that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |

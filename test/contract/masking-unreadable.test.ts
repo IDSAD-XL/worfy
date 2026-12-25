@@ -8,7 +8,8 @@
 // - one read the system refuses stops nothing: a message, a queued one and an event for a Linked machine go masked;
 // - a message queued before waits, held, and the chat says why; so does the chat for a message of worfy's own;
 // - a Linked machine reads that the history is not shown, and why its message did not go without the reason, which names
-//   a file of this Machine; an event of every type reaches it all the same, with each text and each free key hidden.
+//   a file of this Machine; an event of every type reaches it all the same, with each text and each free key hidden;
+// - what is only shown, there or in the preview of the input field, waits for a refused file once per Project.
 // The refused message of Autopilot is in masking-send.test.ts, of a Schedule in masking-next-session.test.ts, of the
 // continuation after the Limits in orchestrator-continue.test.ts, and in the input field in masking-input-field.test.tsx.
 // The key is put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
@@ -21,16 +22,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FakeCall } from '../../src/main/agent/fake-query'
 import type { Session, SessionRegistry } from '../../src/main/agent/session'
 import type { StoredProject } from '../../src/main/projects/store'
+import type * as Remove from '../../src/main/storage/remove'
 import { agentEvent, openRequestEvent, type AgentEvent, type OpenRequestEvent } from '../../src/shared/agent/events'
 import { agentControls, agentMcp } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
+import type { MaskingSettings } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
-/** Called with each file before it is read; one that throws is a read the system refuses. */
-const disk = vi.hoisted(() => ({ reading: null as ((path: string) => void) | null }))
+/** `reading`: called with each file before it is read; one that throws is a read the system refuses. `waits`: how often main waited for a file. */
+const disk = vi.hoisted(() => ({ reading: null as ((path: string) => void) | null, waits: 0 }))
+vi.mock('../../src/main/storage/remove', async (original) => ({
+  ...(await original<typeof Remove>()),
+  sleep: () => {
+    disk.waits += 1
+  },
+}))
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof NodeFs>()
   const readFileSync = ((...args: Parameters<typeof fs.readFileSync>) => {
@@ -232,11 +242,8 @@ describe('a settings.json set aside long ago, beside a whole one without a choic
     writeFileSync(`${file}.unreadable-2026-10-05T01-02-03-004Z`, content)
   }
 
-  it.each([
-    ['a value this version refused', JSON.stringify({ actionTemplates: 5, autoArchive: 'soon' })],
-    ['no record at all', '[]'],
-  ])('holds no choice, only %s: a message goes masked by the default', async (_what, content) => {
-    await setAside(content)
+  it('holds no choice, only a value this version refused: a message goes masked by the default', async () => {
+    await setAside(JSON.stringify({ actionTemplates: 5, autoArchive: 'soon' }))
     const h = await running()
     h.session.send(TEXT)
     await vi.waitFor(() => expect(h.results()).toBe(1), WAIT)
@@ -251,6 +258,10 @@ describe('a settings.json set aside long ago, beside a whole one without a choic
     ['holds a choice this version does not know', JSON.stringify({ masking: 'everything' })],
     ['is no JSON', '{"masking": {"level": "allPers'],
     ['is empty', ''],
+    // Whole JSON, but no settings: what stood there is as unknown as in a file cut in the middle.
+    ['is null', 'null'],
+    ['is a string', '"x"'],
+    ['is a list', '[]'],
   ])('%s: a message does not go until a Save, another file set aside later or not', async (_what, content) => {
     await setAside(content)
     writeFileSync(`${file}.unreadable-2026-11-05T01-02-03-004Z`, '{}')
@@ -558,15 +569,68 @@ describe('an event for a Linked machine', () => {
     expect(JSON.stringify([asked, answers])).not.toMatch(/kestrel/iu)
   })
 
-  it('reads the file again without waiting once it was refused for good, so events of a turn hold nothing up', async () => {
-    const { settingsForLinked } = await import('../../src/main/agent/session/masking')
-    const refused = (): never => {
+  describe('the wait for a file the system refuses', () => {
+    const [A, B] = ['/projects/a', '/projects/b']
+    const busy = (): never => {
       throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
     }
-    expect(() => settingsForLinked(refused)).toThrow('EBUSY')
-    const from = performance.now()
-    for (let count = 0; count < 100; count += 1) expect(() => settingsForLinked(refused)).toThrow('EBUSY')
-    // One wait is 150 ms: a hundred of them would be 15 s.
-    expect(performance.now() - from).toBeLessThan(ms(1_500))
+    const damaged = (): never => {
+      throw new Error('settings.json was damaged')
+    }
+    /** What a Linked machine reads of a text in `cwd`, its settings read by `read`. */
+    async function shownIn(cwd: string, read: () => MaskingSettings): Promise<string> {
+      const { historyMaskers } = await import('../../src/main/agent/session/masking')
+      const store = { table: () => new PlaceholderTable(), saveTable: () => undefined }
+      return historyMaskers({ settings: read, store }, cwd)({ vendor: 'claude', id: 'conversation-1' }).text(`key ${KEY}`)
+    }
+    /** A file let go only while a read of it waits. */
+    const letGoInAWait = () => {
+      const before = disk.waits
+      return (): MaskingSettings => (disk.waits === before ? busy() : { level: 'secrets' })
+    }
+
+    it('comes once: refused for good, the file is read again for the next events without one', async () => {
+      expect(await shownIn(A, busy)).toMatch(/^Not shown here/u)
+      const waits = disk.waits
+      expect(waits).toBeGreaterThan(0)
+      for (let count = 0; count < 10; count += 1) expect(await shownIn(A, busy)).toMatch(/^Not shown here/u)
+      expect(disk.waits).toBe(waits)
+    })
+
+    it('is of one Project: a file refused for good in another does not take it from this one', async () => {
+      expect(await shownIn(A, busy)).toMatch(/^Not shown here/u)
+      expect(await shownIn(B, letGoInAWait())).toBe('key ‹API_KEY_1›')
+    })
+
+    it('stays after an error of another kind: a damaged file says nothing about a busy one', async () => {
+      expect(await shownIn(A, damaged)).toMatch(/^Not shown here/u)
+      expect(await shownIn(A, letGoInAWait())).toBe('key ‹API_KEY_1›')
+    })
+  })
+})
+
+describe('the preview of the input field', () => {
+  it.each([
+    ['by the Project', {}, TEXT],
+    // Nothing of the settings is needed at Off, and the line for the model asks for them once more.
+    ['at Off', { override: OFF }, `${TEXT} ‹WORD_1›`],
+  ])('%s waits for a refused file once, not at each character typed; the send waits again', async (_what, choice, text) => {
+    const h = await running()
+    const { masker, id } = h.session.inputMasking()!
+    refuseReads(Infinity)
+    const previewed = (typed: string): void => {
+      try {
+        masker.preview(typed, id, choice)
+      } catch (error) {
+        expect(String(error)).toContain(REFUSED)
+      }
+    }
+    previewed(text)
+    const waits = disk.waits
+    expect(waits).toBeGreaterThan(0)
+    for (const more of ['a', 'ab', 'abc']) previewed(`${text} ${more}`)
+    expect(disk.waits).toBe(waits)
+    expect(refusal(() => h.session.send(TEXT))).toContain(REFUSED)
+    expect(disk.waits).toBeGreaterThan(waits)
   })
 })

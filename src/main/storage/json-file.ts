@@ -61,7 +61,7 @@ export function setAsidesOf(file: string): string[] {
 const AGAIN_MS = [10, 20, 40, 80]
 
 /** Whether the system refused a file (EBUSY, EPERM, EMFILE), which may pass; an error about what stands in it has no code. */
-const refusedBySystem = (error: unknown): boolean => error instanceof Error && 'code' in error && typeof error.code === 'string' && !isMissing(error)
+export const refusedBySystem = (error: unknown): boolean => error instanceof Error && 'code' in error && typeof error.code === 'string' && !isMissing(error)
 
 /**
  * What `read` gives, tried again a few times with short pauses while the system refuses a file: on Windows an antivirus
