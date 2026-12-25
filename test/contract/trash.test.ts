@@ -475,6 +475,13 @@ describe('trash: the name of a Session (worfy-polish ticket 418)', () => {
     expect((await list()).map(({ title }) => title)).toEqual([`Call ${HIDDEN} back`])
   })
 
+  it('a name of a Node that does not say its Session is masked by the detectors of the Project', async () => {
+    create({ id: 'session:s3', kind: 'session', x: 0, y: 0, w: 300, h: 120, data: {} })
+    // Put together at run time, so no file of the repository holds a key-shaped string.
+    const token = ['ghp', 'R8kT'.repeat(9)].join('_')
+    expect((await putNamed('session:s3', `Rotate ${token}`, LINKED)).title).toMatch(/^Rotate ‹/)
+  })
+
   it('a value the cut of a long name split does not reach a Linked machine in part', async () => {
     session('session:s1', 's1')
     // As the window shows a title of more than 200 characters (oneLineTitle, src/main/claude-home/registry.ts).
