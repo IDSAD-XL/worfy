@@ -295,6 +295,7 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
 `test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
+`test/contract/claude-home-two-copies.test.ts`,
 `test/contract/vendor-account-homes.test.ts`, `test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory

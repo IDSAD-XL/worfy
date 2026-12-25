@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { newestFirst } from '../../src/main/claude-home/newest-copy'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import { TranscriptSearch } from '../../src/main/claude-home/search'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
@@ -117,6 +118,11 @@ describe('a Session with a transcript in two Claude Code folders', () => {
     expect(await registryOver(second, first).transcriptPath({ path: repo, local: true }, SESSION)).toBe(fileIn(second))
   })
 
+  it('a file that is gone is no copy', async () => {
+    expect(await newestFirst([join(scratch, 'gone.jsonl'), fileIn(first), fileIn(second)])).toEqual([fileIn(second), fileIn(first)])
+    expect(await newestFirst([join(scratch, 'gone.jsonl'), join(scratch, 'gone-too.jsonl')])).toEqual([])
+  })
+
   it('is found by the search in the last message of its newest file', async () => {
     const search = async (...homes: string[]) => (await new TranscriptSearch(registryOver(...homes)).search({ path: repo, local: true }, 'wombat')).hits
     expect(await search(first, second)).toMatchObject([{ sessionId: SESSION, snippet: 'Went on with the wombat.', at: NEW_AT.getTime() }])
@@ -194,6 +200,24 @@ describe('a Run whose Session has a transcript in two Claude Code folders', () =
     ]) {
       expect((await readRunTranscripts(of(), { homes })).usage.map((each) => each.ts)).toEqual(TIMES)
       expect((await new RunReads({ env: {}, homes }).whole(of(), process.platform)).usage.map((each) => each.ts)).toEqual(TIMES)
+    }
+  })
+
+  it('a Wave sent after the folder was copied is found by its prompt in the newest file, and nowhere in the older one', async () => {
+    const [prompt, at] = ['Run the second Wave', '2026-12-08T10:00:00.000Z']
+    appendFileSync(fileIn(second), record('user', prompt, at) + record('assistant', 'Sent.', '2026-12-08T10:00:01.000Z'))
+    const late = { ...run({ text: prompt }), startedAt: at, waves: [{ number: 2, startedAt: at, finishedAt: '2026-12-08T10:10:00.000Z', tickets: ['e/02'], text: prompt }] }
+    const read = async () => [await readRunTranscripts(late, { homes: [first, second] }), await new RunReads({ env: {}, homes: [first, second] }).whole(late, process.platform)]
+    touch(second, NEW_AT)
+    for (const { usage, lost } of await read()) {
+      expect(usage.map((each) => each.ts)).toEqual([Date.parse('2026-12-08T10:00:01.000Z')])
+      expect(lost).toEqual([])
+    }
+    // The older file is not read for its prompts either.
+    touch(second, new Date('2026-11-30T10:00:00.000Z'))
+    for (const { usage, lost } of await read()) {
+      expect(usage).toEqual([])
+      expect(lost).not.toEqual([])
     }
   })
 
