@@ -363,9 +363,9 @@ describe('the threads of Codex', () => {
       codex.failing.add('t2')
       codex.touched.set('t2', Date.parse('2026-03-05T11:00:00.000Z'))
       expect((await codex.ask()).read).toEqual(['t2', 't1'])
-      codex.failing.delete('t2')
-      codex.touched.set('t2', Date.parse('2026-03-05T11:30:00.000Z'))
-      expect(await codex.ask()).toEqual({ missing: ['t1'], given: ['t2', 't3'], read: ['t2', 't1'] })
+      codex.failing.delete('t1')
+      codex.touched.set('t1', Date.parse('2026-03-05T11:30:00.000Z'))
+      expect(await codex.ask()).toEqual({ missing: ['t2'], given: ['t1', 't3'], read: ['t1', 't2'] })
     })
   })
 
