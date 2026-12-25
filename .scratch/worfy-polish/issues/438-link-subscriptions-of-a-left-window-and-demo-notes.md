@@ -37,6 +37,7 @@ Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); по�
 - **Пункт 2 подтвердился**, и шире: на Linked machine уходили и уведомления о Ticket-ах Demo project. Review считал этот путь закрытым, но у репозитория без `origin` ключом служит id Project-а.
 - **Исправление.** `src/main/notify.ts` перед отправкой на link спрашивает `localProjectIn` из `src/main/link/caller.ts`, ту же проверку, что стоит на событиях: по папке Session из registry, по её cwd, по корню Project-а и по id. На своей Machine
   уведомления показываются, как раньше. `notes.ts` и `caller.ts` править не пришлось.
+- **После review:** `ticketPath.close` ждёт reader так же, как `ticketPath.open` (`src/main/ipc/ticket-path.ts`): раньше закрытие, пришедшее, пока reader ещё создаётся, обгоняло открытие, и опрос GitHub оставался. Test красный без исправления.
 - **Страницы:** `link.md`, `notifications.md`, `onboarding.md`.
 
 Что стоит знать:
