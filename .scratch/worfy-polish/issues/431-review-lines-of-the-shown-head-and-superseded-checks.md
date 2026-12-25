@@ -19,11 +19,32 @@ Test не даёт gh и git дойти до github.com.
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; для 2 также: re-run ещё идёт, оба run-а красные, одно имя в двух workflow.
-- [ ] Прежние test-ы review, PR-ов и main CI зелёные, mutant-ы красные. `docs/features/gate-and-github.md` и `human-review.md` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления; для 2 также: re-run ещё идёт, оба run-а красные, одно имя в двух workflow.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 6 changed test files: exit 0; 17 new tests red on the base · mac - · 5a0968257d5f44829f209732944b1fccd18e4faf
+- [x] Прежние test-ы review, PR-ов и main CI зелёные, mutant-ы красные. `docs/features/gate-and-github.md` и `human-review.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 65 test files of PRs, review, Changes and the main CI: exit 0; 25 mutants red, `pnpm lint` exit 0 · mac - · 5a0968257d5f44829f209732944b1fccd18e4faf
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/changes/github.ts`, `src/main/github/prs.ts`, `main-ci.ts`, `pr-review-submit.ts`, `src/renderer/pr-review/ReviewMode.tsx`
 - test-ы scan-а: `scans/github/`
+
+## Итог
+
+- **Дефекты есть.** Пять test-ов scan-а красные на ee1f15a52, с исправлением зелёные.
+- **Чужие строки.** `src/main/changes/github.ts` сверяет head по ссылке каждого файла (`blob_url`), без лишнего запроса. Проверено на живых ответах GitHub: файлы added, modified и renamed ссылаются на head, removed — на base. Файлы другого
+  head не показываются и не запоминаются. Review mode пишет «The pull request moved · GitHub has the files of …», сразу перечитывает PR, а комментарии draft-а показывает списком. Submit на такие строки не уйдёт.
+- **Два run-а одного check-а.** Считается начавшийся позже, по workflow и имени (`withoutSuperseded` в `src/main/github/prs.ts`). Check-и других App workflow не называют и не сливаются. Два с одним временем считаются оба.
+- **Main.** То же правило с одной оговоркой: поздний run, который пропустили или отменили, упавший не вытесняет, иначе красный main стал бы зелёным от отменённого повтора. Время «red since» — первый отказ, а не последний повтор.
+- **Start review.** Refresh повторяет отказанный запрос, notice уходит при успехе, второго Start review и второго Agent review нет. Напечатанный summary после такого отказа тоже не теряется.
+- **Больше 300 файлов.** Файл, которого нет в обрезанном списке, не ошибка: решает GitHub. Строки перечисленных файлов проверяются, как раньше.
+
+Что стоит знать:
+
+- Вне списка файлов: `src/main/ipc/changes.ts` и `src/shared/ipc/changes.ts` (поле `otherHead` в ответе `changes.list`, необязательное для старой версии на Linked machine).
+- `docs/features/human-review.md` об этом поведении не говорит ничего, править там нечего. Изменены `gate-and-github.md`, `pr-inbox.md`, `assistant.md`, `changes.md`.
+- Пока повтор упавшего run-а на main идёт, commit ничего не говорит, и решает предыдущий.
+
+Проверено: 17 новых test-ов красные на base, 25 mutant-ов красные, `pnpm typecheck`, `pnpm lint`. С `--repeats 9` шесть прежних test-ов `changes-pr.test.ts` красные и на base (общая память ответов GitHub), остальные зелёные. Не проверялись окно
+Electron, e2e и Windows. gate fast не запускался: полный run делает CI.
