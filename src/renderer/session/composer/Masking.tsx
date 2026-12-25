@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react'
 import { CATEGORIES, enabledCategories, LEVELS, type MaskingCategory } from '../../../shared/masking/categories'
+import { Checkbox } from '../../theme/kit/Checkbox'
 import { Popover } from '../../theme/kit/Popover'
 import type { ComposerItemProps } from './index'
 import { CATEGORY_LABELS, LEVEL_LABELS, MASKING_OFF, maskedCounts, maskEverywhere, selectedPiece, type InputMasking, type MaskedPiece } from './masking-input'
@@ -82,23 +83,22 @@ function ShieldMenu({ masking, counts }: { masking: InputMasking; counts: Partia
       </span>
       <div role="group" aria-label="Masking categories" className="w-masking__categories">
         {CATEGORIES.map((category) => (
-          <label key={category} className="w-masking__category" data-category={category}>
-            <input type="checkbox" checked={enabled.has(category)} onChange={(event) => setCategory(category, event.target.checked)} />
+          <Checkbox key={category} className="w-masking__category" data-category={category} checked={enabled.has(category)} onCheckedChange={(on) => setCategory(category, on)}>
             <span>{CATEGORY_LABELS[category]}</span>
             <span className="w-masking__count" data-testid="masking-category-count">
               {counts[category] ?? 0}
             </span>
-          </label>
+          </Checkbox>
         ))}
       </div>
-      <label className="w-masking__category">
-        <input type="checkbox" checked={current.mode === 'detect'} onChange={(event) => masking.choose({ ...current, mode: event.target.checked ? 'detect' : 'mask' })} />
-        <span>Detect only</span>
-      </label>
-      <label className="w-masking__category">
-        <input type="checkbox" checked={masking.preview} onChange={(event) => masking.setPreview(event.target.checked)} />
-        <span>Preview for the model</span>
-      </label>
+      <div className="w-masking__categories">
+        <Checkbox checked={current.mode === 'detect'} onCheckedChange={(detect) => masking.choose({ ...current, mode: detect ? 'detect' : 'mask' })}>
+          Detect only
+        </Checkbox>
+        <Checkbox checked={masking.preview} onCheckedChange={masking.setPreview}>
+          Preview for the model
+        </Checkbox>
+      </div>
       <div className="w-masking__limits" data-testid="masking-limits">
         <span className="w-masking__note">Masking does not cover what the agent reads itself</span>
         <span className="w-masking__note">Masking can miss things</span>
@@ -154,7 +154,7 @@ export default function Shield({ text, masking }: ComposerItemProps) {
     </button>
   )
   return (
-    <Popover open={open} onOpenChange={setOpen} trigger={trigger} label="Masking" testId="masking-menu" side="top" align="end" layer="dialogMenu">
+    <Popover open={open} onOpenChange={setOpen} trigger={trigger} label="Masking" testId="masking-menu" className="w-masking__popover" side="top" align="end" layer="dialogMenu">
       <ShieldMenu masking={masking} counts={byCategory} />
     </Popover>
   )

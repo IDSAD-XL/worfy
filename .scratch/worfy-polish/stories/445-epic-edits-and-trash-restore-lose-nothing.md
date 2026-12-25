@@ -12,12 +12,13 @@ Restore стирал запись Trash сразу, а `layout.json` писал�
 
 ## 2. Layout пишется до того, как изменение принято
 
-Code: `src/main/layout/store.ts:445-460` · key lines: 447, 449, 456
+Code: `src/main/layout/store.ts:446-462` · key lines: 449, 451, 458
 
 ```ts
     if (options.saveFirst === true) {
       try {
-        this.write(this.file(projectId), next)
+        // No later write tries again, as after a failed flush: a file busy for a moment on Windows is waited out here.
+        this.write(this.file(projectId), next, (from, to) => moveWhenFree(from, to))
       } catch (error) {
         throw new Error(`The Canvas could not be saved, so nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       }
@@ -37,31 +38,31 @@ Code: `src/main/layout/store.ts:445-460` · key lines: 447, 449, 456
 - Почему здесь: ticket требует удалять запись Trash только после записи Layout. Ошибка до изменения не требует отката, который увидели бы окна.
 - Без него: `flush` пишет ошибку только в console, и Restore не узнал бы, что Node на диске нет.
 - Требование: [Что происходит и что делаем](../issues/445-epic-edits-and-trash-restore-lose-nothing.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: каждый Restore пишет файл сразу. Занятый на Windows `layout.json` даст отказ; на Windows это не проверялось.
+- Риски и пробелы test-ов: каждый Restore пишет файл сразу. Занятый на Windows `layout.json` он ждёт до пяти раз по 100 мс в main process, потом отказывает; ожидание проверено с подменённой платформой, не на Windows.
 
 ## 3. Restore узнаёт файл, который уже вернул прошлый Restore
 
-Code: `src/main/layout/trash.ts:326-332` · key lines: 329, 330
+Code: `src/main/layout/trash.ts:354-360` · key lines: 357, 358
 
 ```ts
     const bring = (name: string, to: string): 'away' | 'taken' | 'free' => {
       const place = placeOf(to, this.deps.dataDirOf(projectId))
       const from = join(dir, name)
-      if (place === 'taken' && !nodeCardFiles.there(from)) return 'free'
+      if (place === 'taken' && placeOf(from, this.deps.dataDirOf(projectId)) === 'free') return 'free'
       back.push({ from, to })
       return place
     }
 ```
 
-- Что делает: файл уже на месте, а в записи его нет — перенос не нужен. Файл есть и там и там — прежний отказ «exists again».
+- Что делает: файл уже на месте, а в записи его нет — перенос не нужен. Файл есть и там и там — отказ.
 - Почему здесь: файлы Card и картинки возвращаются раньше Layout, и crash между ними оставляет запись без файлов.
 - Без него: после такого crash-а Restore отказывает: «A Card with id … exists again; delete it before restoring», а Node, который можно удалить, нет.
 - Требование: [Что происходит и что делаем](../issues/445-epic-edits-and-trash-restore-lose-nothing.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: test копирует папку данных в моменты до записи Layout, после неё и перед удалением записи. Момент между переносом папки Card и её данных отдельно не снят. Картинку после такого crash-а щадит очистка при старте (`trashedNodes`), для неё свой test.
+- Риски и пробелы test-ов: test копирует папку данных в моменты до записи Layout, после неё и перед удалением записи. Момент между переносом папки Card и её данных отдельно не снят. Очистка при старте (`trashedNodes`) щадит картинку, только если в записи нет её копии: вторую копию она удаляет, как обещает отказ.
 
 ## 4. Порядок Restore
 
-Code: `src/main/layout/trash.ts:345-358` · key lines: 352, 354, 357
+Code: `src/main/layout/trash.ts:376-389` · key lines: 383, 385, 388
 
 ```ts
     const done: { from: string; to: string }[] = []
@@ -84,7 +85,7 @@ Code: `src/main/layout/trash.ts:345-358` · key lines: 352, 354, 357
 - Почему здесь: `trash.ts` назван в ticket-е; порядок задан его пунктом 1.
 - Без него: запись исчезает раньше, чем Node попал на диск.
 - Требование: [Что происходит и что делаем](../issues/445-epic-edits-and-trash-restore-lose-nothing.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: crash перед удалением записи оставляет Node на Canvas и запись в Trash; второй Restore отказан, запись уйдёт через три дня.
+- Риски и пробелы test-ов: crash перед удалением записи оставляет Node на Canvas и запись в Trash; второй Restore отказан. Запись Card или картинки, чьи файлы уже вернулись, он при этом убирает; запись заметки уйдёт через три дня.
 
 ## 5. Файл прочитан с потерей, если его текст не даёт тот же blob
 
@@ -120,11 +121,11 @@ Code: `src/main/ipc/epic.ts:368-376` · key lines: 368, 372, 373
 - Почему здесь: через эту функцию идут и чтение, и ответы на правку, Undo и Discard.
 - Без него: файл выглядит доступным для правки или испорченную правку нечем убрать.
 - Требование: [Что происходит и что делаем](../issues/445-epic-edits-and-trash-restore-lose-nothing.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Undo хранит десять правок файла. Более длинная цепочка до конца не убирается, но и не отправляется.
+- Риски и пробелы test-ов: Undo хранит десять правок файла. Более длинную цепочку убирает Discard edit; он показан и для файла не в UTF-8.
 
 ## 7. Испорченная правка не уходит в Save
 
-Code: `src/main/ipc/epic-edit.ts:290-300` · key lines: 291, 295, 299
+Code: `src/main/ipc/epic-edit.ts:296-306` · key lines: 297, 301, 305
 
 ```ts
   const current = open.filter((edit) => !moved.has(edit))
@@ -190,17 +191,19 @@ Code: `src/main/product/save-signal.ts:454-458` · key lines: 454, 455
 - Новые test-ы до исправления: 14 из 15 красные; пятнадцатый проверяет, что BOM и CRLF по-прежнему целы.
 - Шесть изменённых файлов test-ов с `--repeats 9` — exit 0; ещё 28 файлов соседних модулей — exit 0.
 - 17 mutant-ов новых условий красные.
+- Четыре замечания review: test-ы трёх красные без исправления, у четвёртого красный mutant; ещё 12 mutant-ов красные.
+- После merge с `origin/main` test-ы Trash, картинок, правок Epic-а и профиля — exit 0.
 - Windows, e2e и настоящий Orchestrator не проверялись; gate fast не запускался по указанию brief-а.
 
 ## Проверить себя
 
 ### 1. Почему запись Layout идёт до изменения в памяти, а не сразу после него?
 Ответ: Неудачная запись тогда ничего не меняет: окнам нечего откатывать, а файлы Card возвращаются в запись Trash.
-Строки: `src/main/layout/store.ts:445-451`
+Строки: `src/main/layout/store.ts:446-453`
 
 ### 2. Worfy упал, когда папка Card уже вернулась, а `layout.json` ещё старый. Что сделает следующий Restore?
 Ответ: Увидит, что папка на месте и из записи ушла, пропустит перенос и добавит Node.
-Строки: `src/main/layout/trash.ts:327-331`
+Строки: `src/main/layout/trash.ts:355-359`
 
 ### 3. Почему сверка `git hash-object` в сообщении не остановила бы испорченный текст?
 Ответ: Blob в сообщении посчитан от уже испорченного текста, поэтому он совпал бы. Сравнивать надо с blob-ом main.

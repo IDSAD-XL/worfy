@@ -789,6 +789,31 @@ function assistantCalls(dataDir) {
   return Array.isArray(calls) ? calls.filter((call) => finite(call?.at) !== null && finite(call?.costUsd) !== null && call.costUsd >= 0) : []
 }
 
+/**
+ * The transcript folders of the Assistant's own Sessions: `<data>/assistant/session` (src/main/storage/own-sessions.ts),
+ * as given and by its real path, which Claude Code names them by. usage.json holds their weight.
+ */
+function assistantFolders(projects, dataDir) {
+  const cwd = join(dataDir, 'assistant', 'session')
+  let real = cwd
+  try {
+    real = realpathSync.native(cwd)
+  } catch {
+    // Not made yet.
+  }
+  return new Set([cwd, real].map((path) => join(projects, path.normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-'))))
+}
+
+/**
+ * The folders of a report: the --transcripts folder, else this repository's, less the Assistant's own, which
+ * lies among them when worfy's data folder is inside the repository.
+ */
+function foldersOf(options, deps) {
+  if (options.transcripts !== undefined) return [resolve(deps.cwd, options.transcripts)]
+  const own = assistantFolders(projectsFolder(deps.env, deps.home), dataFolder(deps.env, deps.home))
+  return defaultTranscriptFolders(deps.env, deps.home).filter((folder) => !own.has(folder))
+}
+
 /** The model responses of one transcript, with nothing else of its lines: a pass for the weight alone. */
 async function readResponses(path) {
   const records = []
@@ -820,7 +845,7 @@ function within(folder, path) {
  * The --calibrate report. This folder is the --transcripts folder, else this repository's folders; the other folders
  * are the rest of <config>/projects: the window is one per account, so W takes every response of this Machine (the
  * owner's answer Q7 (a) of the Epic's spec). A folder that holds a folder of this one stays among the others, less
- * the transcripts of this one. A response is counted once, in the folder of its earliest copy. A transcript last
+ * the transcripts of this one; the Assistant's own folder is none of them, as its calls count by usage.json. A response is counted once, in the folder of its earliest copy. A transcript last
  * written before the window start holds no response of it and is not read. Without a window (U, its reset or the time
  * it was read unknown, or U read outside the window) nothing is read, and the weights are null.
  */
@@ -829,12 +854,13 @@ async function calibration(options, deps) {
   const fromArgs = options.utilization !== undefined
   const window = fromArgs ? { utilization: options.utilization, resetsAt: options.resetsAtMs / 1000, receivedAt: deps.now?.() ?? Date.now() } : sevenDayOf(dataDir)
   const calls = assistantCalls(dataDir)
-  const here = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home)
   const projects = projectsFolder(deps.env, deps.home)
+  const own = assistantFolders(projects, dataDir)
+  const here = foldersOf(options, deps)
   const others = (isFolder(projects) ? readdirSync(projects, { withFileTypes: true }) : [])
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(projects, entry.name))
-    .filter((folder) => !here.some((mine) => within(mine, folder)))
+    .filter((folder) => !own.has(folder) && !here.some((mine) => within(mine, folder)))
   const inHere = (path) => here.some((mine) => within(mine, path))
   // estimateShare gives a weight, 0 without records, exactly when the window is known.
   const first = estimateShare({ ...window, windowMinutes: SEVEN_DAY_MINUTES })
@@ -924,7 +950,7 @@ export async function agentCost(args, deps = { env: process.env, home: homedir()
     deps.out(`${HELP}\n`)
     return 0
   }
-  const folders = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home)
+  const folders = foldersOf(options, deps)
   // --calibrate reads the other folders of the Machine too, so this repository may have none of its own.
   const missing = folders.length === 0 && !options.calibrate ? '(none for this repository)' : folders.find((folder) => !isFolder(folder))
   if (missing !== undefined) {

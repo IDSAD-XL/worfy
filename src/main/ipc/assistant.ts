@@ -16,6 +16,7 @@ import {
   assistantDismissProposal,
   assistantForgetRule,
   assistantItem,
+  assistantNewChat,
   assistantOffer,
   assistantOpen,
   assistantPauseAfter,
@@ -103,6 +104,10 @@ export function assistantHandlers(
     }),
     defineHandler(assistantSend, ({ text }) => {
       section().send(text)
+      return {}
+    }),
+    defineHandler(assistantNewChat, () => {
+      section().newChat()
       return {}
     }),
     defineHandler(assistantWaiting, (_input, { event }) => {

@@ -451,19 +451,16 @@
   color: var(--text-secondary);
   font-weight: 600;
 }
-.w-browser-sidebar__choice {
+.w-browser-sidebar__choices {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.w-browser-sidebar__choice > input {
-  margin: 0;
-  accent-color: var(--accent);
+  flex-direction: column;
 }
 .w-browser-sidebar__custom {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  /* Clear of the focus ring of «Custom» above it. */
+  margin-top: var(--space-1);
   padding-left: 20px;
 }
 .w-browser-sidebar__number {

@@ -87,10 +87,21 @@ export function ariaKeys(shortcut: Shortcut, platform: Platform = currentPlatfor
   return ariaKeyShortcuts(shortcut.keys, platform)
 }
 
-/** True while the element is a place to type: there the keys of the Canvas belong to the text. */
+/** Where typed letters go: the native fields, and worfy's own Select, a button whose list a letter searches. */
+const TEXT_TARGETS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="combobox"]'
+
+/** True while the element is a place to type: there the keys of the Canvas, and «?», belong to the text. */
 export function isTextTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
+  return target.isContentEditable || target.closest(TEXT_TARGETS) !== null
+}
+
+/**
+ * True while the element is a field: a place to type, or worfy's own Checkbox or RadioOption, which are buttons. There
+ * Delete, ⌘Z and Esc are not the Canvas's. «?» and ⌘↩ still work on a tick or an answer option: it takes neither.
+ */
+export function isFieldTarget(target: EventTarget | null): boolean {
+  return isTextTarget(target) || (target instanceof HTMLElement && target.closest('[role="checkbox"], [role="radio"]') !== null)
 }
 
 /** True inside a Terminal Node: its screen, its header, or the Node of the Canvas around it. */

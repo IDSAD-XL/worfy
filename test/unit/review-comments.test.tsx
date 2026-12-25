@@ -878,7 +878,7 @@ describe('the lines a comment stands on', () => {
   it('Hide whitespace: «+» on a file not read for comments yet reads it without -w and opens the popover, not nothing', async () => {
     preload()
     await mountReview()
-    fireEvent.click(screen.getByLabelText('Hide whitespace'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide whitespace' }))
     // Refresh drops what was read before: the diff is read again with -w only.
     fireEvent.click(screen.getByTestId('pr-review-refresh'))
     await settle()
@@ -1005,7 +1005,7 @@ describe('the lines a comment stands on', () => {
     await mountReview()
     fireEvent.click(line(20).querySelector('.w-changes__code')!)
     expect(screen.getByTestId('changes-pick-hint').textContent).toBe('Comment on line 20 (c)')
-    fireEvent.click(screen.getByLabelText('Hide whitespace'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide whitespace' }))
     await waitFor(() => expect(line(20)).toBeTruthy())
     await settle()
     expect(screen.queryByTestId('changes-pick-hint')).toBeNull()

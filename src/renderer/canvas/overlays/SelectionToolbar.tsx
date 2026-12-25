@@ -29,7 +29,7 @@ import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-reques
 import { focusModeActive } from '../../focus/focus-state'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
-import { isTextTarget, matches } from '../../shortcuts/match'
+import { isFieldTarget, matches } from '../../shortcuts/match'
 import { useEdgeFocus } from '../edge-focus'
 import { familyOf } from '../family'
 import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash } from '../history'
@@ -53,7 +53,7 @@ import { escapeFoldsDoneStack, foldLastDoneStack } from '../sources/epics'
 import { BINDING_ANCHOR_KIND } from '../sources/workflow-bindings'
 import { addTagOps, normalizeTag, removeTagOps, selectionTags } from '../tags'
 import { useElementSize } from '../use-element-size'
-import { screenChannel, useLayoutOps, type LayoutOps } from '../useLayout'
+import { screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
 import './selection-toolbar.css'
 
 export const order = 20
@@ -89,9 +89,9 @@ function useCanvasKeys(projectId: string | undefined): void {
     }
     const selectedNodes = () => flow.getNodes().filter((node) => node.selected && !node.hidden)
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      // In a place to type ⌘Z, Delete and Backspace belong to the text. The other modifier (Ctrl on
+      // In a field ⌘Z, Delete and Backspace belong to it. The other modifier (Ctrl on
       // macOS, the Windows key on Windows) and Alt make another combination (matches).
-      if (event.defaultPrevented || isTextTarget(event.target)) return
+      if (event.defaultPrevented || isFieldTarget(event.target)) return
       if (!onCanvas(event)) return
       const undo = matches(event, SHORTCUTS.undo)
       if (undo || matches(event, SHORTCUTS.redo)) {
@@ -227,7 +227,7 @@ const selectionKey = (nodes: readonly LayoutNode[]): string => nodes.map((node) 
 /** Deletes and keeps main's refusals for the Delete section of this selection. */
 function deleteSelection(projectId: string, nodes: readonly LayoutNode[]): void {
   const key = selectionKey(nodes)
-  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf }).then((refusals) => useDeleteRefusals.setState({ refusals, key }))
+  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) }).then((refusals) => useDeleteRefusals.setState({ refusals, key }))
 }
 
 /**

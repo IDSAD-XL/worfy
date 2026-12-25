@@ -164,7 +164,7 @@ save". While Autopilot runs the Orchestrator, nothing is sent and `product_save`
 | `starting` | working | The process started. It becomes `idle` when the agent answers its start check: Claude Code about the account, Codex with its thread |
 | `idle` | ready | Waits for a message. A Subagent in the background may still work, or wait for an answer |
 | `busy` | working | A turn runs |
-| `needs_permission` | blocked | A turn waits for an answer to a permission request |
+| `needs_permission` | blocked | A turn runs, and a permission request or a question waits for an answer |
 | `error` | blocked | The process died or failed. The tooltip shows the end of its stderr |
 | `closed` | done | The Session is closed |
 
@@ -175,22 +175,37 @@ does now and how long this step has taken: `Reading notes.md · 12 s`, then `· 
 line (Subagent, "Status line"): a tool is a verb with its main argument, a file by its name only, an argument cut to 48
 characters; between steps and before the first one it reads `Thinking…`, while the answer comes `Writing the answer`, and
 while a permission request or a question waits `Waiting for your permission` or `Waiting for your answer`, counted from the
-request. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
+request. A request the turn does not wait for, one of a Subagent in the background, stands after the work instead, and the
+time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question.
+worfy tells the two apart when the request is asked: a Subagent moved to the background later keeps the line
+`Waiting for your permission` until the answer or the end of the turn. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
 calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
 cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
-the request: it reads `Waiting for your permission` with no time, for a question too, until the next event of the turn.
+the request: it reads `Waiting for your permission` with no time, for a question too, until the request is answered or the Session view, once opened, loads it.
 Once the turn ended there is no line. A Product Session's chat
 keeps its own status line and Live summary ([Product Session](product-session.md)) and has no second one; its Node gets the
 same line as any other. A Session started outside worfy has no line.
 
 **A quiet turn.** A turn that has gone 10 minutes without a sign of life is quiet. The chip of the Session view's header
-then reads `busy · quiet N min`, where N is the whole minutes since the last sign, and it goes on by the clock. A sign of life
+then reads `busy · quiet N min` (`needs permission · quiet N min` while a Subagent in the background waits for an answer), where N is the whole minutes since the last sign, and it goes on by the clock. A sign of life
 is any event of the agent, including the hidden ones: a hook that starts, runs or ends, and thinking tokens. These do not
-count as quiet either, though they send no event: an open permission request (the Session is `needs_permission` then), a hook
+count as quiet either, though they send no event: an open permission request the turn waits for (below), a hook
 that started and has not ended, an output file of a live background task that changed in the last 10 minutes, the output
 of a gate running in the Session's folder, and a held e2e lock whose holder runs. main looks once a minute, so the mark comes
-up to a minute late. The next sign of life, the end of the turn or a permission request clears the mark.
+up to a minute late. The next sign of life, the end of the turn or a permission request the turn waits for clears the mark.
+
+The time the computer sleeps is no quiet: a turn that was quiet for 20 minutes before the sleep has been quiet for 20
+minutes after it, and several sleeps are all left out. main knows of a sleep by its own look: when more than 2 minutes
+passed since the last look or sign of life, all that time was a sleep. A shorter pause, a main process busy for some
+seconds, still counts. Between waking and the first look the chip may show the sleep in N.
+
+The turn waits for a request of the main agent and of a Subagent it runs in the foreground: the count stops, and starts over
+once the person answered. It does not wait for a request of a Subagent in the background, though the Session is
+`needs_permission` meanwhile: the count goes on through the request and its answer, and Autopilot stops a hung turn at
+its usual time. worfy counts as such a request one of a Subagent in Claude Code's list of background tasks, any of a Codex
+Subagent unless the turn stands in a `wait` for its Subagents, and any that was open before the turn began. A
+request worfy cannot match to a Subagent stops the count in the turn it was asked in.
 
 While the mark is shown, a line over the input field says `No sign of life for N min: no events, no hook, no output.` with
 two buttons. **Interrupt** is the same as the Session's own Interrupt. **Restart** interrupts the turn, waits for the old
@@ -487,7 +502,8 @@ request either, the chat says the Session waits for an answer this window cannot
 request or a question of a Subagent that works on in the background keeps its card, and the answer goes to that
 Subagent. The Session is `idle` meanwhile and takes messages; its Node shows "Needs permission" or "Waits for answer"
 (the Orchestrator's Node in a row under its header), "Needs you" lists the request, and "Restart when idle" waits. A
-turn that starts meanwhile is at `needs_permission` until the answer. The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
+turn that starts meanwhile is at `needs_permission` until the answer, but works on, and worfy still notices when it hangs
+("A quiet turn" above). The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
 background ends and no turn runs, on Interrupt of a later turn, on `/clear`, and when the Session closes, restarts or
 crashes. A request worfy cannot match to a Subagent waits as long as any of them lives; a proposed Profile change is
 always such a request, since the tool is not told who calls it. Codex does not list its

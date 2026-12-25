@@ -193,6 +193,13 @@ describe("the countdown in the Orchestrator's chat (worfy-retry ticket 07)", () 
     expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('title')).toBe('Stop waiting: nothing is sent')
   })
 
+  it('a passing 429 of the API (worfy-polish ticket 419): not the Limits, the next try and the time left; held on the pause of the Project', async () => {
+    const { continueWaitSchema, countdownLine } = await import('../../src/shared/ipc/auto-continue')
+    const wait = continueWaitSchema.parse({ kind: 'limits', window: null, rateLimited: true, at: NOW + 60_000, source: 'manual' })!
+    expect(countdownLine(wait, NOW)).toBe('API error (rate limited) · next try in 1:00')
+    expect(countdownLine(wait, NOW + 60_000, true)).toBe('API error (rate limited) · held while the Project is paused')
+  })
+
   it('nothing waits: no line', async () => {
     main = preload([null])
     await mount()

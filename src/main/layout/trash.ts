@@ -4,7 +4,7 @@
 // (CARD_ID_PATTERN) and a label (TRASH_LABEL_PATTERN), none of which can name another folder.
 //
 // An entry folder holds entry.json — the Node's Layout entry, when it was deleted, which Card it
-// showed — and, for a Card, `card/` (the Card's folder, moved) and `card-data.json` (its data,
+// showed, the name a Session had on the Canvas — and, for a Card, `card/` (the Card's folder, moved) and `card-data.json` (its data,
 // moved). The Node leaves the Layout through the Layout store like any other operation (main is
 // its only writer, ADR-0003), and comes back through it with the same id, place and fields.
 //
@@ -37,12 +37,13 @@ import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { TRASH_KEEP_MS, TRASH_LABEL_PATTERN, trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
 import { layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
 import { IMAGE_FILE_PATTERN } from '../../shared/ipc/canvas-images'
+import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { titleOf } from '../cards/store'
 import { leadsToRemoteSync, type LinkFsSync, type PathRules } from '../remote-links'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeTree } from '../storage/remove'
-import { imageFileOf, imagesDirOf } from './images'
+import { imageFileOf, imagesDirOf, SWEEP_GRACE_MS } from './images'
 
 /** The folder of a Project's trash, inside its data folder. */
 export const TRASH_DIR = 'trash'
@@ -50,7 +51,7 @@ const ENTRY_FILE = 'entry.json'
 const CARD_FOLDER = 'card'
 const CARD_DATA_FILE = 'card-data.json'
 
-const TITLE_LENGTH_LIMIT = 200
+export const TITLE_LENGTH_LIMIT = 200
 
 const storedEntrySchema = z.object({
   trashedAt: z.number().int().nonnegative(),
@@ -69,8 +70,18 @@ const storedEntrySchema = z.object({
     .object({ file: z.string().regex(IMAGE_FILE_PATTERN), moved: z.boolean() })
     .nullable()
     .optional(),
+  /** The name of a Session Node's Session as the screen that deleted it showed it: the Node does not hold it. Absent without one, and in an entry of an older worfy. */
+  title: z.string().optional(),
 })
 type StoredEntry = z.output<typeof storedEntrySchema>
+
+/**
+ * An entry as main has it. `sessionId`, which stays in main, is there when the title is the name of a Session: whose it
+ * is, for the Masking of a Linked machine's answer; null when the Node does not say.
+ */
+export interface TrashedNode extends TrashEntry {
+  sessionId?: string | null
+}
 
 /** The part of the Layout store the trash uses. */
 export interface TrashLayout {
@@ -130,7 +141,11 @@ export function cardIdOf(node: LayoutNode): string | null {
 
 function titleOfNode(node: LayoutNode): string | null {
   const text = node.data.text ?? node.data.title
-  if (typeof text !== 'string') return null
+  return typeof text === 'string' ? titleLine(text) : null
+}
+
+/** The first line of `text` that says something, cut to TITLE_LENGTH_LIMIT; null when it has none. */
+function titleLine(text: string): string | null {
   const line = text.split('\n').find((each) => each.trim() !== '')?.trim()
   return line === undefined ? null : line.slice(0, TITLE_LENGTH_LIMIT)
 }
@@ -194,18 +209,20 @@ export function cardOnDisk(card: { folder: string; data: string }, dataDir: stri
   return { folder, data, title }
 }
 
-const summaryOf = (label: string, entry: StoredEntry): TrashEntry => ({
+const summaryOf = (label: string, entry: StoredEntry): TrashedNode => ({
   label,
   trashedAt: entry.trashedAt,
   nodeId: entry.node.id,
   kind: entry.node.kind,
-  title: entry.card ? entry.card.title : titleOfNode(entry.node),
+  title: entry.card ? entry.card.title : (entry.title ?? titleOfNode(entry.node)),
   hasFiles: (entry.card !== null && (entry.card.files || entry.card.data)) || entry.image?.moved === true,
+  ...(entry.title === undefined ? {} : { sessionId: typeof entry.node.data.sessionId === 'string' ? entry.node.data.sessionId : null }),
 })
 
 /**
- * The Nodes in the trash of the Project whose data folder is `dataDir`. The start-up sweep of the images
- * spares what they show: a crash in a restore can leave an image back in its folder while its Node is still here.
+ * The Nodes in the trash of the Project whose data folder is `dataDir` whose image is not in their entry. The start-up
+ * sweep of the images spares what they show: a crash in a restore can leave the only copy of an image back in its folder
+ * while its Node is still here. An entry with its own copy spares nothing: the other file keeps it from being restored.
  */
 export function trashedNodes(dataDir: string): LayoutNode[] {
   const trash = join(dataDir, TRASH_DIR)
@@ -213,7 +230,10 @@ export function trashedNodes(dataDir: string): LayoutNode[] {
   return diskTrashFs
     .folders(trash)
     .filter((name) => TRASH_LABEL_PATTERN.test(name))
-    .flatMap((label) => readJsonFile(join(trash, label, ENTRY_FILE), storedEntrySchema)?.node ?? [])
+    .flatMap((label) => {
+      const entry = readJsonFile(join(trash, label, ENTRY_FILE), storedEntrySchema)
+      return entry?.image && !nodeCardFiles.there(join(trash, label, entry.image.file)) ? [entry.node] : []
+    })
 }
 
 /** The time a label was made at (its first part). */
@@ -247,8 +267,9 @@ export class TrashStore {
    * then removes the Node from the Layout. Throws, having moved nothing, for a Node the user may
    * not delete. `screen` is the screen that asked, carried by the Layout change. `keep`: the
    * Browsers its Session opened that stay with the user (keepBrowsersSchema of the Layout's `remove`).
+   * `title`: the name its Session shows on that screen; a Node of another kind is called by its own data.
    */
-  put(projectId: string, nodeId: string, screen: string | null = null, keep?: readonly string[]): TrashEntry {
+  put(projectId: string, nodeId: string, screen: string | null = null, keep?: readonly string[], title?: string): TrashedNode {
     const { layout } = this.deps.layout.get(projectId)
     const node = layout.nodes.find((each) => each.id === nodeId)
     if (!node) throw new Error(`Node ${nodeId} is no longer on the Canvas: there is nothing to delete`)
@@ -293,7 +314,8 @@ export class TrashStore {
         }
         image = { file: imageFile, moved: imageMoved }
       }
-      const entry: StoredEntry = { trashedAt, node, card, image }
+      const name = title === undefined || node.kind !== SESSION_NODE_KIND ? null : titleLine(title)
+      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }) }
       writeJsonFile(join(dir, ENTRY_FILE), storedEntrySchema, entry)
       this.deps.layout.apply(projectId, keep === undefined ? { op: 'remove', id: nodeId } : { op: 'remove', id: nodeId, keep: [...keep] }, screen)
       return summaryOf(label, entry)
@@ -313,7 +335,7 @@ export class TrashStore {
    * `screen` as for put(). An entry a crash left behind after its restore — the Node on the Canvas,
    * its files no longer in the entry — is deleted, and the throw says that the Node is restored already.
    */
-  restore(projectId: string, label: string, screen: string | null = null): TrashEntry {
+  restore(projectId: string, label: string, screen: string | null = null): TrashedNode {
     const dir = this.entryDir(projectId, label)
     const entry = readJsonFile(join(dir, ENTRY_FILE), storedEntrySchema)
     if (!entry) throw new Error(`The Trash no longer has entry ${label}: it was restored, or deleted after 3 days`)
@@ -332,7 +354,7 @@ export class TrashStore {
     const bring = (name: string, to: string): 'away' | 'taken' | 'free' => {
       const place = placeOf(to, this.deps.dataDirOf(projectId))
       const from = join(dir, name)
-      if (place === 'taken' && !nodeCardFiles.there(from)) return 'free'
+      if (place === 'taken' && placeOf(from, this.deps.dataDirOf(projectId)) === 'free') return 'free'
       back.push({ from, to })
       return place
     }
@@ -344,8 +366,11 @@ export class TrashStore {
     }
     if (image?.moved === true) {
       const place = bring(image.file, join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file))
-      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image ${image.file} is not put back`)
-      if (place === 'taken') throw new Error(`An image file ${image.file} exists again; delete it before restoring`)
+      if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image is not put back`)
+      // The person cannot tell one file from another: the start-up sweep (sweepImages) takes away the one no Node shows,
+      // once it is SWEEP_GRACE_MS old; trashedNodes() does not spare it, as this entry has its own copy.
+      if (place === 'taken')
+        throw new Error(`The picture of this image is in worfy's data folder again; restart worfy in ${SWEEP_GRACE_MS / 60_000} minutes or later, which deletes a picture no Node shows, then restore the image from the Trash`)
     }
 
     const done: { from: string; to: string }[] = []
@@ -365,8 +390,8 @@ export class TrashStore {
   }
 
   /** The Project's entries, newest first. An entry whose entry.json cannot be read is left out. */
-  list(projectId: string): TrashEntry[] {
-    const entries: TrashEntry[] = []
+  list(projectId: string): TrashedNode[] {
+    const entries: TrashedNode[] = []
     for (const label of this.labels(projectId)) {
       const entry = readJsonFile(join(this.trashDir(projectId), label, ENTRY_FILE), storedEntrySchema)
       if (entry) entries.push(summaryOf(label, entry))

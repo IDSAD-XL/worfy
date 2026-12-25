@@ -85,6 +85,7 @@ const canvasGiven: CodexMcpResolver = () =>
   Promise.resolve({
     config: { 'mcp_servers.worfy-canvas': { url: 'http://127.0.0.1:4100/mcp/worfy-canvas', bearer_token_env_var: MCP_TOKEN_ENV } },
     developerInstructions: '',
+    integrations: new Set(),
     env: (base) => base,
     observe: (handle) => handle,
     close: () => undefined,

@@ -23,6 +23,7 @@ import { closeLibrary, useLibrary } from '../../src/renderer/results/library-sto
 import { draftKey, readDraft } from '../../src/renderer/session/drafts'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { axeViolations } from './jsdom-axe'
+import { chooseOption, optionLabels } from './own-fields'
 
 const PROJECT = 'shop-0a1b2c3d'
 const ROOT = '/repos/shop'
@@ -510,11 +511,18 @@ describe('two columns', () => {
   it('a material beside a Ticket: its full text read with tickets.read', async () => {
     await tab()
     await open(NOTE.shown)
-    fireEvent.change(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }), { target: { value: '2' } })
+    // The number once: epic-status puts it before the title too.
+    expect(optionLabels(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }))).toEqual(['Beside a Ticket…', '01 The till', '02 The receipt'])
+    chooseOption(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }), '2')
     await settle()
     expect(callsOf('tickets.read').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, num: 2, slug: 't2' }])
     const ticket = within(screen.getByTestId('materials-columns')).getByRole('region', { name: 'Ticket 02' })
     expect(ticket.textContent).toContain('Print it.')
+    // The first option takes the Ticket away again.
+    chooseOption(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }), '')
+    await settle()
+    expect(screen.queryByRole('region', { name: 'Ticket 02' })).toBeNull()
+    expect(screen.queryByTestId('materials-columns')).toBeNull()
   })
 
   it('an Epic without spec.md offers no spec to stand beside', async () => {

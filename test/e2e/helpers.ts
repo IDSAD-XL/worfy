@@ -887,6 +887,13 @@ export async function setProjectsAccess(launched: Pick<LaunchedApp, 'app' | 'win
 /** The labels of the levels of a Linked machine in Settings → Machines, by value. */
 export const ACCESS_LEVEL_LABELS = { off: 'Off', read: 'Read only', all: 'Full access' } as const
 
+/** Chooses the option `value` of an own Select (theme/Select.tsx) as a person does: a click opens the list, a click on the option takes it. */
+export async function chooseOption(select: Locator, value: string): Promise<void> {
+  await select.click()
+  await select.page().locator(`[role="option"][data-value="${value}"]`).click()
+  await expect(select).toHaveAttribute('data-value', value)
+}
+
 /** Chooses `value` in the level field `level` of Settings → Machines, the way a person does. */
 export async function chooseLevel(window: Page, level: Locator, value: keyof typeof ACCESS_LEVEL_LABELS): Promise<void> {
   await expect(level).toBeEnabled()

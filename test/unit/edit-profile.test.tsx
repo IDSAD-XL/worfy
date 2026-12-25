@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROFILE_CHANGED, PROFILE_EDIT_FIELDS, PROFILE_PROPOSABLE_FIELDS, type ProfileEditRead } from '../../src/shared/ipc/profile-edit'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
+import { isTicked } from './own-fields'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 const main = vi.hoisted(() => ({
@@ -363,7 +364,7 @@ describe('Edit profile', () => {
     const group = await vi.waitFor(() => within(form).getByRole('radiogroup', { name: 'GitHub account' }))
     expect(calls('projects.connect.accounts')).toEqual([{ root: '/repos/shop' }])
     // The Profile's account stays picked, not the step's default.
-    expect((within(group).getByRole('radio', { name: /shop-bot/ }) as HTMLInputElement).checked).toBe(true)
+    expect(isTicked(within(group).getByRole('radio', { name: /shop-bot/ }))).toBe(true)
     fireEvent.click(within(group).getByRole('radio', { name: /other/ }))
     await checked(form)
     expect(within(form).getByTestId('edit-profile-account').textContent).toBe('other')
@@ -733,7 +734,7 @@ describe('Edit profile', () => {
     })
     const group = await vi.waitFor(() => within(form).getByRole('radiogroup', { name: 'GitHub account' }))
     // The row marked is the account as written: gh does not list it, so none, not "No account".
-    expect((within(group).getByRole('radio', { name: /No account/ }) as HTMLInputElement).checked).toBe(false)
+    expect(isTicked(within(group).getByRole('radio', { name: /No account/ }))).toBe(false)
     expect(within(form).getByTestId('edit-profile-account').textContent).toBe('shop-bot')
     expect(within(form).getByLabelText('Finish').getAttribute('data-value')).toBe('pr-green-ci')
     expect(calls('profileEdit.check')).toHaveLength(1)

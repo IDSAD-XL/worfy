@@ -153,6 +153,27 @@ describe('BindingStore', () => {
     expect(store().get(PROJECT).bindings).toEqual([launch])
   })
 
+  it('carryManual copies the manual Binding of a Session to its next conversation, nothing else (worfy-polish ticket 422)', () => {
+    const bindings = store()
+    const changes: unknown[] = []
+    const ticket = (num: number) => ({ kind: 'ticket' as const, epic: 'e', num })
+    bindings.set(PROJECT, { sessionId: 's1', agentId: 'a1' }, ticket(3))
+    bindings.setLaunch(PROJECT, { sessionId: 's1', agentId: null }, ticket(7))
+    bindings.onChange((change) => changes.push(change))
+    // A launch Binding and a Subagent's stay with the conversation they are of: nothing to copy, nothing written.
+    bindings.carryManual(PROJECT, 's1', 's2')
+    expect(changes).toEqual([])
+    bindings.set(PROJECT, { sessionId: 's1', agentId: null }, ticket(12))
+    const before = bindings.get(PROJECT).bindings
+    const saved = [...before, { sessionId: 's2', agentId: null, target: ticket(12) }]
+    expect(bindings.carryManual(PROJECT, 's1', 's2').bindings).toEqual(saved)
+    expect(store().get(PROJECT).bindings).toEqual(saved)
+    expect(changes).toHaveLength(2)
+    // What the user bound the next conversation to is theirs.
+    bindings.set(PROJECT, { sessionId: 's2', agentId: null }, ticket(8))
+    expect(bindings.carryManual(PROJECT, 's1', 's2').bindings.filter((each) => each.sessionId === 's2')).toEqual([{ sessionId: 's2', agentId: null, target: ticket(8) }])
+  })
+
   it('sets an unreadable file aside and starts empty', () => {
     mkdirSync(join(dataDir, PROJECT), { recursive: true })
     writeFileSync(join(dataDir, PROJECT, 'bindings.json'), '{"bindings": [{"sessionId": 5}]}')

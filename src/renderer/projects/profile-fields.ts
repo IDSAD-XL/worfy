@@ -23,7 +23,8 @@ export const fieldStyles = {
     fontSize: 'var(--text-12)',
     minWidth: 0,
   },
-  readOnly: { padding: '4px var(--space-2)', borderRadius: 'var(--radius-button)', border: '1px solid var(--border)', background: 'var(--surface-raised)' },
+  /** As tall as an input beside it, with one line of text. */
+  readOnly: { padding: '5.5px var(--space-2)', borderRadius: 'var(--radius-button)', border: '1px solid var(--border)', background: 'var(--surface-raised)' },
   hint: { color: 'var(--text-muted)', fontSize: 'var(--text-11)' },
   fieldError: { color: 'var(--blocked-text)', fontSize: 'var(--text-12)' },
   /** An input whose value the Harness refused: the blocked colour on its border (the focus ring is connect-project.css). */

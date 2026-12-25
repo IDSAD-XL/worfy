@@ -6,7 +6,7 @@
 // and window are autopilot-faults-quit.test.ts's. restartApp() is the next start, and its continueCutOff() what the
 // app does once its first window is made (continueCutOffRuns). Each ends with checkRecovery
 // (test/autopilot-invariants.ts).
-import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { reopenRun } from '../../src/main/autopilot/journal'
@@ -100,6 +100,14 @@ function implementerHolds(h: FaultRun, command: string): void {
     },
   ]
   appendFileSync(join(h.transcripts, session, 'subagents', 'agent-impl01.jsonl'), implementer.map((line) => JSON.stringify(line)).join('\n') + '\n')
+}
+
+/** The `wave-started` of Wave 1. */
+const waveOne = (h: FaultRun) => h.journal(1).find((event) => event.kind === 'wave-started') as Extract<JournalEvent, { kind: 'wave-started' }>
+
+/** The implementer of implementerHolds wrote its transcript last at `at`, in ms. */
+function heldSince(h: FaultRun, at: number): void {
+  utimesSync(join(h.transcripts, waveOne(h).session!, 'subagents', 'agent-impl01.jsonl'), new Date(at), new Date(at))
 }
 
 /** Two continuations by itself within the hour already: run-continued and run-suspended twice after the quit's line. */
@@ -475,6 +483,44 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     expect(included.unknownSideEffects).toBeUndefined()
     expect(h.journal(1).filter((event) => event.kind === 'side-effects-checked')).toMatchObject([{ epic: EPIC, ticket: '01' }])
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
+  it('an implementer cut off in the same session before the Wave began holds nothing: both Tickets go on (worfy-polish ticket 421)', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    implementerHolds(h, 'git push origin demo/01')
+    heldSince(h, Date.parse(waveOne(h).at) - 60_000)
+
+    const autopilot = h.restartApp()
+    h.setMarks('none')
+    await autopilot.continueCutOff(PROJECT)
+    await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
+    expect(h.journal(1).at(-1)).toMatchObject({ kind: 'wave-started', wave: 2, tickets: ['01', '02'] })
+    expect(h.kinds(1)).not.toContain('unknown-side-effects')
+    await autopilot.forceStop(PROJECT)
+    expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
+  it('a Run cut off again before its next Wave: its implementer counts from the start of the Wave, not from the last start of worfy (worfy-polish ticket 421)', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    implementerHolds(h, 'git push origin demo/01')
+    const wrote = Date.parse(waveOne(h).at) + 5
+    heldSince(h, wrote)
+    await until(() => Date.now() > wrote, 'the time after the implementer wrote')
+    const journal = await reopenRun(runOf(h), { env: { WORFY_DATA_DIR: h.dataRoot } })
+    await journal.append({ kind: 'run-continued', after: 'quit' })
+    await journal.append({ kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null })
+
+    const autopilot = h.restartApp()
+    h.setMarks('none')
+    await autopilot.continueCutOff(PROJECT)
+    await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
+    expect(h.journal(1).at(-1)).toMatchObject({ kind: 'wave-started', wave: 2, tickets: ['02'] })
+    expect(h.journal(1).filter((event) => event.kind === 'unknown-side-effects')).toMatchObject([{ epic: EPIC, ticket: '01', actions: ['git push origin demo/01'] }])
+    await autopilot.forceStop(PROJECT)
   })
 
   it('Checked, include while the continued Run goes on: the next Wave takes the Ticket along as resumed (worfy-continuity ticket 07)', async () => {

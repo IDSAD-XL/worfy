@@ -35,7 +35,7 @@
 // - a `quiet` event (since when the running turn has gone without a sign of life, worfy-stuck-agents
 //   ticket 03) is not part of the transcript either: the store keeps the latest `quietSince`, for the chip
 //   and the hint line of a quiet turn (ticket 06), and takes main's from `agent.controls` when none came.
-//   A state other than `busy` ends the quiet, as main ends it;
+//   A state other than `busy` ends the quiet; main says it again when the turn is still quiet;
 // - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
 //   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
 //   next `result` — the response that came after it — spends it. The cache lifetime it named stays past that

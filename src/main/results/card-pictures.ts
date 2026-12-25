@@ -279,6 +279,14 @@ export class CardPictures {
     return () => this.listeners.delete(listener)
   }
 
+  private changed(projectId: string): void {
+    for (const listener of [...this.listeners]) listener(projectId)
+  }
+
+  private failureKey(job: Pick<Job, 'projectId' | 'key' | 'stamp'>): string {
+    return `${job.projectId}/${job.key}@${filesPart(job.stamp)}`
+  }
+
   /** The folder of a Project's Card pictures. */
   dir(projectId: string): string {
     return this.paths.join(this.deps.folders(projectId).dataDir, CARD_PICTURES_DIR)
@@ -409,15 +417,17 @@ export class CardPictures {
       if (job.ended) return
       job.ended = true
       for (const timer of timers) clearTimeout(timer)
-      const key = `${job.projectId}/${job.key}@${filesPart(job.stamp)}`
-      if (taken) this.failures.delete(key)
-      else if (failed) this.failures.set(key, (this.failures.get(key) ?? 0) + 1)
+      if (failed) {
+        const key = this.failureKey(job)
+        this.failures.set(key, (this.failures.get(key) ?? 0) + 1)
+      }
       resolveTaken(taken)
       void this.deps
         .session()
         .clearStorageData()
         .catch(() => undefined)
-      if (taken || failed) for (const listener of [...this.listeners]) listener(job.projectId)
+      // A picture kept is told by capture(), whether its page is still there or not.
+      if (failed) this.changed(job.projectId)
       this.release(job)
     }
     // A page that never attaches — the tile left the screen first — ends at the limit, and is no failure of the Card.
@@ -575,7 +585,10 @@ export class CardPictures {
       job.end(false, true)
       return
     }
+    // The tile may have left the screen while the file was written: the job has ended then, but the picture is there.
+    this.failures.delete(this.failureKey(job))
     job.end(true, false)
+    this.changed(job.projectId)
   }
 
   /** Writes the picture of the job, then deletes the Card's older pictures of the same theme. */

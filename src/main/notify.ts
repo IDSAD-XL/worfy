@@ -412,7 +412,7 @@ export class Notifier {
         tell(
           parked === undefined
             ? (mask) => `Needs permission: ${said === null ? `${mask(toolName)} ${inputLine(toolName, input, mask)}` : said.words(mask)}`
-            : (mask) => `Parked: ${said === null ? mask(toolName) : said.name} in ${this.titleOf(sessionId)}`,
+            : (mask) => `Parked: ${said === null ? mask(toolName) : said.name(mask)} in ${this.titleOf(sessionId)}`,
         )
         return
       }

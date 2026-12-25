@@ -5,7 +5,9 @@
 // over a target, the target is outlined with "Bind to …". Right-clicking a Node bound by hand
 // opens a menu with "Remove binding", after which its automatic Binding applies again. The menu is the
 // kit's ContextMenu (theme/kit/ContextMenu.tsx, worfy-ui-kit ticket 12): named, it takes the focus and
-// gives it back, and the wheel outside it closes it, as the Canvas moves under it.
+// gives it back, and the wheel outside it closes it, as the Canvas moves under it. The Binding removed is that of
+// the conversation the Node shows at the click: `/clear` may begin another one while the menu is open
+// (worfy-polish ticket 423).
 //
 // The overlay draws only the outline and the menu. It learns of drags from React Flow's store and
 // of the pointer from the window: the Canvas still saves the move of a Layout Node as for any drag
@@ -79,7 +81,8 @@ function BindingDropFor({ projectId }: { projectId: string }) {
   const manual = useManualBindings(projectId)
   const readOnly = useReadOnly()
   const [hover, setHover] = useState<DropCandidate | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; agent: BindingAgent } | null>(null)
+  /** `agent`: whom the Node showed as the menu opened. */
+  const [menu, setMenu] = useState<{ x: number; y: number; nodeId: string; agent: BindingAgent } | null>(null)
   const latest = useRef({ manual })
   useEffect(() => {
     latest.current = { manual }
@@ -157,9 +160,9 @@ function BindingDropFor({ projectId }: { projectId: string }) {
       const id = element?.getAttribute('data-id')
       const node = id ? flow.getNode(id) : undefined
       const found = node ? agentOfNode(node) : null
-      if (!found || !manualOf(latest.current.manual, found.agent)) return
+      if (!node || !found || !manualOf(latest.current.manual, found.agent)) return
       event.preventDefault()
-      setMenu({ x: event.clientX, y: event.clientY, agent: found.agent })
+      setMenu({ x: event.clientX, y: event.clientY, nodeId: node.id, agent: found.agent })
     }
 
     window.addEventListener('mousedown', onDown, true)
@@ -187,8 +190,11 @@ function BindingDropFor({ projectId }: { projectId: string }) {
         <MenuItem
           {...writeItem(readOnly, () => {
             if (menu === null) return
-            const { agent } = menu
+            const node = flow.getNode(menu.nodeId)
+            // A Node that has left the Canvas names no other conversation.
+            const agent = node ? agentOfNode(node)?.agent : menu.agent
             setMenu(null)
+            if (agent === undefined) return
             void removeManualBinding(projectId, agent).then((error) => {
               if (error !== undefined) console.error('bindings.remove failed:', error)
             })

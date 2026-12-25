@@ -101,6 +101,9 @@ export const EPIC_B = 'demo-b'
 
 /** The reset of the refused 5-hour window in autopilot-limits.jsonl: 2026-10-05T07:10:00Z. */
 export const LIMITS_RESET_MS = 1791184200 * 1000
+/** A jump of the test's clock longer than this is a sleep of the computer for the Sessions' watch for a quiet turn (worfy-polish ticket 420). */
+const SLEEP_JUMP_MS = 2 * 60 * 60_000
+
 /** The test's clock starts an hour before that reset. */
 export const START_MS = LIMITS_RESET_MS - 3_600_000
 
@@ -496,7 +499,8 @@ export function faultRun(options: FaultRunOptions = {}) {
   const inventoryScript = unattendedScripts[0]!
   const inventory = options.mcpAllowlist === undefined ? null : new McpInventory(fakeInventoryStarter({ scriptsDir: inventoryScript.dir, script: inventoryScript.name }))
   const claude = claudeSessions(claudeFactory, {}, inventory)
-  const quiet = options.quietHungMs === undefined ? {} : { markMs: QUIET_MARK_MS, lookMs: 20, now: () => clock.now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+  // The test moves its clock in jumps: one over SLEEP_JUMP_MS is the computer's sleep, a shorter one is time awake.
+  const quiet = options.quietHungMs === undefined ? {} : { markMs: QUIET_MARK_MS, lookMs: 20, sleepMs: SLEEP_JUMP_MS, now: () => clock.now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
   const maskingStore = new MaskingStore(join(scratch, 'masking', 'store.json'))
   const masking = options.masking
   const registry = new SessionRegistry(

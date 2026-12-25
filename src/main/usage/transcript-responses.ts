@@ -8,7 +8,7 @@
 // usage (responseFields); a refusal of the Limits is read off its text and leaves only the mark `limitsRefused`, as a
 // verifier's report leaves only its verdict. A response with no usage gives no record: it is not counted as zero,
 // so what the Limits journal saw and the transcripts did not stays «Not counted».
-import { isLimitsMessage } from '../../shared/autopilot/resume-at'
+import { isLimitsRefusalText } from '../../shared/autopilot/resume-at'
 import { mergeById, responseOf, type UsageRecord } from '../../shared/usage/response.mjs'
 
 type Json = Record<string, unknown>
@@ -53,20 +53,13 @@ function textOf(content: unknown): string {
 }
 
 /**
- * An error of the API Claude Code wrote as a response: its own rate limiting says «not your usage limit», and
- * isLimitsMessage would still take its «Rate limited» for the Limits (worfy-retry ticket 01 records the text).
- */
-const API_ERROR = /^\s*API Error:|not your usage limit/iu
-
-/**
  * Whether a transcript record is a refusal of the Limits: a response of Claude Code itself whose text says so
- * (isLimitsMessage), and not an error of the API.
+ * (isLimitsRefusalText).
  */
 export function isLimitsRefusal(record: Json): boolean {
   const message = record.message
   if (record.type !== 'assistant' || !isJson(message) || message.model !== SYNTHETIC) return false
-  const text = textOf(message.content)
-  return isLimitsMessage(text) && !API_ERROR.test(text)
+  return isLimitsRefusalText(textOf(message.content))
 }
 
 /** Whose responses a list holds: the Session of the file, and the Subagent of a Subagent's own file (null for a Session's). */

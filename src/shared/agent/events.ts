@@ -129,7 +129,8 @@ const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape
  * `productWrite`: a Product Session wants to write a file outside its folder (worfy-polish ticket 82,
  * src/main/agent/product-guard.ts) — the file's real path and its folder, which the `allow_always`
  * option adds to the Project's list «Product Session may also write here» instead of this Session's
- * memory; absent otherwise.
+ * memory; absent otherwise. `background`: a Subagent asks beside which the main agent goes on working, as main
+ * knew it when it asked (worfy-polish ticket 413): the status line names the work and the request; absent otherwise.
  */
 const permissionRequestEvent = timed({
   type: z.literal('permission_request'),
@@ -145,14 +146,21 @@ const permissionRequestEvent = timed({
   options: z.array(permissionOptionSchema).min(1),
   parked: z.object({ rule: z.string().min(1), targets: z.array(z.string()) }).optional(),
   productWrite: z.object({ path: z.string().min(1), folder: z.string().min(1) }).optional(),
+  background: z.boolean().optional(),
 })
 
 /**
  * Claude Code asks the user questions with answer options (its AskUserQuestion tool, through
  * canUseTool; worfy-ui ticket 17, src/shared/agent/questions.ts). Counts as an open request: the
- * Session is `needs_permission` until it is resolved. Never offers "Always allow".
+ * Session is `needs_permission` until it is resolved. Never offers "Always allow". `background`: as a permission request's.
  */
-const questionRequestEvent = timed({ type: z.literal('question_request'), requestId: z.string().min(1), toolUseId: nullableString, questions: z.array(questionSchema).min(1) })
+const questionRequestEvent = timed({
+  type: z.literal('question_request'),
+  requestId: z.string().min(1),
+  toolUseId: nullableString,
+  questions: z.array(questionSchema).min(1),
+  background: z.boolean().optional(),
+})
 
 /**
  * The events that open a request the user answers: what `agent.requests` answers for a window that did not see
@@ -389,7 +397,9 @@ export const agentEvent = z.discriminatedUnion('type', [
   /**
    * The Session's turn went quiet (worfy-stuck-agents ticket 03): `quietSince` is when its last sign of life
    * was, once the turn has gone QUIET_MARK_MS without one (src/shared/agent/quiet.ts); null again at the next
-   * sign of life or when the turn ends. Main looks once a minute, so it goes out at most that often.
+   * sign of life or when the turn ends. Main looks once a minute, so it goes out at most that often; and once more
+   * after a `state` within the turn that leaves it quiet, since a window ends the quiet at any state but `busy`.
+   * After the computer slept it goes out again, later by that sleep, which is no quiet (worfy-polish ticket 420).
    */
   timed({ type: z.literal('quiet'), quietSince: z.number().nullable() }),
   /**

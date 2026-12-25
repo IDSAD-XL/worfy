@@ -145,6 +145,10 @@ back ([Cards](cards.md)).
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
 id, at its old place if clear, otherwise at the nearest clear place. A Card moves with its files and data, and an image with its file unless another Node shows it.
+A row gives the Node's kind and title. A Session is called by the name its Node showed when it was deleted; a refused ⌘Z
+of the deletion says the same name. A Node with no title reads "Terminal without a title". So does a Session whose Node
+showed no name, only "New session" or its id, and one deleted in an older worfy, which did not keep the name. A Linked
+machine reads the name of a Session with its Masked values hidden, as on the Canvas ([Masking](masking.md)).
 
 **Archive.** worfy takes finished Session Nodes off the Canvas by itself, and nothing is deleted. The rule runs when the
 Project's Layout is first read and every 10 minutes. It takes a Session Node whose Session is not live, without Keep,
@@ -284,7 +288,7 @@ else's change.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
-- `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
+- `test/contract/trash.test.ts`, `test/unit/trash-popover.test.tsx`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
 - `test/contract/codex-thread-times.test.ts`: what Codex tells the archive of its threads, folder by folder.
 - `test/contract/archive-ticks.test.ts`: which Projects a tick of the archive reads, and the same decisions as reading all.
 - `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: the popovers of the Trash, the Archive and a history.
@@ -393,8 +397,9 @@ never stretched. A photo with EXIF rotation starts with its width and height swa
 If the image cannot be shown, a plate says "Image not available" or "Image too large".
 
 **Lifetime.** The file lives in the Project's data folder. ⌘Z of a paste removes the Node and keeps the file for ⇧⌘Z.
-The Trash moves the file with the entry unless another Node shows it. At app start, a file no Node on the Canvas or in the
-Trash shows is deleted when older than 10 minutes. Nothing is deleted when the Layout cannot be trusted: no `layout.json`, one that does not parse,
+The Trash moves the file with the entry unless another Node shows it. At app start, a file no Node on the Canvas shows
+is deleted when older than 10 minutes. One that a Node in the Trash shows stays when its entry has no copy of it, as after a
+Restore a crash cut short. Nothing is deleted when the Layout cannot be trusted: no `layout.json`, one that does not parse,
 or a `layout.json.unreadable-*` next to it.
 
 #### On a Linked machine
@@ -403,7 +408,7 @@ Images cannot be added, whatever the level of access. With Read only, a paste or
 toast. With Full access it shows "Images can't be added to a Linked machine's canvas yet: paste or drop them on this
 machine's canvas". main refuses such a call as well. The images already on that Canvas are shown, with no resize
 handles, and Delete leaves them. If the Machine is out of reach, the plate says "Image not available: the Linked machine
-is not reachable".
+is not reachable", and the image loads again by itself once the link to the Machine is back.
 
 #### Windows
 

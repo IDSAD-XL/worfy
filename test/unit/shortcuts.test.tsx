@@ -7,7 +7,7 @@
 import { Terminal } from '@xterm/xterm'
 import { describe, expect, it, vi } from 'vitest'
 import { accelerator, menuKeys, SHORTCUT_GROUPS, SHORTCUT_LIST, SHORTCUTS, shortcutPlatformOf, type Shortcut } from '../../src/shared/shortcuts'
-import { ariaKeys, availableOn, held, isTextTarget, label, matches, type ShortcutEvent } from '../../src/renderer/shortcuts/match'
+import { ariaKeys, availableOn, held, isFieldTarget, isTextTarget, label, matches, type ShortcutEvent } from '../../src/renderer/shortcuts/match'
 import type { Platform } from '../../src/renderer/platform'
 
 const PLATFORMS: readonly Platform[] = ['mac', 'windows', 'linux']
@@ -282,7 +282,7 @@ describe('matches', () => {
   })
 })
 
-describe('isTextTarget', () => {
+describe('isTextTarget and isFieldTarget', () => {
   it('is true in a field, a text area, a select and inside editable text, false elsewhere', () => {
     const field = document.createElement('input')
     const area = document.createElement('textarea')
@@ -304,6 +304,21 @@ describe('isTextTarget', () => {
     } finally {
       for (const each of [field, area, select, editable, plain]) each.remove()
     }
+  })
+
+  // worfy-polish ticket 365: the native fields they stand for kept Delete and ⌘Z from the Canvas. A letter goes only
+  // into a Select, so «?» still opens Keyboard shortcuts on a tick or an answer option.
+  it('an own Checkbox, RadioOption and Select are fields, with what they hold; only the Select is a place to type', () => {
+    for (const [role, typed] of [['checkbox', false], ['radio', false], ['combobox', true]] as const) {
+      const own = document.createElement('button')
+      own.setAttribute('role', role)
+      const text = own.appendChild(document.createElement('span'))
+      expect([isFieldTarget(own), isFieldTarget(text)], role).toEqual([true, true])
+      expect([isTextTarget(own), isTextTarget(text)], role).toEqual([typed, typed])
+    }
+    expect(isFieldTarget(document.createElement('input'))).toBe(true)
+    expect(isFieldTarget(document.createElement('button'))).toBe(false)
+    expect(isFieldTarget(null)).toBe(false)
   })
 })
 

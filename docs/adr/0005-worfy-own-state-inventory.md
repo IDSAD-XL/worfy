@@ -322,3 +322,12 @@ worfy ничего не пишет в репозитории Project-ов — н
   hash-и состояния, о котором он написан. Скрытые Masking-ом значения лежат там только placeholder-ами. `morningDay` в
   `assistant/wake.json` — теперь день последнего утреннего пробуждения. В `assistant/usage.json` новый вид вызова
   `summary`; версия worfy старше этой такой файл отложит и начнёт счёт заново.
+- 2026-12-24 — `worfy-polish` Ticket 371 ([ADR-0114](0114-assistant-app-session.md), Amendment того же дня): новый файл
+  `<WORFY_DATA_DIR>/assistant/chat.json` — чат с Assistant-ом, кроме его сообщений. Пишет только
+  `src/main/assistant/session/chat.ts` через `src/main/storage/json-file.ts` (`chat-store.ts`): id Session Claude Code,
+  сколько она уже стоила, размер её контекста, время последнего сообщения человека, было ли после него сжатие, digest-ы
+  записей памяти, о которых она знает, и до 20 текстов пробуждений, о которых ей ещё не сказано. Слов человека там нет.
+  Версия worfy старше этой файла не читает. В `assistant/window.json` у сообщения новое необязательное поле `line` —
+  черта поперёк разговора; старая версия показывает её обычным сообщением. Session чата хранит transcript в папке
+  Claude Code (`persistSession: true`), его пишет и чистит сам Claude Code; у Session-ов пробуждений transcript-а
+  по-прежнему нет.

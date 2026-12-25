@@ -215,6 +215,12 @@ export async function sendMessage(text: string): Promise<boolean> {
   return result.ok
 }
 
+/** New chat: the user's next message begins a new conversation (worfy-polish 371). */
+export async function newChat(): Promise<void> {
+  const result = await invoke('assistant.newChat')
+  if (!result.ok) refused('New chat', result.error)
+}
+
 let lastShown = ''
 
 /**

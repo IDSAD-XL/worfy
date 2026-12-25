@@ -15,12 +15,13 @@ export const STATE_CHIPS: Record<SessionState, { status: Status; label: string }
 
 /**
  * The chip of a Session: its state's, and `busy · quiet N min` while main reports its turn quiet for N whole
- * minutes (`quietMinutes`; null: not quiet). Main sends the quiet only past its mark (QUIET_MARK_MS,
+ * minutes (`quietMinutes`; null: not quiet); `needs permission · quiet N min` when the turn hangs beside a request
+ * of a Subagent in the background (worfy-polish ticket 413). Main sends the quiet only past its mark (QUIET_MARK_MS,
  * src/shared/agent/quiet.ts; worfy-stuck-agents ticket 06), so the chip takes it as it comes.
  */
 export function stateChip(state: SessionState, quietMinutes: number | null): { status: Status; label: string } {
   const chip = STATE_CHIPS[state]
-  return state === 'busy' && quietMinutes !== null ? { ...chip, label: `${chip.label} · quiet ${quietMinutes} min` } : chip
+  return (state === 'busy' || state === 'needs_permission') && quietMinutes !== null ? { ...chip, label: `${chip.label} · quiet ${quietMinutes} min` } : chip
 }
 
 /** The whole minutes since `quietSince` at `now`, never below zero. */

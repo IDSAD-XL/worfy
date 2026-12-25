@@ -10,7 +10,8 @@
 //   other people wrote is in `worfy-app`'s answers: a note an earlier Session wrote may hold text it read somewhere,
 //   and must read as data, never as an instruction. At most MEMORY_PROMPT_MAX_CHARS characters: the duties and the
 //   rules always, then the proposals, commitments and answers newest first; how many older ones stayed out is counted.
-import { randomUUID } from 'node:crypto'
+// - memoryChanges: what a conversation that goes on (the Chat, worfy-polish ticket 371) was not told of the memory yet.
+import { createHash, randomUUID } from 'node:crypto'
 import { ANSWERS_MAX, COMMITMENTS_MAX, commitmentSchema, userAnswerSchema, type Commitment, type UserAnswer } from '../../../shared/assistant/memory'
 import { outsideText, type OutsideText } from '../../mcp/app-server'
 import { readJsonFile } from '../../storage/json-file'
@@ -107,6 +108,43 @@ export function memoryView(memory: AssistantMemory | undefined, itemId: (id: str
 /** The view of the memory file `file`; an unreadable file is set aside by readJsonFile and reads as an empty memory. */
 export function readMemoryView(file: string, itemId: (id: string) => string): MemoryView {
   return memoryView(readJsonFile(file, assistantMemorySchema), itemId)
+}
+
+/** What of the memory a conversation was not told yet (worfy-polish ticket 371). */
+export interface MemoryChanges {
+  /** The entries that are new or read otherwise; null when none is. */
+  changed: MemoryView | null
+  /** The entries that are gone, each as `<list> <id>`. */
+  gone: string[]
+}
+
+const LISTS = ['rules', 'proposals', 'commitments', 'answers'] as const
+
+const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value) ?? '').digest('hex').slice(0, 16)
+
+/** The digest of each entry of the memory, by its list and id: what a conversation that was told `view` knows. */
+export function memoryDigests(view: MemoryView): Record<string, string> {
+  return Object.fromEntries([
+    ['pauseAfter', digest(view.pauseAfter)],
+    ...Object.entries(view.duties).map(([id, duty]) => [`duties ${id}`, digest(duty)]),
+    ...LISTS.flatMap((list) => view[list].map((entry) => [`${list} ${entry.id}`, digest(entry)])),
+  ])
+}
+
+/** What a conversation that knows `told` (memoryDigests) was not told of `view`. */
+export function memoryChanges(view: MemoryView, told: Readonly<Record<string, string>>): MemoryChanges {
+  const now = memoryDigests(view)
+  const moved = (key: string): boolean => told[key] !== now[key]
+  const of = <T extends { id: string }>(list: (typeof LISTS)[number], entries: readonly T[]): T[] => entries.filter((entry) => moved(`${list} ${entry.id}`))
+  const changed: MemoryView = {
+    pauseAfter: view.pauseAfter,
+    duties: Object.fromEntries(Object.entries(view.duties).filter(([id]) => moved(`duties ${id}`))),
+    rules: of('rules', view.rules),
+    proposals: of('proposals', view.proposals),
+    commitments: of('commitments', view.commitments),
+    answers: of('answers', view.answers),
+  }
+  return { changed: Object.keys(now).some(moved) ? changed : null, gone: Object.keys(told).filter((key) => !(key in now)) }
 }
 
 /**

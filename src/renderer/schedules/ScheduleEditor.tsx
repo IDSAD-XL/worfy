@@ -29,13 +29,15 @@ import { codexSkillsLine, NOT_A_SHARE, runsInLine, type SchedulePlace } from '..
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
 import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
-import { VENDOR_IDS, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import { VENDOR_IDS, vendorLabel } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
 import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { useAppSettings } from '../settings/useAppSettings'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
+import { Select } from '../theme/Select'
 import { useScheduleDraft, useScheduleForm, type PresetName, type ScheduleForm, type ScheduleFormOptions } from './schedule-form'
 import { RemoveWorktreeDialog } from './ScheduleHistory'
 import { SchedulesView } from './SchedulesView'
@@ -116,14 +118,13 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
       <Field label="Name">{(id) => <input id={id} className="w-sch-input" value={form.name} maxLength={SCHEDULE_NAME_MAX} onChange={(event) => set('name', event.target.value)} />}</Field>
       <Field label="Project">
         {(id) => (
-          <select id={id} className="w-sch-input" value={projectId} onChange={(event) => set('projectId', event.target.value)}>
-            {state.projects.map(({ id: value, name }) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-            {project === undefined && projectId !== '' ? <option value={projectId}>Project not found</option> : null}
-          </select>
+          <Select
+            id={id}
+            className="w-sch-input"
+            value={projectId}
+            options={[...state.projects.map(({ id: value, name }) => ({ value, label: name })), ...(project === undefined && projectId !== '' ? [{ value: projectId, label: 'Project not found' }] : [])]}
+            onChange={(value) => set('projectId', value)}
+          />
         )}
       </Field>
       {placeRefusal !== null ? (
@@ -134,13 +135,7 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
       <RunsIn place={place} />
       <Field label="Vendor">
         {(id) => (
-          <select id={id} className="w-sch-input" value={form.vendor} onChange={(event) => set('vendor', event.target.value as VendorId)}>
-            {VENDOR_IDS.map((vendor) => (
-              <option key={vendor} value={vendor}>
-                {vendorLabel(vendor)}
-              </option>
-            ))}
-          </select>
+          <Select id={id} className="w-sch-input" value={form.vendor} options={VENDOR_IDS.map((vendor) => ({ value: vendor, label: vendorLabel(vendor) }))} onChange={(vendor) => set('vendor', vendor)} />
         )}
       </Field>
       <Field label="Model" hint="The exact model id; Accept consents to this model.">
@@ -155,36 +150,24 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
       <div className="w-sch-editor__row">
         <Field label="When">
           {(id) => (
-            <select
+            <Select
               id={id}
               className="w-sch-input"
               value={form.preset}
-              onChange={(event) => {
-                const preset = event.target.value as PresetName
+              options={PRESETS}
+              onChange={(preset) => {
                 // Custom begins with the rule the fields made, as RRULE.
                 if (preset === 'custom' && form.rrule === '' && made.ok) set('rrule', formatRrule(made.rule), true)
                 set('preset', preset, true)
               }}
-            >
-              {PRESETS.map(({ value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            />
           )}
         </Field>
         <Field label="Date">{(id) => <input id={id} type="date" className="w-sch-input" value={form.date} onChange={(event) => set('date', event.target.value, true)} />}</Field>
         <Field label="Time">{(id) => <input id={id} type="time" className="w-sch-input" value={form.time} onChange={(event) => set('time', event.target.value, true)} />}</Field>
         <Field label="Time zone">
           {(id) => (
-            <select id={id} className="w-sch-input" value={form.timeZone} onChange={(event) => set('timeZone', event.target.value, true)}>
-              {zones(form.timeZone).map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
-            </select>
+            <Select id={id} className="w-sch-input" value={form.timeZone} options={zones(form.timeZone).map((zone) => ({ value: zone, label: zone }))} onChange={(zone) => set('timeZone', zone, true)} />
           )}
         </Field>
       </div>
@@ -192,14 +175,9 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
         <fieldset className="w-sch-editor__days">
           <legend className="w-sch-field__label">Days</legend>
           {RULE_DAYS.map((day) => (
-            <label key={day} className="w-sch-editor__day">
-              <input
-                type="checkbox"
-                checked={form.days.includes(day)}
-                onChange={(event) => set('days', event.target.checked ? [...form.days, day] : form.days.filter((each) => each !== day), true)}
-              />
+            <Checkbox key={day} checked={form.days.includes(day)} onCheckedChange={(on) => set('days', on ? [...form.days, day] : form.days.filter((each) => each !== day), true)}>
               {DAY_LABELS[day]}
-            </label>
+            </Checkbox>
           ))}
         </fieldset>
       ) : null}
@@ -232,10 +210,9 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
       </div>
       <fieldset className="w-sch-editor__limits">
         <legend className="w-sch-field__label">Limits</legend>
-        <label className="w-sch-editor__day">
-          <input type="checkbox" checked={form.globalLimits} onChange={(event) => set('globalLimits', event.target.checked)} />
+        <Checkbox checked={form.globalLimits} onCheckedChange={(on) => set('globalLimits', on)}>
           {`Use global threshold (${globalFiveHour} %)`}
-        </label>
+        </Checkbox>
         {!form.globalLimits ? (
           <div className="w-sch-editor__row">
             <Field label="5-hour window threshold">{(id) => <input id={id} type="number" min={1} max={100} className="w-sch-input" value={form.fiveHour} onChange={(event) => set('fiveHour', event.target.value)} />}</Field>

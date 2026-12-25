@@ -42,7 +42,7 @@
 // main's own Layout and takeovers before the operation (MainNow), not the window's copy. Deleting a Session Node to the trash is the same `remove` in main, and
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
 import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
-import { failureReason } from '../../shared/ipc/channels'
+import { shownReason } from '../../shared/ipc/channels'
 import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
@@ -903,8 +903,8 @@ export async function applyRecorded(projectId: string, op: LayoutOpInput, channe
 
 /** What deleting to the trash and restoring from it go through; tests pass a fake. */
 export interface TrashClient {
-  /** `keep`: of a Session Node, the Browsers its Session opened that stay with the user (keepBrowsersSchema). */
-  put(projectId: string, nodeId: string, keep?: readonly string[]): Promise<{ ok: true; value: TrashEntry } | { ok: false; error: string }>
+  /** `keep`: of a Session Node, the Browsers its Session opened that stay with the user (keepBrowsersSchema); `title`: its name (nameOf). */
+  put(projectId: string, nodeId: string, keep?: readonly string[], title?: string): Promise<{ ok: true; value: TrashEntry } | { ok: false; error: string }>
   restore(projectId: string, label: string): Promise<{ ok: true; value: TrashEntry } | { ok: false; error: string }>
   /**
    * main's own Layout and taken-over Browsers now (mainNowOf), read around a deletion to see which
@@ -918,6 +918,8 @@ export interface TrashClient {
   hold?(projectId: string, nodeId: string, sessionId: string): Promise<void>
   /** The title a Node shows that its data does not hold (LayoutChannel.titleOf). */
   titleOf?: LayoutChannel['titleOf']
+  /** The name of a Session Node's Session, for the Trash to keep; null without one, where its title is "New session" or an id. */
+  nameOf?(node: LayoutNode): string | null
 }
 
 /**
@@ -928,7 +930,7 @@ export interface TrashClient {
 export function trashReason(reason: string, { node, entry, title }: { node?: LayoutNode | undefined; entry?: TrashEntry | undefined; title?: string | null | undefined }): string {
   const kind = node?.kind ?? entry?.kind
   const shown = title ?? entry?.title ?? (node && nodeTitle(node))
-  const said = failureReason('trash.put', failureReason('trash.restore', reason))
+  const said = shownReason('trash.put', shownReason('trash.restore', reason))
   const label = kind === undefined ? 'Node' : kindLabel(kind)
   // Without a title: "no such Note", and "this Node" beside words about its Session ("A Session runs on Node <id>").
   const nameAfter = (no: string): string =>
@@ -939,7 +941,8 @@ export function trashReason(reason: string, { node, entry, title }: { node?: Lay
 
 /** Deleting and restoring as the Canvas's gestures and their undo do it: with this screen's id. */
 export const ipcTrash: TrashClient = {
-  put: (projectId, nodeId, keep) => invoke('trash.put', keep === undefined || keep.length === 0 ? { projectId, nodeId, screen: screenId() } : { projectId, nodeId, screen: screenId(), keep: [...keep] }),
+  put: (projectId, nodeId, keep, title) =>
+    invoke('trash.put', { projectId, nodeId, screen: screenId(), ...(keep === undefined || keep.length === 0 ? {} : { keep: [...keep] }), ...(title === undefined ? {} : { title }) }),
   restore: (projectId, label) => invoke('trash.restore', { projectId, label, screen: screenId() }),
   // main's own Layout, not the window's copy: the deletion's change may not have arrived yet.
   mainNow: (projectId) => mainNowOf(projectId),
@@ -971,13 +974,12 @@ export async function trashRecorded(projectId: string, nodeId: string, trash: Tr
   }
   let node: LayoutNode | undefined
   let entry: TrashEntry | undefined
-  const why = (reason: string): string => trashReason(reason, { node, entry, title: node && trash.titleOf?.(node) })
   /** Deletes the Node to a new entry; what brings back the Browsers its Session took with it (browsersBack). */
   const put = async (keep?: readonly string[]): Promise<{ ok: true; label: string; back: BrowsersBack } | { ok: false; error: string }> => {
     const before = await trash.mainNow?.(projectId)
     node = (before && nodeOf(before.layout, nodeId)) ?? node
-    const result = await trash.put(projectId, nodeId, keep)
-    if (!result.ok) return { ok: false, error: why(result.error) }
+    const result = await trash.put(projectId, nodeId, keep, (node && trash.nameOf?.(node)) ?? undefined)
+    if (!result.ok) return { ok: false, error: trashReason(result.error, { node, entry, title: node && trash.titleOf?.(node) }) }
     entry = result.value
     const after = before === undefined ? undefined : await trash.mainNow?.(projectId)
     const back = before === undefined || after === undefined ? { removed: [], kept: [] } : browsersBack(before.layout, after.layout, { op: 'remove', id: nodeId }, before.takenOver)
@@ -994,7 +996,8 @@ export async function trashRecorded(projectId: string, nodeId: string, trash: Tr
       undo: async () => {
         const since = watch.latest()
         const result = await trash.restore(projectId, label)
-        if (!result.ok) return why(result.error)
+        // The name the Trash shows; from an older worfy, which kept none, the name the Session has now.
+        if (!result.ok) return trashReason(result.error, { node, entry, title: entry?.title ?? (node && trash.nameOf?.(node)) })
         const answer = answerSince(since)
         const send = trash.send?.bind(trash)
         const hold = trash.hold?.bind(trash)

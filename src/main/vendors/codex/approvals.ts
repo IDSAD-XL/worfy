@@ -12,10 +12,18 @@
 // ticket 05): policyRequestOf turns an approval into the policy's request. Codex's answer carries no text
 // (`{decision}` only: protocol/ts/v2/CommandExecutionRequestApprovalResponse.ts,
 // FileChangeRequestApprovalResponse.ts), so the hint of a refusal reaches the Journal only, never the model.
+//
+// The approval of one call of an MCP tool (worfy-polish ticket 414) comes another way: Codex sends it as an elicitation,
+// `mcpServer/elicitation/request` with `_meta.codex_approval_kind` `mcp_tool_call` (live: test/fixtures/codex-messages/
+// mcp.jsonl), and reads an answer of its own form (mcpToolResponse). Any other elicitation is the MCP server asking the
+// person for input, which worfy does not show: it is declined (MCP_INPUT_DECLINED).
+import { isDeepStrictEqual } from 'node:util'
 import type { PermissionOption } from '../../../shared/agent/events'
+import { visible } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
 import type { PermissionAsk } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
+import type { McpServerElicitationRequestResponse } from './protocol/ts/v2/McpServerElicitationRequestResponse'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 
 /** The decisions worfy sends back; both kinds of approval take each of them. */
@@ -246,3 +254,90 @@ export function decisionOf(picked: string | null): CodexDecision {
   if (picked === null) return 'cancel'
   return (CODEX_DECISIONS as readonly string[]).includes(picked) ? (picked as CodexDecision) : 'decline'
 }
+
+/** An elicitation: Codex's own approval of an MCP tool call, or an MCP server that asks the person for input. */
+export type McpElicitation = Extract<ServerRequest, { method: 'mcpServer/elicitation/request' }>
+
+/** A call of an MCP tool that runs, as its item names it. */
+export type McpCall = Extract<ThreadItem, { type: 'mcpToolCall' }>
+
+/** What an MCP server that asked for input gets. */
+export const MCP_INPUT_DECLINED: McpServerElicitationRequestResponse = { action: 'decline', content: null, _meta: null }
+
+/** The line of the Session about it. */
+export const mcpInputNotice = (server: string): string => `The MCP server ${visible(server)} asked for input, which worfy does not show here: the request was declined.`
+
+const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
+
+/** Whether the form of an elicitation has no field to fill in. */
+const asksNothing = (schema: { properties?: unknown }): boolean => typeof schema.properties === 'object' && schema.properties !== null && Object.keys(schema.properties).length === 0
+
+/**
+ * Whether an elicitation is Codex's approval of one call of an MCP tool (codex-rs, mcp_approval_meta.rs of 0.166.0): its
+ * form has no fields. Codex passes on a form of an MCP server with the server's own `_meta`, so the mark alone does not
+ * tell: one with fields asks the person for input.
+ */
+export const isMcpToolApproval = (request: McpElicitation): boolean =>
+  request.params.mode === 'form' && record(request.params._meta)['codex_approval_kind'] === 'mcp_tool_call' && asksNothing(record(request.params.requestedSchema))
+
+/** What "Accept for this Session" of an MCP tool call is called: it covers more than the call the card shows (worfy-polish ticket 253). */
+const MCP_SESSION_LABEL = 'Accept this tool for this Session'
+
+/** The question Codex words itself, which names the tool; one of a connector may have other words (mcp_tool_call.rs of 0.166.0). */
+const MCP_QUESTION = / to run tool "(.+)"\?$/su
+
+/**
+ * The permission request of an MCP tool call, without its signal; the tool is named `mcp__<server>__<tool>`, as its call
+ * in the transcript (items.ts, toolUse). `running`: the MCP calls that run now in the thread that asks. The request names
+ * the server and the arguments; the tool only in its question, and the call not at all: the call is the one running call
+ * it fits, none when two fit alike. One whose tool nothing names is `mcpToolCall`, with the server beside the arguments in
+ * its input, which words it (codexRequestWords of src/shared/agent/codex-request.ts).
+ *
+ * "Accept for this Session" is offered when Codex offers it (`persist`) and worfy can name the tool. Codex keeps that
+ * answer itself, for the tool with any arguments, until its process ends, so its label names the tool; the gate remembers nothing (`remember` null),
+ * so after a Restart, when the server's name may lead elsewhere, Codex asks again. `always` is never offered: it writes
+ * to the person's config. Nor is "Decline and stop the turn": Codex skips the call alone on either refusal.
+ */
+export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[]): Omit<PermissionAsk, 'signal'> {
+  const { serverName: server, message } = request.params
+  const meta = record(request.params._meta)
+  const params = meta['tool_params']
+  const named = MCP_QUESTION.exec(message)?.[1]
+  const calls = running.filter((call) => call.server === server && (named === undefined || call.tool === named) && (params === undefined || isDeepStrictEqual(call.arguments, params)))
+  const call = calls.length === 1 ? calls[0] : undefined
+  const tool = named ?? call?.tool
+  const name = tool === undefined ? 'mcpToolCall' : `mcp__${server}__${tool}`
+  const args = params ?? call?.arguments ?? {}
+  const session = tool !== undefined && [meta['persist']].flat().includes('session')
+  return {
+    subject: tool === undefined ? `a tool of the MCP server ${server}` : name,
+    remember: null,
+    toolName: name,
+    toolUseId: call?.id ?? null,
+    input: tool === undefined ? { server, arguments: args } : args,
+    title: `Codex wants to call ${tool === undefined ? 'a tool' : `the tool ${visible(tool)}`} of the MCP server ${visible(server)}`,
+    description: named === undefined && text(message) !== null ? visible(message) : null,
+    blockedPath: null,
+    suggestions: [],
+    options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option, ...(option.kind === 'allow_always' ? { label: MCP_SESSION_LABEL } : {}) })),
+  }
+}
+
+/** The answer to the approval of an MCP tool call: the form Codex reads (parse_mcp_tool_approval_elicitation_response of 0.166.0). */
+export function mcpToolResponse(decision: CodexDecision): McpServerElicitationRequestResponse {
+  if (decision === 'decline' || decision === 'cancel') return { action: decision, content: null, _meta: null }
+  return { action: 'accept', content: {}, _meta: decision === 'acceptForSession' ? { persist: 'session' } : null }
+}
+
+/**
+ * What the approval policy judges of an MCP tool call: the tool by its name, as on Claude Code. The policy knows no MCP
+ * tool, so it parks the call for the owner.
+ */
+export const mcpPolicyRequest = (ask: Omit<PermissionAsk, 'signal'>): CodexPolicyRequest => ({ request: { tool: ask.toolName, input: ask.input }, cwd: null, grantRoot: null })
+
+/**
+ * The decision on a call of an Integration's tool in a scheduled run: refused at once, never parked. A run on Codex does
+ * not wait for the owner with what it writes outside (worfy-polish ticket 373), and Codex asks only about the calls the
+ * service does not mark as reading.
+ */
+export const SCHEDULED_INTEGRATION_REFUSED: Decision = { outcome: 'deny', rule: 'scheduled-write', hint: null, targets: [] }

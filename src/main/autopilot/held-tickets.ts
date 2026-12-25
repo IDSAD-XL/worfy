@@ -8,7 +8,9 @@
 // Wave's — and the files of its Subagents, each bound to its Ticket as the canvas binds it. A Subagent bound to a Ticket
 // of the Wave holds that Ticket; one bound to another Ticket is not the Wave's and holds none. A call of the
 // Orchestrator itself, or of a Subagent bound to no Ticket, cannot be put on one Ticket: it holds every Ticket of the
-// Wave.
+// Wave. Only the Subagents that wrote since the Wave began count (worfy-polish ticket 421): the session may be older than
+// the Wave, and a Subagent cut off in it before then did not work on the Wave's Tickets. One whose file's time cannot
+// be read counts, and so does every one of a Wave whose start cannot be read.
 //
 // Each held Ticket comes with worfy's summary of the calls that hold it (ExternalAction.description: `gh pr merge
 // 41`), its own Subagents' first, then the Orchestrator's, each once: the mark, the toast and the journal's
@@ -16,7 +18,7 @@
 //
 // What is not read holds nothing: a Vendor other than Claude Code (Codex keeps its history in its own threads, not read
 // here), a Wave line without a session, a transcript that is gone. Reads only; writes nothing.
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
@@ -41,6 +43,8 @@ export interface CutOffWave {
   vendor: string
   /** The SDK session the Wave went to (`session` of its `wave-started`); null when the line has none. */
   session: string | null
+  /** When the Wave began, in ms (`at` of its `wave-started`, also after an earlier restart); null when it is not known. */
+  startedAt: number | null
   /** The Tickets of the Wave still in work. */
   tickets: readonly number[]
   /** The workflow model as a Binding needs it; undefined when there is none. */
@@ -54,6 +58,8 @@ export interface HeldTicketsDeps {
   readLines?(path: string): Promise<string[] | null>
   /** A folder's file names, or none when it cannot be read; tests pass their own. */
   listFiles?(dir: string): Promise<string[]>
+  /** A file's modification time in ms, or null when it cannot be read; tests pass their own. */
+  modifiedAt?(file: string): Promise<number | null>
 }
 
 const readLinesOf = async (path: string): Promise<string[] | null> => {
@@ -69,6 +75,14 @@ const listFilesOf = async (dir: string): Promise<string[]> => {
     return await readdir(dir)
   } catch {
     return []
+  }
+}
+
+const modifiedAtOf = async (file: string): Promise<number | null> => {
+  try {
+    return (await stat(file)).mtimeMs
+  } catch {
+    return null
   }
 }
 
@@ -115,7 +129,13 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
   if (path === null) return []
   const lines = await readLines(path)
   if (lines === null) return []
-  const subagents = await subagentsBeside(deps, path, cut.session)
+  const modifiedAt = deps.modifiedAt ?? modifiedAtOf
+  const { startedAt } = cut
+  const subagents = await subagentsBeside(deps, path, cut.session, async (file) => {
+    if (startedAt === null) return true
+    const modified = await modifiedAt(file)
+    return modified === null || modified >= startedAt
+  })
   // The record unknownSideEffects reads only for its Node; the Run's Orchestrator is the one here.
   const session: LiveSession = {
     nodeId: 'orchestrator',

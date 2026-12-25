@@ -166,7 +166,7 @@ A Codex Session has the same chip and popover, with these differences:
 - An Integration of the Project (one account of a service worfy signs in to) reaches Codex through the same endpoint
   on `127.0.0.1` as `worfy-canvas`, under its server name; the service's token stays in worfy. Its row shows the
   Integration's label as the name, the server name in the tooltip, and the source `worfy integration`. When the service refused the sign-in the row needs a
-  sign-in and says "Sign-in needed: <label>"; it offers Reconnect, never Codex's Sign in, which would sign in to
+  sign-in and says «Sign in to use it here»; it offers Reconnect, never Codex's Sign in, which would sign in to
   worfy's endpoint rather than to the service. An Integration that signs in through the service's page also offers
   worfy's own Sign in ([Integrations](integrations.md)). An Integration whose server name is a server of the user's `config.toml`
   replaces that server in the Session, and its row says so under it. An unattended Session gets only the Integrations
@@ -186,7 +186,8 @@ signs in to and keeps on this Machine; the whole Feature is on [Integrations](in
 
 - An enabled Integration of the Project is a server of worfy's: its row shows the label as the name, the server name in
   the tooltip, and the source `worfy integration`. Claude Code and Codex never see its token.
-- When the service refused the sign-in the row needs a sign-in and says «Sign-in needed: <label>…». Sign in of an
+- When the service refused the sign-in the row needs a sign-in and says «Sign in to use it here»; the agent's tools answer
+  «Sign-in needed: <label>. Ask the user to sign in in worfy.» Sign in of an
   Integration that signs in through the service's page is worfy's own, in the user's default browser or a worfy window
   ([a sign-in that goes on](integrations.md#a-sign-in-that-goes-on)) — never Claude Code's or Codex's sign-in; one that signs in with a token gets its new token in Project settings → Integrations.
 - An Integration the Project turned on after the Session started stands in the group «Enabled in this Project after this
@@ -271,7 +272,7 @@ and `agent.mcpAllowAll` write channels, so read-only access on a Linked machine 
 | Test | Covers |
 |---|---|
 | `test/unit/mcp-status-row.test.ts` | The source of each SDK word, the rows of a recorded answer, no Turn off for worfy's own servers while a plugin's server keeps it. |
-| `test/unit/mcp-chip.test.tsx` | The count of the chip, its warning, the popover's rows and groups, the buttons, "Allow all", the not started group and its "Restart Session", names shown whole, the popover opening upward, the ask with `pickUp` on opening. |
+| `test/unit/mcp-chip.test.tsx` | The count of the chip, its warning, the popover's rows and groups, the buttons, "Allow all", the not started group and its "Restart Session", names shown whole, an Integration without a sign-in in words for the person, the popover opening upward, the ask with `pickUp` on opening. |
 | `test/unit/session-view.test.tsx` | The chip in the bar under the input field, not in the header, and none in a Product Session. |
 | `test/unit/edit-profile.test.tsx` | The status beside each name of the MCP servers list in Edit profile, none without a Session, none for a Project of a Linked machine. |
 | `test/unit/codex-mcp-row.test.ts` | The rows of Codex: each status, Sign in only for an HTTP server, the tools, the source, never not allowed; an Integration's row with its label, a refused sign-in, no Sign in. |
@@ -288,4 +289,4 @@ and `agent.mcpAllowAll` write channels, so read-only access on a Linked machine 
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server: their keys in `thread/start`, two on one address answering each with its own data, the tools filter on `tools/list` and `tools/call` of the endpoint, Autopilot, outside a Project, their rows, the service's token nowhere Codex or a log sees it. |
 | `test/contract/sdk-compat.test.ts` | The SDK still has the sign-in method worfy calls. |
 | `test/e2e/session-mcp.spec.ts` | The chip under the input field and the popover above it in the built app, Reconnect, Allow in the same Session, the not started group with its Restart Session; shots of the popover in both themes. |
-| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, the row signed in, two Projects on one address each with its own data, the Integration in the chip of a new Session; Sign in with OAuth in worfy's window on the OAuth stub, Restart giving a running Session the Integration, and a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; shots in both themes. |
+| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, the row signed in, two Projects on one address each with its own data, the Integration in the chip of a new Session; Sign in with OAuth in worfy's window on the OAuth stub, Restart giving a running Session the Integration, and a refused refresh as «Sign-in needed» in the row and Settings → Health and «Sign in to use it here» in the chip; shots in both themes. |

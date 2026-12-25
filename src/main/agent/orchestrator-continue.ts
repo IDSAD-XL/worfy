@@ -50,7 +50,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
 import { turnFailureKind, type TransientError } from '../../shared/agent/turn-failure'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import type { LimitsHit } from '../../shared/autopilot/resume-at'
+import { RATE_LIMITED_WORDS, type LimitsHit } from '../../shared/autopilot/resume-at'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { LimitsWait, type VendorUsage } from '../autopilot/limits-wait'
@@ -89,8 +89,11 @@ export interface OrchestratorContinueDeps {
 export type ContinueWait =
   /** A continuation after a temporary API error: retry `attempt` of `of`, sent at `until` (ms). */
   | { kind: 'retry'; attempt: number; of: number; error: TransientError; until: number }
-  /** A continuation after a refusal by the Limits: `window` resets (null: none reported), sent at `until` (ms). */
-  | { kind: 'limits'; window: string | null; until: number }
+  /**
+   * A continuation after a refusal by the Limits: `window` resets (null: none reported), sent at `until` (ms).
+   * `rateLimited`: after a passing 429 of the API instead (worfy-polish ticket 419).
+   */
+  | { kind: 'limits'; window: string | null; until: number; rateLimited?: true }
 
 /** One Project's Orchestrator: its current Session and what waits on it. */
 interface Entry {
@@ -190,7 +193,7 @@ export class OrchestratorContinue {
     const failed = entry.retry.failed
     const retry = entry.retry.retry
     if (entry.retry.until !== null && failed !== null && retry !== null) return { kind: 'retry', attempt: retry.attempt, of: retry.of, error: failed.error, until: entry.retry.until }
-    if (entry.limits.until !== null) return { kind: 'limits', window: entry.limits.window, until: entry.limits.until }
+    if (entry.limits.until !== null) return { kind: 'limits', window: entry.limits.window, until: entry.limits.until, ...(entry.limits.rateLimited ? { rateLimited: true as const } : {}) }
     return null
   }
 
@@ -369,7 +372,8 @@ export class OrchestratorContinue {
       this.tell()
     })
     const at = clockText(plan.at, this.now())
-    this.notice(entry, plan.kind === 'at' ? `worfy: waiting for the Limits, resumes ${at}` : `worfy: waiting for the Limits, no reset time reported, next try at ${at}`, () => this.waiting(entry))
+    const why = entry.limits.rateLimited ? RATE_LIMITED_WORDS : 'waiting for the Limits, no reset time reported'
+    this.notice(entry, plan.kind === 'at' ? `worfy: waiting for the Limits, resumes ${at}` : `worfy: ${why}, next try at ${at}`, () => this.waiting(entry))
   }
 
   private retryFired(entry: Entry, id: number): void {
@@ -405,7 +409,7 @@ export class OrchestratorContinue {
       return
     }
     const text = entry.limits.resume()
-    if (this.send(entry, session, text)) this.notice(entry, 'worfy: sent "continue" after the Limits wait')
+    if (this.send(entry, session, text)) this.notice(entry, entry.limits.rateLimited ? `worfy: sent "continue" after the wait: ${RATE_LIMITED_WORDS}` : 'worfy: sent "continue" after the Limits wait')
   }
 
   /**

@@ -141,6 +141,27 @@ describe.runIf(WINDOWS && LINKS)('a symlink to an unreachable share, on Windows'
     }
   })
 
+  it('in place of the images folder after an image went to the trash: the refusal names no file, the entry stays, and no call names a path through the link', () => {
+    const file = `${'a'.repeat(32)}.png`
+    const images = join(dataDir, 'images')
+    mkdirSync(images)
+    writeFileSync(join(images, file), 'picture')
+    nodes.push({ id: 'pic', kind: 'image', x: 0, y: 0, w: 100, h: 50, data: { file, width: 100, height: 50, mime: 'image/png' } } as unknown as LayoutNode)
+    const store = trash()
+    const entry = store.put(PROJECT, 'pic')
+    expect(entry.hasFiles).toBe(true)
+    removeTree(images)
+    symlinkSync(`${SHARE}\\images`, images, 'dir')
+    const counted = countFsCalls()
+    try {
+      expect(() => store.restore(PROJECT, entry.label)).toThrow(/^The images folder leads off this machine, or cannot be checked; the image is not put back$/)
+      expect(through(counted.calls, images)).toEqual([])
+      expect(readdirSync(join(dataDir, 'trash', entry.label)).sort()).toEqual([file, 'entry.json'])
+    } finally {
+      counted.restore()
+    }
+  })
+
   it('in place of the Cards folder when a Session starts: no folder is made through it, and the Session gets its canvas all the same', async () => {
     const cards = join(dataDir, 'cards')
     rmdirSync(cards)

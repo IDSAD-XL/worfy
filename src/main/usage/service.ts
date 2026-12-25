@@ -15,8 +15,8 @@
 //   lines for the cache losses, and `run-stopped.actual`. A Run that is over is kept in memory by its Journal's size and
 //   modification time;
 // - the responses of the other folders of the Claude home (readOtherProjectsUsage of other-projects.ts), but those of
-//   `exclude`: the Assistant's Sessions, which usage.json counts (they run with no transcript, and stay out if one
-//   ever comes);
+//   `exclude`: the Assistant's Sessions, which usage.json counts (the Session of its Chat keeps a transcript); the
+//   Project's own transcripts leave them out too, when its folder holds worfy's data folder;
 // - the Codex responses worfy saw live (live.ts): Codex's history has sums with no time, so they are the only ones;
 // - the Assistant's calls of `<WORFY_DATA_DIR>/assistant/usage.json`, a call of a wake at the time of its wake
 //   (countedAt of src/shared/assistant/budget.ts), as the Assistant's own screen counts it;
@@ -90,8 +90,8 @@ export interface LedgerServiceOptions {
   canvas: (projectId: string) => Promise<readonly LedgerCanvasSession[]>
   /** Whether Autopilot works on this Epic of the Project now (running or waiting, not stopped). */
   running: (projectId: string, epic: string) => boolean
-  /** The folders whose Sessions usage.json counts (the Assistant's): their transcripts are not read. */
-  exclude?: readonly string[]
+  /** The folders whose Sessions usage.json counts (the Assistant's): their transcripts are not read. Asked at each question. */
+  exclude?: () => readonly string[]
   /**
    * The Bindings on the Canvas of these Sessions of the Project and of their Subagents (canvasBindings); none by
    * default. A response neither a Run nor Work track places on a Ticket goes to its Binding's.
@@ -339,7 +339,7 @@ export class LedgerService {
       over: [],
       live,
       codex,
-      exclude: this.options.exclude ?? [],
+      exclude: this.options.exclude?.() ?? [],
       homes: window.homes,
       bindings: [],
     }
@@ -367,7 +367,7 @@ export class LedgerService {
     const window = await this.accountWindow(projectId)
     const [canvas, limits, assistant] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant])
     const platform = this.options.platform ?? process.platform
-    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [], homes: window.homes })
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude?.() ?? [], homes: window.homes })
   }
 
   /**

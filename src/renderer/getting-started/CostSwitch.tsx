@@ -2,6 +2,7 @@ import { useId, useState, type CSSProperties } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { DemoCost } from '../../shared/ipc/getting-started'
 import { invoke } from '../ipc'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { acceptGettingStarted } from './store'
 
 /**
@@ -19,15 +20,14 @@ const COST_OPTIONS: readonly { cost: DemoCost; text: string }[] = [
 ]
 
 const styles = {
-  group: { margin: '6px 0 0', padding: 0, border: 0, minWidth: 0 },
-  legend: { padding: 0, fontSize: 'var(--text-11)', lineHeight: '14px', fontWeight: 600, color: 'var(--text-muted)' },
-  row: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, fontSize: 'var(--text-12)', lineHeight: '16px', color: 'var(--text)' },
-  radio: { margin: 0, accentColor: 'var(--accent)' },
+  group: { margin: '4px 0 0', minWidth: 0 },
+  label: { display: 'block', fontSize: 'var(--text-11)', lineHeight: '14px', fontWeight: 600, color: 'var(--text-muted)' },
+  options: { display: 'flex', flexDirection: 'column', margin: '-2px 0' },
   error: { margin: '4px 0 0', fontSize: 'var(--text-12)', lineHeight: '16px', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
 export default function CostSwitch({ cost }: { cost: DemoCost }) {
-  const name = useId()
+  const label = useId()
   /** The pick on its way to main: shown until main answers. */
   const [pending, setPending] = useState<DemoCost | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -41,29 +41,23 @@ export default function CostSwitch({ cost }: { cost: DemoCost }) {
     else acceptGettingStarted(result.value)
   }
 
-  const shown = pending ?? cost
   return (
-    <fieldset style={styles.group} data-testid="getting-started-cost" data-cost={cost}>
-      <legend style={styles.legend}>{COST_LABEL}</legend>
-      {COST_OPTIONS.map((option) => (
-        <label key={option.cost} style={styles.row}>
-          <input
-            type="radio"
-            name={name}
-            value={option.cost}
-            style={styles.radio}
-            checked={shown === option.cost}
-            disabled={pending !== null}
-            onChange={() => void pick(option.cost)}
-          />
-          {option.text}
-        </label>
-      ))}
+    <div style={styles.group} data-testid="getting-started-cost" data-cost={cost}>
+      <span id={label} style={styles.label}>
+        {COST_LABEL}
+      </span>
+      <RadioGroup aria-labelledby={label} style={styles.options} value={pending ?? cost} onValueChange={(next) => void pick(next)}>
+        {COST_OPTIONS.map((option) => (
+          <RadioOption key={option.cost} value={option.cost} disabled={pending !== null}>
+            {option.text}
+          </RadioOption>
+        ))}
+      </RadioGroup>
       {error !== null ? (
         <p role="alert" style={styles.error}>
           {error}
         </p>
       ) : null}
-    </fieldset>
+    </div>
   )
 }

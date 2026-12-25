@@ -730,6 +730,30 @@ describe('the selection toolbar, the Command palette and Focus mode', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Session “Fix the login” has a running Session; close it before deleting the Node')
   })
 
+  it.each([
+    ['its name', { name: 'Fix the login' }, { title: 'Fix the login' }],
+    ['nothing when it has none: not the id its Node shows', {}, {}],
+  ])('Delete of a Session sends main %s', async (_what, named, title) => {
+    const node = { ...TAGGED, id: 'session:s1', kind: 'session', data: { origin: 'external', source: 'terminal', sessionId: 'S-none-1234', cwd: '/repos/shop', ...named } } as unknown as LayoutNode
+    await windowOn(M, false, {
+      'layout.get': { projectId: PROJECT, layout: { version: 1, nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
+      'browser.control.list': { controls: [] },
+      'trash.put': new Error('trash.put failed: refused'),
+    })
+    const invoke = vi.spyOn((globalThis as unknown as { worfy: WorfyBridge }).worfy, 'invoke')
+    const toolbar = await import('../../src/renderer/canvas/overlays/SelectionToolbar')
+    const { screenId } = await import('../../src/renderer/canvas/screen')
+    render(
+      <ReactFlowProvider>
+        <toolbar.DeleteSection nodes={[node]} />
+      </ReactFlowProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await screen.findByRole('alert')
+    const inputs = invoke.mock.calls.map(([, input]) => input as { channel?: string; input?: unknown } | undefined).filter((call) => call?.channel === 'trash.put')
+    expect(inputs.map((call) => call?.input)).toEqual([{ projectId: PROJECT, nodeId: 'session:s1', screen: screenId(), ...title }])
+  })
+
   it('read-only: "Show family" stays active beside the inactive Pin — it only moves the camera', async () => {
     await windowOn(M, true)
     const toolbar = await import('../../src/renderer/canvas/overlays/SelectionToolbar')

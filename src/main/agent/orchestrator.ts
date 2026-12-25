@@ -72,6 +72,10 @@
 // holds another sign-in since) is not resumed: the Orchestrator starts a new session, exactly as on another Vendor, and
 // the Node keeps the old session, its account and its cost until the new session's first init.
 //
+// `/clear` begins another conversation in the same Session, and the user bound the Node, which stays: its manual Binding
+// goes along with it, as on a Session Node (deps.bindings; worfy-polish ticket 423). A Session started anew — "New
+// Orchestrator Session", Autopilot's next Wave, another Vendor or account — begins without the Binding of the one before.
+//
 // The status block the Node shows (worfy-adaptive-rules ticket 14): the app builds it
 // (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
 // Subagents, background tasks and turns — after each such event, for either Vendor alike; the block of the model's
@@ -94,6 +98,7 @@ import type { LayoutNode, LayoutOpInput, LayoutState } from '../../shared/layout
 import { continuedSessionAccount, readSessionAccount, sameSessionAccount, sessionAccountPatch, type SessionAccount } from '../../shared/vendors/account'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import { UNNAMED_VENDOR, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import type { BindingStore } from '../layout/bindings'
 import { placeNewNode } from '../layout/place'
 import type { HarnessHooksPart } from '../vendors/harness-hooks'
 import type { SetAside } from './live-sessions'
@@ -177,6 +182,8 @@ export interface OrchestratorDeps {
     read(projectId: string, nodeId: string): SessionSettings | undefined
     write(projectId: string, nodeId: string, settings: SessionSettings): void
   }
+  /** The stored Bindings (BindingStore): the manual one of the Node follows it over `/clear`. Absent: none is copied. */
+  bindings?: Pick<BindingStore, 'carryManual'>
   /**
    * The Project's Vendor (its settings' `defaultVendor`, worfy-multi-vendor ticket 37), asked when the
    * Orchestrator starts. Absent, undefined or throwing: Claude Code.
@@ -993,6 +1000,9 @@ export class Orchestrators {
         }
         run.initSeen = true
         if (event.sdkSessionId !== entry.savedSessionId) {
+          // `/clear`: a Session started anew has no saved id, or took the branch above. Before the Node names the new
+          // conversation, so it is never seen, or left by a crash, without its Binding.
+          if (entry.savedSessionId !== null) this.carryBinding(entry, entry.savedSessionId, event.sdkSessionId)
           entry.savedSessionId = event.sdkSessionId
           this.patch(entry, { sessionId: event.sdkSessionId, ...this.accountRecord(entry) })
         } else {
@@ -1255,6 +1265,16 @@ export class Orchestrators {
     const created = after.layout.nodes.find((node) => node.kind === ORCHESTRATOR_KIND)
     if (!created) throw new Error(`the Orchestrator Node of ${projectId} was not created`)
     return created
+  }
+
+  /** Copies the manual Binding of the Node's conversation `from` to `to`, which `/clear` began after it. */
+  private carryBinding(entry: Entry, from: string, to: string): void {
+    try {
+      this.deps.bindings?.carryManual(entry.projectId, from, to)
+    } catch (error) {
+      // The Session goes on; only the Node's new conversation is not bound.
+      console.warn(`[orchestrator] could not keep the manual Binding of ${entry.nodeId} for its new conversation`, error)
+    }
   }
 
   private saveSettings(entry: Entry, settings: SessionSettings): void {

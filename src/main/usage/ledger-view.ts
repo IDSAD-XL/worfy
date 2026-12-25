@@ -169,9 +169,9 @@ function calibrationOf(estimate: ShareEstimate | NoShareEstimate, unreadable: nu
 }
 
 /** The Project's transcripts over a period: the Claude Code part, with the Codex part when one is given. */
-async function projectRead(question: { root: string; now: number; canvas: readonly CanvasSession[] }, period: Period, transcripts: LedgerTranscripts, codex: ClaudePart | null): Promise<ProjectTranscripts> {
+async function projectRead(question: { root: string; now: number; canvas: readonly CanvasSession[]; exclude: readonly string[] }, period: Period, transcripts: LedgerTranscripts, codex: ClaudePart | null): Promise<ProjectTranscripts> {
   const canvas = question.canvas.map(({ id, title, hidden }) => ({ id, title, hidden }))
-  return withCodexPart(await transcripts.claude({ root: question.root, period, now: iso(question.now), canvas }), codex)
+  return withCodexPart(await transcripts.claude({ root: question.root, period, now: iso(question.now), canvas, exclude: question.exclude }), codex)
 }
 
 /** The scope's responses and the facts they are placed by. */

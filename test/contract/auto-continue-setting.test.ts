@@ -367,6 +367,8 @@ describe('the wait of the Orchestrator and its buttons (worfy-retry ticket 07)',
     expect(await call('autoContinue.wait', { projectId: ALPHA })).toMatchObject({ ok: true, value: { window: 'weekly' } })
     s.run.set(ALPHA, { kind: 'limits', window: null, until: AT + 30 * MINUTE })
     expect(await call('autoContinue.wait', { projectId: ALPHA })).toEqual({ ok: true, value: { kind: 'limits', window: null, at: AT + 30 * MINUTE, source: 'run' } })
+    s.run.set(ALPHA, { kind: 'limits', window: null, until: AT + 30 * MINUTE, rateLimited: true })
+    expect(await call('autoContinue.wait', { projectId: ALPHA })).toEqual({ ok: true, value: { kind: 'limits', window: null, rateLimited: true, at: AT + 30 * MINUTE, source: 'run' } })
     expect(await call('autoContinue.wait', { projectId: BETA })).toEqual({ ok: true, value: null })
     expect(await call('autoContinue.wait', { projectId: STRANGER })).toMatchObject({ ok: false, error: expect.stringMatching(/not a Project of this Machine/u) })
   })

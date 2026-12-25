@@ -19,6 +19,7 @@
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitsState } from '../../../shared/agent/limits'
 import type { SessionLimitsWait } from '../../../shared/assistant/actions'
+import { RATE_LIMITED_WORDS } from '../../../shared/autopilot/resume-at'
 import { clockText } from '../../agent/orchestrator-continue'
 import type { EventSink } from '../../agent/session/types'
 import { observeSessionLimits } from '../../agent/limits'
@@ -164,7 +165,8 @@ export class LimitsWaits {
     entry.wait.wait(plan.at, () => this.tell(sessionId))
     this.tell(sessionId)
     const at = clockText(plan.at, this.now())
-    this.notice(sessionId, plan.kind === 'at' ? `worfy: waiting for the Limits, they reset at ${at}` : `worfy: waiting for the Limits, no reset time reported, next try at ${at}`)
+    const why = entry.wait.rateLimited ? RATE_LIMITED_WORDS : 'waiting for the Limits, no reset time reported'
+    this.notice(sessionId, plan.kind === 'at' ? `worfy: waiting for the Limits, they reset at ${at}` : `worfy: ${why}, next try at ${at}`)
   }
 
   /** No wait goes on, and the next refusal starts a new one; the listeners hear of it if one went on. */

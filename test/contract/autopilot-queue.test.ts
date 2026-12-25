@@ -28,6 +28,7 @@ import {
   QUEUE_SIZE_MESSAGE,
   QUEUE_TICKETS_MESSAGE,
   queueFirstMessage,
+  ENDING_MESSAGE,
   queueRefusals,
   RunningElsewhere,
   startQueue,
@@ -666,6 +667,37 @@ describe('a Run over a queue of Epics on the fake agent', () => {
       'wave-started beta 01,02',
       'wave-finished beta 01,02',
       'run-stopped beta no-ready-wave',
+    ])
+  })
+
+  it("editQueue during the gate queue's turn: an added and a removed Epic are refused with the reason, and the journal has no edit (worfy-polish ticket 419)", async () => {
+    // Alpha stops on a Ticket that waits for the team, so the whole run ends there and beta is never begun.
+    writeEpic('alpha', [
+      { num: 1, status: 'open' },
+      { num: 2, status: 'blocked — 2026-12-25', waits: 'team' },
+    ])
+    writeEpic('beta')
+    writeEpic('gamma')
+    const h = harness({ gateQueue: '/worfy:gate-queue' })
+    const answers: Promise<unknown>[] = []
+    h.registry.observe((_sessionId, event) => {
+      if (event.type !== 'prompt' || event.text !== '/worfy:gate-queue' || answers.length > 0) return
+      for (const edit of [{ add: 'gamma' }, { remove: 'beta' }]) answers.push(h.autopilot.editQueue(PROJECT, edit).catch((error: unknown) => (error as Error).message))
+    })
+    await h.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
+    await h.stopped()
+    expect(await Promise.all(answers)).toEqual([ENDING_MESSAGE, ENDING_MESSAGE])
+    expect(ENDING_MESSAGE).toContain('Start Autopilot again once it has stopped')
+    expect((await h.story()).slice(1)).toEqual([
+      ['wave-started', 'alpha', '01'],
+      ['wave-finished', 'alpha', '01'],
+      ['gate-queue', 'alpha', null],
+      ['gate-queue-finished', 'alpha', null],
+      ['run-stopped', 'alpha', 'blocked-tickets'],
+    ])
+    expect(h.autopilot.state(PROJECT).queue).toEqual([
+      { epic: 'alpha', status: 'running' },
+      { epic: 'beta', status: 'next' },
     ])
   })
 

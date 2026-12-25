@@ -24,6 +24,13 @@ import { readPipelineProfile } from '../../workflow/profile'
 /** How often a Session in a turn looks whether it went quiet: once a minute, so `quiet` goes out at most that often. */
 export const QUIET_LOOK_MS = 60_000
 
+/**
+ * A look that comes this long after the one before it, or after the last sign of life, tells that the computer slept
+ * between them (worfy-polish ticket 420): one whole look is missing. A main process that was busy for seconds stays
+ * far below it. Not powerMonitor's `resume`: on waking, an overdue timer may run before that event comes.
+ */
+export const SLEEP_GAP_MS = 2 * QUIET_LOOK_MS
+
 /** Where the signs of life outside the agent's events are looked for. */
 export interface QuietPlace {
   /** The Session's folder: the worktree whose gate counts, and the root of the Profile. */
@@ -43,6 +50,8 @@ export interface QuietWatch {
   markMs: number
   /** How often a Session in a turn looks. */
   lookMs: number
+  /** After how long without a look the computer slept meanwhile (SLEEP_GAP_MS). */
+  sleepMs: number
   now: () => number
   /** The signs of life outside the agent's events; never rejects. */
   outside: (place: QuietPlace) => Promise<OutsideSigns>
@@ -50,7 +59,7 @@ export interface QuietWatch {
 
 /** The app's watch, one per Session: the Profile's e2e lock is read once, at the first look that needs it. */
 export function defaultQuietWatch(): QuietWatch {
-  return { markMs: QUIET_MARK_MS, lookMs: QUIET_LOOK_MS, now: () => Date.now(), outside: outsideSignsReader() }
+  return { markMs: QUIET_MARK_MS, lookMs: QUIET_LOOK_MS, sleepMs: SLEEP_GAP_MS, now: () => Date.now(), outside: outsideSignsReader() }
 }
 
 /**

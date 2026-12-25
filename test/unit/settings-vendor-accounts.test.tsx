@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../src/shared/ipc/vendors'
 import type { VendorAccount } from '../../src/shared/vendors/account'
+import { isTicked } from './own-fields'
 
 const opened = vi.hoisted(() => [] as string[])
 vi.mock('../../src/renderer/settings/sign-in-terminal', () => ({
@@ -268,9 +269,9 @@ describe('Add account, opened through its hook', () => {
     expect((firstLabel as HTMLInputElement).value).toBe('Default')
     fireEvent.click(within(flow).getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(within(flow).getByTestId('vendor-add-account-new-folder').textContent).toBe('New folder: /home/someone/.claude-work'))
-    expect((within(flow).getByRole('radio', { name: /New folder/u }) as HTMLInputElement).checked).toBe(true)
-    const copy = within(flow).getByRole('checkbox', { name: 'Copy settings from "Default"' }) as HTMLInputElement
-    expect(copy.checked).toBe(true)
+    expect(isTicked(within(flow).getByRole('radio', { name: 'New folder' }))).toBe(true)
+    const copy = within(flow).getByRole('checkbox', { name: 'Copy settings from "Default"' })
+    expect(isTicked(copy)).toBe(true)
     fireEvent.click(within(flow).getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(callsOf(main, 'vendors.addAccount')).toEqual([{ vendor: 'claude', label: 'Work', firstLabel: 'Default', folder: { kind: 'new' }, copySettings: true }]))
     fireEvent.click(await within(flow).findByRole('button', { name: 'Open the Terminal' }))

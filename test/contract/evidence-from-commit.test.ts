@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
   session: {},
 }))
 
-const { createImageHandler, imageStatus, parseImageUrl } = await import('../../src/main/images/protocol')
+const { createImageHandler, differsOnDisk, imageStatus, parseImageUrl } = await import('../../src/main/images/protocol')
 const { evidenceGit, evidenceGitEnv, evidenceImageStore, readBlob } = await import('../../src/main/images/stores')
 const { fullLayout } = await import('../../src/main/workflow/folder')
 const { refTree, resolveSource, sourceView } = await import('../../src/main/workflow/main-ref')
@@ -159,6 +159,25 @@ describe('an Evidence file of a folder that lags behind main', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(await bytesOf(response)).toEqual(PNG)
     expect(await imageStatus(handle, shot)).toBe('ok')
+  })
+
+  it('tells whether the folder has another file at the path than the commit shown (worfy-polish ticket 415)', async () => {
+    const { shot, clip } = await addressesFromMain()
+    const onDisk = join(root, '.scratch', 'demo', 'evidence', '04-shot.png')
+    // Not in the folder at all: opening it says so by itself.
+    expect(await differsOnDisk(handle, shot)).toBe(false)
+    // The same number of bytes, other ones.
+    write(onDisk, DISK_PNG)
+    expect(DISK_PNG).toHaveLength(PNG.length)
+    expect(await differsOnDisk(handle, shot)).toBe(true)
+    write(onDisk, PNG)
+    expect(await differsOnDisk(handle, shot)).toBe(false)
+    // Over the 8 MB served: not the file of the commit, which is.
+    write(join(root, '.scratch', 'demo', 'evidence', '04-clip.webm'), Buffer.alloc(8 * 1024 * 1024 + 1))
+    expect(await differsOnDisk(handle, clip)).toBe(true)
+    // Nothing of a commit was shown: an address without one, a commit without the file.
+    expect(await differsOnDisk(handle, evidenceFileAt(DEMO, 'demo/evidence/04-shot.png', null)!)).toBe(false)
+    expect(await differsOnDisk(handle, evidenceFileAt(DEMO, 'demo/evidence/04-shot.png', 'f'.repeat(40))!)).toBe(false)
   })
 
   it('reads git objects through git processes and writes nothing into the repository', async () => {

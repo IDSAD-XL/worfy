@@ -128,7 +128,7 @@ The rows, top to bottom:
 
 1. The **Waits** lane: the waits of the run, one bar each, named by cause: `Limits`, `Limits budget`, `Start window`,
    `Background tasks`, `Gate queue`, `Other Machine`, `Retry after an API error` (from `turn-retry` to `resumed`, or
-   to the `limits-hit` that takes it over) or `Orchestrator busy` (a run accepted while the Orchestrator was busy, from
+   to the `limits-hit` that takes it over; the wait after a passing 429 of the API too, with the reason `rate limited`) or `Orchestrator busy` (a run accepted while the Orchestrator was busy, from
    `orchestrator-busy` to `orchestrator-free`, or to the stop of a run cancelled while it waited; its reason is
    `turn`, `N queued` and the Orchestrator's tasks by name) or `restart (<cause>)`: worfy went away under a run that
    was then continued, from `run-suspended` (after a crash, which writes none, from the journal's last line before)

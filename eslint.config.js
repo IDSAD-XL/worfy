@@ -83,30 +83,6 @@ const BASE_UI_ONLY_IN_KIT = 'Base UI is imported only under src/renderer/theme/k
 // One plugin object for the local rules: flat config refuses a plugin name defined twice.
 const worfy = { rules: { 'process-boundary': processBoundary, 'no-cyrillic': noCyrillic, 'effect-cleanup': effectCleanup, 'own-fields': ownFields } }
 
-// The files of the renderer that still draw a native select, checkbox or radio (worfy-polish ticket 363). No file is
-// added here: ticket 365 moves these to the own fields and takes the list away. test/unit/own-fields-rule.test.ts
-// refuses a line whose file has none left.
-const NATIVE_FIELDS_LEFT = [
-  'src/renderer/autopilot/QueueList.tsx',
-  'src/renderer/browser/BrowserProfiles.tsx',
-  'src/renderer/canvas/nodes/BrowserSidebar.tsx',
-  'src/renderer/changes/ScopeBar.tsx',
-  'src/renderer/epic-overview/MaterialsTab.tsx',
-  'src/renderer/flight-recorder/RunHistoryView.tsx',
-  'src/renderer/getting-started/CostSwitch.tsx',
-  'src/renderer/pr-review/ReviewMode.tsx',
-  'src/renderer/projects/ConnectProject.tsx',
-  'src/renderer/projects/FolderBrowser.tsx',
-  'src/renderer/projects/GithubAccount.tsx',
-  'src/renderer/projects/ProjectAccount.tsx',
-  'src/renderer/results/Library.tsx',
-  'src/renderer/schedules/ScheduleEditor.tsx',
-  'src/renderer/session/HabitsChip.tsx',
-  'src/renderer/session/MaskingSheet.tsx',
-  'src/renderer/session/composer/Masking.tsx',
-  'src/renderer/settings/VendorsSection.tsx',
-]
-
 export default defineConfig(
   {
     // .claude/worktrees/ holds other tickets' checkouts: never lint them from here.
@@ -149,7 +125,7 @@ export default defineConfig(
   {
     // The renderer draws its own Select, Checkbox and RadioGroup (ADR-0106, Amendments); src/renderer/theme holds them.
     files: ['src/renderer/**/*.{ts,tsx}'],
-    ignores: ['src/renderer/theme/**', ...NATIVE_FIELDS_LEFT],
+    ignores: ['src/renderer/theme/**'],
     plugins: { worfy },
     rules: { 'worfy/own-fields': 'error' },
   },

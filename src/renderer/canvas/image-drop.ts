@@ -4,7 +4,7 @@
 // the Canvas's LayoutOps, so ⌘Z takes it away again. No React here: overlays/ImageDrop.tsx listens
 // to the window and calls addImages().
 import { CANVAS_IMAGE_LIMIT_BYTES, canvasImageTooLarge, IMAGE_NODE_KIND, type CanvasImageResult } from '../../shared/ipc/canvas-images'
-import type { IpcResult } from '../../shared/ipc/channels'
+import { shownReason, type IpcResult } from '../../shared/ipc/channels'
 import { base64Of } from '../session/attach-files'
 import { grouped } from './history'
 import type { LayoutOps } from './layout-ops'
@@ -64,7 +64,7 @@ export async function addImages(files: readonly File[], at: { x: number; y: numb
       }
       const answer = await deps.store({ projectId: deps.projectId, name, data })
       if (!answer.ok) {
-        deps.refuse(`${name} could not be added: ${answer.error}`)
+        deps.refuse(`${name} could not be added: ${shownReason('canvasImage.add', answer.error)}`)
         continue
       }
       if (!answer.value.ok) {

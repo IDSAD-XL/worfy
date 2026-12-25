@@ -241,7 +241,7 @@ function autopilotEntry(projectId: string, project: string, state: AutopilotStat
     record: (say) => ({ kind: 'autopilot run', project, epic: say(state.epic, DIGEST_LINE_MAX), state: words, ...more }),
   })
   if (state.status !== 'stopped') {
-    const words = state.stopping ? 'finishes its last Tickets and stops' : state.status === 'waiting' ? `waits for ${WAITS_FOR[state.waitingFor ?? 'limits']}` : 'runs now'
+    const words = state.stopping ? 'finishes its last Tickets and stops' : state.status === 'waiting' ? `waits for ${WAITS_FOR[state.rateLimited === true ? 'retry' : (state.waitingFor ?? 'limits')]}` : 'runs now'
     return made(RANK.works, now, null, words, { wave: state.wave })
   }
   if (state.cutOff !== undefined) {

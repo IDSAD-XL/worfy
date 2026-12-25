@@ -3,6 +3,7 @@
 // serves every Canvas.
 import { createContext, useContext, useEffect, useState } from 'react'
 import { create } from 'zustand'
+import { shownReason } from '../../shared/ipc/channels'
 import type { LayoutChangeEvent } from '../../shared/ipc/layout'
 import { EMPTY_LAYOUT, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { readSessionNodeData, readWorfySessionNodeData, SESSION_KIND, worfySessionTitle } from '../claude-home/session-nodes'
@@ -83,7 +84,7 @@ export function useLayout(projectId: string): UseLayout {
       if (result.ok) acceptLayoutState(result.value)
       else {
         console.error('layout.get failed:', result.error)
-        setError({ projectId, message: result.error })
+        setError({ projectId, message: shownReason('layout.get', result.error) })
       }
     })
     return () => {
@@ -94,7 +95,7 @@ export function useLayout(projectId: string): UseLayout {
   return { state, error: error?.projectId === projectId ? error.message : undefined }
 }
 
-/** Sends one operation; resolves to the error text when main refused it. */
+/** Sends one operation; resolves to the reason when main refused it, without the channel's name. */
 export async function applyLayoutOp(projectId: string, op: LayoutOpInput): Promise<string | undefined> {
   const answer = await sendLayoutOp(projectId, op)
   return typeof answer === 'string' ? answer : undefined
@@ -102,7 +103,8 @@ export async function applyLayoutOp(projectId: string, op: LayoutOpInput): Promi
 
 /**
  * Sends one operation, with the screen it comes from when it is a recorded gesture or its undo
- * (screen.ts); resolves to the error text when main refused it, else to the Layout's revision after it.
+ * (screen.ts); resolves to the reason when main refused it, else to the Layout's revision after it.
+ * The reason goes to a person, so it is without the channel's name; the console has main's whole answer.
  * On the screen of a Linked machine that shares its Projects read-only (worfy-link ticket 25) nothing
  * is sent: the answer is the read-only hint, which main would refuse with anyway.
  */
@@ -115,7 +117,7 @@ export async function sendLayoutOp(projectId: string, op: LayoutOpInput, screen?
     return { revision: result.value.revision }
   }
   console.error(`layout.apply ${op.op} failed:`, result.error)
-  return result.error
+  return shownReason('layout.apply', result.error)
 }
 
 /** What the Canvas adds to a screen channel: its own answer to a refusal, and its Layout before main's first answer. */
@@ -147,17 +149,26 @@ export function screenChannel(projectId: string, { onRefused, fallback }: Screen
   }
 }
 
+const pathOf = (projectId: string): string | undefined => projectsNow()?.projects.find(({ id }) => id === projectId)?.path
+
 /** The title a Session Node shows (nodes/SessionNode.tsx); null for a Node of another kind. */
 function sessionTitle(projectId: string, node: LayoutNode): string | null {
-  const root = projectsNow()?.projects.find(({ id }) => id === projectId)?.path
+  const session = readWorfySessionNodeData(node.data) ?? readSessionNodeData(node.data)
+  if (node.kind !== SESSION_KIND || session === null || pathOf(projectId) === undefined) return null
+  return sessionName(projectId, node) ?? worfySessionTitle(session.sessionId, [])
+}
+
+/** The name in that title, which the Trash keeps; null where the title is "New session" or the id of a Session without a name. */
+export function sessionName(projectId: string, node: LayoutNode): string | null {
+  const root = pathOf(projectId)
   if (node.kind !== SESSION_KIND || root === undefined) return null
   const { live, history } = claudeHomeNow(root)
   const own = readWorfySessionNodeData(node.data)
-  if (own !== null) return worfySessionTitle(own.sessionId, history)
+  if (own !== null) return history.find(({ sessionId }) => sessionId === own.sessionId)?.title ?? null
   const outside = readSessionNodeData(node.data)
   if (outside === null) return null
   const same = ({ sessionId }: { sessionId: string }): boolean => sessionId === outside.sessionId
-  return live?.find(same)?.name ?? history.find(same)?.title ?? outside.name ?? worfySessionTitle(outside.sessionId, [])
+  return live?.find(same)?.name ?? history.find(same)?.title ?? outside.name ?? null
 }
 
 /** The Layout of a Project as main last sent it, or undefined before main has answered. */

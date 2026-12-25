@@ -8,7 +8,7 @@
 // transcript — and Haiku 5.5 by its id (HAIKU_MODEL_ID) at low effort. Haiku 5.5 cannot run without thinking, so no
 // thinking switch is sent (worfy-polish 135). The narrator is not a Session, so it is not bound by
 // isSelectableModel (Sessions never run on haiku). Its folder is the empty <WORFY_DATA_DIR>/narrator, outside
-// every Project, so no Node is ever made for it. CLAUDE_CODE_MAX_OUTPUT_TOKENS caps the answer, thinking included.
+// every Project, so no Node is ever made for it. `@path` in what it is sent stays plain text (attachments.ts). CLAUDE_CODE_MAX_OUTPUT_TOKENS caps the answer, thinking included.
 //
 // Under WORFY_AGENT=fake the requests go to the fake agent (src/main/agent/fake-query.ts), which plays
 // test/fixtures/agent-scripts/<WORFY_NARRATOR_SCRIPT or "narrator">.jsonl; WORFY_NARRATOR_FIRST_MS and
@@ -27,6 +27,7 @@ import { FakeReleases, fakeQueryFactory } from '../../agent/fake-query'
 import { NARRATOR_SYSTEM_PROMPT, type NarratorAsk, type NarratorCadence } from '../../agent/narrator'
 import type { QueryFactory } from '../../agent/session'
 import { noteOneTurnResult } from '../../agent/turn-cost'
+import { PLAIN_PROMPT_ENV } from './attachments'
 import { oneMessage } from './one-shot'
 import { claudeExecutablePath, type RuntimeInfo } from './options'
 import { HAIKU_MODEL_ID } from './terminal-ai'
@@ -61,7 +62,7 @@ export interface NarratorOptionsInput extends HaikuWords {
 
 /** What one request — the narrator's, or the Assistant's for Summary (assistant-summary.ts) — starts Claude Code with. */
 export function narratorOptions(input: NarratorOptionsInput): Options {
-  const env = withoutApiKeys(input.env)
+  const env = { ...withoutApiKeys(input.env), ...PLAIN_PROMPT_ENV }
   for (const key of API_KEY_VARS) delete env[key]
   env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(input.maxOutputTokens ?? NARRATOR_MAX_OUTPUT_TOKENS)
   const executable = claudeExecutablePath(input.runtime)

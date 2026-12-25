@@ -4,8 +4,8 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { ITEM_LINE_MAX, ITEM_WHOLE_MAX, OPEN_STATES, type AttentionEvent, type AttentionSubject } from '../../../shared/assistant/attention'
-import type { AgentEvent } from '../../../shared/agent/events'
+import { ITEM_LINE_MAX, ITEM_WHOLE_MAX, OPEN_STATES, type AttentionEvent, type AttentionItem, type AttentionSubject } from '../../../shared/assistant/attention'
+import type { AgentEvent, OpenRequestEvent } from '../../../shared/agent/events'
 import type { LimitsState } from '../../../shared/agent/limits'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../../shared/autopilot/cycle'
 import type { JournalEvent } from '../../../shared/autopilot/journal'
@@ -14,9 +14,9 @@ import { PR_INBOX_GROUP_TITLES, PR_NEED_YOU, type PrInboxSnapshot } from '../../
 import { ticketKey, type Ticket, type WorkflowDelta, type WorkflowModel } from '../../../shared/workflow/types'
 import { projectOfFolder } from '../../projects/project-of-folder'
 import { waitBody, waitKey, waitsForPerson } from '../../workflow/waits-notify'
-import type { AttentionCore } from './attention-core'
+import type { AttentionCore, Verdict } from './attention-core'
 
-type Core = Pick<AttentionCore, 'ingest' | 'resolve' | 'resolveGone' | 'expect' | 'batch' | 'items'>
+type Core = Pick<AttentionCore, 'ingest' | 'resolve' | 'review' | 'resolveGone' | 'expect' | 'batch' | 'items'>
 
 /**
  * How long a Session may stay silent after the end of its turn before it waits for the user: 15 minutes, the
@@ -62,12 +62,32 @@ export function projectOfPath(projects: readonly { id: string; path: string }[],
 /** The text of an item: one line for the list, and the whole of it when the line is cut (attentionItemSchema, `whole`). */
 const lineOf = (text: string): Pick<AttentionEvent, 'text' | 'whole'> => (text.length > ITEM_LINE_MAX ? { text: `${text.slice(0, ITEM_LINE_MAX - 1)}…`, whole: text.slice(0, ITEM_WHOLE_MAX) } : { text })
 
+/** What a live Session says of itself (src/main/agent/session.ts). */
+export interface LiveSession {
+  openRequests(): OpenRequestEvent[]
+  controls(): { quietSince: number | null }
+}
+
+const isAsk = (kind: string): boolean => kind === 'question' || kind === 'permission'
+
+/** What an item says. */
+type Said = Pick<AttentionEvent, 'kind' | 'revision' | 'text' | 'whole'>
+
+const askOf = (request: OpenRequestEvent): Said =>
+  request.type === 'question_request'
+    ? { kind: 'question', revision: request.requestId, ...lineOf(`Asks: ${request.questions[0]?.question ?? ''}`) }
+    : { kind: 'permission', revision: request.requestId, ...lineOf(`Needs permission: ${request.toolName}`) }
+
 /**
  * The events of the Sessions worfy runs (SessionRegistry.observe): a question, a permission request, an error, the end
  * of a turn, a `quiet` turn. The end of a turn names the condition «nothing since for SESSION_WAIT_MS»; a prompt of the
  * person or an answer to a request closes the Session's items. `waitMs` is read at each end of a turn. The Session of a
  * scheduled run (`scheduled`, worfy-schedules ticket 06) gives none while the run drives it: the run raises its own
  * `schedule` items (scheduleAttention), and its Done is no item at all.
+ *
+ * A request of a Subagent in the background outlives the turn (worfy-polish ticket 417). What still waits, and whether
+ * the turn is still quiet, the Session itself says (`live`): while a request is open its item stands, beside the one of
+ * the turn, and tells of one that is open; the item of a quiet turn stands until the turn shows life.
  */
 export function sessionAttention(
   core: Core,
@@ -76,34 +96,69 @@ export function sessionAttention(
   departing: () => boolean = () => false,
   waitMs: () => number = () => SESSION_WAIT_MS,
   scheduled: (sessionId: string) => boolean = () => false,
+  live: (sessionId: string) => LiveSession | undefined = () => undefined,
 ): (sessionId: string, event: AgentEvent) => void {
   const projects = new Map<string, string | null>()
+  /** The item each request went into, until it ends: a dismissed one takes its requests with it. Whether it is open, the Session says. */
+  const askedIn = new Map<string, string>()
+  /** The Sessions whose quiet turn was told of: after a sleep the Session tells it again, with a later time. */
+  const toldQuiet = new Set<string>()
   return (sessionId, event) => {
+    if (event.type === 'permission_resolved' || event.type === 'question_resolved') askedIn.delete(event.requestId)
+    if (event.type === 'quiet' && event.quietSince === null) toldQuiet.delete(sessionId)
     // worfy quits (SessionRegistry.depart, then haltAll closes every Session): what the Sessions send now is the quit,
     // not news. Their items stay open and their conditions armed; the Sessions go on after the start (ADR-0108).
     if (departing()) return
     // The Project of a Session is still learned and renamed below: a person may lead it once the run ends.
     if (scheduled(sessionId) && event.type !== 'init' && event.type !== 'renamed' && !(event.type === 'state' && event.state === 'closed')) return
-    if (event.type === 'init') {
-      projects.set(sessionId, projectOf(event.cwd))
-      return
-    }
     if (event.type === 'renamed') {
-      projects.set(sessionId, projects.get(event.from) ?? null)
+      const projectId = projects.get(event.from) ?? null
+      projects.set(sessionId, projectId)
       projects.delete(event.from)
+      // What comes from now on is of the new id. After /clear the requests are withdrawn next; one asked before a new
+      // Session had its real id is told anew at the `init`.
+      core.resolve(projectId, { kind: 'session', id: event.from, label: event.from })
+      for (const request of live(sessionId)?.openRequests() ?? []) askedIn.delete(request.requestId)
       return
     }
+    if (event.type === 'init') projects.set(sessionId, projectOf(event.cwd))
     const projectId = projects.get(sessionId) ?? null
     const subject: AttentionSubject = { kind: 'session', id: sessionId, label: sessionId }
     const at = event.at ?? now()
-    const take = (kind: string, revision: string, text: string): void => {
-      core.ingest({ source: 'session', id: `${sessionId}:${kind}`, revision, projectId, subject, kind, ...lineOf(text), at })
+    const quiet = (): boolean => (live(sessionId)?.controls().quietSince ?? null) !== null
+    /** The requests `item` was given that are still open, oldest first. */
+    const openOf = (item: AttentionItem): Said[] => (live(sessionId)?.openRequests() ?? []).filter((request) => askedIn.get(request.requestId) === item.id).map(askOf)
+    const ingest = (said: Said): AttentionItem | null =>
+      core.ingest(
+        { source: 'session', id: `${sessionId}:${said.kind}`, projectId, subject, ...said, at },
+        {
+          same: (item) => isAsk(item.kind) === isAsk(said.kind),
+          // An event of the turn goes into a dismissed item of a request; a request never into one of the turn the person put away.
+          apart: (item) => (isAsk(item.kind) ? item.state !== 'dismissed' && openOf(item).length > 0 : item.state === 'dismissed' || item.state === 'snoozed' || (item.kind === 'quiet' && quiet())),
+        },
+      )
+    const take = (kind: string, revision: string, text: string): void => void ingest({ kind, revision, ...lineOf(text) })
+    const ask = (request: OpenRequestEvent): void => {
+      const item = ingest(askOf(request))
+      if (item !== null) askedIn.set(request.requestId, item.id)
     }
+    /** An item of requests stays while one of them is open, and tells of the latest open one; `rest` judges the other items. */
+    const byOpen =
+      (rest: (item: AttentionItem) => Verdict) =>
+      (item: AttentionItem): Verdict =>
+        isAsk(item.kind) ? (openOf(item).at(-1) ?? 'close') : rest(item)
     switch (event.type) {
+      case 'init':
+        if (scheduled(sessionId)) return
+        // The Session of a scheduled run a person leads now may still wait for an answer, too.
+        for (const request of live(sessionId)?.openRequests() ?? []) if (!askedIn.has(request.requestId)) ask(request)
+        // What waited or was quiet when worfy quit went with that process. The message that resumes a Session does not
+        // close it: until this `init` the Session goes by an id of its own.
+        core.review(projectId, subject, byOpen((item) => (item.kind === 'quiet' && !quiet() ? 'close' : 'keep')))
+        return
       case 'question_request':
-        return take('question', event.requestId, `Asks: ${event.questions[0]?.question ?? ''}`)
       case 'permission_request':
-        return take('permission', event.requestId, `Needs permission: ${event.toolName}`)
+        return ask(event)
       case 'state':
         if (event.state === 'error') take('error', String(at), event.error ?? 'The Session stopped with an error')
         if (event.state === 'closed') {
@@ -113,7 +168,12 @@ export function sessionAttention(
         }
         return
       case 'quiet':
-        if (event.quietSince !== null) take('quiet', String(event.quietSince), 'The turn has gone quiet')
+        if (event.quietSince === null) core.review(projectId, subject, (item) => (item.kind === 'quiet' ? 'close' : 'keep'))
+        else if (!toldQuiet.has(sessionId)) {
+          // By the time of the event: a quiet held off for a while (the e2e lock) comes back with the same `quietSince`.
+          take('quiet', String(at), 'The turn has gone quiet')
+          toldQuiet.add(sessionId)
+        }
         return
       case 'result':
         if (event.interrupted) return
@@ -123,7 +183,9 @@ export function sessionAttention(
       case 'prompt':
       case 'permission_resolved':
       case 'question_resolved':
-        core.resolve(projectId, subject)
+        // Withdrawn — its turn, its Subagent or the agent ended — nobody answered: the rest of what waits stands.
+        if (event.type !== 'prompt' && (event.type === 'permission_resolved' ? event.decision : event.outcome) === 'cancelled') core.review(projectId, subject, byOpen(() => 'keep'))
+        else core.resolve(projectId, subject, byOpen((item) => (item.kind === 'quiet' ? 'keep' : 'close')))
         return
       default:
         return

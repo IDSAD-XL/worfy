@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../shared/masking/categories'
 import { invoke } from '../ipc'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { CATEGORY_LABELS, maskedPieces, type HeldPaste, type InputMasking } from './composer/masking-input'
 import './composer/masking.css'
@@ -152,11 +153,10 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
       <div className="w-masking__sheet-mid">
         <div className="w-masking__categories w-masking__sheet-side" role="group" aria-label="Categories of this paste">
           {CATEGORIES.filter((category) => counts.has(category)).map((category) => (
-            <label key={category} className="w-masking__category" data-testid={`masking-sheet-category-${category}`}>
-              <input type="checkbox" checked={on.has(category)} onChange={() => toggle(category)} />
+            <Checkbox key={category} className="w-masking__category" data-testid={`masking-sheet-category-${category}`} checked={on.has(category)} onCheckedChange={() => toggle(category)}>
               <span>{CATEGORY_LABELS[category]}</span>
               <span className="w-masking__count">{counts.get(category)}</span>
-            </label>
+            </Checkbox>
           ))}
           {shown !== null && counts.size === 0 ? <span className="w-masking__note">Nothing found</span> : null}
           {shown?.error != null ? (

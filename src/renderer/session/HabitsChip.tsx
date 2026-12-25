@@ -3,6 +3,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import { HABIT_TEXT_MAX, MAX_ENABLED, messageHabits, type Habit, type HabitScope, type HabitSource } from '../../shared/habits'
 import { invoke, subscribe, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { Popover } from '../theme/kit/Popover'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { SelectChevron } from '../theme/Select'
@@ -87,7 +88,7 @@ function HabitRow({ habit, unsent, write }: RowProps) {
   }
   return (
     <li className="w-habits__row" data-testid="habit-row" data-id={habit.id} data-enabled={habit.enabled ? 'true' : 'false'} data-unsent={unsent === null ? undefined : 'true'} title={unsent?.why}>
-      <input type="checkbox" className="w-habits__switch" checked={habit.enabled} aria-label={habit.enabled ? 'Turn off' : 'Turn on'} data-testid="habit-enabled" onChange={(event) => void write('habits.update', { enabled: event.target.checked })} />
+      <Checkbox checked={habit.enabled} aria-label={habit.enabled ? 'Turn off' : 'Turn on'} data-testid="habit-enabled" onCheckedChange={(enabled) => void write('habits.update', { enabled })} />
       <input
         type="text"
         className="w-habits__input"

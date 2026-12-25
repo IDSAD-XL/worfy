@@ -21,7 +21,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
-import { PermissionGate } from '../../src/main/agent/permissions'
+import { PermissionGate, UNKNOWN_AGENT } from '../../src/main/agent/permissions'
 import { Session, type SessionVendorParts } from '../../src/main/agent/session'
 import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { ATTENDED } from '../../src/main/agent/session-settings'
@@ -29,6 +29,8 @@ import { hasExited, within } from '../../src/main/agent/session/process'
 import type { AgentProcess, PermissionAsk, PermissionAsker, RefusalDetails, SessionHandle, SessionPart, SessionStart } from '../../src/main/vendors/session'
 import { OUTPUT_AFTER_EXIT_MS } from '../../src/main/vendors/codex/app-server'
 import { UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
+import { AttentionCore } from '../../src/main/assistant/core/attention-core'
+import { sessionAttention } from '../../src/main/assistant/core/sources'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexDriver } from '../../src/main/vendors/codex'
 import { CODEX_CAPABILITIES, codexCapabilities, codexRunnableModels } from '../../src/main/vendors/codex/capabilities'
@@ -890,6 +892,30 @@ describe('a Codex Session: approvals', () => {
     }
   })
 
+  it.each([
+    ['the main thread asks goes with its turn: only the end of the turn stands', 'approval-interrupt', 'item/commandExecution/requestApproval', ['Finished its turn'], []],
+    ["a Subagent asks waits on beside the end of the turn, as on Claude Code", 'subagent-approval', 'item/fileChange/requestApproval', [expect.stringMatching(/^Needs permission: /u), 'Finished its turn'], ['subagent']],
+  ])('the Assistant: the approval %s (worfy-polish ticket 417)', async (_case, script, asked, items, left) => {
+    const at = fake(script, { WORFY_TEST_INJECT_AFTER: asked, WORFY_TEST_INJECT: over('thr_fake_1', 'turn_1') })
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const core = new AttentionCore({ now: Date.now, store: { read: () => undefined, write: () => undefined }, projects: () => [] })
+    const kinds: string[] = []
+    const heard = sessionAttention(core, () => null, Date.now, undefined, undefined, undefined, () => session)
+    const session: Session = new Session(at.root, at.part, (id, event) => (kinds.push(event.type), heard(id, event)), () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Do it')
+      await eventually(() => kinds.includes('result') && session.state === 'idle', 'the turn over')
+      expect(kinds).toContain('permission_request')
+      expect(session.openRequests()).toHaveLength(left.length)
+      expect(core.items(null).filter((item) => item.state === 'new').map((item) => item.text)).toEqual(items)
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
   it('an approval of an item worfy never saw is offered no answer for the Session, so the gate remembers nothing that lets a later one through', async () => {
     const requests: Extract<AgentEvent, { type: 'permission_request' }>[] = []
     const gate = new PermissionGate(
@@ -921,6 +947,235 @@ describe('a Codex Session: approvals', () => {
       { id: 2, result: { decision: 'accept' } },
       { id: 3, result: { decision: 'decline' } },
     ])
+  })
+})
+
+/** The live request of Codex 0.166.0 to approve a call of an MCP tool, and the answer it took. */
+const RECORDED_MCP = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'codex-messages', 'mcp.jsonl'), 'utf8').split('\n').find((line) => line.startsWith('{"request":"mcpServer/elicitation/request"')) ?? '') as { params: Record<string, unknown>; answer: unknown }
+const MCP_ACCEPTED = { action: 'accept', content: {}, _meta: null }
+const MCP_DECLINED = { action: 'decline', content: null, _meta: null }
+const MCP_CANCELLED = { action: 'cancel', content: null, _meta: null }
+
+describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket 414)', () => {
+  it('opens a permission request with the server, the tool and the arguments; Accept, Accept this tool for this Session and Decline go back in the form Codex reads', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the first approval')
+    const first = session.asks[0] as Ask
+    expect(first.request).toMatchObject({
+      subject: 'mcp__capture__echo',
+      toolName: 'mcp__capture__echo',
+      toolUseId: 'mcp_1',
+      input: { text: 'hello' },
+      title: 'Codex wants to call the tool echo of the MCP server capture',
+      description: null,
+      agent: null,
+    })
+    expect(first.request.options).toEqual([
+      { id: 'accept', label: 'Accept', kind: 'allow' },
+      { id: 'acceptForSession', label: 'Accept this tool for this Session', kind: 'allow_always' },
+      { id: 'decline', label: 'Decline', kind: 'deny' },
+    ])
+    first.answer('accept')
+    await eventually(() => session.asks.length === 2, 'the second approval')
+    // Codex offered no answer for the Session here.
+    expect(session.asks[1]?.request).toMatchObject({ subject: 'mcp__worfy-canvas__create_card', toolUseId: 'mcp_2', input: { title: 'Notes' } })
+    expect(session.asks[1]?.request.options.map((option) => option.id)).toEqual(['accept', 'decline'])
+    session.asks[1]?.answer('decline')
+    await eventually(() => session.asks.length === 3, 'the third approval')
+    session.asks[2]?.answer('acceptForSession')
+    await session.until(isResult, 'the result')
+    expect(at.answers()).toEqual([
+      { id: 1, result: MCP_ACCEPTED },
+      { id: 2, result: MCP_DECLINED },
+      { id: 3, result: { action: 'accept', content: {}, _meta: { persist: 'session' } } },
+    ])
+    expect(RECORDED_MCP.answer).toEqual(MCP_ACCEPTED)
+    expect(session.events.filter((event) => event.type === 'unknown' || event.type === 'notice')).toEqual([])
+    // The transcript says what became of each call: the declined one failed.
+    expect(session.events.filter((event) => event.type === 'tool_result')).toEqual([
+      { type: 'tool_result', toolUseId: 'mcp_1', content: 'done', isError: false, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'mcp_2', content: 'user rejected MCP tool call', isError: true, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'mcp_3', content: 'done', isError: false, parentToolUseId: null },
+    ])
+  })
+
+  it('the gate remembers no answer for the Session: Codex keeps it, and what Codex asks again opens a card again', async () => {
+    const requests: Extract<AgentEvent, { type: 'permission_request' }>[] = []
+    const gate = new PermissionGate(
+      (event) => {
+        if (event.type === 'permission_request') requests.push(event)
+      },
+      () => undefined,
+    )
+    const at = fake('mcp-approval')
+    const session = await live(at, { permissions: gate })
+    await session.handle.send(message('Create a Card'))
+    for (const [n, option] of ['acceptForSession', 'accept', 'decline'].entries()) {
+      await eventually(() => requests.length === n + 1, `the approval ${n + 1}`)
+      gate.answer(requests[n]?.requestId as string, option)
+    }
+    await session.until(isResult, 'the result')
+    expect(gate.alwaysAllowed()).toEqual([])
+    expect(at.answers().map((answer) => (answer.result as { action: string }).action)).toEqual(['accept', 'accept', 'decline'])
+  })
+
+  it('a request the Session cancelled, or whose gate failed, is answered cancel', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the first approval')
+    session.asks[0]?.answer(null)
+    await eventually(() => session.asks.length === 2, 'the second approval')
+    session.asks[1]?.refuse()
+    await eventually(() => at.answers().length === 2, 'both answers')
+    expect(at.answers()).toEqual([
+      { id: 1, result: MCP_CANCELLED },
+      { id: 2, result: MCP_CANCELLED },
+    ])
+  })
+
+  it('Interrupt and the close answer an open one cancel and withdraw its request; a late answer sends nothing', async () => {
+    const at = fake('mcp-approval-interrupt')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the approval')
+    await session.handle.interrupt()
+    expect(session.asks[0]?.request.signal.aborted).toBe(true)
+    session.asks[0]?.answer('accept')
+    expect(await session.until(isResult, 'the result')).toMatchObject({ interrupted: true })
+    expect(at.answers()).toEqual([{ id: 1, result: MCP_CANCELLED }])
+
+    const closing = fake('mcp-approval-interrupt')
+    const closed = await live(closing)
+    await closed.handle.send(message('Create a Card'))
+    await eventually(() => closed.asks.length === 1, 'the approval')
+    closed.handle.close()
+    expect(closed.asks[0]?.request.signal.aborted).toBe(true)
+    await eventually(() => closing.spawnedChildren.every(hasExited), 'the process exited')
+    expect(closing.answers()).toEqual([{ id: 1, result: MCP_CANCELLED }])
+  })
+
+  it('an answered request gets one answer: an Interrupt or a close after it sends no second one, for a command too', async () => {
+    for (const [script, accepted] of [
+      ['mcp-approval-interrupt', MCP_ACCEPTED],
+      ['approval-interrupt', { decision: 'accept' }],
+    ] as const) {
+      for (const end of ['interrupt', 'close'] as const) {
+        const at = fake(script)
+        const session = await live(at)
+        await session.handle.send(message('Create a Card'))
+        await eventually(() => session.asks.length === 1, 'the approval')
+        session.asks[0]?.answer('accept')
+        await eventually(() => at.answers().length === 1, 'the answer')
+        if (end === 'interrupt') {
+          await session.handle.interrupt()
+          await session.until(isResult, 'the result')
+        }
+        session.handle.close()
+        await eventually(() => at.spawnedChildren.every(hasExited), 'the process exited')
+        expect(at.answers()).toEqual([{ id: 1, result: accepted }])
+      }
+    }
+  })
+
+  it('a call an Interrupt cut off is over with its turn: the same call in the next turn is found', async () => {
+    const at = fake('mcp-approval-interrupt')
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks.length === 1, 'the approval')
+    await session.handle.interrupt()
+    await session.until(isResult, 'the result')
+    await session.handle.send(message('Try again'))
+    await eventually(() => session.asks.length === 2, 'the approval of the next turn')
+    expect(session.asks.map((ask) => ask.request.toolUseId)).toEqual(['mcp_1', 'mcp_2'])
+  })
+
+  it('two Subagents and the main agent with the same call at once: each request names the call of its own thread', async () => {
+    const same = (n: number): string => {
+      const at = { threadId: `thr_sub_${n}`, turnId: `turn_sub_${n}` }
+      const item = { type: 'mcpToolCall', id: `mcp_sub_${n}`, server: 'capture', tool: 'echo', status: 'inProgress', arguments: { text: 'hello' }, result: null, error: null, durationMs: null }
+      const lines = [
+        { method: 'item/started', params: { ...at, startedAtMs: 1793000000000, item } },
+        { id: `sub-${n}`, method: 'mcpServer/elicitation/request', params: { ...RECORDED_MCP.params, ...at } },
+      ]
+      return lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+    }
+    const at = fake('mcp-approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: same(1) + same(2) })
+    const session = await live(at)
+    await session.handle.send(message('Delegate the Card'))
+    await eventually(() => session.asks.length === 3, 'the three approvals')
+    expect(session.asks.map(({ request }) => [request.agent, request.toolUseId])).toEqual([
+      [null, 'mcp_1'],
+      ['thr_sub_1', 'mcp_sub_1'],
+      ['thr_sub_2', 'mcp_sub_2'],
+    ])
+  })
+
+  it('withdraws a request Codex resolved itself, and answers nothing', async () => {
+    const resolved = `${JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 'thr_fake_1', requestId: 1 } })}\n`
+    const at = fake('mcp-approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: resolved })
+    const session = await live(at)
+    await session.handle.send(message('Create a Card'))
+    await eventually(() => session.asks[0]?.request.signal.aborted === true, 'the request withdrawn')
+    session.asks[0]?.answer('accept')
+    session.handle.close()
+    expect(await session.ended).toBeNull()
+    expect(at.answers()).toEqual([])
+  })
+
+  it('a Subagent\'s request names its thread and call, and ends with the turn it was asked in, also when Codex named no turn; the Session\'s own turn leaves it open', async () => {
+    const over = (threadId: string, turnId: string) =>
+      `${JSON.stringify({ method: 'turn/completed', params: { threadId, turn: { id: turnId, items: [], status: 'completed', startedAt: 1793000000, completedAt: 1793000003, durationMs: 3000 } } })}\n`
+    const at = fake('mcp-approval-subagent', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: over('thr_fake_1', 'turn_1') })
+    const session = await live(at)
+    await session.handle.send(message('Delegate the Card'))
+    await session.until(isResult, 'the end of the Session\'s own turn')
+    expect(session.asks[0]?.request).toMatchObject({ agent: 'thr_sub_1', toolUseId: 'mcp_sub_1', subject: 'mcp__capture__echo' })
+    expect(session.asks[0]?.request.signal.aborted).toBe(false)
+    session.asks[0]?.answer('accept')
+    await eventually(() => at.answers().length === 1, 'the answer')
+    expect(at.answers()).toEqual([{ id: 1, result: MCP_ACCEPTED }])
+
+    const ending = fake('mcp-approval-subagent', { WORFY_TEST_INJECT_AFTER: 'mcpServer/elicitation/request', WORFY_TEST_INJECT: over('thr_sub_1', 'turn_sub_1') })
+    const ended = await live(ending)
+    await ended.handle.send(message('Delegate the Card'))
+    await eventually(() => ended.asks[0]?.request.signal.aborted === true, 'the request withdrawn')
+
+    // The recorded request itself, of a Subagent and with no turn.
+    const line = `${JSON.stringify({ id: 'mcp-x', method: 'mcpServer/elicitation/request', params: { ...RECORDED_MCP.params, threadId: 'thr_sub_1', turnId: null } })}\n`
+    const unnamed = fake('approval-interrupt', { WORFY_TEST_INJECT_AFTER: 'item/commandExecution/requestApproval', WORFY_TEST_INJECT: line + over('thr_sub_1', 'turn_sub_1') })
+    const turnless = await live(unnamed)
+    await turnless.handle.send(message('Clean up'))
+    await eventually(() => turnless.asks[1]?.request.signal.aborted === true, 'the request without a turn withdrawn')
+    expect(turnless.asks[0]?.request.signal.aborted).toBe(false)
+    expect(unnamed.answers()).toEqual([])
+  })
+
+  it('an unattended Session declines it at once, asks no one, and reports the refusal by the tool, without its arguments', async () => {
+    const at = fake('mcp-approval')
+    const session = await live(at, { unattended: true })
+    await session.handle.send(message('Create a Card'))
+    await session.until(isResult, 'the result')
+    expect(session.asks).toEqual([])
+    expect(session.refused).toEqual(['mcp__capture__echo', 'mcp__worfy-canvas__create_card', 'mcp__capture__echo'].map((tool) => [tool, UNATTENDED_DECLINED_MESSAGE, {}]))
+    expect(at.answers()).toEqual([1, 2, 3].map((id) => ({ id, result: MCP_DECLINED })))
+  })
+
+  it('a form or a page an MCP server asks the person for is declined, with a person at the Session or not, and the Session says so', async () => {
+    for (const unattended of [false, true]) {
+      const at = fake('mcp-elicitation')
+      const session = await live(at, { unattended })
+      await session.handle.send(message('Ask the server'))
+      await session.until(isResult, 'the result')
+      expect(session.asks).toEqual([])
+      expect(session.refused).toEqual([])
+      // The third is a form with fields under the mark of Codex's own approval.
+      expect(at.answers()).toEqual([1, 2, 3].map((id) => ({ id, result: MCP_DECLINED })))
+      const said = { type: 'notice', kind: 'notification', text: 'The MCP server capture asked for input, which worfy does not show here: the request was declined.' }
+      expect(session.events.filter((event) => event.type === 'notice' || event.type === 'unknown')).toEqual([said, said, said])
+    }
   })
 })
 
@@ -1185,7 +1440,7 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
     let now = start
     const events: AgentEvent[] = []
     const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
-    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
     const session = new Session(at.root, at.part, (_id, event) => events.push(event), () => undefined, undefined, DEFAULT_SETTINGS, ATTENDED, parts, quiet)
     const ofType = <T extends AgentEvent['type']>(type: T) => events.filter((event): event is Extract<AgentEvent, { type: T }> => event.type === type)
     try {
@@ -1213,6 +1468,105 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
       const types = events.map((event) => event.type)
       expect(types.lastIndexOf('quiet')).toBeLessThan(types.indexOf('result'))
       expect(session.controls().quietSince).toBeNull()
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  it('the computer’s sleep is no quiet (worfy-polish ticket 420)', async () => {
+    const at = fake('interrupt')
+    const start = 1_790_000_000_000
+    let now = start
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    // The clock of this test moves in jumps: one over an hour is a sleep.
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: 60 * 60_000, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const marks: (number | null)[] = []
+    const events: AgentEvent[] = []
+    const sink = (_id: string, event: AgentEvent) => {
+      events.push(event)
+      if (event.type === 'quiet') marks.push(event.quietSince)
+    }
+    const session = new Session(at.root, at.part, sink, () => undefined, undefined, DEFAULT_SETTINGS, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Do a long task')
+      await eventually(() => events.some(deltaOf('Starting a long task')), 'the delta')
+      now = start + 20 * 60_000
+      await eventually(() => marks.length === 1, 'the quiet')
+      now += 8 * 60 * 60_000
+      await eventually(() => marks.length === 2, 'the quiet after the sleep')
+      expect(marks).toEqual([start, start + 8 * 60 * 60_000])
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  it('the approval the turn itself asks holds the quiet off (worfy-polish ticket 413)', async () => {
+    const at = fake('approval')
+    let now = 1_790_000_000_000
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const session = new Session(at.root, at.part, () => undefined, () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Run the tests')
+      await eventually(() => session.state === 'needs_permission', 'the approval')
+      now += 40 * 60_000
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(session.controls().quietSince).toBeNull()
+      expect(session.openRequests()[0]).not.toHaveProperty('background')
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  const proposal = { subject: 'Profile change', toolName: 'profile_propose', toolUseId: null, input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'accept', label: 'Accept', kind: 'allow' as const }] }
+
+  // Codex's Subagents all work beside the turn, which waits for them with a `wait` call (worfy-polish ticket 413).
+  const collab = (senderThreadId: string, tool = 'wait') =>
+    `${JSON.stringify({ method: 'item/started', params: { threadId: senderThreadId, turnId: 'turn_1', startedAtMs: 1793000002000, item: { type: 'collabAgentToolCall', id: 'call_collab_1', tool, status: 'inProgress', senderThreadId, receiverThreadIds: [], prompt: null, model: null, reasoningEffort: null, agentsStates: {} } } })}\n`
+
+  it.each([
+    ['nobody waits for the Subagent', '', true],
+    ['another thread waits for its own Subagents', collab('thr_sub_2'), true],
+    ['the turn starts another one', collab('thr_fake_1', 'spawnAgent'), true],
+    ['the turn waits for its Subagents', collab('thr_fake_1'), false],
+  ])("while a Subagent's approval is open and %s", async (_case, inject, marked) => {
+    const at = fake('subagent-approval', inject === '' ? {} : { WORFY_TEST_INJECT_AFTER: 'item/fileChange/requestApproval', WORFY_TEST_INJECT: inject })
+    const start = 1_790_000_000_000
+    let now = start
+    const events: AgentEvent[] = []
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const session = new Session(at.root, at.part, (_id, event) => events.push(event), () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Delegate the docs')
+      await eventually(() => session.state === 'needs_permission', 'the approval')
+      expect(session.openRequests()[0]).toMatchObject({ background: true })
+      if (!marked) await eventually(() => events.some((event) => event.type === 'tool_use' && event.name === 'collabAgentToolCall'), 'the wait')
+      now = start + 11 * 60_000
+      if (marked) await eventually(() => session.controls().quietSince === start, 'the quiet')
+      else await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(session.controls().quietSince).toBe(marked ? start : null)
+      expect(session.state).toBe('needs_permission')
+      if (marked) {
+        // A proposed Profile change does not say which thread asks: it may be the turn's own.
+        void session['permissions'].ask({ ...proposal, agent: UNKNOWN_AGENT, signal: new AbortController().signal })
+        expect(session.controls().quietSince).toBeNull()
+        expect(session.openRequests()[1]).not.toHaveProperty('background')
+      } else {
+        // The next approval of the script comes while the turn still waits.
+        session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'accept')
+        await eventually(() => session.openRequests()[0]?.toolUseId === 'patch_unseen_1', 'the next approval')
+        expect(session.openRequests()[0]).not.toHaveProperty('background')
+      }
     } finally {
       session.close()
       await session.exited()

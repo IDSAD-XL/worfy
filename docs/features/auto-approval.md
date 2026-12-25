@@ -66,7 +66,8 @@ While a run goes on:
   Allow and Deny but no Always allow, so one answer covers that one request. During the Orchestrator's own turn the
   Session shows that it needs permission; a background task's parked request leaves an idle Session idle. The end of the
   turn does not end the park of a Subagent in the background: it waits on for its 60 minutes, through the next turns too,
-  unless that Subagent ends first ([Sessions](sessions.md), "A request of a Subagent in the background"). A
+  unless that Subagent ends first ([Sessions](sessions.md), "A request of a Subagent in the background"). It does not hold
+  off the stop of a hung turn (`turn-hung`, [Autopilot faults](autopilot-faults.md)), and that stop ends the park. A
   notification "Parked: `<tool>` in `<folder name>`" goes out, and the other Subagents go on. The owner's answer is
   the answer to the agent; with no answer in 60 minutes, or when the run stops, the request is refused with a hint, and
   while the run is stopping a request is not parked but refused at once. A parked request keeps its background task
@@ -83,8 +84,8 @@ While a run goes on:
   when there was a hard deny, and both, On first, when the mode was switched during the run. The end of a park is not
   counted again. A run with no decision gets no line. Run history lists the decisions
   ([Flight Recorder](flight-recorder.md#the-auto-approval-block)).
-  On a Codex Orchestrator the request is Codex's approval of a command or a file
-  change, and the answer is `accept` or `decline`: Codex's answer carries no text, so the rule's hint reaches only the
+  On a Codex Orchestrator the request is Codex's approval of a command, a file
+  change or a call of an MCP tool, and the answer is `accept` or `decline`: Codex's answer carries no text, so the rule's hint reaches only the
   journal. A command is judged in the folder Codex names for it. Codex wraps each command in the login shell
   (`/bin/zsh -lc '<script>'`). A wrapper of `zsh`, `bash` or `sh` — by name or from `/bin`, `/usr/bin`,
   `/usr/local/bin` or `/opt/homebrew/bin` — with `-lc` or `-c` and one quoted script word with nothing after it
@@ -104,7 +105,13 @@ While a run goes on:
   waits on the card as Claude Code's does, with Accept, Decline and "Decline and stop the turn"; the card also shows
   Codex's reason and, for network access, the host. A parked file change with a `grantRoot` offers no Accept, since
   Codex would take it as writes under that folder until the Session ends: the agent can ask again for each file. The
-  owner's pick is Codex's answer, and a park that ends without one is declined. A request Codex withdraws, or one
+  owner's pick is Codex's answer, and a park that ends without one is declined. Codex's request to approve
+  a call of an MCP tool ([Vendors](vendors.md)) is answered the same way: declined in Off and Shadow; in On parked
+  with the rule `unknown-tool`, since the policy knows no MCP tool, on Claude Code either, with Accept and Decline. In a
+  scheduled run a call of an Integration's tool that Codex asks about is refused at once instead, with the rule
+  `scheduled-write`. Today Codex does not ask: a run without a person has Full access, where Codex makes the call without a
+  request, so this refusal keeps no Integration out of a run. Its switch "Available to Autopilot" does: a Session without a
+  person gets no Integration that has it off. The journal names the tool, never its arguments. A request Codex withdraws, or one
   Interrupt cancels, while it is being judged gets no journal line on Codex
   and is not parked; on Claude Code each judged request gets one. An unattended Codex runs in Full access, so it
   asks nothing for now. Each request is judged in the environment the agent's process started with: its
@@ -180,7 +187,7 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
 | `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
-| `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`. |
+| `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |
 | `test/contract/auto-approve-setting.test.ts` | The mode in `app-settings.json`: per Project, garbage read as Off, writes only through its channel, an edit made outside worfy, a Linked machine, the debugging port and the inspector. |
 | `test/contract/guard-policy-parity.test.ts` | The protected areas and rule ids of the Harness's guard equal those of the policy on Linux, macOS and Windows, and a table of commands gets the same hard decision from both. |
 | `harness/hooks/tests/guard-areas.test.sh` | The guard's protected areas in every permission mode: refusals, the question in a manual Session, what stays open. |

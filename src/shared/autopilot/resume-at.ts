@@ -23,6 +23,10 @@
 // limits.json, and with none it tries again every RECHECK_MS. With Auto-continue on for the Project
 // (`farReset: 'wait'`, spec Q8 (c)) a reset more than MAX_WAIT_MS away is waited for, not given up;
 // with it off the run gives up past MAX_WAIT_MS as before the switch.
+//
+// A passing 429 (worfy-polish ticket 419): the API limits requests for a moment and says it is no refusal of the
+// Limits (isPassingRateLimit). The run waits as for a refusal with no reset time — a try every RECHECK_MS, MAX_WAIT_MS
+// at most — but reads no window: one used up earlier, of another model say, has nothing to do with it.
 import type { LimitsState, LimitWindow } from '../agent/limits'
 
 /** Added to a reset time: the reset is the server's, and a message sent on the second may still be refused. */
@@ -60,7 +64,15 @@ export interface LimitsHit {
    * waiting does not help. Absent for a window that resets, and for every refusal of Claude.
    */
   quota?: true
+  /** No refusal of the Limits: the API limited requests for a moment (a passing 429). No window is read for it. */
+  rateLimited?: true
 }
+
+/** A passing 429 in the words of a status line, beside «API error 529 (overloaded)» of the retries. */
+export const RATE_LIMITED_WORDS = 'API error (rate limited)'
+
+/** The hit of a passing 429. */
+export const RATE_LIMITED: LimitsHit = { window: null, resetsAt: null, rateLimited: true }
 
 export type ResumePlan =
   /**
@@ -119,6 +131,10 @@ function resetFromLimits(limits: LimitsState, window: string | null, now: number
 export function resumeAt({ hit, limits, now, since, farReset }: ResumeInput): ResumePlan {
   if (hit.quota === true) return { kind: 'quota' }
   const deadline = since + MAX_WAIT_MS
+  if (hit.rateLimited === true) {
+    if (now >= deadline) return { kind: 'give-up', reason: `The API has limited requests since ${new Date(since).toISOString()}, longer than ${MAX_WAIT_MS / 3_600_000} h` }
+    return { kind: 'recheck', at: Math.min(now + RECHECK_MS, deadline) }
+  }
   const reported = hit.resetsAt === null ? null : toMs(hit.resetsAt)
   const known = reported !== null && reported > now ? { resetsAt: reported, window: hit.window } : resetFromLimits(limits, hit.window, now)
   // Auto-continue on: a known reset is waited for however far it is (spec Q8 (c)).
@@ -155,4 +171,25 @@ export function stillUsedUp(windows: readonly LimitWindow[], now: number): Limit
 export function isLimitsMessage(text: string | null): boolean {
   if (text === null) return false
   return /hit your [\w' -]*limit|usage limit|limit reached|rate[ _-]?limit/i.test(text)
+}
+
+/** The API says outright that its rate limiting is not the Limits (worfy-retry ticket 01 records the text). */
+const NOT_THE_LIMITS = /not your usage limit/iu
+
+/** An error of the API: isLimitsMessage would still take the «Rate limited» of its own rate limiting for the Limits. */
+const API_ERROR = /^\s*API Error:/iu
+
+/** Whether the text says outright that it is no refusal of the Limits: it is believed over a `rejected` of the same turn. */
+export function saysNotTheLimits(text: string | null): boolean {
+  return text !== null && NOT_THE_LIMITS.test(text)
+}
+
+/** Whether the text is a refusal of the Limits (isLimitsMessage) and no error of the API, which passes by itself. */
+export function isLimitsRefusalText(text: string | null): boolean {
+  return text !== null && isLimitsMessage(text) && !saysNotTheLimits(text) && !API_ERROR.test(text)
+}
+
+/** Whether the text is a passing 429: the API limits requests, and it is no refusal of the Limits (isLimitsRefusalText). */
+export function isPassingRateLimit(text: string | null): boolean {
+  return isLimitsMessage(text) && !isLimitsRefusalText(text)
 }

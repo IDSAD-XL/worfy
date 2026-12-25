@@ -2,6 +2,7 @@
 // attended and parked by Auto-approval, on the fake agent: the answer given after the turn reaches the Subagent that
 // asked, and each way the Session takes such a request off by itself. The test asks as Claude Code does, through
 // canUseTool of the running process with the Subagent's `agentID`, and leaves the request's signal alone unless it says so.
+// Such a request does not hold off the quiet mark of the turn either (worfy-polish ticket 413), unless the turn waits for it.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ import { PARK_EXPIRED_HINT, PARK_LIMIT_MS } from '../../src/main/agent/auto-appr
 import { fakeQueryFactory, FakeReleases } from '../../src/main/agent/fake-query'
 import { UNKNOWN_AGENT } from '../../src/main/agent/permissions'
 import { PROFILE_CHANGE_SUBJECT, profileChangeAsker } from '../../src/main/agent/profile-change'
+import { NO_OUTSIDE_SIGNS, type QuietWatch } from '../../src/main/agent/session/quiet-signs'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { sessionsOf } from '../../src/main/ipc/update'
 import { idle } from '../../src/main/update/idle'
@@ -60,8 +62,8 @@ afterEach(() => {
 
 const PARKS: LaunchApproval = { mode: () => 'on', environment: () => ({}), judge: () => Promise.resolve({ outcome: 'park', rule: 'outside-roots', hint: null, targets: ['/x/build'] }), parks: () => true }
 
-/** A Session whose turn runs over `lines`; `parks`: an unattended one, whose requests Auto-approval parks. */
-async function turn(lines: unknown[], { parks = false } = {}): Promise<Session> {
+/** A Session whose turn runs over `lines`; `parks`: an unattended one, whose requests Auto-approval parks; `quiet`: how it watches its turns; `waits`: its Vendor's Subagents all work beside the turn, and whether the turn waits for them now (Codex). */
+async function turn(lines: unknown[], { parks = false, quiet = {} as Partial<QuietWatch>, waits = undefined as (() => boolean) | undefined } = {}): Promise<Session> {
   writeFileSync(join(base, 'scripts', 'turn.jsonl'), [message, init, ...lines].map((line) => JSON.stringify(line)).join('\n') + '\n')
   const factory = fakeQueryFactory({ scriptsDir: join(base, 'scripts'), script: 'turn', record: () => undefined, releases })
   const claude = claudeSessions((request) => {
@@ -71,10 +73,11 @@ async function turn(lines: unknown[], { parks = false } = {}): Promise<Session> 
   registry = new SessionRegistry({
     start: (opts) => {
       started = opts
-      return claude.start(opts)
+      const handle = claude.start(opts)
+      return waits === undefined ? handle : handle.then((each) => Object.assign(each, { waitsForSubagents: waits }))
     },
     resume: (id, opts) => claude.resume(id, opts),
-  })
+  }, undefined, undefined, quiet)
   const sink = (_id: string, event: AgentEvent): void => void events.push(event)
   const session = parks
     ? registry.start(join(base, 'project'), undefined, sink, DEFAULT_SETTINGS, { unattended: true, approval: PARKS })
@@ -391,5 +394,123 @@ describe('what takes such a request off', () => {
     await endTurn(session)
     expect(await session.restart()).toMatchObject({ restarted: true })
     await gone(session, asked)
+  })
+})
+
+describe('a turn that hangs while a request of a background Subagent waits is marked quiet (worfy-polish ticket 413)', () => {
+  const MIN = 60_000
+  const START = 1_790_000_000_000
+  let now: number
+  beforeEach(() => {
+    now = START
+  })
+  const quiet = (): Partial<QuietWatch> => ({ markMs: 10 * MIN, lookMs: 10, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
+  const marks = () => events.flatMap((event) => (event.type === 'quiet' ? [event.quietSince] : []))
+  const looks = () => new Promise((resolve) => setTimeout(resolve, 80))
+  const watched = async (lines: unknown[], ...live: ReturnType<typeof task>[]): Promise<Session> => {
+    const session = await turn([tasks(...live), release('turn'), result, ...lines, release('rest')], { quiet: quiet() })
+    await listed(session, ...live.map((each) => each.task_id))
+    return session
+  }
+
+  it('asked in this turn: the quiet counts from the last sign of life, and the answer neither ends it nor starts it over', async () => {
+    const session = await watched([], task('t1'))
+    now = START + 4 * MIN
+    const asked = await ask('t1', 'rm -rf one')
+    expect(session.state).toBe('needs_permission')
+    now = START + 9 * MIN
+    await looks()
+    expect(marks()).toEqual([])
+    now = START + 11 * MIN
+    await vi.waitFor(() => expect(session.controls().quietSince).toBe(START))
+    expect(marks()).toEqual([START])
+    expect(session.state).toBe('needs_permission')
+    expect(open(session)).toEqual([asked.requestId])
+
+    session.answerPermission(asked.requestId, 'allow')
+    expect(session.state).toBe('busy')
+    expect(session.controls().quietSince).toBe(START)
+    await endTurn(session)
+    expect(session.controls().quietSince).toBeNull()
+  })
+
+  it('a turn already quiet stays so when the request comes, and the windows hear it again after the state, which ends the quiet there', async () => {
+    const session = await watched([], task('t1'))
+    now = START + 11 * MIN
+    await vi.waitFor(() => expect(marks()).toEqual([START]))
+    await ask('t1', 'rm -rf one')
+    expect(session.controls().quietSince).toBe(START)
+    expect(marks()).toEqual([START, START])
+    expect(events.at(-1)).toMatchObject({ type: 'quiet', quietSince: START })
+  })
+
+  it('asked before this turn, by whom worfy cannot tell: the turn does not wait for it', async () => {
+    const session = await watched([release('next'), init, release('second'), result], task('t1'))
+    await propose()
+    await endTurn(session)
+    now = START + 60 * MIN
+    releases.release('next')
+    await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+    now = START + 71 * MIN
+    await vi.waitFor(() => expect(marks()).toEqual([START + 60 * MIN]))
+  })
+
+  it('asked before this turn, which waits for its Subagents now (Codex): the quiet is held off until it no longer does', async () => {
+    let waiting = false
+    const session = await turn([release('turn'), result, release('next'), init, release('second'), result, release('rest')], { quiet: quiet(), waits: () => waiting })
+    await ask('thread-1', 'rm -rf one')
+    await endTurn(session)
+    waiting = true
+    releases.release('next')
+    await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+    now = START + 40 * MIN
+    await looks()
+    expect(marks()).toEqual([])
+    waiting = false
+    await looks()
+    now = START + 51 * MIN
+    await vi.waitFor(() => expect(marks()).toEqual([START + 40 * MIN]))
+  })
+
+  it.each([
+    ['the main agent', () => ask(null, 'rm -rf own')],
+    ['a Subagent that is no background task: the turn may wait for it', () => ask('in-front', 'rm -rf front')],
+    ['a tool that does not say who called it', () => propose()],
+  ])('a request of %s holds the quiet off, beside one of the background; once it is off, the quiet counts from there', async (_who, asks) => {
+    const session = await watched([], task('t1'))
+    await ask('t1', 'rm -rf one')
+    const own = await asks()
+    now = START + 40 * MIN
+    await looks()
+    expect(marks()).toEqual([])
+    own.withdraw()
+    await vi.waitFor(() => expect(open(session)).not.toContain(own.requestId))
+    expect(session.state).toBe('needs_permission')
+    await looks()
+    expect(marks()).toEqual([])
+    now = START + 51 * MIN
+    await vi.waitFor(() => expect(marks()).toEqual([START + 40 * MIN]))
+  })
+
+  it('a request of the main agent ends a quiet that was marked', async () => {
+    const session = await watched([], task('t1'))
+    await ask('t1', 'rm -rf one')
+    now = START + 11 * MIN
+    await vi.waitFor(() => expect(marks()).toEqual([START]))
+    await ask(null, 'rm -rf own')
+    expect(marks()).toEqual([START, null])
+    expect(session.controls().quietSince).toBeNull()
+  })
+
+  it('the event of the request says whether the turn goes on beside it, and only then', async () => {
+    const session = await watched([], task('t1'))
+    await ask('t1', 'rm -rf one')
+    await ask(null, 'rm -rf own')
+    await ask('in-front', 'rm -rf front')
+    expect(session.openRequests().map((request) => request.background)).toEqual([true, undefined, undefined])
+    expect(session.openRequests()[1]).not.toHaveProperty('background')
+    const questions = [{ question: 'Which cache?', header: 'Cache', multiSelect: false, options: [{ label: 'Memory', description: 'In the process' }, { label: 'Disk', description: 'In a file' }] }]
+    void requests[0]!.canUseTool('AskUserQuestion', { questions }, { signal: new AbortController().signal, toolUseID: 'toolu_q', agentID: 't1' })
+    await vi.waitFor(() => expect(session.openRequests()[3]).toMatchObject({ type: 'question_request', background: true }))
   })
 })

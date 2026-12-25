@@ -12,6 +12,7 @@ import { sessionsChanged, type SessionNodeView } from '../../shared/ipc/sessions
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, rootPath, type RegistryRoot } from '../claude-home/registry'
+import { bindingStore } from '../layout/bindings'
 import { layoutStore } from '../layout/store'
 import { appMaskingStore } from '../masking/store'
 import { readProjectSettings } from '../projects/settings'
@@ -100,6 +101,7 @@ export function sharedNodeSessions(): NodeSessions {
       registry: sharedRegistry(),
       // The same file as the Orchestrators' (app-orchestrators.ts): one per Project, keyed by Node id.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
+      bindings: bindingStore(),
       claude: (projectRoot) => claude.sessions(projectRoot),
       isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
       broadcast: everyClientSink(toEveryWindow),

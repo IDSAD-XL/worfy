@@ -241,6 +241,16 @@
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
+/* A Select among the fields: its width and height, and the button's own padding. */
+.w-select.w-sch-input {
+  display: flex;
+  height: var(--row-height);
+  padding: 0 6px 0 var(--space-2);
+}
+/* Date and Time stand in one row with When and Time zone: one height for the four. */
+.w-sch-input:is([type='date'], [type='time']) {
+  height: var(--row-height);
+}
 .w-sch-input--mono {
   font-family: var(--font-mono);
   font-size: var(--text-12);
@@ -258,20 +268,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-4);
   margin: 0;
   padding: 0;
   border: 0;
 }
 .w-sch-editor__limits {
   flex-direction: column;
+  /* A column that may wrap keeps an empty strip under the two thresholds. */
+  flex-wrap: nowrap;
   align-items: stretch;
-}
-.w-sch-editor__day {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-13);
+  gap: var(--space-2);
 }
 .w-sch-editor__next {
   display: flex;
