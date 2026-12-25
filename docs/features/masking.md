@@ -171,8 +171,10 @@ text cannot be masked, the line «Not shown here: worfy could not mask this text
 question or an MCP server picked there by its masked name is found by the real one; when two look alike once masked, the
 choice is refused and is made on the Machine of the Session. An answer typed there is masked like a message; in it, a
 placeholder that hid a value of the question itself reaches the agent as that value, and any other stays a placeholder.
-⌘Z there of the Remove of a Session's Node brings the Node back with its real name. A new Node made there for a Session
-whose name holds a placeholder keeps no name of its own and shows the one from the Session's history.
+⌘Z there of the Remove of a Session's Node brings the Node back with its real name, unless worfy on the Machine of the
+Project was restarted between the two. A Node that comes back after such a restart with a placeholder in its name, and a
+new Node made there for a Session whose name holds one, keep no name of their own and show the one from the Session's
+history.
 The Project's own word list is edited only on the Machine of the Project. A message sent from there is masked all the
 same, by the Project's settings.
 

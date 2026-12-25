@@ -18,11 +18,11 @@ import { PLACEHOLDER } from '../../shared/masking/placeholders'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { linkedAnswer, masks, NOT_SHOWN, type MaskedSessions } from '../agent/client-events'
 
-/** The length the lists cut a title to (oneLineTitle, src/main/claude-home/registry.ts). */
-const CUT_LENGTH = 200
+/** The lengths of a title the lists cut (oneLineTitle, src/main/claude-home/registry.ts): one less where the cut would split an emoji (cutMasked). */
+const CUT_LENGTHS: readonly number[] = [199, 200]
 
 /** A cut title may end inside a value, which no Masking finds in part: its last word goes. */
-const withoutCutWord = (name: string): string => (name.length === CUT_LENGTH && name.endsWith('…') ? name.replace(/\S*$/u, '…') : name)
+const withoutCutWord = (name: string): string => (CUT_LENGTHS.includes(name.length) && name.endsWith('…') ? name.replace(/\S*$/u, '…') : name)
 
 type NamedNode = Pick<LayoutNode, 'kind' | 'data'>
 
@@ -62,7 +62,17 @@ export class LinkedLayouts {
     const created = op.op === 'create' ? [op.node] : []
     const masked = this.masking(projectId, [...layout.nodes, ...created])
     if (masked === null) return change
-    return { ...change, layout: { ...layout, nodes: layout.nodes.map(masked) }, op: op.op === 'create' ? { ...op, node: masked(op.node) } : op }
+    const nodes = layout.nodes.map(masked)
+    return { ...change, layout: { ...layout, nodes }, op: this.maskedOp(op, nodes, masked) }
+  }
+
+  /** `op` with the name it writes masked: of the Node it creates, or in its patch of a Session Node, which `nodes` hold masked. */
+  private maskedOp(op: LayoutOp, nodes: readonly LayoutNode[], masked: <N extends NamedNode>(node: N) => N): LayoutOp {
+    if (op.op === 'create') return { ...op, node: masked(op.node) }
+    if (op.op !== 'patchData' || !('name' in op.data)) return op
+    const node = nodes.find(({ id }) => id === op.id)
+    const named = node === undefined ? null : nameIn(node)
+    return named === null ? op : { ...op, data: { ...op.data, name: named.name } }
   }
 
   /**

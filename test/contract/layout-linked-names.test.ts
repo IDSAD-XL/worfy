@@ -29,6 +29,8 @@ vi.mock('electron', () => ({
 const masking = vi.hoisted(() => ({
   settings: (): MaskingSettings | null => null,
   tables: {} as Record<string, Record<string, string>>,
+  /** The same of Codex's Sessions; `tables` holds Claude Code's. */
+  codexTables: {} as Record<string, Record<string, string>>,
 }))
 vi.mock('../../src/main/agent/app-registry', () => ({
   sharedRegistry: () => ({
@@ -38,7 +40,7 @@ vi.mock('../../src/main/agent/app-registry', () => ({
     masking: {
       settings: () => masking.settings(),
       store: {
-        table: ({ vendor, id }: { vendor: string; id: string }) => PlaceholderTable.restore({ values: vendor === 'claude' ? (masking.tables[id] ?? {}) : {}, foreign: [] }),
+        table: ({ vendor, id }: { vendor: string; id: string }) => PlaceholderTable.restore({ values: (vendor === 'codex' ? masking.codexTables : masking.tables)[id] ?? {}, foreign: [] }),
         saveTable: () => undefined,
       },
     },
@@ -85,6 +87,7 @@ beforeEach(async () => {
   process.env.WORFY_DATA_DIR = dataDir
   masking.settings = () => ({ level: 'secrets', ownWords: [HIDDEN] })
   masking.tables = {}
+  masking.codexTables = {}
   atWindow = []
   atLinked = []
   electron.windows = [{ isDestroyed: () => false, webContents: client(1, atWindow) }]
@@ -152,6 +155,20 @@ describe('the name of an outside Session in the Layout a Linked machine gets', (
     expect(nameOf(lastOf(atLinked).layout)).toMatch(MASKED)
   })
 
+  it('layout.changed: a patch of the name is masked in the operation too; one of other data, and of a Note, goes as it is', () => {
+    store.apply(PROJECT, outside('s1', NAME))
+    store.apply(PROJECT, { op: 'create', node: { id: 'n1', kind: 'note', x: 500, y: 0, w: 220, h: 120, data: { text: '' } } })
+    const patched = (id: string, data: Record<string, unknown>, heard: Heard[]): unknown => {
+      store.apply(PROJECT, { op: 'patchData', id, data })
+      const { op } = lastOf(heard)
+      return op.op === 'patchData' ? op.data : null
+    }
+    expect(patched('session:s1', { name: `Mail ${HIDDEN}`, placed: 'binding' }, atLinked)).toEqual({ name: expect.stringMatching(/^Mail ‹[A-Z_]+_1›$/), placed: 'binding' })
+    expect(patched('session:s1', { name: `Write to ${HIDDEN}` }, atWindow)).toEqual({ name: `Write to ${HIDDEN}` })
+    expect(patched('session:s1', { cwd: '/repos/bakery' }, atLinked)).toEqual({ cwd: '/repos/bakery' })
+    expect(patched('n1', { text: NAME, name: NAME }, atLinked)).toEqual({ text: NAME, name: NAME })
+  })
+
   it('the answers of layout.apply, an archive too, and of layout.restoreBatch are masked', async () => {
     store.apply(PROJECT, outside('s1', NAME))
     expect(nameOf((await call('layout.apply', { op: { op: 'move', id: 'session:s1', x: 40, y: 50 } }, linked)).layout)).toMatch(MASKED)
@@ -199,6 +216,25 @@ describe('the name of an outside Session in the Layout a Linked machine gets', (
     store.apply(PROJECT, outside('s2', 'Look at this…', { y: 400 }))
     expect(await seenBy(linked)).toBe(`${'word '.repeat(39)}…`)
     expect(await seenBy(linked, 's2')).toBe('Look at this…')
+  })
+
+  it('also when the cut stopped before an emoji and gave 199 characters; a whole name of that length keeps its last word', async () => {
+    const { oneLineTitle } = await import('../../src/main/claude-home/registry')
+    const { cutMasked } = await import('../../src/main/agent/session/masking')
+    const word = `${HIDDEN}🦊Works`
+    masking.settings = () => ({ level: 'secrets', ownWords: [word] })
+    const before = `${'word '.repeat(37)}abcd `
+    const cut = oneLineTitle(`${before}${word} and more`, cutMasked)
+    expect(cut).toBe(`${before}${HIDDEN}…`)
+    expect(cut).toHaveLength(199)
+    store.apply(PROJECT, outside('s1', cut))
+    expect(await seenBy(linked)).toBe(`${before}…`)
+    for (const [at, length] of [199, 200].entries()) {
+      const whole = `${'word '.repeat(39)}${'x'.repeat(length - 195)}`
+      expect(whole).toHaveLength(length)
+      store.apply(PROJECT, outside(`whole${length}`, whole, { y: 400 * (at + 1) }))
+      expect(await seenBy(linked, `whole${length}`)).toBe(whole)
+    }
   })
 
   it('a read-only Linked machine gets neither the name nor the address of a Browser', async () => {
@@ -298,6 +334,14 @@ describe('what is masked again', () => {
     move(20)
     expect(nameOf(lastOf(atLinked).layout, 's2')).toBe('Try ‹PASSWORD_4› again')
   })
+
+  it('a new value in the table of a Codex Session is hidden from the next change on too', () => {
+    store.apply(PROJECT, outside('s1', 'Try blue-kettle-77 again'))
+    expect(nameOf(lastOf(atLinked).layout)).toBe('Try blue-kettle-77 again')
+    masking.codexTables = { s1: { '‹PASSWORD_4›': 'blue-kettle-77' } }
+    move(10)
+    expect(nameOf(lastOf(atLinked).layout)).toBe('Try ‹PASSWORD_4› again')
+  })
 })
 
 describe('a Node that comes back from a Linked machine', () => {
@@ -317,6 +361,19 @@ describe('a Node that comes back from a Linked machine', () => {
     expect(nameOf(lastOf(atWindow).layout)).toBe(NAME)
     const { op } = lastOf(atLinked)
     expect(op.op === 'create' && op.node.data.name).toMatch(MASKED)
+  })
+
+  it('two Sessions whose names look alike once masked get each its own name back', async () => {
+    masking.settings = () => ({ level: 'secrets', ownWords: [HIDDEN, 'Wagtail'] })
+    const names = { s1: NAME, s2: 'Call Wagtail back' }
+    store.apply(PROJECT, outside('s1', names.s1))
+    store.apply(PROJECT, outside('s2', names.s2, { y: 400 }))
+    const { layout } = await call('layout.get', {}, linked)
+    expect(nameOf(layout, 's1')).toMatch(MASKED)
+    expect(nameOf(layout, 's2')).toBe(nameOf(layout, 's1'))
+    for (const id of ['s1', 's2']) await call('layout.apply', { op: { op: 'remove', id: `session:${id}` } }, linked)
+    for (const id of ['s1', 's2']) await call('layout.apply', { op: { op: 'create', node: nodeOf(layout, id)! } }, linked)
+    for (const id of ['s1', 's2'] as const) expect(nameOf(store.get(PROJECT).layout, id)).toBe(names[id])
   })
 
   it('also when the name there was cut, or could not be masked', async () => {
