@@ -48,7 +48,7 @@ function headerLineAt(key) {
 
 ## 4. Запись, которую gate не понял, — не green
 
-Code: `harness/hooks/gate-resolve.mjs:189-198` · key lines: 191, 197, 198
+Code: `harness/hooks/gate-resolve.mjs:191-200` · key lines: 193, 199, 200
 
 ```js
         const g = entry.replace(/^(!?)(?:\.\/)+(?=.)/, "$1").replace(/(?<=.)\/+$/, "")
@@ -67,7 +67,7 @@ Code: `harness/hooks/gate-resolve.mjs:189-198` · key lines: 191, 197, 198
 - Почему здесь: пакет выпадал именно при чтении списка; ticket называет `workspaceGlobs()`.
 - Без него: пакет молча выпадал из проверки, а gate говорил green по остальным.
 - Требование: [Что происходит и что делаем](../issues/433-harness-guard-force-claim-and-false-green.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: репозиторий с `packages/**` теперь не получит green, пока запись не станет простой. YAML читается своим кодом, а не библиотекой: редкая форма даст «not verified».
+- Риски и пробелы test-ов: репозиторий с `packages/**` теперь не получит green, пока запись не станет простой. YAML читается своим кодом, а не библиотекой: редкая форма даст «not verified». Исключение с `!` действует, где бы оно ни стояло в списке; порядок таких записей в `workspaces` из `package.json` gate не учитывает.
 
 ## 5. Cache учитывает файлы вне пакетов
 
@@ -83,7 +83,7 @@ Code: `harness/hooks/gate.mjs:1206-1208` · key lines: 1207, 1208
 - Почему здесь: ticket требует не отвечать из cache для дерева, которое отличается от проверенного. Список путей готовит `gate-resolve.mjs`: всё, кроме папок пакетов, `*.md` и `.scratch/`.
 - Без него: правка `tsconfig.base.json` ломала test пакета, а gate отвечал прежним green.
 - Требование: [Что происходит и что делаем](../issues/433-harness-guard-force-claim-and-false-green.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: правка другого пакета без объявленной зависимости cache не сбрасывает; картинки и HTML в `docs/` сбрасывают.
+- Риски и пробелы test-ов: правка другого пакета без объявленной зависимости cache не сбрасывает; картинки и HTML в `docs/` сбрасывают. Пакет вне репозитория (`../shared`) в список путей не входит: git отказал бы на нём, и cache пропал бы у всех; правки в таком пакете gate не видит, как и раньше.
 
 ## 6. Что сознательно не меняли
 
@@ -94,8 +94,8 @@ Code: `harness/hooks/gate.mjs:1206-1208` · key lines: 1207, 1208
 ## 7. Как проверено
 
 - `bash harness/hooks/tests/gate-scope.test.sh`, `gate-verdict.test.sh`, `guard-silent.test.sh`, `bash harness/bin/tests/ticket-header.test.sh`: exit 0; на базовом commit-е новые случаи каждого пункта красные.
-- 40 shell test-ов Harness-а (gate, guard, stop, ticket, epic-status, verify и другие): exit 0.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 37 mutant-ов красные.
+- 40 shell test-ов Harness-а (gate, guard, stop, ticket, epic-status, verify и другие): exit 0. После правок по review повторены 14 из них, среди них все про gate и verify: exit 0.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 41 mutant красный.
 
 - Требование: [Готово, когда](../issues/433-harness-guard-force-claim-and-false-green.md#готово-когда)
 
@@ -107,8 +107,8 @@ Code: `harness/hooks/gate.mjs:1206-1208` · key lines: 1207, 1208
 
 ### 2. Что ответит gate на запись `packages/**`?
 Ответ: «not verified» с кодом 3 и этой записью в причине: молча пропущенный пакет стоял бы под green.
-Строки: `harness/hooks/gate-resolve.mjs:197-198`
+Строки: `harness/hooks/gate-resolve.mjs:199-200`
 
 ### 3. Почему правка `README.md` в корне оставляет пакет в cache, а правка `tsconfig.base.json` нет?
 Ответ: оба лежат вне пакетов, но документы исключены из списка путей: script-ы пакетов их почти не читают.
-Строки: `harness/hooks/gate-resolve.mjs:267-270`
+Строки: `harness/hooks/gate-resolve.mjs:269-274`

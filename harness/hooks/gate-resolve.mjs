@@ -131,7 +131,9 @@ const PNPM_LIST = "pnpm-workspace.yaml"
 const yamlString = (ends) =>
     `(?:"([^"\\\\]*)"|'([^']*)'|([^\\s\\-?:,[\\]{}#&*!|>'"%@\`](?:[^\\s#:${ends}]|(?<=\\S)[#:](?=\\S)|[ \\t]+(?=[^\\s#]))*))`
 const YAML_ITEM = new RegExp(`^\\s*-[ \\t]+${yamlString("")}(?:[ \\t]+#.*|[ \\t]*)$`)
-const YAML_GAP = "(?:\\s|(?<=\\s)#.*)*" // spaces, line breaks and comments between the entries of a list in brackets
+// Spaces, line breaks and comments between the entries of a list in brackets. A comment goes to the end of its
+// line and no less: cut short, its tail would be read as an entry, and one with many "#" in many ways.
+const YAML_GAP = "(?:\\s|(?<=\\s)#[^\\n]*(?=\\n|$))*"
 
 // The "packages" list of pnpm-workspace.yaml: an entry per line, indented or not, or a list in
 // brackets; comments may stand anywhere. A file without this key (settings alone) has no workspaces.
@@ -266,8 +268,10 @@ if (!ALL) {
 
 // The files that lie in no workspace, as git pathspecs: a script of a package may read them (a root
 // tsconfig, a lock file), so they count in its cache too. Documents and tickets do not: a script
-// that reads them is rare, and an edit of one would run every package again.
-const outside = [".", ...dirs.filter((d) => d !== ".").map((d) => `:(exclude,literal)${d}`), ":(exclude,icase)*.md", ":(exclude).scratch"]
+// that reads them is rare, and an edit of one would run every package again. A workspace outside the
+// repository ("../shared") is not named: git refuses such a path, and no package would be cached.
+const inside = dirs.filter((d) => d !== "." && !/^\.\.(?:[\\/]|$)/.test(path.normalize(d)))
+const outside = [".", ...inside.map((d) => `:(exclude,literal)${d}`), ":(exclude,icase)*.md", ":(exclude).scratch"]
 
 // --- output -------------------------------------------------------------------
 if (rootWanted.length && rootApplies) {

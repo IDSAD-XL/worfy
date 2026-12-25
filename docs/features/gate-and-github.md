@@ -65,7 +65,8 @@ A renamed file counts under both paths. The run takes every package instead in a
 
 The packages come from the `packages` list of `pnpm-workspace.yaml`, else from `workspaces` of the root `package.json`. The list of
 the YAML file may be indented or not, or stand in brackets on one line or several, with comments anywhere. An entry is a folder
-(`shared`) or a star as the last folder (`apps/*`); `!` in front takes folders away, there with `**` too (`!**/test/**`).
+(`shared`) or a star as the last folder (`apps/*`); `!` in front takes folders away, there with `**` too (`!**/test/**`),
+wherever it stands in the list.
 Any other entry, such as `packages/**` or `{apps,libs}/*`, or a layout the Gate cannot read is "not verified" with exit code 3 and
 the entry named: a package left out in silence would stand under a green line with none of its scripts run.
 

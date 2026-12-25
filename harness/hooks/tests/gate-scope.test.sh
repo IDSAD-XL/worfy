@@ -138,6 +138,7 @@ D="$T/dependent"    # key "d": packages/api depends on packages/shared, only sha
 F="$T/fingerprint"  # key "f": the same two packages, checked with GATE_SCOPE=all before and after an edit in shared
 W="$T/listed"       # key "w": pnpm-workspace.yaml in one layout after another, apps/web changed
 C="$T/cached"       # key "c": apps/web and apps/api, green, then an edit outside both
+G="$T/outer/repo"   # key "g": a workspace outside the repository, next to apps/web
 O="$T/rootpkg"      # key "o": the root is a workspace itself, next to apps/web
 R="$T/rootall"      # key "r": a root script limited by root_if to .ts, checked with GATE_SCOPE=all
 # $1 = repository: workspaces packages/shared and packages/api, api depends on shared ("pkg-shared"),
@@ -153,12 +154,13 @@ deprepo "$F"
 newrepo "$W" apps/web apps/old "libs/ui"
 newrepo "$C" apps/web apps/api
 newrepo "$O" . apps/web
+newrepo "$G" ../sib apps/web
 # The root of «rootall» has a "check" script and no workspaces.
 newrepo "$R"
 jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
 git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
 git -C "$R" update-ref refs/remotes/origin/main HEAD
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" '{repos: [
+jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" '{repos: [
     {key: "m", match: $m, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "s", match: $s, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "q", match: $q, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -172,6 +174,7 @@ jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "
     {key: "f", match: $f, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "w", match: $w, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "c", match: $c, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "g", match: $g, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "o", match: $o, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "r", match: $r, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}},
     {key: "e", match: $e, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}}
@@ -357,10 +360,22 @@ listed "comments and an empty line in the list" 'packages: # all of them\n  - "l
 listed "a list in brackets" 'packages: ["libs/*", "apps/*"] # all\nallowBuilds: {}\n'
 listed "a list in brackets without quotes" 'packages: [libs/*, apps/* ]\n'
 listed "a list in brackets on several lines" 'packages: [\n  "libs/*", # the libraries\n  # applications\n  "apps/*",\n]\n'
+listed "a commented entry after the last comma of a list in brackets" 'packages: [\n  "apps/*",\n  # "old/*",\n]\n'
+listed "the same entry without quotes" 'packages: [\n  apps/*,\n  # old/*,\n]\n'
 listed "line breaks of Windows" 'packages:\r\n  - "libs/*"\r\n  - "apps/*"\r\n'
 listed "a key in quotes after other keys" 'nodeLinker: hoisted\n"packages":\n  - apps/web\n'
 listed "./ in front and / at the end" 'packages:\n  - ./apps/*/\n'
 listed "entries that take other folders away" 'packages:\n  - "apps/*"\n  - "!**/test/**"\n  - "!apps/old"\n'
+
+# A comment of many "#" is read in one way. The resolver runs alone here, so that one that tries them all
+# is ended after a minute and does not hold the test.
+printf 'packages: [\n  "apps/*",\n  %s\n]\n' "$(printf '# %.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40)" >"$W/pnpm-workspace.yaml"
+out="$(GATE_ALL=1 node -e '
+const run = require("node:child_process").spawnSync(process.execPath, process.argv.slice(1), { input: "", encoding: "utf8", timeout: 60000 })
+console.log(run.signal ?? run.status, run.stdout, run.stderr)
+' "$CLAUDE_GATE_RESOLVE" "$W" fast w 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [[ "$out" == "0 "*'"dir":"apps/web"'* ]]; then ok "pnpm-workspace.yaml, a comment of forty # in a list in brackets: read at once"
+else bad "pnpm-workspace.yaml, a comment of forty # in a list in brackets: ${out:0:600}"; fi
 
 # apps/web taken away: it is no package of the workspace, so its script is not said to have passed.
 taken() {
@@ -390,6 +405,7 @@ unlisted "braces in an entry" 'packages:\n  - "{apps,libs}/*"\n' '"{apps,libs}/*
 unlisted "an entry of another kind" 'packages:\n  - "libs/*"\n  - *apps\n' '- *apps'
 unlisted "a value that is no list" 'packages: *all\n' 'packages: *all'
 unlisted "a list in brackets that does not end" 'packages: ["apps/*"\n' 'packages: ["apps/*"'
+unlisted "all keys indented" '  packages:\n    - "apps/*"\n' 'packages:'
 unlisted "the whole file in braces" '{ packages: ["apps/*"] }\n' '{ packages: ["apps/*"] }'
 
 # --- 9c. The cache and the files outside every package ----------------------------------------------
@@ -398,7 +414,7 @@ unlisted "the whole file in braces" '{ packages: ["apps/*"] }\n' '{ packages: ["
 answers() {
     gate "$3"
     local line key=c
-    [ "$3" = "$O" ] && key=o
+    case "$3" in "$O") key=o ;; "$G") key=g ;; esac
     line="$(green_line)"
     if [ "$rc" -eq 0 ] && { { [ "$2" = again ] && [[ "${line%% (cache*}" == *" $key/apps/web:check"* ]] && [[ "$line" != *"(cache)" ]]; } ||
         { [ "$2" = cache ] && [[ "$line" == *"cache"*"$key/apps/web:check"* || "$line" == *"$key/apps/web:check"*"(cache)" ]]; }; }; then ok "$1"
@@ -432,6 +448,25 @@ commit "$O" "a change in apps/web"
 answers "the root is a workspace: the first run of apps/web runs its script" again "$O"
 echo '{ "strict": true }' >"$O/tsconfig.base.json"
 answers "the root is a workspace: an edit of its tsconfig.base.json runs apps/web again" again "$O"
+
+# A workspace outside the repository: git names no path there, and apps/web is cached all the same.
+echo 'export const more = 1' >>"$G/apps/web/mod.ts"
+commit "$G" "a change in apps/web"
+answers "a workspace outside the repository: the first run of apps/web runs its script" again "$G"
+answers "a workspace outside the repository: apps/web from the cache" cache "$G"
+# A git that cannot say what lies outside the packages: nothing is known of those files, so no green is
+# kept and each run starts the script.
+if [ "$WIN" -eq 1 ]; then
+    echo "skip a git that fails for the files outside every package: node on Windows starts no shell script as git"
+else
+    mkdir -p "$T/badgit"
+    printf '#!/bin/sh\ncase "$*" in *"(exclude)"*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$T/badgit/git"
+    chmod +x "$T/badgit/git"
+    export EVAL_GIT="$T/badgit/git"
+    answers "git fails for the files outside every package: apps/web runs" again "$C"
+    answers "git fails for them again: apps/web runs again, not from the cache" again "$C"
+    unset EVAL_GIT
+fi
 
 # --- 10. A plan the gate cannot read -----------------------------------------------------------------
 # A resolver that prints the old tab-separated plan (an old copy of the hooks), or JSON of another
