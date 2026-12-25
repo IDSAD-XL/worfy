@@ -28,6 +28,7 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 86 test files that name Masking or redaction exit 0; 38 mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · 4b8dd5a093dd8c8e7a8b5a002ea85f0368b3b126
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/secret-command-forms.test.ts` exit 0 after review round 1; 27 more mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · 53a3371e03439884ccf7fc54a5b381c362d30763
   - evidence: test-run pass · `node scripts/vitest-electron.mjs masking masked secret-command privacy redact` exit 0 (25 files) after review round 2; 21 more mutants red; pnpm typecheck and pnpm lint exit 0 · mac - · fbb0bc21ee520dc5a7245562a783fff05b3d64f2
+  - evidence: test-run pass · with worfy-polish/437 merged: node scripts/vitest-electron.mjs on the 23 changed test files of both tickets with --repeats 9 exit 0 (1535 tests), on 12 more Masking files exit 0 (421 tests); pnpm typecheck exit 0; the new history test is red without either pass of HistoryMasker · mac - · 619123a36a06371216b42abbfabfaaccdbd65b46
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
