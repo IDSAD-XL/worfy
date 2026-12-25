@@ -31,8 +31,10 @@ Source: review 408 и 413, 2026-12-25; прочитано в коде
 
 - [ ] Test-ы на каждый пункт, красные без исправления; также два запроса сразу, /clear, перезапуск worfy с открытым запросом, dismissed и snoozed.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 5 changed test files exit 0; without the change of src 22 of the 30 tests of the ticket are red · mac - · 2b7b680fd0e3e97eb2e812ad012f78a7af621de5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 4 changed Assistant test files exit 0; the tests of the review red before the fix, round 1 · mac - · ad39b3ad4092990e6fc56f1a8f7c8890d72a2352
 - [ ] Прежние test-ы Assistant зелёные, mutant-ы красные. `docs/features/assistant.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 43 test files that read src/main/assistant and codex-session.test.ts exit 0; 29 mutants red; `pnpm typecheck` and `pnpm lint` exit 0, the page read against the code · mac - · 2b7b680fd0e3e97eb2e812ad012f78a7af621de5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 43 test files that read src/main/assistant exit 0; 36 mutants red; `pnpm typecheck` and `pnpm lint` exit 0, round 1 · mac - · ad39b3ad4092990e6fc56f1a8f7c8890d72a2352
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
