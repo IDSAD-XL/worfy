@@ -20,9 +20,37 @@ Source: глубокий review файлов (Opus, Fable; пункт 1 нашл
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления; для 1 с настоящим диском и неудачной записью; для 2 также BOM и CRLF.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/trash.test.ts test/contract/canvas-images.test.ts test/contract/epic-save.test.ts test/contract/epic-edit.test.ts test/contract/product-save-signal.test.ts test/unit/epic-overview-edit.test.tsx --repeats 9` exit 0; 14 of the 15 new tests red before the fix, the BOM and CRLF one green on both · mac - · f4203e91fb011ff3721a3d054d4955ffa02b464b
 - [ ] Прежние test-ы Layout, Trash, Epic overview и Save зелёные, mutant-ы красные. `docs/features/epic-overview.md`, `storage-and-diagnostics.md`, `product-session.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the other test files of Layout, Trash, Epic overview, Save and the Mind map tools exit 0; 17 mutants of the new conditions red · mac - · f4203e91fb011ff3721a3d054d4955ffa02b464b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/layout/trash.ts`, `store.ts`, `src/main/ipc/epic.ts`, `epic-edit.ts`, `src/main/workflow/main-ref.ts`, `src/main/product/save-signal.ts`, `src/renderer/epic-overview/SectionEditor.tsx`
+
+## Итог
+
+Все четыре пункта подтвердились: 14 из 15 новых test-ов красные без исправления. Пятнадцатый проверяет, что файл с BOM и CRLF правится как раньше.
+
+1. **Restore из Trash.** `layout.json` пишется до того, как изменение принято (`saveFirst` в `LayoutStore.apply`), и только потом уходит запись Trash.
+   Запись не удалась — отказ «The Canvas could not be saved, so nothing was changed» с причиной: Node нет, Card и картинка вернулись в запись.
+   - После crash-а между переносом файлов и записью Layout повторный Restore раньше отказывал: «A Card with id … exists again». Теперь он видит, что
+     файл уже на месте, а из записи ушёл, и доводит дело до конца.
+   - После такого же crash-а очистка при старте удаляла вернувшуюся картинку, если ей больше 10 минут. Теперь она щадит картинки тех Node, что лежат в Trash
+     (`src/main/ipc/canvas-images.ts`, файла нет в списке ticket-а).
+   - Node уже на Canvas, а запись осталась: Restore отказывает, второго Node нет.
+2. **Файл не в UTF-8 в Full mode.** worfy сверяет прочитанный текст с blob-ом main. Не совпал — файл read only с причиной на экране, правка отказана.
+   Правка, которую успела сохранить прежняя версия worfy, остаётся, в Save не уходит и не считается; Save называет файл, Undo её убирает. BOM, CRLF и сам
+   символ U+FFFD в исправном файле правке не мешают.
+3. **B → X → B → Y.** Берётся последнее появление версии, на которой сделана правка. Она остаётся и показана как конфликт. То же правило считает правки при
+   переносе в Silent mode (ticket 416).
+4. **Send again.** Кнопка стоит рядом с «These edits were sent to the Orchestrator already». `product_save` получил параметр `again: true`, и его ответ говорит
+   агенту, когда параметр уместен. Под Autopilot-ом повтор тоже не уходит.
+
+Что стоит знать:
+
+- Каждый Restore теперь пишет `layout.json` сразу, не дожидаясь паузы. На Windows занятый файл даст отказ, и Restore надо нажать ещё раз.
+- worfy не знает, что сообщение убрали из очереди, поэтому первый ответ по-прежнему «already».
+- Причина read only показана только для кодировки; остальные причины экран не называет, как и раньше.
+- Undo хранит до десяти правок файла. Испорченная правка после одиннадцати и более правок до конца не убирается, но и не отправляется.
