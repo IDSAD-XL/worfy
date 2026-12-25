@@ -412,6 +412,11 @@ export interface ContinuityDeps {
    */
   replaced?(projectId: string, sessionId: string): boolean
   /**
+   * The Project's Orchestrator is about to get these messages of its record: the one about its turn, and the queue
+   * behind it. They are what the restart cut off, not work that takes the place of its Wave.
+   */
+  goesOn?(projectId: string, texts: readonly string[]): void
+  /**
    * Whether an Autopilot Run has a claim on the Project's Orchestrator: it goes on, starts or waits (`owns`), a restart
    * cut it off and it waits for Resume or Discard (`cut-off`), or that is not known yet. Without it, none has.
    */
@@ -430,11 +435,8 @@ interface Held {
   nodeId: string
   kind: LiveSession['kind']
   sessionId: string | null
-  /**
-   * Decides once more, as at the start: every rule, then the continuation, or held again. Null: only the queue waits.
-   * `turnWentOn`: the turn of the Orchestrator has just gone on, before its Wave.
-   */
-  again: ((turnWentOn: boolean) => Promise<ContinuityOutcome>) | null
+  /** Decides once more, as at the start: every rule, then the continuation, or held again. Null: only the queue waits. */
+  again: (() => Promise<ContinuityOutcome>) | null
   /** The queue of before the restart of an Orchestrator: what keeps it from going on leaves it waiting. Null without one. */
   queue: WaitingQueue | null
   /** Its continuation failed: the chip of the Session Node says why from now on. */
@@ -553,14 +555,6 @@ export interface HeldWave {
   until?: number | undefined
 }
 
-/** What oneWave knows of a Wave beside its restart. */
-interface WaveGiven {
-  /** The state kept it before: a start before this one held it, or an Update let it go. */
-  heldBefore: boolean
-  /** The turn of its Orchestrator went on right before it: the message of that turn is work too, and has settled the Wave in the state. */
-  turnWentOn: boolean
-}
-
 /** Why the continuation of a Wave does not go: the Orchestrator is not told to go on past what keeps its cut-off turn. */
 const RECORD_DECIDED_REASON = 'it was cut off in a turn, and its record of live Sessions decided already'
 
@@ -624,7 +618,6 @@ export class Continuity {
     const outcomes: ContinuityOutcome[] = []
     /** The turn of the Orchestrator does not go on: nor does its Wave, which was held behind it. */
     let turnRefused = false
-    let turnWentOn = false
     // One that is not known yet is told of when it is.
     if (waits === RUN_CUT_OFF_REASON) for (const { nodeId, kind } of left) outcomes.push({ projectId, nodeId, kind, outcome: 'interrupted', reason: waits })
     for (const { each, ...judgement } of judged) {
@@ -633,7 +626,7 @@ export class Continuity {
       let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: why }
       let refused = false
       try {
-        if (again !== null) outcome = await again(turnWentOn)
+        if (again !== null) outcome = await again()
       } catch (error) {
         const reason = messageOf(error)
         this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
@@ -646,10 +639,7 @@ export class Continuity {
           this.log(`worfy: the Session of ${nodeId} (${projectId}) keeps no chip: ${messageOf(gone)}`)
         }
       }
-      if (outcome.outcome === 'continued') {
-        if (kind === 'orchestrator' && nodeId !== '') turnWentOn = true
-        this.released(each, true)
-      }
+      if (outcome.outcome === 'continued') this.released(each, true)
       else if (!HELD_REASONS.has(outcome.reason)) {
         if (kind === 'orchestrator' && nodeId !== '' && again !== null) turnRefused = true
         // Where a person worked the queue goes back at once; what worfy could not continue waits for the next occasion.
@@ -758,9 +748,6 @@ export class Continuity {
     const outcomes: ContinuityOutcome[] = []
     /** The Projects whose Orchestrator is a Run's, or was cut off in a turn that does not go on: its record decides, not the Wave boundary. */
     const leftToRecord = new Set<string>()
-    /** The Projects whose Orchestrator's turn goes on now, and the Waves the state kept before that: the message of the turn settles them. */
-    const wentOn = new Set<string>()
-    const heldAtStart = this.heldWaves()
     for (const { project, records } of found) {
       /** The Orchestrator whose start was refused: no decision, its record stays. */
       const refused = new Set<string>()
@@ -773,7 +760,6 @@ export class Continuity {
           outcomes.push(outcome)
           // Its turn goes on, now or at the lift of the pause: the Wave it was told to finish does behind it.
           if (ownTurn && (outcome.outcome === 'continued' || outcome.reason === PAUSED_REASON)) leftToRecord.delete(project.id)
-          if (ownTurn && outcome.outcome === 'continued') wentOn.add(project.id)
           // Its record is what the chip gives: NodeSessions says when it is done with.
           waits = record.kind === 'session-node' && outcome.outcome === 'interrupted'
           if (waits && !HELD_REASONS.has(outcome.reason)) this.deps.keep?.(project.id, record.nodeId)
@@ -788,18 +774,8 @@ export class Continuity {
         if (last && !waits && !refused.has(record.nodeId)) this.deps.decided?.(project.id, record.nodeId)
       }
     }
-    if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, leftToRecord, wentOn, heldAtStart, startedAt)))
+    if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, leftToRecord, startedAt)))
     return outcomes
-  }
-
-  /** The Waves the state keeps (WaveContinuation.held); none when they cannot be read. */
-  private heldWaves(): readonly HeldWave[] {
-    try {
-      return this.deps.wave?.held?.() ?? []
-    } catch (error) {
-      this.log(`worfy: the Waves held for a pause could not be read (${messageOf(error)})`)
-      return []
-    }
   }
 
   /** Which queued messages are dropped (WaveContinuation.over); one that cannot be told of stays. */
@@ -819,7 +795,7 @@ export class Continuity {
    * Orchestrator cut off in a turn gets it behind the message of its record, and none when that turn does not go on; a
    * Run's gets none. One whose record kept only its queue still gets the continue.
    */
-  private async continueWave(wave: WaveContinuation, leftToRecord: ReadonlySet<string>, wentOn: ReadonlySet<string>, heldAtStart: readonly HeldWave[], startedAt: number): Promise<ContinuityOutcome[]> {
+  private async continueWave(wave: WaveContinuation, leftToRecord: ReadonlySet<string>, startedAt: number): Promise<ContinuityOutcome[]> {
     let restart: Awaited<ReturnType<WaveContinuation['restart']>>
     try {
       restart = await wave.restart()
@@ -829,8 +805,12 @@ export class Continuity {
     }
     // A Wave held before this restart counts as long as its Project is in the list; a newer one takes its place.
     const listed = new Set(this.deps.projects().map((project) => project.id))
-    const settledByTurn = (each: HeldWave): boolean => wentOn.has(each.projectId) && heldAtStart.some((one) => one.projectId === each.projectId && one.at === each.at && one.settled !== true)
-    const kept = this.heldWaves().map((each): HeldWave => (each.settled === true && settledByTurn(each) ? { ...each, settled: undefined } : each))
+    let kept: readonly HeldWave[] = []
+    try {
+      kept = wave.held?.() ?? []
+    } catch (error) {
+      this.log(`worfy: the Waves held for a pause could not be read (${messageOf(error)})`)
+    }
     const heldBefore = kept.filter((each) => listed.has(each.projectId) && each.settled !== true)
     const told = (restart?.projects ?? [])
       .map(({ projectId, epic }): HeldWave => ({ projectId, epic, version: restart?.version ?? '', at: restart?.at ?? 0, ...(restart?.failed === true ? { failed: true } : {}) }))
@@ -847,16 +827,16 @@ export class Continuity {
         outcomes.push(waveOutcome(projectId, 'skipped', RECORD_DECIDED_REASON))
       }
       // One a start before this one held was within the hour then, as a record is: the pause is not its age.
-      else outcomes.push(await this.decideWave(wave, each, startedAt, { heldBefore: heldBefore.some((before) => before.projectId === projectId && before.at === each.at), turnWentOn: wentOn.has(projectId) }))
+      else outcomes.push(await this.decideWave(wave, each, startedAt, heldBefore.some((before) => before.projectId === projectId && before.at === each.at)))
     }
     return outcomes
   }
 
   /** One Wave sent, held or given up, and the state told of it; a failure is logged, and the next start tries again. */
-  private async decideWave(wave: WaveContinuation, each: HeldWave, startedAt: number, given: WaveGiven): Promise<ContinuityOutcome> {
+  private async decideWave(wave: WaveContinuation, each: HeldWave, startedAt: number, heldBefore: boolean): Promise<ContinuityOutcome> {
     const { projectId } = each
     try {
-      const outcome = await this.oneWave(wave, each, startedAt, given)
+      const outcome = await this.oneWave(wave, each, startedAt, heldBefore)
       if (outcome.outcome === 'continued') wave.release?.(projectId)
       else if (!HELD_REASONS.has(outcome.reason)) wave.settle?.(projectId)
       return outcome
@@ -875,11 +855,11 @@ export class Continuity {
     const { wave } = this.deps
     const kept = wave?.held?.().find((each) => each.projectId === projectId && each.settled !== true)
     if (wave === undefined || kept === undefined || this.held.some((each) => each.projectId === projectId && each.nodeId === '')) return []
-    return [await this.decideWave(wave, kept, this.deps.now(), { heldBefore: true, turnWentOn: false })]
+    return [await this.decideWave(wave, kept, this.deps.now(), true)]
   }
 
   /** The Wave of one Project told to finish it (continueWave), held while the Project is paused. */
-  private async oneWave(wave: WaveContinuation, restart: HeldWave, startedAt: number, { heldBefore, turnWentOn }: WaveGiven): Promise<ContinuityOutcome> {
+  private async oneWave(wave: WaveContinuation, restart: HeldWave, startedAt: number, heldBefore: boolean): Promise<ContinuityOutcome> {
     const { projectId, epic } = restart
     const at = this.deps.clock(startedAt, startedAt)
     const continued = wave.continued(projectId, startedAt)
@@ -894,18 +874,18 @@ export class Continuity {
     const waits = claimHolds(claim)
     const brief = reason === null && waits === null && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
     /** What the state keeps for the Project now: this Wave, or a newer one in its place. */
-    const kept = (turnBefore: boolean): HeldWave | undefined => wave.held?.().find((each) => each.projectId === projectId && (each.settled !== true || (turnBefore && each.at === restart.at)))
+    const kept = (): HeldWave | undefined => wave.held?.().find((each) => each.projectId === projectId && each.settled !== true)
     // The next Update may have become ready since, and waits to restart: its restart tells the Orchestrator to go on.
-    const gone = (): boolean => restart.failed === true && heldBefore && wave.held !== undefined && kept(turnWentOn)?.at !== restart.at
+    const gone = (): boolean => restart.failed === true && heldBefore && wave.held !== undefined && kept()?.at !== restart.at
     if (gone()) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
     // Read right before it starts: the brief takes a moment, and the pause may have been pressed meanwhile.
     if (reason === null && (waits !== null || this.paused(projectId))) {
-      const again = (turnBefore: boolean): Promise<ContinuityOutcome> => {
+      const again = (): Promise<ContinuityOutcome> => {
         // What the state keeps by then: a newer Update may have taken this one's place, or taken the Project into its wait.
-        const now = wave.held === undefined ? restart : kept(turnBefore)
+        const now = wave.held === undefined ? restart : kept()
         if (now === undefined) return Promise.resolve(waveOutcome(projectId, 'skipped', WAVE_GONE_REASON))
         const same = now.at === restart.at && now.version === restart.version
-        return this.oneWave(wave, same ? restart : now, Math.max(startedAt, now.at), { heldBefore: heldBefore || !same, turnWentOn: turnBefore })
+        return this.oneWave(wave, same ? restart : now, Math.max(startedAt, now.at), heldBefore || !same)
       }
       this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, again })
       // In time until now: from here on the pause is not its age.
@@ -1114,6 +1094,7 @@ export class Continuity {
       if (back !== null) await this.giveBack(back)
       return done('interrupted', REPLACED_REASON)
     }
+    this.deps.goesOn?.(project.id, [...(text === null ? [] : [text]), ...(queue.paused ? [] : queue.items.map((item) => item.text))])
     const refused = deliverRestart(session, { text, queue, before: [], after })
     if (refused !== null) {
       this.log(`worfy: the Orchestrator of ${project.id} was opened but not continued: ${refused.reason}`)

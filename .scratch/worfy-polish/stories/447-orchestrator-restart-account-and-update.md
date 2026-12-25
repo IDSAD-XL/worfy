@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 447 · PR: - · Language: ru
 
 ## 2. После открытия беседа сверяется с записью
 
-Code: `src/main/agent/continuity.ts:1107-1115` · key lines: 1109, 1114, 1115
+Code: `src/main/agent/continuity.ts:1087-1095` · key lines: 1089, 1094, 1095
 
 ```ts
     // Asked of the open one too: a closed Orchestrator starts a new session when its Project names another Vendor or
@@ -158,7 +158,7 @@ export function quitForUpdate(): void {
 
 ## 9. Старт взводит ожидание снова
 
-Code: `src/main/agent/app-orchestrators.ts:752-769` · key lines: 759, 760, 769
+Code: `src/main/agent/app-orchestrators.ts:773-790` · key lines: 780, 781, 790
 
 ```ts
 async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projectId: string) => boolean): Promise<void> {
@@ -197,14 +197,14 @@ async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projec
 - До исправления новые test-ы всех шести пунктов, дополнения к пункту 4 и правок после review красные: exit 1.
 - Изменённые test-файлы с `--repeats 9` зелёные, кроме прежнего «takes Autopilot as at work until its module is loaded» из `update-wiring.test.ts`: он верен только при первом прогоне в процессе, и без повторов зелёный.
 - 111 test-файлов continuity, Orchestrator-а, Update, Limits и соседних модулей и test-ы страниц документации: exit 0. `pnpm typecheck`, eslint изменённых файлов: exit 0.
-- 63 mutant-а нового кода, все красные.
+- 68 mutant-ов нового кода, все красные.
 
 ## Проверить себя
 
 ### 1. Почему `replaced` спрашивают второй раз, если его уже спросили до открытия?
 
 Ответ: закрытый Orchestrator ещё не имеет беседы и отвечает «нет»; какая она, видно только после открытия.
-Строки: `src/main/agent/continuity.ts:1107-1115`
+Строки: `src/main/agent/continuity.ts:1087-1095`
 
 ### 2. Человек нажал «Restart now», сборка установилась, а слово о ней стояло в очереди. Почему оно не уйдёт?
 

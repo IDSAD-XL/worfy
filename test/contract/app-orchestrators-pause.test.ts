@@ -115,7 +115,8 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
     kind === 'orchestrator'
       ? { kind, x: 40, y: 40, w: 360, h: 200, locked: true, data: { sessionId: CLAUDE_SESSION, costUsd: 1 } }
       : { kind: 'session', x: 40, y: 40, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude', sessionId: CLAUDE_SESSION } }
-  layoutStore().apply(PROJECT, { op: 'create', node })
+  // A second start of one test has it already.
+  if (!layoutStore().get(PROJECT).layout.nodes.some((each) => each.kind === node.kind)) layoutStore().apply(PROJECT, { op: 'create', node })
   const nodeId = layoutStore().get(PROJECT).layout.nodes.find((each) => each.kind === node.kind)!.id
   const record: LiveSession = {
     nodeId,
@@ -134,7 +135,7 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
   registry.observe((_sessionId, event) => {
     if (event.type === 'prompt') prompts.push(event.text)
   })
-  if (paused) projectStore().setPaused(PROJECT, true)
+  if (paused !== projectStore().paused(PROJECT)) projectStore().setPaused(PROJECT, paused)
   // Before a part of the app is used: the first use loads this module by itself (app-orchestrators.ts, sharedOrchestrators).
   const autopilot = await import('../../src/main/ipc/autopilot')
   await options.beforeRun?.()
@@ -338,6 +339,101 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     }
   }
 
+  /** worfy dies: its Sessions with it, and nothing more is written. */
+  const crash = (): void => {
+    ;(stand.live as LiveSessions).stop()
+    registry.closeAll()
+  }
+  const EPIC = expect.stringMatching(/^worfy updated to 0\.6\.0; continue demo-epic\./u)
+  /** The message of the turn, whether worfy takes the Update for the cause of this start too or not. */
+  const WENT_ON = expect.stringMatching(/^worfy (was updated and )?restarted at/u)
+  const UPDATED = expect.stringMatching(/^worfy was updated and restarted at/u)
+  const withRunKnown = async (): Promise<void> => void (await import('../../src/main/agent/app-orchestrators')).sharedOrchestrators()
+
+  for (const queue of [undefined, NEXT]) {
+    const queued = queue === undefined ? [] : ['then the docs']
+    it(`the pause pressed again once the message of the turn went${queue === undefined ? '' : ', the queue of before the restart behind it'}: the Wave waits for the next lift, and goes then, once (worfy-polish ticket 447)`, async () => {
+      waveRestarted(true)
+      const h = await startAfterRestart(true, { beforeRun: withRunKnown, ...(queue === undefined ? {} : { queue }) })
+      const unobserve = registry.observe((_sessionId, event) => {
+        if (event.type !== 'prompt') return
+        unobserve()
+        h.setPaused(true)
+      })
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().filter((line) => line === HELD)).toHaveLength(3), UNTIL)
+      await vi.waitFor(() => expect(h.prompts).toEqual([UPDATED, ...queued]), UNTIL)
+      await h.idle()
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.prompts).toEqual([UPDATED, ...queued, EPIC]), UNTIL)
+      await h.idle()
+      h.setPaused(true)
+      h.setPaused(false)
+      await h.work('And now by hand.')
+      expect(h.prompts).toEqual([UPDATED, ...queued, EPIC, 'And now by hand.'])
+    })
+  }
+
+  // The same words as the message that stood in the queue are a message of theirs too.
+  for (const theirs of ['something else', 'then the docs']) {
+    it(`the pause pressed again once the message of the turn and the queue went, and a person writes "${theirs}" then: their message takes the place of the Epic (worfy-polish ticket 447)`, async () => {
+      waveRestarted(true)
+      const h = await startAfterRestart(true, { beforeRun: withRunKnown, queue: NEXT })
+      const unobserve = registry.observe((_sessionId, event) => {
+        if (event.type !== 'prompt') return
+        unobserve()
+        h.setPaused(true)
+      })
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().filter((line) => line === HELD)).toHaveLength(3), UNTIL)
+      await vi.waitFor(() => expect(h.prompts).toEqual([UPDATED, 'then the docs']), UNTIL)
+      await h.idle()
+      await h.work(theirs)
+      h.setPaused(false)
+      await h.reported(SKIPPED)
+      await h.idle()
+      expect(h.prompts).toEqual([UPDATED, 'then the docs', theirs])
+    })
+  }
+
+  it('worfy dies at a lift between the message of the turn and the Epic: the next start sends both, and the one after no Epic again (worfy-polish ticket 447)', async () => {
+    waveRestarted(true)
+    const state = join(data, 'update', 'state.json')
+    const first = await startAfterRestart(true, { beforeRun: withRunKnown })
+    let atDeath = ''
+    const unobserve = registry.observe((_sessionId, event) => {
+      if (event.type !== 'prompt') return
+      unobserve()
+      // What worfy has written once every observer of this message is done, before anything else runs.
+      queueMicrotask(() => (atDeath = readFileSync(state, 'utf8')))
+    })
+    first.setPaused(false)
+    await vi.waitFor(() => expect(first.prompts).toEqual([UPDATED, EPIC]), UNTIL)
+    crash()
+    writeFileSync(state, atDeath)
+
+    const next = await startAfterRestart(false, { beforeRun: withRunKnown })
+    await vi.waitFor(() => expect(next.prompts).toEqual([WENT_ON, EPIC]), UNTIL)
+    await next.idle()
+    crash()
+    const last = await startAfterRestart(false, { beforeRun: withRunKnown })
+    await vi.waitFor(() => expect(last.prompts).toEqual([WENT_ON]), UNTIL)
+    await last.idle()
+    expect(last.prompts).toEqual([WENT_ON])
+  })
+
+  it('a person led the Orchestrator elsewhere during the pause, and a restart cut that turn off: the turn goes on, the Epic is not forced on it (worfy-polish ticket 447)', async () => {
+    waveRestarted(true)
+    const first = await startAfterRestart(true, { beforeRun: withRunKnown })
+    await first.open()
+    await first.work('something else')
+    crash()
+    const next = await startAfterRestart(false, { beforeRun: withRunKnown })
+    await next.reported('skipped: it was decided already, during the pause or at its lift')
+    await next.idle()
+    expect(next.prompts).toEqual([WENT_ON])
+  })
+
   it('worfy crashed between the end of the wait and its message, the Orchestrator in a turn: the start sends the message of the turn, then the Epic, once (worfy-polish ticket 447)', async () => {
     const { updateStateFile } = await import('../../src/main/update/state')
     const { heldWaves, holdWave } = await import('../../src/main/update/wave-boundary')
@@ -361,6 +457,14 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     h.setPaused(false)
     await h.reported(SKIPPED)
     expect(h.prompts.filter((text) => text.startsWith('worfy was not updated'))).toEqual([])
+
+    // That is no reason against the Wave of a later Update.
+    h.setPaused(true)
+    holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.8.0', at: Date.now(), failed: true })
+    wavesGoOn([PROJECT])
+    await vi.waitFor(() => expect(h.reports().filter((line) => line === HELD)).toHaveLength(2), UNTIL)
+    h.setPaused(false)
+    await vi.waitFor(() => expect(h.prompts.at(-1)).toMatch(/^worfy was not updated to 0\.8\.0; continue demo-epic\./u), UNTIL)
   })
 
   for (const [changed, settings] of [
