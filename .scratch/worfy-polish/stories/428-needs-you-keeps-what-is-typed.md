@@ -46,7 +46,7 @@ Code: `src/renderer/project-panel/NeedsYou.tsx:459-461` · key lines: 460, 461
 
 ## 4. Текст и выбор уходят вместе с просьбой
 
-Code: `src/renderer/project-panel/ask-drafts.ts:49-58` · key lines: 51, 53, 54
+Code: `src/renderer/project-panel/ask-drafts.ts:53-62` · key lines: 55, 57, 58
 
 ```ts
 export function followList(list: AskList, before: AskList | undefined): void {
@@ -56,7 +56,7 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const chosen = held.chosen !== null && here.has(held.chosen) && !(isSent(list.asks) && !isSent(before?.asks)) ? held.chosen : null
     const kept = Object.entries(held.words).filter(([id]) => here.has(id))
     if (chosen === held.chosen && kept.length === Object.keys(held.words).length) return held
-    return { chosen, words: Object.fromEntries(kept) }
+    return { ...held, chosen, words: Object.fromEntries(kept) }
   })
 }
 ```
@@ -85,7 +85,7 @@ Code: `src/renderer/session/store.ts:485-487` · key lines: 487
 
 ## 6. Карточка читает выбор из store
 
-Code: `src/renderer/session/QuestionCard.tsx:197-197` · key lines: 197
+Code: `src/renderer/session/QuestionCard.tsx:203-203` · key lines: 203
 
 ```ts
   const change = (next: QuestionPick): void => keepPicks(request.requestId, picks.map((each, index) => (index === step ? next : each)))
@@ -97,15 +97,31 @@ Code: `src/renderer/session/QuestionCard.tsx:197-197` · key lines: 197
 - Требование: [Что происходит и что делаем](../issues/428-needs-you-keeps-what-is-typed.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: шаг среди нескольких вопросов не хранится, карточка снова открывается на первом.
 
-## 7. Что сознательно не меняли
+## 7. Tickets не прочитались — просьба остаётся
+
+Code: `src/main/asks/sources.ts:350-351` · key lines: 351
+
+```ts
+      const [model, run, state] = await Promise.all([parts.workflow.model(project.path), lastRun(project.id), parts.autopilot(project.id)])
+      if (model !== null && model.error == null) tickets.set(project.id, model.tickets)
+```
+
+- Что делает: Tickets берутся из последнего удачного чтения; чтение с ошибкой их не заменяет.
+- Почему здесь: модель с ошибкой приходит с пустым списком Tickets, и только здесь видно, что это ошибка, а не ответ.
+- Без него: сбой `epic-status` убирает просьбу Ticket-а на одно чтение, и вместе с ней уходит набранный ответ.
+- Требование: [Итог](../issues/428-needs-you-keeps-what-is-typed.md#итог)
+- Риски и пробелы test-ов: пока чтение не удаётся, просьба может быть уже неактуальной.
+
+## 8. Что сознательно не меняли
 
 - Вопрос, который пришёл, когда ничего не раскрыто и фокус нигде не стоит, по-прежнему берёт его.
 - Черновики не пишутся на диск.
+- Причина отказа отправки по-прежнему видна, только пока просьба не свёрнута.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- 12 новых test-ов на базовых исходниках: exit 1; с исправлением и с `--repeats 9`: exit 0.
-- 17 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint`: exit 0. Окно приложения, e2e и Windows не проверялись.
+- Новые test-ы на базовых исходниках: exit 1; с исправлением и с `--repeats 9`: exit 0.
+- 25 mutant-ов, все красные. `pnpm typecheck`: exit 0; `pnpm lint` до правок review, после них `eslint` изменённых файлов: exit 0. Окно приложения, e2e и Windows не проверялись.
 
 ## Проверить себя
 
@@ -115,7 +131,7 @@ Code: `src/renderer/session/QuestionCard.tsx:197-197` · key lines: 197
 
 ### 2. Ticket ответили, и позже он снова ждёт ответа с тем же id. Что в поле?
 Ответ: пусто: список без этой просьбы убрал и текст, и выбор.
-Строки: `src/renderer/project-panel/ask-drafts.ts:49-58`
+Строки: `src/renderer/project-panel/ask-drafts.ts:53-62`
 
 ### 3. Человек печатал в просьбе, её закрыли на другой машине, и открылся вопрос другой Session. Куда идут клавиши?
 Ответ: никуда: карточка встала на место другой просьбы и фокус не берёт.

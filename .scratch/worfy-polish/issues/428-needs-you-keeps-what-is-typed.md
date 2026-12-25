@@ -23,6 +23,7 @@ Source: scan inbox, 2026-12-25; показано красными test-ами н
 
 - [x] Test-ы на каждый пункт, красные без исправления; также: просьба с клавиатуры без щелчка, две новые просьбы подряд, переход между Project-ами.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 3 test files with new cases exit 0; 12 of the new cases on the base sources exit 1 · mac - · c327e553850c9831cb2d4860affd69272322e2be
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 4 test files of the review fixes exit 0; 6 of the 7 new cases red before them, the late list held by its mutant; 8 mutants red · mac - · f6b383bfbfd2f70b0a919909801632b829145e40
 - [x] Прежние test-ы Needs you и карточки вопроса зелёные, mutant-ы красные. `docs/features` о Needs you говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 198 test files of the touched modules exit 0; 17 mutants red; the pages read against the code · mac - · c327e553850c9831cb2d4860affd69272322e2be
 - [ ] CI PR-а зелёный.
@@ -47,6 +48,15 @@ Source: scan inbox, 2026-12-25; показано красными test-ами н
 
 Осталось как есть: если список успел побыть пустым (последнюю просьбу закрыли в другом месте, а через секунду или позже пришёл вопрос), новый вопрос берёт фокус по прежнему правилу «ничто не в фокусе».
 
-Проверено: 198 test-файлов затронутых модулей, новые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0. 12 новых test-ов красные на базовых исходниках, 17 mutant-ов красные. gate fast не запускался по brief-у Wave.
+После review (четыре замечания):
+
+- **Tickets не прочитались** (`epic-status` упал или не успел): hub держит Tickets последнего удачного чтения (`src/main/asks/sources.ts`), и просьба не пропадает на время вместе с текстом. Удачного чтения не было — просьб Tickets нет, как раньше.
+- **Ответ в пути** отмечен рядом с текстом (`ask-drafts.ts`): открыл другую просьбу и вернулся — Send неактивен, уходит одно сообщение. Так же у всех просьб Resume.
+- **Вернувшаяся карточка вопроса** ставит фокус на выбранный вариант, а с текстом в «Other» — в это поле: Enter отправляет то, на чём стоит фокус.
+- Test на опоздавший список просьб: он не убирает ни текст, ни выбор.
+
+Осталось: причина отказа отправки видна, только пока просьба не свёрнута; текст остаётся. Проверено: 4 test-файла с `--repeats 9`, соседние test-ы, `pnpm typecheck`, `eslint` изменённых файлов — exit 0; 8 новых mutant-ов красные.
+
+Проверено до review: 198 test-файлов затронутых модулей, новые test-ы с `--repeats 9`, `pnpm typecheck`, `pnpm lint` — exit 0. 12 новых test-ов красные на базовых исходниках, 17 mutant-ов красные. gate fast не запускался по brief-у Wave.
 
 Не проверено: окно приложения, e2e, Windows, возврат из окна Subagent-а целиком через `SessionView` (проверен чат, который убрали и показали снова). Шаг среди нескольких вопросов не хранится: карточка открывается на первом, ответы на месте.
