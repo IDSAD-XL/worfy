@@ -67,7 +67,13 @@ async function keepLeft(pull: { projectId: string; repo: string; number: number 
   const result = await invoke('prInbox.saveDraft', { ...pull, item, body })
   const name = `${pull.repo}#${pull.number}`
   if (result.ok) showToast({ kind: 'success', key: `pr-reply-kept:${name}`, text: `Your reply to ${name} is kept in its draft` })
-  else showToast({ kind: 'action', text: `Your reply to ${name} was not kept: ${shownReason('prInbox.saveDraft', result.error)}`, actions: [{ label: 'Copy the reply', run: () => void navigator.clipboard?.writeText(body) }] })
+  else sayNotKept(pull, body, shownReason('prInbox.saveDraft', result.error))
+}
+
+/** A reply's text whose field is gone and that no file holds: the toast has the only copy. One toast per text of a PR. */
+function sayNotKept(pull: { repo: string; number: number }, body: string, reason: string): void {
+  const name = `${pull.repo}#${pull.number}`
+  showToast({ kind: 'action', key: `pr-reply-not-kept:${name}:${body}`, text: `Your reply to ${name} was not kept: ${reason}`, actions: [{ label: 'Copy the reply', run: () => void navigator.clipboard?.writeText(body) }] })
 }
 
 // ── the drafts of one PR ─────────────────────────────────────────────────────
@@ -106,6 +112,9 @@ interface Typed {
   base: string
   text: string
 }
+
+/** Whether a call to main about `call` carries the very text of `typed`. */
+const carries = (call: { item: PrReplyItem; text: string }, typed: Typed): boolean => call.text === typed.text && call.item.kind === typed.kind && call.item.threadId === typed.threadId
 
 const typedNote = (typed: Typed): Note => ({ ...typed, texts: [typed.base, typed.text] })
 
@@ -154,6 +163,8 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   const live = useRef(true)
   /** The replies, with their texts, of the calls to main under way. */
   const calls = useRef(new Set<readonly { item: PrReplyItem; text: string }[]>())
+  /** What was typed when the view went away and a call under way carried: that call's answer says whether it is kept. */
+  const left = useRef<readonly Typed[]>([])
   /** Keeps what is typed and not kept yet, as the last render has it. */
   const keepTyped = useRef<() => void>(() => undefined)
   const pull = { projectId, repo, number }
@@ -190,10 +201,12 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     keepTyped.current = () => {
       for (const each of typed) {
         const item = holder(typedNote(each), items)
-        if (item === undefined || item.body === each.text) continue
-        // A blur, a Send or a Discard has taken this very text to main already.
-        const taken = [...calls.current].flat().some((call) => call.text === each.text && call.item.kind === item.kind && call.item.threadId === item.threadId)
-        if (!taken) void keepLeft(pull, refOf(item), each.text)
+        if (each.text === (item?.body ?? each.base)) continue
+        // A blur, a Send or a Discard has taken this very text to main already: its answer decides (settle).
+        if ([...calls.current].flat().some((call) => carries(call, each))) left.current = [...left.current, each]
+        // A draft the last read does not have (the read failed, or the Session wrote another one): main looks in the
+        // file as it is now, and refuses when the draft is not there.
+        else void keepLeft(pull, item === undefined ? { index: each.index, kind: each.kind, threadId: each.threadId, base: each.base } : refOf(item), each.text)
       }
     }
   })
@@ -236,12 +249,35 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   const refused = (about: readonly { item: PrReplyItem; text: string }[], reason: string): void =>
     note(about.map(({ item, text }) => ({ item, text, result: { index: item.index, outcome: 'refused', reason, sentUrl: null } })))
 
+  /**
+   * A call has ended after the view went away: a text it carried that is kept is done with; one that is not, and that no
+   * other call still carries, is said. `whyNot` is the reason the reply at a place of the call was not kept, null when it was.
+   */
+  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): void =>
+    about.forEach((call, at) => {
+      const mine = left.current.filter((each) => carries(call, each))
+      if (mine.length === 0) return
+      const reason = whyNot(at)
+      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return
+      left.current = left.current.filter((each) => !mine.includes(each))
+      if (reason !== null) sayNotKept(pull, call.text, reason)
+    })
+
   /** A call to main; `blocking` ones (Send, Discard) hold the buttons until it answers. A save never does: it runs on a blur, and the click that caused the blur must still reach its button. */
-  const run = (call: () => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>, about: readonly { item: PrReplyItem; text: string }[], after: (value: unknown) => void, blocking: boolean): void => {
+  const run = (
+    channel: 'prInbox.saveDraft' | 'prInbox.discard' | 'prInbox.send',
+    call: () => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>,
+    about: readonly { item: PrReplyItem; text: string }[],
+    after: (value: unknown) => void,
+    blocking: boolean,
+    /** Why the reply at a place of an answered call was not kept; a save and a Discard that main took are done. */
+    whyNot: (value: unknown, at: number) => string | null = () => null,
+  ): void => {
     if (blocking) setBusy(true)
     calls.current.add(about)
     void call().then((result) => {
       calls.current.delete(about)
+      settle(about, (at) => (result.ok ? whyNot(result.value, at) : shownReason(channel, result.error)))
       if (!live.current) return
       if (blocking) setBusy(false)
       if (!result.ok) {
@@ -268,6 +304,7 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
       const body = textOf(item)
       if (body === item.body) return
       run(
+        'prInbox.saveDraft',
         () => invoke('prInbox.saveDraft', { ...pull, item: refOf(item), body }),
         [{ item, text: body }],
         (value) => {
@@ -280,6 +317,7 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     discard: (item) => {
       const body = textOf(item)
       run(
+        'prInbox.discard',
         () => invoke('prInbox.discard', { ...pull, item: refOf(item), body }),
         [{ item, text: body }],
         (value) => {
@@ -292,6 +330,7 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     send: (replies) => {
       if (replies.length === 0) return
       run(
+        'prInbox.send',
         () => invoke('prInbox.send', { ...pull, items: replies.map(({ item, text }) => ({ ...refOf(item), body: text })) }),
         replies,
         (value) => {
@@ -307,6 +346,15 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
           take(answer.drafts)
         },
         true,
+        (value, at) => {
+          const { results, drafts: now } = value as { results?: PrReplySendResult[]; drafts?: unknown }
+          const result = results?.[at]
+          const { item, text } = replies[at]!
+          if (result === undefined || result.outcome === 'sent' || result.outcome === 'already-sent') return null
+          // Main writes the text into the file before it posts: a Send that failed later has kept it.
+          if (isDrafts(now) && now.items.some((each) => each.kind === item.kind && each.threadId === item.threadId && each.body === text)) return null
+          return result.reason ?? 'Not sent'
+        },
       )
     },
   }
