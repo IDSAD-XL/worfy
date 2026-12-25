@@ -153,7 +153,7 @@ A search bar stands under the heading: a scope menu, the field, **☆ Save** and
 under them. It finds any pull request the Project's GitHub account can see, not only those of the inbox.
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
-  focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches; typing
+  focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches (not the one that confirms an IME composition); typing
   alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
   and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
