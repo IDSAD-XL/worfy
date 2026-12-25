@@ -29,8 +29,10 @@ Source: остатки review 357, 388 и 452, 2026-12-24 и 2026-12-25, пер�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления. Для 1–3: многострочная строка с `[`, вложенный массив, ключ до и после такого значения, CRLF, BOM, `config.toml` с одними таблицами; результат разбирается как TOML, остальные строки не изменились.
-- [ ] Прежние test-ы папок аккаунтов и Health check зелёные, mutant-ы красные. `docs/features/vendors.md` и `docs/features/onboarding.md` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления. Для 1–3: многострочная строка с `[`, вложенный массив, ключ до и после такого значения, CRLF, BOM, `config.toml` с одними таблицами; результат разбирается как TOML, остальные строки не изменились.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts test/contract/first-run-checks.test.ts test/unit/health-rail-button.test.tsx test/unit/settings-health.test.tsx --repeats 9` exit 0 · mac - · 8699e8e04f865481bc07bd159a998e3bf31ed280
+- [x] Прежние test-ы папок аккаунтов и Health check зелёные, mutant-ы красные. `docs/features/vendors.md` и `docs/features/onboarding.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 55 test files of the touched modules exit 0, 13 mutants red · mac - · 8699e8e04f865481bc07bd159a998e3bf31ed280
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
