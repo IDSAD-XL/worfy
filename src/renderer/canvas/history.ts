@@ -820,7 +820,7 @@ function leftOf(op: LayoutOpInput, layout: Layout): LayoutOpInput | undefined {
 }
 
 /** main's `reason` to refuse `op`, with the title of each Node in place of its id: a person never reads an id. */
-function named(reason: string, op: LayoutOpInput, layout: Layout, channel: LayoutChannel): string {
+export function named(reason: string, op: LayoutOpInput, layout: Layout, channel: LayoutChannel): string {
   const nameOf = (id: string): string => {
     const node = nodeOf(layout, id)
     return node === undefined ? 'a Node that is gone' : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`

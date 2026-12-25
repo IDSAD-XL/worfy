@@ -16,7 +16,8 @@ profile a new Browser gets is under [Browser profile](#browser-profile). The hea
 Forward, Reload, the address bar, the button of the Browser settings sidebar, and the marks below. A selected frame is
 resized by its handles, down to 360 by 200.
 
-**The address bar.** Enter sends the page to the typed address. An address without `://` gets `https://`. A `scheme://`
+**The address bar.** Enter sends the page to the typed address. In an Asleep Browser it wakes the Browser on that
+address, also on the one the bar already shows. An address without `://` gets `https://`. A `scheme://`
 other than `http` or `https`, text with spaces, or an address that still makes no valid URL is refused and the bar is
 marked invalid. Esc leaves the bar as it was and does nothing else. A new Browser has no address and shows an empty
 page. The address a page reaches, by a link or by the bar, is kept

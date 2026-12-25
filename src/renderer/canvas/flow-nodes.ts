@@ -4,6 +4,7 @@
  */
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
 import { SESSION_KIND, sessionTitleElementId } from '../claude-home/session-nodes'
+import { drawnUnderTagFilter, type TagFilter } from '../find/canvas-requests'
 import { nodeSources } from './extensions'
 import { flowNodeLabel, nodeTypes as registeredNodeTypes, UNKNOWN_NODE_TYPE, type CanvasFlowNode } from './nodes'
 
@@ -23,6 +24,7 @@ function mergeFlowNode(next: CanvasFlowNode, before: CanvasFlowNode | undefined)
     before.type === next.type &&
     before.parentId === next.parentId &&
     before.hidden === next.hidden &&
+    before.selectable === next.selectable &&
     before.ariaLabel === next.ariaLabel &&
     before.domAttributes?.['aria-labelledby'] === next.domAttributes?.['aria-labelledby'] &&
     before.position.x === next.position.x &&
@@ -37,14 +39,18 @@ function mergeFlowNode(next: CanvasFlowNode, before: CanvasFlowNode | undefined)
     position: busy ? before.position : next.position,
     width: busy ? before.width : next.width,
     height: busy ? before.height : next.height,
-    selected: before.selected ?? false,
+    selected: next.selectable !== false && before.selected === true,
     dragging: before.dragging ?? false,
     resizing: before.resizing ?? false,
   }
 }
 
-/** React Flow Nodes for the Layout and the node sources; keeps selection, and the local geometry of a Node in a gesture. */
-export function toFlowNodes(layoutNodes: readonly LayoutNode[], derived: readonly CanvasFlowNode[], current: readonly CanvasFlowNode[]): CanvasFlowNode[] {
+/**
+ * React Flow Nodes for the Layout and the node sources; keeps selection, and the local geometry of a Node in a gesture.
+ * A Node "Show only tag" leaves undrawn (`filter`, find/CanvasFind.tsx hides it with CSS) is not selectable and loses its
+ * selection, so nothing that acts on the selection — Delete, Pin, tags, a drag, focus mode — takes a Node nobody sees.
+ */
+export function toFlowNodes(layoutNodes: readonly LayoutNode[], derived: readonly CanvasFlowNode[], current: readonly CanvasFlowNode[], filter: TagFilter | null = null): CanvasFlowNode[] {
   const previous = new Map(current.map((node) => [node.id, node]))
   // An archived Node stays in the Layout but is not drawn (ADR-0076).
   const own: CanvasFlowNode[] = layoutNodes
@@ -69,5 +75,8 @@ export function toFlowNodes(layoutNodes: readonly LayoutNode[], derived: readonl
     const known = node.type !== undefined && registeredNodeTypes.has(node.type)
     return { ...node, type: known ? node.type : UNKNOWN_NODE_TYPE, ariaLabel: flowNodeLabel(node.data.node.kind, known, node.ariaLabel) }
   })
-  return [...own, ...fromSources].map((node) => mergeFlowNode(node, previous.get(node.id)))
+  return [...own, ...fromSources].map((node) => {
+    const drawn = filter === null || drawnUnderTagFilter(filter, filter.projectId, node.data.node.tags)
+    return mergeFlowNode(drawn ? node : { ...node, selectable: false }, previous.get(node.id))
+  })
 }
