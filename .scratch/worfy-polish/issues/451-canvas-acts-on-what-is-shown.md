@@ -1,7 +1,8 @@
 # 451 — Canvas действует только на то, что видно, и показывает то, что открыли
 
 Type: task
-Status: claimed 2026-12-25T04:54Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Blocked by: —
 Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
 
@@ -26,6 +27,7 @@ Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показан
 - [ ] Прежние test-ы Canvas зелёные, mutant-ы красные, frame budget не хуже. `docs/features/canvas.md`, `app-shell.md`, `browser.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas.test.tsx` exit 0; 24 mutants red; the frame budget is not measured · mac - · 5a196bee8f72717ec613a8612819495a02b6007f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3445 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

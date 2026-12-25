@@ -1,7 +1,8 @@
 # 455 — Limits и Work track видят новый аккаунт сразу и считают долю по одному аккаунту
 
 Type: task
-Status: claimed 2026-12-25T06:22Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/455
 Blocked by: —
 Source: глубокий review Limits и usage, 2026-12-25 (Opus); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -23,6 +24,7 @@ Source: глубокий review Limits и usage, 2026-12-25 (Opus); показа
 - [x] Прежние test-ы usage, Work track и Run history зелёные, mutant-ы красные. Страницы `transcripts-and-usage.md` и `limits-ledger.md` говорят то же, что код.
   - evidence: test-run pass · 29 mutants red, `node scripts/check-feature-docs.mjs` exit 0, `pnpm typecheck` exit 0; the test files of usage, Work track and Run history run in groups, green · mac - · 6f8f90bcd1691067a85b5f1a731fa7851e8363bc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3462 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

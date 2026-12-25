@@ -1,7 +1,8 @@
 # 449 — Work track: очередь Epic-ов, первый ход Wave и Codex, который один раз не ответил
 
 Type: task
-Status: claimed 2026-12-25T05:05Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/449
 Blocked by: —
 Source: глубокий review Codex и истории работы (Opus, Fable), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -25,6 +26,7 @@ Source: глубокий review Codex и истории работы (Opus, Fabl
   - evidence: test-run pass · 18 mutants red, `node scripts/check-feature-docs.mjs` exit 0, `pnpm typecheck` exit 0; 65 test files of the modules run, 2 of them red under load and green alone · mac - · bbbf4c06066d763175178ce271f3241aa4fc6bed
   - evidence: test-run pass · after the review: 18 mutants red on the new code, `--repeats 9` on the three changed test files exit 0, 55 test files of the modules exit 0, `pnpm typecheck` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · d94de8ad41b528eda00d9ab2ac83d8e4c30a692d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3446 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

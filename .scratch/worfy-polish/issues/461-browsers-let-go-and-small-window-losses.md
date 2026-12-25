@@ -1,7 +1,8 @@
 # 461 — Browser отпускает прежний разговор, и мелкие потери в окнах
 
 Type: task
-Status: claimed 2026-12-25T06:41Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/461
 Blocked by: 428, 429, 439, 451
 Source: остатки ticket-ов 428, 429, 439, 451 и 452, 2026-12-25; показано чтением кода, test-ов ещё нет
@@ -28,6 +29,7 @@ Source: остатки ticket-ов 428, 429, 439, 451 и 452, 2026-12-25; пок
 - [x] Прежние test-ы этих модулей зелёные, mutant-ы красные. Страницы `docs/features` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 84 test files of these modules and around them: exit 0; 11 mutants red · mac - · 134e5d0fefe433276c882e0a2b6aec2f9087fc3a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3464 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

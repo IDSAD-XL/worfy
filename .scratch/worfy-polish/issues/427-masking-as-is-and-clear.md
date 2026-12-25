@@ -1,7 +1,8 @@
 # 427 — Masking: «as is» отдаёт модели то написание, что показано, а после /clear модель знает, что такое placeholder
 
 Type: task
-Status: claimed 2026-12-25T04:16Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/427
 Blocked by: —
 Source: scan masking, 2026-12-25; пункты 1 и 2 показаны красными test-ами на ee1f15a52; пункт 3 — решение owner-а 2026-12-25 (grill, Q1)
@@ -25,6 +26,7 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
   - evidence: test-run pass · node scripts/vitest-electron.mjs over 59 test files of the touched modules exit 0; pnpm lint and pnpm typecheck exit 0 · mac - · 39afee6faae790e0eba1d75725c7258773671d97
   - evidence: test-run pass · node scripts/vitest-electron.mjs over 20 Masking test files exit 0, the 3 changed ones with --repeats 9 exit 0; 7 more mutants red · mac - · 04a00e9a12886728351e8e3c5665a8a08e608851
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3438 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

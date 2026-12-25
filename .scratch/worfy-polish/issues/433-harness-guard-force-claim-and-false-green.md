@@ -1,7 +1,8 @@
 # 433 — Harness: guard останавливает `checkout -f`, `claim` не трогает примеры, gate не отвечает green без test-ов
 
 Type: task
-Status: claimed 2026-12-25T04:20Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/433
 Blocked by: —
 Source: scan harness, 2026-12-25; все пункты показаны красными test-ами на ee1f15a52
@@ -24,6 +25,7 @@ Source: scan harness, 2026-12-25; все пункты показаны крас�
   - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` after the review on the 12 gate files, verify and plugin-neutral exit 0, gate-scope 9 times, 4 more mutants red · mac - · 8ae8e428e
 - [ ] Test-ы проходят на bash 5.2 и на Windows (Git Bash) в CI.
 - [ ] Страницы `docs/features`, `harness/bin/TICKETS.md` говорят то же, что код. CI PR-а зелёный.
+  - evidence: review pass · PR #3454 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

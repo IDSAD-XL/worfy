@@ -1,7 +1,8 @@
 # 454 — Demo project создаётся и удаляется после обрыва
 
 Type: task
-Status: claimed 2026-12-25T05:22Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/454
 Blocked by: —
 Source: глубокий review «Projects и старт», 2026-12-25 (Opus и Fable; Demo нашли обе модели); показано чтением кода на ee1f15a52, test-ов ещё нет. Stop черновика Profile из того же отчёта отдан ticket-у 435, он держит `connect.ts`
@@ -27,6 +28,7 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0, 166 passed; 31 more mutants red, `pnpm typecheck` and ESLint on the changed files exit 0 · mac - · 98b661bf1c11d3b244c370c6e0aa73a14f5392fe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0, 166 passed; 9 more mutants red, `pnpm typecheck` and ESLint on the changed files exit 0 · mac - · 12cac4739d3489880b68e592978b129ed9ae7dea
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3460 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

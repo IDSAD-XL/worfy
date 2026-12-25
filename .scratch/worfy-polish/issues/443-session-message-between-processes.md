@@ -1,7 +1,8 @@
 # 443 — Session: сообщение не теряется при Restart, Start now и Force stop, а Interrupt действует и во время старта
 
 Type: task
-Status: claimed 2026-12-25T05:06Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/443
 Blocked by: 427
 Source: глубокий review ядра Session (Opus, Fable) и scan composer, 2026-12-25; пункт 1 показан красным test-ом на ee1f15a52, 2 и 3 чтением кода
@@ -26,6 +27,7 @@ Source: глубокий review ядра Session (Opus, Fable) и scan composer,
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 35 test files of Session, queue, Orchestrator and Autopilot exit 0; 23 mutants of the new rules red; docs/features/sessions.md read against the code · mac - · 3c13dff7b1fd1f00a68828d40a4c2cfc344a911e
   - evidence: test-run pass · after review: `node scripts/vitest-electron.mjs` over 18 neighbouring test files exit 0, the changed file with `--repeats 9` exit 0; 9 mutants of the order and of the held hand over red · mac - · fd3d198a4876cf55f06e09a4e3714c443c04f435
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3450 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

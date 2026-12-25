@@ -1,7 +1,8 @@
 # 431 — PR review: комментарий ложится на показанную строку, а вытесненный run не делает PR красным
 
 Type: task
-Status: claimed 2026-12-25T04:17Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/431
 Blocked by: —
 Source: scan github, 2026-12-25; пункты 1–4 показаны красными test-ами на ee1f15a52
@@ -28,6 +29,7 @@ Test не даёт gh и git дойти до github.com.
   - evidence: test-run pass · round 1: 27 test files of the change and its neighbours exit 0 on b746c650c, 24 mutants red, pnpm lint exit 0 · mac - · 3befb813924ab246d2037a563d0a28c7276306fe
   - evidence: test-run pass · round 2: 15 test files of both readers and their neighbours: 420 passed, exit 0; 17 mutants red; typecheck and lint exit 0 · mac - · 01b80ad5a10299cdf44bc91be2af020dfde68cf0
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3434 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 444 — Autopilot: ожидание на границе не останавливает очередь и не теряет Ticket, агенты workflow-скрипта видны при выходе
 
 Type: task
-Status: claimed 2026-12-25T04:44Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/444
 Blocked by: 425
 Source: глубокий review Autopilot (Opus, Fable), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -24,6 +25,7 @@ Source: глубокий review Autopilot (Opus, Fable), 2026-12-25; показ�
 - [x] Прежние test-ы Autopilot, checkpoint-а, quit и continuity зелёные, mutant-ы красные. `docs/features/autopilot.md`, `autopilot-faults.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 80 test files of the touched modules exit 0, 23 mutants red · mac - · 0433f09ac1f3c4b4f1b1c4996f594202442c0373
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3452 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

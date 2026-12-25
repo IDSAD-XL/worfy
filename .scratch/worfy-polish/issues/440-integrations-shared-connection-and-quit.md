@@ -1,7 +1,8 @@
 # 440 — Integrations: ошибка одного вызова не обрывает чужие, stdio-сервер не остаётся после выхода; Fix не стирает набранное
 
 Type: task
-Status: claimed 2026-12-25T05:12Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/440
 Blocked by: —
 Source: глубокий review терминала, MCP и Browser, 2026-12-25 (Opus, Fable); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -23,6 +24,7 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 - [x] Прежние test-ы Integrations, выхода и терминала зелёные, mutant-ы красные. `docs/features/integrations.md`, `terminal.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 30 файлах test-ов Integrations, терминала и Terminal AI, exit 0; 18 mutant-ов красные · mac - · f32699969b45b92ac66ad658fb597d5144ad235d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3449 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

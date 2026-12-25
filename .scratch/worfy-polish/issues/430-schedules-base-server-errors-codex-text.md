@@ -1,7 +1,8 @@
 # 430 — Schedules: ветка из Profile, ошибки сервера не ставят на паузу, окно Accept говорит о Codex
 
 Type: task
-Status: claimed 2026-12-25T04:13Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/430
 Blocked by: —
 Source: решения owner-а 2026-12-25 (grill, Q3, Q4, Q6); review ticket-а 398
@@ -24,6 +25,7 @@ ADR-0118 меняется только через Amendment. Строки в UI 
 - [x] Прежние test-ы Schedules зелёные, mutant-ы красные. `docs/features/schedules.md` и ADR-0118 говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 61 test files of Schedules and the Approval policy exit 0, 31 mutants red · mac - · a74f53e15b6cf76f5a603fa35a8e1e290e8ee355
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3437 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

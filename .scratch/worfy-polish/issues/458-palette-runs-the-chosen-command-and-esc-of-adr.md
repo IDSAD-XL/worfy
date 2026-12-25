@@ -1,7 +1,8 @@
 # 458 — Command palette запускает выбранную команду и говорит об отказе; Esc панели ADR не прерывает агента
 
 Type: task
-Status: claimed 2026-12-25T05:58Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/458
 Blocked by: —
 Source: глубокий review рамки приложения, 2026-12-25 (пункт 1 нашли обе модели, 2 и 3 — Opus); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -24,6 +25,7 @@ Source: глубокий review рамки приложения, 2026-12-25 (п�
 - [x] Прежние test-ы палитры, ADR и поля ввода зелёные, mutant-ы красные. `docs/features/app-shell.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette test/unit/composer-popovers.test.tsx test/unit/open-layers.test.tsx test/unit/adr-section.test.tsx test/unit/sidebar test/unit/kit- test/unit/focus` exit 0 · mac - · 1388caa3914359398fe8b5cd634d1d7faad0af46
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3456 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

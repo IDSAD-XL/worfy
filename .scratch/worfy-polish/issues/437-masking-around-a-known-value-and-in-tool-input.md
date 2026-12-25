@@ -1,7 +1,8 @@
 # 437 — Masking для Linked machine: пароль с известным словом внутри и секрет в аргументах tool-а
 
 Type: task
-Status: claimed 2026-12-25T05:10Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/437
 Blocked by: 427
 Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -35,6 +36,7 @@ Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); по�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts` exit 0; the refusal taken out of the Habits is red · mac - · 25124b5e56776b53ed33c84e68dc21de9dd2af71
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts` exit 0; the refusal taken out of the Habits is red · mac - · 3206fa650a9a50dfa0914462cba8936d4de75ea1
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3459 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

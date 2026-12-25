@@ -1,7 +1,8 @@
 # 448 — Окна не теряют набранное: Acceptance, карточка Schedule, Pipeline, Epic overview, Add integration
 
 Type: task
-Status: claimed 2026-12-25T06:39Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/448
 Blocked by: 435
 Source: глубокий review окон (Opus, Fable; пункты 1 и 3 нашли обе), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -33,6 +34,7 @@ Source: глубокий review окон (Opus, Fable; пункты 1 и 3 на�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 230 test files of the touched modules: 5357 tests, exit 0; 65 of 66 mutants red, one equivalent; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1dd9f94992437017d0f72506fe2fac7f2ce5f57e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 230 test files of the touched modules after the rework: 5370 tests, exit 0; 16 more mutants red; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · cd7d01e93d29bf53495dc21b331672add6f1f500
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3465 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

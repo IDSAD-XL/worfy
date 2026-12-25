@@ -1,7 +1,8 @@
 # 452 — Health говорит правду о gh и втором аккаунте, Run wave не отправляется дважды, Results не хранит старое
 
 Type: task
-Status: claimed 2026-12-25T05:11Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/452
 Blocked by: 436
 Source: глубокий review GitHub, First run и Results (Opus, Fable), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -31,6 +32,7 @@ Test не даёт gh и git дойти до github.com.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 60 test files of the touched modules: exit 0; 23 mutants red, `pnpm typecheck` exit 0 · mac - · 7fd23837f6585307f3aa593c548077a8b7ab0cac
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 23 neighbour test files after review round 1: exit 0; 18 mutants red, tsc on the 4 projects exit 0 · mac - · 3930a4fbc1657e332f10af00d0469cb454b38569
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3457 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

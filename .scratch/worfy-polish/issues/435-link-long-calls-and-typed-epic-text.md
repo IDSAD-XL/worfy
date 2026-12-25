@@ -1,7 +1,8 @@
 # 435 — Linked machine: долгий вызов не показан отказом, набранный текст раздела переживает обрыв
 
 Type: task
-Status: claimed 2026-12-25T04:24Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Blocked by: —
 Source: scan linked, 2026-12-25; пункты 1–3 показаны красными test-ами на ee1f15a52
 
@@ -24,6 +25,7 @@ Source: scan linked, 2026-12-25; пункты 1–3 показаны красн�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 141 test files of the touched modules: 137 green, 4 past their time under load and green when run again (exit 0); 41 mutants red, `pnpm lint` exit 0 · mac - · 6a951b5626b3b1905fb1d0ef6b85cd7bc7a8195b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 24 neighbour test files after the rework: exit 0; 17 more mutants red, `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4acf87f1f414de8ada3cf82e5bd38588c8970a67
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3451 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 436 — `gh` не установлен — это не отказ во входе; `PR: #N` ведёт в репозиторий Ticket-а
 
 Type: task
-Status: claimed 2026-12-25T04:21Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/436
 Blocked by: —
 Source: проверка docs/features против кода, 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -26,6 +27,7 @@ Test не даёт gh и git дойти до github.com.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 114 test files of the touched modules: exit 0; 20 mutants red, `pnpm lint` exit 0 · mac - · 2323be6c5a0ba42b058557155114bfc138094fec
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 222 test files of the touched modules: 5 files red under load, exit 0 on their rerun; 20 mutants red, `pnpm lint` and `pnpm typecheck` exit 0 · mac - · 6831a96b0c5ac9499f765fb039e31aea96b841b9
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3440 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

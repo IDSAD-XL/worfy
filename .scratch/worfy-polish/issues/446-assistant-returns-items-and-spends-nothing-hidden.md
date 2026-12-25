@@ -1,7 +1,8 @@
 # 446 — Assistant: ушедшая и вернувшаяся причина снова видна, скрытое не тратит Limits; Needs you сохраняет временную папку
 
 Type: task
-Status: claimed 2026-12-25T05:08Z
+Status: done 2026-12-25T16:08Z
+PR: #3468
 Branch: worfy-polish/446
 Blocked by: 430
 Source: глубокий review Assistant и Schedules (Opus, Fable; пункт 2 нашли обе), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -36,6 +37,7 @@ Source: глубокий review Assistant и Schedules (Opus, Fable; пункт 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 100 test files of the Assistant, Schedules, the PR inbox and Settings exit 0, 24 mutants red · mac - · 438765de85ab34dc365f1c4d89d7b82e7e9a7f55
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 93 test files of the Assistant, Schedules and the PR inbox exit 0, 16 more mutants red · mac - · 41ce55cdc4070abd7fbdc87f26a2238a515f7b85
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3455 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

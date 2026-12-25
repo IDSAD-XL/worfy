@@ -1,7 +1,8 @@
 # 456 — Work track после полуночи, путь Ticket-а и Run history после «Back» не застывают на старом
 
 Type: task
-Status: claimed 2026-12-25T05:22Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/456
 Blocked by: —
 Source: глубокий review Limits и usage, 2026-12-25 (пункты 1 и 2 нашли обе модели, Opus и Fable; пункт 3 — Fable); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -23,6 +24,7 @@ Source: глубокий review Limits и usage, 2026-12-25 (пункты 1 и 2
 - [x] Прежние test-ы трёх видов зелёные, mutant-ы красные. Страницы `work-track.md`, `flight-recorder.md` и страница пути Ticket-а говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 21 test files of the three views and their users exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · d66f9ac3802947ccd0e6f5bdd3cfe24985405b4d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3453 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

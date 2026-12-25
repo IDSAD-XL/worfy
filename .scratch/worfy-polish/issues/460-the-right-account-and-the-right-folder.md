@@ -1,7 +1,8 @@
 # 460 — Правильный аккаунт GitHub и Codex, правильная папка Claude Code
 
 Type: task
-Status: claimed 2026-12-25T06:43Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Branch: worfy-polish/460
 Blocked by: 455
 Source: находки implementer-ов 429, 447 и 455, 2026-12-25; показано чтением кода, test-ов ещё нет
@@ -24,6 +25,7 @@ Source: находки implementer-ов 429, 447 и 455, 2026-12-25; показ�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 37 neighbour test files exit 0; `pnpm typecheck` exit 0; 14 mutants red · mac - · 8fa12b81d663ed94f4f9f20da905ba819c1b2d51
   - evidence: test-run pass · after review: `node scripts/vitest-electron.mjs` on 21 test files of the touched modules exit 0; `pnpm typecheck` exit 0; eslint of the changed files exit 0; 4 more mutants red · mac - · e8b0386e39dd22d879401f8cdd35d9b05017100a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3463 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 

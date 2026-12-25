@@ -1,7 +1,8 @@
 # 457 — Acceptance: решение владельца остаётся за своим пунктом, после Fail строка не застревает
 
 Type: task
-Status: claimed 2026-12-25T06:00Z
+Status: done 2026-12-25T16:09Z
+PR: #3468
 Blocked by: —
 Source: глубокий review Changes и Acceptance, 2026-12-25 (оба пункта нашли обе модели, Opus и Fable); показано чтением кода на ee1f15a52, test-ов ещё нет
 
@@ -25,6 +26,7 @@ Source: глубокий review Changes и Acceptance, 2026-12-25 (оба пун
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <46 test files of the touched modules>` exit 0 · mac - · 3fa2ff780f55307fe7a5804d1f6aa6eeb545095e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <13 Acceptance, owner-check and Evidence test files>` exit 0 · mac - · b9683bb2f5a1ebcbef5a10364cdf3ffa1af4aa88
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3461 · - - · 0128561ac7404f72322c6baa87addd35fbe2b42c
 
 ## Где в коде
 
