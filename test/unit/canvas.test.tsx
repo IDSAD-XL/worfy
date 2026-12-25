@@ -1331,6 +1331,28 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
       canvas.cleanup()
     }
   })
+
+  it('dropped where "Show only tag" hides a Ticket and its frame it moves as any Node: no outline, no Binding', async () => {
+    const id = `bind-hidden-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), { ...SESSION_NODE, tags: ['x'] }] as LayoutNodeInput[], 1, { 'workflow.open': WORKFLOW, 'bindings.get': { bindings: [] }, 'bindings.set': { bindings: [] } })
+    await activate(id, '/repo/epic')
+    try {
+      await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      const frame = placeOf('epic:demo')
+      await showOnlyTag(id, 'x')
+      let outline: Element | null = null
+      await drag('s', { x: 900, y: 0 }, { x: frame.x + 60, y: frame.y + 20 }, {}, () => {
+        outline = document.querySelector('[data-testid="binding-drop-target"]')
+      })
+      expect(outline).toBeNull()
+      expect(canvas.sent.filter((op) => op.id === 's').map((op) => op.op)).toEqual(['move'])
+      expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toEqual([])
+    } finally {
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
 })
 
 describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
@@ -1396,6 +1418,67 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
       await activate(id, '/repo/epic')
       await waitFor(() => expect(camera()).not.toBe(start))
     } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+
+  // React Flow measures no hidden Canvas, and its observer hears of the new size only after the request.
+  it('is centred by the size the Canvas has when it is shown, not by the one it had before the window was resized', async () => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const id = `centre-epic-resized-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    const cameraAt = () => /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(camera())!.slice(1).map(Number)
+    const paneWidth = (width: number) =>
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains('react-flow__node') ? parseFloat(this.style.width) || 0 : width
+        },
+      })
+    await activate(id, '/repo/epic')
+    try {
+      await settled()
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      const [x, y, zoom] = cameraAt()
+      // Hidden, as while the chat is on screen: the request waits for the size.
+      paneWidth(0)
+      await act(async () => focusEpic(id, 'demo'))
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(cameraAt()).toEqual([x, y, zoom])
+      paneWidth(1600)
+      await settled()
+      expect(cameraAt()).toEqual([x! + 200, y, zoom])
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+
+  it.each([
+    ['of this Project', true],
+    ['of another Project', false],
+  ])('with "Show only tag" %s on, a toast says whether the frame is hidden', async (_what, own) => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
+    const id = `centre-epic-filter-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    await activate(id, '/repo/epic')
+    try {
+      await settled()
+      const start = camera()
+      await showOnlyTag(own ? id : 'another-0000', 'x')
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(camera()).not.toBe(start)
+      const told = toasts.getState().toasts.filter((toast) => toast.testId === 'epic-hidden')
+      expect(told.map((toast) => toast.text)).toEqual(own ? ['Epic demo is hidden: the Canvas shows only the tag x. “Show all” at the bottom of the Canvas brings it back.'] : [])
+    } finally {
+      act(() => resetToasts())
+      await showOnlyTag(id, null)
       await activate(null)
       canvas.cleanup()
     }

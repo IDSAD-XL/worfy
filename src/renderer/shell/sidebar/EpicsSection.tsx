@@ -273,6 +273,8 @@ export default function EpicsSection() {
   const viewBefore = useRef<ShellView>('canvas')
   const onFocus = useCallback(
     (of: ProjectView, epic: string, press: number) => {
+      // A third quick click belongs to the double click before it: the overview that one opened stays.
+      if (press > 2) return
       setFailure(null)
       if (press < 2) viewBefore.current = useNavigation.getState().view
       // The Epic is on the Canvas, and the window may show another view (worfy-polish ticket 451).

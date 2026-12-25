@@ -34,12 +34,14 @@ import { DONE_SHELF_ID, DONE_SHELF_KIND, EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_K
 import { ZOOM_MAX, ZOOM_MIN, type Layout, type LayoutNode, type LayoutOpInput } from '../../../shared/layout/types'
 import type { Epic, Ticket, WorkflowModel } from '../../../shared/workflow/types'
 import { useSideEffectsMarks } from '../../autopilot/unknown-side-effects'
+import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
 import { useProjects } from '../../projects/useProjects'
 import { usePipeline } from '../../pipeline/usePipeline'
 import { useTicketReturns } from '../../pipeline/useTicketReturns'
 import { usePrInbox } from '../../pr-inbox/usePrInbox'
 import { isFieldTarget } from '../../shortcuts/match'
 import { openLayers } from '../../theme/open-layers'
+import { showToast } from '../../toast/toasts'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { limitsLinesOf, useLimitsLedger } from '../badges/limits-share'
 import { reviewChipsOf } from '../badges/review-threads'
@@ -776,10 +778,27 @@ export function epicPlace(nodes: readonly CanvasFlowNode[], epic: string): Rect 
 /** The requests of focusEpic already carried out: a Canvas drawn anew, back in its Project, does not repeat the last one. */
 const carriedOut = new WeakSet<object>()
 
+/** How many frames a request waits for the Canvas to come on screen: about a second. */
+const FOCUS_TRIES = 60
+
+/** Says why the Canvas centred on an Epic shows an empty place: "Show only tag" hides it, as a frame and a chip carry no tag. */
+function tellHidden(projectId: string, epic: string): void {
+  const filter = useCanvasRequests.getState().tagFilter
+  if (filter === null || drawnUnderTagFilter(filter, projectId, [])) return
+  showToast({
+    kind: 'info',
+    key: `epic-hidden:${projectId}`,
+    projectId,
+    text: `Epic ${epic} is hidden: the Canvas shows only the tag ${filter.tag}. “Show all” at the bottom of the Canvas brings it back.`,
+    testId: 'epic-hidden',
+  })
+}
+
 /**
  * Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. A request
  * waits until the Canvas has a size and the Epic a place: a Canvas shown with the request, or of a Project opened for
- * it, gets both a moment later (worfy-polish ticket 451).
+ * it, gets both a moment later (worfy-polish ticket 451). The size is read from the Canvas's element: React Flow
+ * measures no hidden Canvas, so its own size is the one before a resize of the window made meanwhile.
  */
 function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): void {
   const flow = useReactFlow()
@@ -790,11 +809,24 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): 
     if (!focus || focus.projectId !== projectId || !sized || carriedOut.has(focus)) return
     const place = epicPlace(nodes, focus.epic)
     if (!place) return
-    carriedOut.add(focus)
-    const { width, height } = store.getState()
-    const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
-    void flow.setCenter(place.x + place.w / 2, place.y + place.h / 2, { zoom, duration: 250 })
+    let frame = 0
+    let tries = 0
+    const attempt = (): void => {
+      const { offsetWidth: width = 0, offsetHeight: height = 0 } = store.getState().domNode ?? {}
+      if (width === 0 || height === 0) {
+        tries += 1
+        if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+        return
+      }
+      carriedOut.add(focus)
+      const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
+      const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
+      // Not setCenter(), which takes React Flow's own size.
+      void flow.setViewport({ x: width / 2 - (place.x + place.w / 2) * zoom, y: height / 2 - (place.y + place.h / 2) * zoom, zoom }, { duration: 250 })
+      tellHidden(projectId, focus.epic)
+    }
+    attempt()
+    return () => cancelAnimationFrame(frame)
     // Only a new request moves the Canvas (carriedOut); Nodes that change later must not pull it back.
   }, [focus, projectId, sized, nodes, flow, store])
 }

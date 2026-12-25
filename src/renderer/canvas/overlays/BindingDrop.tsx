@@ -24,6 +24,7 @@ import { EPIC_FRAME_KIND, TICKET_KIND } from '../../../shared/layout/derived'
 import { agentOfNode, dropTargetAt, type DropCandidate } from '../../binding/drop'
 import { takeBindingDrops } from '../../binding/drop-taker'
 import { bindManually, manualOf, removeManualBinding, useManualBindings } from '../../binding/store'
+import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
 import { writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { ContextMenu } from '../../theme/kit/ContextMenu'
@@ -103,8 +104,10 @@ function BindingDropFor({ projectId }: { projectId: string }) {
       if (pointer === null || drag === null) return null
       const point = flow.screenToFlowPosition(pointer)
       const candidates: DropCandidate[] = []
+      // A Ticket or a frame "Show only tag" hides takes no drop: nobody sees what it would bind to.
+      const filter = useCanvasRequests.getState().tagFilter
       for (const node of store.getState().nodeLookup.values()) {
-        if (node.id === drag.nodeId) continue
+        if (node.id === drag.nodeId || !drawnUnderTagFilter(filter, projectId, node.data.node.tags)) continue
         const candidate = candidateOf(node)
         if (candidate) candidates.push(candidate)
       }

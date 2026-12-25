@@ -102,8 +102,9 @@ It cannot be dragged: unpin it, move it, and pin it again. Pinning and unpinning
 **Tags.** A Node shows its tags on a stripe. The palette's `Show only tag <tag>` hides every Node without the tag and
 the lines touching them, and a chip at the bottom centre reads `Only tag <tag>` with "Show all". A hidden Node cannot be
 selected, and turning the filter on takes the selection off the Nodes it hides, so Delete, Pin, tags, a drag and focus
-mode act only on Nodes that are drawn. "Show all" does not select them again. The filter belongs to the window and is
-not saved.
+mode act only on Nodes that are drawn. "Show all" does not select them again. Tickets and Epic frames carry no tag, so
+the filter hides them all: an agent dropped there is not bound, and a click on an Epic in the sidebar centres on its
+hidden frame and says so in a toast. The filter belongs to the window and is not saved.
 
 **Tidy up.** It packs every Layout Node on the plane in reading order, from the top-left corner of their current
 bounding rectangle, with gaps of 24 on a grid of 8. A Session and its Subagent tree count as one rectangle. Sizes do not

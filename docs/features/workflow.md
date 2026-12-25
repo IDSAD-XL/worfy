@@ -638,7 +638,7 @@ or target is hovered or selected, or both are in the lit Family. A pinned, hidde
 
 **By hand.** Drag one Session, Orchestrator or Subagent Node over a Ticket or a frame: the target is outlined with "Bind to …".
 On the drop the agent is bound and its Node goes back to where it was, so nothing moves and ⌘Z has no step of it. A Ticket beats the frame around it. A
-selection dragged together does not bind. Binding an agent again replaces its manual Binding.
+target hidden by "Show only tag" takes no drop. A selection dragged together does not bind. Binding an agent again replaces its manual Binding.
 
 **Removing.** Right-click a Node bound by hand and choose "Remove binding", or use the button of the same name in the Session
 rail. The automatic Binding applies again. A launch Binding is not removed by this and cannot be removed by hand.

@@ -130,6 +130,13 @@ describe('the Epics section under the Project switcher', () => {
         fireEvent.doubleClick(row, { detail: 2 })
       })
       expect(useNavigation.getState().view).toBe('epic-overview')
+      // A third quick click belongs to the same gesture: the overview stays.
+      const asked = state.focused.length
+      await act(async () => {
+        fireEvent.click(screen.getByText(epic), { detail: 3 })
+      })
+      expect(useNavigation.getState().view).toBe('epic-overview')
+      expect(state.focused).toHaveLength(asked)
       act(() => leaveReturnable('epic-overview'))
       expect(useNavigation.getState().view).toBe(view)
     }
