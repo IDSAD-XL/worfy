@@ -18,8 +18,10 @@ Source: глубокий review Limits и usage, 2026-12-25 (пункты 1 и 2
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления: для 1 fake timers через полночь; для 2 путь прочитан в `open`, без опроса модель даёт `done`; для 3 уход и возврат, затем `runs.patched`.
-- [ ] Прежние test-ы трёх видов зелёные, mutant-ы красные. Страницы `work-track.md`, `flight-recorder.md` и страница пути Ticket-а говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления: для 1 fake timers через полночь; для 2 путь прочитан в `open`, без опроса модель даёт `done`; для 3 уход и возврат, затем `runs.patched`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/flight-recorder-view.test.tsx test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts --repeats 9` exit 0 · mac - · d66f9ac3802947ccd0e6f5bdd3cfe24985405b4d
+- [x] Прежние test-ы трёх видов зелёные, mutant-ы красные. Страницы `work-track.md`, `flight-recorder.md` и страница пути Ticket-а говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 21 test files of the three views and their users exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · d66f9ac3802947ccd0e6f5bdd3cfe24985405b4d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
