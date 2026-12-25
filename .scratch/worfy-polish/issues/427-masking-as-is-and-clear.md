@@ -23,6 +23,7 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
 - [x] Прежние test-ы Masking, очереди и Session зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 71 test files of the touched modules exit 0; `pnpm lint` exit 0, the pages read against the code · mac - · b891e677efe3755b0eed51374f169f618b82615d
   - evidence: test-run pass · node scripts/vitest-electron.mjs over 59 test files of the touched modules exit 0; pnpm lint and pnpm typecheck exit 0 · mac - · 39afee6faae790e0eba1d75725c7258773671d97
+  - evidence: test-run pass · node scripts/vitest-electron.mjs over 20 Masking test files exit 0, the 3 changed ones with --repeats 9 exit 0; 7 more mutants red · mac - · 04a00e9a12886728351e8e3c5665a8a08e608851
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
