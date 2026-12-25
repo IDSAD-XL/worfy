@@ -19,16 +19,20 @@
 // - A refused sign-in (401, a token not kept, OAuth's UnauthorizedError) answers the tool call with isError
 //   «Sign-in needed: <label>. Ask the user to sign in in worfy» and sets the status `needs-sign-in`; a session the
 //   service forgot (404) is opened again once; a call the agent cancelled or that ran past its time limit fails alone;
-//   any other failure of the connection drops it, so the next call opens a new one. A changed sign-in opens one new
-//   connection however many calls find it; the old one closes when its last call ends. An Integration removed from the
-//   Machine, or one whose connection failed while worfy restarted, answers an error that names it; the removal and the
-//   app's quit close its connection (src/main/ipc/integrations.ts).
+//   any other failure — an HTTP error of the service included — fails that call, never sent again by worfy since the
+//   service may have run it, and the next call opens a new connection. A changed sign-in opens one new connection
+//   however many calls find it. A connection a new one replaces, for whatever reason, closes when its last call ends:
+//   the calls of the other Sessions get their answers (worfy-polish ticket 440). An Integration removed from the
+//   Machine, or one whose connection failed while worfy restarted, answers an error that names it; the removal closes
+//   its connection, and the app's quit every one, waiting for the stdio servers to end (end, end-servers.ts;
+//   src/main/ipc/integrations.ts).
 // - A secret the service quotes back is hidden: the texts of an answer (text blocks, the text of a resource,
 //   `structuredContent`, every `_meta`) by scrubResult, the message of an error by scrubServiceText, both with the
 //   Integration's secrets. A log line names the Integration's id and the kind of the failure, never its message.
 //
 // The first version passes tools only (the spec's decision 4, confirmed by the owner; the spike of ticket 01 found
 // the stub, Claude and Codex need nothing else): text, images and links to resources as the service gave them.
+import type { ChildProcess } from 'node:child_process'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { StreamableHTTPClientTransportOptions } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, IntegrationTools, ProjectIntegration } from '../../shared/integrations/types'
@@ -38,6 +42,7 @@ import { healthReports } from '../first-run/health-reports'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { projectStore } from '../projects/store'
 import { integrationOAuth } from './auth/oauth'
+import { endServers } from './end-servers'
 import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
 import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
@@ -230,7 +235,8 @@ type Failure =
   /** This one request ended early — cancelled by the agent, or past its time limit: the connection stays. */
   | { kind: 'call'; message: string }
   /**
-   * The connection failed: dropped, the next call opens another. With `refresh` it is the refresh of the sign-in the
+   * The connection failed, or the service answered this request with an HTTP error: forgotten, the next call opens
+   * another (a service that lost the session may answer 400 for ever). With `refresh` it is the refresh of the sign-in the
    * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
    */
   | { kind: 'connection'; message: string; refresh?: true }
@@ -253,6 +259,10 @@ export class IntegrationProxy {
   private readonly lastTools = new Map<string, ServiceTool[]>()
   /** The list of an Integration's tools a screen asked for that goes on, and the sign-in it was asked with (serviceToolsOf). */
   private readonly checks = new Map<string, { fingerprint: string; tools: Promise<ServiceTool[]> }>()
+  /** The processes of the stdio servers, from their start until they ended with their pipes closed. */
+  private readonly servers = new Set<ChildProcess>()
+  /** worfy quits (end): no connection opens any more. */
+  private ending = false
   private sdk: Promise<McpSdk> | null = null
   private readonly oauth: (integration: Integration) => OAuthTransport | undefined
 
@@ -425,8 +435,8 @@ export class IntegrationProxy {
    * Runs `work` on the Integration's connection, opened if needed: a changed sign-in opens a new one, a session the
    * service forgot (404) is opened again and `work` runs once more. A failure is classified and the status set — only
    * by the newest connection, so an older one that dies under its last call does not mark the new one failed. The
-   * connection is dropped unless the service only answered an error of the protocol, this one request ended early, or
-   * the sign-in could not be refreshed.
+   * connection is forgotten (forget), so the next call opens another, unless the service only answered an error of the
+   * protocol, this one request ended early, or the sign-in could not be refreshed.
    */
   private async withConnection<T>(id: string, work: (live: Live) => Promise<T>, signal?: AbortSignal): Promise<{ ok: true; value: T } | { ok: false; failure: Failure }> {
     for (let attempt = 0; ; attempt++) {
@@ -449,9 +459,9 @@ export class IntegrationProxy {
         // The secrets kept now too, as in callTool: a token refreshed on this connection may be in the error.
         const failure: Failure =
           live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
-        // A refused sign-in lets the calls still running on the connection end with their own refusal, not with its close.
-        if (failure.kind === 'sign-in') this.forget(id, live)
-        else if (failure.kind === 'expired' || failure.kind === 'gone' || (failure.kind === 'connection' && failure.refresh !== true)) this.drop(id, live)
+        // The calls still running on the connection end with their own answers, not with its close: the service may have
+        // run them already, and an agent told «Connection closed» would ask for the same again.
+        if (failure.kind !== 'service' && failure.kind !== 'call' && !(failure.kind === 'connection' && failure.refresh === true)) this.forget(id, live)
         if (failure.kind === 'expired' && attempt === 0) continue
         const newest = live === null || this.generations.get(id) === live.generation
         if (newest && failure.kind === 'sign-in') this.setStatus(id, { status: { state: 'needs-sign-in' } })
@@ -578,6 +588,14 @@ export class IntegrationProxy {
         // cross-spawn, which finds a bare name on the PATH given here and runs a Windows .cmd shim (npx.cmd) through
         // cmd.exe with its arguments escaped, so no shell of worfy's own is needed.
         const transport = new sdk.StdioClientTransport({ command: launch.command, args: launch.args, env: { ...base, ...launch.env }, stderr: 'ignore' })
+        const start = transport.start.bind(transport)
+        transport.start = async () => {
+          if (this.ending) throw new Error('worfy quits')
+          // The process is there before the promise settles: a quit in between must find it.
+          const started = start()
+          this.follow(transport)
+          await started
+        }
         await client.connect(transport)
       }
     } catch (error) {
@@ -599,13 +617,6 @@ export class IntegrationProxy {
     this.retire(id, live)
   }
 
-  /** Forgets the connection `live` of Integration `id`, unless a newer one took its place, and closes it. */
-  private drop(id: string, live: Live | null): void {
-    if (live === null) return
-    if (this.generations.get(id) === live.generation) this.connections.delete(id)
-    void live.client.close().catch(() => undefined)
-  }
-
   /** Why `error` happened, its text scrubbed of `secrets`; `opened` — the connection was open when it happened. */
   private async failureOf(error: unknown, secrets: readonly string[], opened: boolean): Promise<Failure> {
     if (error instanceof IntegrationGone) return { kind: 'gone' }
@@ -624,6 +635,27 @@ export class IntegrationProxy {
     if (opened && error instanceof sdk.McpError && error.code === -32001) return { kind: 'call', message: message === '' ? 'the call ended before the service answered' : message }
     if (error instanceof sdk.McpError && error.code !== -32000 && error.code !== -32001) return { kind: 'service', message }
     return { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
+  }
+
+  /** Keeps the process of a stdio server that just started in `servers` until it is over. */
+  private follow(transport: object): void {
+    // The SDK gives the pid alone, and only until close(); whether that pid is still the server's, only its ChildProcess tells.
+    const server = (transport as { _process?: ChildProcess })._process
+    if (server === undefined) return
+    this.servers.add(server)
+    server.once('close', () => this.servers.delete(server))
+  }
+
+  /**
+   * worfy quits: closes every connection and opens none any more. Answers the wait for the stdio servers to end, those
+   * whose connection is still opening or closed a moment ago included (endServers); undefined when none runs.
+   */
+  end(): Promise<void> | undefined {
+    this.ending = true
+    const close = (): void => void this.close().catch(() => undefined)
+    if (this.servers.size > 0) return endServers([...this.servers], close)
+    close()
+    return undefined
   }
 
   /** Closes the connection of Integration `id`, or every connection: a stdio server's process ends with it. */
@@ -790,10 +822,12 @@ export function integrationProxy(): IntegrationProxy {
   return appProxy
 }
 
-/**
- * Closes the app proxy's connection of Integration `id`, or every connection, when the proxy was made at all: what
- * the removal of an Integration and the app's quit call (src/main/ipc/integrations.ts).
- */
-export async function closeIntegrationConnections(id?: string): Promise<void> {
+/** Closes the app proxy's connection of Integration `id`, when the proxy was made at all: its removal (src/main/ipc/integrations.ts). */
+export async function closeIntegrationConnections(id: string): Promise<void> {
   await appProxy?.close(id)
+}
+
+/** The app quits: IntegrationProxy.end of the app's proxy; undefined when there is nothing to wait for. */
+export function endIntegrationConnections(): Promise<void> | undefined {
+  return appProxy?.end()
 }

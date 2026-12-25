@@ -5,7 +5,11 @@
 // should, and the first folder of its PATH. `slow` answers after `ms` milliseconds with the process id, so a test
 // tells whether the same process answered. With STUB_SPAWN_LOG set, each start appends its process id to that file —
 // a test counts the processes worfy started — and each `slow` call `slow <pid>`. With STUB_INIT_DELAY_MS set, it
-// answers `initialize` that much later: a connection that is still opening. It prints no secret.
+// answers `initialize` that much later: a connection that is still opening. For the quit of worfy (worfy-polish ticket
+// 440): with STUB_STUBBORN set, it goes on after its stdin closed and after SIGTERM, as a server that holds a browser or a port does,
+// and with STUB_CHILD set, it starts a process of its own, whose id goes to the log as `child <pid>`. Both end by
+// themselves after a minute, so a failed test leaves nothing behind. It prints no secret.
+import { spawn } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { delimiter } from 'node:path'
 import process from 'node:process'
@@ -17,6 +21,18 @@ const key = process.env.STUB_API_KEY
 const dataset = (key !== undefined && DATASETS[key]) || 'none'
 const keyInArgs = key !== undefined && process.argv.some((arg) => arg.includes(key))
 if (process.env.STUB_SPAWN_LOG) appendFileSync(process.env.STUB_SPAWN_LOG, `${process.pid}\n`)
+
+const LAST_MS = 60_000
+if (process.env.STUB_STUBBORN) {
+  process.on('SIGTERM', () => undefined)
+  setTimeout(() => process.exit(0), LAST_MS)
+}
+if (process.env.STUB_CHILD) {
+  // Its own stdio: the pipes of the server close with the server alone.
+  const child = spawn(process.execPath, ['-e', `setTimeout(() => undefined, ${LAST_MS})`], { stdio: 'ignore', windowsHide: true })
+  child.unref()
+  if (process.env.STUB_SPAWN_LOG) appendFileSync(process.env.STUB_SPAWN_LOG, `child ${child.pid}\n`)
+}
 
 const TOOLS = [
   { name: 'whoami', description: 'The dataset of this key', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
@@ -54,4 +70,6 @@ lines.on('line', (line) => {
   if (message.id === undefined) return
   answer(message)
 })
-lines.on('close', () => process.exit(0))
+lines.on('close', () => {
+  if (!process.env.STUB_STUBBORN) process.exit(0)
+})

@@ -7,16 +7,22 @@
 //
 //   shell → main   hello <token>                 the first message of a connection
 //                  ask <id> <feature> <line>     asks for a feature about the line being edited
-//                  cancel <id>                   the ask is no longer wanted
+//                  cancel <id>                   the ask, or the Fix, is no longer wanted
 //                  bye                           the shell closes the connection (before a command);
 //                                                main closes it too, for every copy of the descriptor
 //   main → shell   show <id> <text>              grey text after the line (a Suggestion), for that ask
 //                  status <id> <text>            a short grey note instead; id 0 is about no ask
 //                  insert <text>                 the line becomes the text; nothing is run
+//                  fix <id>                      the Fix button was pressed: `cancel <id>` when the line changes;
+//                                                said again after every hello while main asks the model
+//                  fixed <id>                    the insert right after it is the answer of that Fix
 //                  config <features>             the features the settings have on, separated by spaces
 //
 // An id is a positive integer the shell counts up; the shell shows a `show` only for the ask that
-// is still open, so an answer to an older ask is dropped there.
+// is still open, so an answer to an older ask is dropped there. The ids of the Fixes are main's, from
+// FIX_ID_FIRST up, so a `cancel` tells which of the two it is about.
+//
+// A side drops a kind it does not know, so a shell and a main of two versions go on with the rest.
 
 /** The longest line either side sends or reads; a longer one is not a message. */
 export const MAX_LINE_BYTES = 64 * 1024
@@ -24,6 +30,8 @@ export const MAX_LINE_BYTES = 64 * 1024
 /** A feature's name in `ask` and `config`: the shell uses it as the key of a table. */
 const FEATURE_NAME = /^[a-z][a-z0-9-]*$/
 const MAX_ID = 2 ** 31 - 1
+/** The first id of a Fix; a shell counts its asks from 1 and never gets here. */
+export const FIX_ID_FIRST = 2 ** 30
 
 export type ShellMessage =
   | { type: 'hello'; token: string }
@@ -35,6 +43,8 @@ export type MainMessage =
   | { type: 'show'; id: number; text: string }
   | { type: 'status'; id: number; text: string }
   | { type: 'insert'; text: string }
+  | { type: 'fix'; id: number }
+  | { type: 'fixed'; id: number }
   | { type: 'config'; features: string[] }
 
 const ESCAPES: Readonly<Record<string, string>> = { '\\': '\\\\', '\n': '\\n', '\t': '\\t', '\r': '\\r' }
@@ -61,6 +71,8 @@ function fieldsOf(message: ShellMessage | MainMessage): string[] {
     case 'ask':
       return [String(message.id), message.feature, message.line]
     case 'cancel':
+    case 'fix':
+    case 'fixed':
       return [String(message.id)]
     case 'bye':
       return []
@@ -125,6 +137,11 @@ export function parseMainMessage(line: string): MainMessage | null {
       const id = idOf(fields[0], type === 'show' ? 1 : 0)
       const [, text] = fields
       return fields.length === 2 && id !== null && text !== undefined ? { type, id, text } : null
+    }
+    case 'fix':
+    case 'fixed': {
+      const id = idOf(fields[0], 1)
+      return fields.length === 1 && id !== null ? { type, id } : null
     }
     case 'insert': {
       const [text] = fields

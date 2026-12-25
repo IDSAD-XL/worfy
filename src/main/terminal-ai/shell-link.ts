@@ -23,7 +23,7 @@ import type { ShellState } from '../terminal/osc'
 import type { AssistAdmission } from '../terminal/shell-integration'
 import { featureEnabled, TERMINAL_AI_FEATURES, type TerminalAiSettings } from '../../shared/terminal-ai/settings'
 import type { AssistService } from './assist'
-import { isFeatureName, type MainMessage } from './protocol'
+import { FIX_ID_FIRST, isFeatureName, type MainMessage } from './protocol'
 import { AssistSocket, errorName, type ShellRequest } from './socket'
 
 /** The Suggestion from the history of commands in `config`: the shell makes it itself, without main. */
@@ -102,6 +102,9 @@ export function configFeatures(settings: TerminalAiSettings): string[] {
 /** Hears the shell of `terminal` connect (true) or disconnect (false). */
 export type ConnectionListener = (terminal: string, connected: boolean) => void
 
+/** Hears that the line of `terminal` changed since the Fix `id` was asked (`fix` of protocol.ts). */
+export type FixCancelListener = (terminal: string, id: number) => void
+
 export interface ShellLinkOptions {
   /** Asked when the first shell connects. */
   settings: () => Promise<SettingsSource>
@@ -131,11 +134,14 @@ export class ShellLink {
   /** The open ask of each Terminal. */
   private readonly open = new Map<string, OpenAsk>()
   private readonly connectionListeners = new Set<ConnectionListener>()
+  private readonly fixCancelListeners = new Set<FixCancelListener>()
   private closed = false
 
   constructor(private readonly options: ShellLinkOptions) {
     this.socket = new AssistSocket({
       connected: (terminal) => {
+        // The `config` goes after what the listeners say: until it the shell takes a `fix` for one of the time its
+        // link was gone (rc.d/50-fix.zsh).
         void this.greet(terminal)
         this.announce(terminal, true)
       },
@@ -156,6 +162,12 @@ export class ShellLink {
   onConnection(listener: ConnectionListener): () => void {
     this.connectionListeners.add(listener)
     return () => this.connectionListeners.delete(listener)
+  }
+
+  /** Calls `listener` when a shell gives a Fix up; answers the unsubscribe. */
+  onFixCancel(listener: FixCancelListener): () => void {
+    this.fixCancelListeners.add(listener)
+    return () => this.fixCancelListeners.delete(listener)
   }
 
   private announce(terminal: string, connected: boolean): void {
@@ -275,7 +287,8 @@ export class ShellLink {
 
   private receive(terminal: string, message: ShellRequest): void {
     if (message.type === 'cancel') {
-      if (this.open.get(terminal)?.id === message.id) this.abort(terminal)
+      if (message.id >= FIX_ID_FIRST) for (const listener of [...this.fixCancelListeners]) listener(terminal, message.id)
+      else if (this.open.get(terminal)?.id === message.id) this.abort(terminal)
       return
     }
     const before = this.open.get(terminal)

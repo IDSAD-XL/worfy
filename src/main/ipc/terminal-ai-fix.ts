@@ -10,12 +10,13 @@
 // destroyed.
 //
 // `terminalAi.fix.run` asks the model through runFix(), which puts the corrected command into the line
-// of the shell; it never runs. One Fix per Terminal: a new one, and the client going, cancel the one
-// before. Neither the command, nor its output, nor the answer reach the log or an error.
+// of the shell; it never runs. One Fix per Terminal: a new one, the client going, and the shell saying
+// that its line changed (ShellLink.onFixCancel) cancel the one before. Neither the command, nor its output, nor the answer reach the log or an error.
 import { clientOf, type Client } from '../clients'
 import type { ShellEvent, ShellState } from '../terminal/osc'
 import { appAssist, type AssistService } from '../terminal-ai/assist'
 import { FailedCommands, runFix, type FixContext } from '../terminal-ai/fix'
+import { FIX_ID_FIRST } from '../terminal-ai/protocol'
 import type { ShellLink } from '../terminal-ai/shell-link'
 import { terminalAiFixChanged, terminalAiFixRun, terminalAiFixState, type TerminalAiFixState } from '../../shared/ipc/terminal-ai-fix'
 import { featureEnabled } from '../../shared/terminal-ai/settings'
@@ -25,7 +26,7 @@ import { terminalKey, terminalNodeRegistry, terminalShellLink } from './terminal
 export interface TerminalAiFixDeps {
   /** The shells of the Terminal Nodes: their state and the events of the shell integration. */
   registry: () => { shellState(key: string): ShellState | null; onShellEvent(listener: (key: string, event: ShellEvent) => void): () => void }
-  link: () => Pick<ShellLink, 'connected' | 'push' | 'onConnection'>
+  link: () => Pick<ShellLink, 'connected' | 'push' | 'onConnection' | 'onFixCancel'>
   assist: () => Promise<Pick<AssistService, 'state' | 'subscribe' | 'request'>>
 }
 
@@ -36,7 +37,8 @@ export function terminalAiFixHandlers(deps: TerminalAiFixDeps): HandlerModule {
   const followed = new Map<string, { projectId: string; nodeId: string; clients: Set<Client>; last: string }>()
   const watched = new WeakSet<Client>()
   /** The Fix in flight, by Terminal. */
-  const inFlight = new Map<string, { abort: AbortController; client: Client | undefined }>()
+  const inFlight = new Map<string, { id: number; abort: AbortController; client: Client | undefined }>()
+  let lastId = FIX_ID_FIRST - 1
   let shellsWired = false
   let assistWired: Promise<void> | null = null
 
@@ -82,8 +84,17 @@ export function terminalAiFixHandlers(deps: TerminalAiFixDeps): HandlerModule {
         if (!connected) {
           failed.forget(key)
           inFlight.get(key)?.abort.abort()
+        } else {
+          // A hello: the shell may have missed the `fix`, or main its `cancel`, while the link was closed.
+          const request = inFlight.get(key)
+          if (request !== undefined) deps.link().push(key, { type: 'fix', id: request.id })
         }
         void refresh(key).catch(() => undefined)
+      })
+      deps.link().onFixCancel((key, id) => {
+        const request = inFlight.get(key)
+        // An older one is over already.
+        if (request?.id === id) request.abort.abort()
       })
     }
     assistWired ??= (async () => {
@@ -130,11 +141,13 @@ export function terminalAiFixHandlers(deps: TerminalAiFixDeps): HandlerModule {
       const client = clientOf(event)
       const abort = new AbortController()
       inFlight.get(key)?.abort.abort()
-      inFlight.set(key, { abort, client })
+      const id = ++lastId
+      inFlight.set(key, { id, abort, client })
       if (client !== undefined) watch(client)
       try {
         if (!link.connected(key)) return { ok: false, message: 'The shell is not connected to Terminal AI' }
         const context: FixContext = {
+          id,
           shellState: (terminal) => deps.registry().shellState(terminal),
           assist: deps.assist,
           push: (terminal, message) => link.push(terminal, message),

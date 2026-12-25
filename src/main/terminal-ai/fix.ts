@@ -12,6 +12,9 @@
 //     (src/shared/terminal-ai/output-tail.ts) go to `request('fix', …)` of the assist service, and the
 //     command of the answer goes to the shell as `insert`. The service redacts the context, the tail
 //     included, before anything goes out (prepareContext, src/shared/terminal-ai/context.ts).
+//     The answer may take half a minute and the user may type meanwhile. The line is the shell's to
+//     see, so the shell is told of the Fix (`fix <id>`) and gives it up once its line changes
+//     (rc.d/50-fix.zsh, worfy-polish ticket 440); `fixed <id>` marks the insert as its answer.
 //
 // The command line reaches the model as the newest of the recent commands, with the exit code of
 // the last command; nothing here writes a log line: the command, its output and the answer stay out
@@ -80,13 +83,16 @@ export interface FixContext {
   push(terminal: string, message: MainMessage): boolean
   /** The failed commands, from the events of the shell integration. */
   failed: FailedCommands
+  /** The id of this Fix in the messages to the shell, FIX_ID_FIRST at least. */
+  id: number
 }
 
 /**
  * Asks the model for the corrected command of the failed command of `terminal` and puts it into the
  * line of the shell. The shell must wait for input: while a command runs or a full-screen program
  * holds the Terminal the answer is "Terminal is busy", and the model is not asked. An answer that
- * comes after a new command started, or after `signal` aborted, is not put into the line.
+ * comes after a new command started, or after `signal` aborted, is not put into the line; the caller
+ * aborts it too when the shell says that the line changed (ShellLink.onFixCancel).
  */
 export async function runFix(context: FixContext, terminal: string, signal?: AbortSignal): Promise<FixResult> {
   const state = context.shellState(terminal)
@@ -95,11 +101,15 @@ export async function runFix(context: FixContext, terminal: string, signal?: Abo
   if (failed === undefined) return { ok: false, message: NOTHING_TO_FIX }
   const input = state === null ? null : terminalAiInput(state, '', { output: outputTail(state.lastOutput) })
   if (input === null) return { ok: false, message: NOT_READY }
+  const { id } = context
+  // While the link is closed for a moment nothing goes: the channel says it again after the shell's next hello.
+  context.push(terminal, { type: 'fix', id })
   const answer = await (await context.assist()).request('fix', input, signal)
   if (!answer.ok) return { ok: false, message: refusalText(answer) ?? FIX_CANCELLED }
   // A new command started meanwhile, or the caller gave up: the answer is for a line that is gone.
   if (signal?.aborted === true || context.failed.get(terminal) !== failed) return { ok: false, message: FIX_CANCELLED }
   // The command lands in the line; Enter stays the user's.
+  context.push(terminal, { type: 'fixed', id })
   if (!context.push(terminal, { type: 'insert', text: answer.command })) return { ok: false, message: 'The shell is gone' }
   context.failed.done(terminal, failed)
   return { ok: true }

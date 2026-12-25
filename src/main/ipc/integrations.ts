@@ -10,8 +10,8 @@
 // runs that check and answers the status, never the secret. `integrations.signIn` runs the OAuth sign-in (ticket 05,
 // src/main/integrations/auth/oauth.ts) and answers what it shows; the lists name the way of one that goes on
 // (`signingIn`), and `signInFollow`, `signInOpenAgain` and `signInCancel` are of that one (worfy-polish ticket 364). The proxy (ticket 06) adds `checking`. Removing an
-// Integration closes the proxy's connection to its service, and the app's quit closes every one (ticket 06), so no
-// stdio server worfy started outlives them.
+// Integration closes the proxy's connection to its service, and the app's quit closes every one (ticket 06) and waits
+// for the stdio servers worfy started to end (endIntegrationsOnQuit, worfy-polish ticket 440), so none outlives them.
 //
 // The screen's channels (worfy-integrations ticket 08): `integrations.tools` asks the service through the proxy
 // (initialize and tools/list on the shared connection) and answers the whole list, before the Project's filter, with
@@ -102,7 +102,7 @@ import {
   type SignInCheck,
 } from '../integrations/auth/tokens'
 import { mainServiceEntry } from '../integrations/service-entry'
-import { closeIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
+import { closeIntegrationConnections, endIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
 import { isRemoteCall } from '../link/caller'
 import { programStart } from '../program'
@@ -132,12 +132,10 @@ export interface IntegrationsHandlersOptions {
   projects?: IntegrationProjects
   /** The check of a token with the service's `initialize`; checkSignIn when absent. */
   check?: SignInCheck
-  /** Closes the proxy's connection of an Integration, or every one with no id; closeIntegrationConnections when absent. */
-  closeConnections?: (id?: string) => Promise<void>
+  /** Closes the proxy's connection of an Integration; closeIntegrationConnections when absent. */
+  closeConnections?: (id: string) => Promise<void>
   /** The OAuth sign-in and sign-out; the app's integrationOAuth() when absent. */
   oauth?: () => Pick<IntegrationOAuth, 'signIn' | 'signOut' | 'signingIn' | 'follow' | 'openAgain' | 'cancel'>
-  /** Where the handlers learn that the app quits; none when absent (the module's default export: will-quit). */
-  onQuit?: (listener: () => void) => void
   /** The proxy the tools are asked through; the app's integrationProxy() when absent. */
   proxy?: () => Pick<IntegrationProxy, 'serviceToolsOf' | 'status' | 'clearStatus' | 'retell'>
   /** The gh account's token; the app's gh and Profile when absent. */
@@ -339,10 +337,9 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   // of needs-sign-in apart: it asks the service about the kept token (integrations.tools).
   const errors = new Map<string, string>()
   const closeConnections = options.closeConnections ?? closeIntegrationConnections
-  const closeQuietly = (id?: string): void => {
+  const closeQuietly = (id: string): void => {
     void closeConnections(id).catch((error: unknown) => console.warn('[integrations] closing a connection failed', error instanceof Error ? error.name : 'an error'))
   }
-  options.onQuit?.(() => closeQuietly())
   // Looked up on each call: the module's default export is made when main loads it.
   const projectsOf = (): IntegrationProjects => options.projects ?? projectStore()
   const proxyOf = options.proxy ?? integrationProxy
@@ -724,4 +721,34 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   ]
 }
 
-export default integrationsHandlers({ onQuit: (listener) => app.on('will-quit', listener) })
+/** The part of Electron's `app` endIntegrationsOnQuit uses. */
+export interface QuitApp {
+  on(event: 'will-quit', listener: (event: { preventDefault(): void }) => void): unknown
+  quit(): void
+}
+
+/**
+ * Holds the quit until `end` has ended the stdio servers of the Integrations; its wait is bounded (end-servers.ts). As
+ * the link does (stopLinkOnQuit, src/main/link/service.ts), every `will-quit` is held while it goes on, since another
+ * part that waits there, the shells, may quit again before it is done.
+ */
+export function endIntegrationsOnQuit(app: QuitApp, end: () => Promise<void> | undefined = endIntegrationConnections): void {
+  let ending: Promise<void> | undefined
+  let done = false
+  app.on('will-quit', (event) => {
+    if (done) return
+    ending ??= end()
+      ?.catch((error: unknown) => console.warn('[integrations] ending the stdio servers failed', error instanceof Error ? error.name : 'an error'))
+      .then(() => {
+        done = true
+      })
+    if (ending === undefined) return
+    event.preventDefault()
+    // On a later turn of the event loop: Electron ignores app.quit() until its `will-quit` dispatch has returned.
+    void ending.then(() => setTimeout(() => app.quit(), 0))
+  })
+}
+
+endIntegrationsOnQuit(app)
+
+export default integrationsHandlers()
