@@ -30,25 +30,34 @@ Code: `src/renderer/canvas/flow-nodes.ts:78-81` · key lines: 79, 80
 
 ## 3. Просьба показать Epic ждёт, пока Canvas готов
 
-Code: `src/renderer/canvas/sources/epics.ts:789-799` · key lines: 790, 792, 793
+Code: `src/renderer/canvas/sources/epics.ts:808-827` · key lines: 809, 811, 815, 821, 826
 
 ```ts
   useEffect(() => {
     if (!focus || focus.projectId !== projectId || !sized || carriedOut.has(focus)) return
     const place = epicPlace(nodes, focus.epic)
     if (!place) return
-    carriedOut.add(focus)
-    const { width, height } = store.getState()
-    const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
-    void flow.setCenter(place.x + place.w / 2, place.y + place.h / 2, { zoom, duration: 250 })
-    // Only a new request moves the Canvas (carriedOut); Nodes that change later must not pull it back.
-  }, [focus, projectId, sized, nodes, flow, store])
+    let frame = 0
+    let tries = 0
+    const attempt = (): void => {
+      const { offsetWidth: width = 0, offsetHeight: height = 0 } = store.getState().domNode ?? {}
+      if (width === 0 || height === 0) {
+        tries += 1
+        if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+        return
+      }
+      carriedOut.add(focus)
+      const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
+      const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
+      // Not setCenter(), which takes React Flow's own size.
+      void flow.setViewport({ x: width / 2 - (place.x + place.w / 2) * zoom, y: height / 2 - (place.y + place.h / 2) * zoom, zoom }, { duration: 250 })
+      tellHidden(projectId, focus.epic)
+    }
 ```
 
-- Что делает: двигает камеру, когда у Canvas есть размер, а у Epic-а место, и один раз на просьбу.
-- Почему здесь: ticket называет это место и случай, когда Canvas ещё не измерен. Клик в `EpicsSection.tsx` теперь сначала показывает Canvas, и размер приходит позже просьбы.
-- Без него: просьба, сделанная из чата, теряется, и Canvas открывается там, где был.
+- Что делает: двигает камеру, когда у Canvas есть размер, а у Epic-а место, и один раз на просьбу. Размер берёт у самого элемента. Если рамку прячет фильтр по тегу, говорит об этом в toast.
+- Почему здесь: ticket называет это место и случай, когда Canvas ещё не измерен. React Flow не измеряет спрятанный Canvas и помнит размер, который был до изменения окна; это нашёл review.
+- Без него: просьба, сделанная из чата, теряется или центрирует Epic по старой ширине.
 - Требование: [Что происходит и что делаем](../issues/451-canvas-acts-on-what-is-shown.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: весь путь от чата до Epic-а проверяет только e2e; локально он не запускался.
 
@@ -71,7 +80,7 @@ Code: `src/renderer/canvas/Canvas.tsx:367-374` · key lines: 368, 372, 373
 - Почему здесь: раньше Canvas писал перемещение, а `BindingDrop` вторым перемещением возвращал Node. Шаг в ⌘Z появлялся от первой записи, поэтому решать надо до неё.
 - Без него: ⇧⌘Z увозит Node в точку броска.
 - Требование: [Что происходит и что делаем](../issues/451-canvas-acts-on-what-is-shown.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: проверены Session Node, принятый Binding, отказ и бросок мимо. Subagent Node отдельным test-ом не проверен.
+- Риски и пробелы test-ов: проверены Session Node, принятый Binding, отказ, бросок мимо и бросок на Ticket, спрятанный фильтром: такой Ticket броска не берёт. Subagent Node отдельным test-ом не проверен.
 
 ## 5. Pin и теги берут только Node-ы Layout
 
@@ -123,7 +132,7 @@ Code: `src/renderer/canvas/nodes/BrowserNode.tsx:109-113` · key lines: 109, 112
 
 - Test-ы пунктов 1, 2 (Canvas без размера) и 4 были красными до исправления; остальные красные на mutant-ах, которые убирают исправление.
 - Команды, их exit code и число mutant-ов — в «Итоге» ticket-а.
-- e2e написан, но не запускался; окно Electron, Windows и frame budget не проверялись.
+- e2e написан, но локально не запускался; окно Electron, Windows и frame budget не проверялись.
 
 ## Проверить себя
 
@@ -133,7 +142,7 @@ Code: `src/renderer/canvas/nodes/BrowserNode.tsx:109-113` · key lines: 109, 112
 
 ### 2. Человек кликнул Epic, посмотрел его, ушёл в другой Project и вернулся. Почему Canvas не прыгает к Epic-у снова?
 Ответ: просьба уже отмечена выполненной, и заново нарисованный Canvas её пропускает.
-Строки: `src/renderer/canvas/sources/epics.ts:789-799`
+Строки: `src/renderer/canvas/sources/epics.ts:808-827`
 
 ### 3. Что было бы, если будить Browser до записи адреса?
 Ответ: страница открыла бы прежний адрес: она берёт его из Node.

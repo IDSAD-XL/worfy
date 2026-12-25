@@ -22,6 +22,7 @@ Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показан
 
 - [ ] Test-ы на каждый пункт, красные без исправления; пункт 1 также для ⌘A, перетаскивания, Pin и focus mode; пункт 2 в e2e, который стартует не на Canvas.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/canvas.test.tsx -t 451` exit 0; the e2e has not run yet · mac - · 5a196bee8f72717ec613a8612819495a02b6007f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on canvas.test.tsx and epics-section-scope.test.tsx, the tests of this ticket: exit 0, after the fixes of the review · mac - · da8b6d5fdd2981f8febcb8b774112d5a4aa6bdbc
 - [ ] Прежние test-ы Canvas зелёные, mutant-ы красные, frame budget не хуже. `docs/features/canvas.md`, `app-shell.md`, `browser.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas.test.tsx` exit 0; 24 mutants red; the frame budget is not measured · mac - · 5a196bee8f72717ec613a8612819495a02b6007f
 - [ ] CI PR-а зелёный.
@@ -43,10 +44,18 @@ Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показан
 5. **Спящий Browser.** Enter пишет адрес и будит страницу, тот же адрес тоже. Адрес, который main не принял, не будит.
 6. **⌘V в focus mode** картинку на Canvas не кладёт.
 
+По review добавлено:
+
+- **Размер Canvas** для центрирования берётся у самого элемента в момент движения камеры. Раньше после изменения окна, сделанного при открытом чате, Epic вставал по старой ширине.
+- **Третий быстрый клик** по Epic-у относится к тому же двойному щелчку и overview не закрывает.
+- **Ticket или рамка, спрятанные фильтром,** броска не берут и «Bind to …» не показывают: Session просто перемещается.
+- **Клик по Epic-у при включённом фильтре** центрирует на спрятанной рамке, а toast говорит почему и что её вернёт «Show all».
+
 Осталось:
 
 - Browser, разбуженный на новом адресе, main прокрутит туда, где была прежняя страница: `src/main/browser/live.ts` возвращает прокрутку, не сравнивая адреса. Файл вне этого ticket-а, поэтому не тронут.
-- При двойном щелчке по Epic-у не с Canvas на миг виден Canvas: его показывает первый щелчок.
+- При двойном щелчке по Epic-у не с Canvas на миг виден Canvas: его показывает первый щелчок. При включённом фильтре по той же причине поверх overview на 4 s появится и toast.
+- Переход к Session из Sidebar и «Go to» в Command palette по-прежнему берут размер у React Flow и после изменения окна при открытом чате могут центрировать мимо: `overlays/SessionNodes.tsx`, `src/renderer/find/CanvasFind.tsx`.
 
 Проверено:
 
@@ -55,6 +64,7 @@ Source: глубокий review Canvas (Opus, Fable), 2026-12-25; показан
 - 67 test-файлов Canvas, Sidebar, focus mode, Browser и документов. На последнем коде 14 из них под нагрузкой не уложились в 15 s. В повторе прошли 13, а `note-unsaved.test.tsx` прошёл только с пределом 90 s; раньше, до последней мелкой правки
   кода, он проходил и с обычным.
 - `pnpm typecheck` и eslint изменённых файлов: exit 0.
+- После правок по review: test-ы на них красные без исправления, с ним и с `--repeats 9` зелёные. 12 mutant-ов этих мест красные, 7 из них новые. 15 test-файлов вокруг правок: exit 0; остальные из 67 заново не запускались.
 
-Не проверено: e2e (новый test в `test/e2e/epic-overview.spec.ts` ещё ни разу не запускался), frame budget, окно Electron, Windows. На каждом кадре перетаскивания новой работы нет: фильтр применяется, только когда меняются Layout, источники Node-ов
+Не проверено: e2e (новый test в `test/e2e/epic-overview.spec.ts` локально не запускался), frame budget, окно Electron, Windows. На каждом кадре перетаскивания новой работы нет: фильтр применяется, только когда меняются Layout, источники Node-ов
 или сам фильтр. Поэтому первые два пункта «Готово, когда» не отмечены: их закрывает CI.
