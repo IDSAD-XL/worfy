@@ -24,6 +24,7 @@ import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { appNarrator } from './app-narrator'
 import { everyClientSink, sendToClients, viewForLinked } from './client-events'
+import { appNextConversation } from './next-conversation'
 import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions'
 import { appSessionAccount } from './project-limits'
 import { SessionSettingsStore } from './session-settings'
@@ -102,6 +103,7 @@ export function sharedNodeSessions(): NodeSessions {
       // The same file as the Orchestrators' (app-orchestrators.ts): one per Project, keyed by Node id.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
       bindings: bindingStore(),
+      nextConversation: appNextConversation,
       claude: (projectRoot) => claude.sessions(projectRoot),
       isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
       broadcast: everyClientSink(toEveryWindow),

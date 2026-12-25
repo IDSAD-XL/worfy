@@ -75,6 +75,7 @@
 // `/clear` begins another conversation in the same Session, and the user bound the Node, which stays: its manual Binding
 // goes along with it, as on a Session Node (deps.bindings; worfy-polish ticket 423). A Session started anew — "New
 // Orchestrator Session", Autopilot's next Wave, another Vendor or account — begins without the Binding of the one before.
+// The Session's Browsers and Snippet terminals go along over `/clear` too (deps.nextConversation; ticket 439).
 //
 // The status block the Node shows (worfy-adaptive-rules ticket 14): the app builds it
 // (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
@@ -184,6 +185,8 @@ export interface OrchestratorDeps {
   }
   /** The stored Bindings (BindingStore): the manual one of the Node follows it over `/clear`. Absent: none is copied. */
   bindings?: Pick<BindingStore, 'carryManual'>
+  /** Conversation `to` begins on the Node of `from` (`/clear`): what else of the Session goes along (next-conversation.ts). */
+  nextConversation?(projectId: string, from: string, to: string): void
   /**
    * The Project's Vendor (its settings' `defaultVendor`, worfy-multi-vendor ticket 37), asked when the
    * Orchestrator starts. Absent, undefined or throwing: Claude Code.
@@ -1002,7 +1005,7 @@ export class Orchestrators {
         if (event.sdkSessionId !== entry.savedSessionId) {
           // `/clear`: a Session started anew has no saved id, or took the branch above. Before the Node names the new
           // conversation, so it is never seen, or left by a crash, without its Binding.
-          if (entry.savedSessionId !== null) this.carryBinding(entry, entry.savedSessionId, event.sdkSessionId)
+          if (entry.savedSessionId !== null) this.carryOver(entry, entry.savedSessionId, event.sdkSessionId)
           entry.savedSessionId = event.sdkSessionId
           this.patch(entry, { sessionId: event.sdkSessionId, ...this.accountRecord(entry) })
         } else {
@@ -1267,13 +1270,18 @@ export class Orchestrators {
     return created
   }
 
-  /** Copies the manual Binding of the Node's conversation `from` to `to`, which `/clear` began after it. */
-  private carryBinding(entry: Entry, from: string, to: string): void {
+  /** Copies the manual Binding of the Node's conversation `from` to `to`, which `/clear` began after it; its Browsers and Snippet terminals go along. */
+  private carryOver(entry: Entry, from: string, to: string): void {
     try {
       this.deps.bindings?.carryManual(entry.projectId, from, to)
     } catch (error) {
       // The Session goes on; only the Node's new conversation is not bound.
       console.warn(`[orchestrator] could not keep the manual Binding of ${entry.nodeId} for its new conversation`, error)
+    }
+    try {
+      this.deps.nextConversation?.(entry.projectId, from, to)
+    } catch (error) {
+      console.warn(`[orchestrator] could not keep the Browsers and terminals of ${entry.nodeId} for its new conversation`, error)
     }
   }
 

@@ -43,7 +43,8 @@
 // refused before anything starts, and the Node stays readable: a New session starts the conversation over.
 //
 // When another conversation begins on a Node (`/clear`), the Node's manual Binding goes along with it: the user bound the
-// Node, and the Node stayed (`bindings`; worfy-polish ticket 422).
+// Node, and the Node stayed (`bindings`; worfy-polish ticket 422). So do the Session's Browsers and Snippet terminals
+// (`nextConversation`; ticket 439).
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../../shared/agent/events'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
@@ -118,6 +119,8 @@ export interface NodeSessionsDeps {
   }
   /** The stored Bindings (BindingStore): the manual one of a Node follows it to its next conversation. Absent: none is copied. */
   bindings?: Pick<BindingStore, 'carryManual'>
+  /** Conversation `to` begins on the Node of `from` (`/clear`): what else of the Session goes along (next-conversation.ts). */
+  nextConversation?(projectId: string, from: string, to: string): void
   /**
    * What the Claude home knows of the Project's Sessions: live processes and each transcript's cwd.
    * The root is `local` for a call of this Machine's own; otherwise it is judged strictly (RegistryRoot).
@@ -926,7 +929,7 @@ export class NodeSessions {
       next.model = event.model
       if (run.sdkSessionId !== event.sdkSessionId) {
         // Before the Node names the new conversation, so it is never seen, or left by a crash, without its Binding.
-        if (run.sdkSessionId !== null) this.carryBinding(run, run.sdkSessionId, event.sdkSessionId)
+        if (run.sdkSessionId !== null) this.carryOver(run, run.sdkSessionId, event.sdkSessionId)
         run.sdkSessionId = event.sdkSessionId
         this.patch(run, { sessionId: event.sdkSessionId })
       }
@@ -986,13 +989,18 @@ export class NodeSessions {
     }
   }
 
-  /** Copies the manual Binding of the Node's conversation `from` to `to`, which began on the Node after it. */
-  private carryBinding(run: Run, from: string, to: string): void {
+  /** Copies the manual Binding of the Node's conversation `from` to `to`, which began on the Node after it; its Browsers and Snippet terminals go along. */
+  private carryOver(run: Run, from: string, to: string): void {
     try {
       this.deps.bindings?.carryManual(run.projectId, from, to)
     } catch (error) {
       // The Session goes on; only the Node's new conversation is not bound.
       console.warn(`[sessions] could not keep the manual Binding of ${run.nodeId} for its new conversation`, error)
+    }
+    try {
+      this.deps.nextConversation?.(run.projectId, from, to)
+    } catch (error) {
+      console.warn(`[sessions] could not keep the Browsers and terminals of ${run.nodeId} for its new conversation`, error)
     }
   }
 

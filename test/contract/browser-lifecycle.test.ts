@@ -16,6 +16,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { carryBrowsers } from '../../src/main/browser/carry'
 import type { CdpContents, CdpDebugger } from '../../src/main/browser/cdp'
 import type { LiveBrowsers as LiveBrowsersClass } from '../../src/main/browser/live'
 import type { LayoutChange, LayoutStore as LayoutStoreClass } from '../../src/main/layout/store'
@@ -752,5 +753,103 @@ describe('⌘Z (ADR-0016): the user’s Hide and Remove are steps; the archive i
     expect(nodeOf(NODE_A)?.archived).toMatchObject({ batch: 'batch-1' })
     expect(nodeOf(a1)).toBeUndefined()
     expect(await undo()).toBe(false)
+  })
+})
+
+// The wiring — which conversation goes on as which — is in session-clear-carries.test.ts.
+describe('/clear: another conversation of the same Session (worfy-polish ticket 439)', () => {
+  const NEXT = 'sess-a-cleared'
+  /** The id the Session's Browser server has now: it hears each new one. */
+  let id: string
+  beforeEach(() => void (id = A))
+  const clear = (to = NEXT): void => {
+    const from = id
+    id = to
+    carryBrowsers({ layout: store, live }, PROJECT, from, to)
+    store.apply(PROJECT, { op: 'patchData', id: NODE_A, data: { sessionId: to } })
+  }
+  const calls = (name: Parameters<typeof call>[1], args: Record<string, unknown> = {}) => server.browserToolCaller({ ...context(A), sessionId: () => id })(name, args)
+  /** Runs `act` once, when the Session's click on `page` has found its element. */
+  const midClick = (page: FakePage, act: () => void): void => {
+    page.onCommand = (method) => {
+      if (method !== 'Runtime.callFunctionOn') return
+      page.onCommand = undefined
+      act()
+    }
+  }
+
+  it('it drives its own Browser and the user’s as before; hidden, it takes its own along and lets the user’s go', async () => {
+    const a1 = await opens(A)
+    const b1 = await opens(B)
+    await drives(A, USER)
+    clear()
+    for (const browser of [a1, USER]) {
+      const answer = await calls('browser_screenshot', { id: browser })
+      expect(answer.isError, textOf(answer)).toBeFalsy()
+    }
+    expect(textOf(await calls('browser_screenshot', { id: b1 }))).toMatch(/opened by another Session/)
+    expect(live.control(PROJECT, b1)).toEqual({ mode: 'claude', sessionId: B })
+    expect(await user({ op: 'hide', id: NODE_A, hidden: true })).toBeUndefined()
+    expect(browserIds()).toEqual([b1, USER].sort())
+    expect(live.control(PROJECT, USER)).toBeNull()
+  })
+
+  it('a takeover of the user stays theirs, and «Return control to Claude» gives the Browser to the conversation of now', async () => {
+    await drives(A, USER)
+    live.takeOver(PROJECT, USER)
+    clear()
+    expect(textOf(await calls('browser_screenshot', { id: USER }))).toMatch(/Return control to Claude/)
+    live.giveBack(PROJECT, USER)
+    expect((await calls('browser_screenshot', { id: USER })).isError).toBeFalsy()
+  })
+
+  it('the old conversation resumed on another Node gets none of its Browsers, and leaves without them', async () => {
+    const a1 = await opens(A)
+    await drives(A, USER)
+    clear()
+    store.apply(PROJECT, { op: 'create', node: { id: 'session:resumed', kind: 'session', x: 4000, y: 0, w: 300, h: 120, data: { sessionId: A, origin: 'worfy' } } })
+    expect(textOf(await call(A, 'browser_screenshot', { id: a1 }))).toMatch(/opened by another Session/)
+    expect(textOf(await call(A, 'browser_screenshot', { id: USER }))).toMatch(/Another Session drives this Browser/)
+    expect(await user({ op: 'remove', id: 'session:resumed' })).toBeUndefined()
+    expect(browserIds()).toEqual([a1, USER].sort())
+    expect(live.control(PROJECT, USER)).toEqual({ mode: 'claude', sessionId: NEXT })
+  })
+
+  it('in the middle of a call: the call goes on, and its Session still drives the Browser', async () => {
+    await drives(A, USER)
+    midClick(pages.get(USER)!, () => clear())
+    const answer = await calls('browser_click', { id: USER, selector: '#go' })
+    expect(answer.isError, textOf(answer)).toBeFalsy()
+    expect(live.control(PROJECT, USER)).toEqual({ mode: 'claude', sessionId: NEXT })
+  })
+
+  it.each([
+    ['before', (hide: () => void) => (clear(), hide())],
+    ['after', (hide: () => void) => (hide(), clear())],
+  ] as const)('in the middle of a call, %s its Node is hidden: the call stops there', async (_when, both) => {
+    await drives(A, USER)
+    const page = pages.get(USER)!
+    page.sent.length = 0
+    midClick(page, () => both(() => void store.apply(PROJECT, { op: 'hide', id: NODE_A, hidden: true }, SCREEN)))
+    const answer = await calls('browser_click', { id: USER, selector: '#go' })
+    expect(textOf(answer)).toMatch(/^This Session left the Canvas/)
+    expect(page.sent.filter((each) => each.startsWith('Input.'))).toEqual([])
+    expect(live.control(PROJECT, USER)).toBeNull()
+  })
+
+  it.each(['browser_open', 'browser_screenshot'] as const)('while a Browser wakes for %s: it is of the conversation of now', async (name) => {
+    const own = name === 'browser_open' ? null : await opens(A)
+    if (own !== null) live.release(PROJECT, own)
+    const wake = live.wake.bind(live)
+    vi.spyOn(live, 'wake').mockImplementationOnce(async (...args) => {
+      const woken = await wake(...args)
+      clear()
+      return woken
+    })
+    const answer = await calls(name, own === null ? { profile: PROFILE.id } : { id: own })
+    expect(answer.isError, textOf(answer)).toBeFalsy()
+    const browser = own ?? browserIds().find((each) => each !== USER)!
+    expect(nodeOf(browser)?.data.openedBy).toBe(NEXT)
+    expect(live.control(PROJECT, browser)).toEqual({ mode: 'claude', sessionId: NEXT })
   })
 })

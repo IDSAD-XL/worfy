@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import { failureReason } from '../../shared/ipc/channels'
 import type { SnippetTerminal } from '../../shared/ipc/terminal'
@@ -27,9 +27,17 @@ export const useSnippetTerminals = create<State>(() => ({ sessions: {}, collapse
 const sessionKey = (projectId: string, sessionId: string): string => `${projectId} ${sessionId}`
 export const snippetKey = ({ projectId, sessionId, snippetId }: SnippetRefs): string => `${projectId} ${sessionId} ${snippetId}`
 
-/** The terminal of a block that shows `command`; undefined while it has none. */
+/** The terminal of a block that shows `command`; undefined while it has none, and for one run before a `/clear` (useEarlierSnippets). */
 export function useSnippetTerminal({ projectId, sessionId, snippetId }: SnippetRefs, command: string): SnippetTerminal | undefined {
-  return useSnippetTerminals((state) => state.sessions[sessionKey(projectId, sessionId)]?.find((each) => each.snippetId === snippetId && each.command === command))
+  return useSnippetTerminals((state) => state.sessions[sessionKey(projectId, sessionId)]?.find((each) => each.snippetId === snippetId && each.command === command && each.earlier !== true))
+}
+
+const NONE: readonly SnippetTerminal[] = []
+
+/** The terminals of a Session that were run before a `/clear` of it (worfy-polish ticket 439). */
+export function useEarlierSnippets(projectId: string, sessionId: string | null): readonly SnippetTerminal[] {
+  const all = useSnippetTerminals((state) => (sessionId === null ? NONE : (state.sessions[sessionKey(projectId, sessionId)] ?? NONE)))
+  return useMemo(() => all.filter((each) => each.earlier === true), [all])
 }
 
 /** Follows the terminals of one Session while its chat is on screen; nothing for null. */

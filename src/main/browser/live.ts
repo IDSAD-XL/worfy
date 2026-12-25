@@ -26,6 +26,9 @@
 //   AsyncLocalStorage around the call). Until the calls on it end and the user has not used the
 //   page, the pages such a call leads to are still checked against the origins (`walled`); and the
 //   Session takes no Browser again while it is off the Canvas (src/main/mcp/browser-server.ts).
+// - `/clear` ends no control: another conversation begins in the same Session, on the same Node, and
+//   what the one before drove, had taken over from it, or has a call running on goes to its id
+//   (`nextConversation`, worfy-polish ticket 439; carry.ts does the same for the Browsers it opened).
 //
 // One Live page for every screen (worfy-browser ticket 07, ADR-0078 item 16): of the windows of this
 // Machine that show a Project, only the owner of a Browser (owner.ts) draws its page — `here` of its
@@ -186,7 +189,7 @@ export function screenKey(client: ClientId, screen: string | undefined): ScreenK
 const screenOfClient = (key: ScreenKey, client: string): boolean => !isWindowId(key) && key.startsWith(`${client} `)
 
 /** The Session whose tool call runs now, for each command that call sends to a page. */
-const callingSession = new AsyncLocalStorage<string>()
+const callingSession = new AsyncLocalStorage<{ sessionId: string }>()
 
 export class LiveBrowsers {
   /** The page a Session drives, of each Live Browser: the one a window told main of last. */
@@ -229,6 +232,8 @@ export class LiveBrowsers {
    * the origins (until the user uses the page).
    */
   private readonly leftMidCall = new Map<string, { sessions: Set<string>; walled: boolean }>()
+  /** The Session of each call running now (asSession): a `/clear` meanwhile gives it another id. */
+  private readonly callers = new Set<{ sessionId: string }>()
 
   constructor(private readonly deps: LiveBrowsersDeps) {
     this.unsubscribe = deps.layoutChanges?.((change) => this.sessionsLeft(change.projectId, change.sessionsLeft ?? []))
@@ -297,6 +302,17 @@ export class LiveBrowsers {
   }
 
   /**
+   * `/clear`: conversation `to` began in the Session of `from`. What `from` drove, or the user took over
+   * from it, is of `to`; so are its calls that still run, and the marks of the ones it left.
+   */
+  nextConversation(projectId: string, from: string, to: string): void {
+    const prefix = keyOf(projectId, '')
+    for (const [key, control] of this.controls) if (key.startsWith(prefix) && control.sessionId === from) this.controls.set(key, { ...control, sessionId: to })
+    for (const caller of this.callers) if (caller.sessionId === from) caller.sessionId = to
+    for (const [key, { sessions }] of this.leftMidCall) if (key.startsWith(prefix) && sessions.delete(from)) sessions.add(to)
+  }
+
+  /**
    * The page of Browser Node `nodeId` is `contents` from now on, until it is closed. Null — refused —
    * while the Browser is Asleep: the window that drew it closes it on the next `browser.lives.changed`.
    */
@@ -324,7 +340,7 @@ export class LiveBrowsers {
         const mark = this.leftMidCall.get(key)
         const caller = callingSession.getStore()
         // Outside a call (an event of the page) any Session that left counts.
-        return mark !== undefined && (caller === undefined ? mark.sessions.size > 0 : mark.sessions.has(caller))
+        return mark !== undefined && (caller === undefined ? mark.sessions.size > 0 : mark.sessions.has(caller.sessionId))
       },
       walled: () => this.leftMidCall.get(key)?.walled === true,
       refusal: (url) => {
@@ -989,8 +1005,15 @@ export class LiveBrowsers {
   }
 
   /** Runs the tool call `act` of Session `sessionId`: the commands it sends to pages know whose they are. */
-  asSession<T>(sessionId: string | null, act: () => Promise<T>): Promise<T> {
-    return sessionId === null ? act() : callingSession.run(sessionId, act)
+  async asSession<T>(sessionId: string | null, act: () => Promise<T>): Promise<T> {
+    if (sessionId === null) return act()
+    const caller = { sessionId }
+    this.callers.add(caller)
+    try {
+      return await callingSession.run(caller, act)
+    } finally {
+      this.callers.delete(caller)
+    }
   }
 
   /** Stops the checks of the rules: the app quits. */

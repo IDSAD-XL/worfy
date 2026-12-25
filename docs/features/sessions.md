@@ -367,6 +367,10 @@ For half a second after the end Run and Run again do nothing, so a double click 
 the chat is left and opened again. A Session has at most five, the ended ones included; the sixth is refused until one is
 closed ([Terminal](terminal.md)).
 
+After `/clear` the terminals of the Session go on, `pnpm dev` with its port for example, and stay with it: they stand
+between the transcript and the input field under "Terminals from before /clear", collapsed, with the same line, Stop and
+Close. They count among the five. The conversation before, opened from the list of Sessions, shows them no more.
+
 **Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
 of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message,
 the message included, and shows it. The source Session keeps its Node, transcript, draft and queue, and may be running,

@@ -306,6 +306,85 @@ describe('the limit of a Session', () => {
   })
 })
 
+// Who calls it, over the app's wiring: session-clear-carries.test.ts.
+describe('/clear: another conversation of the same Session (worfy-polish ticket 439)', () => {
+  const NEXT = { ...REF, sessionId: 's2' }
+  const of = (b: Awaited<ReturnType<typeof bench>>, sessionId: string) => b.ok('list', { projectId: 'p1', sessionId })
+
+  it('the terminal goes on under the new id: its output, its keys, Stop, Run again and Close', async () => {
+    const { registry, spawned, ptys } = fakes()
+    killed()
+    const b = await bench(registry)
+    await b.run('pnpm dev')
+    ptys[0]!.print('one ')
+    b.changes.length = 0
+    b.snippets.nextConversation('p1', 's1', 's2')
+    const moved = { snippetId: REF.snippetId, command: 'pnpm dev', run: 1, exit: null, earlier: true }
+    expect(b.changes).toEqual([{ sessionId: 's1', terminals: [] }, { sessionId: 's2', terminals: [moved] }])
+    ptys[0]!.print('two')
+    expect(b.output.at(-1)).toEqual({ ...NEXT, run: 1, data: 'two', end: 7 })
+    expect(await b.ok('attach', { ...NEXT, ...SIZE })).toMatchObject({ run: 1, replay: 'one two' })
+    await b.ok('input', { ...NEXT, data: 'y' })
+    await b.ok('resize', { ...NEXT, cols: 100, rows: 14 })
+    await b.ok('stop', NEXT)
+    expect([ptys[0]!.written, ptys[0]!.sizes]).toEqual([['y', '\x03'], [[100, 14]]])
+    ptys[0]!.exit(130)
+    expect(await of(b, 's2')).toEqual([{ ...moved, exit: { exitCode: 130, signal: null } }])
+    await b.run('pnpm dev', NEXT)
+    expect(spawned).toHaveLength(2)
+    expect(await of(b, 's2')).toEqual([{ ...moved, run: 2 }])
+    const closed = b.ok('close', NEXT)
+    ptys[1]!.exit(129)
+    await closed
+    expect([await of(b, 's2'), registry.size]).toEqual([[], 0])
+  })
+
+  it('the old conversation resumed on another Node runs its block in a shell of its own', async () => {
+    const { registry, spawned, ptys } = fakes()
+    const b = await bench(registry)
+    await b.run('pnpm dev')
+    b.snippets.nextConversation('p1', 's1', 's2')
+    await b.run('pnpm dev')
+    expect(spawned).toHaveLength(2)
+    ptys[0]!.print('old')
+    ptys[1]!.print('new')
+    expect(b.output.map(({ data, ...rest }) => [data, (rest as unknown as { sessionId: string }).sessionId])).toEqual([['old', 's2'], ['new', 's1']])
+    b.snippets.nextConversation('p1', 'other', 's1')
+    expect([await of(b, 's1'), await of(b, 's2')]).toMatchObject([[{ run: 2 }], [{ run: 1, earlier: true }]])
+    for (const pty of ptys) pty.exit(0)
+  })
+
+  it('while main looks for the folder: the shell starts, under the new id; a run that fails leaves an ended one as it was', async () => {
+    const { registry, ptys } = fakes()
+    let found: (folder: string) => void = () => undefined
+    let gone: (error: Error) => void = () => undefined
+    const b = await bench(registry, () => new Promise((resolve, reject) => ([found, gone] = [resolve, reject])))
+    const run = b.run('make')
+    await vi.waitFor(() => expect(b.snippets['kept'].size).toBe(1))
+    b.snippets.nextConversation('p1', 's1', 's2')
+    found(FOLDER)
+    expect(await run).toEqual({ ok: true, value: undefined })
+    expect(await of(b, 's2')).toMatchObject([{ run: 1, exit: null }])
+    ptys[0]!.exit(1)
+    const again = b.run('make', NEXT)
+    await vi.waitFor(async () => expect(await of(b, 's2')).toEqual([]))
+    b.snippets.nextConversation('p1', 's2', 's3')
+    gone(new Error('The folder of the Session is gone'))
+    expect(await again).toMatchObject({ ok: false })
+    expect([await of(b, 's2'), await of(b, 's3')]).toMatchObject([[], [{ run: 1, exit: { exitCode: 1 } }]])
+  })
+
+  it('they count in the limit of the Session, whose chat shows them', async () => {
+    const { registry, ptys } = fakes()
+    const b = await bench(registry)
+    for (let index = 0; index < SNIPPET_TERMINALS_LIMIT; index++) await b.run('make', { ...REF, snippetId: `m#${index}@0` })
+    b.snippets.nextConversation('p1', 's1', 's2')
+    expect(await b.run('make', { ...NEXT, snippetId: 'new@0' })).toMatchObject({ ok: false })
+    expect(await b.run('make', { ...REF, snippetId: 'new@0' })).toMatchObject({ ok: true })
+    for (const pty of ptys) pty.exit(0)
+  })
+})
+
 describe('who is refused', () => {
   it('a Card, or any frame that is not the window of worfy: no handler runs', async () => {
     const { registry, spawned } = fakes()
