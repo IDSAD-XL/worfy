@@ -15,7 +15,8 @@
 // No «Edit» on the header of a Ticket (the lines above its first `##`, bin/ticket's alone), on a file the channel will
 // not edit (`readOnly`: product code, a non-UTF-8 file) and on a Linked machine without full access (ADR-0066).
 // Keyboard: «Edit» is a button; the focus goes into the editor, Esc there moves it to «Done» and keeps the text (the
-// overview does not close), and after «Done» it is back on «Edit».
+// overview does not close), and after «Done» it is back on «Edit», unless the person typed on while «Done» went: then the
+// section stays open with that text, over the version just written.
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicRead } from '../../shared/ipc/epic'
@@ -172,7 +173,14 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       const heading = headingOf(text) ?? editing.heading
       keep(now)
       if (full) markEdited(file.path, heading)
-      close(heading)
+      const typed = draftOf(file.path)
+      // Typed on while «Done» went (worfy-polish ticket 448): the section stays open, over what was just written.
+      if (typed === undefined || typed === text) close(heading)
+      else if (docSegments(text).length > 1) {
+        // Written as several sections, of which the editor would replace one: another «Done» would write the rest twice.
+        addClash(file.path, { heading, mine: typed, disk: now })
+        closeSection(file.path)
+      } else openSection(target.projectId, file.path, { heading, base: lf(sectionText(now.text, heading) ?? ''), version: now.version ?? editing.version }, typed)
       target.onEdited()
     }
     busy.current = true
@@ -192,7 +200,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
           return
         }
         keep(now.value)
-        addClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
+        addClash(file.path, { heading: editing.heading, mine: draftOf(file.path) ?? text, disk: now.value })
         closeSection(file.path)
         target.onEdited()
         return
