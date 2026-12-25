@@ -233,8 +233,10 @@ When worfy starts, any other newest cut-off run of a Project goes on by itself, 
    without a result: a `git push`, a `gh pr merge`, a call of an MCP server or a Subagent that may or may not have
    run. A Ticket whose implementer has such a call is held: it is not in the Wave, the run does not continue it, and it
    stays `claimed` for a person, with the mark of [unknown side effects](#unknown-side-effects). A call of the
-   Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Only Claude Code transcripts
-   are read: on a Codex Orchestrator no Ticket is held.
+   Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Of the Subagents, only those
+   that wrote to their transcript after the Wave began (`wave-started`) count: one cut off in the same session before the
+   Wave holds nothing. When the time of the transcript or of the Wave cannot be read, the Subagent counts. Only Claude
+   Code transcripts are read: on a Codex Orchestrator no Ticket is held.
 5. The checks of a start come first. A busy Orchestrator is waited for (`orchestrator-busy`) as at any start. On Codex
    with the Harness's hooks not approved, the run is refused as a start is, and stays cut off with that reason. So it is
    while the same Epic of the same repository, or a later Epic of the run's queue, runs or is starting on a Linked

@@ -70,6 +70,7 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     epic: 'demo',
     vendor: 'claude',
     session: SESSION,
+    startedAt: Date.parse('2026-11-18T14:00:00.000Z'),
     tickets: [1, 2],
     workflow: { epics: ['demo'], tickets: [1, 2, 3].map((num) => ({ epic: 'demo', num, state: 'work' })) },
   }
@@ -151,6 +152,44 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     ])
   })
 
+  describe('a Subagent of the same session from before the Wave (worfy-polish ticket 421)', () => {
+    const WAVE = cut.startedAt!
+    const DAY = 24 * 60 * MINUTE
+    const helper = [
+      { type: 'user', isSidechain: true, agentId: 'helper', sessionId: SESSION, timestamp: '2026-11-15T09:00:00.000Z', message: { role: 'user', content: 'Push the notes' } },
+      call('t-helper', 'git push origin notes', 'helper'),
+    ]
+    const impl01 = implementer('impl01', 1, 'gh pr merge 41 --squash')
+    const HELPER_HOLDS = [
+      { ticket: 1, actions: ['git push origin notes'] },
+      { ticket: 2, actions: ['git push origin notes'] },
+    ]
+    /** The Tickets held when each Subagent's file was last written at `times`; null: its time cannot be read. */
+    const held = (subagents: Record<string, object[]>, times: Record<string, number | null>, wave: Partial<CutOffWave> = {}) =>
+      heldTickets({ ...files([prompt], subagents), modifiedAt: (file) => Promise.resolve(times[path.basename(file, '.jsonl').slice('agent-'.length)] ?? null) }, { ...cut, ...wave })
+
+    it('cut off before the Wave began it holds nothing, bound to no Ticket or to one of the Wave', async () => {
+      expect(await held({ helper }, { helper: WAVE - 3 * DAY })).toEqual([])
+      expect(await held({ impl01 }, { impl01: WAVE - 3 * DAY })).toEqual([])
+      expect(await held({ helper }, { helper: WAVE - 1 })).toEqual([])
+    })
+
+    it('one of the Wave beside it still holds its Ticket, and one bound to no Ticket holds every Ticket', async () => {
+      expect(await held({ helper, impl01 }, { helper: WAVE - 3 * DAY, impl01: WAVE + 10 * MINUTE })).toEqual([{ ticket: 1, actions: [MERGE] }])
+      expect(await held({ helper, impl01 }, { helper: WAVE + 10 * MINUTE, impl01: WAVE - 3 * DAY })).toEqual(HELPER_HOLDS)
+    })
+
+    it('an old file written on during the Wave counts, from the moment the Wave began', async () => {
+      expect(await held({ helper }, { helper: WAVE })).toEqual(HELPER_HOLDS)
+      expect(await held({ helper }, { helper: WAVE + MINUTE })).toEqual(HELPER_HOLDS)
+    })
+
+    it('it counts when the time of its file, or the start of the Wave, is not known', async () => {
+      expect(await held({ helper }, { helper: null })).toEqual(HELPER_HOLDS)
+      expect(await held({ helper }, { helper: WAVE - 3 * DAY }, { startedAt: null })).toEqual(HELPER_HOLDS)
+    })
+  })
+
   it('reads nothing for another Vendor, without a session or a transcript', async () => {
     const deps = files([prompt, call('t-own', 'gh pr merge 41 --squash')], {})
     expect(await heldTickets(deps, { ...cut, vendor: 'codex' })).toEqual([])
@@ -168,6 +207,7 @@ describe('heldTickets with several calls (worfy-continuity ticket 07)', () => {
     epic: 'demo',
     vendor: 'claude',
     session: SESSION,
+    startedAt: Date.parse('2026-11-18T14:00:00.000Z'),
     tickets: [1, 2],
     workflow: { epics: ['demo'], tickets: [1, 2].map((num) => ({ epic: 'demo', num, state: 'work' })) },
   }
