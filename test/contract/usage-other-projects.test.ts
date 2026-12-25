@@ -139,9 +139,9 @@ describe('the responses of the other Projects of this Machine', () => {
   })
 
   it('takes a folder named in another spelling for the same one, as the file system of its platform does', () => {
-    expect(foldersAmong(['C:\\Users\\Me\\.claude', 'D:\\work'], ['c:/users/me/.claude/'], 'win32')).toEqual(['C:\\Users\\Me\\.claude'])
-    expect(foldersAmong(['/Users/me/.claude', '/work'], ['/users/me/.Claude/'], 'darwin')).toEqual(['/Users/me/.claude'])
-    expect(foldersAmong(['/home/me/.claude'], ['/home/Me/.claude'], 'linux')).toEqual([])
+    expect(foldersAmong(['C:\\Users\\User\\.claude', 'D:\\work'], ['c:/users/user/.claude/'], 'win32')).toEqual(['C:\\Users\\User\\.claude'])
+    expect(foldersAmong(['/Users/user/.claude', '/work'], ['/users/user/.Claude/'], 'darwin')).toEqual(['/Users/user/.claude'])
+    expect(foldersAmong(['/home/user/.claude'], ['/home/User/.claude'], 'linux')).toEqual([])
   })
 
   it('a Claude home with no projects folder gives nothing', async () => {

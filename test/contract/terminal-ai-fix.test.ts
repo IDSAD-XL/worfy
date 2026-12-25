@@ -48,6 +48,8 @@ const NODE = 'terminal-node-1'
 const SH_NODE = 'terminal-node-sh'
 const KEY = terminalKey(PROJECT, NODE)
 const WAIT = { timeout: ms(10_000), interval: 20 }
+/** An answer later than any test: only the cancel ends the request, however slow the shell is. */
+const UNTIL_CANCELLED = ms(60_000)
 /** Ubuntu's /etc/zsh/zshrc runs compinit unless this is set, and on the CI runner compinit waits for a key. */
 const QUIET_ZSH: Env = { skip_global_compinit: '1' }
 
@@ -522,7 +524,7 @@ describe('the channels of the Fix button', () => {
   it('a line the user changed while Fix was asking stays as typed: the Fix is cancelled at once, and the button stays', async (context) => {
     needsZsh(context)
     const s = await start()
-    s.answers(answering(ms(4_000)))
+    s.answers(answering(UNTIL_CANCELLED))
     await s.run(FAILING)
     await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
     const pending = await asking(s)
@@ -549,7 +551,7 @@ describe('the channels of the Fix button', () => {
   it('what the shell says of a changed line is the id of the Fix alone', async (context) => {
     needsZsh(context)
     const s = await start()
-    s.answers(answering(ms(4_000)))
+    s.answers(answering(UNTIL_CANCELLED))
     await s.run(FAILING)
     await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
     const cancelled: unknown[][] = []
@@ -565,7 +567,7 @@ describe('the channels of the Fix button', () => {
   it('a change made while the link was closed for a moment is told after the next hello', async (context) => {
     needsZsh(context)
     const s = await start()
-    s.answers(answering(ms(4_000)))
+    s.answers(answering(UNTIL_CANCELLED))
     // A widget of the user's that changes the line and edits it itself, as a search of the history does: worfy gives
     // the link up around it, and zsh draws the changed line inside.
     await s.run("_users_widget() { BUFFER='from history'; zle recursive-edit }; zle -N _users_widget; bindkey '^Xh' _users_widget")
@@ -583,7 +585,7 @@ describe('the channels of the Fix button', () => {
   it('a button pressed while the link was closed for a moment reaches the shell with the next hello', async (context) => {
     needsZsh(context)
     const s = await start()
-    s.answers(answering(ms(4_000)))
+    s.answers(answering(UNTIL_CANCELLED))
     const inside = join(scratch, 'inside')
     await s.run(`_users_widget() { : >| ${inside}; zle recursive-edit }; zle -N _users_widget; bindkey '^Xh' _users_widget`)
     await s.run(FAILING)
@@ -612,7 +614,7 @@ describe('the channels of the Fix button', () => {
   it('a button pressed while a widget of the user`s is open: the line chosen in it is a change', async (context) => {
     needsZsh(context)
     const s = await start()
-    s.answers(answering(ms(4_000)))
+    s.answers(answering(UNTIL_CANCELLED))
     await withPicker(s)
     const pending = await asking(s)
     s.type('\r')

@@ -14,6 +14,7 @@ import type { Session, SessionRegistry } from '../../src/main/agent/session'
 import type { StoredProject } from '../../src/main/projects/store'
 import type { ProjectMasking } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
 vi.mock('electron', () => ({
@@ -80,7 +81,8 @@ const start = (registry: SessionRegistry, cwd: string, resume?: string, vendor: 
   return session
 }
 
-const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'))
+const UNTIL = { timeout: ms(10_000) }
+const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
 
 /** Saves a table with KEY in it for the conversation `id`, as a Session masked before the restart left it. */
 async function savedTable(id: string, vendor: 'claude' | 'codex' = 'claude'): Promise<void> {
@@ -126,7 +128,7 @@ describe('a live Session whose Project leaves the list', () => {
     const messages = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
     const say = async (count: number): Promise<string> => {
       session.send(TEXT)
-      await vi.waitFor(() => expect(messages()).toHaveLength(count))
+      await vi.waitFor(() => expect(messages()).toHaveLength(count), UNTIL)
       await idle(session)
       return messages()[count - 1]!
     }
