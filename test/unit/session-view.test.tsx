@@ -880,7 +880,7 @@ describe('composer: pickers and queue (ticket 19)', () => {
     [
       '× of a queued message',
       () => {
-        fireEvent.click(screen.getByTestId('queue-chip'))
+        if (screen.queryByRole('button', { name: 'Remove queued message 1' }) === null) fireEvent.click(screen.getByTestId('queue-chip'))
         fireEvent.click(screen.getByRole('button', { name: 'Remove queued message 1' }))
       },
       'Could not remove the queued message: no agent.queueRemove',
@@ -890,8 +890,15 @@ describe('composer: pickers and queue (ticket 19)', () => {
     await mountInput()
     emit('s', { type: 'queue', items: [{ id: 'q1', text: 'first' }], paused: true })
     expect(toasts.getState().toasts).toEqual([])
+    const refusals = () => asked.filter((each) => each.channel === 'agent.queueSend' || each.channel === 'agent.queueRemove').length
+    const before = refusals()
     press()
     await vi.waitFor(() => expect(toasts.getState().toasts.map((toast) => [toast.kind, toast.text])).toEqual([['error', text]]))
+    // One toast for a second press.
+    press()
+    await vi.waitFor(() => expect(refusals()).toBe(before + 2))
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([text])
     expect(screen.getByTestId('queue-chip').textContent).toBe('1 queued')
   })
 })

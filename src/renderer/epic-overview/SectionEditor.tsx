@@ -178,7 +178,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       if (typed === undefined || typed === text) close(heading)
       else if (docSegments(text).length > 1) {
         // Written as several sections, of which the editor would replace one: another «Done» would write the rest twice.
-        addClash(file.path, { heading, mine: typed, disk: now })
+        addClash(file.path, { heading, mine: typed, disk: now, late: true })
         closeSection(file.path)
       } else openSection(target.projectId, file.path, { heading, base: lf(sectionText(now.text, heading) ?? ''), version: now.version ?? editing.version }, typed)
       target.onEdited()
@@ -244,18 +244,24 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   // What the refused text stands beside: the file on disk, or in Full mode the unsaved edit, or main once the edit is gone.
   const theirs = (disk: EpicFile) => (!full ? 'On disk now' : disk.pending != null ? 'The unsaved edit now' : 'main now')
 
-  /** A refused write in both versions, with what to do about it. */
+  /** A refused write, or a text typed after its sections were written, in both versions, with what to do about it. */
   const clashView = (clash: Clash) => {
-    const { heading } = clash
+    const { heading, late } = clash
     const disk = clash.disk ?? file
+    const why =
+      late === true
+        ? `Your text went into ${name} as several sections. What you typed after that is not in the file: copy what you need from it, then discard it.`
+        : full
+          ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.`
+          : `${name} changed on disk since it was read: nothing was written.`
     return (
       <section key={heading} className="w-eo-ed__clash" aria-label={`Both versions of «${headingWords(heading)}»`}>
         <p className="w-eo-ed__error" role="alert">
-          {full ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.` : `${name} changed on disk since it was read: nothing was written.`}
+          {why}
         </p>
         <BothVersions left="Your text" right={theirs(disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(disk.text, heading) ?? '') }]} />
         <div className="w-eo-ed__actions">
-          {writable && editing === null && present(heading) ? (
+          {late !== true && writable && editing === null && present(heading) ? (
             <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, disk)}>
               {full ? 'Edit again over that version' : 'Edit again over the version on disk'}
             </button>

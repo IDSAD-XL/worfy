@@ -293,8 +293,8 @@ describe('typed on while «Done» goes (worfy-polish ticket 448)', () => {
     expect(callsOf('epic.edit')).toHaveLength(1)
   })
 
-  it('a text written as two sections: the later one is shown beside the file, not opened to write a section twice', async () => {
-    setup()
+  it.each(['full', 'silent'] as const)('%s: a text written as two sections: the later one is shown beside the file, not opened to write a section twice', async (mode) => {
+    setup({ mode })
     openSpec()
     const answers = hold()
     fireEvent.click(editButton('Decision'))
@@ -306,6 +306,12 @@ describe('typed on while «Done» goes (worfy-polish ticket 448)', () => {
     const both = await screen.findByRole('region', { name: 'Both versions of «Decision»' })
     expect(both.textContent).toContain('one of them by the door')
     expect(files.get(SPEC_PATH)!.text.match(/## Cost/gu)).toHaveLength(1)
+    // Written it was, so it does not say the contrary, and offers no edit that would write «Cost» again.
+    expect(within(both).getByRole('alert').textContent).toBe('Your text went into spec.md as several sections. What you typed after that is not in the file: copy what you need from it, then discard it.')
+    expect(within(both).queryByRole('button', { name: /Edit again/ })).toBeNull()
+    fireEvent.click(within(both).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Both versions of «Decision»' })).toBeNull()
+    expect(editButton('Decision')).toBeTruthy()
   })
 
   it('a refused «Done»: both versions hold the text as it was typed last', async () => {

@@ -37,7 +37,7 @@ import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
-import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
+import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
 import './acceptance.css'
 
 /** Why Fail is inactive with an empty comment. */
@@ -124,10 +124,11 @@ function ListRow({ group, row, selected, sent, refusal }: ListRowProps) {
 }
 
 function GroupList({ selected }: { selected: string | null }) {
-  const { state, open, sentHere, refused } = useAcceptance()
+  const store = useAcceptance()
+  const { state, open, sentHere } = store
   const elsewhere = useWindowMachineName()
-  const refusalOf = (row: AcceptanceRow): string | undefined => {
-    const reason = refused[rowKey(row)]
+  const refusal = (row: AcceptanceRow): string | undefined => {
+    const reason = refusalOf(store, row)
     return reason === undefined ? undefined : refusalText(reason, elsewhere)
   }
   return (
@@ -144,7 +145,7 @@ function GroupList({ selected }: { selected: string | null }) {
             {open[group.group] ? (
               <ul className="w-acc-group__rows">
                 {group.rows.map((row) => (
-                  <ListRow key={rowKey(row)} group={group.group} row={row} selected={rowKey(row) === selected} sent={row.kind === 'item' ? sentOf(row, sentHere) : null} refusal={refusalOf(row)} />
+                  <ListRow key={rowKey(row)} group={group.group} row={row} selected={rowKey(row) === selected} sent={row.kind === 'item' ? sentOf(row, sentHere) : null} refusal={refusal(row)} />
                 ))}
               </ul>
             ) : null}
@@ -213,7 +214,7 @@ function firstCopy(row: AcceptanceItemRow): OwnerCheckCopy {
 /** The decision row: the comment, "Checked in", Pass and Fail, and what became of the decision. */
 function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | undefined }) {
   const store = useAcceptance()
-  const { sending, sentHere, refused, state } = store
+  const { sending, sentHere, state } = store
   const key = rowKey(row)
   // The words by the text of the item they were typed for: the row keeps its number while another item takes it, and
   // the words do not go with that one (worfy-polish ticket 457). In the store: this row goes with every other selected.
@@ -243,7 +244,8 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
   const version = linked?.build ?? (here ? (update?.enabled === true ? (update.current?.version ?? null) : commit?.slice(0, 7) ?? null) : null)
   const where: CheckedIn = { platform, copy, sha: commit !== null && OWNER_CHECK_SHA.test(commit) ? commit : '-' }
   const elsewhere = useWindowMachineName()
-  const refusal = refused[key] === undefined ? undefined : refusalText(refused[key], elsewhere)
+  const refused = refusalOf(store, row)
+  const refusal = refused === undefined ? undefined : refusalText(refused, elsewhere)
   const blocked = readOnly ?? (autopilot ? OWNER_CHECK_AUTOPILOT_HINT : sending[key] !== undefined ? 'Sending…' : sent?.state === 'sent' ? 'Sent: the decision waits for its line in the Ticket' : null)
   const reason = (verdict: OwnerCheckVerdict): string | null => blocked ?? (verdict === 'fail' && words.trim() === '' ? FAIL_NEEDS_WORDS : null)
   const decide = (verdict: OwnerCheckVerdict) => {

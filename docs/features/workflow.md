@@ -469,10 +469,11 @@ that every Stage will be computed again. A change is never blocked by Tickets in
 
 Close, Esc, another section, and Help ▸ worfy Guide or Keyboard Shortcuts over unsaved edits ask first, in the footer of
 the window: "Close without saving your edits?", with "Keep editing" and "Discard edits". What is edited while a Save goes on
-stays in the form, unsaved, and "Saved." shows only while the form is what was saved.
+stays in the form, unsaved, and "Saved." shows only while the form is what was saved. When another Project becomes the
+active one over unsaved edits, the section keeps the Project they are for until they are saved or discarded.
 
 A Pipeline changed elsewhere since the read saves nothing and offers Reload. Another write in progress offers "Try again",
-which writes the form as it stands then. A
+which writes the form as it stands then; after "Reset to default" it resets, and what was edited since stays unsaved. A
 Harness without the editor's script shows the Harness line with its Update, as the version popover of the footer does. A commit that failed in the Harness home's git
 leaves the write in place, with a warning.
 

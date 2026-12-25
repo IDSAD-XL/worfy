@@ -115,6 +115,11 @@ export interface Clash {
   mine: string
   /** The file read again; null after the window loaded again: the file as the view has it. */
   disk: EpicFile | null
+  /**
+   * Not refused: typed on while «Done» wrote the text before it as several sections. It is there to read and copy: the
+   * editor opens one section, and would write the others a second time.
+   */
+  late?: true | undefined
 }
 
 interface EditedSections {
@@ -146,7 +151,7 @@ const PREFIX = 'worfy.epicUnsaved:'
 
 const storedSchema = z.object({
   open: z.object({ heading: z.string(), base: z.string(), version: editVersionSchema, text: z.string() }).optional(),
-  clashes: z.array(z.object({ heading: z.string(), mine: z.string() })),
+  clashes: z.array(z.object({ heading: z.string(), mine: z.string(), late: z.literal(true).optional() })),
 })
 
 /** The key starts with the window's Machine: windows on other Machines share the storage. */
@@ -201,7 +206,7 @@ function store(path: string, typed = false): void {
   const section = state.open[path]
   const text = drafts.get(path)
   const open = section !== undefined && text !== undefined && text !== section.base ? { ...section, text } : undefined
-  const clashes = (state.clashes[path] ?? []).map(({ heading, mine }) => ({ heading, mine }))
+  const clashes = (state.clashes[path] ?? []).map(({ heading, mine, late }) => ({ heading, mine, late }))
   const entry = open === undefined && clashes.length === 0 ? null : JSON.stringify({ open, clashes })
   try {
     const now = globalThis.localStorage.getItem(key)

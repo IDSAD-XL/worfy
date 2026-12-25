@@ -123,7 +123,8 @@ by the version the section was opened on, so a file changed meanwhile shows both
 has the typed text already (the answer of the first **Done** was lost with the link), the section closes as written.
 What is typed on while **Done** still goes is kept too: the section stays open with it, over the version just written, and
 the next **Done** writes it. When the text written made several sections of one, the later text is shown as `Your text`
-beside the file instead. **Discard your text** beside **Done** puts the typed text away, also with read-only access. After
+beside the file instead, to copy from and discard: it is not opened again, for **Done** would write the other sections
+twice. **Discard your text** beside **Done** puts the typed text away, also with read-only access. After
 **Done** or **Discard your text** nothing stays. Two windows with one file open keep one text, that of the last one typed in.
 
 - **Full mode.** **Done** keeps the edit in worfy's data folder; the repository and its checkout are not written. The

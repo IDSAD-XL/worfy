@@ -476,6 +476,46 @@ describe('what is typed in Settings → Pipeline stays (worfy-polish ticket 448)
     expect(save().disabled).toBe(false)
   })
 
+  it('"Try again" of a reset resets, and an edit made since the busy answer stays, unsaved', async () => {
+    const { main } = await mount(custom())
+    main.write = { status: 'busy' }
+    fireEvent.click(screen.getByTestId('pipeline-reset'))
+    fireEvent.click(screen.getByTestId('pipeline-confirm-yes'))
+    await screen.findByTestId('pipeline-busy')
+    type('CI label', 'Builds')
+    // Busy once more: the rows to compare with are still those of the reset.
+    await act(async () => void fireEvent.click(screen.getByTestId('pipeline-retry')))
+    main.write = { ...SAVED, fingerprint: null }
+    await act(async () => void fireEvent.click(screen.getByTestId('pipeline-retry')))
+    expect(main.writes.map((_each, at) => written(main, at).pipeline)).toEqual([null, null, null])
+    expect(value('CI label')).toBe('Builds')
+    expect(screen.queryByTestId('pipeline-saved')).toBeNull()
+    expect(save().disabled).toBe(false)
+  })
+
+  it('another active Project does not take the place of unsaved edits: it shows once they are saved', async () => {
+    const main = preload(custom())
+    const { default: PipelineSection } = await import('../../src/renderer/settings/PipelineSection')
+    const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+    let revision = 0
+    const activate = (activeId: string) => act(async () => acceptProjectsState({ revision: (revision += 1), activeId, projects: ['demo', 'other'].map((id) => ({ id, name: id, path: `/work/${id}` })) } as never))
+    await activate('other')
+    render(<PipelineSection />)
+    await screen.findByTestId('settings-pipeline')
+    // Without edits the section goes with the window's Project.
+    await activate('demo')
+    await screen.findByTestId('settings-pipeline')
+    type('CI label', 'Builds')
+    await activate('other')
+    expect(value('CI label')).toBe('Builds')
+    main.calls.length = 0
+    await act(async () => void fireEvent.click(save()))
+    expect(main.writes).toEqual([expect.objectContaining({ root: '/work/demo' })])
+    // The other Project's Pipeline is read now.
+    await waitFor(() => expect(main.calls).toContain('pipeline.read'))
+    await waitFor(() => expect(value('CI label')).toBe(''))
+  })
+
   it('a Check renamed and saved while another edit was typed: its next rename is counted from the saved name', async () => {
     const { main } = await mount(custom([...PIPELINE.slice(0, 3), { kind: 'check', name: 'pc' }, ...PIPELINE.slice(4)]))
     const answer = holdWrites(main)

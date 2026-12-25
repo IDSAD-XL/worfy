@@ -9,12 +9,26 @@ import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceRow, AcceptanceS
 import type { OwnerCheckCopy, OwnerCheckPlatform, OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import { invoke, readableReason, subscribe } from '../ipc'
 
-/** The comment typed for one item and not sent yet: the item is its text; `index` is the number it had then. */
-export interface TypedWords {
+/** Something this window keeps for one item: the item is its text; `index` is the number it had then. */
+interface Kept {
   index: number
   text: string
+  /** Another item of the Ticket had the same text: the text does not tell the two apart, so this stays with the number. */
+  shared: boolean
+}
+
+/** The comment typed for one item and not sent yet. */
+export interface TypedWords extends Kept {
   words: string
 }
+
+/** Why main did not take the last decision on one item. */
+export interface Refusal extends Kept {
+  reason: string
+}
+
+/** What is kept for the items of each Ticket, by ticketKey. */
+type KeptBy<T extends Kept> = Readonly<Record<string, readonly T[]>>
 
 export interface AcceptanceStore {
   /** main's queue; null until it has answered once. */
@@ -29,13 +43,13 @@ export interface AcceptanceStore {
   sending: Readonly<Record<string, OwnerCheckVerdict>>
   /** Decisions sent from this window that the queue does not mark Sent yet: the row reads "Sent" meanwhile. */
   sentHere: Readonly<Record<string, OwnerCheckVerdict>>
-  /** main's refusal of the last decision of a row ("reload the Acceptance view", Autopilot). */
-  refused: Readonly<Record<string, string>>
+  /** main's refusal of the last decision on an item ("reload the Acceptance view", Autopilot). */
+  refused: KeptBy<Refusal>
   /**
-   * The words typed for a decision, by Ticket (ticketKey), until main takes the decision: they outlive another row
-   * selected, a folded group and a row that left its group (worfy-polish ticket 448). Only in this window's memory.
+   * The words typed for a decision, until main takes the decision: they outlive another row selected, a folded group
+   * and a row that left its group (worfy-polish ticket 448). Only in this window's memory.
    */
-  typed: Readonly<Record<string, readonly TypedWords[]>>
+  typed: KeptBy<TypedWords>
 }
 
 /** The name of each group, as the view and the sidebar section say it. */
@@ -65,33 +79,57 @@ function rowAt(state: AcceptanceState | null, key: string): AcceptanceRow | unde
   return state?.groups.flatMap((group) => group.rows).find((row) => rowKey(row) === key)
 }
 
+/** The numbers of the items of the Ticket `key` that have the text `text`. */
+function numbersOf(state: AcceptanceState | null, key: string, text: string): number[] {
+  return (state?.groups ?? []).flatMap((group) => group.rows).flatMap((row) => (row.kind === 'item' && ticketKey(row.ticket) === key && row.item.text === text ? [row.item.index] : []))
+}
+
 /**
- * The words typed for the item of `row`: those typed under its number, else those of an item with its text that no
- * longer has the number they were typed under (the Ticket file changed). Words go by the text of the item, never by the
- * number alone (worfy-polish ticket 457).
+ * What is kept for the item of `row`: under its number, else of an item with its text that no longer has the number it
+ * was kept under (the Ticket file changed). It goes by the text of the item, never by the number alone (worfy-polish
+ * ticket 457), and to no other number when two items had the text.
  */
-export function typedFor(store: Pick<AcceptanceStore, 'state' | 'typed'>, row: AcceptanceItemRow): TypedWords | undefined {
-  const same = (store.typed[ticketKey(row.ticket)] ?? []).filter((each) => each.text === row.item.text)
-  const moved = (each: TypedWords): boolean => {
-    const there = rowAt(store.state, `${ticketKey(row.ticket)}\n${each.index}`)
-    return there?.kind !== 'item' || there.item.text !== each.text
+function keptFor<T extends Kept>(state: AcceptanceState | null, by: KeptBy<T>, row: AcceptanceItemRow): T | undefined {
+  const same = (by[ticketKey(row.ticket)] ?? []).filter((each) => each.text === row.item.text)
+  const moved = (each: T): boolean => {
+    const there = rowAt(state, `${ticketKey(row.ticket)}\n${each.index}`)
+    return !each.shared && (there?.kind !== 'item' || there.item.text !== each.text)
   }
   return same.find((each) => each.index === row.item.index) ?? same.find(moved)
 }
+
+/** `next` for the item of `row` in place of what was kept for it before; null leaves nothing. */
+function withKept<T extends Kept>(state: AcceptanceState | null, by: KeptBy<T>, row: AcceptanceItemRow, next: T | null): KeptBy<T> {
+  const key = ticketKey(row.ticket)
+  const before = keptFor(state, by, row)
+  const rest = (by[key] ?? []).filter((each) => each !== before)
+  const all = next === null ? rest : [...rest, next]
+  return all.length === 0 ? without(by, key) : { ...by, [key]: all }
+}
+
+/** `by` over the queue `after`: what now has a second item with its text stays from here on with the number its item had in `before`. */
+function withShared<T extends Kept>(before: AcceptanceState | null, after: AcceptanceState, by: KeptBy<T>): KeptBy<T> {
+  const over = (key: string, each: T): T => (each.shared || numbersOf(after, key, each.text).length < 2 ? each : { ...each, shared: true, index: numbersOf(before, key, each.text)[0] ?? each.index })
+  return Object.fromEntries(Object.entries(by).map(([key, all]) => [key, all.map((each) => over(key, each))]))
+}
+
+/** The item of `row` as something is kept for it now. */
+const itemOf = (state: AcceptanceState | null, row: AcceptanceItemRow): Kept => ({ index: row.item.index, text: row.item.text, shared: numbersOf(state, ticketKey(row.ticket), row.item.text).length > 1 })
+
+/** The words typed for the item of `row`. */
+export const typedFor = (store: Pick<AcceptanceStore, 'state' | 'typed'>, row: AcceptanceItemRow): TypedWords | undefined => keptFor(store.state, store.typed, row)
+
+/** Why main did not take the last decision on the item of `row`; undefined when it did, or none was sent. */
+export const refusalOf = (store: Pick<AcceptanceStore, 'state' | 'refused'>, row: AcceptanceRow): string | undefined => (row.kind === 'item' ? keptFor(store.state, store.refused, row)?.reason : undefined)
 
 /** The words typed under the number of `row` for an item that is not there any more: read and copied, never sent with it. */
 export function keptWords(store: Pick<AcceptanceStore, 'typed'>, row: AcceptanceItemRow): TypedWords[] {
   return (store.typed[ticketKey(row.ticket)] ?? []).filter((each) => each.index === row.item.index && each.text !== row.item.text)
 }
 
-/** `words` as the comment of the item of `row`, in place of what was typed for it before; empty words leave nothing. */
-function withWords(store: AcceptanceStore, row: AcceptanceItemRow, words: string): AcceptanceStore['typed'] {
-  const key = ticketKey(row.ticket)
-  const before = typedFor(store, row)
-  const rest = (store.typed[key] ?? []).filter((each) => each !== before)
-  const next = words === '' ? rest : [...rest, { index: row.item.index, text: row.item.text, words }]
-  return next.length === 0 ? without(store.typed, key) : { ...store.typed, [key]: next }
-}
+/** `words` as the comment of the item of `row`; empty words leave nothing. */
+const withWords = ({ state, typed }: AcceptanceStore, row: AcceptanceItemRow, words: string): AcceptanceStore['typed'] =>
+  withKept(state, typed, row, words === '' ? null : { ...itemOf(state, row), words })
 
 export function typeWords(row: AcceptanceItemRow, words: string): void {
   useAcceptanceStore.setState((store) => ({ typed: withWords(store, row, words) }))
@@ -153,7 +191,7 @@ function accept(state: AcceptanceState): void {
     const after = shownRows(state, store.open)
     // A decision sent from here stays "Sent" until main marks the row, the row goes, or it is no longer the row decided.
     const sentHere = Object.fromEntries(Object.entries(store.sentHere).filter(([key]) => stillUnmarked(rowAt(store.state, key), rowAt(state, key))))
-    return { state, error: null, sentHere, selected: reselect(before, after, store.selected) }
+    return { state, error: null, sentHere, typed: withShared(store.state, state, store.typed), refused: withShared(store.state, state, store.refused), selected: reselect(before, after, store.selected) }
   })
 }
 
@@ -249,9 +287,10 @@ export interface CheckedIn {
  */
 export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVerdict, where: CheckedIn, words: string): Promise<void> {
   const key = rowKey(row)
-  const { sending } = useAcceptanceStore.getState()
+  const { sending, state: asked } = useAcceptanceStore.getState()
   if (sending[key] !== undefined) return
-  useAcceptanceStore.setState((store) => ({ sending: { ...store.sending, [key]: verdict }, refused: without(store.refused, key) }))
+  const decided = itemOf(asked, row)
+  useAcceptanceStore.setState((store) => ({ sending: { ...store.sending, [key]: verdict }, refused: withKept(store.state, store.refused, row, null) }))
   const { projectId, epic, num } = row.ticket
   // main sends the queue with its mark before it answers, and the mark may even be gone by then (the line came): a mark
   // of this window made after that would stay with nothing to take it away.
@@ -264,7 +303,7 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
   off()
   useAcceptanceStore.setState((store) => {
     const rest = { sending: without(store.sending, key) }
-    if (!result.ok) return { ...rest, refused: { ...store.refused, [key]: failureReason('actions.ownerCheck', result.error) } }
+    if (!result.ok) return { ...rest, refused: withKept(store.state, store.refused, row, { ...decided, reason: failureReason('actions.ownerCheck', result.error) }) }
     const rows = shownRows(store.state, store.open)
     const at = rows.findIndex((each) => rowKey(each) === key)
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected

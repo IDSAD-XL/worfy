@@ -29,7 +29,7 @@ import { usePipeline } from '../pipeline/usePipeline'
 import { activeProject, useProjects } from '../projects/useProjects'
 import { Select, type SelectOption } from '../theme/Select'
 import type { SettingsGroup, SettingsIconName } from './sections'
-import { useUnsavedEdits } from './settings-window'
+import { useSettingsUnsaved, useUnsavedEdits } from './settings-window'
 
 export const order = 70
 export const title = 'Pipeline'
@@ -302,7 +302,8 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
     })
   }
 
-  const write = async (pipeline: PipelineStage[] | null): Promise<void> => {
+  /** Writes `pipeline`; `from`: the form at the click that asked for it, so what was edited since stays. */
+  const write = async (pipeline: PipelineStage[] | null, from = rows): Promise<void> => {
     setBusy(true)
     setOutcome(null)
     const result = await invoke('pipeline.write', { root, expected: read.fingerprint, pipeline })
@@ -316,9 +317,9 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
       case 'saved': {
         const now = pipeline ?? [...DEFAULT_PIPELINE]
         setRead({ available: true, custom: pipeline !== null, pipeline: now, fingerprint: answer.fingerprint })
-        // `rows` are those of the click that wrote. Edited since, the form stays as it stands, over the Profile as it is now.
-        const wrote = new Map(pipeline === null ? [] : rows.filter((row) => row.kind === 'check').map((row) => [row.key, row.name]))
-        setRows((current) => (current === rows ? now.map((stage) => rowOf(stage, true)) : current.map((row) => ({ ...row, origin: wrote.get(row.key) ?? null }))))
+        // Edited since the click, the form stays as it stands, over the Profile as it is now.
+        const wrote = new Map(pipeline === null ? [] : from.filter((row) => row.kind === 'check').map((row) => [row.key, row.name]))
+        setRows((current) => (current === from ? now.map((stage) => rowOf(stage, true)) : current.map((row) => ({ ...row, origin: wrote.get(row.key) ?? null }))))
         setOutcome({ kind: 'saved', warning: answer.warning })
         return
       }
@@ -326,7 +327,7 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
         setOutcome({ kind: 'conflict' })
         return
       case 'busy':
-        setOutcome({ kind: 'busy', pipeline, rows })
+        setOutcome({ kind: 'busy', pipeline, rows: from })
         return
       case 'invalid':
         setOutcome({ kind: 'invalid', reason: answer.reason })
@@ -337,9 +338,9 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
     }
   }
 
-  /** "Try again": the reset, or the form as it stands now; edited since, it goes by the rules of Save. */
+  /** "Try again": the reset, with what was edited since left unsaved, or the form as it stands now, by the rules of Save. */
   const retry = (busyWrite: { pipeline: PipelineStage[] | null; rows: Row[] }): void => {
-    if (busyWrite.pipeline === null || busyWrite.rows === rows) void write(busyWrite.pipeline)
+    if (busyWrite.pipeline === null || busyWrite.rows === rows) void write(busyWrite.pipeline, busyWrite.rows)
     else save()
   }
 
@@ -481,9 +482,13 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
   )
 }
 
-/** The section: the editor over the window's active Project. */
+/** The section: the editor over the window's active Project; over unsaved edits, still the Project they are for. */
 export default function PipelineSection() {
-  const project = activeProject(useProjects())
+  const active = activeProject(useProjects())
+  const edited = useSettingsUnsaved((state) => state.edits !== null)
+  const [shown, setShown] = useState(active)
+  if (!edited && shown !== active) setShown(active)
+  const project = edited ? shown : active
   const machine = windowMachine()
   const machineName = useMachineName(machine)
   if (project === undefined) return <p style={styles.lead}>Open a Project to see its Pipeline.</p>

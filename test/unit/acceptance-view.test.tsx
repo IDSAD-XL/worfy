@@ -541,11 +541,33 @@ describe('the words typed for a decision (worfy-polish ticket 448)', () => {
     expect(words()).toBe('No badge')
   })
 
-  it('go with their item to its new number, and with no other item of the same text', async () => {
+  it('of one of two items with the same text do not go to the other when the first leaves the queue', async () => {
     await view(queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] }))
     type('No badge')
     await choose(key(3, 5))
     expect(words()).toBe('')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    expect(words()).toBe('')
+    fireEvent.click(screen.getByTestId('acceptance-pass'))
+    await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ item: 5, words: '' })]))
+    // The first is back: so are its words.
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] })))
+    await choose(key(3, 2))
+    expect(words()).toBe('No badge')
+  })
+
+  it('do not go to an item with the same text that came after they were typed', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it')] }))
+    type('No badge')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it'), item(3, 5, 'Check it')] })))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    await waitFor(() => expect(pane().dataset.key).toBe(key(3, 5)))
+    expect(words()).toBe('')
+  })
+
+  it('go with their item to its new number, another Ticket with an item of that text or not', async () => {
+    await view(queue({ ready: [item(3, 2, 'Check it'), item(4, 1, 'Check it')] }))
+    type('No badge')
     act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
     await choose(key(3, 3))
     expect(words()).toBe('No badge')
@@ -579,6 +601,24 @@ describe('the words typed for a decision (worfy-polish ticket 448)', () => {
     expect(words()).toBe('Not found by its code')
     await choose(key(3, 2))
     expect(words()).toBe('')
+  })
+
+  it('a refusal goes with its item to a new number, never to the item that took the number, nor to one with the same text', async () => {
+    const refusedRow = () => screen.queryByTestId('acceptance-row-refused')?.closest<HTMLElement>('[data-testid="acceptance-row"]')?.dataset.key
+    const refused: IpcResult<unknown> = { ok: false, error: 'actions.ownerCheck failed: The Orchestrator has no Session' }
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => refused })
+    fireEvent.click(screen.getByTestId('acceptance-pass'))
+    await waitFor(() => expect(refusedRow()).toBe(key(3, 2)))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    expect(refusedRow()).toBe(key(3, 3))
+    await choose(key(3, 2))
+    expect(textOf(screen.getByTestId('acceptance-decision'))).not.toContain('The Orchestrator has no Session')
+    await choose(key(3, 3))
+    expect(textOf(screen.getByTestId('acceptance-decision'))).toContain('The Orchestrator has no Session')
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 3, 'Check it'), item(3, 5, 'Check it')] })))
+    expect(refusedRow()).toBe(key(3, 3))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 5, 'Check it')] })))
+    expect(refusedRow()).toBeUndefined()
   })
 
   it("a refusal is read in the list at its own row while another one is selected, and the words are whole; the next decision takes it away", async () => {
