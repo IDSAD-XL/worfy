@@ -238,7 +238,7 @@ let shared: ChangesDeps | undefined
  * the account the Project's Profile names (accountAuth), asked only when a pull request is read from GitHub.
  */
 async function appDeps(): Promise<ChangesDeps> {
-  const [{ projectStore }, { projectLayouts }, { changesGit }, { accountAuth, ghRunner }, { agentEnv }, { harnessScriptEnv }, { claudeHome }, { readGithubAccount }] = await Promise.all([
+  const [{ projectStore }, { projectLayouts }, { changesGit }, { accountAuth, ghRunner }, { agentEnv }, { harnessScriptEnv }, { claudeHome }, { accountForGh, readGithubAccount }] = await Promise.all([
     import('../projects/store'),
     import('../workflow/folder'),
     import('../changes/git'),
@@ -251,7 +251,7 @@ async function appDeps(): Promise<ChangesDeps> {
   if (shared !== undefined) return shared
   const stub = process.env.WORFY_GH
   const run = ghRunner(stub ? { command: stub, env: () => Promise.resolve(process.env) } : { env: async () => (await agentEnv()).env })
-  const auth = accountAuth({ account: async (root) => (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account, run })
+  const auth = accountAuth({ account: async (root) => accountForGh(await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })), run })
   shared = {
     project: async (projectId) => {
       const root = projectStore().get(projectId).path

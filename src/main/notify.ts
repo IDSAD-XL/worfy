@@ -746,7 +746,8 @@ function prInboxEvents(snapshot: PrInboxSnapshot): { row: PrInboxRow; kind: PrIn
  * read holds it. What the first read of a Project without an error holds is not new; neither is an event seen while a window had
  * focus or while `prInboxNotify` was off: it never comes later. A snapshot not read yet changes nothing; one of a
  * reader that is off (the reader tells of it when it goes off) forgets the Project, so a reader on again starts
- * from its next read.
+ * from its next read. A Project removed from the list is forgotten too (`keep`): nobody reads it, so what it saw last
+ * would hold back the notes of another Project of its repository for good.
  */
 export class PrInboxNotices {
   /** The keys of the events of each Project's last read, by Project id. */
@@ -757,6 +758,11 @@ export class PrInboxNotices {
     /** `prInboxNotify` of the app settings; on by default. */
     private readonly enabled: () => boolean = () => true,
   ) {}
+
+  /** Forgets every Project that is not in `listed`, worfy's list. */
+  keep(listed: readonly { id: string }[]): void {
+    for (const id of this.seen.keys()) if (!listed.some((project) => project.id === id)) this.seen.delete(id)
+  }
 
   read(project: { id: string; name: string }, snapshot: PrInboxSnapshot): void {
     if (!snapshot.enabled) {
@@ -804,7 +810,9 @@ export function installPrInboxNotifications(
 ): () => void {
   const notices = new PrInboxNotices(deps, enabled)
   return source.onChange((projectId) => {
-    const project = projects().find((each) => each.id === projectId)
+    const listed = projects()
+    notices.keep(listed)
+    const project = listed.find((each) => each.id === projectId)
     if (project === undefined) return
     try {
       notices.read(project, source.snapshot(projectId))

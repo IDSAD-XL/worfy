@@ -531,6 +531,94 @@ describe('the drafts of a PR', () => {
 })
 
 // worfy-ui-kit ticket 07: the dialog of Send all is a modal window of the kit (theme/kit/Dialog.tsx).
+// The pane goes away with the field still typed in: the PR left the list, another Project (worfy-polish 429).
+describe('a reply typed when its field goes away', () => {
+  const saves = (): unknown[] => main.calls.filter((call) => call.channel === 'prInbox.saveDraft').map((call) => call.input)
+  const toastsNow = async () => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts
+  const typeIn = (index: number, value: string): void => void fireEvent.change(field(index), { target: { value } })
+
+  it('is kept in the draft file, each reply by its thread, and a toast says so; one not typed in is not written', async () => {
+    await drafts([item(0), item(1), item(2)])
+    typeIn(0, 'Typed over zero')
+    typeIn(2, 'Typed over two')
+    cleanup()
+    await flush()
+    const pull = { projectId: PROJECT, repo: API, number: 118 }
+    expect(saves()).toEqual([
+      { ...pull, item: { index: 0, kind: 'thread', threadId: 'T0', base: 'Draft 0' }, body: 'Typed over zero' },
+      { ...pull, item: { index: 2, kind: 'thread', threadId: 'T2', base: 'Draft 2' }, body: 'Typed over two' },
+    ])
+    expect((await toastsNow()).map((toast) => toast.text)).toEqual([`Your reply to ${API}#118 is kept in its draft`])
+    expect(sends()).toEqual([])
+  })
+
+  it('nothing is written when nothing is left to keep: no text typed, the text of the draft typed back, a text a blur kept', async () => {
+    await drafts([item(0), item(1)])
+    typeIn(0, 'Changed')
+    typeIn(0, 'Draft 0')
+    typeIn(1, 'Kept on blur')
+    fireEvent.blur(field(1))
+    await flush()
+    expect(saves()).toHaveLength(1)
+    cleanup()
+    await flush()
+    expect(saves()).toHaveLength(1)
+    expect(await toastsNow()).toEqual([])
+  })
+
+  it.each([
+    ['a blur', 'prInbox.saveDraft', () => fireEvent.blur(field(0))],
+    ['a Send', 'prInbox.send', () => fireEvent.click(sendButton(0))],
+    ['a Discard', 'prInbox.discard', () => fireEvent.click(within(draftAt(0)).getByTestId('pr-draft-discard'))],
+  ])('a text %s has just taken to main is not sent there again', async (_name, channel, act_) => {
+    await drafts([item(0)])
+    typeIn(0, 'On its way')
+    act_()
+    cleanup()
+    await flush()
+    expect(main.calls.filter((call) => ['prInbox.saveDraft', 'prInbox.send', 'prInbox.discard'].includes(call.channel)).map((call) => call.channel)).toEqual([channel])
+  })
+
+  it('a text typed after the blur that took the older one is kept', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'First')
+    fireEvent.blur(field(0))
+    typeIn(0, 'First and more')
+    cleanup()
+    await flush()
+    expect(saves().map((input) => (input as { body: string }).body)).toEqual(['First', 'First and more'])
+  })
+
+  it('a text whose save on blur main refused is tried again, so its loss is not silent', async () => {
+    await drafts([item(0)])
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = { ...bridge, invoke: (channel, input) => (channel === 'prInbox.saveDraft' ? (main.calls.push({ channel, input }), Promise.resolve({ ok: false, error: 'disk full' } as never)) : bridge.invoke(channel, input)) }
+    typeIn(0, 'Refused twice')
+    fireEvent.blur(field(0))
+    await flush()
+    cleanup()
+    await flush()
+    expect(saves()).toHaveLength(2)
+    expect((await toastsNow()).map((toast) => toast.text)).toEqual([`Your reply to ${API}#118 was not kept: disk full`])
+  })
+
+  it('a text main refuses is said with the reason and can be copied', async () => {
+    await drafts([item(0)])
+    typeIn(0, 'Typed too late')
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = { ...bridge, invoke: () => Promise.resolve({ ok: false, error: 'prInbox.saveDraft failed: This reply is sent: it is not edited any more' } as never) }
+    cleanup()
+    await flush()
+    const [toast] = await toastsNow()
+    expect(toast?.text).toBe(`Your reply to ${API}#118 was not kept: This reply is sent: it is not edited any more`)
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    toast?.actions?.[0].run()
+    vi.unstubAllGlobals()
+    expect(copied).toHaveBeenCalledWith('Typed too late')
+  })
+})
+
 describe('the dialog of Send all as a window of the kit', () => {
   it('takes the focus on opening, keeps Tab inside, and gives the focus back to Send all… on Esc and on Cancel', async () => {
     await drafts([item(0), item(1)])

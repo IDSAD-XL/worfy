@@ -525,7 +525,8 @@ Changes view, which shows a Ticket. A row of the PR inbox without its head or ba
 ### How it works
 
 GitHub is read only with `gh api <path>` — a GET, never with `--method` or a field — as the GitHub account the
-Project's Profile names, and only while an open screen asks for the files, a file or the commits. The paths are the
+Project's Profile names, and only while an open screen asks for the files, a file or the commits. When the Profile could
+not be read, the read fails with that reason and asks GitHub nothing. The paths are the
 PR's files (`pulls/{n}/files`), its commits (`pulls/{n}/commits`), one commit (`commits/{sha}`) and Since my review
 (`compare/{a}...{head}`). A patch of GitHub is the hunks of a git patch without its headers: it is read by the same
 reading of git's output as a local diff. Why: [ADR-0110](../adr/0110-changes-reads-git-writes-nothing.md), its

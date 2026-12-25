@@ -7,15 +7,18 @@
 //
 // Nothing here reaches GitHub by itself. The one way there is `prInbox.send`, called only from a click on Send or on
 // Send all in the dialog, with the text shown in the field; main saves it, checks it again with review-draft-lint
-// and posts it once. An edit is kept with `prInbox.saveDraft` when the field loses the focus; Discard is
+// and posts it once. An edit is kept with `prInbox.saveDraft` when the field loses the focus, or goes away while it is
+// typed in: the PR left the list, another Project (worfy-polish 429); Discard is
 // `prInbox.discard`. The drafts live on the machine of the Project only: a window of a Linked machine shows none.
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { create } from 'zustand'
+import { shownReason } from '../../shared/ipc/channels'
 import { sendProblem } from '../../shared/ipc/linked'
 import type { PrInboxComment, PrReplyDrafts, PrReplyItem, PrReplyRef, PrReplySendResult } from '../../shared/ipc/pr-inbox'
 import { hasPreloadBridge, invoke, readableReason, windowMachine } from '../ipc'
 import { useNavigation } from '../session/navigation'
 import { Dialog } from '../theme/kit/Dialog'
+import { showToast } from '../toast/toasts'
 import { CommentBody } from './CommentBody'
 
 /** How often the drafts of an open PR are read again: the Session writes them while the user looks. */
@@ -54,6 +57,17 @@ function placeOf(item: Pick<PrReplyItem, 'kind'>, thread: { path: string | null;
 function rewriteMessage(repo: string, number: number, item: Pick<PrReplyItem, 'kind' | 'threadId'>, place: string): string {
   const which = item.kind === 'thread' && item.threadId !== null ? `the draft reply to review thread ${item.threadId} (${place}; the item whose threadId is ${item.threadId})` : `the draft reply for ${place}`
   return `Rewrite ${which} in ${repo}#${number}, keep the other replies as they are, and run pr-reply-draft again. Post nothing.`
+}
+
+/**
+ * Keeps a reply typed in a field that went away, in the draft file as a blur does, and says so: the PR may be in the
+ * list no more. A text main refuses can be copied from the toast, its field being gone.
+ */
+async function keepLeft(pull: { projectId: string; repo: string; number: number }, item: PrReplyRef, body: string): Promise<void> {
+  const result = await invoke('prInbox.saveDraft', { ...pull, item, body })
+  const name = `${pull.repo}#${pull.number}`
+  if (result.ok) showToast({ kind: 'success', key: `pr-reply-kept:${name}`, text: `Your reply to ${name} is kept in its draft` })
+  else showToast({ kind: 'action', text: `Your reply to ${name} was not kept: ${shownReason('prInbox.saveDraft', result.error)}`, actions: [{ label: 'Copy the reply', run: () => void navigator.clipboard?.writeText(body) }] })
 }
 
 // ── the drafts of one PR ─────────────────────────────────────────────────────
@@ -138,6 +152,10 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   const session = useDraftSessions((store) => store.byPr[prKey(projectId, repo, number)] ?? null)
   const shown = useNavigation((store) => store.view === 'pull-requests')
   const live = useRef(true)
+  /** The replies, with their texts, of the calls to main under way. */
+  const calls = useRef(new Set<readonly { item: PrReplyItem; text: string }[]>())
+  /** Keeps what is typed and not kept yet, as the last render has it. */
+  const keepTyped = useRef<() => void>(() => undefined)
   const pull = { projectId, repo, number }
   const items = drafts?.items ?? []
 
@@ -164,8 +182,21 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
     live.current = true
     return () => {
       live.current = false
+      keepTyped.current()
     }
   }, [load])
+
+  useLayoutEffect(() => {
+    keepTyped.current = () => {
+      for (const each of typed) {
+        const item = holder(typedNote(each), items)
+        if (item === undefined || item.body === each.text) continue
+        // A blur, a Send or a Discard has taken this very text to main already.
+        const taken = [...calls.current].flat().some((call) => call.text === each.text && call.item.kind === item.kind && call.item.threadId === item.threadId)
+        if (!taken) void keepLeft(pull, refOf(item), each.text)
+      }
+    }
+  })
 
   useEffect(() => {
     if (!shown) return
@@ -208,7 +239,9 @@ function usePrReplyDrafts(projectId: string, repo: string, number: number): PrRe
   /** A call to main; `blocking` ones (Send, Discard) hold the buttons until it answers. A save never does: it runs on a blur, and the click that caused the blur must still reach its button. */
   const run = (call: () => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>, about: readonly { item: PrReplyItem; text: string }[], after: (value: unknown) => void, blocking: boolean): void => {
     if (blocking) setBusy(true)
+    calls.current.add(about)
     void call().then((result) => {
+      calls.current.delete(about)
       if (!live.current) return
       if (blocking) setBusy(false)
       if (!result.ok) {

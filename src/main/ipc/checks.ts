@@ -27,7 +27,7 @@ import { CHECKS_TOPIC } from '../push/transcripts'
 import { claudeHome } from '../storage/paths'
 import { claudeHomes } from '../storage/vendor-homes'
 import { projectLayouts, type ProjectLayout, type ProjectRepo } from '../workflow/folder'
-import { readGithubAccount } from '../workflow/profile'
+import { accountForGh, readGithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { workflowHub } from './workflow'
 
@@ -211,7 +211,8 @@ export interface AppPrTrackerOptions {
  * The PR tracker with the Project's GitHub account (ADR-0020): each read runs gh with GH_TOKEN of
  * the account the Profile names, or with the environment's own account when it names none. The
  * Profile is read again on each read that runs gh, so an edited Profile counts without a restart;
- * the reason for no account is logged once per Project until it changes, not once a minute.
+ * the reason for no account is logged once per Project until it changes, not once a minute. A Profile
+ * that could not be read is a failed read of the tracker, with that reason (accountForGh).
  */
 export function appPrTracker(options: AppPrTrackerOptions): PrTracker {
   const run = ghRunner({ command: options.command, env: options.env })
@@ -221,11 +222,12 @@ export function appPrTracker(options: AppPrTrackerOptions): PrTracker {
     const env = await options.profileEnv()
     let message: string | null = null
     const read = await readGithubAccount({ root, claudeHome: options.claudeHome, env, log: (line) => void (message = line) })
+    const login = accountForGh(read)
     if (lastReason.get(root) !== read.reason) {
       lastReason.set(root, read.reason)
       if (message !== null) log(message)
     }
-    return read.account
+    return login
   }
   return new PrTracker({ run, auth: accountAuth({ account, run }), ...(options.now ? { now: options.now } : {}) })
 }

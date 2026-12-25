@@ -806,7 +806,6 @@ describe("gh with the Project's GitHub account", () => {
     ['exit code 4 (no such field)', { code: 4, stderr: 'profile: field "github.account" is absent' }, /no github\.account field \(profile exit code 4\)/],
     ['a field that is null', { code: 0, stdout: 'null\n' }, /github\.account is null/],
     ['no script', 'no script', /no profile script at /],
-    ['a failing script', { code: 1, stderr: 'registry is broken' }, /failed with exit code 1: registry is broken/],
   ])('no account (%s): gh runs as before, without a GH_TOKEN of worfy, and the reason is one log line', async (_case, profile, reason) => {
     const world = await accountWorld(profile, { token: TOKEN })
     let now = 0
@@ -827,6 +826,28 @@ describe("gh with the Project's GitHub account", () => {
     now = 60_000
     await tracker.read(world.root, [])
     expect(world.logged).toHaveLength(1)
+  })
+
+  it("a Profile that could not be read is a failed read: as of a gh that failed; gh is not run as anyone else, and the log says nothing of gh's own account (worfy-polish 429)", async () => {
+    const world = await accountWorld({ code: 0, stdout: `${ACCOUNT}\n` }, { token: TOKEN, shellToken: 'shell-token' })
+    let now = 0
+    const tracker = world.tracker(() => now)
+    const good = await tracker.read(world.root, [])
+    expect(good.pulls.map((each) => each.number)).toEqual([1])
+    const calls = (await world.calls()).length
+    const script = join(world.home, 'bin', 'profile')
+    await writeFile(`${script}.code`, '1')
+    await writeFile(`${script}.err`, 'registry is broken')
+    now = 60_000
+    const failed = await tracker.read(world.root, ['demo/02'])
+    expect(failed.gh.available).toBe(false)
+    expect(failed.gh.error).toContain('GitHub account could not be read from its Profile: the profile script failed with exit code 1: registry is broken')
+    expect(await world.calls()).toHaveLength(calls)
+    expect(world.logged).toEqual([])
+    await writeFile(`${script}.code`, '0')
+    now += failed.gh.intervalMs
+    expect(await tracker.read(world.root, [])).toMatchObject({ pulls: good.pulls, gh: { available: true, error: null } })
+    expect((await world.calls()).filter((each) => each.args[0] === 'pr').map((each) => each.token)).toEqual([TOKEN, TOKEN])
   })
 
   it("no account: the login shell's own GH_TOKEN reaches gh untouched", async () => {
