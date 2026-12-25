@@ -40,7 +40,7 @@ function programRuns(words: readonly string[], parsed = false, depth = 0): Progr
 
 ## 3. Загрузка опасна, когда её исполняют
 
-Code: `src/main/agent/auto-approve/policy.ts:624-630` · key lines: 628, 629
+Code: `src/main/agent/auto-approve/policy.ts:626-632` · key lines: 630, 631
 
 ```ts
   const carries = new Set<number>()
@@ -60,7 +60,7 @@ Code: `src/main/agent/auto-approve/policy.ts:624-630` · key lines: 628, 629
 
 ## 4. Первое сообщение человека идёт новому процессу
 
-Code: `src/main/agent/session.ts:1353-1365` · key lines: 1354, 1355, 1362
+Code: `src/main/agent/session.ts:1360-1372` · key lines: 1361, 1362, 1369
 
 ```ts
   private renewed(run: Run, message: MaskedOutgoing): boolean {
@@ -86,7 +86,7 @@ Code: `src/main/agent/session.ts:1353-1365` · key lines: 1354, 1355, 1362
 
 ## 5. Отчёт кончившейся задачи доходит раньше
 
-Code: `src/main/agent/session.ts:1318-1338` · key lines: 1321, 1322, 1327
+Code: `src/main/agent/session.ts:1325-1345` · key lines: 1328, 1329, 1334
 
 ```ts
   private awaitsReport(message: Pick<MaskedOutgoing, 'own' | 'asked'>): boolean {
@@ -98,7 +98,7 @@ Code: `src/main/agent/session.ts:1318-1338` · key lines: 1321, 1322, 1327
       this.dropReport(run)
       return false
     }
-    if (!report.told) this.notice(REPORT_COMING)
+    if (!report.told) this.notice(this.queue.paused ? REPORT_COMING_PAST_HELD : REPORT_COMING)
     report.told = true
     if (report.timer === null) {
       report.timer = setTimeout(() => {
@@ -112,15 +112,15 @@ Code: `src/main/agent/session.ts:1318-1338` · key lines: 1321, 1322, 1327
   }
 ```
 
-- Что делает: держит сообщение человека в очереди, пока агент не ответил на отчёт задачи, которая только что кончилась; если отчёта нет, 30 с. Chat говорит об этом один раз.
+- Что делает: держит сообщение человека в очереди, пока агент не ответил на отчёт задачи, которая только что кончилась; если отчёта нет, 30 с. Удержанные сообщения остаются в очереди, это идёт мимо них. Chat говорит об этом один раз.
 - Почему здесь: Claude Code хранит отчёт в очереди своего процесса и сам начинает с него ход; `renewed()` закрыл бы процесс вместе с отчётом.
 - Без него: результат фоновой задачи пропадал, когда человек писал сразу после её конца.
 - Требование: [Что происходит и что делаем](../issues/442-approvals-judge-the-program-not-every-word.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: задача, чей результат агент прочёл в том же ходе, отчёта не даёт: сообщение тогда ждёт все 30 с.
+- Риски и пробелы test-ов: задача, чей результат агент прочёл в том же ходе, отчёта не даёт: сообщение тогда ждёт все 30 с. Метка «held» в окне одна на всю очередь, что уйдёт само, говорит строка в chat.
 
 ## 6. Передача, пока процесс ещё стартует
 
-Code: `src/main/agent/session.ts:1632-1637` · key lines: 1632, 1634, 1635
+Code: `src/main/agent/session.ts:1640-1645` · key lines: 1640, 1642, 1643
 
 ```ts
       if (run.waiting.some((message) => this.outlivesItsRun(run, message))) {
@@ -181,7 +181,7 @@ function holdsRepository(folder: string, projectDir: string | undefined, spell: 
 
 - Test-ы модулей (auto-approve, schedule, session, codex, orchestrator, autopilot, product): 235 файлов, exit 0.
 - Изменённые test-ы с `--repeats 9`: exit 0. Shell test-ы guard-а (`guard-*.test.sh`) и `plugin-neutral.test.sh`: exit 0.
-- `pnpm typecheck` и eslint изменённых файлов: exit 0. 59 mutant-ов красные, среди них каждый пункт без исправления.
+- `pnpm typecheck` и eslint изменённых файлов: exit 0. 85 mutant-ов красные, среди них каждый пункт без исправления.
 
 - Требование: [Готово, когда](../issues/442-approvals-judge-the-program-not-every-word.md#готово-когда)
 
@@ -189,11 +189,11 @@ function holdsRepository(folder: string, projectDir: string | undefined, spell: 
 
 ### 1. Почему `env schtasks /query` запрещён, а `schtasks /query` нет?
 Ответ: программа за обёрткой может получить больше слов, чем видно в команде, поэтому там чтение не считается безопасным.
-Строки: `src/main/agent/auto-approve/policy.ts:614`
+Строки: `src/main/agent/auto-approve/policy.ts:616`
 
 ### 2. Почему процесс не меняют сразу при передаче?
 Ответ: в этот момент могут идти ход и фоновые задачи, а закрытый процесс их оборвал бы. Поэтому процесс меняется на первом сообщении человека, когда задач нет.
-Строки: `src/main/agent/session.ts:1355`
+Строки: `src/main/agent/session.ts:1362`
 
 ### 3. Остаётся ли закрыт `.git/hooks` в Project-е из облачной папки?
 Ответ: да. Снимается только область `library`, а эта проверка идёт отдельно следующей строкой.

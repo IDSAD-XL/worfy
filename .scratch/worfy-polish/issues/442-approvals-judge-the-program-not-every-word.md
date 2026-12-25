@@ -25,9 +25,11 @@ Guard и политика не ослабляются ни для чего, чт
 - [x] Test-ы на каждый пункт, красные без исправления, и рядом опасная соседка каждой формы, которая остаётся запрещённой: `env sudo true`, `nohup networksetup …`, `xargs sudo`, `curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files and `bash harness/hooks/tests/guard-*.test.sh` exit 0, 32 mutants red · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files, `bash harness/hooks/tests/guard-*.test.sh` exit 0, 59 mutants red, findings 1 and 2 of review round 1 without their fix among them · mac - · 0000adc443848e87f52e04e3b6b6e4e582061b13
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files, `bash harness/hooks/tests/guard-*.test.sh` exit 0, 85 mutants red, finding 1 of review round 2 without its fix among them · mac - · e3292e01f76bdf6f0599d9fbc242ab2456003ced
 - [x] Parity test guard-а и политики сравнивает и способ сопоставления. Прежние test-ы зелёные, mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 229 test files of the touched modules green · mac - · ac559b6aafd79eb766c7c498d387b7c07369e46e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 235 test files of the touched modules green · mac - · 0000adc443848e87f52e04e3b6b6e4e582061b13
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 235 test files of the touched modules green · mac - · e3292e01f76bdf6f0599d9fbc242ab2456003ced
 - [ ] `docs/features/auto-approval.md`, `skills-agents-and-hooks.md`, `product-session.md` говорят то же, что код. CI PR-а зелёный.
 
 ## Где в коде
@@ -46,13 +48,14 @@ Guard и политика не ослабляются ни для чего, чт
 3. **Session, которую забрал человек.** Его первое сообщение после передачи идёт новому процессу той же беседы без `WORFY_SCHEDULED_RUN` и
    `WORFY_UNATTENDED`, на Claude Code и на Codex, после scheduled run и после Autopilot. Старый процесс выходит раньше, чем стартует новый. Пока живы фоновые задачи или
    открыт вопрос Subagent-а, отвечает старый процесс, и chat один раз говорит об этом. Отчёт только что кончившейся задачи доходит до агента раньше, чем
-   закроется старый процесс: сообщение ждёт в очереди конца этого хода, а если отчёта нет — 30 с. До передачи и на сообщения самого worfy ничего не меняется.
+   закроется старый процесс: сообщение ждёт в очереди конца этого хода, а если отчёта нет — 30 с. Каждая
+   кончившаяся задача даёт свой отчёт. Удержанные сообщения (Interrupt, Start now) остаются удержанными, это сообщение идёт мимо них само. До передачи и на сообщения самого worfy ничего не меняется.
 4. **Project в облачной папке.** Открыт repository, в котором стартовала Session, и его worktree-ы внутри `~/Library/CloudStorage/<provider>/…` и
    `~/Library/Mobile Documents/<app>/…`, также с составной буквой в имени (й, ё). Остальная `Library`, соседние папки, `.git/hooks` и `.git/config` закрыты.
 5. **«Always allow in <folder>».** Не предлагается для папки Project-а, папок над ней и верха любого репозитория или worktree.
 
 **Политика и guard различаются намеренно.** Политика запрещает, а guard пропускает, как раньше: `curl … | python3 -c '…'`, `curl … | tcsh`,
-`env schtasks /query` (так требовал прежний test), `find -exec sudo …`, `bash -c "curl …" | sh`. `A=1 sudo …`, `! sudo …` и блоки `if`, `{ }` политика отклоняет с
+`env schtasks /query` (так требовал прежний test), `find -exec sudo …`, `bash -c "curl …" | sh`, `pwsh -NoProfile reg add …`. Наоборот, `env bash -c 's\udo …'` видит только guard. `A=1 sudo …`, `! sudo …` и блоки `if`, `{ }` политика отклоняет с
 подсказкой (`not-judged`), guard называет правило. Parity test держит эти случаи отдельным списком.
 
 **Стало `park` вместо hard deny.** Программы за обёртками, которых не знает и hook (`setsid`, `ssh host sudo …`, `parallel`, `arch`, `gtimeout`, `start`,
