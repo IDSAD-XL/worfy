@@ -33,7 +33,7 @@ Code: `src/main/agent/continuity.ts:1107-1115` · key lines: 1109, 1114, 1115
 
 ## 3. Закрытый Orchestrator сам не возвращается
 
-Code: `src/main/agent/orchestrator.ts:1026-1031` · key lines: 1030, 1031
+Code: `src/main/agent/orchestrator.ts:1038-1043` · key lines: 1042, 1043
 
 ```ts
         if (event.state === 'closed') {
@@ -158,7 +158,7 @@ export function quitForUpdate(): void {
 
 ## 9. Старт взводит ожидание снова
 
-Code: `src/main/agent/app-orchestrators.ts:752-769` · key lines: 759, 760, 769
+Code: `src/main/agent/app-orchestrators.ts:754-771` · key lines: 761, 762, 771
 
 ```ts
 async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projectId: string) => boolean): Promise<void> {

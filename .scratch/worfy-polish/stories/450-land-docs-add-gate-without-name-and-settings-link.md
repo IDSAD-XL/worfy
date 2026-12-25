@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 450 · PR: - · Language: ru
 
 ## 2. Файл читается и сбрасывается под одним lock-ом
 
-Code: `harness/bin/land:2228-2250` · key lines: 2229, 2239, 2246
+Code: `harness/bin/land:2228-2251` · key lines: 2229, 2239, 2246
 
 ```js
         // the bytes are in the queue: the checkout's copies go back to HEAD, unless one was saved again since it was read
@@ -23,9 +23,10 @@ Code: `harness/bin/land:2228-2250` · key lines: 2229, 2239, 2246
         const fresh = files.filter((f) => f.base === null)
         const known = files.filter((f) => f.base !== null)
         try {
-            // git first: when it cannot write its index (another git holds the lock), no file has been touched yet
-            if (fresh.length) git(["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", ...fresh.map((f) => f.file)], top)
+            // git first: when it cannot write its index (another git holds the lock), no file has been touched yet; the
+            // checkout right after the check of the bytes, so that no other git call gives a save time to come between
             if (known.length) git(["checkout", "-q", "HEAD", "--", ...known.map((f) => f.file)], top)
+            if (fresh.length) git(["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", ...fresh.map((f) => f.file)], top)
             for (const f of fresh) {
                 if (!asRead(f)) throw new Error(`${f.file} changed while it was being queued`)
                 fs.rmSync(f.abs)
