@@ -20,8 +20,10 @@ Source: scan composer, 2026-12-25; все пункты показаны крас
 
 - [ ] Test-ы на каждый пункт, красные без исправления; для 2 также: файл картинки из Finder, картинка из браузера, screenshot без текста, таблица с картинкой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <16 changed test files> --repeats 9` exit 0; 34 of them red on the source of the base · mac - · 405e382f0aa466973f7210cb16513c7fd4b1739d
+  - evidence: test-run pass · after the review: masking-input-field, masking-sheet, message-input-attach, session-node-drop `--repeats 9` exit 0 (two files in a second run: the first timed out under load); without the fix of each point its test is red · mac - · dc2c0f8458cb26f0d3a5bc207572dae494937077
 - [ ] Прежние test-ы поля, черновиков, цитат и Habits зелёные, mutant-ы красные. `docs/features/sessions.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <87 test files around>` exit 0; `node scripts/check-feature-docs.mjs` exit 0; 36 mutants red · mac - · 405e382f0aa466973f7210cb16513c7fd4b1739d
+  - evidence: test-run pass · after the review: 19 more mutants red; `pnpm typecheck` and `node scripts/check-feature-docs.mjs` exit 0 · mac - · dc2c0f8458cb26f0d3a5bc207572dae494937077
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
