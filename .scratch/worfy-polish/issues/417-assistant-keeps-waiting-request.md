@@ -30,7 +30,9 @@ Source: review 408 и 413, 2026-12-25; прочитано в коде
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления; также два запроса сразу, /clear, перезапуск worfy с открытым запросом, dismissed и snoozed.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 5 changed test files exit 0; without the change of src 22 of the 30 tests of the ticket are red · mac - · 2b7b680fd0e3e97eb2e812ad012f78a7af621de5
 - [ ] Прежние test-ы Assistant зелёные, mutant-ы красные. `docs/features/assistant.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 43 test files that read src/main/assistant and codex-session.test.ts exit 0; 29 mutants red; `pnpm typecheck` and `pnpm lint` exit 0, the page read against the code · mac - · 2b7b680fd0e3e97eb2e812ad012f78a7af621de5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -38,3 +40,28 @@ Source: review 408 и 413, 2026-12-25; прочитано в коде
 - `src/main/assistant/core/sources.ts` — `sessionAttention`
 - `src/main/assistant/core/attention-core.ts` — `ingest`, `resolve`
 - `src/main/assistant/summary/sessions.ts` — `take`, `turn`
+
+## Итог
+
+- **Подтверждено красными test-ами.** Все четыре пункта «Что происходит» верны.
+- **Источник правды** — сама Session: `openRequests()` и `quietSince` читаются в момент события (`live` в `src/main/assistant/core/sources.ts`). По событиям ведётся только место запроса: в какой пункт он вошёл (`askedIn`). Запись уходит с концом запроса; ответ, отмена, закрытие Session и /clear дают это событие, а после перезапуска worfy список пуст, как и запросы.
+- **Пункт о запросе** стоит, пока открыт хоть один из его запросов. «Finished its turn», ошибка и «The turn has gone quiet» получают свой пункт рядом. Запросы одного дня — по-прежнему один пункт: он называет последний открытый и закрывается с последним.
+- **Тишина.** Её пункт закрывает признак жизни или конец хода. Ответ на фоновый запрос его не трогает.
+- **Отозванный запрос** (кончился ход, Subagent или агент) закрывает только свой пункт. Раньше такой отзыв закрывал и пункт об ошибке умершего агента, и «Finished its turn», и снимал условие «Waits for you since the end of its turn»: Session шлёт отзыв сразу после `error` и `result`.
+- **/clear.** Session сначала меняет id, потом отзывает запросы, поэтому пункты прежнего id закрывает сама смена id.
+- **Summary** в конце хода перечитывает запросы у Session и говорит, что Session ждёт человека. Ошибка агента и закрытие обнуляют список: Session тогда снимает запросы (`fail`, `close` в `src/main/agent/session.ts`).
+
+Где код говорит иначе, чем ticket:
+
+- **Codex.** «Запросы кончаются вместе с ходом» верно только для запроса главного агента. Запрос Subagent-а Codex переживает ход (это уже держит test в `test/contract/codex-session.test.ts`), поэтому пункт о нём остаётся, как у Claude Code. Test есть на оба случая.
+- Test на fake Codex нашёл ещё один случай: запрос, заданный раньше, чем новая Session узнала свой настоящий id. Его пункт висел под временным id. Теперь он переходит к настоящему.
+
+Что стоит знать:
+
+- Пункт отклонён (dismissed) — события того же дня по-прежнему идут в него молча. Пункт о запросе отложен (snoozed) — ошибка или тишина той же Session видны своим пунктом: раньше их прятал отложенный.
+- После перезапуска worfy пункт о запросе старого процесса остаётся до сообщения человека или до закрытия Session, как раньше.
+- Scheduled run, который забрал человек: его ещё открытый запрос получает пункт Session со следующим ходом.
+
+Проверено: 43 test-файла, которые читают `src/main/assistant/`, и `test/contract/codex-session.test.ts` (exit 0); изменённые test-файлы с `--repeats 9` (exit 0); `pnpm typecheck`, `pnpm lint` (exit 0). На коде до исправления 22 из 30 test-ов ticket-а красный. 29 mutant-ов красные; один сначала выжил, для него добавлен test, другой показал лишнее условие, оно убрано.
+
+Не проверено: настоящие Claude Code и Codex, e2e, Windows, окно приложения. gate fast остановлен: он выбрал весь набор test-ов (ветка на 350 коммитов впереди `origin/main`), а полный run по брифу делает CI.
