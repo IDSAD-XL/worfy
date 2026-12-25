@@ -242,12 +242,12 @@ describe('a green commit ends a red run only when what failed passed in it (worf
 
 describe('two runs of one check on a commit: the one that started later counts (worfy-polish 431)', () => {
   const read = (answer: string) => readMainBranchCi(async () => answer, 'acme/app')
-  const job = (conclusion: string | null, minute: string, over: { name?: string; workflow?: string; run?: number } = {}): Check => ({
+  const job = (conclusion: string | null, minute: string, over: { name?: string; workflow?: string; run?: number; end?: string } = {}): Check => ({
     name: over.name ?? 'test',
     status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
     conclusion,
     startedAt: `2026-11-25T09:${minute}:00Z`,
-    completedAt: conclusion === null ? null : `2026-11-25T09:${minute}:30Z`,
+    completedAt: conclusion === null ? null : over.end === undefined ? `2026-11-25T09:${minute}:30Z` : `2026-11-25T09:${over.end}:00Z`,
     checkSuite: { status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED', workflowRun: { ...(over.run === undefined ? {} : { databaseId: over.run }), workflow: { id: over.workflow ?? 'W1' } } },
   })
   const green = commit('c0', [job('SUCCESS', '01')])
@@ -287,6 +287,23 @@ describe('two runs of one check on a commit: the one that started later counts (
     const failed = [job('FAILURE', '09', { run: 1, name: 'unit' }), ...cut, job('SUCCESS', '20', { run: 2, name: 'ci-ok' })]
     expect(await read(history(commit('c1', failed), green))).toMatchObject({ state: 'red', commit: 'c1' })
     expect(await read(history(commit('c1', [job('FAILURE', '10', { run: 1 }), job('SUCCESS', '20', { run: 1 })]), green))).toMatchObject({ state: 'red', commit: 'c1' })
+  })
+
+  it('a run that went beside the red one is no run again of it, whenever its check began', async () => {
+    // A test hung to its `timeout-minutes`: GitHub gives it as CANCELLED, and `ci-ok` fails (run 46869624041, attempt 1).
+    const hung = [job('CANCELLED', '10', { run: 1, name: 'macos-tests', end: '55' }), job('SUCCESS', '10', { run: 1, name: 'linux-tests', end: '17' }), job('FAILURE', '56', { run: 1, name: 'ci-ok' })]
+    const beside = [job('SUCCESS', '11', { run: 2, name: 'macos-tests', end: '50' }), job('SUCCESS', '58', { run: 2, name: 'ci-ok' })]
+    const red = { state: 'red', commit: 'c1', redSince: Date.parse('2026-11-25T09:56:30Z') }
+    expect(await read(history(commit('c1', [...hung, ...beside]), green))).toMatchObject(red)
+    expect(await read(history(commit('c1', [...beside, ...hung]), green))).toMatchObject(red)
+    // Run again after it: green.
+    const again = [job('SUCCESS', '57', { run: 3, name: 'macos-tests' }), job('SUCCESS', '58', { run: 3, name: 'ci-ok' })]
+    expect(await read(history(commit('c1', [...hung, ...again]), green))).toMatchObject({ state: 'green' })
+    // The same without run ids, by the check's own start; begun in the second the failure ended it is a run again.
+    expect(await read(history(commit('c1', [job('FAILURE', '10', { end: '30' }), job('SUCCESS', '29')]), green))).toMatchObject({ state: 'red', commit: 'c1' })
+    expect(await read(history(commit('c1', [job('FAILURE', '10', { end: '30' }), job('SUCCESS', '30')]), green))).toMatchObject({ state: 'green' })
+    // A check without an end is not replaced: the commit says nothing yet.
+    expect(await read(history(commit('c2', [job(null, '10', { run: 1 }), job('SUCCESS', '20', { run: 2 })]), commit('c1', [job('FAILURE', '05')]), green))).toMatchObject({ state: 'red', commit: 'c1' })
   })
 
   it('a later run skipped or cancelled, or the pass of the same name in another workflow, leaves the failure', async () => {

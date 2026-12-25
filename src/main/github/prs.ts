@@ -278,8 +278,10 @@ function cancelledOnly(checks: readonly RunCheck[]): boolean {
  * commit may have two runs, the first cancelled by the second, and GitHub lists the checks of both. The whole run goes, not
  * check by check: a matrix cancelled before it unfolded has one name that no shard of the next run has, and `ci-ok` of the
  * cancelled run is red. A run in which a check failed by itself stays, whatever ran after it: gh does not say of which event
- * a run is, and a push run beside a pull_request run says nothing about it. `runOf` names the run and its workflow; null,
- * or no start time, and the check neither replaces nor goes.
+ * a run is, and a push run beside a pull_request run says nothing about it. For the same reason the newer run has to start no
+ * earlier than the cancelled checks ended: GitHub gives a job stopped by its `timeout-minutes` as CANCELLED too, and a run
+ * that went beside it did not replace it. `runOf` names the run and its workflow; null, or no start time, and the check
+ * neither replaces nor goes.
  */
 export function withoutReplacedRuns<T extends RunCheck>(checks: readonly T[], runOf: (check: T) => { id: number; workflow: string } | null): T[] {
   const runs = new Map<number, { id: number; workflow: string; start: number; checks: T[] }>()
@@ -293,8 +295,13 @@ export function withoutReplacedRuns<T extends RunCheck>(checks: readonly T[], ru
     runs.set(of.id, run)
   }
   const all = [...runs.values()]
-  // GitHub gives whole seconds: of two that began in one, the run made later has the larger id.
-  const replaced = all.filter((run) => cancelledOnly(run.checks) && all.some((other) => other.workflow === run.workflow && (other.start > run.start || (other.start === run.start && other.id > run.id))))
+  const replaced = all.filter((run) => {
+    if (!cancelledOnly(run.checks)) return false
+    // NaN when one of them has no end, and then no run is late enough.
+    const cancelEnd = Math.max(...run.checks.filter((check) => check.conclusion === 'CANCELLED').map((check) => checkTime(check.completedAt)))
+    // GitHub gives whole seconds: of two that began in one, the run made later has the larger id.
+    return all.some((other) => other.workflow === run.workflow && other.start >= cancelEnd && (other.start > run.start || (other.start === run.start && other.id > run.id)))
+  })
   const gone = new Set(replaced.flatMap((run) => run.checks))
   return checks.filter((check) => !gone.has(check))
 }
@@ -302,7 +309,10 @@ export function withoutReplacedRuns<T extends RunCheck>(checks: readonly T[], ru
 /** The run of GitHub Actions in a check's link, `https://<host>/<owner>/<name>/actions/runs/<id>/job/<id>`. */
 const LINKED_RUN = /\/actions\/runs\/(\d+)(?:\/|$)/u
 
-/** The CI checks of a PR's rollup that count: the agents' marks and the cancelled runs replaced by a newer one left out. */
+/**
+ * The CI checks of a PR's rollup that count: the agents' marks and the cancelled runs replaced by a newer one left out.
+ * gh gives only the name of a workflow here: two workflow files with one `name` are one workflow to it.
+ */
 const countedChecks = (rollup: readonly GhCheck[] | null | undefined): GhCheck[] =>
   withoutReplacedRuns(
     (rollup ?? []).filter((check) => !isMarkStatus(check)),

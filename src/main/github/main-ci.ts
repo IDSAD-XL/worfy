@@ -9,8 +9,9 @@
 //   MARK_CONTEXTS) are left out, as ciOf leaves them out for a PR, from the state and from the time alike. A commit whose
 //   failures are all cancelled runs says nothing either: a run displaced by a newer one is not red (ADR-0068).
 // - The checks of a cancelled run that a newer run of its workflow replaced on the same commit are left out, as ciOf leaves
-//   them out for a PR (withoutReplacedRuns, worfy-polish 431). Of two checks of one name in two runs the one that started
-//   later counts here: a failure run again and passed is not red. A later one that was skipped or cancelled says nothing, so the one before stands.
+//   them out for a PR (withoutReplacedRuns, worfy-polish 431). Of two checks of one name in two runs the later one counts
+//   here, when its run started no earlier than the first check ended: a failure run again and passed is not red. A later
+//   one that was skipped or cancelled says nothing, so the one before stands.
 // - A failed check breaks the branch until the same check, of the same workflow, gives SUCCESS in a later commit
 //   (worfy-polish 338). A commit that skipped it or does not list it (a push of documents) says nothing about it, however
 //   green the rest is; `harness/bin/land` holds the merges by the same rule. The branch is red while a check is broken.
@@ -137,16 +138,23 @@ const allChecksOf = (commit: Commit): Check[] =>
     },
   )
 
-/** The CI checks of a commit that count: of one check in two runs of its workflow, the later one that says something. */
+/**
+ * The CI checks of a commit that count: of one check in two runs of its workflow, the later one that says something. The
+ * later run started no earlier than the check ended: a run that went beside it (push and a schedule) is no run again.
+ */
 function checksOf(commit: Commit): Check[] {
   const all = allChecksOf(commit)
-  const later = all.filter((check) => workflowOf(check) !== null && check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED').map((check) => ({ key: keyOf(check), run: runOf(check), start: checkTime(check.startedAt) }))
+  const runStart = (run: number | null, own: Check): number => Math.min(...(run === null ? [own] : all.filter((check) => runOf(check) === run)).map((check) => checkTime(check.startedAt)).filter((time) => !Number.isNaN(time)))
+  const later = all
+    .filter((check) => workflowOf(check) !== null && check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED')
+    .map((check) => ({ key: keyOf(check), run: runOf(check), start: checkTime(check.startedAt), runStart: runStart(runOf(check), check) }))
   return all.filter((check) => {
     const key = keyOf(check)
     const run = runOf(check)
     const start = checkTime(check.startedAt)
+    const end = checkTime(check.completedAt)
     // Two jobs of one run may share a name: neither is a run again of the other.
-    return !later.some((other) => other.start > start && other.key === key && (run === null || other.run !== run))
+    return !later.some((other) => other.start > start && other.runStart >= end && other.key === key && (run === null || other.run !== run))
   })
 }
 
