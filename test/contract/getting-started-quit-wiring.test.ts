@@ -73,6 +73,9 @@ afterAll(() => {
 
 describe('project-connect of the demo ends when worfy quits', () => {
   it('the creation and the removal hand it a signal that will-quit aborts', async () => {
+    // A quit happens once per start of worfy: a repeat of the test is another start.
+    vi.resetModules()
+    seen.quit.length = 0
     vi.stubEnv('WORFY_DATA_DIR', join(scratch, 'data'))
     vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude'))
     const { default: handlers } = await import('../../src/main/ipc/getting-started')
