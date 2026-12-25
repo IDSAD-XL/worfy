@@ -144,7 +144,7 @@ const stateFile = () => join(data, 'getting-started.json')
 function asCutCreation(): void {
   const state = JSON.parse(readFileSync(stateFile(), 'utf8')) as Record<string, unknown>
   delete state.demo
-  writeFileSync(stateFile(), JSON.stringify({ ...state, creatingDemo: { path: demoFolder(), content: 'of the creation' } }))
+  writeFileSync(stateFile(), JSON.stringify({ ...state, creatingDemo: { path: demoFolder(), content: { entries: 1, bytes: 1, digest: 'of the creation' } } }))
 }
 
 describe('the default export of src/main/ipc/getting-started.ts', () => {

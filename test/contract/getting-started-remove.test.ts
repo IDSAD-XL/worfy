@@ -34,6 +34,18 @@ import { APP_URL } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
 import { scriptNode } from '../script-node'
 
+/** The paths whose content (`read`) or size (`sized`) was asked for through node:fs/promises. */
+const asked = vi.hoisted(() => ({ read: [] as string[], sized: [] as string[] }))
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  const noted = {
+    readFile: ((path: string, ...rest: []) => (asked.read.push(String(path)), actual.readFile(path, ...rest))) as typeof actual.readFile,
+    lstat: ((path: string, ...rest: []) => (asked.sized.push(String(path)), actual.lstat(path, ...rest))) as typeof actual.lstat,
+  }
+  return { ...actual, ...noted, default: { ...actual, ...noted } }
+})
+
 const electron = vi.hoisted(() => ({ listeners: new Map<string, (() => void)[]>() }))
 
 vi.mock('electron', () => ({
@@ -672,6 +684,9 @@ async function expectDemo(h: Awaited<ReturnType<typeof app>>, result: CreateDemo
   expect(h.state.creatingDemo()).toBeNull()
 }
 
+/** A link to a folder: a junction on Windows, which needs no right to make links there. */
+const linkFolder = (target: string, path: string): void => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
+
 describe('a creation cut short (worfy closed in the middle)', () => {
   type Creation = NonNullable<Options['creation']>
   type Point = ReturnType<typeof cutPoint>
@@ -787,6 +802,14 @@ describe('a creation cut short (worfy closed in the middle)', () => {
       writeFileSync(join(demoFolder(), '.git', 'hooks', 'pre-push'), '#!/bin/sh\n')
     }],
     ['a remote', () => git('remote', 'add', 'mine', join(scratch, 'mine.git'))],
+    // git status says nothing of these two: only the digest tells them.
+    ["a link of the user in git's folder", () => linkFolder(scratch, join(demoFolder(), '.git', 'mine'))],
+    ["a file of git's folder with other content of the same size", () => {
+      const config = join(demoFolder(), '.git', 'config')
+      const before = readFileSync(config, 'utf8')
+      writeFileSync(config, before.replace('bare = false', 'bare = FALSE'))
+      expect(readFileSync(config, 'utf8')).not.toBe(before)
+    }],
   ]
   it.each(theirWork)('asks before it deletes a folder with %s; Cancel leaves everything', async (name, work) => {
     await cutCreation(afterProfile)
@@ -803,6 +826,67 @@ describe('a creation cut short (worfy closed in the middle)', () => {
     expect(h.projectsFile().projects).toHaveLength(1)
     expect(existsSync(join(demoFolder(), '.git'))).toBe(true)
     expect(readdirSync(home)).toEqual(['worfy-demo'])
+  })
+
+  /** What of the demo's folder the question of a creation reads, answered with Cancel. */
+  async function askedOfFolder(): Promise<{ read: string[]; sized: string[] }> {
+    const h = await app({ confirm: false })
+    asked.read.length = 0
+    asked.sized.length = 0
+    await h.create()
+    expect(h.confirms).toEqual([demoFolder()])
+    const inside = (path: string): boolean => path.startsWith(demoFolder())
+    return { read: asked.read.filter(inside), sized: asked.sized.filter(inside) }
+  }
+
+  it('reads no content of a folder that holds more bytes than the creation wrote', async () => {
+    await cutCreation(afterProfile)
+    writeFileSync(join(demoFolder(), 'README.md'), 'x'.repeat(5_000_000))
+
+    expect((await askedOfFolder()).read).toEqual([])
+  })
+
+  it('reads no content of a folder that holds less than the creation wrote', async () => {
+    await cutCreation(afterProfile)
+    removeTree(join(demoFolder(), 'README.md'))
+
+    expect((await askedOfFolder()).read).toEqual([])
+  })
+
+  it('stops at the first entry over the number the creation made, however many there are', async () => {
+    await cutCreation(afterProfile)
+    const { entries } = (await app()).state.creatingDemo()?.content ?? { entries: 0 }
+    mkdirSync(join(demoFolder(), 'mine'))
+    for (let n = 0; n < entries * 3; n++) writeFileSync(join(demoFolder(), 'mine', String(n)), '')
+
+    const { read, sized } = await askedOfFolder()
+
+    expect(read).toEqual([])
+    expect(sized.length).toBeGreaterThan(0)
+    expect(sized.length).toBeLessThanOrEqual(entries + 1)
+  })
+
+  it('compares where a link of the git template leads: the same place asks nothing, another one asks', async () => {
+    const link = join(demoFolder(), '.git', 'theirs')
+    await cutCreation((point) => ({
+      ...afterProfile(point),
+      git: (real) => async (args, cwd) => {
+        const done = await real(args, cwd)
+        if (args.includes('init')) linkFolder(home, link)
+        return done
+      },
+    }))
+    const state = (await app()).state.creatingDemo()
+    removeTree(link)
+    linkFolder(data, link)
+    expect((await askedOfFolder()).read).not.toEqual([])
+
+    removeTree(link)
+    linkFolder(home, link)
+    const h = await app()
+    expect(h.state.creatingDemo()).toEqual(state)
+    await expectDemo(h, await h.create())
+    expect(h.confirms).toEqual([])
   })
 
   it('after Confirm deletes the folder with the file of the user and creates the demo again; the canvas of the Project stays', async () => {
@@ -948,6 +1032,22 @@ describe('a creation and a removal at once', () => {
     const opened = new Promise<void>((resolve) => (open = resolve))
     return { opened, open: () => open() }
   }
+
+  it('an error before one begins does not stop the next: Create and Remove go on without a restart', async () => {
+    const queue = new DemoQueue()
+    const createDeps = vi.fn((): DemoDeps => {
+      throw new Error('no home folder')
+    })
+    const creator = new DemoCreator(createDeps, queue)
+    const remover = new DemoRemover(() => ({ state: { demo: () => null } }) as unknown as RemoveDeps, queue)
+    const confirm = () => Promise.resolve(false)
+
+    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
+    expect(await remover.remove(confirm)).toEqual({ removed: false, reason: 'There is no demo project to remove.' })
+    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
+    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
+    expect(createDeps).toHaveBeenCalledTimes(3)
+  })
 
   it('a creation asked for while the demo is being removed waits for the end, and creates a whole one', async () => {
     const point = cutPoint()
@@ -1296,9 +1396,6 @@ describe('the guards of the folder', () => {
     expect(kept).toEqual([['other-id']])
     expect(held).toEqual(['demo-id'])
   })
-
-  /** A link to a folder: a junction on Windows, which needs no right to make links there. */
-  const linkFolder = (target: string, path: string): void => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
 
   it('with the real removal, a link inside the demo is removed as a link: the folder it leads to and the home folder stay whole', async () => {
     const outside = join(scratch, 'outside')

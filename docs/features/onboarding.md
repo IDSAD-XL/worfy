@@ -487,7 +487,8 @@ reviewer it starts inherits its model (`model: inherit`); the reviewer's effort 
 refuse every later one. worfy therefore writes the folder and a digest of its content into `getting-started.json` (`creatingDemo`)
 before it connects the project, and the record `demo` takes its place at the end. The record alone deletes nothing: the Gate registry
 must tie `worfy-demo` to the same folder. The digest covers `.git` too, so a commit, a stash, a hook or a file that git ignores makes
-worfy ask; the index is compared by `git status`. A question too many is possible, a deletion without one is not. When worfy quits, a
+worfy ask; the index is compared by `git status`. The number of entries and their size are compared first, so the contents of a large
+folder are not read when it is plain that something was added. A question too many is possible, a deletion without one is not. When worfy quits, a
 `project-connect` of the demo still running is killed, and none is started.
 
 **Every Profile of the demo differs.** Its rules end with the line "Connected at" and the time. A removal killed before the commit in the

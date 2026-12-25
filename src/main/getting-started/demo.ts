@@ -40,7 +40,8 @@
 // everywhere, and one that rejected does not stop the next.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, type Dirent } from 'node:fs'
+import { lstat, opendir, readFile, readlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { DEFAULT_SETTINGS, type SessionSettings, type SettingsChange } from '../../shared/agent/settings'
 import type { CreateDemoResult, DemoCost, GettingStartedSnapshot, RemoveDemoResult } from '../../shared/ipc/getting-started'
@@ -52,7 +53,7 @@ import { realpathOrSelf } from '../projects/real-path'
 import type { ProjectStore } from '../projects/store'
 import { removeTree } from '../storage/remove'
 import { demoTemplate } from './demo-template'
-import type { CreatingDemo, DemoRecord, GettingStartedState } from './state'
+import type { CreatingDemo, DemoContent, DemoRecord, GettingStartedState } from './state'
 
 /** The name of the demo's Profile and of its folder (spec, decision 14). */
 export const DEMO_PROFILE = 'worfy-demo'
@@ -321,30 +322,46 @@ export async function removeDemoProfile(deps: Pick<DemoDeps, 'connect'>, profile
 }
 
 /**
- * A digest of everything in `folder`, `.git` with its log, objects, hooks and config included: names,
- * contents and links. Git's index is left out, since a `git status` of anybody may rewrite it.
+ * Everything in `folder`, folder by folder and in no order, `.git` with its log, objects, hooks and
+ * config included; a link is listed and not followed. Git's index is left out, since a `git status` of
+ * anybody may rewrite it. Read in parts, so whoever takes no more of it stops the reading.
  */
-function contentOf(folder: string): string {
-  const hash = createHash('sha256')
-  const walk = (dir: string, prefix: string): void => {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((one, other) => (one.name < other.name ? -1 : 1))
-    for (const entry of entries) {
-      const name = `${prefix}/${entry.name}`
-      if (name === '/.git/index') continue
-      const path = join(dir, entry.name)
-      const content = entry.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : entry.isSymbolicLink() ? readlinkSync(path) : ''
-      hash.update(`${JSON.stringify([name, entry.isDirectory(), entry.isSymbolicLink(), content])}\n`)
-      if (entry.isDirectory()) walk(path, name)
-    }
+async function* entriesOf(folder: string, prefix = ''): AsyncGenerator<{ name: string; path: string; entry: Dirent }> {
+  for await (const entry of await opendir(folder)) {
+    const name = `${prefix}/${entry.name}`
+    if (name === '/.git/index') continue
+    const path = join(folder, entry.name)
+    yield { name, path, entry }
+    if (entry.isDirectory()) yield* entriesOf(path, name)
   }
-  walk(folder, '')
-  return hash.digest('hex')
+}
+
+/**
+ * What `folder` holds: how many entries, the bytes of its files, and a digest of names, contents and
+ * links. With `kept`, null as soon as the folder is known to differ from it: contents are read only when
+ * the entries and the bytes are the same, so never more than the creation wrote, whatever was added.
+ */
+async function contentOf(folder: string, kept?: DemoContent): Promise<DemoContent | null> {
+  const found: { name: string; path: string; entry: Dirent }[] = []
+  let bytes = 0
+  for await (const each of entriesOf(folder)) {
+    found.push(each)
+    if (each.entry.isFile()) bytes += (await lstat(each.path)).size
+    if (kept !== undefined && found.length > kept.entries) return null
+  }
+  if (kept !== undefined && (found.length !== kept.entries || bytes !== kept.bytes)) return null
+  const hash = createHash('sha256')
+  for (const { name, path, entry } of found.sort((one, other) => (one.name < other.name ? -1 : 1))) {
+    const content = entry.isFile() ? createHash('sha256').update(await readFile(path)).digest('hex') : entry.isSymbolicLink() ? await readlink(path) : ''
+    hash.update(`${JSON.stringify([name, entry.isDirectory(), entry.isSymbolicLink(), content])}\n`)
+  }
+  return { entries: found.length, bytes, digest: hash.digest('hex') }
 }
 
 /** Whether the folder of an unfinished creation is byte for byte as the creation left it, git's index too. */
 async function untouched(deps: DemoDeps, creating: CreatingDemo): Promise<boolean> {
   try {
-    if (contentOf(creating.path) !== creating.content) return false
+    if ((await contentOf(creating.path, creating.content))?.digest !== creating.content.digest) return false
     const status = await deps.git(['--no-optional-locks', 'status', '--porcelain'], creating.path)
     return status.code === 0 && status.stdout.trim() === ''
   } catch {
@@ -453,8 +470,10 @@ async function build(deps: DemoDeps, made: Made): Promise<CreateDemoResult> {
   // this one commit: a passphrase prompt would hold the creation with no one to answer it.
   await git(deps, folder, ['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-q', '-m', 'Demo project'])
 
+  const content = await contentOf(folder)
+  if (content === null) throw new Error(`${folder} could not be read`)
   made.creatingBefore = deps.state.creatingDemo()
-  deps.state.setCreatingDemo({ path: folder, content: contentOf(folder) })
+  deps.state.setCreatingDemo({ path: folder, content })
   await connectDemo(deps, folder)
   made.profile = DEMO_PROFILE
 
