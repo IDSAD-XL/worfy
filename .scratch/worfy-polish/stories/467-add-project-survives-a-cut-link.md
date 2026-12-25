@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 467 · PR: - · Language: ru
 
 ## 2. Где стоял диалог, помнит само окно
 
-Code: `src/renderer/projects/connect-progress.ts:73-80` · key lines: 75, 76
+Code: `src/renderer/projects/connect-progress.ts:78-85` · key lines: 80, 81
 
 ```ts
 export function keptAddProject(window: string | null): KeptAddProject | null {
@@ -54,7 +54,7 @@ Code: `src/renderer/shell/sidebar/ProjectsSection.tsx:640-649` · key lines: 640
 
 ## 4. Тот же черновик и та же запись
 
-Code: `src/renderer/projects/ConnectProject.tsx:465-474` · key lines: 467, 468, 471, 473
+Code: `src/renderer/projects/ConnectProject.tsx:470-479` · key lines: 472, 473, 476, 478
 
 ```tsx
   const goOn = useEffectEvent((): void => {
@@ -77,7 +77,7 @@ Code: `src/renderer/projects/ConnectProject.tsx:465-474` · key lines: 467, 468,
 
 ## 5. Чем кончилась запись, если worfy там перезапущен
 
-Code: `src/renderer/projects/ConnectProject.tsx:402-408` · key lines: 404, 405, 407
+Code: `src/renderer/projects/ConnectProject.tsx:407-413` · key lines: 409, 410, 412
 
 ```tsx
   const endOfWrite = async (id: string): Promise<WriteAnswer | null> => {
@@ -97,26 +97,31 @@ Code: `src/renderer/projects/ConnectProject.tsx:402-408` · key lines: 404, 405,
 
 ## 6. Аккаунт и Finish не сбрасываются
 
-Code: `src/renderer/projects/ConnectProject.tsx:368-377` · key lines: 370, 371, 373
+Code: `src/renderer/projects/ConnectProject.tsx:369-383` · key lines: 374, 375, 380
 
 ```tsx
   const chooseAccount = (choice: GithubChoice): void => {
     if (draft === null) return
-    const again = accountsAgain.current
-    accountsAgain.current = false
-    // The same account as before the load: the finish may be the person's own.
-    if (again && (choice.account ?? '') === accountOf(draft)) {
-      void check(draft)
-      return
+    let next = withGithubAccount(draft, choice)
+    // While the accounts are read the choice is the step's own, no edit, unless the person picked an account before.
+    if (!readingAccounts) {
+      answerByEdit()
+      setPicked(choice.account)
+      setOwnFinish(null)
+      setMessage(null)
+    } else {
+      if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
+      if (ownFinish !== null && ownFinish.account === choice.account) next = withGithubAccount(draft, ownFinish)
     }
-    setAccountsRead(true)
+    setDraft(next)
+    void check(next)
 ```
 
-- Что делает: первое чтение аккаунтов gh после загрузки только проверяет черновик, если аккаунт тот же. Другой аккаунт применяется как обычно.
+- Что делает: выбор человека запоминается отдельно от черновика: аккаунт и Finish, выбранный для этого аккаунта. Чтение аккаунтов gh ставит Finish аккаунта, но выбранный человеком для того же аккаунта оставляет.
 - Почему здесь: пункт 3 ticket-а: изменённые поля остаются на месте; шаг аккаунта при каждом чтении ставит свой Finish.
-- Без него: выбранный человеком Finish заменялся бы тем, что разрешает аккаунт.
+- Без него: чтение без ответа стирало бы аккаунт в черновике, и следующая загрузка принимала бы это за «No account». Finish заменялся бы тем, что разрешает аккаунт.
 - Требование: [Что происходит и что делаем](../issues/467-add-project-survives-a-cut-link.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: если gh после загрузки не ответил, действует прежнее правило: Project без аккаунта и с local-green, о чём форма говорит.
+- Риски и пробелы test-ов: пока gh не ответил, форма стоит без аккаунта и с local-green и говорит об этом; следующий ответ возвращает выбор.
 
 ## 7. Что сознательно не меняли
 
@@ -130,7 +135,7 @@ Code: `src/renderer/projects/ConnectProject.tsx:368-377` · key lines: 370, 371,
 
 - `node scripts/vitest-electron.mjs --repeats 9` на четырёх изменённых файлах test-ов: exit 0. Девять из десяти новых test-ов поверх настоящего соединения красные без исправления; десятый (закрытый диалог не возвращается) держат mutant-ы.
 - `node scripts/vitest-electron.mjs` на 143 файлах test-ов затронутых модулей: 142 зелёных. Одиннадцать test-ов `test/unit/add-project-machine.test.tsx` были красные, потому что делили `sessionStorage` одного окна; после очистки между test-ами файл зелёный: exit 0.
-- `pnpm typecheck` и eslint на изменённых файлах: exit 0. 28 mutant-ов красные.
+- `pnpm typecheck` и eslint на изменённых файлах: exit 0. 28 mutant-ов красные, после review ещё 12.
 
 - Требование: [Готово, когда](../issues/467-add-project-survives-a-cut-link.md#готово-когда)
 
@@ -138,11 +143,11 @@ Code: `src/renderer/projects/ConnectProject.tsx:368-377` · key lines: 370, 371,
 
 ### 1. Связь оборвалась дважды за один черновик. Сколько Session работает и почему?
 Ответ: одна. После каждой загрузки диалог спрашивает конец того же id и сам новый черновик не начинает.
-Строки: `src/renderer/projects/ConnectProject.tsx:468-474`
+Строки: `src/renderer/projects/ConnectProject.tsx:473-479`
 
 ### 2. worfy на той Machine перезапущен сразу после записи. Почему Project не записывается второй раз?
 Ответ: на `unknown` диалог спрашивает Harness о папке; известная папка даёт `added`, и новой записи нет.
-Строки: `src/renderer/projects/ConnectProject.tsx:402-408`
+Строки: `src/renderer/projects/ConnectProject.tsx:407-413`
 
 ### 3. Почему уход оболочки не стирает запись диалога, а закрытие стирает?
 Ответ: уход ставит `CLOSED` прямо в store, минуя `setConnecting`, который и забывает запись. Поэтому после ошибки страницы диалог возвращается.

@@ -323,7 +323,9 @@ A window of the Linked machine itself loads again after a cut of the link longer
 in it at its step. The same happens after any other load of a window, such as View ▸ Reload on this Machine or "Reload
 window" after an error:
 
-- The folder, the mode, the Workflow folder, the accounts and the edits of the Review form are as they were.
+- The folder, the mode, the Workflow folder, the accounts and the edits of the Review form are as they were. When gh gives
+  no answer, the form stands without an account until the next answer, which brings back the account the person picked and
+  the finish they chose for it.
 - A draft that was being written is waited for, and no second Session starts. When worfy was started again on that Machine,
   the dialog says that the draft is gone, and "Try again" writes a new one. The last action of the Session is not shown
   over a new link.

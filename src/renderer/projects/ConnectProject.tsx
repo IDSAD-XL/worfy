@@ -36,7 +36,7 @@ import './connect-project.css'
 import { failureReason, type InvokeOutput, type IpcResult } from '../../shared/ipc/channels'
 import { LINK_NO_ANSWER, LINK_UNREACHABLE, NOT_KNOWN_THERE } from '../../shared/ipc/linked'
 import { PROFILE_COMMANDS } from '../../shared/ipc/profile-edit'
-import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView } from '../../shared/ipc/projects'
+import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView, type WorkflowFinish } from '../../shared/ipc/projects'
 import { TEMP_FOLDER_LABEL, TEMP_FOLDER_WARNING } from '../../shared/temp-folder'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { followed, invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
@@ -219,9 +219,9 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const [writing, setWriting] = useState(writeId !== null)
   /** The GitHub accounts are being read (from the form's start): Connect waits for the account they choose. */
   const [readingAccounts, setReadingAccounts] = useState(true)
-  const [accountsRead, setAccountsRead] = useState(saved?.accountsRead ?? false)
-  /** The next answer of the accounts is the first after a load of the window: the draft has its account and its finish already. */
-  const accountsAgain = useRef(accountsRead)
+  /** The account the person picked, and the finish they chose with the account it was for: a read of the accounts keeps both. */
+  const [picked, setPicked] = useState(saved?.picked)
+  const [ownFinish, setOwnFinish] = useState<GithubChoice | null>(saved?.ownFinish ?? null)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
   const titleId = useId()
   const drafting = step.kind === 'drafting' ? step.draftId : null
@@ -234,10 +234,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       live.current = false
     }
   }, [])
-  const tellProgress = useEffectEvent(() => onProgress?.({ step, mode, workflowFolder, draft, drafted, accountsRead, writeId }))
+  const tellProgress = useEffectEvent(() => onProgress?.({ step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId }))
   useEffect(() => {
     tellProgress()
-  }, [step, mode, workflowFolder, draft, drafted, accountsRead, writeId])
+  }, [step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId])
   // The edit the last check was asked for: an older answer that arrives later is dropped.
   const checkSeq = useRef(0)
 
@@ -357,6 +357,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       const previous = text(draft.profile.name)
       gate = gate.map((entry) => ({ ...entry, profile: value, ...(gate.length === 1 && entry.key === previous ? { key: value } : {}) }))
     }
+    if (path.join('.') === 'profile.workflow.finish') setOwnFinish({ account: accountOf(draft) || null, finish: value as WorkflowFinish })
     const next = path[0] === 'rules' ? { ...draft, rules: String(value) } : { ...draft, profile, gate }
     setDraft(next)
     answerByEdit()
@@ -367,21 +368,25 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
 
   const chooseAccount = (choice: GithubChoice): void => {
     if (draft === null) return
-    const again = accountsAgain.current
-    accountsAgain.current = false
-    // The same account as before the load: the finish may be the person's own.
-    if (again && (choice.account ?? '') === accountOf(draft)) {
-      void check(draft)
-      return
-    }
-    setAccountsRead(true)
-    const next = withGithubAccount(draft, choice)
+    let next = withGithubAccount(draft, choice)
     // While the accounts are read the choice is the step's own, no edit, unless the person picked an account before.
-    if (!readingAccounts) answerByEdit()
-    else if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
+    if (!readingAccounts) {
+      answerByEdit()
+      setPicked(choice.account)
+      setOwnFinish(null)
+      setMessage(null)
+    } else {
+      if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
+      if (ownFinish !== null && ownFinish.account === choice.account) next = withGithubAccount(draft, ownFinish)
+    }
     setDraft(next)
-    setMessage(null)
     void check(next)
+  }
+
+  /** "Check again" takes back what the footer said, as an edit does; the first read of the accounts does not. */
+  const readAccounts = (busy: boolean): void => {
+    if (busy) setMessage(null)
+    setReadingAccounts(busy)
   }
 
   const editGate = (index: number, key: 'fast' | 'full', input: string): void => {
@@ -493,8 +498,6 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const current = step.kind === 'mode' ? 'Mode' : step.kind === 'harness' ? 'Harness' : step.kind === 'form' ? 'Review' : 'Draft'
   const paths = draft ? formPaths(draft) : []
   const general = draft ? issues.filter((issue) => !paths.some((path) => issuesAt([issue], path).length > 0)) : []
-  /** The account the person picked before the window loaded again; undefined: the step chooses. */
-  const pickedAccount = saved?.accountsRead === true && saved.draft !== null && saved.drafted !== null && accountOf(saved.draft) !== accountOf(saved.drafted) ? accountOf(saved.draft) || null : undefined
   const canConnect = draft !== null && !checking && !writing && !readingAccounts && checkError === null && issues.length === 0
 
   const folderSection = (
@@ -738,7 +741,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
               ))}
             </ul>
           ) : null}
-          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} initial={pickedAccount} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={toFirstRun} />
+          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} initial={picked} onChoose={chooseAccount} onBusy={readAccounts} onFirstRun={toFirstRun} />
           <section style={styles.section} aria-label="Profile">
             <h3 style={styles.sectionTitle}>Profile</h3>
             <div style={styles.grid}>

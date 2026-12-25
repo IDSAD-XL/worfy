@@ -7,7 +7,7 @@
 // the dialog is closed or its Project is added. The form has no field for a secret: what is kept is the draft of
 // profile.json, rules.md and the gate entries, which Connect writes to the disk as they are.
 import { z } from 'zod'
-import { connectFolderSchema, connectModeSchema, draftIssueSchema, profileDraftSchema } from '../../shared/ipc/projects'
+import { connectFolderSchema, connectModeSchema, draftIssueSchema, profileDraftSchema, workflowFinishSchema } from '../../shared/ipc/projects'
 import { vendorIdSchema } from '../../shared/vendors/vendor'
 
 const connectStepSchema = z.discriminatedUnion('kind', [
@@ -28,8 +28,13 @@ const connectProgressSchema = z.object({
   /** The draft with the person's edits, and as it was before them. */
   draft: profileDraftSchema.nullable(),
   drafted: profileDraftSchema.nullable(),
-  /** The accounts of gh were read once: the account and the finish of the draft are chosen. */
-  accountsRead: z.boolean(),
+  /**
+   * The GitHub account the person picked: null — "No account", left out — none, the step chooses. The draft does not say
+   * it: a read of the accounts that got no answer leaves no account there.
+   */
+  picked: z.string().nullable().optional(),
+  /** The finish the person chose, and the account of the draft it was chosen for; null — the account's own finish. */
+  ownFinish: z.object({ account: z.string().nullable(), finish: workflowFinishSchema }).nullable(),
   /** The write under way, or the one whose end the connection lost. */
   writeId: z.string().nullable(),
 })
