@@ -1,7 +1,8 @@
 # 450 — Harness: `land --docs-add` не теряет правку, gate видит пакет без `name`, `settings.json` остаётся ссылкой
 
 Type: task
-Status: claimed 2026-12-25T07:12Z
+Status: done 2026-12-25T18:07Z
+PR: #3469
 Blocked by: 433
 Source: глубокий review Harness (Opus, Fable; пункт 1 нашли обе), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
 
@@ -26,7 +27,9 @@ Source: глубокий review Harness (Opus, Fable; пункт 1 нашли о
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts --repeats 9` exit 0, 41 neighbouring vitest files exit 0 · mac - · 776509b38815c92317c9f94a38841dab1c4e57e5
   - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` after the review on 40 files of land, gate, verify and guard exit 0, the 3 changed ones 9 times, `harness-scripts-{1..4}.test.ts` exit 0, 25 more mutants red · mac - · 860f6ee896ce1ea29415d2b69fd6e94e7b2e44f7
 - [ ] Прежние test-ы land, gate, verify и First run зелёные на bash 5.2 и Windows в CI, mutant-ы красные. Страницы `docs/features` и `harness/bin/TICKETS.md` говорят то же, что код.
+  - evidence: review pass · PR #3467 · - - · 9fb7b4fb095373007656e2fa89b794cbc9759a66
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3467 · - - · 9fb7b4fb095373007656e2fa89b794cbc9759a66
 
 ## Где в коде
 

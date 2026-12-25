@@ -1,7 +1,8 @@
 # 426 — Masking: пароль со знаком внутри скрыт целиком, а заголовок ключа не съедает остальной текст
 
 Type: task
-Status: claimed 2026-12-25T04:11Z
+Status: done 2026-12-25T18:07Z
+PR: #3469
 Branch: worfy-polish/426
 Blocked by: —
 Source: scan masking, 2026-12-25; пункты 1 и 2 показаны красными test-ами на ee1f15a52
@@ -31,6 +32,7 @@ Source: scan masking, 2026-12-25; пункты 1 и 2 показаны крас�
   - evidence: test-run pass · with worfy-polish/437 merged: node scripts/vitest-electron.mjs on the 23 changed test files of both tickets with --repeats 9 exit 0 (1535 tests), on 12 more Masking files exit 0 (421 tests); pnpm typecheck exit 0; the new history test is red without either pass of HistoryMasker · mac - · 619123a36a06371216b42abbfabfaaccdbd65b46
   - evidence: test-run pass · after the review of the seam with 437: node scripts/vitest-electron.mjs on 30 Masking test files exit 0 (1722 tests), the 4 test files of the detectors and the history with --repeats 9 exit 0; 3 tests red without the fix; pnpm typecheck and pnpm lint exit 0 · mac - · 54c4f81b232a2ea0db3690ea18866f913623bb7d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3439 · - - · 9fb7b4fb095373007656e2fa89b794cbc9759a66
 
 ## Где в коде
 

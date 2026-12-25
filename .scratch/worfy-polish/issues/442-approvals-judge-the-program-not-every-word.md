@@ -1,7 +1,8 @@
 # 442 — Auto-approval судит программу, а не каждое слово; push человека на Codex; Project в облачной папке
 
 Type: task
-Status: claimed 2026-12-25T07:16Z
+Status: done 2026-12-25T18:07Z
+PR: #3469
 Branch: worfy-polish/442
 Blocked by: 433
 Source: глубокий review разрешений и guard-ов, 2026-12-25 (пункты 1 и 2 нашли Opus и Fable независимо); показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -31,6 +32,7 @@ Guard и политика не ослабляются ни для чего, чт
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 235 test files of the touched modules green · mac - · 0000adc443848e87f52e04e3b6b6e4e582061b13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/guard-policy-parity.test.ts` exit 0, the 235 test files of the touched modules green · mac - · e3292e01f76bdf6f0599d9fbc242ab2456003ced
 - [ ] `docs/features/auto-approval.md`, `skills-agents-and-hooks.md`, `product-session.md` говорят то же, что код. CI PR-а зелёный.
+  - evidence: review pass · PR #3466 · - - · 9fb7b4fb095373007656e2fa89b794cbc9759a66
 
 ## Где в коде
 

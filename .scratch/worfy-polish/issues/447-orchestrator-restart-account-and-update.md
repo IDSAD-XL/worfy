@@ -1,7 +1,8 @@
 # 447 — Orchestrator после перезапуска, смены аккаунта и Update продолжает своё, а не чужое
 
 Type: task
-Status: claimed 2026-12-25T04:44Z
+Status: done 2026-12-25T18:07Z
+PR: #3469
 Branch: worfy-polish/447
 Blocked by: —
 Source: глубокий review Orchestrator-а и перезапусков (Opus, Fable; пункт 1 нашли обе), 2026-12-25; показано чтением кода на ee1f15a52, test-ов ещё нет
@@ -34,6 +35,7 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 55 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 376f51b75eca661bc6ba67b76497518cd402883c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <111 test files of the touched modules>` exit 0, 63 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 2d67d7c63be7fb79e0000a7ff88453dee0e7e8fc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3448 · - - · 9fb7b4fb095373007656e2fa89b794cbc9759a66
 
 ## Где в коде
 
