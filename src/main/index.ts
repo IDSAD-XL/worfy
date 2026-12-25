@@ -55,6 +55,7 @@ import { workflowHub } from './ipc/workflow'
 import { archiveRegistry, archiveSettings, archiveStamps, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
 import { bindingStore } from './layout/bindings'
 import { layoutStore } from './layout/store'
+import { saveCanvases } from './layout/unsaved'
 import { appWaitsSources, electronNotifyDeps, followAppLinkPauses, installGateQueueNotifications, installNotifications, installPrInboxNotifications } from './notify'
 import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
@@ -154,19 +155,11 @@ function start(): void {
   // quit until the external calls of the Sessions have their result (60 s at most), the agents have stopped and
   // each Autopilot Run has written run-suspended. Its calls are followed from the registry's start (below).
   const openCalls = new OpenCalls()
-  const grace = installQuitGrace(openCalls)
+  const grace = installQuitGrace(openCalls, bringWindow)
 
   // Windows: worfy in the background while Schedules are active, and the login item (worfy-schedules ticket 11,
   // schedules/tray.ts). «Open worfy» of the tray icon brings the window back, or opens one.
-  const { background, stop: stopBackground } = startWindowsBackground(() => {
-    const [window] = appWindows(BrowserWindow.getAllWindows())
-    if (window === undefined) {
-      createMainWindow()
-      return
-    }
-    if (window.isMinimized()) window.restore()
-    window.focus()
-  })
+  const { background, stop: stopBackground } = startWindowsBackground(bringWindow)
   app.on('will-quit', stopBackground)
 
   // WORFY_QUIET_WINDOWS=1, e2e tests only (quiet-windows.ts): worfy never comes to the front, has no
@@ -409,12 +402,24 @@ function start(): void {
   app.on('window-all-closed', () => background.allClosed())
 }
 
+/** Brings worfy's window to the front, or opens one. */
+function bringWindow(): void {
+  const [window] = appWindows(BrowserWindow.getAllWindows())
+  if (window === undefined) {
+    createMainWindow()
+    return
+  }
+  if (window.isMinimized()) window.restore()
+  window.focus()
+}
+
 /**
  * Makes the app's quit coordinator over the app's registry, its record of live Sessions and Autopilot — each as
  * made when the quit comes, none made for it — and Auto-continue of the Orchestrators' turns, and registers it in
- * `before-quit`. Its window goes to every window.
+ * `before-quit`. Its window goes to every window; its question about a Canvas that is not saved needs one, so `openWindow`
+ * brings it, also after the last one was closed.
  */
-function installQuitGrace(calls: OpenCalls): QuitGrace {
+function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
   const grace = new QuitGrace({
     ...quitSteps(() => {
       const made = madeRegistry()
@@ -429,7 +434,11 @@ function installQuitGrace(calls: OpenCalls): QuitGrace {
     calls,
     // The calls of the Sessions' Subagents, from their transcripts (worfy-continuity ticket 07).
     subagentCalls: appSubagentCalls(() => madeRegistry()?.registry.list() ?? []),
-    show: (view) => toEveryWindow((target) => emit(target, quitGraceChanged, view)),
+    unsaved: saveCanvases,
+    show: (view) => {
+      toEveryWindow((target) => emit(target, quitGraceChanged, view))
+      if (view?.stage === 'asking') openWindow()
+    },
     quit: () => app.quit(),
   })
   setAppQuitGrace(grace)

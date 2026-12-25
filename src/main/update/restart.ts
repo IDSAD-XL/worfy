@@ -17,7 +17,9 @@
 // the consent to the quit's grace and to the suspension of the Runs (src/main/quit-grace.ts, cause
 // `update`). "Restart when idle" keeps the wish (RestartIntent) and restarts once nothing works
 // (spec R6, src/main/update/idle.ts); "Restart now", or a cancel, drops it, and so does a quit of
-// worfy. A roll back is still refused while something works.
+// worfy. A roll back is still refused while something works. A Canvas that could not be written holds the wish and
+// refuses the roll back as work does; "Restart now" asks the person before its changes are lost (`mayLose`, worfy-polish
+// ticket 472).
 //
 // A quiet may meet a refusal of the moment (`temporary`: GitHub's comparison failed, the next Update
 // builds): the wish stays and tries again after a pause (worfy-polish ticket 335). Any other refusal
@@ -38,7 +40,7 @@ import { changeUpdateState, readUpdateState } from './state'
 
 type Env = Readonly<Record<string, string | undefined>>
 
-const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working or waits for your answer, or Autopilot or a scheduled run is under way', busy: true }
+const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working or waits for your answer, Autopilot or a scheduled run is under way, or a Canvas could not be saved', busy: true }
 /** How a build that is not ahead of the running commit stands to it (aheadOfRunning). */
 const NOT_AHEAD = { behind: 'it is older than', identical: 'it is the same as', diverged: 'it has diverged from' } as const
 const QUITTING: RestartAnswer = { outcome: 'refused', reason: 'worfy is quitting' }
@@ -264,6 +266,11 @@ export interface RestartsOptions {
   client: Pick<UpdateGitHub, 'compare'>
   /** Quits worfy (app.quit). */
   quit: () => void
+  /**
+   * "Restart now", right before the helper starts: asks the person whether the changes of a Canvas that cannot be written
+   * may be lost (QuitGrace.mayLeave); true at once when there are none. Without it nothing is asked.
+   */
+  mayLose?: () => Promise<boolean>
   spawn?: SpawnDetached
   platform?: NodeJS.Platform
   /** Hears a change of `pending` and of `refused`. */
@@ -417,6 +424,10 @@ export class Restarts {
     const ahead = await this.aheadOfRunning(first.record)
     if (ahead !== null) return ahead
     if (generation !== this.generation) return { outcome: 'cancelled' }
+    // The restart that waits for nothing to work asks nobody: launch() looks at the Canvases with the work.
+    if (!flight.untilIdle && this.options.mayLose !== undefined) {
+      if (!(await this.options.mayLose()) || generation !== this.generation) return { outcome: 'cancelled' }
+    }
     return this.launch(env, flight, first.record.sha)
   }
 

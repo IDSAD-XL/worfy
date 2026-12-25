@@ -95,6 +95,8 @@ export class UpdateService {
   private restarting = false
   /** The check of its own that ends a wait for a quiet main (worfy-polish ticket 156); one at most. */
   private quietCheck: ReturnType<typeof setTimeout> | undefined
+  /** The last answer of the idle watch: on a full disk, which holds a restart, the state file keeps an older one. */
+  private idleSeen: boolean | undefined
   /** The schedule was stopped (worfy quits): no wait begins after that. */
   private stopped = false
 
@@ -111,6 +113,7 @@ export class UpdateService {
     const { version, number } = this.options.running()
     return {
       ...readUpdateState(this.options.stateFile()),
+      ...(this.idleSeen === undefined ? {} : { idle: this.idleSeen }),
       enabled: true,
       checking: this.checks.checking,
       restartWhenIdle: this.options.restarts?.pending ?? false,
@@ -128,6 +131,8 @@ export class UpdateService {
     waveBoundary?.ownerAsked(when)
     const answer = await restarts.restart(when)
     if (when === 'now' && answer.outcome === 'refused') waveBoundary?.pressRefused(answer)
+    // Cancel of the question about a Canvas that is not saved: the wait at a Wave boundary goes on, and asks nobody.
+    if (when === 'now' && answer.outcome === 'cancelled') waveBoundary?.pressRefused({ outcome: 'refused', reason: '"Restart now" was cancelled', temporary: true })
     return answer
   }
 
@@ -232,6 +237,7 @@ export class UpdateService {
   /** Keeps the state's `idle` as the watch sees it; answers the stop. */
   private followIdle(idle: IdleWatch): () => void {
     const write = (value: boolean): void => {
+      this.idleSeen = value
       try {
         if (readUpdateState(this.options.stateFile()).idle !== value) changeUpdateState((state) => ({ ...state, idle: value }), this.options.stateFile())
       } catch (error) {
@@ -349,8 +355,10 @@ const NOT_LOADED: IdleRun = { status: 'running', stopping: false }
 function appIdleWatch(): IdleWatch {
   let registry: SessionRegistryView | undefined
   let runs: (() => IdleRun[]) | undefined
-  const loaded = Promise.all([import('../agent/app-registry'), import('./autopilot'), import('../projects/store')]).then(([sessions, autopilot, projects]) => {
+  let canvases: typeof import('../layout/unsaved') | undefined
+  const loaded = Promise.all([import('../agent/app-registry'), import('./autopilot'), import('../projects/store'), import('../layout/unsaved')]).then(([sessions, autopilot, projects, unsaved]) => {
     registry = sessions.sharedRegistry()
+    canvases = unsaved
     runs = () =>
       autopilotRuns(
         autopilot.sharedAutopilot(),
@@ -362,6 +370,8 @@ function appIdleWatch(): IdleWatch {
     sources: {
       sessions: () => (registry === undefined ? [] : sessionsOf(registry)),
       autopilot: () => runs?.() ?? [NOT_LOADED],
+      unsaved: () => canvases?.unsavedCanvases() ?? [],
+      saveCanvases: () => void canvases?.saveCanvases(),
     },
     observe: (listener: (sessionId: string, event: AgentEvent) => void) => {
       let stopped = false
@@ -419,6 +429,7 @@ function appWaveBoundary(restarts: Restarts, idle: IdleWatch): WaveBoundary {
     pending: () => restarts.pending,
     quiet: () => idle.recheck(),
     refusal: () => restarts.intent.refusal,
+    held: () => idle.held(),
     tell: (reason) => restarts.tellRefused(reason),
     goOn: (projectIds) =>
       void import('../agent/app-orchestrators').then(
@@ -452,6 +463,7 @@ export function appUpdate(): UpdateService {
       // Through the quit's coordinator, as an Update (worfy-continuity ticket 04): the Runs are suspended with
       // `update`, after the grace for the external calls; the restart helper waits for worfy's exit meanwhile.
       quit: () => appUpdate().restartBegan(() => quitForUpdate()),
+      mayLose: () => appQuitGrace()?.mayLeave() ?? Promise.resolve(true),
       onChange: () => broadcast(appUpdate().snapshot()),
       onDiscard: () => appUpdate().checkWaveBoundary(),
     })
@@ -510,7 +522,10 @@ function broadcast(snapshot: UpdateSnapshot): void {
 export function startUpdateChecks(): () => void {
   const service = appUpdate()
   // Kept for the whole run: the stop comes on will-quit, after before-quit.
-  app.on('before-quit', () => service.quitting())
+  app.on('before-quit', () => {
+    // The quit asks about a Canvas that is not saved, and Cancel keeps worfy open: agreed to, the quit comes here again.
+    if (appQuitGrace()?.asking !== true) service.quitting()
+  })
   // The switch "Install updates at a Wave boundary" turned on or off.
   appSettingsStore().on('changed', () => service.checkWaveBoundary())
   return service.start()

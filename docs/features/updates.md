@@ -49,7 +49,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 |---|---|---|
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
-| "worfy restarts when no Session is working, no request waits for you, no Autopilot Wave or scheduled run is under way and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
+| "worfy restarts when no Session is working, no request waits for you, no Autopilot Wave or scheduled run is under way, every Canvas is saved and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
 | "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
@@ -58,7 +58,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |
 | "worfy <version> did not restart: the Wave did not end within 3 h" | Restart now, Later | "Install updates at a Wave boundary" waited 3 hours for nothing to work; worfy does not restart by itself after that. Once per build |
-| "worfy did not restart: <reason>" | None | worfy gave up a restart it was to make by itself: "Restart when idle" met a refusal that does not pass by itself, or a Wave ended and the restart could not be made within the 3 hours. It goes with the next restart asked for, by a press or by the wait for a Wave boundary, and a closed one does not come back when the window loads again |
+| "worfy did not restart: <reason>" | None | worfy gave up a restart it was to make by itself: "Restart when idle" met a refusal that does not pass by itself, or a Wave ended and the restart could not be made within the 3 hours, also when only a Canvas that is not saved held it. It goes with the next restart asked for, by a press or by the wait for a Wave boundary, and a closed one does not come back when the window loads again |
 | The reason of a refusal | None | "Restart now" or "Restart when idle" of a toast, the version popover or "What's new" was refused. Settings shows the reason under the line |
 
 "Later", or any other way of closing a toast, keeps it closed until the next start; the toast "available" comes once per
@@ -71,7 +71,7 @@ or, for a built Update, "Restart now", and while something works "Restart when i
 the build began, for example "Building worfy <version>… 2/3 Installing dependencies · 3:12", and "Show log" opens the log
 of the build so far. A check that "Check now" ran and that was skipped shows
 its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session is working, no
-request waits for you, no Autopilot Wave or scheduled run is under way and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
+request waits for you, no Autopilot Wave or scheduled run is under way, every Canvas is saved and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
 holds the switch, and "Roll back to previous version" the button "Roll back" (see below). Where Update is off, the block
 is not there.
 
@@ -212,6 +212,17 @@ the runs go on, and both name the Update as the cause (see [Sessions](sessions.m
 faults](autopilot-faults.md)). A press of "Restart now" drops a waiting "Restart when idle". The roll
 back is still refused while something works.
 
+A [Canvas](canvas.md) that cannot be written to the disk holds a restart as work does, since its last changes would be
+lost with nobody there to agree. worfy writes every Canvas right before a restart it makes by itself, "Restart when idle" and the one at a Wave
+boundary alike. When a write fails, the restart waits and asks nobody; it comes by itself once the Canvas is saved. While
+a Canvas is not saved the buttons are those of work, "Restart when idle" next to "Restart now", and the roll back is
+refused with "a Canvas could not be saved" among the reasons. When only a Canvas held the restart to the end of the 3 hours at a Wave
+boundary, the toast is "worfy did not restart: the Canvas of <Project> could not be saved: <reason>". "Restart now" does not
+wait: before anything is started, every window asks "Restart without saving the Canvas?", with each Project whose Canvas
+is not saved and the reason. "Restart and lose the changes" restarts. Cancel or Esc leaves worfy open; the wait at a Wave
+boundary then goes on, but a "Restart when idle" pressed before is gone. A quit asks the same, see
+[Canvas](canvas.md). On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
+
 Right before the restart worfy asks GitHub's comparison again whether the build is ahead of the commit that runs now: the
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or
 unknown to GitHub is not installed. It is set aside (the toast "ready" goes, and `state.json` keeps the reason as
@@ -244,8 +255,8 @@ Update is on; no answer from GitHub means no signal and the plain "Replace Harne
 **Roll back.** Settings → General → Updates, row "Roll back to previous version", button "Roll back". The row names the
 copy: "Return to worfy <version>. Automatic updates wait for the next commit on main." A native dialog asks first: "Roll
 back to worfy <version>?", "worfy quits, puts the previous copy back and starts it. Its Harness is installed too, unless
-the one installed is newer.", with "Roll back" and "Cancel". Like a restart, it is refused while something works, and the
-same process does the swap.
+the one installed is newer.", with "Roll back" and "Cancel". It is refused while something works or a Canvas is not saved, and the
+same process as for a restart does the swap.
 
 Only one previous copy is kept. The copy rolled back from is removed, so the row then says "No previous version is
 kept." and its button is inactive until the next Update. After a roll back, the commit rolled back from stays quiet: no
@@ -344,7 +355,8 @@ updates its own Stable copy.
 | The state file `update/state.json` | `src/main/update/state.ts` |
 | "Update automatically": which Update gets built, and the wait for a quiet `main` | `src/main/update/auto.ts` |
 | The clone, the build, `build.log`, the missing tools | `src/main/update/build.ts` |
-| Whether anything works | `src/main/update/idle.ts` |
+| Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts` |
+| The question of "Restart now" about a Canvas that is not saved | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |

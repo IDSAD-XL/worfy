@@ -5,9 +5,13 @@
 // is gone. Without such calls the quit goes on at once and the window never opens. Main owns the view: the window
 // reads it at its load (`quitGrace.state`) and then follows `quitGrace.changed`. A modal Dialog of the kit
 // (theme/kit/Dialog.tsx): neither Esc nor a press on the backdrop closes it — the quit is under way.
-import { useEffect, useId, useState, type CSSProperties } from 'react'
-import type { QuitGraceView } from '../../shared/ipc/quit-grace'
+//
+// Before the quit begins the same window asks when a Canvas could not be written to the disk (worfy-polish ticket 472):
+// which Project, why, and what is lost. "Restart now" of an Update asks here too. Cancel, or Esc, leaves worfy open.
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import type { QuitGraceView, QuitProgress, QuitQuestion } from '../../shared/ipc/quit-grace'
 import { hasPreloadBridge, invoke, showSubscribeError, subscribe } from '../ipc'
+import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 
 const styles = {
@@ -41,8 +45,45 @@ function clockOf(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
+/** The question before a quit or a restart that loses what a Canvas could not write. */
+export function UnsavedQuestion({ question, onAnswer }: { question: QuitQuestion; onAnswer: (lose: boolean) => void }) {
+  const titleId = useId()
+  const cancel = useRef<HTMLButtonElement>(null)
+  const what = question.restart ? 'Restart' : 'Quit'
+  const one = question.canvases.length === 1
+  return (
+    // Cancel first: Enter right after opening loses nothing.
+    <Dialog open onClose={() => onAnswer(false)} labelledBy={titleId} className="" style={styles.dialog} closeOnBackdrop={false} initialFocus={() => cancel.current} data-testid="quit-unsaved">
+      <div style={styles.header}>
+        <h2 id={titleId} style={styles.title}>
+          {what} without saving the Canvas?
+        </h2>
+      </div>
+      <div style={styles.body}>
+        <p style={styles.text}>worfy could not write {one ? 'this Canvas' : 'these Canvases'} to the disk:</p>
+        <ul style={{ ...styles.list, fontFamily: 'inherit' }} role="alert" data-testid="quit-unsaved-canvases">
+          {question.canvases.map((canvas) => (
+            <li key={canvas.projectId}>
+              {canvas.name}: {canvas.reason}
+            </li>
+          ))}
+        </ul>
+        <p style={styles.text}>Everything changed there since the last save is lost: the text of notes, new Nodes and where they stand. With Cancel worfy stays open and tries the write again by itself.</p>
+      </div>
+      <div style={styles.footer}>
+        <Button ref={cancel} onClick={() => onAnswer(false)}>
+          Cancel
+        </Button>
+        <Button variant="primary" onClick={() => onAnswer(true)}>
+          {what} and lose the changes
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
+
 export interface QuittingDialogViewProps {
-  view: NonNullable<QuitGraceView>
+  view: QuitProgress
   /** Seconds the wait may still last. */
   secondsLeft: number
   onQuitNow: () => void
@@ -117,7 +158,7 @@ function useQuitGrace(): { view: QuitGraceView; at: number } {
   return state
 }
 
-/** The window «Quitting worfy» while main's quit waits; nothing otherwise. */
+/** The window «Quitting worfy» while main's quit waits, and its question before; nothing otherwise. */
 export function QuittingDialog() {
   const { view, at } = useQuitGrace()
   const [now, setNow] = useState(() => performance.now())
@@ -129,6 +170,7 @@ export function QuittingDialog() {
     return () => clearInterval(timer)
   }, [waiting, at])
   if (view === null) return null
+  if (view.stage === 'asking') return <UnsavedQuestion question={view} onAnswer={(lose) => void invoke('quitGrace.answer', { lose })} />
   const secondsLeft = (view.leftMs - Math.max(0, now - at)) / 1000
   return <QuittingDialogView view={view} secondsLeft={secondsLeft} onQuitNow={() => void invoke('quitGrace.quitNow')} />
 }

@@ -16,6 +16,7 @@ import type { UpdateGitHub } from '../../src/main/update/check'
 import { IdleWatch, type IdleRun, type IdleSignal } from '../../src/main/update/idle'
 import { helperScript, helperStart, NODE_MISSING, NODE_NOT_EXE, previousPaths, RESTART_RETRY_MAX_MS, RESTART_RETRY_MS, restartFile, Restarts, resultFile, settleLastRestart, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
+import * as jsonFile from '../../src/main/storage/json-file'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -895,6 +896,98 @@ describe('a ready build that is not ahead of the copy that runs now (worfy-polis
   })
 })
 
+describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
+  /** The watch over a world where nothing works and one Canvas cannot be written while `disk.full`. */
+  function overFullDisk() {
+    const disk = { full: true, failed: false }
+    const watch = new IdleWatch({
+      sources: { sessions: () => [], autopilot: () => [], unsaved: () => (disk.failed ? [{ name: 'demo', reason: 'the disk is full' }] : []), saveCanvases: () => void (disk.failed = disk.full) },
+      observe: () => () => undefined,
+    })
+    return { disk, watch }
+  }
+
+  it('"Restart when idle" does not restart while the write fails, asks nobody, and goes by itself once it is written', async () => {
+    readyBuild()
+    const { disk, watch } = overFullDisk()
+    const mayLose = vi.fn(() => Promise.resolve(true))
+    const { restarts: subject, quit } = restarts(watch, { mayLose })
+    const stop = watch.start()
+    try {
+      // The write is tried right before the helper would start, and fails.
+      expect(await subject.restart('idle')).toEqual({ outcome: 'waiting' })
+      expect(spawned).toEqual([])
+      expect(existsSync(restartFile(dir))).toBe(false)
+      expect(subject.pending).toBe(true)
+
+      disk.full = false
+      watch.recheck()
+      await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1), { timeout: ms(1000) })
+      expect(spawned).toHaveLength(1)
+      expect(mayLose).not.toHaveBeenCalled()
+    } finally {
+      stop()
+    }
+  })
+
+  it('the roll back is refused, before the dialog and after it', async () => {
+    previousCopy()
+    const { disk, watch } = overFullDisk()
+    const { restarts: subject } = restarts(watch)
+    const stop = watch.start()
+    try {
+      const refused = { outcome: 'refused', busy: true, reason: expect.stringContaining('or a Canvas could not be saved') as unknown as string }
+      expect(await subject.rollback(() => Promise.resolve(true))).toEqual(refused)
+      expect(disk.failed).toBe(true)
+      const confirm = vi.fn(() => Promise.resolve(true))
+      expect(await subject.rollback(confirm)).toEqual(refused)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(spawned).toEqual([])
+    } finally {
+      stop()
+    }
+  })
+
+  it('"Restart now" asks before anything is started: Cancel leaves worfy as it is, and a yes restarts', async () => {
+    readyBuild()
+    let asked = deferred<boolean>()
+    const { restarts: subject, quit } = restarts(new FakeIdle(false), { mayLose: () => asked.promise })
+    const first = subject.restart('now')
+    await new Promise((done) => setImmediate(done))
+    expect(spawned).toEqual([])
+    asked.resolve(false)
+    expect(await first).toEqual({ outcome: 'cancelled' })
+    expect(existsSync(restartFile(dir))).toBe(false)
+    expect(quit).not.toHaveBeenCalled()
+
+    asked = deferred<boolean>()
+    const second = subject.restart('now')
+    asked.resolve(true)
+    expect(await second).toEqual({ outcome: 'quitting' })
+    expect(calls).toEqual(['spawn', 'quit'])
+  })
+
+  it('a cancel of the restart while the question stands wins over a yes', async () => {
+    readyBuild()
+    const asked = deferred<boolean>()
+    const mayLose = vi.fn(() => asked.promise)
+    const { restarts: subject } = restarts(new FakeIdle(true), { mayLose })
+    const answer = subject.restart('now')
+    await vi.waitFor(() => expect(mayLose).toHaveBeenCalled(), { timeout: ms(1000) })
+    await subject.restart('cancel')
+    asked.resolve(true)
+    expect(await answer).toEqual({ outcome: 'cancelled' })
+    expect(spawned).toEqual([])
+  })
+
+  it('a build that is refused is refused without a question', async () => {
+    const mayLose = vi.fn(() => Promise.resolve(true))
+    const { restarts: subject } = restarts(new FakeIdle(true), { mayLose })
+    expect(await subject.restart('now')).toEqual({ outcome: 'refused', reason: 'no Update is built and ready' })
+    expect(mayLose).not.toHaveBeenCalled()
+  })
+})
+
 describe('Roll back', () => {
   it('does nothing when the dialog says Cancel', async () => {
     previousCopy()
@@ -956,7 +1049,7 @@ describe('Roll back', () => {
     const idle = new FakeIdle(false)
     const { restarts: subject, quit } = restarts(idle)
     const confirm = vi.fn(() => Promise.resolve(true))
-    expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a Session is working or waits for your answer, or Autopilot or a scheduled run is under way', busy: true })
+    expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a Session is working or waits for your answer, Autopilot or a scheduled run is under way, or a Canvas could not be saved', busy: true })
     expect(confirm).not.toHaveBeenCalled()
 
     idle.set(true)
@@ -1132,6 +1225,27 @@ describe('The service', () => {
     }
     // Stopped, the watch follows nothing.
     expect(listeners.size).toBe(0)
+  })
+
+  it('a state file that cannot be written either: the windows still see that worfy waits, with "Restart when idle" (worfy-polish ticket 472)', () => {
+    readyBuild()
+    changeUpdateState((state) => ({ ...state, idle: true }), stateFile)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const watch = new IdleWatch({ sources: { sessions: () => [], autopilot: () => [], unsaved: () => [{ name: 'demo', reason: 'the disk is full' }] }, observe: () => () => undefined })
+    const { restarts: subject } = restarts(watch)
+    const service = new UpdateService({ enabled: true, running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }), client, stateFile: () => stateFile, broadcast: () => undefined, idle: watch, restarts: subject })
+    const write = vi.spyOn(jsonFile, 'writeJsonFile').mockImplementation(() => {
+      throw Object.assign(new Error('no space'), { code: 'ENOSPC' })
+    })
+    const stop = service.start()
+    try {
+      expect(readUpdateState(stateFile).idle).toBe(true)
+      expect(service.snapshot().idle).toBe(false)
+    } finally {
+      stop()
+      write.mockRestore()
+      error.mockRestore()
+    }
   })
 })
 

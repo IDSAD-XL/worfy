@@ -1038,6 +1038,25 @@ describe('layout store: a Layout that cannot be written', () => {
       }
     })
 
+    it('saveAll before a quit has waits of its own: Cancel leaves the quit after it its whole second (worfy-polish ticket 472)', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const ids = ['a', 'b', 'c']
+      const busy = new Map(ids.map((id) => [file(id), Infinity]))
+      const { local, waits, putBack } = await storeOnWindows(busy)
+      const waited = () => waits.reduce((sum, ms) => sum + ms, 0)
+      try {
+        for (const id of ids) local.apply(id, note('n1'))
+        expect(local.saveAll().map(({ projectId }) => projectId)).toEqual(ids)
+        expect(waited()).toBe(QUIT_WAIT_MS)
+        local.flushAll()
+        expect(waited()).toBe(2 * QUIT_WAIT_MS)
+        busy.clear()
+        expect(local.saveAll()).toEqual([])
+      } finally {
+        putBack()
+      }
+    })
+
     it('a save waits once for a file held for a moment, so nothing is said; while it lasts, the tries do not wait', async () => {
       vi.useFakeTimers()
       const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
@@ -1090,6 +1109,37 @@ describe('layout store: a Layout that cannot be written', () => {
       expect(nodeOf(onDisk(), 'n1')).toBeDefined()
       expect(savings().at(-1)).toEqual({ projectId: PROJECT, state: 'saved', name: 'demo' })
       expect(await call('layout.unsaved')).toEqual({ ok: true, value: [] })
+    })
+
+    it('a quit writes the change that still waits, asks with the name of the Project when that fails, and asks nothing once it is written (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { QuitGrace } = await import('../../src/main/quit-grace')
+      const steps: string[] = []
+      const grace = new QuitGrace({
+        depart: () => void steps.push('depart'),
+        halt: () => Promise.resolve(),
+        record: () => Promise.resolve(),
+        calls: { open: () => [], observe: () => () => undefined },
+        unsaved: saveCanvases,
+        show: () => undefined,
+        quit: () => void steps.push('quit'),
+      })
+      await applied(note('n1'))
+      block()
+      // Not tried yet, so nothing is known to have failed.
+      expect(unsavedCanvases()).toEqual([])
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.view).toEqual({ stage: 'asking', restart: false, canvases: [{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }] })
+      expect(JSON.stringify(grace.view)).not.toContain('layout.json')
+      expect(unsavedCanvases()).toHaveLength(1)
+      grace.answer(false)
+      expect(steps).toEqual([])
+
+      removeTestTree(layoutFile())
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.asking).toBe(false)
+      expect(steps).toEqual(['depart'])
+      expect(nodeOf(onDisk(), 'n1')).toBeDefined()
     })
 
     it('projects.remove is refused with the reason while the Layout cannot be written; the Project and its Canvas stay', async () => {

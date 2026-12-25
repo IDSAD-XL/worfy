@@ -73,7 +73,7 @@ function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void
 }
 
 /** The Update side with a ready build, Restarts over `idle`, the wait for a Wave boundary over them, and the service the buttons call. */
-function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?: 'behind'; running?: string } = { offline: false }, projects: () => readonly WaveBoundaryProject[] = () => TOLD) {
+function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?: 'behind'; running?: string } = { offline: false }, projects: () => readonly WaveBoundaryProject[] = () => TOLD, mayLose?: () => Promise<boolean>) {
   const dir = join(scratch, 'update')
   const stateFile = join(dir, 'state.json')
   const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
@@ -108,6 +108,7 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?:
       return () => undefined
     },
     quit: () => quits.push(1),
+    ...(mayLose === undefined ? {} : { mayLose }),
     spawn,
     platform: process.platform === 'win32' ? 'win32' : 'darwin',
   })
@@ -271,6 +272,24 @@ describe('the restart at a Wave boundary', () => {
     expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toEqual(TOLD)
     // One message to the Orchestrator, not a second one.
     expect(update.sent).toHaveLength(1)
+  })
+
+  it('"Restart now" that the person took back over a Canvas that is not saved: the wait asks for its restart again, and nobody is asked then (worfy-polish ticket 472)', async () => {
+    const idle = quietSignal(false)
+    let asked = 0
+    const update = updateAtBoundary(idle, { offline: false }, () => TOLD, () => {
+      asked += 1
+      return Promise.resolve(false)
+    })
+    await update.boundary.check()
+    expect(await update.service.restart('now')).toEqual({ outcome: 'cancelled' })
+    await settle()
+    expect(update.restarts.pending).toBe(true)
+    expect(update.spawned).toEqual([])
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+    expect(asked).toBe(1)
   })
 
   it('a refused "Restart now", and GitHub out of reach for the 3 h: the end tells that reason (worfy-polish ticket 335)', async () => {

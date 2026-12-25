@@ -634,12 +634,28 @@ export class LayoutStore {
    * calls: a part that holds the quit (the shells, the link, the Integrations) quits again, and `will-quit` comes once more.
    */
   flushAll(): void {
+    this.quitWaitLeft = this.writeAll(this.quitWaitLeft)
+  }
+
+  /**
+   * Writes every Layout with unsaved changes now and answers those it could not, as unsaved() does: worfy asks before it
+   * quits or restarts (worfy-polish ticket 472). Waits QUIT_WAIT_MS at most, apart from the waits of the quit itself.
+   */
+  saveAll(): { projectId: string; reason: string }[] {
+    this.writeAll(QUIT_WAIT_MS)
+    return this.unsaved()
+  }
+
+  /** Writes every Layout with unsaved changes; all the waits together take `limit` at most. Answers what is left of it. */
+  private writeAll(limit: number): number {
+    let left = limit
     const wait = (ms: number): void => {
-      const now = Math.min(ms, this.quitWaitLeft)
-      this.quitWaitLeft -= now
+      const now = Math.min(ms, left)
+      left -= now
       if (now > 0) this.sleep(now)
     }
     for (const projectId of this.entries.keys()) this.save(projectId, wait)
+    return left
   }
 
   /**
