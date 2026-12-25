@@ -18,8 +18,10 @@ Source: остатки review 396 и 430 и scan-а Schedules, 2026-12-24 и 202
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления. Для 1: `giveBack`, который не отвечает; который отвечает после предела; который отказывает. Во всех случаях сообщение в очереди одно.
-- [ ] Прежние test-ы Schedules зелёные, старая история читается, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код (в том числе строки 183 и 495).
+- [x] Test-ы на каждый пункт, красные без исправления. Для 1: `giveBack`, который не отвечает; который отвечает после предела; который отказывает. Во всех случаях сообщение в очереди одно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed tests of 9 files exit 0, 27 mutants red · mac - · eafb7a8cfaf69166832eb103ac06421e5e98d3d7
+- [x] Прежние test-ы Schedules зелёные, старая история читается, mutant-ы красные. `docs/features/schedules.md` говорит то же, что код (в том числе строки 183 и 495).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 48 test files of the module exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · eafb7a8cfaf69166832eb103ac06421e5e98d3d7
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
