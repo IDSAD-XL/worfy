@@ -83,7 +83,8 @@ The move is refused before anything is written, with the reason in the form's fo
 - to Silent mode, the [Epic overview](epic-overview.md) keeps unsaved edits that main does not have, sent with **Save**
   and not merged yet included: Silent mode shows none of them. An edit main had after the version it was made on and
   changed since is merged and does not count. The reason gives their number and the first five files: **Save** them and
-  wait for the merge, or **Undo** them; an edit whose file main no longer has shows **Discard edit** instead. The move
+  wait for the merge, or **Undo** them; an edit whose file main no longer has, or whose file is not
+  UTF-8 text, has **Discard edit**. The move
   never deletes them. While the folder is read in place of main the overview shows no such edit, so the reason first names
   the command that brings them back: `git checkout --detach` with `local-green` and the folder on main or a Ticket's
   branch (check the branch out again before the move), `git fetch origin` or `git branch <main> origin/<main>` when no

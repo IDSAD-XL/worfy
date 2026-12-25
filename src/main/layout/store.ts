@@ -49,7 +49,8 @@
 // Operations change the Layout in memory at once; the file is written after a quiet period
 // (LAYOUT_SAVE_DELAY_MS since the last operation) or, while operations keep coming with no quiet
 // period, LAYOUT_SAVE_MAX_DELAY_MS after the first unsaved one; and right away by flush() — the IPC
-// module calls flushAll() when the app quits. The file's path is asked of the list of Projects at
+// module calls flushAll() when the app quits. A restore from the trash is written before it is applied
+// (ApplyOptions.saveFirst). The file's path is asked of the list of Projects at
 // write time, so projects.remove writes the Layout before the Project leaves the list and forgets
 // it after (worfy-windows ticket 31).
 import { randomUUID } from 'node:crypto'
@@ -62,7 +63,8 @@ import { shownOnCanvas } from '../../shared/layout/derived'
 import { EMPTY_LAYOUT, isArchived, layoutOpSchema, layoutSchema, replacesUnseen, type Layout, type LayoutNode, type LayoutOp, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { appNow } from '../clock'
 import { projectStore } from '../projects/store'
-import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { readJsonFile, writeJsonFile, type WriteOptions } from '../storage/json-file'
+import { moveWhenFree } from '../storage/move'
 import { upgradeLayout, upgradeMessages } from './upgrade'
 
 /** How long the Layout must stay unchanged before it is written. */
@@ -89,8 +91,8 @@ export interface LayoutChange extends LayoutState {
 }
 
 export interface LayoutStoreOptions {
-  /** Writes a Layout to its file; tests pass a recorder. */
-  write?: (file: string, layout: Layout) => void
+  /** Writes a Layout to its file; tests pass a recorder. `rename` as in WriteOptions. */
+  write?: (file: string, layout: Layout, rename?: WriteOptions['rename']) => void
   delayMs?: number
   maxDelayMs?: number
   /** The clock of `touchedAt` and of an archive's `at`: main's (appNow, src/main/clock.ts) by default; tests pass their own. */
@@ -107,7 +109,7 @@ interface Entry {
   dirty: boolean
 }
 
-const writeLayoutFile = (file: string, layout: Layout): void => writeJsonFile(file, layoutSchema, layout)
+const writeLayoutFile = (file: string, layout: Layout, rename?: WriteOptions['rename']): void => writeJsonFile(file, layoutSchema, layout, { rename })
 
 /**
  * The Node at `index` of `nodes`, put where it keeps the gap from every other Node on the plane
@@ -309,6 +311,11 @@ export type BrowserKeeper = (projectId: string, nodeId: string) => boolean
 export interface ApplyOptions {
   /** The operation takes a Node off only to put it back at once (see apply): its Session stays, with its Browsers. */
   sessionStays?: boolean
+  /**
+   * layout.json is written before the operation counts: when it cannot be, apply() throws, nothing has changed and no
+   * listener is told. For an operation whose only other copy goes once it is applied (a restore from the trash).
+   */
+  saveFirst?: boolean
 }
 /** Asks the pages of Browsers `nodeIds` whether they hold unsaved changes; resolves once they answered. */
 export type BrowserAsker = (projectId: string, nodeIds: readonly string[]) => Promise<void>
@@ -351,7 +358,7 @@ export class LayoutStore {
   private readonly forgottenRevisions = new Map<string, number>()
   private readonly listeners = new Set<(change: LayoutChange) => void>()
   private readonly readers = new Set<(projectId: string) => void>()
-  private readonly write: (file: string, layout: Layout) => void
+  private readonly write: NonNullable<LayoutStoreOptions['write']>
   private readonly delayMs: number
   private readonly maxDelayMs: number
   private readonly now: () => number
@@ -435,10 +442,24 @@ export class LayoutStore {
     const now = this.now()
     const after = applyOp(entry.layout, parsed.data, now)
     const { layout, sessionsLeft } = options.sessionStays === true ? { layout: after, sessionsLeft: [] } : leaveWithSessions(entry.layout, after, parsed.data, (nodeId) => this.keepsBrowser(projectId, nodeId))
-    entry.layout = touch(layout, touchedBy(parsed.data, screen), now)
+    const next = touch(layout, touchedBy(parsed.data, screen), now)
+    if (options.saveFirst === true) {
+      try {
+        // No later write tries again, as after a failed flush: a file busy for a moment on Windows is waited out here.
+        this.write(this.file(projectId), next, (from, to) => moveWhenFree(from, to))
+      } catch (error) {
+        throw new Error(`The Canvas could not be saved, so nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      }
+    }
+    entry.layout = next
     entry.revision += 1
-    entry.dirty = true
-    this.schedule(projectId, entry)
+    if (options.saveFirst === true) {
+      LayoutStore.stopTimers(entry)
+      entry.dirty = false
+    } else {
+      entry.dirty = true
+      this.schedule(projectId, entry)
+    }
 
     const state = { projectId, layout: entry.layout, revision: entry.revision }
     // The texts a Note's new one could replace were for the check alone.

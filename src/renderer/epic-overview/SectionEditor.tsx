@@ -19,7 +19,7 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicRead } from '../../shared/ipc/epic'
-import type { EpicFile, EpicSaveAnswer } from '../../shared/ipc/epic-edit'
+import { NOT_UTF8, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { findSection, sectionText } from '../../shared/workflow/section-edit'
 import { invoke } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
@@ -103,6 +103,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const edited = useEditedSections((store) => store.byPath[file.path])
   const busy = useRef(false)
   const done = useRef<HTMLButtonElement>(null)
+  const undoButton = useRef<HTMLButtonElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const focusEdit = useRef<string | null>(null)
   const givenNow = useRef(given)
@@ -122,6 +123,11 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const name = fileName(file.path)
   const writable = target !== null && readOnly === null && file.readOnly === null && file.version !== null
   const full = target?.mode === 'full'
+  // Also of a file that is not UTF-8 text: an edit an earlier worfy kept of it is taken away so.
+  const undoable = target !== null && readOnly === null && file.version !== null && file.undo
+  const notUtf8 = file.readOnly === NOT_UTF8
+  // «Undo» goes back ten edits; an edit «Save» never sends needs a way out whatever their number.
+  const discardable = undoable && full && notUtf8 && file.pending != null
   const keep = (next: EpicFile) => {
     setLocal({ from: givenNow.current, file: next })
     fileRead(file.path, next)
@@ -172,12 +178,13 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     setError(reason)
   }
 
-  const undo = async () => {
+  /** «Undo», and «Discard edit» of a file that is not UTF-8 text. */
+  const takeBack = async (channel: 'epic.undo' | 'epic.discard') => {
     if (target === null || file.version === null || busy.current) return
     busy.current = true
-    const result = await invoke('epic.undo', { projectId: target.projectId, epic: target.epic, path: file.path, version: file.version })
+    const result = await invoke(channel, { projectId: target.projectId, epic: target.epic, path: file.path, version: file.version })
     if (!result.ok) {
-      const reason = failureReason('epic.undo', result.error)
+      const reason = failureReason(channel, result.error)
       // Another window's edit is newer: shown now, so the next «Undo» is of what the person sees.
       const now = isStale(reason) ? await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path }) : null
       busy.current = false
@@ -192,6 +199,8 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     keep(result.value)
     forgetEdited(file.path)
     setError(null)
+    // «Discard edit» goes with the edit; the focus stays on the way back.
+    if (channel === 'epic.discard') undoButton.current?.focus()
     target.onEdited()
   }
 
@@ -227,16 +236,22 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   }
   return (
     <div className="w-eo-ed" ref={root}>
-      {(full && file.pending != null) || (writable && file.undo) ? (
+      {(full && file.pending != null) || undoable || notUtf8 ? (
         <div className="w-eo-ed__file">
           {full && file.pending != null ? (
             <span className="w-eo-ed__note" data-testid="epic-file-pending">
               {file.pending.gone === true ? `main has no ${name} any more: your edit is kept in worfy` : file.pending.main === null ? `${name} has an unsaved edit` : `main changed ${name} after your edit: nothing is overwritten`}
             </span>
           ) : null}
-          {writable && file.undo ? (
-            <button type="button" className="w-eo-ed__button" aria-label={`Undo the last edit of ${name}`} onClick={() => void undo()}>
+          {notUtf8 ? <span className="w-eo-ed__note">{`${name} is read only: ${NOT_UTF8}`}</span> : null}
+          {undoable ? (
+            <button type="button" ref={undoButton} className="w-eo-ed__button" aria-label={`Undo the last edit of ${name}`} onClick={() => void takeBack('epic.undo')}>
               Undo
+            </button>
+          ) : null}
+          {discardable ? (
+            <button type="button" className="w-eo-ed__button" aria-label={`Discard edit of ${name}`} onClick={() => void takeBack('epic.discard')}>
+              Discard edit
             </button>
           ) : null}
         </div>
@@ -336,34 +351,39 @@ function saveWords(answer: EpicSaveAnswer): string {
             : 'Nothing to save'
   const conflicts = answer.conflicts.length === 0 ? '' : `; main changed ${answer.conflicts.join(', ')} after your edit: not sent`
   const dropped = answer.dropped.length === 0 ? '' : `; main already has ${answer.dropped.join(', ')}`
-  return head + conflicts + dropped
+  const lossy = answer.notUtf8 === undefined ? '' : `; ${answer.notUtf8.join(', ')} ${answer.notUtf8.length === 1 ? 'is' : 'are'} not UTF-8 text: not sent`
+  return head + conflicts + dropped + lossy
 }
 
 /**
  * «Save» of the header in Full mode: the count of the edits it would send, and what the last Save did. An edit whose file
  * main changed or no longer has is not sent, so it is not counted. With only the first kind left «Save» still works: it
- * takes away an edit main carried before it changed the file again. With only the second it is inactive (GoneEdits.tsx).
+ * takes away an edit main carried before it changed the file again. With only the second it is inactive (GoneEdits.tsx), and
+ * so it is with only edits of files that are not UTF-8 text. Edits sent already go once more on «Send again» alone: their
+ * message may have been taken off the Orchestrator's queue.
  */
 export function SaveEdits({ edits }: { edits: EpicRead['edits'] }) {
   const target = useContext(EditContext)
   const readOnly = useReadOnly()
-  const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null)
+  const [status, setStatus] = useState<{ text: string; failed: boolean; already?: boolean } | null>(null)
   const busy = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
   if (target === null || target.mode !== 'full' || readOnly !== null) return null
-  const save = async () => {
+  const save = async (again = false) => {
     if (busy.current) return
     busy.current = true
-    const result = await invoke('epic.save', { projectId: target.projectId })
+    const result = await invoke('epic.save', { projectId: target.projectId, ...(again ? { again } : {}) })
     busy.current = false
-    setStatus(result.ok ? { text: saveWords(result.value), failed: false } : { text: `Save failed: ${failureReason('epic.save', result.error)}`, failed: true })
+    setStatus(result.ok ? { text: saveWords(result.value), failed: false, already: result.value.kind === 'already' } : { text: `Save failed: ${failureReason('epic.save', result.error)}`, failed: true })
     target.onEdited()
   }
-  const count = edits.filter((each) => !each.conflict).length
-  const useless = edits.every((each) => each.gone === true)
+  const count = edits.filter((each) => !each.conflict && each.notUtf8 !== true).length
+  const useless = edits.every((each) => each.gone === true || each.notUtf8 === true)
   return (
     <>
       {edits.length > 0 ? (
         <Button
+          ref={button}
           variant="primary"
           className="w-eo-ed__save"
           aria-disabled={useless}
@@ -372,7 +392,9 @@ export function SaveEdits({ edits }: { edits: EpicRead['edits'] }) {
             count > 0
               ? 'Hand the unsaved edits to the Orchestrator: it commits them to a branch from main and opens a docs PR'
               : useless
-                ? 'Nothing to send: main no longer has the files of the edits below'
+                ? edits.some((each) => each.notUtf8 === true)
+                  ? 'Nothing to send: main no longer has the files of the edits, or they are not UTF-8 text'
+                  : 'Nothing to send: main no longer has the files of the edits below'
                 : 'Nothing to send: main changed the files after the edits. Save takes away the edits main already has'
           }
           onClick={() => void save()}
@@ -389,6 +411,18 @@ export function SaveEdits({ edits }: { edits: EpicRead['edits'] }) {
         <span className={status.failed ? 'w-eo-ed__error' : 'w-eo-ed__note'} role={status.failed ? 'alert' : 'status'} data-testid="epic-overview-save-status">
           {status.text}
         </span>
+      ) : null}
+      {status?.already === true && count > 0 ? (
+        <Button
+          title="Send the same edits once more: their message was taken off the Orchestrator's queue, or its docs PR was not made"
+          onClick={() => {
+            // This button goes with the answer; the focus stays in the header.
+            button.current?.focus()
+            void save(true)
+          }}
+        >
+          Send again
+        </Button>
       ) : null}
     </>
   )

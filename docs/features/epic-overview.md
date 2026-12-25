@@ -123,9 +123,12 @@ the text as `Your text`. It is kept in the window only, not across a restart of 
   section shows `not in main yet`, the file `<name> has an unsaved edit`, and the header has **Save** with the number of
   unsaved edits of the Project it would send. **Save** hands them to the Orchestrator, which commits them to a branch from main and
   opens a docs PR, and a line says what was sent: `Sent N files to the Orchestrator for a docs PR`, `These edits were
-  sent to the Orchestrator already`, or `Autopilot runs the Orchestrator: nothing was sent`. When main changed the file
+  sent to the Orchestrator already`, or `Autopilot runs the Orchestrator: nothing was sent`. The same edits go once more
+  only on **Send again**, which stands beside the second answer: for a message taken off the Orchestrator's queue, or a
+  docs PR that was not made. When main changed the file
   after the edit, the sections that differ are shown side by side, `Your edit, not in main yet` and `main now`, nothing
-  is overwritten, and **Save** does not send or count that file; it takes the edit away when main had its text meanwhile. When
+  is overwritten, and **Save** does not send or count that file; it takes the edit away when main had its text after the
+  version the edit was made on (the last time main had that version, so a docs PR merged and reverted before the edit does not count). When
   main no longer has the file (a Ticket renamed or deleted
   before **Save**), no tab shows it, so the edit stands over the tabs of every Epic's overview of the Project: which file
   it was, **Show text**, **Copy text** and **Discard edit**. worfy neither moves such an edit to the new name nor drops it
@@ -154,7 +157,10 @@ the text as `Your text`. It is kept in the window only, not across a restart of 
   writes them;
 - product code: a file outside the Epic folder that is not `.md`, `.markdown` or `.txt`; code changes through a Ticket,
   with its tests and the gate;
-- a file not in UTF-8, since worfy keeps the encoding of a file it writes;
+- a file not in UTF-8, since worfy keeps the encoding of a file it writes, in both modes: `<name> is read only: not UTF-8
+  text: worfy keeps the encoding of a file it writes`. An unsaved edit an earlier worfy kept of such a file stays, is not
+  counted and not sent by **Save**, which names the file, and **Undo** or
+  **Discard edit** takes it away: the second one whole, however many edits it had;
 - in Silent mode, a file inside a repository of the Project;
 - in Full mode, every file while the main branch does not resolve;
 - text and code materials, which are shown read only.
@@ -205,8 +211,8 @@ refused, and from a commit a symbolic link is not a file. `ADR-NNNN` is found as
   because `bin/ticket` and the agents write these files too. The write goes through a temporary file in the same folder
   and a rename, as `bin/ticket` does, and the version is checked once more just before the rename. That narrows the race
   with `bin/ticket` but does not close it: worfy takes no lock.
-- **Both modes.** The version before each edit or write is kept in the data folder, so **Undo** works without git. A
-  write keeps the file's line endings (CRLF when it has them) and a BOM at its start; the header of a Ticket is never
+- **Both modes.** The version before each edit or write is kept in the data folder, so **Undo** works without git. An
+  edit keeps the file's line endings (CRLF when it has them) and a BOM at its start; the header of a Ticket is never
   part of the section an edit replaces.
 
 ### Implementation

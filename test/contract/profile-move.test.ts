@@ -883,6 +883,26 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
       expect((await toSilent()).reason).toContain('or Undo them (Discard edit where main no longer has the file), then move the files')
     })
 
+    it('an edit of a file that is not UTF-8 text cannot be sent: the reason names Discard edit (worfy-polish ticket 445)', async () => {
+      const latin1 = Buffer.from('# Caf\xe9\n\n## Open\n\nNothing.\n', 'latin1')
+      writeFileSync(join(repo, 'notes.md'), latin1)
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'notes in Latin-1')
+      git(repo, 'push', '-q', 'origin', 'HEAD:main')
+      const base = execFileSync('git', ['rev-parse', 'HEAD:notes.md'], { cwd: repo, encoding: 'utf8' }).trim()
+      const at = '2026-12-25T00:00:00.000Z'
+      const damaged = { path: join(repo, 'notes.md'), repoPath: 'notes.md', base, text: latin1.toString('utf8').replace('Nothing.', 'Mine.'), at }
+      const whole = { path: join(repo, TICKET_ONE), repoPath: TICKET_ONE, base: blob(first), text: second, at }
+      const { toSilent } = await app()
+      writeFileSync(join(own(), 'epic-edits.json'), JSON.stringify({ edits: [damaged], kept: [] }))
+      expect((await toSilent()).reason).toContain('notes.md. The Epic overview shows it. Press Discard edit there, then move the files')
+      writeFileSync(join(own(), 'epic-edits.json'), JSON.stringify({ edits: [damaged, whole], kept: [] }))
+      expect((await toSilent()).reason).toContain('or Undo them (Discard edit where the file is not UTF-8 text), then move the files')
+      const lost = { ...whole, path: join(repo, 'gone.md'), repoPath: 'gone.md' }
+      writeFileSync(join(own(), 'epic-edits.json'), JSON.stringify({ edits: [damaged, whole, lost], kept: [] }))
+      expect((await toSilent()).reason).toContain('or Undo them (Discard edit where main no longer has the file or it is not UTF-8 text), then move the files')
+    })
+
     it('local-green on a Ticket branch: what the branch or main carries is not counted; Silent mode and Tickets outside git count nothing', async () => {
       writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
       const { editsNotInMain } = await import('../../src/main/ipc/epic-edit')

@@ -24,7 +24,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { session } from 'electron'
 import { EPIC_PDF_MAX, EPIC_PICTURE_MAX, epicChanged, epicImage, epicMaterial, epicPdfClose, epicPdfOpen, epicRead, epicUnwatch, epicWatch, pictureTypeOf, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
-import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
+import { NOT_UTF8, type EditVersion, type EpicFile } from '../../shared/ipc/epic-edit'
 import { readEpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { epicOverview, type OverviewSource, type OverviewTicketFacts, type TicketFile } from '../../shared/workflow/epic-overview'
 import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
@@ -35,6 +35,7 @@ import { installPdfViewers, PdfViewers } from '../epic/pdf-viewer'
 import { PROTOTYPE_FILE_LIMIT_BYTES, type MaterialPrototype } from '../results/prototype-pages'
 import { isPrototypeFile } from '../../shared/results/rules'
 import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
+import { blobId } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
@@ -229,7 +230,7 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps, dataD
     if (ticket !== undefined) ticket.text = edit.text
   }
   const specFile = files.spec === null ? null : stateOf(await fileOf(reading, epic, specPath, deps.git, dataDir))
-  const edits = unsaved.map(({ edit, conflict, gone }) => ({ path: edit.path, shown: slashed(reading.places.workflowFolder, edit.path), conflict, ...(gone ? { gone } : {}) }))
+  const edits = unsaved.map(({ edit, conflict, gone, notUtf8 }) => ({ path: edit.path, shown: slashed(reading.places.workflowFolder, edit.path), conflict, ...(gone ? { gone } : {}), ...(notUtf8 ? { notUtf8 } : {}) }))
 
   const sources: MaterialSource[] = [
     ...(files.spec === null ? [] : [{ path: paths.join(epicDir, 'spec.md'), text: files.spec }]),
@@ -254,9 +255,10 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps, dataD
 
 /**
  * The unsaved edits of the Project that main does not have yet, Full mode only: each with `conflict` when main changed
- * the file after the edit's version, and `gone` when it no longer has it.
+ * the file after the edit's version, `gone` when it no longer has it, and `notUtf8` when the file it was made on is not
+ * UTF-8 text (an edit an earlier worfy kept; «Save» does not send it).
  */
-async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner | undefined): Promise<{ edit: StoredEdit; conflict: boolean; gone: boolean }[]> {
+async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner | undefined): Promise<{ edit: StoredEdit; conflict: boolean; gone: boolean; notUtf8: boolean }[]> {
   const { ref } = reading
   if (ref === null) return []
   const edits = readEpicEdits(dataDir).edits.flatMap((edit) => {
@@ -270,7 +272,7 @@ async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner
   )
   return edits.flatMap(({ edit, rel }) => {
     const main = mains.get(rel)
-    return main !== undefined && main.text === edit.text ? [] : [{ edit, conflict: main === undefined || main.blob !== edit.base, gone: main === undefined }]
+    return main !== undefined && main.text === edit.text ? [] : [{ edit, conflict: main === undefined || main.blob !== edit.base, gone: main === undefined, notUtf8: main !== undefined && main.blob === edit.base && !main.utf8 }]
   })
 }
 
@@ -302,6 +304,7 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
     if (main === null && edit === null) throw new Error(notInMain(path))
     if (main !== null && looksBinary(main.text)) throw new Error(`${path} is not a text file`)
     const readOnly = readOnlyReason(reading, epic, resolved)
+    // Undo stays with a file that is not UTF-8 text: it takes away an edit an earlier worfy kept of it.
     return { path: resolved, ...overMain(main, edit, readOnly), undo: readOnly === null && kept.kept.some((each) => each.mode === 'full' && each.path === resolved) }
   }
   if (reading.allowed.length === 0) throw outside()
@@ -312,7 +315,7 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
   const bytes = await readFile(real)
   const text = bytes.toString('utf8')
   if (looksBinary(text)) throw new Error(`${path} is not a text file`)
-  const readOnly = readOnlyReason(reading, epic, real) ?? (decodeText(bytes) === null ? 'not UTF-8 text: worfy keeps the encoding of a file it writes' : null)
+  const readOnly = readOnlyReason(reading, epic, real) ?? (decodeText(bytes) === null ? NOT_UTF8 : null)
   return {
     path: real,
     text,
@@ -329,7 +332,12 @@ export const notInMain = (path: string): string => `${path} is no file of the ma
 export interface MainFile {
   text: string
   blob: string
+  /** False when its bytes are no UTF-8: `text` was read with loss, and is not the file. */
+  utf8: boolean
 }
+
+/** Whether `text`, decoded from the bytes of `blob`, is those bytes: false when they are no UTF-8. */
+export const isWhole = (text: string, blob: string): boolean => blobId(text, blob) === blob
 
 /** The text and the blob of each of `rels` (paths in the repository) in the commit read; a path that is no file of it, or too large, is left out. */
 export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefGitRunner | undefined): Promise<Map<string, MainFile>> {
@@ -342,7 +350,7 @@ export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefG
     const oid = tab === -1 ? undefined : record.slice(0, tab).split(' ')[2]
     const rel = record.slice(tab + 1)
     const text = texts.get(rel)
-    if (oid !== undefined && text !== undefined) found.set(rel, { text, blob: oid })
+    if (oid !== undefined && text !== undefined) found.set(rel, { text, blob: oid, utf8: isWhole(text, oid) })
   }
   return found
 }
@@ -353,19 +361,21 @@ export const editMark = (edit: Pick<StoredEdit, 'text'> | null): string | null =
 /**
  * What the overview shows of a file of main with the unsaved edit kept for it: the edit, marked, when main does not
  * have its text yet; main's text otherwise (an edit main now has is no longer unsaved). `main` is null when main no
- * longer has the file: the edit is shown as `gone`, and without one there is nothing to show or to edit.
+ * longer has the file: the edit is shown as `gone`, and without one there is nothing to show or to edit. A file that is
+ * not UTF-8 text is read only, with its version for Undo.
  */
 export function overMain(main: MainFile | null, edit: StoredEdit | null, readOnly: string | null): Pick<EpicFile, 'text' | 'version' | 'pending' | 'readOnly'> {
+  const reason = readOnly ?? (main !== null && !main.utf8 ? NOT_UTF8 : null)
   if (edit !== null && edit.text !== main?.text) {
     return {
       text: edit.text,
       version: readOnly === null ? { kind: 'main', blob: edit.base, edit: editMark(edit) } : null,
-      readOnly,
-      pending: main === null ? { base: edit.base, main: null, gone: true } : { base: edit.base, main: edit.base === main.blob ? null : main },
+      readOnly: reason,
+      pending: main === null ? { base: edit.base, main: null, gone: true } : { base: edit.base, main: edit.base === main.blob ? null : { text: main.text, blob: main.blob } },
     }
   }
   if (main === null) return { text: '', version: null, readOnly: readOnly ?? 'the main branch has no such file any more', pending: null }
-  return { text: main.text, version: readOnly === null ? { kind: 'main', blob: main.blob, edit: null } : null, readOnly, pending: null }
+  return { text: main.text, version: readOnly === null ? { kind: 'main', blob: main.blob, edit: null } : null, readOnly: reason, pending: null }
 }
 
 /** What the editor needs of a file, without its text. */

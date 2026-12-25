@@ -17,7 +17,8 @@
 //   every file git status gives, and a line that says so.
 // - The message ends with the commands that bring the Project's folder to main after the merge (checkoutSteps). The
 //   Orchestrator runs them: worfy itself writes nothing into the repository (ADR-0005).
-// - The same changes signalled twice — the same files with the same contents — make one message, not two.
+// - The same changes signalled twice — the same files with the same contents — make one message, not two, unless the
+//   signal says `again`: the owner's word that the first message came to nothing (taken off the queue, no docs PR).
 // - Silent mode: the files live in `<Workflow folder>/product/`, outside git; nothing to save, no message.
 // - While Autopilot runs the Orchestrator, nothing is sent: the message would land in a run's Session.
 // - «Save» of the Epic overview (worfy-epic-overview ticket 11; ADR-0123, point 5) extends the message past
@@ -53,6 +54,12 @@ export interface SaveSignalDeps {
   send(projectId: string, text: string): Promise<void>
   /** Reads a file of the Project for the fingerprint of the changes; fs by default. */
   read?(path: string): Promise<Buffer>
+}
+
+/** How a save is asked for. */
+export interface SaveAsk {
+  /** Send the same changes once more, though they were sent already. */
+  again?: boolean | undefined
 }
 
 /** One changed file under docs/product, by git's status; against the main branch once compared with it. */
@@ -316,7 +323,7 @@ export function saveAnswer(outcome: SaveOutcome): string {
       return outcome.older.length === 0 ? asked : `${asked} Older than main, not asked to be saved: ${outcome.older.map((file) => file.path).join(', ')}.`
     }
     case 'already':
-      return 'The Orchestrator was already asked to save these changes; nothing new to save.'
+      return 'The Orchestrator was already asked to save these changes; nothing was sent again. If the owner says that message was taken off the Orchestrator\'s queue or its docs PR was not made, call product_save with again: true to send it once more.'
     case 'nothing':
       return 'nothing to save'
     case 'silent':
@@ -431,16 +438,16 @@ export class SaveSignal {
   constructor(private readonly deps: SaveSignalDeps) {}
 
   /** Checks the Project's docs/product and asks its Orchestrator to save the changes; never rejects. */
-  signal(projectId: string): Promise<SaveOutcome> {
-    return this.serially(projectId, () => this.once(projectId))
+  signal(projectId: string, ask: SaveAsk = {}): Promise<SaveOutcome> {
+    return this.serially(projectId, () => this.once(projectId, ask))
   }
 
   /**
    * «Save» of the Epic overview: one message with the edits to commit and those main changed since, through the same
-   * send; none without an edit to commit, while Autopilot runs, or when the same edits were sent already. Rejects when
-   * the send does.
+   * send; none without an edit to commit, while Autopilot runs, or when the same edits were sent already and `ask` does
+   * not say `again`. Rejects when the send does.
    */
-  saveOverview(projectId: string, save: OverviewSave): Promise<OverviewSaveOutcome> {
+  saveOverview(projectId: string, save: OverviewSave, ask: SaveAsk = {}): Promise<OverviewSaveOutcome> {
     return this.serially(projectId, async () => {
       const files = save.edits.map((edit) => edit.path)
       const conflicts = save.conflicts.map((each) => each.path)
@@ -452,7 +459,7 @@ export class SaveSignal {
       const print = createHash('sha256')
         .update(JSON.stringify([save.edits, save.conflicts]))
         .digest('hex')
-      if (this.sentEdits.get(projectId) === print) return { kind: 'already', files, conflicts }
+      if (ask.again !== true && this.sentEdits.get(projectId) === print) return { kind: 'already', files, conflicts }
       if (await this.deps.unattended(projectId)) return { kind: 'autopilot', files, conflicts }
       await this.deps.send(projectId, overviewSaveMessage(save))
       this.sentEdits.set(projectId, print)
@@ -472,7 +479,7 @@ export class SaveSignal {
     return next
   }
 
-  private async once(projectId: string): Promise<SaveOutcome> {
+  private async once(projectId: string, ask: SaveAsk): Promise<SaveOutcome> {
     try {
       const root = await this.deps.projectRoot(projectId)
       const layout = await this.deps.layout(root)
@@ -487,7 +494,7 @@ export class SaveSignal {
         return { kind: 'nothing' }
       }
       const print = `${await this.fingerprint(root, files)} ${await this.fingerprint(root, older)}`
-      if (this.sent.get(projectId) === print) return { kind: 'already', files }
+      if (ask.again !== true && this.sent.get(projectId) === print) return { kind: 'already', files }
       if (await this.deps.unattended(projectId)) return { kind: 'autopilot' }
       const topics = changedTopics(files)
       await this.deps.send(projectId, saveMessage(compared, topics))
