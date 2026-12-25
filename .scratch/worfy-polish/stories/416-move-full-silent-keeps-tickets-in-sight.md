@@ -94,23 +94,29 @@ Code: `src/main/ipc/profile-edit.ts:456-470` · key lines: 463, 468
 
 ## 5. Какая правка обзора держит перенос
 
-Code: `src/main/ipc/epic-edit.ts:248-265` · key lines: 249, 254, 262
+Code: `src/main/ipc/epic-edit.ts:253-276` · key lines: 254, 260, 273
 
 ```ts
   const main = mainBranchName(layout.mainBranch)
   const names = local ? [`refs/heads/${main}`, 'HEAD'] : ['HEAD']
   const refs = source.kind === 'ref' ? [source] : await commitsOf(layout.root, names)
   const gone = new Set<StoredEdit>()
+  const lossy = new Set<StoredEdit>()
   for (const [index, ref] of refs.entries()) {
     const { mains, carried } = await againstMain(ref, edits, undefined)
     edits = edits.filter((edit) => !carried(edit))
-    if (index === 0) for (const edit of edits) if (!mains.has(edit.repoPath)) gone.add(edit)
+    if (index > 0) continue
+    for (const edit of edits) {
+      const file = mains.get(edit.repoPath)
+      if (file === undefined) gone.add(edit)
+      else if (!file.utf8) lossy.add(edit)
+    }
   }
   // Leaves every file as it is; worfy then reads the local main (main-ref.ts).
   const leave = 'git checkout --detach'
   const bring = layout.finish === 'local-green' ? `git branch ${main} origin/${main}` : 'git fetch origin'
   return {
-    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit) })),
+    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit), ...(lossy.has(edit) ? { notUtf8: true as const } : {}) })),
     showWith: source.kind === 'ref' ? null : local ? leave : bring,
     offBranch: local,
   }
