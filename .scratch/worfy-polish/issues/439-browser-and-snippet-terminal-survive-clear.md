@@ -20,9 +20,9 @@ Source: глубокий review терминала, MCP и Browser, 2026-12-25 (
 
 ## Готово, когда
 
-- [ ] Test-ы на пункты 1 и 2, красные без исправления; также два `/clear` подряд, `/clear` посреди вызова Browser, resume старой беседы в другой Node.
+- [x] Test-ы на пункты 1 и 2, красные без исправления; также два `/clear` подряд, `/clear` посреди вызова Browser, resume старой беседы в другой Node.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/session-clear-carries.test.ts test/contract/browser-lifecycle.test.ts test/contract/terminal-snippet.test.ts test/unit/snippet-terminal.test.tsx` exit 0; without the fix the 6 tests of session-clear-carries are red, exit 1 · mac - · 57cb71fa4d607213e8a835b7146d8602b1eef65a
-- [ ] Прежние test-ы Browser, Layout и терминалов зелёные, mutant-ы красные. `docs/features/browser.md`, `terminal.md`, `sessions.md` говорят то же, что код.
+- [x] Прежние test-ы Browser, Layout и терминалов зелёные, mutant-ы красные. `docs/features/browser.md`, `terminal.md`, `sessions.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 88 test files of Browser, Layout, terminals, Sessions and Orchestrator: the 3 red ones exit 0 when run again alone, one of them after its key check was updated; 15 mutants red; the three pages read against the code · mac - · 57cb71fa4d607213e8a835b7146d8602b1eef65a
 - [ ] CI PR-а зелёный.
 

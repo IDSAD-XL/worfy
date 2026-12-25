@@ -21,11 +21,11 @@ Test не даёт gh и git дойти до github.com.
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; для 2 также: timeout дважды подряд, Profile без поля, Project без Profile, смена аккаунта человеком.
+- [x] Test-ы на каждый пункт, красные без исправления; для 2 также: timeout дважды подряд, Profile без поля, Project без Profile, смена аккаунта человеком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs pr-inbox.test pr-inbox-send github-prs gate-queue github-account-unread pr-inbox-notices draft-thread pr-search-view --repeats 9` exit 0; red without the fix · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/draft-thread.test.tsx --repeats 9` exit 0; 7 of 48 red on the code of round 1, 10 mutants red · mac - · 0d9563d5a1f3811f52d5ae9ae38156208ecb63e3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/draft-thread.test.tsx --repeats 9` exit 0; 5 of 52 red on the code of round 2 · mac - · 187b15900651a6e8f5ff3bced28ef37fef147d8b
-- [ ] Прежние test-ы PR inbox, уведомлений и ответов зелёные, mutant-ы красные. `docs/features` о PR inbox говорит то же, что код.
+- [x] Прежние test-ы PR inbox, уведомлений и ответов зелёные, mutant-ы красные. `docs/features` о PR inbox говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 111 test files of the touched modules exit 0; 23 mutants red · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
 - [ ] CI PR-а зелёный.
 

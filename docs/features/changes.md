@@ -101,6 +101,10 @@ other file on the Machine, is never read through it.
 No read writes into the repository: not the index, not a ref, not an object, not a lock file. Changes never fetches,
 stages, stashes or refreshes the index; what `origin` has is what the last fetch left.
 
+One exception is git's own. In a partial clone (`git clone --filter=…`) git downloads the contents of a file it does not
+have yet when a diff needs them. Git then adds objects to `.git/objects`; no branch, no index and no file changes. Without
+a network such a file shows git's error.
+
 #### On a Linked machine
 
 A Linked machine reads the changes of a Project on this Machine, with read-only access too: git runs on the Machine

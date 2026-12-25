@@ -1,5 +1,6 @@
-/* A write action on a read-only screen (read-only.ts): visibly inactive, the tooltip says why. */
-[data-read-only] {
+/* A write action on a read-only screen (read-only.ts): visibly inactive, the tooltip says why. Not a view that says
+   "true" or "false" of itself (Review mode, a Session read only): its text is there to be read. */
+[data-read-only=''] {
   opacity: 0.5;
 }
 

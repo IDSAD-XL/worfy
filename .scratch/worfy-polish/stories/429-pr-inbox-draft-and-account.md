@@ -118,7 +118,7 @@ Code: `src/main/ipc/pr-inbox.ts:57-67` · key lines: 61, 63
 
 ## 7. Удалённый Project не помнит уведомлений
 
-Code: `src/main/notify.ts:763-765` · key lines: 764
+Code: `src/main/notify.ts:770-772` · key lines: 771
 
 ```ts
   keep(listed: readonly { id: string }[]): void {

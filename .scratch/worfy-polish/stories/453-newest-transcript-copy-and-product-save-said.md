@@ -90,7 +90,7 @@ Code: `src/main/flight-recorder/transcripts.ts:476-477` · key lines: 477
 
 ## 6. Ответ просьбы о сохранении доходит до человека
 
-Code: `src/main/agent/app-node-sessions.ts:92-99` · key lines: 93, 94, 98
+Code: `src/main/agent/app-node-sessions.ts:93-100` · key lines: 94, 95, 99
 
 ```ts
 async function saveOfEnded(projectId: string): Promise<void> {
@@ -158,4 +158,4 @@ Session в двух каталогах одной папки Claude Code, ког
 
 ### 3. Почему после Close, когда просьба ушла, человек ничего не видит?
 Ответ: для такого ответа `unsentAnswer` даёт null, и функция выходит раньше log-а и события.
-Строки: `src/main/agent/app-node-sessions.ts:93-94`
+Строки: `src/main/agent/app-node-sessions.ts:94-95`

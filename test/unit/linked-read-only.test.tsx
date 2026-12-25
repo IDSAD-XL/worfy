@@ -6,6 +6,8 @@
 // The window is on Linked machine M (`?machine=` in its address). The read-only level comes the way
 // it comes in the app: `linked.state` from this Machine's main, the Machine's name from `link.state`.
 // Nothing here replaces useReadOnly(): a hook that always answered "full access" turns these red.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -842,5 +844,20 @@ describe('the selection toolbar, the Command palette and Focus mode', () => {
     expect(screen.getByTestId('terminal-node')).toBeTruthy()
     expect(terminal.mounted).toBeGreaterThan(0)
     expect(screen.queryByTestId('terminal-node-read-only')).toBeNull()
+  })
+})
+
+// worfy-polish ticket 439: the selector without a value also dimmed Review mode and a Session read only, whose roots say
+// "true" or "false" of themselves.
+describe('the look of an inactive write action', () => {
+  it('is of the action alone, not of a view that names its own state', () => {
+    const css = readFileSync(join(__dirname, '../../src/renderer/projects/read-only.css'), 'utf8')
+    const dimmed = /^([^\s/{]+) \{\s*opacity: 0\.5;/mu.exec(css)?.[1]
+    const holds = (value: string): boolean => {
+      const element = document.createElement('div')
+      element.setAttribute('data-read-only', value)
+      return element.matches(dimmed ?? 'no-rule')
+    }
+    expect([holds(''), holds('true'), holds('false')]).toEqual([true, false, false])
   })
 })

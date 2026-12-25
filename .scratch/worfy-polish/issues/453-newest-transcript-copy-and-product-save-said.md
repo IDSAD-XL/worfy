@@ -17,9 +17,9 @@ Source: глубокий review личных файлов, 2026-12-25 (Opus; Fab
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления: для 1 две папки-fixture с одним sessionId, вторая копия новее и длиннее на сообщение (`transcriptPath`, поиск, Subagent-ы); для 2 `SaveSignal`, у которого отправка отклоняется, и случай Autopilot.
+- [x] Test-ы на каждый пункт, красные без исправления: для 1 две папки-fixture с одним sessionId, вторая копия новее и длиннее на сообщение (`transcriptPath`, поиск, Subagent-ы); для 2 `SaveSignal`, у которого отправка отклоняется, и случай Autopilot.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 6 changed test files exit 0; without the change of src 9 of 12 tests of the copies and 3 of 6 of the notice are red · mac - · 440977b5f4dc98793e8b722426ffe748c52fd892
-- [ ] Прежние test-ы registry, поиска и Product Session зелёные, mutant-ы красные. `docs/features/product-session.md` и `transcripts-and-usage.md` говорят то же, что код.
+- [x] Прежние test-ы registry, поиска и Product Session зелёные, mutant-ы красные. `docs/features/product-session.md` и `transcripts-and-usage.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 108 test files of the touched modules exit 0; 22 mutants red; `pnpm typecheck` exit 0; both feature pages read against the code · mac - · 440977b5f4dc98793e8b722426ffe748c52fd892
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 25 test files of the registry, the search, the pushes and the notice exit 0, the changed one with `--repeats 9` exit 0; 9 more mutants red; typecheck of the node projects exit 0, review round 1 · mac - · 2c26623dc3554de4e75cf47ef0b8315ed51f607a
 - [ ] CI PR-а зелёный.

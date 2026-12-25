@@ -31,10 +31,10 @@ Red test-ы пунктов 1–3: `worfy-orch/scans/archive/move-main.test.ts.tx
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; для пункта 1 также squash-merge, свои commit-ы поверх main, чужая ветка, нет `origin`, `local-green`, файл удалён в main. Отказ ничего не пишет на диск и не делает commit-ов.
+- [x] Test-ы на каждый пункт, красные без исправления; для пункта 1 также squash-merge, свои commit-ы поверх main, чужая ветка, нет `origin`, `local-green`, файл удалён в main. Отказ ничего не пишет на диск и не делает commit-ов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/contract/profile-move-main.test.ts test/unit/edit-profile.test.tsx` exit 0, the new tests with `--repeats 9` exit 0; the three tests of the scan on the base exit 1 · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/contract/profile-move-main.test.ts` exit 0, the new tests of review round 1 with `--repeats 9` exit 0 · mac - · 2a8d7cc732e1c13f0623f25567890f1d6fa1f83f
-- [ ] Прежние test-ы переноса, Profile и правок Epic зелёные, mutant-ы красные. `docs/features` о режимах говорит то же, что код.
+- [x] Прежние test-ы переноса, Profile и правок Epic зелёные, mutant-ы красные. `docs/features` о режимах говорит то же, что код.
   - evidence: test-run pass · `bash harness/bin/tests/profile-set-move.test.sh` exit 0, `bash harness/bin/tests/profile-set-move-recover.test.sh` exit 0; mutants of the new conditions red · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
   - evidence: gate pass · `gate fast` exit 0 · mac - · acc0bced1540871b9c493ac9ae959d9f0f673bae
   - evidence: gate pass · `gate fast` exit 0; `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0; mutants of review round 1 red · mac - · 2a8d7cc732e1c13f0623f25567890f1d6fa1f83f

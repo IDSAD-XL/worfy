@@ -19,10 +19,10 @@ Source: глубокий review файлов (Opus, Fable; пункт 1 нашл
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; для 1 с настоящим диском и неудачной записью; для 2 также BOM и CRLF.
+- [x] Test-ы на каждый пункт, красные без исправления; для 1 с настоящим диском и неудачной записью; для 2 также BOM и CRLF.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/trash.test.ts test/contract/canvas-images.test.ts test/contract/epic-save.test.ts test/contract/epic-edit.test.ts test/contract/product-save-signal.test.ts test/unit/epic-overview-edit.test.tsx --repeats 9` exit 0; 14 of the 15 new tests red before the fix, the BOM and CRLF one green on both · mac - · f4203e91fb011ff3721a3d054d4955ffa02b464b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the tests of the four review lows and of the merge, `--repeats 9`, exit 0; the tests of lows 1 to 3 red before the fix, the mutant of low 4 red · mac - · 2406e44bdfabf28ba13fe312646ba0852d708301
-- [ ] Прежние test-ы Layout, Trash, Epic overview и Save зелёные, mutant-ы красные. `docs/features/epic-overview.md`, `storage-and-diagnostics.md`, `product-session.md` говорят то же, что код.
+- [x] Прежние test-ы Layout, Trash, Epic overview и Save зелёные, mutant-ы красные. `docs/features/epic-overview.md`, `storage-and-diagnostics.md`, `product-session.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the other test files of Layout, Trash, Epic overview, Save and the Mind map tools exit 0; 17 mutants of the new conditions red · mac - · f4203e91fb011ff3721a3d054d4955ffa02b464b
   - evidence: test-run pass · after the merge of origin/main: 14 test files of Trash, images, Epic edits, Save and the profile exit 0; `pnpm lint` and `pnpm typecheck` exit 0; 12 more mutants red · mac - · 2406e44bdfabf28ba13fe312646ba0852d708301
 - [ ] CI PR-а зелёный.

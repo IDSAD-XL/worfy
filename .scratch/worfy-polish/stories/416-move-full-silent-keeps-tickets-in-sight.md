@@ -66,7 +66,7 @@ Code: `harness/lib/workflow-move.cjs:471-478` · key lines: 471, 473
 
 ## 4. Session с фоновой задачей и правки без Save
 
-Code: `src/main/ipc/profile-edit.ts:454-468` · key lines: 461, 466
+Code: `src/main/ipc/profile-edit.ts:456-470` · key lines: 463, 468
 
 ```ts
       const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)))
@@ -125,7 +125,7 @@ Code: `src/main/ipc/epic-edit.ts:248-265` · key lines: 249, 254, 262
 
 ## 6. Commit переноса, которого ещё нет в main
 
-Code: `src/main/ipc/profile-edit.ts:340-347` · key lines: 342, 343
+Code: `src/main/ipc/profile-edit.ts:342-349` · key lines: 344, 345
 
 ```ts
 async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<{ branch: string; main: string } | null> {
@@ -168,4 +168,4 @@ async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): P
 
 ### 3. Почему с `local-green` на main форма не говорит, что commit-а нет в main?
 Ответ: Окно показывает саму папку, источник — рабочее дерево, и commit виден сразу.
-Строки: `src/main/ipc/profile-edit.ts:341-342`
+Строки: `src/main/ipc/profile-edit.ts:343-344`

@@ -170,7 +170,7 @@ Code: `src/main/ipc/epic-edit.ts:215-222` · key lines: 219, 221
 
 ## 9. Повтор только по слову человека
 
-Code: `src/main/product/save-signal.ts:454-458` · key lines: 454, 455
+Code: `src/main/product/save-signal.ts:462-466` · key lines: 462, 463
 
 ```ts
       if (ask.again !== true && this.sentEdits.get(projectId) === print) return { kind: 'already', files, conflicts }
