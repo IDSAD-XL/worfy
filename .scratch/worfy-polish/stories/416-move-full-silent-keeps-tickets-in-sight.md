@@ -41,7 +41,7 @@ function behindMain(repo, profile, rels) {
 - Почему здесь: ticket называет `planMove`, а он только читает, поэтому отказ приходит до marker-а, копий и commit-ов. Правило ticket-а (main отличается и от HEAD, и от merge-base) уточнено в двух местах: ветка, влитая squash-ем и продолженная, получала бы ложный отказ, а влитый Ticket, который main потом откатил, проходил бы.
 - Без него: в Workflow folder уезжают старые версии, а новые остаются только в истории main.
 - Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
-- Риски и пробелы test-ов: main берётся такой, какой её оставил последний fetch. Своё удаление файла в ветке отставанием не считается. Если ветка сама вернулась к версии, которую main уже сменил, перенос откажет, пока main не влит.
+- Риски и пробелы test-ов: main берётся такой, какой её оставил последний fetch. Своё удаление файла в ветке отставанием не считается. Если ветка сама вернулась к версии, которую main уже сменил, перенос откажет, пока main не влит. Если main откатил squash ветки, pull оставит версию ветки: так сказано на странице Projects.
 
 ## 3. Один путь под двумя именами в git
 
@@ -66,7 +66,7 @@ Code: `harness/lib/workflow-move.cjs:471-478` · key lines: 471, 473
 
 ## 4. Session с фоновой задачей и правки без Save
 
-Code: `src/main/ipc/profile-edit.ts:438-454` · key lines: 444, 449
+Code: `src/main/ipc/profile-edit.ts:454-468` · key lines: 461, 466
 
 ```ts
       const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)))
@@ -81,22 +81,51 @@ Code: `src/main/ipc/profile-edit.ts:438-454` · key lines: 444, 449
       }
       if (to === 'silent') {
         const unsaved = await unsavedEdits(checked)
-        if (unsaved > 0) {
-          return { status: 'refused', reason: `the Epic overview has ${unsaved === 1 ? '1 edit that is' : `${unsaved} edits that are`} not in the main branch, and Silent mode does not show ${unsaved === 1 ? 'it' : 'them'}: Save ${unsaved === 1 ? 'it' : 'them'} there and wait for the merge, or Discard, then move the files` }
-        }
+        if (unsaved.files.length > 0) return { status: 'refused', reason: unsavedReason(unsaved) }
       }
       const watchAgain = await holdWatches(checked)
 ```
 
-- Что делает: после прежнего отказа для работающей Session отказывает, если у Session этого Project-а есть живые фоновые задачи, а на пути в Silent mode — если в `epic-edits.json` есть правки, которых нет в main.
+- Что делает: после прежнего отказа для работающей Session отказывает, если у Session этого Project-а есть живые фоновые задачи, а на пути в Silent mode — если есть правки обзора, которых нет в main (раздел 5).
 - Почему здесь: об этом знает только приложение; скрипт Harness-а ещё не запущен, и папки ещё наблюдаются.
 - Без него: фоновый Subagent пишет в папку, из которой файлы уезжают, а набранный человеком текст пропадает из вида.
 - Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
 - Риски и пробелы test-ов: правка, набранная во время самого переноса, не проверяется. Настоящая Session с фоновой задачей не запускалась, число задач в test-е подставное.
 
-## 5. Commit переноса, которого ещё нет в main
+## 5. Какая правка обзора держит перенос
 
-Code: `src/main/ipc/profile-edit.ts:324-331` · key lines: 326, 327
+Code: `src/main/ipc/epic-edit.ts:248-265` · key lines: 249, 254, 262
+
+```ts
+  const main = mainBranchName(layout.mainBranch)
+  const names = local ? [`refs/heads/${main}`, 'HEAD'] : ['HEAD']
+  const refs = source.kind === 'ref' ? [source] : await commitsOf(layout.root, names)
+  const gone = new Set<StoredEdit>()
+  for (const [index, ref] of refs.entries()) {
+    const { mains, carried } = await againstMain(ref, edits, undefined)
+    edits = edits.filter((edit) => !carried(edit))
+    if (index === 0) for (const edit of edits) if (!mains.has(edit.repoPath)) gone.add(edit)
+  }
+  // Leaves every file as it is; worfy then reads the local main (main-ref.ts).
+  const leave = 'git checkout --detach'
+  const bring = layout.finish === 'local-green' ? `git branch ${main} origin/${main}` : 'git fetch origin'
+  return {
+    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit) })),
+    showWith: source.kind === 'ref' ? null : local ? leave : bring,
+    offBranch: local,
+  }
+}
+```
+
+- Что делает: оставляет правки, которых main не имеет и не имел после версии, на которой они сделаны. Возвращает их файлы и команду, после которой обзор их покажет.
+- Почему здесь: рядом Save, который по тому же правилу (`againstMain`) убирает влитые правки. Когда окно читает папку, main из `resolveSource` нет, поэтому правки сверяются с локальной main и с commit-ом папки.
+- Без него: правка, влитая давно, держит перенос, а обзор её не показывает, и выйти из отказа нельзя.
+- Требование: [Review](../issues/416-move-full-silent-keeps-tickets-in-sight.md#review)
+- Риски и пробелы test-ов: `git fetch origin` не поможет, если у репозитория нет `origin`.
+
+## 6. Commit переноса, которого ещё нет в main
+
+Code: `src/main/ipc/profile-edit.ts:340-347` · key lines: 342, 343
 
 ```ts
 async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<{ branch: string; main: string } | null> {
@@ -115,15 +144,16 @@ async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): P
 - Требование: [Что делаем](../issues/416-move-full-silent-keeps-tickets-in-sight.md#что-делаем)
 - Риски и пробелы test-ов: если git не ответил, форма молчит об этом, потому что файлы уже переехали.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 Перенос не делает fetch и ничего не push-ит, а правки в `epic-edits.json` не удаляет. `profile-set --move` из командной строки не знает о Session и о правках обзора.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/contract/profile-move-main.test.ts --repeats 9` по новым test-ам — exit 0; три test-а scan-а до исправления красные.
 - `bash harness/bin/tests/profile-set-move.test.sh`, `bash harness/bin/tests/profile-set-move-recover.test.sh` — exit 0.
-- Mutant-ы на новые условия красные. gate fast — exit 0.
+- Mutant-ы на новые условия красные, в том числе «только первый merge base» и «только последний». gate fast — exit 0.
+- Команды из отказов (`git pull --no-rebase`, `git checkout --detach`, `git fetch origin`) test-ы берут из текста и выполняют; после них перенос проходит.
 - Windows, настоящий Claude Code и e2e не проверялись.
 
 ## Проверить себя
@@ -138,4 +168,4 @@ async function moveNotInMain(root: string, layouts: Pick<LayoutCache, 'get'>): P
 
 ### 3. Почему с `local-green` на main форма не говорит, что commit-а нет в main?
 Ответ: Окно показывает саму папку, источник — рабочее дерево, и commit виден сразу.
-Строки: `src/main/ipc/profile-edit.ts:325-326`
+Строки: `src/main/ipc/profile-edit.ts:341-342`
