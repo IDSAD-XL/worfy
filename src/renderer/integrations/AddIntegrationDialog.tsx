@@ -53,7 +53,7 @@ import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { costText } from './cost'
 import { AddToClaudeAi } from './dialogs'
 import { addressProblem, basicPair, catalogueView, claudeAiAccountText, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
-import { useSignIns, type SignIns } from './sign-in'
+import { integrationReason, useSignIns, type SignIns } from './sign-in'
 import { SignInLines } from './SignInLines'
 
 export interface AddIntegrationDialogProps {
@@ -157,7 +157,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
 
   const use = async (id: string): Promise<void> => {
     const result = await call('integrations.setEnabled', { projectId: project.id, id, enabled: true })
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.setEnabled', result.error))
     onDone()
   }
 
@@ -418,7 +418,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
     void call('integrations.ghOffer', { projectId: project.id }).then((result) => {
       if (!active) return
       if (result.ok) setGh(result.value.offer)
-      else setGhProblem(result.error)
+      else setGhProblem(integrationReason('integrations.ghOffer', result.error))
     })
     return () => {
       active = false
@@ -431,7 +431,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
     let active = true
     void call('integrations.signInWay', { service: entry.key }).then((result) => {
       if (!active) return
-      const way: SignInWay = result.ok ? result.value : { auth: 'bearer', note: result.error }
+      const way: SignInWay = result.ok ? result.value : { auth: 'bearer', note: integrationReason('integrations.signInWay', result.error) }
       setTold(way)
       setAuth(way.auth)
     })
@@ -504,9 +504,10 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
       ...(authNow === 'header' ? { headerName } : {}),
     })
     if (!added.ok) {
-      if (gone.current) return late(added.error)
+      const reason = integrationReason('integrations.add', added.error)
+      if (gone.current) return late(reason)
       setBusy(false)
-      return setProblem(added.error)
+      return setProblem(reason)
     }
     const integrationId = added.value.integration.id
     let status: IntegrationStatus | null = null
@@ -514,7 +515,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
     if (auth === 'gh') {
       const signed = await call('integrations.ghSignIn', { projectId: project.id, id: integrationId })
       if (signed.ok) status = signed.value.status
-      else failed = signed.error
+      else failed = integrationReason('integrations.ghSignIn', signed.error)
     } else if (authNow === 'oauth') {
       // The service's page in the browser; a sign-in that did not finish leaves the Integration added, needing one.
       setSigning(integrationId)

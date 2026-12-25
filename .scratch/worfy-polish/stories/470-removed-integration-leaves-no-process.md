@@ -73,7 +73,7 @@ Code: `src/main/integrations/proxy.ts:699-701` · key lines: 700
 - Почему здесь: ticket называет `close` местом Remove и требует не трогать другие Integration.
 - Без него: сервер, который молчит на `initialize`, живёт после Remove до минуты, пока MCP SDK не сдастся.
 - Требование: [Что происходит и что делаем](../issues/470-removed-integration-leaves-no-process.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Sign out вызывает тот же `close(id)`, но Integration остаётся, и открывающееся соединение ждёт как раньше.
+- Риски и пробелы test-ов: Sign out вызывает тот же `close(id)`, но Integration остаётся, и открывающееся соединение ждёт как раньше; это держит отдельный test.
 
 ## 5. Выход во время закрытия
 
@@ -104,11 +104,11 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:418-422` · key lines:
     void call('integrations.ghOffer', { projectId: project.id }).then((result) => {
       if (!active) return
       if (result.ok) setGh(result.value.offer)
-      else setGhProblem(result.error)
+      else setGhProblem(integrationReason('integrations.ghOffer', result.error))
     })
 ```
 
-- Что делает: сохраняет причину отказа, форма показывает её строкой над полем token-а.
+- Что делает: сохраняет причину отказа без имени channel-а, форма показывает её строкой над полем token-а. Остальные отказы main в этом окне читаются так же.
 - Почему здесь: файл и строки названы в ticket-е (пункт 4).
 - Без него: вариант с token-ом gh молча не появляется.
 - Требование: [Что происходит и что делаем](../issues/470-removed-integration-leaves-no-process.md#что-происходит-и-что-делаем)
@@ -125,7 +125,7 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:418-422` · key lines:
 - На базовом коммите красные: 6 test-ов соединения и test формы.
 - `node scripts/vitest-electron.mjs --repeats 9` на двух изменённых файлах: exit 0.
 - `node scripts/vitest-electron.mjs` на 31 файле (Integrations и правила исходников): exit 0.
-- `pnpm typecheck` и `eslint` на изменённых файлах: exit 0. 11 mutant-ов красные, один равносилен исходному коду (шаг 3).
+- `pnpm typecheck` и `eslint` на изменённых файлах: exit 0. После review добавлены test Sign out во время `initialize` и отказы main с именем channel-а, как main их шлёт. 17 mutant-ов красные, один равносилен исходному коду (шаг 3).
 
 - Требование: [Готово, когда](../issues/470-removed-integration-leaves-no-process.md#готово-когда)
 

@@ -221,6 +221,18 @@ describe('worfy goes on (worfy-polish ticket 470)', () => {
     expect(proxy.status(id)).toBeNull()
   }, ms(30_000))
 
+  it('Sign out during an `initialize` waits for it: the Integration stays, and its server ends only then', async () => {
+    const id = addServer('Signed out', { STUB_INIT_DELAY_MS: String(ms(1_000)) })
+    const opening = proxy.serviceToolsOf(id).catch(() => undefined)
+    await vi.waitFor(() => expect(started()).toHaveLength(1), { timeout: ms(5_000) })
+    // What Sign out does to the connection; the Machine still has the Integration.
+    await proxy.close(id)
+    // Its stdin closed any earlier, the server would have ended before it answered.
+    expect(readFileSync(log, 'utf8')).toContain('initialized ')
+    await goneSoon(started)
+    await opening
+  }, ms(30_000))
+
   it('no server starts for an Integration removed while its start was prepared', async () => {
     let ready = (): void => undefined
     const env = new Promise<Record<string, string>>((resolve) => (ready = () => resolve({ PATH: process.env.PATH ?? '' })))

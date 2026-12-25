@@ -5,7 +5,7 @@
 // should, and the first folder of its PATH. `slow` answers after `ms` milliseconds with the process id, so a test
 // tells whether the same process answered. With STUB_SPAWN_LOG set, each start appends its process id to that file —
 // a test counts the processes worfy started — and each `slow` call `slow <pid>`. With STUB_INIT_DELAY_MS set, it
-// answers `initialize` that much later: a connection that is still opening. For the quit of worfy (worfy-polish ticket
+// answers `initialize` that much later, with `initialized <pid>` in the log: a connection that is still opening. For the quit of worfy (worfy-polish ticket
 // 440): with STUB_STUBBORN set, it goes on after its stdin closed and after SIGTERM, as a server that holds a browser or a port does,
 // and with STUB_CHILD set, it starts a process of its own, whose id goes to the log as `child <pid>`. Both end by
 // themselves after a minute, so a failed test leaves nothing behind. For a connection that fails (ticket 470): with
@@ -50,7 +50,10 @@ const answer = (message) => {
     case 'initialize':
       if (process.env.STUB_REFUSE_INIT) return refuse(message.id, 'not today')
       if (process.env.STUB_INIT_DELAY_MS) {
-        setTimeout(() => reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } }), Number(process.env.STUB_INIT_DELAY_MS))
+        setTimeout(() => {
+          if (process.env.STUB_SPAWN_LOG) appendFileSync(process.env.STUB_SPAWN_LOG, `initialized ${process.pid}\n`)
+          reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } })
+        }, Number(process.env.STUB_INIT_DELAY_MS))
         return undefined
       }
       return reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } })
