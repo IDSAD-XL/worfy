@@ -765,7 +765,8 @@ describe('the selection toolbar, the Command palette and Focus mode', () => {
     try {
       render(
         <ReactFlowProvider>
-          <toolbar.PinSection nodes={[ticket]} />
+          {/* A Node of the Layout: a Ticket cannot be pinned at all (worfy-polish ticket 451). */}
+          <toolbar.PinSection nodes={[TAGGED]} />
           <toolbar.FamilySection nodes={[ticket]} />
         </ReactFlowProvider>,
       )

@@ -351,8 +351,9 @@ type LayoutNodeInput = ReturnType<typeof node>
  * The Canvas over a fake main: `layout.apply` answers with the Layout the operation makes, corrected
  * the way main corrects it (src/main/layout/store.ts: the shared freePlace and stopResize, ADR-0038).
  * Returns every operation the renderer sent; `refuse(op)` makes main refuse every later operation of that kind.
+ * `answers` holds what main answers on other channels; `calls` every call on them.
  */
-async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 1) {
+async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 1, answers: Readonly<Record<string, unknown>> = {}) {
   const { freePlace, obstaclesFor, stopResize } = await import('../../src/shared/layout/free-place')
   const restore: (() => void)[] = []
   // A Node's wrapper measures as the size React Flow gives it in its style, the pane as 1200 × 800.
@@ -400,6 +401,7 @@ async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 
   const viewport = { x: PANE_ORIGIN, y: PANE_ORIGIN, zoom }
   let layout = layoutState(1, nodes, projectId, viewport)
   const sent: Record<string, unknown>[] = []
+  const calls: [string, unknown][] = []
   const refused = new Set<string>()
   const settle = (all: LayoutNodeInput[], id: string, before: LayoutNodeInput | undefined, resize: boolean): LayoutNodeInput[] =>
     all.map((each) => {
@@ -410,10 +412,13 @@ async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 
   globals.worfy = {
     invoke: (channel: string, payload: unknown) => {
       if (channel === 'layout.get') return Promise.resolve({ ok: true, value: layout })
-      if (channel !== 'layout.apply') return Promise.resolve({ ok: false, error: 'not in this test' })
+      if (channel !== 'layout.apply') {
+        calls.push([channel, payload])
+        return Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: 'not in this test' })
+      }
       const op = (payload as { op: Record<string, unknown> }).op
       sent.push(op)
-      if (refused.has(op.op as string)) return Promise.resolve({ ok: false, error: `main refuses ${String(op.op)}` })
+      if (refused.has(op.op as string)) return Promise.resolve({ ok: false, error: `main refuses ${String(op.op)} of Node ${String(op.id)}` })
       const all = layout.layout.nodes as LayoutNodeInput[]
       const before = all.find((each) => each.id === op.id)
       let next = all
@@ -433,6 +438,7 @@ async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 
   await screen.findAllByTestId('note-node')
   return {
     sent,
+    calls,
     view,
     layout: () => layout.layout,
     refuse: (op: string) => void refused.add(op),
@@ -619,6 +625,39 @@ describe('resizing a Node on the Canvas (worfy-week ticket 06)', () => {
   })
 })
 
+/** jsdom lays nothing out: offsetParent is always null, and the Canvas takes itself for hidden. */
+function onScreen(): () => void {
+  const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
+  Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body })
+  return () => {
+    if (before) Object.defineProperty(HTMLElement.prototype, 'offsetParent', before)
+  }
+}
+
+async function press(init: KeyboardEventInit, target: EventTarget = document.body): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+  await act(async () => {
+    target.dispatchEvent(event)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  return event
+}
+
+/**
+ * Makes `projectId` the active Project of the window: the search and the selection toolbar belong
+ * to the active Project and are not mounted without one.
+ */
+let revision = 1000
+async function activate(projectId: string | null, path = '/repo/keys'): Promise<void> {
+  const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+  revision += 1
+  const projects = projectId === null ? [] : [{ id: projectId, name: 'keys', path, branch: 'main' }]
+  await act(async () => {
+    acceptProjectsState({ projects, activeId: projectId, revision })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
 // worfy-windows ticket 11: the primary modifier is ⌘ on macOS and Ctrl on Windows; the system is
 // what <html data-platform> says (src/renderer/platform.ts; test/setup-dom.ts sets macOS).
 describe('the keys of the Canvas by system', () => {
@@ -627,24 +666,6 @@ describe('the keys of the Canvas by system', () => {
     ['windows', 'ctrlKey', 'metaKey'],
     ['mac', 'metaKey', 'ctrlKey'],
   ] as const satisfies readonly (readonly [string, Modifier, Modifier])[]
-
-  /** jsdom lays nothing out: offsetParent is always null, and the Canvas takes itself for hidden. */
-  function onScreen(): () => void {
-    const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
-    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body })
-    return () => {
-      if (before) Object.defineProperty(HTMLElement.prototype, 'offsetParent', before)
-    }
-  }
-
-  async function press(init: KeyboardEventInit, target: EventTarget = document.body): Promise<KeyboardEvent> {
-    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
-    await act(async () => {
-      target.dispatchEvent(event)
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    return event
-  }
 
   /** An element inside a Terminal Node, as xterm builds it. */
   function terminalField(): HTMLElement {
@@ -656,20 +677,6 @@ describe('the keys of the Canvas by system', () => {
     return field
   }
 
-  /**
-   * Makes `projectId` the active Project of the window: the search and the selection toolbar belong
-   * to the active Project and are not mounted without one.
-   */
-  let revision = 1000
-  async function activate(projectId: string | null): Promise<void> {
-    const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
-    revision += 1
-    const projects = projectId === null ? [] : [{ id: projectId, name: 'keys', path: '/repo/keys', branch: 'main' }]
-    await act(async () => {
-      acceptProjectsState({ projects, activeId: projectId, revision })
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-  }
   const viewport = (): HTMLElement => document.querySelector('.react-flow__viewport') as HTMLElement
   const scale = (): number => Number(/scale\(([\d.]+)\)/.exec(viewport().style.transform)?.[1])
 
@@ -1071,6 +1078,409 @@ describe('the first layout of the Canvas (worfy-project-panel ticket 11)', () =>
       canvas.cleanup()
       if (before === undefined) delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility
       else Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
+    }
+  })
+})
+
+// ── the Canvas acts on what is shown (worfy-polish ticket 451) ─────
+
+/** Clicks a Node; `add` holds React Flow's multi-selection key meanwhile (jsdom's browser is not a Mac to it: Control). */
+const clickNode = async (id: string, add = false): Promise<void> => {
+  const key = (type: string) => act(async () => void window.dispatchEvent(new KeyboardEvent(type, { key: 'Control', code: 'ControlLeft', ctrlKey: type === 'keydown', bubbles: true })))
+  if (add) await key('keydown')
+  await act(async () => {
+    flowNode(id).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: add }))
+  })
+  if (add) await key('keyup')
+}
+const selectedIds = (): string[] => [...document.querySelectorAll('.react-flow__node.selected')].map((each) => each.getAttribute('data-id') ?? '').sort()
+/** `kept` carries the tag `x` and `gone` does not: "Show only tag x" hides `gone`. */
+const taggedNotes = () => [{ ...node('kept', 'note', 0, { text: '' }), tags: ['x'] }, node('gone', 'note', 300, { text: '' })] as LayoutNodeInput[]
+async function showOnlyTag(projectId: string, tag: string | null): Promise<void> {
+  const { setTagFilter } = await import('../../src/renderer/find/canvas-requests')
+  await act(async () => {
+    setTagFilter(tag === null ? null : { projectId, tag })
+  })
+}
+
+/** Drags a selection rectangle over the empty plane, from one point of the pane to another. */
+async function selectArea(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  const pane = document.querySelector('.react-flow__pane') as HTMLElement & { setPointerCapture?: unknown }
+  const pointer = (type: string, at: { x: number; y: number }) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: at.x, clientY: at.y })
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } })
+    return event
+  }
+  pane.setPointerCapture = () => undefined
+  ;(pane as unknown as { releasePointerCapture: () => void }).releasePointerCapture = () => undefined
+  await act(async () => {
+    pane.dispatchEvent(pointer('pointerdown', from))
+  })
+  await act(async () => {
+    pane.dispatchEvent(pointer('pointermove', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }))
+    pane.dispatchEvent(pointer('pointermove', to))
+  })
+  await act(async () => {
+    pane.dispatchEvent(pointer('pointerup', to))
+  })
+}
+
+describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
+  it.each([
+    ['off, a selection rectangle takes both Notes, and Delete both', null, ['gone', 'kept']],
+    ['on, a selection rectangle takes only the Note it leaves drawn, and Delete only that one', 'x', ['kept']],
+  ])('with the filter %s', async (_what, tag, taken) => {
+    const id = `tag-area-${tag ?? 'none'}`
+    const restore = onScreen()
+    const canvas = await renderCanvas(id, taggedNotes(), 1)
+    await activate(id)
+    try {
+      await showOnlyTag(id, tag)
+      await selectArea({ x: PANE_ORIGIN - 50, y: PANE_ORIGIN - 50 }, { x: PANE_ORIGIN + 600, y: PANE_ORIGIN + 300 })
+      expect(selectedIds()).toEqual(taken)
+      await press({ key: 'Delete' })
+      const deleted = () => canvas.calls.filter(([channel]) => channel === 'trash.put').map(([, input]) => (input as { nodeId: string }).nodeId).sort()
+      await waitFor(() => expect(deleted()).toEqual(taken))
+    } finally {
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
+      restore()
+    }
+  })
+
+  it('turning the filter on takes the selection off a Node it hides, also once it is shown again; Pin, focus mode and a drag then leave that Node alone', async () => {
+    // Its own Project at each run: the renderer keeps the Layout the drag below leaves.
+    const id = `tag-before-${crypto.randomUUID()}`
+    const restore = onScreen()
+    const canvas = await renderCanvas(id, taggedNotes())
+    await activate(id)
+    try {
+      await clickNode('kept')
+      await clickNode('gone', true)
+      expect(selectedIds()).toEqual(['gone', 'kept'])
+      await showOnlyTag(id, 'x')
+      expect(selectedIds()).toEqual(['kept'])
+
+      await drag('kept', { x: 0, y: 0 }, { x: 0, y: 200 })
+      expect(canvas.sent).toEqual([{ op: 'move', id: 'kept', x: 0, y: 200 }])
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+      })
+      expect(canvas.sent.slice(1).map((op) => [op.op, op.id])).toEqual([['pin', 'kept']])
+      await press({ key: 'Enter', metaKey: true })
+      expect(screen.getAllByTestId('focus-tile').map((tile) => tile.dataset.nodeId)).toEqual(['kept'])
+      await press({ key: 'Escape' })
+
+      await showOnlyTag(id, null)
+      expect(selectedIds()).toEqual(['kept'])
+      // Shown again, it is selected as before.
+      await clickNode('gone')
+      expect(selectedIds()).toEqual(['gone'])
+    } finally {
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
+      restore()
+    }
+  })
+
+  it('the active Node a new filter hides is active no more, also when it is shown and selected again; one it leaves drawn stays active', async () => {
+    const id = 'tag-active-0000'
+    const canvas = await renderCanvas(id, taggedNotes())
+    const active = () => ['gone', 'kept'].filter((each) => flowNode(each)?.classList.contains('w-node--active'))
+    try {
+      await clickNode('gone')
+      await waitFor(() => expect(active()).toEqual(['gone']))
+      await showOnlyTag(id, 'x')
+      await showOnlyTag(id, null)
+      await clickNode('gone', true)
+      expect(selectedIds()).toEqual(['gone'])
+      expect(active()).toEqual([])
+      await clickNode('kept')
+      await showOnlyTag(id, 'x')
+      expect(active()).toEqual(['kept'])
+    } finally {
+      await showOnlyTag(id, null)
+      canvas.cleanup()
+    }
+  })
+
+  it('a Pin main refuses is told in the toolbar, with the title of the Node in place of its id', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const canvas = await renderCanvas('pin-refused-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
+    try {
+      canvas.refuse('pin')
+      await clickNode('n')
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+      })
+      expect((await screen.findByRole('alert')).textContent).toBe('main refuses pin of “Buy milk”')
+    } finally {
+      canvas.cleanup()
+      quiet.mockRestore()
+    }
+  })
+
+  it('a filter of another Project hides nothing here and leaves the selection', async () => {
+    const id = 'tag-other-0000'
+    const canvas = await renderCanvas(id, taggedNotes())
+    try {
+      await clickNode('gone')
+      await showOnlyTag('another-0000', 'x')
+      expect(selectedIds()).toEqual(['gone'])
+    } finally {
+      await showOnlyTag('another-0000', null)
+      canvas.cleanup()
+    }
+  })
+
+  // Centred on a Node, React Flow draws none in jsdom: what is selected is read from what Delete takes.
+  it.each([
+    ['off: selected', null, ['gone']],
+    ['on: not selected', 'x', []],
+  ])('a Session the sidebar centres, with the filter that hides its Node %s', async (_what, tag, taken) => {
+    const { focusSessionNode } = await import('../../src/renderer/claude-home/focus')
+    const id = `tag-session-${tag ?? 'none'}`
+    const restore = onScreen()
+    const canvas = await renderCanvas(id, taggedNotes())
+    await activate(id)
+    try {
+      await showOnlyTag(id, tag)
+      await act(async () => focusSessionNode(id, 'gone'))
+      expect((await press({ key: 'Delete' })).defaultPrevented).toBe(taken.length > 0)
+      expect(canvas.calls.filter(([channel]) => channel === 'trash.put').map(([, input]) => (input as { nodeId: string }).nodeId)).toEqual(taken)
+    } finally {
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
+      restore()
+    }
+  })
+})
+
+/** One Epic `demo` with one open Ticket, as `workflow.open` answers. */
+const WORKFLOW = {
+  root: '/repo/epic',
+  epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'demo title' }],
+  tickets: [{ epic: 'demo', num: 1, slug: 't1', title: '01 — First', statusRaw: 'open', state: 'open', blockedRaw: null, blockedNums: [], blockedParsed: true, files: [], filesListed: true, fromBranch: null }],
+  error: null,
+  branchErrors: [],
+}
+/** A Node's place on the plane, from its wrapper's transform. */
+const placeOf = (id: string): { x: number; y: number } => {
+  const [, x, y] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\)/.exec(flowNode(id)?.style.transform ?? '') ?? []
+  return { x: Number(x), y: Number(y) }
+}
+
+const SESSION_NODE = { ...node('s', 'session', 900, { sessionId: 'aaaaaaaa-1111-4111-8111-111111111111', origin: 'external', source: 'terminal', cwd: '/repo/epic' }), w: 300, h: 120 }
+
+describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451)', () => {
+  it.each([
+    ['bound', { bindings: [] }],
+    ['refused', undefined],
+  ])('the Binding %s: the Node is back at its place, nothing moved in the Layout and ⌘Z has no step', async (what, answer) => {
+    const { historyOf } = await import('../../src/renderer/canvas/history')
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const id = `bind-${what}-0000`
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, {
+      'workflow.open': WORKFLOW,
+      'bindings.get': { bindings: [] },
+      ...(answer === undefined ? {} : { 'bindings.set': answer }),
+    })
+    // Refused too, the touch brings no new Layout: the Canvas itself puts the Node back.
+    if (answer === undefined) canvas.refuse('touch')
+    await activate(id, '/repo/epic')
+    try {
+      await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      const frame = placeOf('epic:demo')
+      let target: string | null | undefined
+      await drag('s', { x: 900, y: 0 }, { x: frame.x + 60, y: frame.y + 20 }, {}, () => {
+        target = document.querySelector('[data-testid="binding-drop-target"]')?.getAttribute('data-target')
+      })
+      expect(target).toMatch(/^demo/)
+      await waitFor(() => expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toHaveLength(1))
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(placeOf('s')).toEqual({ x: 900, y: 0 })
+      expect(canvas.sent.filter((op) => op.op !== 'touch' && op.id === 's')).toEqual([])
+      expect(canvas.sent.filter((op) => op.op === 'touch')).toEqual([{ op: 'touch', id: 's' }])
+      expect(historyOf(id).size).toBe(0)
+      expect(document.querySelector('[data-testid="binding-drop-target"]')).toBeNull()
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+      quiet.mockRestore()
+    }
+  })
+
+  it('dropped beside every Ticket it moves as any Node: one move, one step of ⌘Z, no Binding', async () => {
+    const { historyOf } = await import('../../src/renderer/canvas/history')
+    const id = `bind-beside-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, { 'workflow.open': WORKFLOW, 'bindings.get': { bindings: [] } })
+    await activate(id, '/repo/epic')
+    try {
+      await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      await drag('s', { x: 900, y: 0 }, { x: 900, y: 2000 })
+      expect(canvas.sent.filter((op) => op.id === 's').map((op) => op.op)).toEqual(['move'])
+      expect(historyOf(id).size).toBe(1)
+      expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toEqual([])
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+
+  it('dropped where "Show only tag" hides a Ticket and its frame it moves as any Node: no outline, no Binding', async () => {
+    const id = `bind-hidden-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), { ...SESSION_NODE, tags: ['x'] }] as LayoutNodeInput[], 1, { 'workflow.open': WORKFLOW, 'bindings.get': { bindings: [] }, 'bindings.set': { bindings: [] } })
+    await activate(id, '/repo/epic')
+    try {
+      await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      const frame = placeOf('epic:demo')
+      await showOnlyTag(id, 'x')
+      let outline: Element | null = null
+      await drag('s', { x: 900, y: 0 }, { x: frame.x + 60, y: frame.y + 20 }, {}, () => {
+        outline = document.querySelector('[data-testid="binding-drop-target"]')
+      })
+      expect(outline).toBeNull()
+      expect(canvas.sent.filter((op) => op.id === 's').map((op) => op.op)).toEqual(['move'])
+      expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toEqual([])
+    } finally {
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+})
+
+describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
+  /** Long enough for the camera's animation of 250 ms to end. */
+  const settled = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+  const camera = (): string => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform
+
+  it('is centred once the Canvas has a size, and once only', async () => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const visible = { now: false }
+    const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'checkVisibility')
+    Object.defineProperty(HTMLElement.prototype, 'checkVisibility', { configurable: true, value: () => visible.now })
+    const id = 'centre-epic-0000'
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    await activate(id, '/repo/epic')
+    try {
+      await settled()
+      const start = camera()
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(camera()).toBe(start)
+      // The Canvas view comes on screen: React Flow measures its pane.
+      visible.now = true
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      await settled()
+      const centred = camera()
+      expect(centred).not.toBe(start)
+      // As a request made on the measured Canvas centres it.
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(camera()).toBe(centred)
+      // The Canvas drawn anew, as after another Project was shown, keeps its own camera.
+      canvas.view.unmount()
+      const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
+      const again = render(<Canvas projectId={id} />)
+      await screen.findAllByTestId('note-node').catch(() => undefined)
+      await settled()
+      expect(camera()).toBe(start)
+      again.unmount()
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+      if (before === undefined) delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility
+      else Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
+    }
+  })
+
+  it('is centred once it is on the Canvas, when it was asked for before the workflow was read', async () => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const id = 'centre-epic-late-0000'
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    try {
+      const start = camera()
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(flowNode('epic:demo')).toBeNull()
+      expect(camera()).toBe(start)
+      await activate(id, '/repo/epic')
+      await waitFor(() => expect(camera()).not.toBe(start))
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+
+  // React Flow measures no hidden Canvas, and its observer hears of the new size only after the request.
+  it('is centred by the size the Canvas has when it is shown, not by the one it had before the window was resized', async () => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const id = `centre-epic-resized-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    const cameraAt = () => /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(camera())!.slice(1).map(Number)
+    const paneWidth = (width: number) =>
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains('react-flow__node') ? parseFloat(this.style.width) || 0 : width
+        },
+      })
+    await activate(id, '/repo/epic')
+    try {
+      await settled()
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      const [x, y, zoom] = cameraAt()
+      // Hidden, as while the chat is on screen: the request waits for the size.
+      paneWidth(0)
+      await act(async () => focusEpic(id, 'demo'))
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(cameraAt()).toEqual([x, y, zoom])
+      paneWidth(1600)
+      await settled()
+      expect(cameraAt()).toEqual([x! + 200, y, zoom])
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+    }
+  })
+
+  it.each([
+    ['of this Project', true],
+    ['of another Project', false],
+  ])('with "Show only tag" %s on, a toast says whether the frame is hidden', async (_what, own) => {
+    const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+    const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
+    const id = `centre-epic-filter-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(id, [node('n', 'note', 4000, { text: '' })], 1, { 'workflow.open': WORKFLOW })
+    await activate(id, '/repo/epic')
+    try {
+      await settled()
+      const start = camera()
+      await showOnlyTag(own ? id : 'another-0000', 'x')
+      await act(async () => focusEpic(id, 'demo'))
+      await settled()
+      expect(camera()).not.toBe(start)
+      const told = toasts.getState().toasts.filter((toast) => toast.testId === 'epic-hidden')
+      expect(told.map((toast) => toast.text)).toEqual(own ? ['Epic demo is hidden: the Canvas shows only the tag x. “Show all” at the bottom of the Canvas brings it back.'] : [])
+    } finally {
+      act(() => resetToasts())
+      await showOnlyTag(id, null)
+      await activate(null)
+      canvas.cleanup()
     }
   })
 })

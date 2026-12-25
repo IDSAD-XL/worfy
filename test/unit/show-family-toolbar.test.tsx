@@ -93,7 +93,7 @@ describe('Show family in the selection toolbar, with the tag filter on', () => {
 // send are caught at the Canvas's LayoutOpsContext, as the Canvas would hand them to main.
 describe('Tags and Pin in the selection toolbar', () => {
   function drawToolbar(nodes: Node[], viewport = { x: 0, y: 0, zoom: 1 }) {
-    const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
+    const apply = vi.fn<(op: LayoutOpInput) => Promise<string | void>>(() => Promise.resolve())
     render(
       <LayoutOpsContext.Provider value={{ apply }}>
         <ReactFlowProvider>
@@ -146,6 +146,60 @@ describe('Tags and Pin in the selection toolbar', () => {
     } finally {
       laidOut.mockRestore()
     }
+  })
+
+  describe('with a Ticket or an Epic frame selected, which the Layout does not hold (worfy-polish ticket 451)', () => {
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+
+    it.each([
+      ['a Ticket', flowNode(ticketNodeId('e', 1), 'ticket', [], 0, true)],
+      ['an Epic frame', flowNode(epicNodeId('e'), 'epic-frame', [], 0, true)],
+    ])('%s alone: Pin and Add tag are inactive and say why', (_what, selected) => {
+      const apply = drawToolbar([selected])
+      expect([button('Pin').disabled, button('Pin').title]).toEqual([true, 'This cannot be pinned'])
+      expect([button('Add tag').disabled, button('Add tag').title]).toEqual([true, 'This cannot be tagged'])
+      fireEvent.click(button('Pin'))
+      fireEvent.click(button('Add tag'))
+      expect(screen.queryByRole('textbox', { name: 'New tag' })).toBeNull()
+      expect(sent(apply)).toEqual([])
+    })
+
+    it('with a Note beside the Ticket: Pin and tags take the Note alone, and Unpin is offered once it is pinned', async () => {
+      const ticket = flowNode(ticketNodeId('e', 1), 'ticket', [], 300, true)
+      const apply = drawToolbar([flowNode('note:n', 'note', ['old'], 0, true), ticket])
+      fireEvent.click(button('Pin'))
+      fireEvent.click(button('Add tag'))
+      const field = screen.getByRole('textbox', { name: 'New tag' })
+      fireEvent.change(field, { target: { value: 'plan' } })
+      fireEvent.keyDown(field, { key: 'Enter' })
+      fireEvent.click(button('Remove tag old'))
+      await waitFor(() => expect(sent(apply)).toHaveLength(3))
+      expect(sent(apply).map((op) => [op.op, 'id' in op ? op.id : null])).toEqual([
+        ['pin', 'note:n'],
+        ['tag', 'note:n'],
+        ['tag', 'note:n'],
+      ])
+      cleanup()
+      drawToolbar([{ ...flowNode('note:n', 'note', [], 0, true), data: { node: { ...layoutNode('note:n', 'note', []), pinned: true } } }, ticket])
+      expect(button('Unpin').disabled).toBe(false)
+    })
+  })
+
+  it('says what main refused of Pin and of a tag, each reason once, until the next action goes through (worfy-polish ticket 451)', async () => {
+    const apply = drawToolbar([flowNode('note:a', 'note', [], 0, true), flowNode('note:b', 'note', [], 300, true)])
+    apply.mockResolvedValue('The Machine cannot be reached')
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('The Machine cannot be reached')
+    expect(sent(apply)).toHaveLength(2)
+    apply.mockResolvedValue(undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    apply.mockResolvedValue('The tag was refused')
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }))
+    const field = screen.getByRole('textbox', { name: 'New tag' })
+    fireEvent.change(field, { target: { value: 'plan' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toBe('The tag was refused')
   })
 
   it('pins only the unpinned Nodes of a mixed selection, leaving the pinned one where it is', async () => {

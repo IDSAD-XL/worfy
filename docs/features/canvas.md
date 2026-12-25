@@ -70,8 +70,10 @@ covers nothing, otherwise the one that covers least. A pinned selection always g
 - **Pin or Unpin.**
 - **Tags.** "Add tag" takes up to 40 characters. Enter adds, Esc cancels, leaving the field submits, × removes. A tag
   that only part of the selection has shows how many have it.
-- **Delete.** It is inactive with the tooltip "This cannot be deleted" when nothing selected can go. Refusals show in
-  the toolbar.
+- **Delete.** It is inactive with the tooltip "This cannot be deleted" when nothing selected can go.
+- Pin and Add tag are for the Nodes the Layout holds. With only Tickets or Epic frames selected they are inactive, with
+  the tooltips "This cannot be pinned" and "This cannot be tagged"; in a mixed selection they take the other Nodes.
+- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected.
 - **Show family.** With one selected Node that has a Family, the camera fits the Family without zooming in. It skips
   members hidden by a tag filter and also works on a read-only screen.
 
@@ -98,8 +100,11 @@ It is drawn above other Nodes, is moved back inside when the window gets smaller
 It cannot be dragged: unpin it, move it, and pin it again. Pinning and unpinning do not move it on the screen.
 
 **Tags.** A Node shows its tags on a stripe. The palette's `Show only tag <tag>` hides every Node without the tag and
-the lines touching them, and a chip at the bottom centre reads `Only tag <tag>` with "Show all". The filter belongs to
-the window and is not saved.
+the lines touching them, and a chip at the bottom centre reads `Only tag <tag>` with "Show all". A hidden Node cannot be
+selected, and turning the filter on takes the selection off the Nodes it hides, so Delete, Pin, tags, a drag and focus
+mode act only on Nodes that are drawn. "Show all" does not select them again. Tickets and Epic frames carry no tag, so
+the filter hides them all: an agent dropped there is not bound, and a click on an Epic in the sidebar centres on its
+hidden frame and says so in a toast. The filter belongs to the window and is not saved.
 
 **Tidy up.** It packs every Layout Node on the plane in reading order, from the top-left corner of their current
 bounding rectangle, with gaps of 24 on a grid of 8. A Session and its Subagent tree count as one rectangle. Sizes do not
@@ -372,7 +377,7 @@ a shell are the shell's.
 ### Behaviour
 
 **Paste and drop.** ⌘V puts an image from the clipboard on the Canvas, while the Canvas is on screen with the focus on
-it or nowhere and not in a text place. It lands under the pointer when the pointer is over the Canvas, otherwise in the
+it or nowhere and not in a text place. Focus mode covers the Canvas, so there a paste puts nothing on it. It lands under the pointer when the pointer is over the Canvas, otherwise in the
 middle. Drop works only on the empty plane: a file dropped on a Node belongs to the Node, and a Session takes it as an
 attachment. The window itself never opens a dropped file or a dropped link.
 

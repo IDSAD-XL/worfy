@@ -71,11 +71,11 @@ function useFocusRequests(projectId: string): void {
       // Select only this Node, from the Nodes the Canvas holds. Not resetSelectedElements() and
       // addSelectedNodes(): the second compares with React Flow's own copy, which still says
       // "selected" for a Node that was selected before (e.g. by the click on its Hide button), so
-      // the Node would be deselected and never selected again.
+      // the Node would be deselected and never selected again. A Node "Show only tag" hides is not
+      // selectable (flow-nodes.ts): the selection then goes away, and nothing takes its place.
       const { nodes, edges, triggerNodeChanges, triggerEdgeChanges } = store.getState()
-      triggerNodeChanges(
-        nodes.filter((each) => (each.selected ?? false) !== (each.id === node.id)).map((each) => ({ type: 'select' as const, id: each.id, selected: each.id === node.id })),
-      )
+      const chosen = (each: { id: string }): boolean => each.id === node.id && node.selectable !== false
+      triggerNodeChanges(nodes.filter((each) => (each.selected ?? false) !== chosen(each)).map((each) => ({ type: 'select' as const, id: each.id, selected: chosen(each) })))
       triggerEdgeChanges(edges.filter((edge) => edge.selected === true).map((edge) => ({ type: 'select' as const, id: edge.id, selected: false })))
     }
     attempt()

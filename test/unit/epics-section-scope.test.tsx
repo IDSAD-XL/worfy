@@ -67,6 +67,9 @@ async function draw() {
   await act(async () => undefined)
 }
 
+/** The window's view, of the modules this draw imported (resetModules). */
+const navigation = () => import('../../src/renderer/session/navigation')
+
 const groups = () => screen.getAllByTestId('sidebar-epics-project').map((group) => [group.getAttribute('data-project'), within(group).getAllByTestId('sidebar-epic').map((row) => row.getAttribute('data-epic'))])
 
 describe('the Epics section under the Project switcher', () => {
@@ -90,29 +93,65 @@ describe('the Epics section under the Project switcher', () => {
     expect(screen.getByTestId('sidebar-scope-label').textContent).toBe('orchard')
   })
 
-  it('a click on an Epic of the open Project centres it at once', async () => {
+  it('a click on an Epic of the open Project centres it at once, on the Canvas, whatever view is on screen (worfy-polish ticket 451)', async () => {
     await draw()
+    const { setView, useNavigation } = await navigation()
+    act(() => setView('session'))
     fireEvent.click(screen.getByText('orchard-billing'))
     expect(state.opened).toEqual([])
     expect(state.focused).toEqual([{ projectId: ORCHARD.id, epic: 'orchard-billing' }])
+    expect(useNavigation.getState().view).toBe('canvas')
   })
 
   it('a click on an Epic of another Project opens that Project, then centres the Epic on its Canvas', async () => {
     await draw()
+    const { setView, useNavigation } = await navigation()
+    act(() => setView('session'))
     await act(async () => {
       fireEvent.click(screen.getByText('harbor-docks'))
     })
     expect(state.opened).toEqual([{ machine: null, id: HARBOR.id }])
     expect(state.focused).toEqual([{ projectId: HARBOR.id, epic: 'harbor-docks' }])
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it.each([
+    ['the open Project', 'orchard-billing'],
+    ['another Project', 'harbor-docks'],
+  ])('a double click on an Epic of %s opens its overview, and Esc goes back to the view before the clicks', async (_what, epic) => {
+    await draw()
+    const { leaveReturnable, setView, useNavigation } = await navigation()
+    for (const view of ['session', 'canvas'] as const) {
+      act(() => setView(view))
+      await act(async () => {
+        const row = screen.getByText(epic)
+        fireEvent.click(row, { detail: 1 })
+        fireEvent.click(row, { detail: 2 })
+        fireEvent.doubleClick(row, { detail: 2 })
+      })
+      expect(useNavigation.getState().view).toBe('epic-overview')
+      // A third quick click belongs to the same gesture: the overview stays.
+      const asked = state.focused.length
+      await act(async () => {
+        fireEvent.click(screen.getByText(epic), { detail: 3 })
+      })
+      expect(useNavigation.getState().view).toBe('epic-overview')
+      expect(state.focused).toHaveLength(asked)
+      act(() => leaveReturnable('epic-overview'))
+      expect(useNavigation.getState().view).toBe(view)
+    }
   })
 
   it('says why the other Project could not be opened, and centres nothing', async () => {
     state.refusal = 'the folder is gone'
     await draw()
+    const { setView, useNavigation } = await navigation()
+    act(() => setView('session'))
     await act(async () => {
       fireEvent.click(screen.getByText('harbor-docks'))
     })
     expect(screen.getByRole('alert').textContent).toBe('harbor could not be opened: the folder is gone')
     expect(state.focused).toEqual([])
+    expect(useNavigation.getState().view).toBe('session')
   })
 })

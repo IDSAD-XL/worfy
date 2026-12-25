@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
 import { cdpEvaluate, CPU_SAMPLE_MS, cpuInMain, FRAME_BUDGET, frameLine, frameStats, recordFramesIn, SLOW_FRAME_MS, slowFrameLines, watchCpuInMain, wheelToEnds, type CdpSend } from './frame-budget'
-import { canvasReady, launchApp } from './helpers'
+import { canvasReady, launchApp, showSidebarSection, viewButton } from './helpers'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
 
@@ -134,6 +134,55 @@ test('a double click on an Epic frame and the palette open the Epic overview, Es
     await pane.dblclick({ position: point })
     await expect(window.getByTestId('note-node')).toHaveCount(1)
     await expect(overview).toBeHidden()
+  } finally {
+    await launched.close()
+  }
+})
+
+// A window that starts on the Orchestrator's conversation, as worfy does by default (worfy-polish ticket 451): a click on
+// an Epic of the sidebar shows the Canvas centred on its frame, for the open Project and for another one, whose Canvas is
+// drawn only then. The saved cameras look elsewhere, so a frame in the middle was brought there by the click. A double
+// click opens the overview, and Esc goes back to the conversation.
+test('a click on an Epic of the sidebar shows the Canvas centred on it from the conversation, in the open Project and in another', async () => {
+  test.setTimeout(ms(120_000))
+  const { dataDir, claudeHome } = makeProject()
+  const other = 'two-0000e006'
+  cpSync(join(scratch, 'ovw'), join(scratch, 'two'), { recursive: true })
+  const projects = [{ id: PROJECT_ID, name: 'ovw', path: join(scratch, 'ovw') }, { id: other, name: 'two', path: join(scratch, 'two') }]
+  writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects, activeId: PROJECT_ID }))
+  for (const { id } of projects) {
+    mkdirSync(join(dataDir, id), { recursive: true })
+    writeFileSync(join(dataDir, id, 'layout.json'), JSON.stringify({ nodes: [], viewport: { x: -6000, y: -6000, zoom: 1 } }))
+  }
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_OPEN_ON: 'orchestrator' } })
+  try {
+    const { window } = launched
+    const frame = window.locator(`[data-testid="epic-frame"][data-epic="${EPIC}"]`)
+    const row = (project: string) => window.locator(`[data-testid="sidebar-epics-project"][data-project="${project}"] [data-testid="sidebar-epic"][data-epic="${EPIC}"]`)
+    const canvasOf = (project: string) => window.locator(`[data-testid="canvas"][data-project-id="${project}"]`)
+    /** How far the middle of the frame is from the middle of the plane, in pixels; Infinity while either has no box. */
+    const offCentre = async (): Promise<number> => {
+      const [box, plane] = [await frame.boundingBox(), await window.locator('.react-flow__pane').boundingBox()]
+      if (box === null || plane === null) return Infinity
+      return Math.round(Math.hypot(box.x + box.width / 2 - plane.x - plane.width / 2, box.y + box.height / 2 - plane.y - plane.height / 2))
+    }
+    await expect(viewButton(window, 'session')).toHaveAttribute('aria-pressed', 'true', { timeout: ms(30_000) })
+    await showSidebarSection(window, 'Epics')
+    for (const project of [PROJECT_ID, other]) {
+      await expect(row(project)).toBeVisible({ timeout: ms(30_000) })
+      await row(project).click()
+      await expect(canvasOf(project)).toBeVisible({ timeout: ms(30_000) })
+      await expect(viewButton(window, 'canvas')).toHaveAttribute('aria-pressed', 'true')
+      // Not to a pixel: ELK's answer and the cards' chips may still change the frame's size after the camera went there.
+      await expect.poll(offCentre, { timeout: ms(30_000), message: `the frame of ${project} in the middle of the Canvas` }).toBeLessThan(100)
+      await viewButton(window, 'session').click()
+      await expect(canvasOf(project)).toBeHidden()
+    }
+
+    await row(other).dblclick()
+    await expect(window.locator(`[data-testid="epic-overview"][data-epic="${EPIC}"]`)).toBeVisible({ timeout: ms(30_000) })
+    await window.keyboard.press('Escape')
+    await expect(viewButton(window, 'session')).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await launched.close()
   }
