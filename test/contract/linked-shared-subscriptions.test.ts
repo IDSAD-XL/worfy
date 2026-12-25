@@ -19,8 +19,9 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import type { HandlerModule, ModuleLoader } from '../../src/main/ipc/index'
-import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import { IPC_CHANNEL_PREFIX, type InvokeChannel, type IpcResult } from '../../src/shared/ipc/channels'
 import { LinkBench, type BenchMachine } from './link-bench'
+import { NO_MASKING } from '../no-masking'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -98,8 +99,14 @@ const { addClient } = await import('../../src/main/broadcast')
 const { bindingsHandlers } = await import('../../src/main/ipc/bindings')
 const { checksHandlers } = await import('../../src/main/ipc/checks')
 const { claudeHomeHandlers, ClaudeHomeSubscriptions } = await import('../../src/main/ipc/claude-home')
+const { epicHandlers } = await import('../../src/main/ipc/epic')
 const { registerIpc } = await import('../../src/main/ipc/index')
+const { SUBSCRIBING } = await import('../../src/main/ipc/linked')
 const { pipelineHandlers } = await import('../../src/main/ipc/pipeline')
+const { resultsHandlers } = await import('../../src/main/ipc/results')
+const { runsHandlers } = await import('../../src/main/ipc/runs')
+const { ticketPathHandlers } = await import('../../src/main/ipc/ticket-path')
+const { workTrackHandlers } = await import('../../src/main/ipc/work-track')
 const { workflowHandlers } = await import('../../src/main/ipc/workflow')
 const { LinkConnection } = await import('../../src/main/link/connection')
 const { RemoteCalls } = await import('../../src/main/link/remote-calls')
@@ -195,6 +202,82 @@ function standInHub(first: (root: string) => unknown) {
 const workflow = standInHub((root) => ({ root, epics: [], tickets: [], error: null, branchErrors: [] }))
 const pipeline = standInHub((root) => ({ root, pipeline: [], tickets: [], error: null }))
 
+/** What B's stand-in services of the Ticket paths, Results, Runs, Work track and Epic overviews hold, by what was asked: the clients subscribed. */
+const held = new Map<string, Set<number | string>>()
+const hold = (what: string, id: number | string): void => void held.set(what, (held.get(what) ?? new Set()).add(id))
+const letGo = (what: string, id: number | string): boolean => {
+  const gone = held.get(what)?.delete(id) ?? false
+  if (held.get(what)?.size === 0) held.delete(what)
+  return gone
+}
+const dropAll = (id: number | string): void => {
+  for (const what of [...held.keys()]) letGo(what, id)
+}
+
+const RUN = '2026-10-17T22-29-32-707Z-58e783'
+const runView = (projectId: string, run: string) => ({
+  projectId,
+  run,
+  epic: 'e',
+  timeline: { runId: run, live: true, now: 2, spans: [], blocks: [], orchestratorMarks: [] },
+  summary: { topStages: [], waits: [], work: [], workNote: 'summed; parallel', runDuration: 0 },
+  github: { state: 'no-answer', at: 1, reason: 'gh failed' },
+  repoUrl: null,
+  profileReason: null,
+  skippedLines: 0,
+  error: null,
+})
+const workTrackView = (projectId: string, period: unknown) => ({
+  projectId,
+  period,
+  now: '2026-12-25T10:00:00.000Z',
+  facts: [],
+  sessions: [],
+  gaps: [],
+  summary: { workMs: 0, byEpic: [], prsMerged: 0, runs: 0, gaps: [], gapCount: 0, days: [] },
+  loading: [],
+})
+const ticketPaths = {
+  subscribe: () => () => undefined,
+  watch: (projectId: string) => {
+    hold(`paths of ${projectId}`, 'reader')
+    return () => void letGo(`paths of ${projectId}`, 'reader')
+  },
+}
+const results = {
+  subscribe: async (projectId: string, id: number | string) => {
+    hold(`results of ${projectId}`, id)
+    return []
+  },
+  unsubscribe: (projectId: string, id: number | string) => letGo(`results of ${projectId}`, id),
+  drop: dropAll,
+}
+const runs = {
+  open: async (projectId: string, run: string, subscriber: Subscriber) => {
+    hold(`run ${run} of ${projectId}`, subscriber.id)
+    return runView(projectId, run)
+  },
+  close: (projectId: string, run: string, id: number | string) => letGo(`run ${run} of ${projectId}`, id),
+  drop: dropAll,
+}
+/** One period of a Project for a client, as the real service follows. */
+const workTrack = {
+  watch: async (projectId: string, period: unknown, subscriber: Subscriber) => {
+    hold(`work track of ${projectId}`, subscriber.id)
+    return { view: workTrackView(projectId, period), live: true }
+  },
+  unwatch: (projectId: string, id: number | string) => letGo(`work track of ${projectId}`, id),
+  drop: dropAll,
+}
+const epics = {
+  watch: async (_root: string, projectId: string, epic: string, subscriber: Subscriber) => {
+    hold(`epic ${epic} of ${projectId}`, subscriber.id)
+    return true
+  },
+  unwatch: async (projectId: string, epic: string, id: number | string) => letGo(`epic ${epic} of ${projectId}`, id),
+  drop: async (id: number | string) => dropAll(id),
+}
+
 const asLoader =
   (module: HandlerModule): ModuleLoader =>
   async () =>
@@ -207,6 +290,11 @@ const modules: Record<string, ModuleLoader> = {
   './workflow.ts': asLoader(workflowHandlers({ hub: workflow.hub as never, projects })),
   './pipeline.ts': asLoader(pipelineHandlers({ hub: pipeline.hub as never, projects })),
   './docs.ts': () => import('../../src/main/ipc/docs').then((module) => module.default),
+  './ticket-path.ts': asLoader(ticketPathHandlers(async () => ticketPaths as never)),
+  './results.ts': asLoader(resultsHandlers(() => results as never)),
+  './runs.ts': asLoader(runsHandlers(async () => runs as never, () => [], () => NO_MASKING)),
+  './work-track.ts': asLoader(workTrackHandlers(async () => workTrack as never, () => [], () => NO_MASKING)),
+  './epic.ts': asLoader(epicHandlers({} as never, epics as never)),
 }
 
 // ---- A's side: the `linked` handlers and two windows -------------------------------------------
@@ -292,6 +380,7 @@ afterEach(async () => {
   await current?.close()
   await claudeHomeSubscriptions.closeAll()
   docs.subscribers.clear()
+  held.clear()
 })
 
 afterAll(() => {
@@ -577,5 +666,68 @@ describe('two windows of A on one Project of B', () => {
     expect(await windowCall(second, 'pipeline.close', { root: PROJECT })).toEqual({ ok: true, value: { closed: true } })
     await settle()
     expect(pipeline.subscribed()).toBe(0)
+  })
+})
+
+const day = (start: string) => ({ kind: 'day', start })
+
+describe('a window of A that left without a close (worfy-polish ticket 438)', () => {
+  /** `other`: what a second window sends to open the same subscription; `apart`: the input of a subscription of its own. */
+  const cases = [
+    { open: 'ticketPath.open', close: 'ticketPath.close', input: { projectId: project.id }, other: { projectId: project.id }, what: `paths of ${project.id}` },
+    { open: 'results.get', close: 'results.close', input: { projectId: project.id }, other: { projectId: project.id }, what: `results of ${project.id}` },
+    { open: 'runs.open', close: 'runs.close', input: { projectId: project.id, run: RUN, patches: true }, other: { run: RUN, projectId: project.id }, closing: { projectId: project.id, run: RUN }, what: `run ${RUN} of ${project.id}` },
+    { open: 'workTrack.watch', close: 'workTrack.unwatch', input: { projectId: project.id, period: day('2026-12-25T00:00:00.000Z') }, other: { projectId: project.id, period: day('2026-12-24T00:00:00.000Z') }, closing: { projectId: project.id }, what: `work track of ${project.id}` },
+    { open: 'epic.watch', close: 'epic.unwatch', input: { projectId: project.id, epic: 'alpha' }, other: { epic: 'alpha', projectId: project.id }, what: `epic alpha of ${project.id}` },
+  ]
+
+  it.each(cases)('$open: the page loads anew, and B lets go', async ({ open, input, what }) => {
+    expect(await windowCall(first, open, input)).toMatchObject({ ok: true })
+    expect([...held.keys()]).toEqual([what])
+    first.emit('did-navigate')
+    await until(() => held.size === 0)
+    expect([...held.keys()]).toEqual([])
+  })
+
+  it.each(cases)('$open: one window closes, B keeps it for the other; the last to leave ends it', async ({ open, close, input, other, closing, what }) => {
+    expect(await windowCall(first, open, input)).toMatchObject({ ok: true })
+    expect(await windowCall(second, open, other)).toMatchObject({ ok: true })
+    expect(await windowCall(first, close, closing ?? input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect([...held.keys()]).toEqual([what])
+    second.emit('destroyed')
+    await until(() => held.size === 0)
+    expect([...held.keys()]).toEqual([])
+  })
+
+  it('two Runs and two Epics of one Project are subscriptions of their own', async () => {
+    const later = '2026-10-18T22-29-32-707Z-58e783'
+    for (const run of [RUN, later]) expect(await windowCall(first, 'runs.open', { projectId: project.id, run, patches: true })).toMatchObject({ ok: true })
+    for (const epic of ['alpha', 'beta']) expect(await windowCall(first, 'epic.watch', { projectId: project.id, epic })).toMatchObject({ ok: true })
+    expect(await windowCall(first, 'runs.close', { projectId: project.id, run: RUN })).toEqual({ ok: true, value: { closed: true } })
+    expect(await windowCall(first, 'epic.unwatch', { projectId: project.id, epic: 'alpha' })).toEqual({ ok: true, value: { closed: true } })
+    expect([...held.keys()].sort()).toEqual([`epic beta of ${project.id}`, `run ${later} of ${project.id}`])
+    first.emit('did-navigate')
+    await until(() => held.size === 0)
+    expect([...held.keys()]).toEqual([])
+  })
+})
+
+describe('the list of subscribing calls (SUBSCRIBING, src/main/ipc/linked.ts)', () => {
+  const domains = import.meta.glob<Record<string, unknown>>('../../src/shared/ipc/*.ts', { eager: true })
+  const isInvoke = (value: unknown): value is InvokeChannel => typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'invoke'
+  const channels = [...new Map(Object.values(domains).flatMap((module) => Object.values(module).filter(isInvoke)).map((channel) => [channel.name, channel])).values()]
+  /**
+   * A call a Linked machine may make that ends a subscription answers `{ closed }`: whether there was one. One that answers
+   * otherwise is known by its name; `terminal.close` and the like end the thing itself, not a subscription: they are `write`.
+   */
+  const closing = channels
+    .filter(({ name, access, use, output }) => access === 'project' && ('closed' in ((output as { shape?: object }).shape ?? {}) || (use === 'read' && /\.(close|un(watch|follow|subscribe)\w*)$/.test(name))))
+    .map(({ name }) => name)
+
+  it('names every call open to a Linked machine that ends a subscription, so a window that goes ends each', () => {
+    expect(channels.length).toBeGreaterThanOrEqual(100)
+    expect(closing.length).toBeGreaterThanOrEqual(13)
+    expect(Object.values(SUBSCRIBING).map(({ close }) => close).sort()).toEqual(closing.sort())
   })
 })
