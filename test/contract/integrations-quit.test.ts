@@ -3,12 +3,14 @@
 // (IntegrationProxy.end, src/main/integrations/end-servers.ts). The servers are the stdio stub, run by node; one
 // marked stubborn goes on after its stdin closed and after SIGTERM, and one with a child starts a process of its own.
 // Whatever a test started is ended by its own pid in afterEach.
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { endServers, type Listed } from '../../src/main/integrations/end-servers'
 import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { endIntegrationsOnQuit } from '../../src/main/ipc/integrations'
@@ -165,4 +167,52 @@ describe('worfy quits', () => {
     await vi.waitFor(() => expect(app.gone).toBe(true), { timeout: ms(5_000) })
     warn.mockRestore()
   })
+})
+
+// What `ps` answers is the test's here: the processes are real, who is under whom and when it started is said.
+describe('which processes are killed once the grace is over', () => {
+  const GRACE_MS = 200
+  const spawned: ChildProcess[] = []
+
+  /** A real process that ends by itself after a minute. */
+  function idle(): ChildProcess & { pid: number } {
+    const child = spawn(scriptNode(), ['-e', 'setTimeout(() => undefined, 60_000)'], { stdio: 'ignore', windowsHide: true })
+    spawned.push(child)
+    if (child.pid === undefined) throw new Error('node did not start')
+    return child as ChildProcess & { pid: number }
+  }
+  const ended = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null
+  /** Answers the lists one after another, one per look. */
+  const lists = (...answers: Listed[][]) => () => Promise.resolve(answers.shift() ?? [])
+  const listed = (pid: number, ppid: number, started = 'Fri Dec 25 07:00:00 2026'): Listed => ({ pid, ppid, started })
+
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => undefined))
+  afterEach(() => {
+    vi.restoreAllMocks()
+    for (const child of spawned.splice(0)) if (!ended(child)) child.kill('SIGKILL')
+  })
+
+  it.skipIf(process.platform === 'win32')('a pid that another process took meanwhile, told by its start time, is passed over', async () => {
+    const server = idle()
+    const other = idle()
+    const before = [listed(server.pid, process.pid), listed(other.pid, server.pid)]
+    const after = [listed(server.pid, process.pid), listed(other.pid, 1, 'Fri Dec 25 07:00:02 2026')]
+    await endServers([server], () => undefined, GRACE_MS, lists(before, after))
+    expect(ended(server)).toBe(true)
+    expect(ended(other)).toBe(false)
+  }, ms(20_000))
+
+  it.skipIf(process.platform === 'win32')('a process the server started after the first look is killed too', async () => {
+    const server = idle()
+    const late = idle()
+    await endServers([server], () => undefined, GRACE_MS, lists([listed(server.pid, process.pid)], [listed(server.pid, process.pid), listed(late.pid, server.pid)]))
+    await vi.waitFor(() => expect(ended(late)).toBe(true), { timeout: ms(5_000) })
+    expect(ended(server)).toBe(true)
+  }, ms(20_000))
+
+  it('without an answer of `ps` the server itself is killed all the same', async () => {
+    const server = idle()
+    await endServers([server], () => undefined, GRACE_MS, lists())
+    expect(ended(server)).toBe(true)
+  }, ms(20_000))
 })

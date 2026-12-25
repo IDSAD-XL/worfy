@@ -90,6 +90,10 @@ builtin typeset -g __worfy_assist_waiting_feature='' # the feature and the line 
 builtin typeset -g __worfy_assist_waiting_line=''
 builtin typeset -gi __worfy_assist_guard_cancel=0 # the ask cancelled while the link was gone for them
 builtin typeset -gi __worfy_assist_guard_widget=0 # 1: the outermost of them runs as a widget, with a line
+# The line as the last of them that ran as a widget found it, from then to the `config` main sends after the
+# next hello: what main says before that `config` (rc.d/50-fix.zsh) is of the time the link was gone.
+builtin typeset -g __worfy_assist_guard_line=''
+builtin typeset -gi __worfy_assist_guard_lined=0  # 1 while it holds
 
 # ---- the grey text ------------------------------------------------------------------------------
 
@@ -325,6 +329,7 @@ _worfy_assist_on_config() {
   builtin emulate -L zsh -o extended_glob
   builtin local name before="${(okj: :)__worfy_assist_features}"
   builtin local -i configured=$__worfy_assist_configured
+  __worfy_assist_guard_line='' __worfy_assist_guard_lined=0
   __worfy_assist_features=()
   for name in ${=1}; do
     [[ $name == [a-z][a-z0-9-]# ]] && __worfy_assist_features[$name]=1
@@ -365,6 +370,7 @@ _worfy_assist_guard_enter() {
   # A `zle -F` handler without -w is no widget: it has no line ($BUFFER is empty there), and zle
   # still answers 0 in it.
   __worfy_assist_guard_widget=${+WIDGET}
+  __worfy_assist_guard_line=$BUFFER __worfy_assist_guard_lined=${+WIDGET}
   # What main sent before it read the bye (an insert of Fix or of the ⌘I panel) is read to the end
   # of the connection, which main closes on bye, and handled once the link is open again. Only
   # after that end may the next hello go: main refuses one while the old connection is alive.
@@ -512,6 +518,7 @@ builtin zle -N _worfy_assist_pre_redraw
 _worfy_assist_line_init() {
   builtin emulate -L zsh
   __worfy_assist_guard_depth=0 __worfy_assist_guard_reopen=0 __worfy_assist_guard_ask=0 __worfy_assist_guard_cancel=0
+  __worfy_assist_guard_line='' __worfy_assist_guard_lined=0
   if [[ $CONTEXT == (start|cont) ]]; then
     _worfy_assist_guard
     _worfy_assist_connect

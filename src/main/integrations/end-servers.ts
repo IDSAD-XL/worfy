@@ -7,7 +7,10 @@
 // first server ends — a killed parent's children move to pid 1 — and a process is killed only when its start time is
 // still the one of that list, so a pid used again is passed over. On Windows `taskkill /T` takes the tree of a server
 // that still runs; it comes before the SDK's SIGTERM, which there ends the cmd.exe of a .cmd shim (npx) alone and
-// would leave the server under it. What a server that ended by itself on Windows left running is not looked for.
+// would leave the server under it.
+//
+// Not found: what a server that ended before the quit began had left running, on any system, and on Windows also what
+// one that ended by itself during the wait left. When `ps` does not answer, only the servers themselves are killed.
 import { execFile, type ChildProcess } from 'node:child_process'
 import { killTree } from '../workflow/profile'
 
@@ -20,7 +23,7 @@ const LOOK_MS = 50
 /** The time limit of one `ps`. */
 const LIST_TIMEOUT_MS = 1000
 
-interface Listed {
+export interface Listed {
   pid: number
   ppid: number
   /** When it started, as `ps` writes it: with the pid, what tells a process from a later one. */
@@ -74,20 +77,21 @@ async function until(done: () => boolean, limitMs: number): Promise<boolean> {
 }
 
 /**
- * Ends `servers`: `close` closes their stdin, and once `graceMs` is over those still running, and the processes under
- * them, are killed. Settles when they are gone, or a moment after the kill; never rejects.
+ * Ends those of `servers` that still run: `close` closes their stdin, and once `graceMs` is over the ones that go on,
+ * and what is found under them, are killed. Settles when they are gone, or a moment after the kill; never rejects.
+ * `list` answers every process of the system; tests pass their own.
  */
-export async function endServers(servers: readonly ChildProcess[], close: () => void, graceMs = END_GRACE_MS): Promise<void> {
+export async function endServers(servers: readonly ChildProcess[], close: () => void, graceMs = END_GRACE_MS, list = listing): Promise<void> {
   const windows = process.platform === 'win32'
   const running = servers.filter(isRunning)
-  const tree = windows || running.length === 0 ? [] : treeOf(await listing(), running.flatMap((server) => server.pid ?? []))
+  const tree = windows || running.length === 0 ? [] : treeOf(await list(), running.flatMap((server) => server.pid ?? []))
   close()
   const gone = (): boolean => !running.some(isRunning) && !tree.some((each) => isThere(each.pid))
   if (await until(gone, graceMs)) return
   if (windows) {
     for (const server of running.filter(isRunning)) killTree(server)
   } else {
-    const now = await listing()
+    const now = await list()
     const left = tree.filter((each) => now.some((other) => other.pid === each.pid && other.started === each.started))
     for (const { pid } of treeOf(now, left.map((each) => each.pid))) {
       try {

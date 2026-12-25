@@ -140,6 +140,8 @@ export class ShellLink {
   constructor(private readonly options: ShellLinkOptions) {
     this.socket = new AssistSocket({
       connected: (terminal) => {
+        // The `config` goes after what the listeners say: until it the shell takes a `fix` for one of the time its
+        // link was gone (rc.d/50-fix.zsh).
         void this.greet(terminal)
         this.announce(terminal, true)
       },

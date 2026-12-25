@@ -311,6 +311,19 @@ describe('FailedCommands', () => {
 describe('runFix', () => {
   const state: ShellState = { cwd: '/Users/someone/work', awaitingInput: true, commandRunning: false, altScreen: false, exitCode: 1, commands: ['ls /x'], lastOutput: 'ls: /x: No such file or directory\r\n' }
 
+  it('tells the shell of the Fix before the model is asked, and marks the answer right before its insert', async () => {
+    const failed = new FailedCommands()
+    failed.event('t', { type: 'command-finished', command: 'ls /x', exitCode: 1 })
+    const said: unknown[] = []
+    const push: FixContext['push'] = (_, message) => said.push(message) > 0
+    const request = () => {
+      said.push('the model is asked')
+      return Promise.resolve({ ok: true as const, command: 'ls /', model: 'sonnet' })
+    }
+    expect(await runFix({ shellState: () => state, push, failed, id: FIX_ID_FIRST, assist: () => Promise.resolve({ request }) }, 't')).toEqual({ ok: true })
+    expect(said).toEqual([{ type: 'fix', id: FIX_ID_FIRST }, 'the model is asked', { type: 'fixed', id: FIX_ID_FIRST }, { type: 'insert', text: 'ls /' }])
+  })
+
   it('an answer that comes after the failed command stopped being the last one is not pushed, even without a signal', async () => {
     const failed = new FailedCommands()
     failed.event('t', { type: 'command-finished', command: 'ls /x', exitCode: 1 })
@@ -584,6 +597,56 @@ describe('the channels of the Fix button', () => {
     s.type('git st')
     expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
     expect(await s.line()).toBe('git st')
+  })
+
+  /** A widget of the user's on Ctrl+X h that opens, as fzf on Ctrl+R does, and leaves `rm chosen` in the line once Enter is pressed. */
+  async function withPicker(s: Awaited<ReturnType<typeof start>>) {
+    const inside = join(scratch, 'inside')
+    await s.run(`_users_picker() { : >| ${inside}; zle recursive-edit; BUFFER='rm chosen' }; zle -N _users_picker; bindkey '^Xh' _users_picker`)
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    s.type('\x18h')
+    await vi.waitFor(() => expect(existsSync(inside)).toBe(true), WAIT)
+  }
+
+  it('a button pressed while a widget of the user`s is open: the line chosen in it is a change', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(4_000)))
+    await withPicker(s)
+    const pending = await asking(s)
+    s.type('\r')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(await s.line()).toBe('rm chosen')
+  })
+
+  it('a button pressed after the widget closed: the line chosen in it is the one the answer replaces', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering())
+    await withPicker(s)
+    s.type('\r')
+    await vi.waitFor(async () => expect(await s.line()).toBe('rm chosen'), WAIT)
+    await s.line()
+    expect(await s.fix()).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect(await s.line()).toBe(ANSWER), WAIT)
+  })
+
+  it('a `cancel` with the id of another Fix leaves the one that asks alone', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(500)))
+    await s.run(`_worfy_test_stale() { _worfy_assist_send cancel ${FIX_ID_FIRST + 7} }; zle -N _worfy_test_stale; bindkey '^Xk' _worfy_test_stale`)
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const cancelled: number[] = []
+    s.link.onFixCancel((_, id) => cancelled.push(id))
+    const request = vi.spyOn(s.service, 'request')
+    const answer = s.fix()
+    await vi.waitFor(() => expect(request).toHaveBeenCalled(), WAIT)
+    s.type('\x18k')
+    expect(await answer).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(() => expect(cancelled).toEqual([FIX_ID_FIRST + 7]), WAIT)
   })
 
   it('an answer that crossed the change of the line on its way is dropped, and the line says so', async (context) => {

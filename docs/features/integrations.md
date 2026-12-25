@@ -298,8 +298,10 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   call opens a new connection. The calls of other Sessions still running on the old one get their answers, and it closes
   after the last of them. worfy sends a call again only when the service answered that it forgot the session (404), so it
   did not run it: any other failed call may have run at the service, and whether to repeat it is the agent's to decide.
-- **No server outlives worfy.** Quit and «Restart now» close every connection and wait for the servers worfy started over
-  stdio to end, a few seconds at most; one still running then is killed with the processes under it, and nothing else is.
+- **Quit ends the servers that run.** Quit and «Restart now» close every connection and wait for the servers worfy started
+  over stdio to end, a few seconds at most; one still running then is killed with the processes found under it, and nothing
+  else is. A process whose server ended before the quit is not found and may stay; on Windows, one whose server ended by
+  itself during the wait too.
 - **The Machine owns it, the Project turns it on.** One sign-in serves every Project of the Machine that turns the
   Integration on. Which Integrations a Project uses, with their filter and the Autopilot tick, is worfy's own setting of
   the Project, not the Profile's.

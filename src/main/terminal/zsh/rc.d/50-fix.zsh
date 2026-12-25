@@ -4,7 +4,8 @@
 #
 #   - `fix <id>` from main: the button was pressed. The line as it is now is remembered. main says it
 #     again after every hello while it asks: the link may have been closed, for a command that just
-#     ended or a widget of the user's, when the first one or the `cancel` went.
+#     ended or a widget of the user's, when the first one or the `cancel` went. A button pressed while
+#     such a widget was open (fzf on Ctrl+R) is about the line before it, not the one chosen in it.
 #   - The line changes: the Fix is over. main hears `cancel <id>` — the id alone, nothing of the line —
 #     cuts the request and the button says "Cancelled".
 #   - `fixed <id>` from main: the `insert` right after it is the answer. It is taken only into the line
@@ -30,6 +31,9 @@ _worfy_assist_on_fix() {
     builtin return 0
   fi
   __worfy_fix_id=$1 __worfy_fix_changed=0 __worfy_fix_line=$BUFFER
+  (( __worfy_assist_guard_lined )) || builtin return 0
+  __worfy_fix_line=$__worfy_assist_guard_line
+  _worfy_fix_line_changed
 }
 
 # The line changed (__worfy_assist_line_hooks; also called for a new prompt, whose line is empty).

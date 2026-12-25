@@ -27,20 +27,20 @@ Code: `src/main/integrations/proxy.ts:462-465` · key lines: 464
 
 ## 3. Чьи процессы добиваются
 
-Code: `src/main/integrations/end-servers.ts:80-102` · key lines: 84, 86, 91, 88
+Code: `src/main/integrations/end-servers.ts:84-106` · key lines: 88, 90, 95, 92
 
 ```ts
-export async function endServers(servers: readonly ChildProcess[], close: () => void, graceMs = END_GRACE_MS): Promise<void> {
+export async function endServers(servers: readonly ChildProcess[], close: () => void, graceMs = END_GRACE_MS, list = listing): Promise<void> {
   const windows = process.platform === 'win32'
   const running = servers.filter(isRunning)
-  const tree = windows || running.length === 0 ? [] : treeOf(await listing(), running.flatMap((server) => server.pid ?? []))
+  const tree = windows || running.length === 0 ? [] : treeOf(await list(), running.flatMap((server) => server.pid ?? []))
   close()
   const gone = (): boolean => !running.some(isRunning) && !tree.some((each) => isThere(each.pid))
   if (await until(gone, graceMs)) return
   if (windows) {
     for (const server of running.filter(isRunning)) killTree(server)
   } else {
-    const now = await listing()
+    const now = await list()
     const left = tree.filter((each) => now.some((other) => other.pid === each.pid && other.started === each.started))
     for (const { pid } of treeOf(now, left.map((each) => each.pid))) {
       try {
@@ -59,7 +59,7 @@ export async function endServers(servers: readonly ChildProcess[], close: () => 
 - Почему здесь: новый файл рядом с proxy; ticket просит добивать только свои процессы вместе с их детьми и на Windows тоже.
 - Без него: сервер, который держит браузер или порт, остаётся после каждого Quit и «Restart now».
 - Требование: [Что происходит и что делаем](../issues/440-integrations-shared-connection-and-quit.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: ветка Windows проверяется только в CI. Повторно занятый pid отсекается по времени старта, test-а на это нет.
+- Риски и пробелы test-ов: ветка Windows проверяется только в CI. Процесс, чей сервер закончился ещё до выхода, не находится. Если `ps` не ответил, убивается только сам сервер.
 
 ## 4. Выход держится, пока серверы не закончатся
 
@@ -94,7 +94,7 @@ endIntegrationsOnQuit(app)
 
 ## 5. Строку охраняет zsh
 
-Code: `src/main/terminal/zsh/rc.d/50-fix.zsh:36-54` · key lines: 39, 40, 50
+Code: `src/main/terminal/zsh/rc.d/50-fix.zsh:40-58` · key lines: 43, 44, 54
 
 ```zsh
 _worfy_fix_line_changed() {
@@ -160,7 +160,8 @@ Code: `src/main/terminal-ai/fix.ts:104-115` · key lines: 106, 112
 - На базовом коммите красные: 6 test-ов соединения, test выхода и test Fix.
 - `node scripts/vitest-electron.mjs` на новых и изменённых test-ах с `--repeats 9`: exit 0.
 - `node scripts/vitest-electron.mjs` на 30 файлах test-ов Integrations, терминала и Terminal AI: зелёные. Один test Fix под нагрузкой ждал лишней записи в журнале, исправлен.
-- `pnpm typecheck`: exit 0; `eslint` на изменённых файлах: exit 0. 18 mutant-ов красные.
+- `pnpm typecheck`: exit 0; `eslint` на изменённых файлах: exit 0. 27 mutant-ов красные.
+- После review добавлены: строка, выбранная в открытом widget-е (fzf), считается изменением, и test-ы на порядок сообщений, закрытие старого соединения и выбор процессов.
 
 - Требование: [Готово, когда](../issues/440-integrations-shared-connection-and-quit.md#готово-когда)
 
@@ -172,8 +173,8 @@ Code: `src/main/terminal-ai/fix.ts:104-115` · key lines: 106, 112
 
 ### 2. Зачем список процессов снимают до закрытия stdin?
 Ответ: когда сервер закончится, его дети перейдут к pid 1, и связь с ним пропадёт.
-Строки: `src/main/integrations/end-servers.ts:83-84`
+Строки: `src/main/integrations/end-servers.ts:87-88`
 
 ### 3. Что будет, если ответ Fix уже отправлен, а человек только что нажал клавишу?
 Ответ: zsh видит, что строка другая, и следующий `insert` не берёт.
-Строки: `src/main/terminal/zsh/rc.d/50-fix.zsh:47-50`
+Строки: `src/main/terminal/zsh/rc.d/50-fix.zsh:51-54`

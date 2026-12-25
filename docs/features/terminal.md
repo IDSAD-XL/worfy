@@ -26,7 +26,8 @@ The shell ends in these cases:
 - The Node leaves the Layout, by any route.
 - The Project leaves the list.
 - The last window or connection that opened the shell goes away.
-- worfy quits. Quitting waits until every shell has exited, for at most 3 seconds.
+- worfy quits. Quitting waits until every shell has exited, for at most 3 seconds. When a shell hangs and the servers of the
+  [Integrations](integrations.md) take longer than that too, the shell is waited for once more: up to 7 seconds in all.
 
 After worfy restarts, the Node starts a new shell in the same folder. The old output is gone.
 

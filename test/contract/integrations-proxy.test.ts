@@ -313,6 +313,21 @@ describe('a changed sign-in', () => {
     expect(stub.initialized('alpha')).toBe(1)
   })
 
+  it('a replaced connection closes once its last call has its answer: the old process ends', async () => {
+    const log = join(root, 'spawned.log')
+    const id = addStdio('Local tool', log, 'stdio-alpha-key')
+    const a = await session(id, 'local-tool')
+    const b = await session(id, 'local-tool')
+    await Promise.all([a.listTools(), b.listTools()])
+    const inFlight = call(a, 'slow', { ms: ms(500) })
+    await vi.waitFor(() => expect(logLines(log).filter((line) => line.startsWith('slow '))).toHaveLength(1), { timeout: ms(5_000) })
+    store.setSecret(id, 'env:STUB_API_KEY', 'stdio-other-key')
+    expect(textOf(await call(b, 'whoami'))).toMatch(/^dataset none;/u)
+    const [first] = spawned(log)
+    expect(textOf(await inFlight)).toBe(`slow done pid=${first}`)
+    await vi.waitFor(() => expect(alive(first ?? -1)).toBe(false), { timeout: ms(5_000) })
+  }, ms(20_000))
+
   it('a call on the connection a new one replaced fails without touching the new one`s status', async () => {
     const log = join(root, 'spawned.log')
     const id = addStdio('Local tool', log, 'stdio-alpha-key')
