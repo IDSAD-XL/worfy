@@ -28,7 +28,7 @@
 // never allowed (at most parked).
 import type { SessionInfo } from '../session/types'
 import { analyze, REPOSITORY, UNKNOWN, type ShellAction } from './shell'
-import { copiedTree, gitDirectoryBelow, isGitDirectoryFileName, isGitFileName, joinPath, normalizePath, realPathOf, repositoryTop, resolveTarget, rootsOf, type FileSystem, type Placement, type Roots, type TargetUse } from './roots'
+import { copiedTree, gitDirectoryBelow, isGitDirectoryFileName, isGitFileName, joinPath, keyOf, normalizePath, realPathOf, repositoryTop, resolveTarget, rootsOf, within as isWithin, type FileSystem, type Placement, type Roots, type TargetUse } from './roots'
 
 export type Outcome = 'allow' | 'deny' | 'park' | 'hard-deny'
 
@@ -374,11 +374,7 @@ function homeOf(context: PolicyContext): string | null {
 
 function prepare(context: PolicyContext): Prepared {
   const win = context.platform === 'win32'
-  const same = (a: string, b: string): boolean => {
-    const x = normalizePath(a, win)
-    const y = normalizePath(b, win)
-    return x !== null && y !== null && (win ? x.toLowerCase() === y.toLowerCase() : x === y)
-  }
+  const same = (a: string, b: string): boolean => samePath(a, b, context.platform)
   const own = context.sessions.list().find((session) => session.sessionId === context.sessionId)?.cwd ?? null
   const others = context.sessions.list().filter((session) => session.sessionId !== context.sessionId).map((session) => session.cwd)
   const otherWorktrees = context.checkouts.map((checkout) => checkout.path).filter((path) => !context.worktrees.some((wt) => same(wt, path)) && !(own !== null && same(own, path)))
@@ -770,8 +766,8 @@ function fetchesFromElsewhere(act: Act): boolean {
  * The checkouts and the default branch of the repository whose checkout has its top at `top`: the context's own for a
  * Project of one. For a top that is none's, the checkouts and the default branches of all.
  */
-function repositoryOf(top: string | null, { context, win }: Prepared): { checkouts: PolicyContext['checkouts']; defaults: readonly string[] } {
-  const own = context.repositories?.find(({ checkouts }) => top !== null && checkouts.some((checkout) => samePath(checkout.path, top, win)))
+function repositoryOf(top: string | null, { context }: Prepared): { checkouts: PolicyContext['checkouts']; defaults: readonly string[] } {
+  const own = context.repositories?.find(({ checkouts }) => top !== null && checkouts.some((checkout) => samePath(checkout.path, top, context.platform)))
   if (own !== undefined) return { checkouts: own.checkouts, defaults: [own.defaultBranch] }
   return { checkouts: context.checkouts, defaults: [context.defaultBranch, ...(context.repositories ?? []).map(({ defaultBranch }) => defaultBranch)] }
 }
@@ -780,14 +776,14 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   const facts = action.git
   if (facts === undefined) return null
   const { context, roots, win } = prepared
-  // Loose refs are files: on macOS and Windows `MAIN` is `main`.
+  // Loose refs are files: on macOS and Windows `MAIN` is `main`, and on macOS an accent is one however it is written.
   const caseless = win || context.platform === 'darwin'
-  const sameBranch = (a: string, b: string): boolean => (caseless ? a.toLowerCase() === b.toLowerCase() : a === b)
+  const sameBranch = (a: string, b: string): boolean => keyOf(a, caseless, context.platform) === keyOf(b, caseless, context.platform)
   const top = repositoryTop(action.cwd, roots)
   const { checkouts, defaults } = repositoryOf(top, prepared)
   const protectedBranch = (branch: string): boolean => [...defaults, 'main', ...(context.baseBranch === undefined ? [] : [context.baseBranch])].some((each) => sameBranch(branch, each))
-  const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, win))
-  const elsewhere = (path: string): boolean => !ofRun(path) && !(top !== null && samePath(path, top, win))
+  const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, context.platform))
+  const elsewhere = (path: string): boolean => !ofRun(path) && !(top !== null && samePath(path, top, context.platform))
   // The branch a fetch, pull or push destination names: git expands `heads/x` and `refs/heads/x` to x.
   const destinationBranch = (ref: string): string => ref.replace(caseless ? /^(refs\/)?heads\//i : /^(refs\/)?heads\//, '')
   const otherBranch = (branch: string): boolean => checkouts.some((checkout) => checkout.branch !== null && sameBranch(branchName(checkout.branch), branch) && elsewhere(checkout.path))
@@ -870,7 +866,7 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   if (push.delete) return 'git-push-delete'
   // --all and --mirror push the default branch too; --tags and --follow-tags are not told apart from them.
   if (push.many) return 'git-push-many'
-  const current = top === null ? null : checkouts.find((checkout) => samePath(checkout.path, top, win))?.branch ?? null
+  const current = top === null ? null : checkouts.find((checkout) => samePath(checkout.path, top, context.platform))?.branch ?? null
   const destinations = push.refspecs.length === 0 ? [null] : push.refspecs.map((spec) => {
     const at = spec.indexOf(':')
     // `src:` with no destination pushes src to its own name.
@@ -892,10 +888,11 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   return null
 }
 
-function samePath(a: string, b: string, win: boolean): boolean {
+function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+  const win = platform === 'win32'
   const x = normalizePath(a, win)
   const y = normalizePath(b, win)
-  return x !== null && y !== null && (win ? x.toLowerCase() === y.toLowerCase() : x === y)
+  return x !== null && y !== null && keyOf(x, win, platform) === keyOf(y, win, platform)
 }
 
 /** A component `.git`, `.gitattributes` or `.gitmodules`: git config, hooks, attributes, submodules. */
@@ -913,7 +910,7 @@ function ownRepository(cwd: string, prepared: Prepared): boolean {
   const top = repositoryTop(cwd, roots)
   if (top === null) return true
   const { checkouts } = repositoryOf(top, prepared)
-  if (gitDirectoryBelow(cwd, top, roots) || !checkouts.some((checkout) => samePath(checkout.path, top, win))) return false
+  if (gitDirectoryBelow(cwd, top, roots) || !checkouts.some((checkout) => samePath(checkout.path, top, prepared.context.platform))) return false
   const entry = joinPath(top, '.git', win)
   const kind = roots.fs.lstat(entry)
   if (kind === 'dir') return true
@@ -922,7 +919,7 @@ function ownRepository(cwd: string, prepared: Prepared): boolean {
   if (named === undefined) return false
   // git 2.48 may write it relative to the worktree (worktree.useRelativePaths).
   const gitdir = normalizePath(named, win) ?? joinPath(top, named, win)
-  return checkouts.some((checkout) => samePath(joinPath(checkout.path, '.git/worktrees', win), joinPath(gitdir, '..', win), win))
+  return checkouts.some((checkout) => samePath(joinPath(checkout.path, '.git/worktrees', win), joinPath(gitdir, '..', win), prepared.context.platform))
 }
 
 /**
@@ -994,12 +991,8 @@ function samePlace(a: string, b: string, prepared: Prepared): boolean {
 
 /** Whether `path` is `folder` or lies below it; without case on macOS and Windows. */
 function within(path: string, folder: string, prepared: Prepared): boolean {
-  const caseless = prepared.win || prepared.context.platform === 'darwin'
-  const key = (text: string): string => (caseless ? text.toLowerCase() : text)
-  const sep = prepared.win ? '\\' : '/'
-  const p = key(path)
-  const f = key(folder)
-  return p === f || p.startsWith(f.endsWith(sep) ? f : `${f}${sep}`)
+  const { platform } = prepared.context
+  return isWithin(path, folder, prepared.win || platform === 'darwin', platform)
 }
 
 function hintOf(acts: Act[], actions: ShellAction[] | null, prepared: Prepared): Omit<Decision, 'targets'> | null {
@@ -1255,7 +1248,7 @@ function newBranchAllowed(name: string, prepared: Prepared): boolean {
 function ownBranch(name: string, action: ShellAction, prepared: Prepared): boolean {
   const { context, roots, win } = prepared
   const top = repositoryTop(action.cwd, roots)
-  const own = top === null ? undefined : context.checkouts.find((checkout) => samePath(checkout.path, top, win))?.branch
+  const own = top === null ? undefined : context.checkouts.find((checkout) => samePath(checkout.path, top, context.platform))?.branch
   if (own === undefined || own === null) return false
   const caseless = win || context.platform === 'darwin'
   return caseless ? branchName(own).toLowerCase() === name.toLowerCase() : branchName(own) === name

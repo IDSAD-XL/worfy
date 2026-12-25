@@ -1719,3 +1719,89 @@ describe('the variables a command surely gets (PolicyContext.known)', () => {
     expect(gitNeeds(bash('git -C "$DEMO_DIR" add -A'), pinned(['DEMO_DIR'])).git).toEqual([WT])
   })
 })
+
+// worfy-polish ticket 463: a Project whose path has a letter with a mark, which macOS takes for one name written as one
+// character (NFC) or as two (NFD): what git lists, the Profile and the agent may each write it their own way.
+describe('a Project with \u0439 in its path', () => {
+  const FORMS = ['NFC', 'NFD'] as const
+  const DRIVE = `${HOME}/Library/CloudStorage/Drive/\u0439`
+  const moved = (text: string): string => text.replaceAll(REPO, DRIVE)
+  const treeOf = (form: 'NFC' | 'NFD'): Record<string, string> => Object.fromEntries(Object.entries(TREE).map(([path, value]) => [moved(path).normalize(form), moved(value).normalize(form)]))
+  /** The disk of macOS: a name is found in either form, and told as kept. */
+  const macFs = (kept: 'NFC' | 'NFD', tree = treeOf('NFC')): FileSystem => {
+    const inner = fakeFs(tree)
+    const nfc = (path: string): string => path.normalize('NFC')
+    return {
+      lstat: (path) => inner.lstat(nfc(path)),
+      realpath: (path) => inner.realpath(nfc(path))?.normalize(kept) ?? null,
+      readdir: (path) => inner.readdir(nfc(path))?.map((name) => name.normalize(kept)) ?? null,
+      readFile: (path) => inner.readFile(nfc(path)),
+    }
+  }
+  const at = (path: string, form: 'NFC' | 'NFD'): string => moved(path).normalize(form)
+  /** The Project spelled `form` by worfy and git, on a disk that keeps `kept`; the agent stands in the worktree as `asked`. */
+  const inProject = (form: 'NFC' | 'NFD', kept: 'NFC' | 'NFD', asked: 'NFC' | 'NFD', overrides: Partial<PolicyContext> = {}): PolicyContext =>
+    posix({
+      platform: 'darwin',
+      cwd: at(WT, asked),
+      worktrees: [at(WT, form)],
+      scratch: at(SCRATCH, form),
+      sessions: { list: () => [info('demo-run', at(WT, asked)), info('demo-other', OTHER)] },
+      checkouts: [{ path: at(REPO, form), branch: 'main' }, { path: at(WT, form), branch: 'worfy-demo/03' }, { path: at(WT7, form), branch: 'worfy-demo/07' }],
+      fs: macFs(kept),
+      ...overrides,
+    })
+  const each = (check: (context: PolicyContext, asked: 'NFC' | 'NFD', name: string) => void): void => {
+    for (const form of FORMS) for (const kept of FORMS) for (const asked of FORMS) check(inProject(form, kept, asked), asked, `worfy ${form}, disk ${kept}, agent ${asked}`)
+  }
+  const write = (path: string): ApprovalRequest => ({ tool: 'Write', input: { file_path: path, content: 'x' } })
+
+  it('macOS: a write into .scratch and work in the worktree of the Wave are allowed in every spelling', () => {
+    each((context, asked, name) => {
+      expect(judge(write(at(`${SCRATCH}/a.md`, asked)), context), name).toMatchObject({ outcome: 'allow', rule: 'edit-inside-roots' })
+      expect(run(`rm -rf '${at(`${WT}/build`, asked)}'`, context), name).toMatchObject({ outcome: 'allow', rule: 'files-inside-roots' })
+      expect(run('git commit -m demo', context), name).toMatchObject({ outcome: 'allow', rule: 'git-in-wave-worktree' })
+    })
+  })
+
+  it('macOS: what is refused stays refused in every spelling', () => {
+    each((context, asked, name) => {
+      expect(judge(write(at(`${DRIVE} other/a.md`, asked)), context).rule, name).toBe('hard:library')
+      expect(judge(write(at(`${REPO}/README.md`, asked)), context).rule, name).toBe('hard:other-worktree')
+      expect(judge(write(at(`${WT7}/a.ts`, asked)), context).rule, name).toBe('hard:other-worktree')
+      expect(judge(write(at(`${WT}/.git`, asked)), context).rule, name).toBe('git-files')
+      expect(run(`rm -rf '${at(WT, asked)}'`, context).rule, name).toBe('whole-root')
+      expect(run('git switch worfy-demo/07', context).rule, name).toBe('hard:git-other-branch')
+      expect(run('git push origin HEAD:worfy-demo/07', context).rule, name).toBe('hard:git-other-branch')
+    })
+  })
+
+  it('macOS: the hooks folder of core.hooksPath is kept from writes in either spelling', () => {
+    each((context, asked, name) => {
+      for (const form of FORMS) {
+        const hooked = { ...context, hooksPath: at(`${WT}/h\u0439`, form), hooksActive: true }
+        expect(judge(write(at(`${WT}/h\u0439/pre-commit`, asked)), hooked).rule, name).toBe('git-files')
+      }
+    })
+  })
+
+  it('macOS: a branch of another worktree is that branch in either spelling; on Linux two', () => {
+    for (const form of FORMS) {
+      const checkouts = [{ path: REPO, branch: 'main' }, { path: WT, branch: 'worfy-demo/03' }, { path: WT7, branch: 'demo/\u0439'.normalize(form) }]
+      for (const asked of FORMS) {
+        const command = `git switch '${'demo/\u0439'.normalize(asked)}'`
+        expect(run(command, posix({ platform: 'darwin', checkouts })).rule).toBe('hard:git-other-branch')
+        expect(run(command, posix({ checkouts })).rule === 'hard:git-other-branch').toBe(form === asked)
+      }
+    }
+  })
+
+  it('Linux: the two spellings are two folders', () => {
+    for (const form of FORMS) {
+      const linux = inProject(form, form, form, { platform: 'linux', fs: fakeFs(treeOf(form)) })
+      const other = form === 'NFC' ? 'NFD' : 'NFC'
+      expect(judge(write(at(`${SCRATCH}/a.md`, form)), linux).outcome).toBe('allow')
+      expect(judge(write(at(`${SCRATCH}/a.md`, other)), linux).rule).toBe('hard:library')
+    }
+  })
+})

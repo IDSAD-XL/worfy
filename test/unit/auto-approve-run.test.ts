@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HARD_HINTS, hardHint, HINTS, includeHomes, type Decision } from '../../src/main/agent/auto-approve/policy'
-import { configRunsProgram, GIT_CONFIG_PARAMETERS, gitEnvironment, hooksActiveOf, openRunApproval, readCheckouts, readGitFacts, runTempsDir, sweepRunTemps } from '../../src/main/agent/auto-approve/run-approval'
+import { configRunsProgram, GIT_CONFIG_PARAMETERS, gitEnvironment, hooksActiveOf, openRunApproval, readCheckouts, readGitFacts, runTempsDir, samePath, sweepRunTemps } from '../../src/main/agent/auto-approve/run-approval'
 import type { PermissionRequestOptions } from '../../src/main/agent/session/types'
 import { sessionOptions } from '../../src/main/vendors/claude/options'
 import { ToolUseFolders, UNATTENDED_DENIED_MESSAGE, unattendedCanUseTool, unattendedDeniedMessage } from '../../src/main/vendors/claude/session'
@@ -1349,5 +1349,52 @@ describe('the run reads the repository and writes nothing into it (ADR-0005)', (
     await approval.judge({ tool: 'Bash', input: { command: `rm -rf '${join(scratch, 'wt', 'x')}'` } }, { cwd: join(scratch, 'wt'), scratchpad: null, sessionId: 's', started: approval.environment })
     await approval.close()
     expect(snapshot()).toEqual(before)
+  })
+})
+
+// worfy-polish ticket 463: on macOS a folder with a letter with a mark is one, written as one character or as two.
+describe('a folder with \u0439 in its name, written as one character or as two', () => {
+  const [one, two] = ['p\u0439', 'p\u0438\u0306']
+
+  it('samePath: one folder on macOS, two on Linux', () => {
+    expect(samePath(`/w/${one}`, `/w/${two}`, 'darwin')).toBe(true)
+    expect(samePath(`/w/${one}`, `/w/${two}`, 'linux')).toBe(false)
+  })
+
+  // The policy of macOS on the real disk: on Linux the two names are two folders there, and the requests say the same.
+  it.skipIf(process.platform === 'win32')('a root is recorded once: replaced by a link and named the other way it is no root', async () => {
+    const approval = await openRunApproval({ root: repo, epic: 'demo', dataDir: join(scratch, 'data'), harnessHome: join(scratch, 'harness'), shellEnv: { HOME: homedir() }, gitEnv: gitEnv(), sessions: { list: () => [] }, platform: 'darwin' })
+    const judged = (name: string) => approval.judge({ tool: 'Bash', input: { command: `rm -rf '${join(scratch, name, 'x')}'` } }, { cwd: repo, scratchpad: join(scratch, name), sessionId: 's', started: approval.environment })
+    mkdirSync(join(scratch, one))
+    expect(await judged(one)).toMatchObject({ outcome: 'allow' })
+    mkdirSync(join(scratch, 'elsewhere'))
+    removeTestTree(join(scratch, one))
+    symlinkSync(join(scratch, 'elsewhere'), join(scratch, two))
+    expect(await judged(two)).toMatchObject({ outcome: 'deny', rule: 'symlink-on-path' })
+    await approval.close()
+  })
+
+  // git may print the main checkout as the disk keeps it and a worktree with its letters composed: the main one is then
+  // the longer path, though the worktree lies in it.
+  it.skipIf(process.platform === 'win32')('git in a worktree is judged by the config of that worktree, however long the path of the main checkout is written', async () => {
+    const [short, long] = ['\u0439'.repeat(40), '\u0438\u0306'.repeat(40)]
+    const main = join(scratch, long)
+    const wt = join(scratch, short, 'wt')
+    mkdirSync(main)
+    git(main, 'init', '-q')
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'demo')
+    git(main, 'config', 'extensions.worktreeConfig', 'true')
+    git(main, 'worktree', 'add', '-q', '-b', 'demo/01', wt)
+    const hooks = join(wt, 'own-hooks')
+    mkdirSync(hooks)
+    writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\ntrue\n', { mode: 0o755 })
+    git(wt, 'config', '--worktree', 'core.hooksPath', hooks)
+    expect((await readCheckouts(main, gitEnv()))?.map(({ path }) => path)).toEqual([main, wt])
+    const approval = await openRunApproval({ root: main, epic: 'demo', dataDir: join(scratch, 'data'), harnessHome: join(scratch, 'harness'), shellEnv: { HOME: homedir() }, gitEnv: gitEnv(), sessions: { list: () => [] }, platform: 'darwin' })
+    approval.setWave(['01'])
+    const judged = (command: string) => approval.judge({ tool: 'Bash', input: { command } }, { cwd: wt, scratchpad: null, sessionId: 's', started: approval.environment })
+    expect(await judged('git commit -m x')).toMatchObject({ outcome: 'park', rule: 'git-hooks' })
+    expect(await judged(`rm -rf '${join(hooks, 'pre-commit')}'`)).toMatchObject({ outcome: 'deny', rule: 'git-files' })
+    await approval.close()
   })
 })

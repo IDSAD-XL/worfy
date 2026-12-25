@@ -47,6 +47,12 @@ The approval policy judges each request in a fixed order and gives one outcome w
   another worktree, and deleting, checking out or committing on such a branch; running what was downloaded
   (`curl … | sh`); sending a file from outside the roots.
 
+Paths are compared by their names. On macOS a letter with a mark (`é`, `й`) is one name whether it is written as one
+character or as a letter and its mark, because the disk may keep the one form while git, the Profile or the agent gives
+the other: a Project with such a letter in its path, in `~/Library/CloudStorage` too, has its `.scratch` and worktrees
+as roots, and a hard deny holds in both forms. The guard hook compares paths the same way. On Linux and Windows the two
+forms are two folders.
+
 Of a command the policy judges the program it runs, not every word: the program itself, the one behind the wrappers the
 guard hook knows (`env`, `nohup`, `xargs`, `timeout`, `command` and so on, with their options), and the commands in the
 script of a shell's `-c`, of PowerShell's `-Command` and `-EncodedCommand` and of `cmd /c`. So `env sudo true`,
