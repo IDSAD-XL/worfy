@@ -1265,8 +1265,8 @@ describe('the Orchestrators told of an Update whose restart does not come (worfy
   })
 
   for (const [minutes, goes] of [
-    [59, true],
-    [60, false],
+    [179, true],
+    [180, false],
   ] as const) {
     it(`the build that replaced it fails ${minutes} min after the message: ${goes ? 'the Orchestrator goes on' : 'nothing is sent, and the record goes'}`, async () => {
       const update = updateAtBoundary(quietSignal(false))

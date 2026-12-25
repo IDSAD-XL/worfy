@@ -52,7 +52,7 @@ Code: `src/main/agent/orchestrator.ts:1026-1031` · key lines: 1030, 1031
 
 ## 4. Слово об Update, чей перезапуск уже был, выбрасывается
 
-Code: `src/main/update/wave-boundary.ts:394-401` · key lines: 397, 398, 401
+Code: `src/main/update/wave-boundary.ts:391-398` · key lines: 394, 395, 398
 
 ```ts
 export function boundaryMessageOver(dir: string, stateFile: string): (text: string) => boolean {
@@ -73,7 +73,7 @@ export function boundaryMessageOver(dir: string, stateFile: string): (text: stri
 
 ## 5. Неудачная установка тоже отвечает Orchestrator-у
 
-Code: `src/main/update/wave-boundary.ts:381-386` · key lines: 383, 386
+Code: `src/main/update/wave-boundary.ts:378-383` · key lines: 380, 383
 
 ```ts
 export function waveRestart(dir: string, running: string): WaveRestart | null {
@@ -92,12 +92,12 @@ export function waveRestart(dir: string, running: string): WaveRestart | null {
 
 ## 6. Перезапуска не будет: Orchestrator-ы идут дальше
 
-Code: `src/main/update/wave-boundary.ts:257-271` · key lines: 264, 265, 271
+Code: `src/main/update/wave-boundary.ts:254-268` · key lines: 261, 262, 268
 
 ```ts
-  private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, within: number, installed = false): void {
+  private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, installed = false): void {
     const at = this.now().getTime()
-    const projects = at - Date.parse(since) < within ? told : []
+    const projects = at - Date.parse(since) < WAVE_BOUNDARY_LIMIT_MS ? told : []
     const ids = projects.map((project) => project.projectId)
     changeUpdateState(
       (state) => ({
@@ -112,11 +112,11 @@ Code: `src/main/update/wave-boundary.ts:257-271` · key lines: 264, 265, 271
     if (ids.length > 0) this.options.goOn?.(ids)
 ```
 
-- Что делает: запись о X очищается, а Wave каждого Project-а, которому сказали, переходит в `waveHeld` и уходит сразу. Так после падения сборки, вытеснившей X, после отложенной сборки и после выключенной настройки. Сообщение старше `within` не поднимает никого.
+- Что делает: запись о X очищается, а Wave каждого Project-а, которому сказали, переходит в `waveHeld` и уходит сразу. Так после падения сборки, вытеснившей X, после отложенной сборки и после выключенной настройки. Сообщение старше 3 часов ожидания не поднимает никого.
 - Почему здесь: дополнение к пункту 4 ticket-а: одно сообщение каждому Project-у, и с перезапуском worfy между `building` и `failed` тоже.
 - Без него: перезапуска не было бы, 3 часа уже никто не считал бы, и Epic-и стояли бы молча.
 - Требование: [Что происходит и что делаем](../issues/447-orchestrator-restart-account-and-update.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: запись и `waveHeld` меняются одной записью файла: worfy, упавший сразу после неё, пошлёт сообщение при старте. Сборка в test-ах — подставленное состояние, настоящего `pnpm package` не было. Если следующая сборка падает позже часа после сообщения, Orchestrator-ы стоят.
+- Риски и пробелы test-ов: запись и `waveHeld` меняются одной записью файла: worfy, упавший сразу после неё, пошлёт сообщение при старте. Сборка в test-ах — подставленное состояние, настоящего `pnpm package` не было.
 
 ## 7. Limits идут аккаунту запуска
 
@@ -208,7 +208,7 @@ async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projec
 ### 2. Человек нажал «Restart now», сборка установилась, а слово о ней стояло в очереди. Почему оно не уйдёт?
 
 Ответ: установка этой сборки не раньше начала ожидания делает `installed` истиной, `holds` становится `null`, и сообщение выбрасывается.
-Строки: `src/main/update/wave-boundary.ts:394-401`
+Строки: `src/main/update/wave-boundary.ts:391-398`
 
 ### 3. Что отличает выход человеком от перезапуска ради Update для ожидания Limits?
 

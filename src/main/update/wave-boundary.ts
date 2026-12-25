@@ -21,8 +21,8 @@
 // 5. The restart does not come either when a newer commit is built in the place of the build told and that build fails,
 //    when the build told is set aside (Restarts, `discarded`), and when the setting is turned off. The Projects told go
 //    over to the continuations of their Waves (`waveHeld`) with «worfy was not updated», and go on at once (goOn), or at
-//    the next start when worfy goes down first (worfy-polish ticket 447). A message older than an hour starts nothing by
-//    a failed build: worfy may have been closed for days since (LET_GO_WITHIN_MS). A next Update that is ready before
+//    the next start when worfy goes down first (worfy-polish ticket 447). A message older than the
+//    limit of the wait (WAVE_BOUNDARY_LIMIT_MS) starts nothing: worfy may have been closed for days since. A next Update that is ready before
 //    such a Wave went on, its Project paused, takes the Project into its own wait.
 //
 // A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
@@ -42,17 +42,14 @@ import { readJsonFile } from '../storage/json-file'
 import { restartFile, restartRecordSchema, sameCommit, type RestartRecord } from './restart'
 import { changeUpdateState, readUpdateState } from './state'
 
-/** How long after the message the restart may wait for the quiet; then the owner is told, and nothing restarts. */
+/**
+ * How long after the message the restart may wait for the quiet; then the owner is told, and nothing restarts. As long
+ * the Orchestrators told go on when that restart does not come (letGo); past it the record only goes.
+ */
 export const WAVE_BOUNDARY_LIMIT_MS = 3 * 60 * 60_000
 
 /** How long a continuation at a Wave boundary counts against the cap (CONTINUED_WINDOW_MS of live-sessions.ts). */
 export const WAVE_CONTINUED_WINDOW_MS = 60 * 60_000
-
-/**
- * How long after the message the failure of the build that replaced the one told still lets the Orchestrators go on: the
- * hour of an ordinary restart (CONTINUE_WITHIN_MS of src/main/agent/continuity.ts). Past it the record only goes.
- */
-export const LET_GO_WITHIN_MS = 60 * 60_000
 
 /** A Project whose Orchestrator was told to finish its Wave, and the Epic it runs. */
 export interface WaveBoundaryProject {
@@ -170,7 +167,7 @@ export class WaveBoundary {
     if (!this.options.enabled()) {
       this.drop()
       // The consent is gone, and the wait with it: the next one, whenever that is, takes over no Project from it.
-      if (told !== null && !told.expired) this.letGo(told, WAVE_BOUNDARY_LIMIT_MS)
+      if (told !== null && !told.expired) this.letGo(told)
       return
     }
     const ready = readyBuild(state)
@@ -179,9 +176,9 @@ export class WaveBoundary {
       this.drop()
       if (told === null || told.expired) return
       const aside = asideSince(state, told)
-      if (state.build.phase === 'failed') this.letGo(told, LET_GO_WITHIN_MS)
+      if (state.build.phase === 'failed') this.letGo(told)
       // The build may be the copy that runs by now, installed by hand.
-      else if (aside !== null) this.letGo(told, WAVE_BOUNDARY_LIMIT_MS, sameCommit(aside.running, told.sha))
+      else if (aside !== null) this.letGo(told, sameCommit(aside.running, told.sha))
       return
     }
     if (failedInstall(state, ready.version)) {
@@ -251,12 +248,12 @@ export class WaveBoundary {
 
   /**
    * No restart comes for the build told: the Orchestrators go on with their Epics, when the message is younger than
-   * `within`. The record goes in the same write that keeps their Waves, so each is told once, over a crash too.
+   * the limit of the wait. The record goes in the same write that keeps their Waves, so each is told once, over a crash too.
    * `installed`: that build runs already.
    */
-  private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, within: number, installed = false): void {
+  private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, installed = false): void {
     const at = this.now().getTime()
-    const projects = at - Date.parse(since) < within ? told : []
+    const projects = at - Date.parse(since) < WAVE_BOUNDARY_LIMIT_MS ? told : []
     const ids = projects.map((project) => project.projectId)
     changeUpdateState(
       (state) => ({

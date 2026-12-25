@@ -123,10 +123,10 @@ Orchestrator when worfy went down is dropped at the start after, unless worfy st
 other messages of the queue stay. An Orchestrator that does not open keeps its message for the next start.
 
 The restart may also not come at all. Then each Orchestrator told gets the same "worfy was not updated to <version>; continue
-<epic>." once, at once or at the next start of worfy, and the wait is over:
+<epic>." once, at once or at the next start of worfy, and the wait is over. Only within 3 hours of the message "Update
+<version> is ready": later nothing is sent, as worfy may have been closed for days meanwhile. This happens when:
 
-- a newer build took the place of the one they were told of, and failed. Only within an hour of the message "Update
-  <version> is ready": later nothing is sent, as worfy may have been closed for days meanwhile. While the newer build runs nothing is
+- a newer build took the place of the one they were told of, and failed. While the newer build runs nothing is
   sent, and once it is ready the wait begins anew for it, as above;
 - the build was set aside right before its install, as it was not ahead of the copy that runs. When it is that copy,
   installed by hand, the message is "worfy updated to <version>; continue <epic>.";
