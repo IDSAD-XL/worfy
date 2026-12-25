@@ -1,7 +1,8 @@
 # 424 — Linked machine получает имя внешней Session в Layout через Masking
 
 Type: task
-Status: claimed 2026-12-25T01:38Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/424
 Blocked by: 412
 Source: отчёт агента тикета 418, 2026-12-25; прочитано в коде
@@ -28,6 +29,7 @@ Node Session, начатой вне worfy, хранит её имя (`data.name`
 - [x] Прежние test-ы Layout и связи зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 190 test files of the Layout, the Trash, Masking and the link: exit 0; 29 mutants red, `pnpm lint` exit 0 · mac - · 8bd86b417d559bdcb4fa26b3cd628528a74f6feb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3429 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

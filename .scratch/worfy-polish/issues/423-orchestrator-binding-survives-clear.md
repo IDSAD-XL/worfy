@@ -1,7 +1,8 @@
 # 423 — Ручная привязка Orchestrator-а к Ticket переживает /clear, а меню снимает привязку той беседы, что на Node сейчас
 
 Type: task
-Status: claimed 2026-12-25T01:37Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Blocked by: 422
 Source: отчёт агента и review тикета 422, 2026-12-25; прочитано в коде
 
@@ -30,6 +31,7 @@ Source: отчёт агента и review тикета 422, 2026-12-25; проч
 - [x] Прежние test-ы Orchestrator-а, Bindings и меню зелёные, mutant-ы красные. `docs/features/workflow.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 148 test files that load the changed modules exit 0; 9 mutants red; `pnpm lint` exit 0, the page read against the code · mac - · 73a371b15eea5fe6fe4c61e0e96b76d0f0e4ec3f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3428 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 421 — Autopilot: старый Subagent не держит Tickets новой Wave, а перезагрузка окна не оставляет агента ждать ответа
 
 Type: task
-Status: claimed 2026-12-25T01:10Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/421
 Blocked by: None — can start immediately
 Source: scan 2026-12-25 (запуск Autopilot из чата, картинки, Bindings), дефекты 1 и 3; прочитано в коде
@@ -27,6 +28,7 @@ Red test-ы: `scans/chatstart/zz-scan-held-old-subagent.test.ts`, `zz-scan-ask-r
 - [x] Прежние test-ы Autopilot и quit зелёные, mutant-ы красные. `docs/features/autopilot.md` и `autopilot-chat.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 67 test files of Autopilot, quit and their neighbours exit 0; 10 mutants red; `pnpm lint` exit 0 · mac - · c7a643a1dff23c26df5d1851a42041222895868e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3425 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

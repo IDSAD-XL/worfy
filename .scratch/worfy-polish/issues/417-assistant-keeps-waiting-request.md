@@ -1,7 +1,8 @@
 # 417 — Assistant: пункт о запросе, который ещё ждёт ответа, не закрывается чужим событием
 
 Type: task
-Status: claimed 2026-12-25T01:05Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/417
 Blocked by: 371, 408, 413
 Source: review 408 и 413, 2026-12-25; прочитано в коде
@@ -36,6 +37,7 @@ Source: review 408 и 413, 2026-12-25; прочитано в коде
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 43 test files that read src/main/assistant and codex-session.test.ts exit 0; 29 mutants red; `pnpm typecheck` and `pnpm lint` exit 0, the page read against the code · mac - · 2b7b680fd0e3e97eb2e812ad012f78a7af621de5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 43 test files that read src/main/assistant exit 0; 36 mutants red; `pnpm typecheck` and `pnpm lint` exit 0, round 1 · mac - · ad39b3ad4092990e6fc56f1a8f7c8890d72a2352
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3426 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

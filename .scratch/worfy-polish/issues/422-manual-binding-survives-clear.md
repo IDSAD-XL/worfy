@@ -1,7 +1,8 @@
 # 422 — Ручная привязка Session к Ticket переживает /clear
 
 Type: task
-Status: claimed 2026-12-25T01:10Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/422
 Blocked by: None — can start immediately
 Source: scan 2026-12-25 (запуск Autopilot из чата, картинки, Bindings), дефект 2; прочитано в коде
@@ -35,6 +36,7 @@ Red test: `scans/chatstart/zz-scan-binding-clear.test.ts` в папке Orchestr
 - [x] Прежние test-ы Bindings, архива и Session Node зелёные, mutant-ы красные. `docs/features` о привязке говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 78 test files of the touched modules exit 0; 7 mutants red; `pnpm lint` exit 0, the page read against the code · mac - · 9b3a2d98fcaa28f60e398859356762d7dcc9a5d7
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3422 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

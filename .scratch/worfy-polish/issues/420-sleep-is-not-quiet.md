@@ -1,7 +1,8 @@
 # 420 — Сон компьютера не считается тишиной хода: run не останавливается с turn-hung после пробуждения
 
 Type: task
-Status: claimed 2026-12-25T01:04Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Blocked by: 413
 Source: scan 2026-12-25 (Autopilot, Limits, очередь), дефект 2; прочитано в коде
 
@@ -28,6 +29,7 @@ Red test: `scans/autopilot/zz-scan-sleep.test.ts` (папка Orchestrator-а) (
 - [x] Прежние test-ы тишины, Autopilot и Session зелёные, mutant-ы красные. `docs/features` о тихом ходе говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 397 test files of the touched modules exit 0; 16 mutants red, 2 equivalent; `pnpm lint` exit 0, the pages read against the code · mac - · 07d1571bb748e4f17581562df8363d06cf70c989
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3423 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

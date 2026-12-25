@@ -1,7 +1,8 @@
 # 418 — Trash называет удалённую Session её именем, а не id
 
 Type: task
-Status: claimed 2026-12-25T01:04Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/418
 Blocked by: 412
 Source: review 407 и 412, 2026-12-25; прочитано в коде
@@ -27,6 +28,7 @@ Source: review 407 и 412, 2026-12-25; прочитано в коде
 - [x] Прежние test-ы Trash зелёные, mutant-ы красные. `docs/features` о Trash говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 140 test files of the Canvas, the Layout, the Trash and the link: exit 0; 21 mutants red, `pnpm lint` exit 0 · mac - · 5f6a0af8862d5a46f116f3e16dd9e9e116a8e84f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3421 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 

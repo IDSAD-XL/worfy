@@ -1,7 +1,8 @@
 # 419 — Autopilot: временный 429 — не исчерпанные Limits, а «Add to queue» во время gate queue не теряется молча
 
 Type: task
-Status: claimed 2026-12-25T01:04Z
+Status: done 2026-12-25T02:30Z
+PR: #3431
 Branch: worfy-polish/419
 Blocked by: 371
 Source: scan 2026-12-25 (Autopilot, Limits, очередь), дефекты 1 и 3; прочитано в коде
@@ -32,6 +33,7 @@ Red test-ы: `scans/autopilot/zz-scan-429.test.ts` (папка оркестра�
 - [x] Прежние test-ы Autopilot, Limits и Auto-continue зелёные, mutant-ы красные. `docs/features/autopilot.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs autopilot limits auto-continue orchestrator-continue continue-countdown codex-orchestrator canvas-actions flight-recorder assistant usage` exit 0 · mac - · ade1ad0eb16680a8709c2a43e8505a9faf285ebe
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3427 · - - · 6ce7e47341a97bb638f1247312e54ac61168c605
 
 ## Где в коде
 
