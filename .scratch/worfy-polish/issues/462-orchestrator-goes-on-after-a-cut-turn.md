@@ -22,7 +22,9 @@ Source: review 447 (раунды 3 и 4), 2026-12-25; каждый пункт п
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления, через настоящую сборку приложения (`test/contract/app-orchestrators-pause.test.ts`); пункт 5 с Masking на обоих Vendor-ах.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; without the fix 10 tests red on the simpler version, 9 on main · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
 - [ ] Прежние test-ы Continuity, Update и Limits зелёные, mutant-ы красные, в том числе выжившие в review: удержанная очередь попадает в `texts`; `goesOn` стирает прежние тексты; `goesOn` не ставит `worked`. `docs/features/updates.md` и Amendment-ы говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <175 test files around the touched modules>` exit 0, 18 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · e7c6ec705f7145863f0b33672f9fdf0f3c12cdcd
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
