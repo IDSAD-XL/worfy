@@ -66,7 +66,7 @@ export class LimitsWaits {
     const entry = this.entries.get(sessionId)
     const until = entry?.wait.until ?? null
     if (entry === undefined || until === null) return null
-    return { sessionId, window: entry.wait.window, since: entry.since ?? until, until }
+    return { sessionId, window: entry.wait.window, ...(entry.wait.rateLimited ? { rateLimited: true as const } : {}), since: entry.since ?? until, until }
   }
 
   /** Every Session that waits for the Limits now. */

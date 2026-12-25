@@ -23,6 +23,8 @@ const stand = vi.hoisted(() => ({
   shown: [] as unknown[],
   sent: [] as string[],
   looks: 0,
+  /** What the duties read a Session's Limits wait with (Duties.useWaits). */
+  waitOf: null as ((sessionId: string) => unknown) | null,
 }))
 vi.mock('../../src/main/assistant/core/app', () => ({ appAttentionCore: () => ({ items: () => [], subscribe: () => () => undefined }) }))
 vi.mock('../../src/main/assistant/duties/app', () => ({
@@ -31,6 +33,7 @@ vi.mock('../../src/main/assistant/duties/app', () => ({
       stand.looks += 1
       return { shown: stand.shown }
     },
+    useWaits: (waitOf: typeof stand.waitOf) => void (stand.waitOf = waitOf),
   }),
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({
@@ -88,5 +91,19 @@ describe('the closed list of the app and the pause of a Project', () => {
     // Sooner than the pass of each minute (AUTO_LOOK_MS).
     await vi.waitFor(() => expect(stand.looks).toBeGreaterThan(before), { timeout: ms(5000), interval: 20 })
     expect(stand.sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
+  })
+})
+
+describe('the closed list of the app and the duties', () => {
+  it("the duties read the app's Limits waits while it runs, and none after its stop (worfy-polish ticket 425)", async () => {
+    const { appLimitsWaits, startClosedList } = await import('../../src/main/assistant/actions/app')
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    const wait = { sessionId: 'canvas-1', window: null, rateLimited: true as const, since: 1, until: 2 }
+    vi.spyOn(appLimitsWaits()!, 'wait').mockImplementation((id) => (id === 'canvas-1' ? wait : null))
+    expect(stand.waitOf?.('canvas-1')).toBe(wait)
+    expect(stand.waitOf?.('other')).toBeNull()
+    stop!()
+    stop = null
+    expect(stand.waitOf).toBeNull()
   })
 })

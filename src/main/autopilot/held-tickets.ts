@@ -10,7 +10,8 @@
 // Orchestrator itself, or of a Subagent bound to no Ticket, cannot be put on one Ticket: it holds every Ticket of the
 // Wave. Only the Subagents that wrote since the Wave began count (worfy-polish ticket 421): the session may be older than
 // the Wave, and a Subagent cut off in it before then did not work on the Wave's Tickets. One whose file's time cannot
-// be read counts, and so does every one of a Wave whose start cannot be read.
+// be read counts, and so does every one of a Wave whose start cannot be read. The exception is a Ticket a person started
+// again in the same session after a Force stop: a new Wave began with it, so the call from before the stop does not hold it.
 //
 // Each held Ticket comes with worfy's summary of the calls that hold it (ExternalAction.description: `gh pr merge
 // 41`), its own Subagents' first, then the Orchestrator's, each once: the mark, the toast and the journal's
@@ -43,7 +44,7 @@ export interface CutOffWave {
   vendor: string
   /** The SDK session the Wave went to (`session` of its `wave-started`); null when the line has none. */
   session: string | null
-  /** When the Wave began, in ms (`at` of its `wave-started`, also after an earlier restart); null when it is not known. */
+  /** When the Wave began, in ms (`at` of its `wave-started`, also after an earlier restart); null, or NaN, when it is not known. */
   startedAt: number | null
   /** The Tickets of the Wave still in work. */
   tickets: readonly number[]
@@ -78,7 +79,8 @@ const listFilesOf = async (dir: string): Promise<string[]> => {
   }
 }
 
-const modifiedAtOf = async (file: string): Promise<number | null> => {
+/** A file's modification time in ms, or null when it cannot be read. Also the quit's coordinator reads it (src/main/quit-grace.ts). */
+export const modifiedAtOf = async (file: string): Promise<number | null> => {
   try {
     return (await stat(file)).mtimeMs
   } catch {
@@ -132,7 +134,8 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
   const modifiedAt = deps.modifiedAt ?? modifiedAtOf
   const { startedAt } = cut
   const subagents = await subagentsBeside(deps, path, cut.session, async (file) => {
-    if (startedAt === null) return true
+    // A time that cannot be parsed (NaN) is not known either: no file is older than it.
+    if (startedAt === null || Number.isNaN(startedAt)) return true
     const modified = await modifiedAt(file)
     return modified === null || modified >= startedAt
   })

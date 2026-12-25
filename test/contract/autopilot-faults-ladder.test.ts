@@ -24,7 +24,8 @@
 // `background-stalled`. These run without PR reads for the same reason: the run stops right after the test's last move
 // of the clock, so the END_READ_MS limit of the stop's PR read never fires and the stop waited for the gh stand-in
 // itself; on a loaded Windows runner scenario 7 timed out with the journal ending at background-tasks.
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Session } from '../../src/main/agent/session'
@@ -33,6 +34,7 @@ import { QUIET_MARK_MS } from '../../src/shared/agent/quiet'
 import { QUIET_HUNG_MS } from '../../src/shared/autopilot/cycle'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { checkRecovery } from '../autopilot-invariants'
+import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 import { AGENT_SCRIPTS, EPIC, EPIC_B, faultRun, PROJECT, START_MS, until, type FaultRun, type FaultScript } from './autopilot-faults-setup'
 
@@ -75,6 +77,24 @@ const HELD: FaultScript = (() => {
   if (result < 0) throw new Error(`${SCRIPT}.jsonl has no result line`)
   return [...lines.slice(0, result), { fake: 'wait_release', name: WAVE_1_TURN }, ...lines.slice(result)]
 })()
+
+/** The script of two background tasks, the second one started by a Bash whose tool result names its output file `file`. */
+function withOutputFile(file: string): FaultScript {
+  const started = `Command running in background with ID: task_impl_0002. Output is being written to: ${file}. You will be notified when it completes.`
+  return readFileSync(join(AGENT_SCRIPTS, 'autopilot-background.jsonl'), 'utf8')
+    .split('\n')
+    .filter((text) => text.trim() !== '')
+    .map((text) => JSON.parse(text) as Record<string, unknown>)
+    .flatMap((line) => {
+      if (line.subtype !== 'task_started' || line.task_id !== 'task_impl_0002') return [line]
+      const common = { parent_tool_use_id: null, session_id: '{{session}}' }
+      return [
+        line,
+        { ...common, type: 'assistant', uuid: '00000000-0000-4000-8000-000000042501', message: { id: 'msg_output', model: 'claude-opus-5-5', type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_impl_0002', name: 'Bash', input: { command: 'pnpm test', run_in_background: true } }], stop_reason: null } },
+        { ...common, type: 'user', uuid: '00000000-0000-4000-8000-000000042502', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_impl_0002', content: started, is_error: false }] } },
+      ]
+    })
+}
 
 /** Where the block goes (worfy-polish 138): the Ticket's worktree with a commit on its branch, or the main branch. */
 const COMMIT =
@@ -489,5 +509,65 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     await h.stopped(1)
     expect(h.state()).toMatchObject({ status: 'stopped', reason: 'background-stalled' })
     expect(checkRecovery(h.recovery({ stop: 'background-stalled', waves: 1 }))).toEqual([])
+  })
+
+  it('the computer’s sleep is no part of the hour of the background tasks: the run stops only after the rest of the hour awake (worfy-polish ticket 425)', async () => {
+    const minute = 60_000
+    const stallMs = 60 * minute
+    const h = faultRun({ scripts: ['autopilot-background'], marks: 'claimed', prs: false, backgroundStallMs: stallMs })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.clock.pending().some((timer) => timer.ms === stallMs), 'the limit of the background tasks')
+
+    h.clock.advance(20 * minute)
+    // The run looks before the clock moves again: until then all that passes is part of the sleep.
+    await pause()
+    // The limit came due during the sleep: its timer fires at once on waking.
+    h.clock.advance(8 * 60 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    // A second sleep, seen by a look while the limit still runs: neither is counted.
+    h.clock.advance(20 * minute)
+    await pause()
+    h.clock.advance(8 * 60 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    h.clock.advance(19 * minute)
+    await pause()
+    expect(h.state().status).toBe('running')
+    h.clock.advance(minute)
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ status: 'stopped', reason: 'background-stalled' })
+    expect(checkRecovery(h.recovery({ stop: 'background-stalled', waves: 1 }))).toEqual([])
+  })
+
+  it('a task that wrote its output before the sleep and sent no event is at work: the limit starts over when the rest of the hour is up (worfy-polish ticket 425)', async () => {
+    const minute = 60_000
+    const stallMs = 60 * minute
+    const dir = mkdtempSync(join(tmpdir(), 'worfy-sleep-output-'))
+    try {
+      // As Claude Code names it: tasks/<task id>.output.
+      const output = join(dir, 'tasks', 'task_impl_0002.output')
+      mkdirSync(join(dir, 'tasks'))
+      writeFileSync(output, '')
+      const h = faultRun({ scripts: [withOutputFile(output)], marks: 'claimed', prs: false, backgroundStallMs: stallMs })
+      expect(await h.start()).toEqual({ refusal: null })
+      await until(() => h.clock.pending().some((timer) => timer.ms === stallMs), 'the limit of the background tasks')
+
+      writeFileSync(output, 'one line of the task\n')
+      h.clock.advance(20 * minute)
+      await pause()
+      h.clock.advance(8 * 60 * minute)
+      await pause()
+      // The hour awake is up: the file changed within it, before the sleep.
+      h.clock.advance(40 * minute)
+      await until(() => h.state().status !== 'running' || h.clock.pending().some((timer) => timer.ms === stallMs), 'the limit starts over')
+      expect(h.state().status).toBe('running')
+      // Nothing was written in the hour that began then.
+      h.clock.advance(stallMs)
+      await h.stopped(1)
+      expect(h.state()).toMatchObject({ status: 'stopped', reason: 'background-stalled' })
+    } finally {
+      removeTestTree(dir)
+    }
   })
 })

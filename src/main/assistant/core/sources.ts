@@ -310,7 +310,7 @@ export const AUTOPILOT_STOP_WORDS: Readonly<Record<AutopilotStopReason, string>>
   'session-closed': "the Orchestrator's Session closed",
   'send-failed': 'Run wave could not be sent',
   'workflow-error': 'the workflow could not be read',
-  'limits-timeout': 'the wait for the Limits ended',
+  'limits-timeout': 'the wait for the Limits or the API ended',
   'vendor-quota': "the Vendor's quota is used",
   'background-stalled': 'background tasks gave no sign of life for an hour',
   'window-too-short': 'the next Wave is longer than the Start window',

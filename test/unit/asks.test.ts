@@ -343,6 +343,10 @@ describe('which stops of a Run give a Resume Ask', () => {
     } else expect(asks).toEqual([])
   })
 
+  it('a wait that ended names the API beside the Limits: after 24 h of passing 429s no Limits were to reset (worfy-polish ticket 425)', () => {
+    expect(asksOf(sources({ autopilot: autopilot({ last: run('limits-timeout') }) }))[0]?.text).toBe('The wait for the Limits or the API ended')
+  })
+
   it('Stop, Force stop, Interrupt, Cancel, «every Ticket done» and «the owner’s Tickets are left» ask nothing', () => {
     for (const reason of ['user-stop', 'user-force-stop', 'interrupted', 'start-cancelled', 'tickets-done', 'waits-owner', 'blocked-tickets'] as const) {
       expect(asksOf(sources({ autopilot: autopilot({ last: run(reason) }) }))).toEqual([])

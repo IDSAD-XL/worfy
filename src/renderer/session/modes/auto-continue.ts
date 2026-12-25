@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { failureReason } from '../../../shared/ipc/channels'
-import { invoke, readableReason, subscribe } from '../../ipc'
+import { readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
-import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
-import { reasonFrom, useProjectMachine } from './project-machine'
+import { reasonFrom, useModesPlace } from './project-machine'
 
 // Auto-continue of the Orchestrator's Project (worfy-retry ticket 02), the third item of the Modes menu
 // (composer/Modes.tsx). It shows whether main reads it on for the Project from app-settings.json of
@@ -45,11 +44,11 @@ export interface AutoContinue {
 /** What the item knows of the setting of `projectId`: undefined while it is read. */
 type Shown = { projectId: string; on: boolean } | { projectId: string; error: string } | undefined
 
-/** Auto-continue of Project `projectId`; its toasts stay with that Project. */
-export function useAutoContinue(projectId: string): AutoContinue {
-  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
-  const readOnly = useReadOnly()
-  const machine = useProjectMachine()
+/** Auto-continue of Project `projectId`; its toasts stay with that Project. `onThisMachine`: ModesPlace. */
+export function useAutoContinue(projectId: string, onThisMachine = false): AutoContinue {
+  // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts); for a
+  // Project `onThisMachine` it asks this one.
+  const { ipc, readOnly, machine } = useModesPlace(onThisMachine)
   const [shown, setShown] = useState<Shown>(undefined)
   /** The value being written; null while no write runs. */
   const [writing, setWriting] = useState<boolean | null>(null)
@@ -58,23 +57,23 @@ export function useAutoContinue(projectId: string): AutoContinue {
 
   useEffect(() => {
     let active = true
-    void invoke('autoContinue.read', { projectId }).then((result) => {
+    void ipc.invoke('autoContinue.read', { projectId }).then((result) => {
       if (!active) return
       setShown(result.ok ? { projectId, on: result.value.on } : { projectId, error: readableReason(failureReason('autoContinue.read', result.error)) })
     })
     return () => {
       active = false
     }
-  }, [projectId, generation])
+  }, [ipc, projectId, generation])
 
   // A change made in another window or on another Machine (or by this one: the same value again).
   useEffect(
     () => {
-      return subscribe('autoContinue.changed', (change) => {
+      return ipc.subscribe('autoContinue.changed', (change) => {
         if (change.projectId === projectId) setShown({ projectId, on: change.on })
       })
     },
-    [projectId],
+    [ipc, projectId],
   )
 
   const current = shown !== undefined && shown.projectId === projectId ? shown : undefined
@@ -82,7 +81,7 @@ export function useAutoContinue(projectId: string): AutoContinue {
 
   const write = async (next: boolean): Promise<void> => {
     setWriting(next)
-    const result = await invoke('autoContinue.set', { projectId, on: next })
+    const result = await ipc.invoke('autoContinue.set', { projectId, on: next })
     setWriting(null)
     if (result.ok) {
       setShown({ projectId, on: result.value.on })

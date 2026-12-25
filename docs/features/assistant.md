@@ -359,7 +359,8 @@ four modes.
   Orchestrator and not a Session an Autopilot Run owns — waits for their reset, and its chat says "worfy: waiting for
   the Limits, they reset at 06:02". A message from the user ends the wait. With On its own or Pre-approved, worfy sends
   the Session a fixed text once the reset has passed ("Continue from where you stopped: the Limits refused your previous
-  turn, and they have reset."). An Orchestrator is continued by Auto-continue instead ([Orchestrator
+  turn, and they have reset."). After a passing 429 of the API ([A passing 429](autopilot-faults.md#waiting-for-the-limits))
+  it tries again in 30 minutes, and both the chat and the text speak of the API, not of the Limits. An Orchestrator is continued by Auto-continue instead ([Orchestrator
   modes](orchestrator-modes.md)).
 - **Wake the Orchestrator.** With On its own or Pre-approved, an Orchestrator that is idle, has no background task
   alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits allow work gets a fixed text from

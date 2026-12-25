@@ -32,7 +32,8 @@
 //   ADR-0029): a turn that ends while they live does not end the Wave; their task-notifications
 //   start turns of the Wave. Every change of the set goes to the journal. Without any task event
 //   for the limit, and with no live task's output file changed in it (task-output.ts, worfy-polish
-//   ticket 61), the run stops with `background-stalled`. A run stopped by the cycle while tasks
+//   ticket 61), the run stops with `background-stalled`; the computer's sleep is no part of the
+//   limit (worfy-polish ticket 425). A run stopped by the cycle while tasks
 //   live, or while a turn runs (it may start some), leaves the Orchestrator unattended, and keeps
 //   keep-awake, until the turn and the tasks have ended (orchestrator.ts);
 //   then the journal says `orchestrator-returned`, or, if the app quits first, `tasks-killed`.
@@ -282,6 +283,7 @@ import { PARK_STOPPED_HINT } from '../agent/auto-approve/park'
 import { HINTS, type Decision } from '../agent/auto-approve/policy'
 import type { LaunchApproval, RunApproval } from '../agent/auto-approve/run-approval'
 import { GuardLogTail } from '../agent/guard-log'
+import { QUIET_LOOK_MS, SLEEP_GAP_MS, sleptBetween, type QuietWatch } from '../agent/session/quiet-signs'
 import { bindingWorkflowOf } from '../../shared/binding/resolve'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import { readyWave } from '../../shared/workflow/waves'
@@ -562,6 +564,8 @@ export interface AutopilotDeps {
   quietHungMs?: number
   /** The clock of those three waits (default: the real timers). */
   tasksClock?: TasksClock
+  /** How often the run looks whether the computer slept during the wait for its background tasks, and after how long without a look it did (default QUIET_LOOK_MS and SLEEP_GAP_MS, as a Session). */
+  sleepWatch?: Pick<QuietWatch, 'lookMs' | 'sleepMs'>
   /** How long Stop waits for the interrupted turn before the Orchestrator's process is closed (default HALT_TURN_MS of session.ts). */
   haltTurnMs?: number
   /**
@@ -1071,7 +1075,7 @@ class Run {
   unobserveSession: () => void = () => undefined
   settleTimer: ReturnType<typeof setTimeout> | null = null
   /** The wait for background tasks (phase `tasks`): their limit, or the grace time after the last one. */
-  tasksTimer: unknown = null
+  tasksTimer: { timer: unknown; looks: ReturnType<typeof setInterval> } | null = null
   /** The limit of a quiet turn (phase `turn`, worfy-stuck-agents ticket 09): set while the Session's turn is quiet. */
   hungTimer: unknown = null
   /** The output files of the Session's tasks, by task id, as the tool results that started them name them (task-output.ts). */
@@ -4260,21 +4264,39 @@ export class Autopilot {
    * out, a live task whose output file changed since it was set starts it over.
    */
   private tasksTimer(run: Run, restart: boolean): void {
-    const clock = this.deps.tasksClock ?? realClock
     // A suspended run waits for nothing more (suspendAll).
     const tasks = run.cycle.phase === 'tasks' && run.cycle.suspended !== true
-    if (!tasks || restart) {
-      if (run.tasksTimer !== null) clock.clearTimeout(run.tasksTimer)
-      run.tasksTimer = null
-    }
+    if (!tasks || restart) this.clearTasksTimer(run)
     if (!tasks || run.tasksTimer !== null) return
     const live = this.liveTasks(run)
     const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
     // The output files of the live tasks as the limit starts; none in the grace time, when no task lives.
     const marks: OutputMarks | null = live.length > 0 ? outputMarks(run.taskOutputs, live) : null
-    const timer = clock.setTimeout(() => {
-      if (run.tasksTimer !== timer) return
-      run.tasksTimer = null
+    this.startTasksTimer(run, ms, marks)
+  }
+
+  /**
+   * Starts the limit of tasksTimer. The computer's sleep is no part of it (worfy-polish ticket 425), by the rule of a
+   * quiet turn (sleptBetween): a limit that is due on waking starts again for the rest of `ms`.
+   */
+  private startTasksTimer(run: Run, ms: number, marks: OutputMarks | null): void {
+    const { lookMs, sleepMs } = this.deps.sleepWatch ?? { lookMs: QUIET_LOOK_MS, sleepMs: SLEEP_GAP_MS }
+    const began = this.now()
+    let awakeAt = began
+    let slept = 0
+    const look = (): void => {
+      const now = this.now()
+      slept += sleptBetween(awakeAt, now, sleepMs)
+      awakeAt = now
+    }
+    const looks = setInterval(look, lookMs)
+    looks.unref()
+    const timer = (this.deps.tasksClock ?? realClock).setTimeout(() => {
+      if (run.tasksTimer?.timer !== timer) return
+      this.clearTasksTimer(run)
+      look()
+      const left = ms - (awakeAt - began - slept)
+      if (slept > 0 && left > 0) return this.startTasksTimer(run, left, marks)
       // A task whose request waits parked for the owner is waiting, not stalled: the limit starts over.
       if ((run.session?.parkedRequests?.() ?? 0) > 0) return this.tasksTimer(run, false)
       void run.enqueue(() => {
@@ -4287,7 +4309,15 @@ export class Autopilot {
         })
       })
     }, ms)
-    run.tasksTimer = timer
+    run.tasksTimer = { timer, looks }
+  }
+
+  /** Ends the limit of tasksTimer, with its looks for a sleep. */
+  private clearTasksTimer(run: Run): void {
+    if (run.tasksTimer === null) return
+    ;(this.deps.tasksClock ?? realClock).clearTimeout(run.tasksTimer.timer)
+    clearInterval(run.tasksTimer.looks)
+    run.tasksTimer = null
   }
 
   /**
@@ -4828,8 +4858,7 @@ export class Autopilot {
     run.prsTimer = null
     if (run.settleTimer !== null) clearTimeout(run.settleTimer)
     run.settleTimer = null
-    if (run.tasksTimer !== null) (this.deps.tasksClock ?? realClock).clearTimeout(run.tasksTimer)
-    run.tasksTimer = null
+    this.clearTasksTimer(run)
     if (run.hungTimer !== null) (this.deps.tasksClock ?? realClock).clearTimeout(run.hungTimer)
     run.hungTimer = null
     run.limits?.cancel()

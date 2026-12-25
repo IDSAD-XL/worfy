@@ -24,12 +24,13 @@
 //   window of its Machine (`autopilot.confirm.ask`, start-modal.ts). Under the title — «Asked by Session
 //   "<id>" in a chat · answer within 9:59», counted down to main's deadline, the last minute in the
 //   blocked colours. The choice goes back to main, which starts the run; Cancel, Esc and "change in
-//   Modes" answer `cancel`. Time up (the countdown at 0:00, or main's `autopilot.confirm.close`): «time
-//   is up — the Session got "declined"», every control off, and the window closes after TIME_UP_CLOSE_MS.
+//   Modes" answer `cancel`. Time up (main's `autopilot.confirm.close`, never the countdown alone: at
+//   0:00 main decides, worfy-polish ticket 425): «time is up — the Session got "declined"», every control off, and
+//   the window closes after TIME_UP_CLOSE_MS.
 //   An ask of the Assistant says «Asked by the Assistant», and at the end «time is up — nothing started»: no
 //   Session the person could look up asked. The window stays until main started the run or refused it, the refusal
 //   is a toast (start-modal.ts); a click before the deadline is not "time up" while main works on it.
-//   The facts of such an ask are read on this Machine, whichever Machine the window shows.
+//   The facts and the Modes of such an ask are read on this Machine, whichever Machine the window shows.
 // - The "Queue" view (worfy-autopilot-queue ticket 16): "Run all accepted" of the Command palette, and an
 //   agent's ask with a list of Epics. The title counts the ticked Epics and their Waves ("Start Autopilot ·
 //   3 Epics, 6 Waves"); under it "N Epics are accepted and waiting…" (or the agent's "Asked by …"); the
@@ -241,10 +242,10 @@ function ModeChip({ label, on, title }: { label: string; on: boolean | null; tit
   return <Chip variant={MODE_CHIP[`${on}`]} icon={<span className="w-chip__dot" aria-hidden="true" />} label={label} title={title} data-on={on === null ? undefined : String(on)} />
 }
 
-function ModesFact({ projectId, onChange, off }: { projectId: string; onChange: () => void; off: boolean }) {
-  const eco = useEcoMode(projectId)
-  const auto = useAutoApproval(projectId)
-  const cont = useAutoContinue(projectId)
+function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: string; onThisMachine: boolean; onChange: () => void; off: boolean }) {
+  const eco = useEcoMode(projectId, onThisMachine)
+  const auto = useAutoApproval(projectId, onThisMachine)
+  const cont = useAutoContinue(projectId, onThisMachine)
   // `…` while a mode is read, `—` when it could not be (its tooltip says why).
   const unknown = (reading: boolean): string => (reading ? '…' : '—')
   const word = (on: boolean | null, reading: boolean): string => (on === null ? unknown(reading) : on ? 'on' : 'off')
@@ -337,7 +338,7 @@ function FactsGrid({ facts, open, queue, empty, onChangeModes, off }: { facts: F
           </>
         )}
       </Fact>
-      <ModesFact projectId={open.projectId} onChange={onChangeModes} off={off} />
+      <ModesFact projectId={open.projectId} onThisMachine={open.from === 'agent'} onChange={onChangeModes} off={off} />
     </dl>
   )
 }
@@ -363,8 +364,8 @@ function StartWindow({ open }: { open: OpenStart }) {
   const busy = answer?.busy ?? null
   const hours = answer?.window ?? { from: windowFrom, to: windowTo }
   const seconds = useSecondsLeft(open.agent?.deadline ?? null)
-  // An agent's ask whose time is up, here or in main: nothing can be chosen any more.
-  const timeUp = open.agent !== undefined && !starting && (open.timeUp === true || seconds === 0)
+  // An agent's ask whose time is up, as main says (the countdown only shows it): nothing can be chosen any more.
+  const timeUp = open.agent !== undefined && !starting && open.timeUp === true
   const off = starting || timeUp
   const empty = ticked.length === 0
   const tickedWaves = ticked.map((epic) => known[epic]?.waves)

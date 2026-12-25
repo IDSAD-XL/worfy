@@ -187,6 +187,8 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     it('it counts when the time of its file, or the start of the Wave, is not known', async () => {
       expect(await held({ helper }, { helper: null })).toEqual(HELPER_HOLDS)
       expect(await held({ helper }, { helper: WAVE - 3 * DAY }, { startedAt: null })).toEqual(HELPER_HOLDS)
+      // A time that cannot be parsed is not known either (worfy-polish ticket 425).
+      expect(await held({ helper, impl01 }, { helper: WAVE, impl01: WAVE + MINUTE }, { startedAt: Number.NaN })).toHaveLength(2)
     })
   })
 

@@ -31,6 +31,12 @@ export const QUIET_LOOK_MS = 60_000
  */
 export const SLEEP_GAP_MS = 2 * QUIET_LOOK_MS
 
+/** How long the computer slept between a look at `last` and `now`: all the time between them, once it is over `sleepMs`; else 0. */
+export function sleptBetween(last: number, now: number, sleepMs: number): number {
+  const gap = now - last
+  return gap > sleepMs ? gap : 0
+}
+
 /** Where the signs of life outside the agent's events are looked for. */
 export interface QuietPlace {
   /** The Session's folder: the worktree whose gate counts, and the root of the Profile. */

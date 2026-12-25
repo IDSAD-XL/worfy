@@ -17,14 +17,17 @@
 //   decisions 10, 11 and 14 of that spec), no longer a native message box. The ask goes as the event
 //   `autopilot.confirm.ask` (src/shared/ipc/autopilot-confirm.ts) to one window of the Machine of the
 //   Project, which runs the Session and this tool (dialogOwner); a window that is minimised or hidden
-//   is brought back first, and with no worfy window at all the answer is NO_WINDOW_MESSAGE. Only
+//   is brought back first, one whose page has crashed or still loads is passed over (it would not hear the
+//   question, worfy-polish ticket 425), and with no other worfy window the answer is NO_WINDOW_MESSAGE at once. Only
 //   that window's answer (`autopilot.confirm.answer`) counts: a Linked machine's screen is a client
 //   without a window (src/main/clients.ts), it gets no ask, and the `local` channels are closed to it.
 //   The window names the Project, the Epic, the named Tickets and the Session that asks, and counts
 //   down CONFIRM_WAIT_MS (10 minutes, as a Card's `session.ask`); without an answer by then the window
 //   gets `autopilot.confirm.close` and the answer is NO_ONE_CONFIRMED. A window closed meanwhile, or
 //   one whose page was reloaded or crashed (the question went with it, worfy-polish ticket 421),
-//   answers NO_WINDOW_MESSAGE, and the agent may ask again. One ask per Project at a time. Nothing guards the window against a
+//   answers NO_WINDOW_MESSAGE, and the agent may ask again. The time is
+//   up by the wall clock (wallTimer), as the countdown of the window shows it: a sleep of the computer is in
+//   it for both, and only main says that it is over. One ask per Project at a time. Nothing guards the window against a
 //   click an agent makes in it (owner's decision 14 of the spec, 2026-11-05).
 // - The person chooses the Run mode of this run in the window (worfy-resource-planner ticket 06,
 //   ADR-0093): Fastest, Budget-aware or Start window, the default of Settings → Autopilot chosen.
@@ -69,6 +72,7 @@ import { emit, type EventTarget } from '../ipc/index'
 import { appWindows, isSignInContents } from '../sign-in-windows'
 import { readWorkflow } from '../workflow/reader'
 import type { ChatStartAnswer, ChatStartRequest } from './chat-start'
+import { wallTimer } from './limits-wait'
 import { startRefusal } from './run'
 
 /** How long the window waits for a person: as long as a Card's `session.ask` (owner's answer Q2). */
@@ -89,9 +93,9 @@ export const UNKNOWN_SESSION_MESSAGE = 'worfy cannot tell which Session asked, s
 /** The answer while a dialog of this Project waits already. */
 export const CONFIRM_PENDING_MESSAGE = 'A start of Autopilot in this Project already waits for the user to confirm it. Nothing started.'
 
-/** The answer when the Project's Machine has no worfy window to put the dialog on, or the one that asked closed, reloaded or crashed. */
+/** The answer when the Project's Machine has no worfy window whose page hears the ask, or the one that asked closed, reloaded or crashed. */
 export const NO_WINDOW_MESSAGE =
-  "No worfy window on the Project's Machine asks the user to confirm this start of Autopilot: none is open, or the one that asked was closed or reloaded. Nothing started."
+  "No worfy window on the Project's Machine asks the user to confirm this start of Autopilot: none is open, its page is still loading, or it was closed, reloaded or crashed. Nothing started."
 
 /** The answer when the window was open for another start already, so the ask was not shown. */
 export const WINDOW_OCCUPIED_MESSAGE = 'The Start Autopilot window of worfy is open for another start, so this one was not shown. Nothing started.'
@@ -122,7 +126,7 @@ export interface AutopilotPrompt {
 /**
  * What became of the ask: the Run mode the person started in — with `epics`, the Epics of the queue the
  * person left ticked, in their order — or why nothing starts; 'no-window': there was no window to show it
- * on, or it closed, or its page was reloaded or crashed; 'occupied': the window was busy with another start.
+ * on, or its page was loading, or it closed, or its page was reloaded or crashed; 'occupied': the window was busy with another start.
  */
 export type Confirmation = RunMode | { mode: RunMode; epics: readonly string[] } | 'cancel' | 'timeout' | 'no-window' | 'occupied'
 
@@ -146,7 +150,7 @@ const ticketsText = (tickets: readonly number[]): string => `${tickets.length ==
 
 /** A window of this Machine as an ask uses it: its page gets the events, and its close, a new document in it or its crash ends the ask. */
 export interface AskWindow {
-  readonly webContents: EventTarget & Pick<NavigatingClient, 'on'> & { readonly id: number; isDestroyed(): boolean }
+  readonly webContents: EventTarget & Pick<NavigatingClient, 'on'> & { readonly id: number; isDestroyed(): boolean; isCrashed(): boolean; isLoadingMainFrame(): boolean }
   isDestroyed(): boolean
   once(event: 'closed', listener: () => void): unknown
   removeListener(event: 'closed', listener: () => void): unknown
@@ -161,11 +165,17 @@ interface PendingAsk {
   refused: Promise<string | null>
 }
 
+/** Whether the page of a window hears an ask: the window is open, its page is loaded and has not crashed (worfy-polish ticket 425). */
+function hears(window: AskWindow): boolean {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) return false
+  return !window.webContents.isCrashed() && !window.webContents.isLoadingMainFrame()
+}
+
 /**
  * The asks in the windows of this Machine: each goes to one window as `autopilot.confirm.ask` and
- * waits for that window's `autopilot.confirm.answer`. After `waitMs` the window gets
+ * waits for that window's `autopilot.confirm.answer`. After `waitMs` of the wall clock the window gets
  * `autopilot.confirm.close` and the answer is 'timeout'; a window closed meanwhile answers 'no-window', and so does
- * one whose page is gone: a new document in it (View ▸ Reload) or the end of its renderer.
+ * one whose page is gone: a new document in it (View ▸ Reload) or the end of its renderer. A page that has crashed or still loads is not asked: 'no-window' at once.
  */
 export class WindowAsks {
   private readonly pending = new Map<string, PendingAsk>()
@@ -177,22 +187,22 @@ export class WindowAsks {
 
   /** `refused`: what became of the start the person chose, for the window that asked (answer). */
   ask(owner: AskWindow, prompt: AutopilotPrompt, refused: Promise<string | null> = Promise.resolve(null)): Promise<Confirmation> {
-    if (owner.isDestroyed() || owner.webContents.isDestroyed()) return Promise.resolve('no-window')
+    if (!hears(owner)) return Promise.resolve('no-window')
     this.made += 1
     const id = `ask-${this.made}`
     return new Promise<Confirmation>((resolve) => {
       const finish = (answer: Confirmation): void => {
         if (!this.pending.has(id)) return
         this.pending.delete(id)
-        clearTimeout(timer)
+        cancelTimer()
         owner.removeListener('closed', onClosed)
         resolve(answer)
       }
       const onClosed = (): void => finish('no-window')
-      const timer = setTimeout(() => {
+      const cancelTimer = wallTimer()(Date.now() + this.waitMs, () => {
         if (!owner.webContents.isDestroyed()) emit(owner.webContents, autopilotConfirmClose, { id })
         finish('timeout')
-      }, this.waitMs)
+      })
       this.pending.set(id, { sender: owner.webContents.id, done: finish, refused })
       owner.once('closed', onClosed)
       this.follow(owner.webContents)
@@ -254,16 +264,16 @@ export interface LocalWindows {
 }
 
 /**
- * The window of this Machine the dialog goes on: the focused one when it is on screen, else the
- * first one on screen, else the first one there is, restored and shown first; null when worfy has
- * no window (macOS keeps the app running without one). An Integration's sign-in window is a service's
+ * The window of this Machine the dialog goes on, of those whose page hears the ask (hears): the focused
+ * one when it is on screen, else the first one on screen, else the first one there is, restored and shown
+ * first; null when there is none (macOS keeps the app running without a window). An Integration's sign-in window is a service's
  * page, not worfy's (src/main/sign-in-windows.ts): the dialog never goes there, where nobody would see it.
  */
 export function dialogOwner(windows: LocalWindows = BrowserWindow): BrowserWindow | null {
   const onScreen = (window: BrowserWindow): boolean => window.isVisible() && !window.isMinimized()
   const focused = windows.getFocusedWindow()
-  if (focused !== null && !focused.isDestroyed() && !isSignInContents(focused.webContents) && onScreen(focused)) return focused
-  const live = appWindows(windows.getAllWindows()).filter((window) => !window.isDestroyed())
+  if (focused !== null && hears(focused) && !isSignInContents(focused.webContents) && onScreen(focused)) return focused
+  const live = appWindows(windows.getAllWindows()).filter(hears)
   const shown = live.find(onScreen)
   if (shown !== undefined) return shown
   const [first] = live

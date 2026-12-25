@@ -12,7 +12,7 @@ import { dutyActionModeSchema } from './duties'
 /**
  * The actions of the closed list:
  * - `wake-orchestrator` — an idle Orchestrator, with no background task alive, gets WAKE_ORCHESTRATOR_TEXT;
- * - `continue-session` — a Session on the Canvas that the Limits refused gets continueSessionText() after their reset.
+ * - `continue-session` — a Session on the Canvas that the Limits or a passing 429 of the API refused gets continueSessionText() after the wait.
  */
 export const CLOSED_ACTIONS = ['wake-orchestrator', 'continue-session'] as const
 export const closedActionSchema = z.enum(CLOSED_ACTIONS)
@@ -36,9 +36,16 @@ export const WAKE_ORCHESTRATOR_TEXT = [
 /** The start of what a Session on the Canvas gets after the reset of the Limits that refused its turn. */
 export const CONTINUE_SESSION_TEXT = 'Continue from where you stopped: the Limits refused your previous turn, and they have reset.'
 
-/** What a Session on the Canvas gets after a pause for the Limits from `from` until `until` (ms since the epoch). */
-export function continueSessionText(from: number, until: number): string {
-  return `${CONTINUE_SESSION_TEXT}\nPause for the Limits: from ${new Date(from).toISOString()} until ${new Date(until).toISOString()}.`
+/** The same after a passing 429 of the API: no Limits refused, and none have reset (worfy-polish ticket 425). */
+export const CONTINUE_SESSION_RATE_LIMITED_TEXT = 'Continue from where you stopped: the API limited requests for a while and refused your previous turn (this was not the Limits).'
+
+/**
+ * What a Session on the Canvas gets after a pause from `from` until `until` (ms since the epoch): for the Limits, or,
+ * `rateLimited`, after a passing 429 of the API.
+ */
+export function continueSessionText(from: number, until: number, rateLimited = false): string {
+  const times = `from ${new Date(from).toISOString()} until ${new Date(until).toISOString()}`
+  return rateLimited ? `${CONTINUE_SESSION_RATE_LIMITED_TEXT}\nPause while the API limited requests: ${times}.` : `${CONTINUE_SESSION_TEXT}\nPause for the Limits: ${times}.`
 }
 
 /** Who asked for an action: main by itself (by the mode of the duty), the Assistant through `worfy-app`, the user by a click. */
@@ -110,6 +117,8 @@ export interface SessionLimitsWait {
   sessionId: string
   /** The window that refused; null when the Session did not say. */
   window: string | null
+  /** No refusal of the Limits: a passing 429 of the API, tried again at `until`. */
+  rateLimited?: true
   /** When the wait began (the first refusal). */
   since: number
   /** When the Limits reset (plus a margin): the wait is due from then. */

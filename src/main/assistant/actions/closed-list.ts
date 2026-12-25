@@ -143,7 +143,9 @@ export class ClosedList {
     const action = request.action as ClosedAction
     const sessionId = verdict.sessionId as string
     const now = this.deps.now()
-    const text = action === 'wake-orchestrator' ? WAKE_ORCHESTRATOR_TEXT : continueSessionText((verdict.wait as SessionLimitsWait).since, now)
+    // Null only for wake-orchestrator (Verdict.wait).
+    const wait = verdict.wait as SessionLimitsWait
+    const text = action === 'wake-orchestrator' ? WAKE_ORCHESTRATOR_TEXT : continueSessionText(wait.since, now, wait.rateLimited)
     const session = this.deps.session(sessionId)
     try {
       if (session?.send(text, [], { own: true }) === 'queued') {

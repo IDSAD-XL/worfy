@@ -127,7 +127,8 @@ export function runEpics(events) {
  * stopped inside, or one a later wave-started replaced, has no end. A Limits wait starts at limits-hit or
  * waiting-until and ends at resumed or at the stop of the Run; it holds the Tickets of the Wave open when it
  * started, and has no end when the Journal ends while the Run waits. A limits-hit of a quota (`reason: 'quota'`)
- * starts none. A stop is a session-error or the
+ * starts none; nor does a waiting-until after a passing 429 of the API (`cause: 'rate-limited'`), which ends the one
+ * it takes over, as in the Flight Recorder (from-journal.ts, worfy-polish ticket 425). A stop is a session-error or the
  * run-stopped, with the Tickets of the Wave open at that moment.
  */
 export function walkRun(events) {
@@ -153,6 +154,11 @@ export function walkRun(events) {
       case 'waiting-until':
         // A refusal by a quota (worfy-multi-vendor ticket 38) waits for nothing: run-stopped `vendor-quota` follows.
         if (event.kind === 'limits-hit' && event.reason === 'quota') break
+        if (event.cause === 'rate-limited') {
+          if (wait !== null) wait.end = at
+          wait = null
+          break
+        }
         if (wait === null) {
           wait = { epic, cause: event.kind, start: at, end: null, tickets: wave?.epic === epic ? wave.tickets : [] }
           run.waits.push(wait)
