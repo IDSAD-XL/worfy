@@ -9,6 +9,7 @@ import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 
 const PASSWORD = ['Tr0uKq', 'N9wXe2'].join('')
 const OTHER = ['q7Wb', 'Zp4s'].join('')
+const NEW = ['vH3k', 'Ye8m'].join('')
 const SETTINGS = { level: 'secrets' } as const
 const SESSION: MaskedSession = { vendor: 'claude', id: 'session-1' }
 
@@ -62,6 +63,24 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
       expect(got.message).not.toContain(OTHER)
       expect(got.later).not.toContain(PASSWORD)
       expect(restored(got.message, got.table)).toBe(message)
+    }
+  })
+
+  // HistoryMasker reads a text with a known value twice: as it is, and with the placeholders of its known values.
+  it('does not keep a new password beside a known value open', () => {
+    // As it is: `;DB_PASSWORD=` is a value of the table here, and with its placeholder no name stands before the new one.
+    const names = history(`API_TOKEN=${PASSWORD};DB_PASSWORD=${OTHER}`, `x;DB_PASSWORD=${NEW}`)
+    expect(Object.values(names.table.snapshot().values)).toContain(';DB_PASSWORD=')
+    expect(names.later).not.toContain(NEW)
+    // With the placeholders: the `&` of the known password ends the command before `-u`.
+    const command = history(`DB_PASSWORD=${PASSWORD}&${OTHER}`, `curl -d x=${PASSWORD}&${OTHER} -u bob:${NEW} https://x.dev`)
+    expect(command.later).toBe('curl -d x=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a -u bob:\u2039PASSWORD_3\u203a https://x.dev')
+    // The rest of a password the agent wrote around a placeholder.
+    expect(history('A=1', `DB_PASSWORD=\u2039WORD_1\u203a-${NEW}`).later).toBe('DB_PASSWORD=\u2039WORD_1\u203a\u2039PASSWORD_1\u203a')
+    // In the rest of a line whose first part is known.
+    expect(history(`DB_PASSWORD=${PASSWORD}`, `DB_PASSWORD=${PASSWORD};API_TOKEN=${NEW}`).later).not.toMatch(new RegExp(`${PASSWORD}|${NEW}`))
+    for (const mark of [';', ')', '&']) {
+      expect(history(`DB_PASSWORD=${PASSWORD}`, `DB_PASSWORD=${PASSWORD}${mark}${NEW}`).later).toBe('DB_PASSWORD=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a')
     }
   })
 

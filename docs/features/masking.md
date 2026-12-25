@@ -281,7 +281,9 @@ Masked there too, each by the table of the Session it is about, else by the Proj
   by every Project in turn.
 
 What the detectors find is hidden whole there, also around a value the table knows: with `Acme` on the own word list,
-`DB_PASSWORD=Acme-2024-prod` goes as `DB_PASSWORD=‹PASSWORD_1›`, not with the rest of the password beside the name.
+`DB_PASSWORD=Acme-2024-prod` goes as `DB_PASSWORD=‹PASSWORD_1›`, not with the rest of the password beside the name. A
+value with a mark in the middle goes as two placeholders there too, as in a message ("A line `NAME=value`"), and a new
+password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
 `password` of an MCP call `{"user": "app", "password": "…"}` is hidden, in a nested object or a list too, and a number
 under such a key. A reference such as `$DB_PASSWORD` or `<your key>` stays, as in a text.
@@ -316,7 +318,7 @@ when it is shorter than eight characters.
   Linked machine are the pair of a name and a value in fields of their own (`{"name": "DB_PASSWORD", "value": "…"}`), a
   list of arguments (`["--password", "…"]`), and an object under such a key (`{"password": {"value": "…"}}`), unless the
   value has a known format or stands in the Session's table. Nor is the rest of a password that the agent itself wrote
-  around a placeholder: `‹WORD_1›-2024-prod`.
+  around a placeholder (`‹WORD_1›-2024-prod`), except in a line `NAME=value` that starts with a secret name.
 - **What a Linked machine gets as it is.** The Project's files, its Tickets among them, and what worfy reads from them,
   from git and from GitHub, the path of a Ticket through its Stages included: the person opened the Project to that
   Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
@@ -419,7 +421,8 @@ detectors in `test/unit/masking-engine.test.ts`; the forms of a command line in 
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;
 settings that cannot be read in `test/contract/masking-unreadable.test.ts`;
-the history as a Linked machine reads it in `test/unit/masking-history.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+the history as a Linked machine reads it in `test/unit/masking-history.test.ts`, with the values of `.env` lines in
+`test/unit/masking-history-env.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
