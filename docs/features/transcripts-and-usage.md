@@ -214,7 +214,9 @@ shell's folder never reaches a test.
 
 The folder of each [Vendor account](vendors.md) of the Machine (Settings → Vendors) follows them in the list, spelled as the
 account keeps it; for Codex likewise after `~/.codex` and `CODEX_HOME`. A folder already in the list is not read twice.
-Every reader above finds the transcripts and live Sessions of an account's folder as it finds those of `~/.claude`. A
+Every reader above finds the transcripts and live Sessions of an account's folder as it finds those of `~/.claude`, and
+so do Work track, the Limits ledger and Run history; a folder that joins the list while worfy runs — an account added, a
+login shell that answered late — is read from the next question on, with no restart. A
 live or past Session found in an account's folder carries the id of that account, by which the interface can show the
 account's label; a Session of `~/.claude` or of the shell's folder — the first account — carries none. The Canvas and the
 rule of Resume read the list with the ids. The Codex threads of an account's folder are not on the Canvas yet: worfy asks
@@ -436,7 +438,11 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   its budget check, Terminal AI and the Auto-continue of a turn started by hand still read the first account's window:
   they run on the Machine, not on a Project's account. The Plan preset in Settings reads the plan of the account the
   Session works in, and names it when the Vendor has two accounts. The Limits ledger counts, in an account's window, only
-  the Sessions in that account's folders, and the Assistant's calls only in the first account's.
+  the Sessions in that account's folders, the Project's own among them, and the Assistant's calls only in the first
+  account's. The list of what a Project spent still shows its work on every account: for a Project that moved to another
+  account inside the window, a row's share of the week is its weight at the rate of the account the Project names now, so
+  the work done on the other account shows what it would have taken there, and the rows may add up to more than the
+  account's percent.
 
 #### Windows
 

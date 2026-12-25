@@ -10,7 +10,7 @@ import { claudeHomes } from '../../storage/vendor-homes'
 import workerPath from './worker?modulePath'
 import { onRefreshTranscript, tellTranscriptChange, type ChangeNote } from './changes'
 import { inThread, WorkerIndex, withFallback, type TranscriptIndexPort } from './client'
-import { refresh, type IndexAnswers, type IndexRequest } from './protocol'
+import { refresh, setHomes, type IndexAnswers, type IndexRequest } from './protocol'
 import { startIndex, type IndexStart } from './start'
 
 /** How long the app's quit waits for the index to be saved. */
@@ -23,11 +23,6 @@ export function appTranscriptIndex(): TranscriptIndexPort {
   if (shared !== undefined) return shared
   // Its state on disk in worfy's data folder (ADR-0005, the Amendment of 2026-12-01), never in the Claude home.
   const start: IndexStart = { homes: [], folder: join(dataRoot(), 'usage-index') }
-  // The Claude Code folders of the Machine come from the agent environment (worfy-polish ticket 234): the index starts,
-  // in its thread or this one, only once they are known.
-  const ready = claudeHomes().then((homes) => {
-    start.homes = homes
-  })
   /** The worker that runs, for what is said to it beside the questions. */
   let running: Worker | null = null
   const worker = new WorkerIndex(() => {
@@ -52,18 +47,38 @@ export function appTranscriptIndex(): TranscriptIndexPort {
     running?.postMessage({ id: -1, method: 'refresh', path } satisfies IndexRequest)
     if (local !== null) refresh(local, path)
   })
-  shared = afterReady(ready, withFallback(worker.port, () => inThread((local = startIndex(start, tellTranscriptChange)))))
+  let known = false
+  /**
+   * The Claude Code folders of the Machine, from the agent environment and the Vendor accounts (worfy-polish tickets 234
+   * and 455): the index starts, in its thread or this one, only once they are known, and one that runs is told of a list
+   * that changed — an account added, a folder the login shell named late. A list that cannot be read leaves the last one.
+   */
+  const foldersKnown = async (): Promise<void> => {
+    let homes: string[]
+    try {
+      homes = await claudeHomes()
+    } catch (error) {
+      if (known) return
+      throw error
+    }
+    known = true
+    if (homes.join('\n') === start.homes?.join('\n')) return
+    start.homes = homes
+    running?.postMessage({ id: -1, method: 'homes', homes } satisfies IndexRequest)
+    if (local !== null) setHomes(local, homes)
+  }
+  shared = askedAfter(foldersKnown, withFallback(worker.port, () => inThread((local = startIndex(start, tellTranscriptChange)))))
   return shared
 }
 
-/** `port`, each question of which is asked once `ready` has settled. */
-function afterReady(ready: Promise<void>, port: TranscriptIndexPort): TranscriptIndexPort {
+/** `port`, `first` done before each question. */
+function askedAfter(first: () => Promise<void>, port: TranscriptIndexPort): TranscriptIndexPort {
   const asked = Object.entries(port).map(([method, ask]) => {
     const question = ask as (...each: unknown[]) => Promise<unknown>
     return [
       method,
       async (...args: unknown[]) => {
-        await ready
+        await first()
         return question(...args)
       },
     ]

@@ -67,8 +67,7 @@ export function indexKey(path: string, platform: NodeJS.Platform): string {
 }
 
 export class TranscriptIndex {
-  /** The folders whose `projects/` is indexed. */
-  readonly homes: readonly string[]
+  private folders: readonly string[]
   private readonly platform: NodeJS.Platform
   private readonly now: () => number
   private readonly tail: Tail
@@ -97,7 +96,7 @@ export class TranscriptIndex {
   readonly files: TranscriptFiles
 
   constructor(options: TranscriptIndexOptions) {
-    this.homes = options.homes ?? (options.home === undefined ? [] : [options.home])
+    this.folders = options.homes ?? (options.home === undefined ? [] : [options.home])
     this.platform = options.platform ?? process.platform
     this.now = options.now ?? Date.now
     this.tail = options.tail ?? readNewLines
@@ -115,6 +114,26 @@ export class TranscriptIndex {
       grow: <S>(dir: string, name: string, stamp: Stamp, growing: Growing<S>) => this.cacheOf(growing).grow(dir, name, stamp, growing, this.tail),
       get: (dir, name, stamp, read) => this.sessions.get(dir, name, stamp.mtimeMs, stamp.size, read),
       prune: (dir, names) => this.prune(dir, names),
+    }
+  }
+
+  /** The folders whose `projects/` is indexed: the same array until setHomes takes another list. */
+  get homes(): readonly string[] {
+    return this.folders
+  }
+
+  /**
+   * Takes another list of folders (worfy-polish ticket 455): an account added while worfy runs, or a folder the login
+   * shell named late. What is kept of the files stays, that of a folder that left too, should it come back; a new
+   * folder is listed and its watch started at the next question. A question under way ends with the list it began with.
+   */
+  setHomes(homes: readonly string[]): void {
+    if (homes.length === this.folders.length && homes.every((home, index) => home === this.folders[index])) return
+    this.folders = [...homes]
+    for (const [home, watcher] of [...this.watchers]) {
+      if (homes.includes(home)) continue
+      this.watchers.delete(home)
+      watcher.close()
     }
   }
 

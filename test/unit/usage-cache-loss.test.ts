@@ -2,6 +2,7 @@
 // and the estimates the lines before an action show (worfy-limits-ledger ticket 04).
 import { describe, expect, it } from 'vitest'
 import {
+  beforePeriod,
   CACHE_LIFETIME_MS,
   cacheLosses,
   lifetimeOf,
@@ -185,6 +186,38 @@ describe('the price of a loss', () => {
     expect(loss.cost).toBe(0)
     // A record that names Claude Code is priced as one without a Vendor.
     expect(lossCostOf({ ...record({ write5m: 1_000_000 }), vendor: 'claude' })).toBeCloseTo(4.8, 10)
+  })
+})
+
+// worfy-polish ticket 455: a period starts in the middle of conversations.
+describe('beforePeriod', () => {
+  const start = T0 + 30 * MIN
+
+  it('gives the last response of each conversation before the period, its last writer and a refusal after them', () => {
+    const writer = warm(10, { write5m: 0, write1h: 2_000 })
+    const reader = warm(20, { write5m: 0 })
+    const other = cold(5, { subagent: 'u1' })
+    const wall = refused(25)
+    // In any order; what the period itself holds, from its first moment on, is no part of it.
+    expect(beforePeriod([cold(30), wall, other, reader, cold(0), refused(15), writer, cold(40)], start)).toEqual([writer, reader, wall, other])
+    expect(beforePeriod([cold(30), cold(40)], start)).toEqual([])
+    // A refusal with no response before it says nothing of a pause.
+    expect(beforePeriod([wall], start)).toEqual([])
+    // One the conversation went on after is no wait any more.
+    expect(beforePeriod([warm(0), refused(5), reader, writer], start)).toEqual([writer, reader])
+  })
+
+  it.each([
+    ['a pause within the hour of the cache the last writer wrote', [warm(0, { write5m: 0, write1h: 2_000 }), warm(20, { write5m: 0 }), cold(50)], 'unknown'],
+    ['a pause past the life of the cache', [warm(0), cold(20), cold(50)], 'idle'],
+    ['a Limits refusal before the period', [warm(0), refused(5), warm(20), refused(25), cold(50)], 'limits-wait'],
+    ['a refusal answered before the period', [warm(0), refused(5), warm(28), cold(31)], 'unknown'],
+    ['another model before the period', [warm(20, { model: SONNET }), cold(50)], 'model-switch'],
+  ])('with it the losses of the period are those the whole conversation has: %s', (_name, all, cause) => {
+    const inPeriod = all.filter((each) => each.ts >= start)
+    const whole = cacheLosses(all).filter((loss) => loss.record.ts >= start)
+    expect(only(whole).cause).toBe(cause)
+    expect(cacheLosses([...beforePeriod(all, start), ...inPeriod]).filter((loss) => loss.record.ts >= start)).toEqual(whole)
   })
 })
 

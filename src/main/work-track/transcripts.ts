@@ -52,13 +52,14 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { WorkFact as RecorderFact, TurnFact } from '../../shared/flight-recorder/facts'
 import { SubagentParse, TranscriptParse } from '../../shared/flight-recorder/from-transcript'
 import type { VendorId } from '../../shared/vendors/vendor'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
+import { beforePeriod } from '../../shared/usage/cache-loss'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
@@ -112,6 +113,11 @@ export interface ProjectTranscriptsInput {
   canvas: readonly CanvasSession[]
   /** Folders inside the root whose Sessions are not the Project's: worfy's own (src/main/storage/own-sessions.ts). */
   exclude?: readonly string[]
+  /**
+   * Only the Sessions in these Claude Code folders of the Machine's list, those of one Vendor account (foldersAmong):
+   * what the ledger weighs in that account's window. Absent: every folder of the list.
+   */
+  homes?: readonly string[]
 }
 
 export interface ProjectTranscriptsOptions {
@@ -145,6 +151,8 @@ export interface ProjectTranscripts {
    * responses of a conversation one after the other. None of Codex: its usage is read elsewhere.
    */
   usage: UsageRecord[]
+  /** What the search for cache losses needs of those conversations before the period (beforePeriod); in no total. */
+  earlier: UsageRecord[]
 }
 
 // ── the files ────────────────────────────────────────────────────────────────
@@ -659,20 +667,33 @@ export interface ClaudePart {
   sessions: { info: SessionInfo; first: number }[]
   gaps: SourceGap[]
   usage: UsageRecord[]
+  /** As ProjectTranscripts.earlier. */
+  earlier: UsageRecord[]
 }
 
 const byStart = (a: WorkFact, b: WorkFact): number => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id)
 const byFirst = (a: Read['sessions'][number], b: Read['sessions'][number]): number => a.first - b.first || a.info.id.localeCompare(b.info.id)
 
+/** Those of the folders `homes` that are among `wanted`, compared as their file system compares paths; all with no `wanted`. */
+export function foldersAmong(homes: readonly string[], wanted: readonly string[] | undefined, platform: NodeJS.Platform): readonly string[] {
+  if (wanted === undefined) return homes
+  const rules = platform === 'win32' ? win32 : posix
+  const keyOf = (folder: string): string => (platform === 'win32' || platform === 'darwin' ? rules.resolve(folder).toLowerCase() : rules.resolve(folder))
+  const keys = new Set(wanted.map(keyOf))
+  return homes.filter((home) => keys.has(keyOf(home)))
+}
+
 /** The Claude Code part of the Project's transcripts over the period, from the files of the Claude Code folders `homes`. */
 export async function claudePart(input: ProjectTranscriptsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform): Promise<ClaudePart> {
   const bounds = periodBounds(input.period)
-  const read = await readClaude(input, files, homes, platform, new Map(input.canvas.map((session) => [session.id, session])))
+  const read = await readClaude(input, files, foldersAmong(homes, input.homes, platform), platform, new Map(input.canvas.map((session) => [session.id, session])))
+  const all = oneList(read.usage)
   return {
     facts: read.facts.sort(byStart),
     sessions: read.sessions.sort(byFirst),
     gaps: read.gaps,
-    usage: oneList(read.usage).filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+    usage: all.filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+    earlier: beforePeriod(all, bounds.start),
   }
 }
 
@@ -944,7 +965,7 @@ export async function readProjectTranscripts(input: ProjectTranscriptsInput, opt
 /** The part of the Project's Codex threads over the period: their facts, Sessions and gaps, and no responses. */
 export async function codexPart(input: ProjectTranscriptsInput, history: HistoryPart, cache: TranscriptCache = appTranscriptCache): Promise<ClaudePart> {
   const { facts, sessions, gaps } = await readCodex(input, history, cache, new Map(input.canvas.map((session) => [session.id, session])))
-  return { facts, sessions, gaps, usage: [] }
+  return { facts, sessions, gaps, usage: [], earlier: [] }
 }
 
 /**
@@ -952,12 +973,13 @@ export async function codexPart(input: ProjectTranscriptsInput, history: History
  * readProjectTranscripts gives them: the transcript index's worker joins them so too (src/main/usage/ledger-view.ts).
  */
 export function withCodexPart(claude: ClaudePart, codex: ClaudePart | null): ProjectTranscripts {
-  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage }
+  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage, earlier: claude.earlier }
   // Codex threads give no responses (their usage is read elsewhere): the Claude part's are the whole list.
   return {
     facts: [...claude.facts, ...codex.facts].sort(byStart),
     sessions: [...claude.sessions, ...codex.sessions].sort(byFirst).map((session) => session.info),
     gaps: [...claude.gaps, ...codex.gaps],
     usage: claude.usage,
+    earlier: claude.earlier,
   }
 }

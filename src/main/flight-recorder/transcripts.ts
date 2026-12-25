@@ -55,6 +55,7 @@ import type { LostFact, TurnFact, WaveFact, WorkFact } from '../../shared/flight
 import { PROMPT_LEAD_MS, SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
 import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { beforePeriod } from '../../shared/usage/cache-loss'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
@@ -130,6 +131,8 @@ export interface RunTranscripts {
   lost: LostFact[]
   /** The model responses of the Run's Claude Code transcripts within its Waves, in time order, each once. */
   usage: UsageRecord[]
+  /** What the search for cache losses needs of their conversations before the Run's Waves (beforePeriod); in no total. */
+  earlier: UsageRecord[]
 }
 
 const missing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
@@ -447,7 +450,7 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
     turns.push(...facts.turns)
   }
   placeByWorktree(work)
-  return { work, turns, lost, usage: [] }
+  return { work, turns, lost, usage: [], earlier: [] }
 }
 
 /** The facts of the transcripts of a Run. */
@@ -545,6 +548,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   const work: WorkFact[] = []
   const turns: TurnFact[] = []
   const usage: UsageRecord[] = []
+  const earlier: UsageRecord[] = []
   for (const [session, window] of windows) {
     const dir = dirOf.get(session) ?? dirs[0] ?? ''
     const file = join(dir, `${session}.jsonl`)
@@ -553,6 +557,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     const { files: subagents, usage: ofSubagents } = await subagentFiles(dir, session, parse.agentIdsIn(inside), readLines, parses)
     const responses = oneList([parses.responsesOf(file, read.get(session)!, { session, subagent: null }), ...ofSubagents])
     usage.push(...responses.filter((record) => record.ts >= window.start && record.ts <= window.end))
+    earlier.push(...beforePeriod(responses, window.start))
     const facts = parse.facts({ session, epic: run.epic, tickets, subagents, inside })
     const placed = await inParallel(
       facts.work,
@@ -565,5 +570,5 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
 
   placeByWorktree(work)
   parses.settle()
-  return { work, turns, lost, usage: oneList([usage]) }
+  return { work, turns, lost, usage: oneList([usage]), earlier }
 }

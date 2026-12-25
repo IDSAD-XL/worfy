@@ -3,7 +3,7 @@
 // index's thread collects them (SessionChanges) and posts them as notes beside its answers (worker.ts), and app-index.ts
 // passes them to whoever listens (onTranscriptChange). It loads neither Electron nor the worker: a test that loads a
 // listener starts no thread.
-import { join, relative } from 'node:path'
+import { relative } from 'node:path'
 import type { Watch } from './watch'
 
 /** The Sessions whose files changed, by id; null — any may have: no event said which, or nothing tells any more. */
@@ -30,42 +30,36 @@ export function sessionOfPath(projects: string, path: string): string | null {
 
 /** Collects the changed Sessions, and tells them NOTE_BATCH_MS after the first. */
 export class SessionChanges {
-  /** The `projects/` folder of each Claude Code folder watched. */
-  private readonly projects: readonly string[]
   private readonly sessions = new Set<string>()
   private any = false
   private at = 0
   private timer: NodeJS.Timeout | null = null
 
-  /** `homes`: the Claude Code folder, or the folders of the Machine (src/main/storage/vendor-homes.ts), whose changes are told. */
-  constructor(
-    homes: string | readonly string[],
-    private readonly tell: (change: TranscriptChange) => void,
-  ) {
-    this.projects = (typeof homes === 'string' ? [homes] : homes).map((home) => join(home, 'projects'))
-  }
+  constructor(private readonly tell: (change: TranscriptChange) => void) {}
 
-  /** `watch`, with what it tells of collected here; a watch that failed tells of any Session: nothing tells after it. */
+  /**
+   * `watch`, the watch of the `projects/` of a Claude Code folder, with what it tells of collected here; a watch that
+   * failed tells of any Session: nothing tells after it.
+   */
   over(watch: Watch): Watch {
     return (root, changed, failed) =>
       watch(
         root,
         (path) => {
           changed(path)
-          this.changed(path)
+          this.changed(root, path)
         },
         (error) => {
           failed(error)
-          this.changed(null)
+          this.changed(root, null)
         },
       )
   }
 
-  private changed(path: string | null): void {
+  private changed(projects: string, path: string | null): void {
     if (path === null) this.any = true
     else {
-      const projects = this.projects.length === 1 ? this.projects[0] : this.projects.find((folder) => !relative(folder, path).startsWith('..'))
-      const session = projects === undefined ? null : sessionOfPath(projects, path)
+      const session = sessionOfPath(projects, path)
       if (session === null) return
       this.sessions.add(session)
     }

@@ -5,7 +5,8 @@
 // records of the transcripts stay in the worker, a Run's too (RunReads, worfy-perf ticket 09); Work track's gets the facts with no records.
 // The Flight Recorder's questions (run-timelines.ts, worfy-perf ticket 10) get the timeline of a Run, or what changed of it.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
-// process can wait for it while it quits. A refresh has no answer (changes.ts). The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
+// process can wait for it while it quits. A refresh has no answer (changes.ts), nor has another list of the Claude Code
+// folders of the Machine (`homes`, worfy-polish ticket 455): the questions after it are answered from those. The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
 // version of the answer the main process has, and get no answer back when it is current (agents.ts). The question of an
 // old turn (worfy-agent-turn ticket 04) gets the finished model of the turn, read here from the Session's files (turns.ts).
 import { existsSync } from 'node:fs'
@@ -55,7 +56,7 @@ export interface IndexQuestions {
 
 export type IndexMethod = keyof IndexQuestions
 
-export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: IndexQuestions[M]['args'] } }[IndexMethod] | { id: number; method: 'flush'; done: SharedArrayBuffer } | { id: number; method: 'refresh'; path: string }
+export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: IndexQuestions[M]['args'] } }[IndexMethod] | { id: number; method: 'flush'; done: SharedArrayBuffer } | { id: number; method: 'refresh'; path: string } | { id: number; method: 'homes'; homes: readonly string[] }
 
 /**
  * The reply to a question: its answer packed (pack.ts, worfy-polish ticket 249), as the worker posts every answer; its
@@ -100,8 +101,15 @@ export function runFile(homes: readonly string[], root: string, session: string)
  * path under its `projects/`; anything else listed and stated at every question, as no event tells of it.
  */
 export function indexedAgentFs(index: TranscriptIndex): RunFs {
-  const projects = index.homes.map((home) => join(home, 'projects'))
-  const inside = (path: string): boolean => projects.some((folder) => isInsidePath(path, folder))
+  let { homes } = index
+  let projects = homes.map((home) => join(home, 'projects'))
+  const inside = (path: string): boolean => {
+    if (index.homes !== homes) {
+      homes = index.homes
+      projects = homes.map((home) => join(home, 'projects'))
+    }
+    return projects.some((folder) => isInsidePath(path, folder))
+  }
   return {
     begin: () => index.begin(),
     list: (dir) => (inside(dir) ? index.files.list(dir) : listDir(dir)),
@@ -124,22 +132,28 @@ export function refresh(index: IndexAnswers, path: string): void {
   transcriptIndexOf(index)?.forget(path)
 }
 
+/** Has `index` read these Claude Code folders from its next question on (TranscriptIndex.setHomes). */
+export function setHomes(index: IndexAnswers, homes: readonly string[]): void {
+  transcriptIndexOf(index)?.setHomes(homes)
+}
+
 /** Every question answered from the index: the files' by the index, the ledger's by ledger-view.ts over it, Subagents' and Bindings' by agents.ts. */
 export function answersOf(index: IndexAnswers): PortAnswers {
   const transcripts = transcriptIndexOf(index)
   const fs = transcripts === null ? plainAgentFs : indexedAgentFs(transcripts)
   const agents = new AgentFiles({ fs })
-  const homes = transcripts?.homes ?? [claudeHome()]
+  const one = [claudeHome()]
+  const homes = (): readonly string[] => transcripts?.homes ?? one
   const runs = new RunReads({ env: {}, homes, fs })
   const timelines = new RunTimelines(runs)
-  const ledger = (platform: NodeJS.Platform): LedgerTranscripts => ledgerTranscripts(index, runs, homes, platform)
+  const ledger = (platform: NodeJS.Platform): LedgerTranscripts => ledgerTranscripts(index, runs, homes(), platform)
   return {
     subagents: (path, known) => agents.subagents(path, known),
     bindingSignals: (path, known) => agents.bindingSignals(path, known),
     bindingFile: (path, subagent) => agents.bindingFile(path, subagent),
     agentTurn: (path, question, journal) => readAgentTurn(path, question, { journal }),
     projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
-    workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
+    workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [], earlier: [] }),
     otherProjects: (input, platform) => index.otherProjects(input, platform),
     readRun: async (source, platform) => void (await runs.read(source, platform)),
     runGrew: (run, platform) => timelines.runGrew(run, platform),
@@ -184,6 +198,7 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
       return
     }
     if (request.method === 'refresh') return refresh(index, request.path)
+    if (request.method === 'homes') return setHomes(index, request.homes)
     const answer = ask(answers, request)
     answer
       .then((value) => {
@@ -195,7 +210,7 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
 }
 
 /** The answer of `answers` to a question. */
-function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flush' | 'refresh' }>): Promise<unknown> {
+function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flush' | 'refresh' | 'homes' }>): Promise<unknown> {
   switch (request.method) {
     case 'projectTranscripts':
       return answers.projectTranscripts(...request.args)

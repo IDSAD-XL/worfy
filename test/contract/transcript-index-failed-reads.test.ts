@@ -378,6 +378,7 @@ describe('a Run in the second Claude Code folder', () => {
       source: { file: 'journal-of-the-run', version: 1, live: false, run: { epic: 'demo', root: CWD, startedAt: START, stoppedAt: STOP, waves: [{ number: 1, startedAt: START, finishedAt: STOP, tickets: ['demo/01'], session: RUN_SESSION }] } },
       facts: {} as LedgerRun['facts'],
       usage: [],
+      earlier: [],
       marks: [],
       sessions: [RUN_SESSION],
       track: { facts: [], waves: [] },
