@@ -1,6 +1,6 @@
 # Starting Autopilot from a chat
 
-> Перевод [английской версии](../autopilot-chat.md), commit `same-pr`.
+> Перевод [английской версии](../autopilot-chat.md), commit `ee1f15a5`.
 
 Как run [Autopilot](autopilot.md) запускается из чата Session: командой `/worfy:epic-wave`, которую набирает человек,
 или canvas-инструментом `autopilot_start`, который агент вызывает, когда его просят словами. Если термины незнакомы,
@@ -16,8 +16,8 @@
 тот же run, что и кнопка. До агента она не доходит, и подтверждения worfy не спрашивает: её набрал человек. Командами
 считаются такие формы:
 
-- `/worfy:epic-wave tickets 05, 06 of epic X` и старая форма `Ticket-ы 05, 06 эпика X`: run только по этим Ticket-ам.
-- `/worfy:epic-wave wave N of epic X` (также `run wave N of epic X`) и старая форма `волна N эпика X`: run по тем
+- `/worfy:epic-wave tickets 05, 06 of epic X`: run только по этим Ticket-ам.
+- `/worfy:epic-wave wave N of epic X` (также `run wave N of epic X`): run по тем
   Ticket-ам строки N таблицы Waves в `spec.md` Epic-а, которые ещё не выполнены. В таблице может быть одна строка на
   Ticket (`Ticket | Files | Wave`) или одна строка на Wave (`Wave | Tickets`, со списками и диапазонами вроде `11–19`).
   Таблица, которая не читается или в которой нет Wave N, даёт отказ с просьбой назвать Ticket-ы:
@@ -56,16 +56,23 @@ Epic-и в их порядке (`epics` в `autopilot.confirm.answer`), и run �
 запускает очередь такой, какой о ней просили. worfy спрашивает
 пользователя в том же окне **Start Autopilot**, что и кнопка, в его виде «Agent asks»: под заголовком —
 `Asked by Session "<first 8 characters of the Session id>" in a chat · answer within 9:59` и обратный отсчёт 10 минут;
-последняя минута — цветом блокировки. Факты, Modes и Run mode — как у кнопки, и человек выбирает там Run mode этого
+последняя минута — цветом блокировки. Для просьбы Assistant-а там стоит `Asked by the Assistant · answer within 9:59`.
+Факты, Modes и Run mode — как у кнопки, и человек выбирает там Run mode этого
 одного run-а. Фокус — на **Cancel**, Esc — Cancel, ⌘↩ (Ctrl+Enter на Windows) — **Start Autopilot**. Строки прогноза
 приводит страница [Run planning](run-planning.md). Окно открывается в одном окне Machine Project-а, то есть Machine, на
 которой идёт Session: в окне с фокусом, иначе в окне на экране, иначе в свёрнутом или скрытом окне, которое сначала
 возвращают. Main шлёт просьбу каналом `autopilot.confirm.ask` и принимает ответ `autopilot.confirm.answer` только от
 этого окна (`src/shared/ipc/autopilot-confirm.ts`). Эти каналы закрыты для Linked machine, поэтому её экран просьбы не
-получает и подтвердить не может. Если ответа нет 10 минут, окно пишет `time is up — the Session got "declined"`, его
+получает и подтвердить не может. Если ответа нет 10 минут, окно пишет `time is up — the Session got "declined"` (для
+просьбы Assistant-а — `time is up — nothing started`), его
 кнопки становятся неактивны, через несколько секунд оно закрывается, а агент получает «No one confirmed …». Cancel, Esc и
-«change in Modes» — тоже отказ; окно, закрытое за это время, отвечает, что открытого окна worfy нет. Защиты от клика
-агента по окну нет. Системного окна сообщения для этого инструмента main больше не показывает. **Start Autopilot**
+«change in Modes» — тоже отказ. Если за это время окно закрыли, его страницу перезагрузили (View ▸ Reload) или она упала,
+вопрос пропадает вместе с ней: агенту сразу говорят, что ни одно окно worfy больше не спрашивает, ничего не стартует, и
+агент может спросить снова. После клика по старту окно пишет `Starting…` на месте оставшегося времени и остаётся, пока
+main не запустит run или не откажет ему. Отказ — это toast ошибки в этом окне,
+`Autopilot did not start in <Project>: <reason>`, какой бы Project ни был активен, и причину получает также агент, если
+его Session ещё работает. Защиты от клика агента по окну нет. Системного окна сообщения для этого инструмента
+main больше не показывает. **Start Autopilot**
 запускает тот же run, что и кнопка Autopilot, в выбранном режиме, по названным Ticket-ам, если они есть. Команда,
 набранная в чате, всегда стартует в режиме по умолчанию. Если Orchestrator занят, в том числе когда спрашивающая
 Session — сам Orchestrator в своём turn-е, run ждёт его, как сказано в «Пока Orchestrator занят» ([Autopilot, Запуск run-а](autopilot.md#запуск-run-а)), а агент получает
@@ -74,7 +81,10 @@ Session — сам Orchestrator в своём turn-е, run ждёт его, ка
 - Session, которая работает unattended, например Orchestrator во время run-а: подтвердить некому. Orchestrator
   остановленного run-а, который ещё ждёт конца своего turn-а или background task-ов, отказа не получает: ему открывается
   окно;
-- Session, которую worfy не может найти;
+- Product Session: её canvas server собран без starter-а этого инструмента, и инструмент отвечает «A Product Session
+  does not start Autopilot: …» (`src/main/mcp/canvas-server.ts`);
+- Session, которую worfy не может найти. Session Assistant-а на Canvas нет, но worfy её знает: её действие **Start
+  Autopilot again** ([Assistant](assistant.md#duty-и-action-mode)) открывает то же окно, с теми же отказами, что ниже;
 - Project, у которого идёт run: тот же отказ, что у команды, с подсказкой остановить run или взять «Add to queue…»;
   инструмент никогда не добавляет Epic в идущую очередь, и в journal ничего не попадает;
 - Epic (в том числе из очереди) или Ticket, которого у Project-а нет, или workflow, который не читается;
@@ -97,7 +107,7 @@ Run, запущенный из чата, — это тот же run, что за
 | `src/shared/autopilot/chat-command.ts` | `parseChatCommand`: какие набранные сообщения являются командой, с каким Epic-ом и Ticket-ами; toast её ответа. |
 | `src/shared/workflow/wave-plan.ts` | `parseWavePlan`, `waveTickets`: таблица Waves в `spec.md` Epic-а и ещё не выполненные Ticket-ы Wave N. |
 | `src/main/ipc/agent.ts` | `agent.send`: команда не доходит до агента; она запускает run через `startFromChat` и отвечает, чем кончилась. |
-| `src/main/autopilot/chat-confirm.ts` | Инструмент `autopilot_start` за canvas server: отказы без просьбы, просьба в окне Start Autopilot этой Machine (`WindowAsks`) и её 10 минут. |
+| `src/main/autopilot/chat-confirm.ts` | Инструмент `autopilot_start` за canvas server и Start Autopilot again Assistant-а: отказы без просьбы, просьба в окне Start Autopilot этой Machine (`WindowAsks`) и её 10 минут. |
 | `src/main/ipc/autopilot-confirm.ts` | Handler `autopilot.confirm.answer`: ответ засчитывается только от окна, которое спросили. |
 
 Модули самого run-а перечислены на странице [Autopilot](autopilot.md#модули).
@@ -110,5 +120,6 @@ Run, запущенный из чата, — это тот же run, что за
 | `test/unit/wave-plan.test.ts` | Обе формы таблицы Waves, диапазоны, выполненные Ticket-ы и отказы. |
 | `test/contract/agent-send-autopilot.test.ts` | `agent.send` с командой: старт, отказ, пока идёт run, и то, что всё ещё доходит до агента. |
 | `test/e2e/autopilot-chat.spec.ts` | Команда, набранная в Session view и в Session Node: toast-ы и строка состояния. |
-| `test/contract/autopilot-start-tool.test.ts` | Инструмент `autopilot_start`: просьба в окне и её ответы, её 10 минут, окно, куда она идёт, отказы без неё, ответ run-а, который ждёт Orchestrator. |
+| `test/contract/autopilot-start-tool.test.ts` | Инструмент `autopilot_start`: просьба в окне и её ответы, её 10 минут, окно, куда она идёт, отказы без неё, ответ run-а, который ждёт Orchestrator; то же для Session Assistant-а. |
 | `test/unit/autopilot-chat-start.test.ts` | `startFromChat` для команды и инструмента: проверки, отказ, пока идёт run, ответ run-а, который ждёт. |
+| `test/contract/canvas-tools.test.ts` | Canvas server Product Session: `autopilot_start` отказывает с `isError`, starter не спрашивают. |

@@ -1,12 +1,14 @@
 # MCP servers of a Session
 
-> Перевод [английской версии](../mcp-servers.md), commit `same-pr`.
+> Перевод [английской версии](../mcp-servers.md), commit `d0946a82`.
 
 Один Feature. **MCP servers of a Session** — серверы, чьи tool-ы получает агент работающей Session: собственные серверы
 пользователя (из его конфигурации, из `.mcp.json` Project-а или connector-ы claude.ai) и серверы worfy (`worfy-canvas`,
-`worfy-browser`, `worfy-mind-map` и сервер plugin-а Harness). Эта страница описывает chip «MCP n/m» в строке под полем ввода Session,
+`worfy-browser`, `worfy-mind-map`, в run-е [Schedule](schedules.md#ревью-pull-request-ов) — `worfy-review`, и сервер plugin-а Harness). Эта
+страница описывает chip «MCP n/m» в строке под полем ввода Session,
 его popover, действия над сервером, подхват сервера, добавленного во время работы Session, серверы, которые Project не
-разрешает, и тот же статус в Project settings. Какие серверы Session получает при старте — на странице
+разрешает, тот же статус в Project settings и строки [Integrations](integrations.md), которые включает Project. Какие
+серверы Session получает при старте — на странице
 [Sessions](sessions.md#how-it-works); Claude Code и Codex — на странице [Vendors](vendors.md). Если термины незнакомы,
 начните с [Concepts](concepts.md).
 
@@ -19,32 +21,35 @@
 - Chip «MCP n/m» стоит в строке под полем ввода Session view, в строке подсказки, сразу слева от context meter, одинаково
   у Session Claude Code и Session Codex, у Orchestrator-а и у Session Node. Он переехал туда из шапки Session, где стало
   тесно. n — серверы со
-  статусом connected, m — все серверы Session, кроме не разрешённых в Project. Пока какой-то сервер упал или ждёт входа,
-  chip берёт цвета blocked и значок предупреждения. Его нет, пока у main нет данных, у Session без серверов и у Product
-  Session. Его tooltip называет счёт словами, затем сколько серверов упало или ждёт входа, затем сколько ещё не разрешено:
-  «3 of 4 MCP servers connected: 1 failed. 2 more not allowed in this Project».
+  статусом connected, m — все серверы Session, кроме не разрешённых в Project. Пока какой-то сервер упал, ждёт входа или
+  не был запущен, chip берёт цвета blocked и значок предупреждения. Его нет, пока у main нет данных, у Session без серверов
+  и у Product Session. Его tooltip называет счёт словами, затем сколько серверов упало, ждёт входа или не было запущено,
+  затем сколько ещё не разрешено: «3 of 4 MCP servers connected: 1 failed. 2 more not allowed in this Project».
 - Клик открывает popover над chip-ом, поверх поля ввода, с заголовком «MCP servers» и строкой «n/m connected». Popover
   остаётся в окне: его высота не больше места над chip-ом, строки сверх неё прокручиваются. У каждого сервера своя
   строка: имя целиком (имя, которое не помещается, переносится на вторую строку; кнопки строки уходят под имя, а не
   сжимают его), статус (connected, failed, needs auth, pending, disabled, not allowed, not started), число tool-ов, если Vendor его
   сообщил, ошибка словами Vendor-а и источник: claude.ai, user config, Project или worfy. Источник, которого worfy не знает
   по имени (`managed`, `enterprise`, `agent` или новый), показан как user config, а слово Vendor-а стоит в tooltip-е.
-  У connector-а claude.ai из имени убрана приставка «claude.ai »: колонка источника уже её говорит («claude.ai Example
+  Статус Claude Code, которого worfy не знает, показан как disabled, а слово Claude Code стоит в ошибке.
+  У connector-а claude.ai из имени убрана приставка «claude.ai »: источник уже её говорит («claude.ai Example
   Notebook» показан как «Example Notebook»); полное имя — в tooltip-е имени, у каждой строки.
 - Серверы, которые не запустились, стоят отдельной группой под серверами Session. Её заголовок один раз говорит почему:
   «Allowed in this Project, but Claude Code did not start them in this Session.» («it» для одного сервера),
   и справа в нём одна кнопка «Restart Session»; её tooltip говорит, что разговор
   сохраняется, и называет Vendor-а Session, который запустится снова. В строках группы — имя, статус и
-  источник, без кнопок и без строки ошибки.
+  источник, без кнопок. Строки ошибки тоже нет, кроме случая, когда Restart сервер не запустит: тогда под строкой стоит её
+  собственная причина (см. «Серверы, не разрешённые в Project» ниже).
 - Серверы, не разрешённые в Project, стоят ниже отдельной группой «Not allowed in this Project».
 - Пока в этой группе две строки с Allow или больше, справа в её заголовке стоит «Allow all». При одной такой строке «Allow
   all» нет: то же делает Allow самой строки. «Allow all» — единственная primary кнопка popover-а; Allow в строках —
   secondary.
 - У строки по кнопке на каждое действие, которое предлагает для неё main; своих кнопок окно не добавляет. У строки
-  собственного сервера worfy (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`) нет Turn off for this Session; упавший
-  такой сервер по-прежнему предлагает Reconnect. Пока действие идёт, кнопки
-  его строки ждут, и «Allow all» и «Restart Session» тоже ждут. Отказ показывается toast-ом с названием действия, именем сервера и причиной; строки после
-  действия приходят в его ответе. Отказ «Allow all» или «Restart Session» остаётся под заголовком их группы.
+  собственного сервера worfy (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`, `worfy-review`) нет Turn off for this
+  Session; упавший такой сервер по-прежнему предлагает Reconnect. Пока действие идёт, кнопки
+  его строки ждут, и «Allow all» и «Restart Session» тоже ждут. Отказ показывается toast-ом с названием действия, именем сервера и причиной, и
+  причина остаётся в строке («Allow failed: …»), пока следующее действие там не удастся; строки после
+  действия приходят в его ответе. Отказ «Allow all» или «Restart Session» остаётся вместо этого под заголовком их группы.
 - Esc закрывает popover и не прерывает ход. Нажатие вне его, изменение размера окна и потеря окном фокуса тоже его
   закрывают.
 
@@ -65,14 +70,27 @@
   Session тем временем в `starting`, и то, что ей отправили, ждёт нового процесса. Если ход уже был, у Session тот же id;
   до первого хода продолжать нечего, и новый процесс начинает новый разговор под новым id. Своя кнопка Restart есть только у
   группы not started, в её заголовке.
+- **Не пока идут фоновые задачи.** Конец процесса завершил бы и фоновые задачи Session (команды и агентов, которых Session
+  запустила в фоне). В Session, за которой человек, пока идёт хоть одна из них, Turn off, Turn on, Allow, Allow all и
+  Restart Session ничего не меняют: ход не прерывается, в Profile ничего не пишется, а ответ — причина («1 background task
+  of this Session is still running, and a Restart would end it. Try again once it finishes.»), показанная как любой отказ.
+  Задача, которая стартует, пока прерывается идущий ход или пока Allow пишет Profile, тоже сохраняет процесс; ход остаётся
+  прерванным, а список, который Allow к этому времени записал, — записанным. Когда задачи кончились, та же кнопка работает,
+  без нового чтения строк. Session Autopilot это правило не трогает: Allow там пишет список без перезапуска, как описано
+  ниже.
 - **Turn off for this Session** не меняет ни Profile, ни конфигурацию пользователя: новая Session снова получит сервер.
-  Собственные серверы worfy (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`) не выключаются никогда: у их строк нет
-  Turn off, а Turn off такого сервера, если его всё же попросили, main отклоняет, ничего не перезапуская. Сервер plugin-а,
-  который поставил пользователь, тоже показан с источником worfy, но Turn off у него остаётся.
+  Собственные серверы worfy (`worfy-canvas`, `worfy-browser`, `worfy-mind-map`, `worfy-review`) не выключаются никогда: у
+  их строк нет Turn off, а Turn off такого сервера, если его всё же попросили, main отклоняет, ничего не перезапуская.
+  Сервер plugin-а, который поставил пользователь, тоже показан с источником worfy, но Turn off у него остаётся.
 - **Allow** пишет Profile через Harness, как окно Edit profile. Profile без списка получает список по умолчанию плюс это
-  имя. Если запись отклонена (например, Profile изменился после чтения, занят или Harness слишком старый), toast называет
-  причину, и Session остаётся как была. После перезапуска ответ ждёт, не дольше 10 секунд, пока сервер выйдет из pending,
-  поэтому popover показывает его без нового хода.
+  имя. Allow-ы одного Project-а идут по очереди, в какой бы из его папок ни работала Session: каждый читает список после
+  предыдущей записи, поэтому Allow, нажатый сразу у многих серверов, записывает их все. Если между чтением и записью Allow
+  список изменила другая запись (Edit profile, агент, редактор), Allow читает список снова и добавляет имя уже к нему, всего
+  до трёх попыток. Если запись отклонена (список менялся при каждой попытке, Profile занят или Harness слишком старый),
+  строка и toast называют причину, и Session остаётся как была. Пока процесс стартует после перезапуска от другого Allow,
+  этот Allow ждёт его старта и перезапускает снова, только когда в новом процессе сервера нет. После перезапуска ответ
+  ждёт, не дольше 10 секунд, пока сервер выйдет из pending, поэтому popover показывает его без нового хода. Если сервера
+  нет и в новом процессе, ответ — ошибка: имя в списке есть, но Claude Code не запустил сервер в этой Session.
 - **Allow all** отправляет одним вызовом имена строк группы, у которых есть Allow. main пишет их одной записью Profile, в
   той же очереди Project-а, что и Allow, добавляя имена, которых нет в списке, по порядку; затем один раз перезапускает
   Session, сколько бы имён ни было, и ждёт серверы, как Allow. Пока он идёт, кнопки Allow строк ждут. Отклонённая запись
@@ -105,10 +123,20 @@ popover-а даёт main подхватить сервер, который ра�
 - Строка «not allowed» — сервер пользователя, не worfy и не plugin-а, которого список не называет, которого нет в Session
   и который не выключен для этой Session. Она предлагает Allow, а её число tool-ов, если инвентарь его знал, говорит, что
   Allow добавит к каждому ходу.
+- Инвентарь называет и connector-ы claude.ai, а адрес каждого удалённого сервера (http, sse, connector claude.ai) хранит в
+  main и никогда не кладёт его в строку, log или Journal. Claude Code разрешает сервер по имени, только когда в имени одни
+  буквы, цифры, `_` и `-`, а в имени connector-а (`claude.ai <name>`) есть точка и пробел. Поэтому Session стартует со
+  списком, где каждый разрешённый удалённый сервер, известный последнему ответу инвентаря, стоит по адресу, а остальные — по
+  имени. Адрес записан как точные origin и путь, а если в нём есть query, за ними стоит `?*`, так что ни один token не
+  попадает в аргументы процесса Claude Code. Сервер, выключенный для этой Session, запрещается и по имени.
 - Строка «not started» — сервер, который список называет и инвентарь находит, но которого нет в Session: Claude Code его
-  не запустил (connector claude.ai, разрешённый по имени, или подключённый после старта процесса). Она стоит в группе
-  not started, считается в m и несёт статус blocked, как failed; в Session, за которой человек, заголовок группы
-  предлагает Restart Session.
+  не запустил (удалённый сервер, найденный после старта Session, или подключённый после старта процесса). Она стоит в
+  группе not started, считается в m и несёт chip статуса blocked, как failed; в Session, за которой человек, заголовок
+  группы предлагает Restart Session. Её причина говорит, когда Restart поможет: «Found after this Session started: restart
+  the Session to start it.» Сервер, который Claude Code не может разрешить ни по имени, ни по адресу (connector, для
+  которого инвентарь не дал адреса), так и говорит и Restart не предлагает. Popover показывает такую причину под именем
+  строки, когда строка не предлагает Restart и причина не повторяет слова заголовка; причина строки, которой Restart
+  поможет, под ней не повторяется: её говорят заголовок и его Restart Session.
 - Группа «Not allowed in this Project» кончается строкой «A claude.ai connector missing here cannot be allowed by its name:
   connect it on claude.ai, then open this list again.». Connector, который инвентарь находит, уже стоит в группе; строка —
   для того, которого он не находит. Его имя в списке Project-а ничего не даёт: Claude Code отбрасывает имя с точкой или
@@ -136,12 +164,40 @@ Project-а, строка с Allow говорит «Allow takes effect from the n
   нужен вход и который не HTTP, получает Reconnect.
 - Turn off и Turn on нет: у Codex нет способа выключить сервер только для одного thread-а. Открытие popover-а только
   читает список; worfy ничего не подхватывает.
+- Integration Project-а (один аккаунт сервиса, в который входит worfy) приходит в Codex через тот же endpoint на
+  `127.0.0.1`, что и `worfy-canvas`, под своим именем сервера; token сервиса остаётся в worfy. У её строки имя — метка
+  Integration, в tooltip-е — имя сервера, источник — `worfy integration`. Если сервис отверг вход, строке нужен вход, и
+  она говорит «Sign in to use it here»; она предлагает Reconnect и никогда — Sign in Codex, который входил бы в endpoint
+  worfy, а не в сервис. Integration, которая входит через страницу сервиса, предлагает ещё и собственный Sign in worfy
+  ([Integrations](integrations.md)). Integration, чьё имя сервера уже есть у сервера в `config.toml` пользователя, заменяет
+  этот сервер в Session, и её строка говорит об этом под именем. Session без человека получает только Integration-ы
+  «Available to Autopilot».
 
 #### В Project settings
 
 Edit profile показывает под полем «MCP servers» каждое имя списка с его статусом в той Session Project-а на этой
 Machine, его Orchestrator-е или Session Node, чьи строки пришли в это окно последними. Имя, которого в этой Session нет,
-показано без статуса; без Session не показано ничего. Сама форма — на странице [Projects](projects.md).
+показано без статуса; без Session не показано ничего. Profile без списка показывает там список по умолчанию, а список, в
+котором нет сервера из списка по умолчанию, говорит, чего не хватает новым Session-ам. Сама форма — на странице
+[Projects](projects.md).
+
+#### Integrations
+
+**Integration** — аккаунт сервиса (Jira and Confluence, Linear, GitHub, custom MCP server…), в который входит worfy и
+который он хранит на этой Machine; весь Feature — на странице [Integrations](integrations.md). В chip-е Session:
+
+- Включённая Integration Project-а — сервер worfy: у её строки имя — метка, в tooltip-е — имя сервера, источник —
+  `worfy integration`. Claude Code и Codex никогда не видят её token.
+- Если сервис отверг вход, строке нужен вход, и она говорит «Sign in to use it here»; tool-ы агента отвечают
+  «Sign-in needed: <label>. Ask the user to sign in in worfy.» Sign in у Integration, которая входит через страницу
+  сервиса, — собственный вход worfy, в браузере пользователя по умолчанию или в окне worfy
+  ([вход, который идёт](integrations.md#вход-который-идёт)), и никогда не вход Claude Code или Codex; Integration, которая
+  входит по token-у, получает новый token в Project settings → Integrations.
+- Integration, которую Project включил после старта Session, стоит в группе «Enabled in this Project after this Session
+  started.»; её Restart Session перезапускает Session с тем же разговором и даёт ей Integration. Такая группа есть только у
+  Session, за которой человек.
+- Session без человека получает только Integration-ы «Available to Autopilot», прочитанные при её старте, и никакого
+  Restart.
 
 #### On a Linked machine
 
@@ -172,6 +228,16 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
   получает идущий. Инвентарь ждёт до 10 секунд, пока его серверы выйдут из pending, затем читает их как есть и сдаётся,
   если Claude Code не ответил через 40 секунд после старта. На эти секунды серверы пользователя запускаются ещё раз,
   stdio-сервер — отдельным процессом. Ответ хранится в памяти main до следующего запуска, на диск не пишется.
+- **Инвентарь не оставляет Session на Canvas.** Его Claude Code работает в собственной папке worfy
+  (`<WORFY_DATA_DIR>/terminal-ai`, как и проверка Limits), не хранит transcript и поэтому не становится ни Session
+  Project-а, ни Session Node. Папка Session — его project config root (`--project-config-root`): Claude Code читает там
+  `.mcp.json`, настройки и plugin-ы Project-а и запускает stdio-серверы Project-а в этой папке с `CLAUDE_PROJECT_DIR`,
+  равным ей, как для самой Session. Только запись Project-а в `.claude.json` пользователя этот флаг не переносит, поэтому
+  worfy читает её под ключом, который Claude Code даёт папке Session: корень main checkout-а у worktree, папка bare
+  репозитория у worktree bare репозитория, а на Windows — с прямыми слэшами (`D:/work/proj`). Её local-серверы передаются
+  в query и сохраняют свои строки. Из серверов, выключенных там через `/mcp`, сервер из `.mcp.json` Project-а не
+  запускается; сервер пользователя или connector claude.ai, выключенный только в этом Project-е, всё же подключается на
+  несколько секунд инвентаря: эту настройку Claude Code читает только из записи своей папки.
 - **Серверы пользователя остаются на его экране.** В строке нет конфигурации: URL и заголовки сервера остаются в
   driver-е. Когда Claude Code не смог сообщить статус, подхватить сервер или выполнить инвентарь, в log попадает только
   вид ошибки, без имени сервера, а адрес страницы входа попадает только в браузер. Запись решения о всём Feature —
@@ -186,7 +252,7 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
 | Строка: статусы, источники, действия | `src/shared/agent/mcp-status.ts` |
 | Seam driver-а Vendor-а: `status`, `act`, `restarts` | `src/main/vendors/mcp.ts` |
 | Claude Code: статус, подхват, Reconnect, Sign in | `src/main/vendors/claude/mcp.ts`, `src/main/vendors/claude/session.ts`, `src/shared/vendors/claude/events.ts` |
-| Инвентарь MCP и строки «not allowed» | `src/main/vendors/claude/mcp-inventory.ts`, `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
+| Инвентарь MCP и строки «not allowed» | `src/main/vendors/claude/mcp-inventory.ts`, `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/project-mcp.ts` |
 | Codex: строки, Reconnect, Sign in | `src/main/vendors/codex/mcp.ts`, `src/main/vendors/codex/session.ts` |
 | Перезапуск, Turn off, Turn on, Allow | `src/main/agent/session.ts`, `src/main/vendors/claude/options.ts` |
 | Запись Profile для Allow | `src/main/ipc/profile-edit.ts` |
@@ -194,6 +260,7 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
 | Chip, popover, статус в Edit profile | `src/renderer/session/McpChip.tsx`, `src/renderer/session/mcp-chip.css`, `src/renderer/session/header-facts.ts`, `src/renderer/session/store.ts`, `src/renderer/projects/EditProfile.tsx` |
 | Место chip-а в строке под полем ввода | `src/renderer/session/composer/McpServers.tsx`, `src/renderer/session/product-session.ts` |
 | Ответы MCP test-агента | `src/main/agent/fake-query.ts` |
+| Строки Integration, одинаково у Claude Code и Codex (остальное — на странице [Integrations](integrations.md#implementation)) | `src/main/integrations/rows.ts` |
 
 **Поток данных.** Driver Vendor-а Session шлёт свои строки событием `mcp`. Session добавляет строки серверов, выключенных
 для неё, и шлёт по `agent.event` только изменение; store renderer-а держит последние строки каждой Session отдельно от
@@ -207,16 +274,21 @@ transcript-а. Chip один раз спрашивает `agent.mcp`, пока �
 | Test | Что проверяет |
 |---|---|
 | `test/unit/mcp-status-row.test.ts` | Источник каждого слова SDK, строки записанного ответа, нет Turn off у собственных серверов worfy, а у сервера plugin-а он есть. |
-| `test/unit/mcp-chip.test.tsx` | Счёт chip-а, его предупреждение, строки и группы popover-а, кнопки, «Allow all», группа not started и её «Restart Session», имена целиком, popover вверх, вопрос с `pickUp` при открытии. |
+| `test/unit/mcp-chip.test.tsx` | Счёт chip-а, его предупреждение, строки и группы popover-а, кнопки, «Allow all», группа not started и её «Restart Session», имена целиком, Integration без входа словами для человека, popover вверх, вопрос с `pickUp` при открытии. |
 | `test/unit/session-view.test.tsx` | Chip в строке под полем ввода, не в шапке, и его нет у Product Session. |
 | `test/unit/edit-profile.test.tsx` | Статус рядом с каждым именем списка MCP servers в Edit profile, его нет без Session и у Project-а Linked machine. |
-| `test/unit/codex-mcp-row.test.ts` | Строки Codex: каждый статус, Sign in только для HTTP-сервера, tool-ы, источник, никогда не «not allowed». |
+| `test/unit/codex-mcp-row.test.ts` | Строки Codex: каждый статус, Sign in только для HTTP-сервера, tool-ы, источник, никогда не «not allowed»; строка Integration с её меткой, отвергнутый вход, без Sign in. |
 | `test/contract/claude-mcp-status.test.ts` | Событие `mcp` Session Claude Code над fake agent-ом, `agent.mcp`, Reconnect и порядок ответов. |
 | `test/contract/claude-mcp-pickup.test.ts` | Подхват нового сервера только между ходами и ничего в Session Autopilot. |
 | `test/contract/claude-mcp-turn-off.test.ts` | Перезапуск с тем же разговором после выхода старого процесса, Turn off и Turn on, нет Turn off у сервера worfy, перезапуск до первого хода. |
-| `test/contract/claude-mcp-inventory.test.ts` | Query инвентаря, строки «not allowed» и строки «not started» серверов, которые находит только инвентарь. |
-| `test/contract/claude-mcp-allow.test.ts` | Allow и Allow all через stub `bin/profile-set`, отклонённая запись, ключ очереди worktree-а, отказ Turn off у worfy-canvas через IPC. |
+| `test/contract/claude-mcp-inventory.test.ts` | Query инвентаря, запущенный вне Project-а с папкой Session как config root, строки «not allowed» и строки «not started» серверов, которые находит только инвентарь. |
+| `test/unit/claude-project-mcp.test.ts` | Запись Project-а в `.claude.json`, которую читает инвентарь: по корню main checkout-а, local-серверы как записаны, выключенные серверы; её ключ на Windows, в linked worktree, в bare репозитории и во вложенном; имена всех серверов в файлах Claude Code, которых не берёт ни одна Integration. |
+| `test/unit/mcp-addresses.test.ts` | Записи списка: имя, которое принимает Claude Code, адрес и его шаблон без query, адреса из ответа инвентаря, пустой список. |
+| `test/contract/claude-mcp-addresses.test.ts` | Адреса хранятся только в main, старт Session берёт их, список по адресу, причина строки «not started». |
+| `test/contract/claude-mcp-allow.test.ts` | Allow и Allow all через stub `bin/profile-set`: два Allow сразу, список, изменённый между чтением и записью, отклонённая запись, сервер, которого нет в перезапущенном процессе, ключ очереди worktree-а, отказ Turn off у worfy-canvas через IPC. |
 | `test/contract/claude-mcp-sign-in.test.ts` | Sign in, connector claude.ai, ничего в log-е, Claude Code без входа. |
 | `test/contract/codex-mcp-status.test.ts` | Session Codex на fake app-server: уведомления, список, Reconnect, Sign in, отклонённые действия. |
+| `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server: их ключи в `thread/start`, две на одном адресе, каждая отвечает своими данными, фильтр tool-ов на `tools/list` и `tools/call` endpoint-а, Autopilot, вне Project-а, их строки, token сервиса не виден ни Codex, ни log-у. |
 | `test/contract/sdk-compat.test.ts` | В SDK всё ещё есть метод входа, который зовёт worfy. |
 | `test/e2e/session-mcp.spec.ts` | Chip под полем ввода и popover над ним в собранном приложении, Reconnect, Allow в той же Session, группа not started с её Restart Session; снимки popover-а в обеих темах. |
+| `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, строка со входом, два Project-а на одном адресе, каждый со своими данными, Integration в chip-е новой Session; Sign in с OAuth в окне worfy на stub-е OAuth, перезапуск, который даёт Integration работающей Session, и отвергнутый refresh как «Sign-in needed» в строке и в Settings → Health и «Sign in to use it here» в chip-е; снимки в обеих темах. |

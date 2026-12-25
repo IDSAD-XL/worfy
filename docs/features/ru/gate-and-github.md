@@ -1,6 +1,6 @@
 # Gate и GitHub
 
-> Перевод [английской версии](../gate-and-github.md), commit `same-pr`.
+> Перевод [английской версии](../gate-and-github.md), commit `4a2c5bfb`.
 
 Шесть Feature. **Gate** — проверка, готовы ли изменения в worktree. **Gate full** — полная форма этой проверки и случаи,
 когда она нужна. **Failure records** — то, что red run Gate оставляет о каждом упавшем test-е или шаге, и команда, которая это
@@ -38,8 +38,9 @@ Project-а (см. Gate full). `--help` и `-h` печатают usage и зав�
 Другие концовки:
 
 - Run, который остановили (SIGHUP, SIGINT, SIGTERM или Ctrl+Break на Windows), завершается с кодом 129, 130, 143 или 149, и
-  работа не проверена. Он не пишет ни marker, ни запись кэша, ни вердикт и удаляет вердикт предыдущего run-а. Сигнал в первые
-  десятки миллисекунд процесса или во время ожидания stdin завершает процесс с тем же кодом, но прежний вердикт может остаться.
+  работа не проверена. Он не пишет ни marker, ни запись кэша, ни вердикт и удаляет вердикт предыдущего run-а. Его стартовый
+  marker остаётся, поэтому `bin/verify` отвечает `interrupted`. Сигнал в первые десятки миллисекунд процесса или во время
+  ожидания stdin завершает процесс с тем же кодом, но прежний вердикт может остаться.
 - Неизвестный профиль, в том числе опция вроде `--verbose`, печатает usage и завершается с кодом 2. Ничего не пишет.
 - Папка вне git завершается с кодом 0 молча.
 - `node gate.mjs`, когда node нет в PATH, падает с кодом 127 до старта Gate. Launcher `gate.sh`, которым пользуются hook-и,
@@ -70,6 +71,7 @@ run test-ов, важнее этих признаков: `Tests 3 failed`, ст�
 **Кэш.** Пакет, у которого прошли все скрипты, запоминается по отпечатку: HEAD, пути пакета и его workspace-зависимостей,
 незакоммиченный diff этих путей и содержимое его неотслеживаемых файлов. Тот же отпечаток с теми же скриптами на том же
 worktree и профиле получает ответ из кэша, и ничего не запускается. Кэшируется только green, поэтому red скрипт идёт заново всегда.
+Run, во время которого worktree изменился, ничего не добавляет в кэш (см. `tree` ниже).
 
 **Вывод.**
 
@@ -124,9 +126,29 @@ worktree и профиле получает ответ из кэша, и нич�
 **Два вида записей.** Marker-ы хранят состояние между run-ами: `red-<key>-<tag>` и `unverified-<key>-<tag>` читают hook `Stop` и worfy,
 а `nokey-<kind>-<tag>-<session>` читает hook. Файл вердикта `verdict-<tag>.json` — исход последнего run-а, машинный контракт для worfy,
 поля которого не зависят от формулировок строк вердикта: исход, профиль, worktree, ключ, head, exit code, время, причина (одна строка
-по-английски для `unverified` и `none`), замеры времени. Run, который дошёл
+по-английски для `unverified` и `none`, а если worktree изменился во время run-а — для любого исхода), замеры времени, id
+run-а `run` и `tree`. `tree` — отпечаток того, что было в worktree, когда run начался: HEAD, незакоммиченные изменения и
+неотслеживаемые файлы, которые git не игнорирует. Он `null`, когда ещё нет ни одного commit-а или когда неотслеживаемый
+элемент нельзя прочитать как файл (вложенный репозиторий git, файл без права на чтение): такой вердикт никогда не
+актуален. Неотслеживаемая символическая ссылка считается по своей цели, как git записывает ссылку, и по ней никогда не
+переходят, поэтому битая ссылка не лишает worktree актуального вердикта.
+
+**Worktree, который изменился во время run-а.** Прямо перед записью исхода Gate считает отпечаток второй раз и сравнивает три вещи у
+каждого отслеживаемого и неотслеживаемого файла: его размер, время последней записи (mtime) и время последнего изменения (ctime).
+Другой отпечаток либо файл, записанный или изменённый за это время, значит, что скрипты могли видеть не то содержимое, которое
+называет `tree`. Тогда `tree` — `null`, причина — `the worktree changed during the run` с первым таким файлом, а `bin/verify`
+отвечает `stale`. По этим временам виден и файл, который поправили и вернули назад до конца run-а, хотя оба отпечатка равны, а ctime
+выдаёт его и тогда, когда вернули и mtime (`cp -p`, `mv` резервной копии поверх файла). Отличить такой файл от файла, который
+скрипт записал снова с тем же содержимым или которому снова задал права, они не могут, поэтому скрипт проверки, который делает это с
+отслеживаемым файлом на каждом run-е, никогда не получает актуального вердикта. Файл, который создали и удалили во время run-а, не
+оставляет следа и не считается.
+
+Run, который дошёл
 до того, что знает свой worktree, заменяет файл целиком или удаляет его. Поэтому файл старого run-а остаётся, только когда его
-держит открытым другой процесс на Windows или когда run закончился раньше этой точки. Ещё одна метка относится к основной
+держит открытым другой процесс на Windows, когда run убит через SIGKILL или когда run закончился раньше этой точки. Этот же
+run сначала пишет свой стартовый marker `started-<tag>.json`, `{run, at}`, поверх marker-а предыдущего run-а. Ещё он удаляет
+marker и файл вердикта каждого другого worktree, которого больше нет; у существующего они остаются, сколько бы им ни было
+времени. Ещё одна метка относится к основной
 ветке репозитория, а не к worktree: `main-red-<key>.json`. Gate её не пишет. Её пишет скрипт Harness `land` каждый раз,
 когда читает CI run-ы push основной ветки и находит ветку красной: commit, PR, который её сломал (или `null`), с какого
 времени, URL run-а, строку, которую он печатает для Orchestrator-а, и когда файл записан. worfy может прочитать её по корню
@@ -137,11 +159,31 @@ Project-а (`readMainRed` в `src/main/gate/state.ts`) под тем же клю
 прочитать run-ы, файл остаётся как есть: до вердикта ветка считается красной. Удаляет её только `land`, поэтому она может
 быть старше состояния ветки.
 
+**Один ответ о worktree сейчас.** `bin/verify [--json] [-C <path>] [--profile <profile>]` читает файл вердикта и стартовый marker
+worktree и заново считает его отпечаток. Gate он не запускает и ничего не пишет. Его исход — это `green`, `red`, `unverified` или
+`none` из вердикта, только когда вердикт относится к worktree в его нынешнем виде. Иначе это один из этих исходов:
+
+- `interrupted`: после вердикта начался run и вердикта не записал. У его стартового marker-а другой `run`, и он не старше вердикта, или
+  marker есть, а файла вердикта нет.
+- `stale`: `tree` вердикта — не нынешний `tree` worktree, у вердикта нет `tree`, он называет другой worktree или он другого профиля, чем
+  `--profile`.
+- `missing`: нет ни файла вердикта, ни стартового marker-а, или папка не лежит в worktree git.
+
+Поэтому прежний green после остановленного или убитого run-а либо после правки никогда не green. `--json` печатает
+`{outcome, current, run, at, head, steps, cached, reason, profile, worktree}`. `current` равен true, только когда совпадают worktree,
+`tree` и `run` стартового marker-а. Exit code — 0 для актуального green, 2 для red и 3 для всего остального.
+`worktree` — корень worktree, о котором этот ответ, в том виде, как печатает `git rev-parse --show-toplevel`: того, где лежит
+`<path>`, или текущей папки без `-C`. Вне git он `null`. Правила Harness передают `-C <worktree>` и сравнивают это поле с путём,
+который `git worktree list` даёт проверяемому worktree: ответ о другом worktree — не green, как и `stale`. Что такое green, определено
+один раз, в `harness/hooks/rules/common.md`; агенты и skills называют этот раздел. Папки без `.git` внутри главного checkout-а нет ни в
+одной строке этого списка, хотя `git rev-parse --show-toplevel` отвечает там главным checkout-ом.
+
 **Launcher.** Команда hook-а, которая называет `node`, упала бы с кодом 127 там, где node нет в PATH, и вердикт прежнего run-а остался
 бы. Поэтому hook-и вызывают `gate.sh`, который ищет в PATH, затем в `/opt/homebrew/bin` и `/usr/local/bin`, затем в версиях nvm,
 начиная с новейшей: это места, которых не видит hook с голым PATH.
 
-**Остановленный run ничего не пишет.** Gate проверяет, нет ли сигнала ему самому, после каждого дочернего процесса и перед записью
+**Остановленный run не пишет ничего, кроме своего стартового marker-а.** Gate проверяет, нет ли сигнала ему самому, после каждого дочернего
+процесса и перед записью
 исхода. Пустой ответ убитого `git diff` — не чистое дерево, а скрипт, убитый вместе с Gate, не делает run red. Git или resolver,
 которого сигнал завершил в одиночку или чей вывод превысил предел, завершает run как not verified.
 
@@ -152,7 +194,8 @@ Project-а (`readMainRed` в `src/main/gate/state.ts`) под тем же клю
 | Gate: scope, кэш, скрипты, исходы, marker-ы, файл вердикта | `harness/hooks/gate.mjs` |
 | Launcher, который находит node | `harness/hooks/gate.sh` |
 | Чтение registry: какой проект, какие пакеты и скрипты | `harness/hooks/gate-resolve.mjs` |
-| Папки состояния и registry, тег worktree | `harness/hooks/gate-paths.mjs` |
+| Папки состояния и registry, тег worktree, отпечаток worktree | `harness/hooks/gate-paths.mjs` |
+| Один ответ о проверке worktree сейчас | `harness/bin/verify` |
 | Log-и, замеры времени, блоки падений Playwright | `harness/hooks/gate-log.mjs` |
 | Hook, который удерживает ход | `harness/hooks/stop.mjs` |
 | Какой hook что запускает | `harness/hooks/hooks.json` |
@@ -170,6 +213,7 @@ registry нет, а на старом месте, в `~/.claude/gate/config.json
 
 - `harness/hooks/tests/gate-verdict.test.sh`, `harness/hooks/tests/gate-verdict-signals.test.sh`,
   `harness/hooks/tests/gate-verdict-inside.test.sh`: файл вердикта, в том числе при сигнале.
+- `harness/bin/tests/verify.test.sh`: `bin/verify` после green, red, stale, остановленного и убитого run-а.
 - `harness/hooks/tests/gate-notverified.test.sh`, `harness/hooks/tests/gate-unregistered.test.sh`: код 3 и hook `Stop`.
 - `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: scope и предупреждение о размере.
 - `harness/hooks/tests/gate-log.test.sh`, `harness/hooks/tests/gate-timings.test.sh`, `harness/hooks/tests/gate-shim.test.sh`,
@@ -211,7 +255,45 @@ commit, PR, который сломал ветку, когда run законч�
 Пока ветка красная, вливаются два вида PR: исправление или revert с пометкой `main_fix` и PR только с документами. Когда `gh`
 не может прочитать run-ы, PR ждёт как не проверенный. `land` ничего не перезапускает и не откатывает: пауза кончается на
 первом проходе, который находит новейший вердикт зелёным, и тогда вливается следующий PR. Каждое чтение обновляет метку
-`main-red-<key>.json`, описанную выше.
+`main-red-<key>.json`, описанную выше. Отменённый run кода, который стоит между последним зелёным run-ом и красным,
+проверил меньше остальных: в репозитории worfy push отменяет ждущие macOS job-ы более старого push-а (см. How it works).
+Поэтому, когда красный job — не из стадии, описанной ниже, причина называет и PR этих run-ов: `main red since <sha> (#44,
+<time>; or #42 and #43 before it, whose push runs were cancelled)`, и кончается словами `then revert the culprit among #42,
+#43 and #44`. Поле `pr` метки держит PR только красного run-а; список кандидатов есть только в её `line`. Отменённый run
+новее первого красного не называет никого: когда run-ы идут как красный, отменённый и снова красный, виновник — только
+более старый красный run.
+
+**Следующий PR с кодом ждёт стадию push run-а перед ним.** Когда Profile называет `workflow.main_stage_jobs` (у worfy —
+`lint-typecheck` и `linux-tests`: lint, typecheck, unit и contract test-ы на Linux), `land` читает ещё и job-ы новейшего
+push run-а кода, который пока идёт. Пока job этой стадии в очереди или идёт, PR с кодом ждёт с причиной `main push run
+<URL> of #<PR> has not passed lint-typecheck and linux-tests yet`, а `land --watch` спрашивает снова каждые 5 минут. Job
+считается по своему имени или по имени с суффиксом matrix (`linux-tests (2/3)`). Job, которого ещё нет в списке, который
+стоит в очереди, идёт или отменён, оставляет стадию открытой. Когда каждый job стадии закончен как green, skipped или
+neutral и у каждой записи есть хотя бы один green job, PR вливается; job-ов macOS и Windows этого run-а не ждут. Run, чья
+стадия закончилась без единого green job-а для какой-то записи (`linux-tests` пропущен целиком — для commit-а, которому CI
+scope не даёт test-ов, или после упавшего job-а `changes`), ничего не говорит о стадии: он и не пропускает PR, и не
+перекрывает более старый run. Красный job стадии сразу делает ветку красной, как и красный run: та же причина, тот же PR в
+виновниках, а час на fix forward считается с момента, когда закончился первый красный job стадии, в том числе после конца
+run-а. Более новый run, который прошёл свою стадию, перекрывает более старый, который ещё в ней. Commit кода в основной
+ветке, у которого ещё нет push run-а, например merge, который `land` сделал только что в том же проходе, держит следующий
+PR с кодом с причиной `main push run of #<PR> (<sha>) has not started yet`. PR с пометкой `main_fix`, PR только с
+документами и push run commit-а только с документами стадию не ждут никогда. Стадия, которая не закончилась через 30 минут
+после старта своего run-а, или push run, который не начался через 30 минут после своего commit-а, заставляет PR ждать как
+не проверенный (`stage did not finish in 30 min`, `has not started in 30 min`), и `--watch` перестаёт спрашивать. Так же
+действует список job-ов, который `gh` не может прочитать; PR только с документами и тогда вливается. Поле, которое не
+является списком имён job-ов, делает Profile сломанным (`bin/profile` завершается с кодом 1), и `land` держит каждый PR, с
+документами тоже. Законченный green run считается green, только когда его стадия прошла: run, чья стадия пропущена целиком
+или в чьём списке нет ни одного её job-а, вердикта не даёт. Пока такой run идёт, он держит следующий PR с кодом до своего
+конца. Законченный, он пропускается, как и его commit, когда `land` ищет commit кода без run-а. Run, отменённый до того, как
+его стадия прошла, держит PR с кодом как не проверенный (`was cancelled before <jobs> passed — unverified, rerun it`). Без
+этого поля идущий run пропускается, как раньше. `land --check` читает push run-ы по тому же правилу, но не знает правила
+документов проекта (`docs_only`): commit, который меняет, например, только `HANDOFF.md`, он считает кодом. Run такого
+commit-а, пропустивший свою стадию, пропускают оба. Его green run, который свою стадию прошёл, — вердикт для `land --check`
+и не вердикт для `land`, поэтому в двух случаях они могут ответить по-разному. Когда под ним лежит красный run,
+`land --check` отвечает, что PR готов, а `land` его держит. Когда под ним лежит commit кода без run-а (push из нескольких
+commit-ов или squash с `[skip ci]`, а после него push документов), `land` держит PR с кодом (ждёт CI, а через 1800 s держит
+его как не проверенный), а `land --check` отвечает, что PR готов: тот green run сравнивал с commit-ом до push-а, поэтому
+проверил дерево, в котором этот commit кода есть.
 
 **Draft-ы.** `land` никогда не вливает draft PR: такой PR ждёт с причиной `draft`. Какие файлы меняет PR, его не держит:
 правка workflow CI, настройки test-ов или hook-а Harness вливается по тем же условиям, что и любая другая (решение
@@ -233,9 +315,41 @@ merge через REST API или GraphQL, push в основную ветку и
 экстренном случае по-прежнему может сделать push в обход неё. Скрипт, который сам запускает `gh`, проходит guard: тот
 читает команду по её словам. Полный список и его rule id — на странице [Hooks](skills-agents-and-hooks.md#hooks).
 
+**Отметки done пачкой.** `land` больше не открывает на каждый merge PR с документами (PR, который пишет в файлы Ticket-ов
+`Status: done`, строки Evidence и шаг ревью Code story). После merge он кладёт то, что нужно этому PR, в очередь документов
+на этой машине, `docs-queue-<key>.json` рядом с `main-red-<key>.json`, под lock-ом основной ветки, и печатает `docs queued:
+#N (<epic> NN); pending N, oldest M min`. Очередь хранит текст вердикта ревью и байты Epic story, поэтому файлов, которые
+написал Orchestrator, к моменту flush может уже не быть. `land --docs-flush -C <repo>` открывает один PR с документами на
+все записи и вливает его по итоговой проверке CI; запись уходит из очереди, только когда этот PR влит, а PR с документами,
+закрытый без merge, возвращает свои записи к следующему flush. Запись, чьи собственные документы не проходят, например Epic
+story, которая отличается от той, что в основной ветке, или находка `evidence-check` о личных данных в одном из её файлов,
+придерживается со своей причиной (`docs of #N (<epic> NN) held: …`), а остальные уходят без неё; каждый flush пробует её
+снова, запуск `land` по её state file пересобирает её, когда state file исправлен, а `land --docs-drop <N> -C <repo>`
+вынимает её из очереди, и её Ticket тогда закрывают вручную. `land --watch` сам делает flush, когда самой старой записи
+четыре часа (`LAND_DOCS_AGE_S`; на merge-ах одной недели при flush раз в час PR с документами всё равно были бы 35 %
+влитых PR, раз в четыре часа — 20–24 %). В конце Wave и до расчёта следующей Orchestrator запускает `land --docs-flush -C
+<repo> --watch --due`: эта команда открывает PR с документами, только когда очередь достигла этого возраста, а иначе печатает `docs
+queue: not due — …`; последняя Wave Epic-а делает flush без `--due`. Собственные правки Orchestrator-а в tickets root
+(раздел с результатом, блокировка) идут в ту же очередь через `land --docs-add <path>… --reason <text> -C <repo>`: байты
+файла встают в очередь, копия в checkout-е возвращается к `HEAD`, а следующий flush пишет правку, слитую с любым более
+поздним изменением в основной ветке, в тот же PR с документами. Файл вне tickets root получает отказ, как и вторая правка
+файла, который держит правка в очереди. Новый файл (новый Ticket) идёт только с `--docs now`: пока он в очереди, его номер
+выглядел бы свободным для следующего Ticket-а. Правка, которая не сливается, придерживается (`docs edit a<k> … held: …`),
+пока её не вынет `land --docs-drop a<k>`, а правка, которая нужна следующему merge, берёт `--docs now`, и очередь уходит в
+том же запуске. Одиночный Ticket, влитый вне Wave, получает `land --docs-flush -C <repo> --watch` сразу после своего
+`land`. `land --watch` идёт фоновой командой: в главной Session на переднем плане guard ей отказывает, потому что она
+держала бы turn ([Hooks](skills-agents-and-hooks.md#hooks)). `land --docs now` сохраняет прежний порядок на один запуск —
+для исправления основной ветки или срочного Ticket-а; checkout, для которого в registry gate нет ключа, тоже его сохраняет,
+а в Silent mode PR с документами нет совсем. Между merge и flush основная ветка всё ещё говорит `claimed`: `epic-status`
+читает очередь и показывает такой Ticket как `merged (done pending #N)`, в `--json` — `donePending`, и не называет ожидания
+его в строке Ticket-а, который он блокирует. Autopilot не считает его застрявшим и считает его готовым для зависящих от
+него; обновление Stable «at a Wave boundary» его не ждёт.
+
 **Замок e2e.** Если в Profile-е есть `workflow.e2e_lock`, `wave-gate`, skills и правила Project-а берут эту папку как замок на каждый
 локальный run e2e и Gate full. Сам Gate его не берёт, поэтому голый `node gate.mjs full` ничего не держит, и job-ы CI его не используют. Замок
-старше 30 минут считается брошенным, и его владелец обновляет его каждые 5 минут. Файл внутри может называть PR этого run-а. Пока замок
+старше 30 минут считается брошенным, и его владелец обновляет его каждые 5 минут. `wave-gate`, Gate full одного PR и e2e-файлы
+implementer-а берут его через `harness/lib/e2e-lock.cjs`, который ещё и сразу перенимает замок убитого run-а, если команда, которую
+тот run запустил, больше не идёт. Файл внутри замка называет PR, для которых идёт Gate full. Пока замок
 занят и Ticket стоит на Stage «Gate & merge», его Stage говорит `gate running`, `waiting for gate` или `gate busy`
 ([Workflow](workflow.md)).
 
@@ -286,13 +400,39 @@ CI на GitHub запускает те же виды проверок на Linux
 [ADR-0083](../../adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md). Очередь обслуживает Project, в котором одна Machine должна
 проверять PR другой: [ADR-0069](../../adr/0069-cross-machine-gate-label-and-roles.md).
 
+E2e test-ы собственного репозитория worfy идут в двух job-ах CI, а spec-файлы каждого выбирает `scripts/ci-scope.mjs`. На Windows
+(`windows-e2e`) PR, который меняет приложение, запускает spec-файлы, которых требует его diff, и все, если какой-то путь не сужен.
+На macOS (`macos-e2e`) он запускает smoke-список: первое окно, меню приложения, Dock, уведомления, упакованная сборка и terminal. Этот
+список — `smoke` в `scripts/e2e-specs.table.json`. Рядом с ним идут изменённые spec-файлы, выбранные spec-файлы, все test-ы которых
+на Windows пропускаются, и spec-файлы, которые та же таблица даёт macOS-путям diff-а. Это один shard для большинства PR и до 3, когда
+есть macOS-путь. macOS-путь, который таблица не сужает, например зависимость, запускает все spec-файлы. Когда каждый выбранный
+spec-файл пропускается на Windows, `windows-e2e` не стартует, если только PR не меняет один из них: изменение могло убрать его skip.
+Push в `main` запускает все spec-файлы на обеих: 3 shard-а macOS и 8 shard-ов Windows. `scripts/e2e-shard.mjs` делит оба job-а по
+измеренным секундам каждого spec-файла, каждый — по столбцу своей системы в `test/e2e/timings.json`. Поэтому самый длинный shard
+Windows вместе с подготовкой своего job-а укладывается в 10 минут. Регрессия, которую вне smoke-списка показывает только macOS, делает
+красным push run `main`, а не PR.
+
+Бесплатный план выполняет 5 job-ов macOS одновременно, а push в `main` просит 8: 3 `macos-tests`, 3 `macos-e2e`, `macos-package` и
+macOS-часть `harness-standalone`. С одним набором на каждый merge они часами стояли в очереди, а PR ждали за ними. Поэтому у каждого из
+этих job-ов, shard за shard-ом, есть concurrency group, общая для всех push-ей в `main`: один job доходит до своего вердикта, job
+новейшего push-а ждёт, а более старый ждущий GitHub отменяет, когда приходит более новый push. Вердикт новейшего commit-а покрывает
+пропущенные commit-ы, потому что его код содержит их код. `ci-ok` push run-а с такой отменой — green, когда `main` ушёл дальше его
+commit-а (`scripts/ci-ok.mjs` читает вершину `main`) и каждая часть отменённого job-а либо прошла, либо не начиналась: `ci-ok` читает
+job-ы собственного run-а через GitHub API (`actions: read`, только у его job-а), и часть считается не начинавшейся, когда её не взял
+ни один runner и у неё нет ни одного шага. Вытесненной считается только такая отмена, в части, у которой есть группа поверх push-ей.
+Job, отменённый после старта, — а так кончается job, который дошёл до своего `timeout-minutes`, — остаётся красным; как и упавшая или
+отменённая часть Linux или Windows у `harness-standalone`, три части которого делят один результат; как и любая отмена, когда job-ы
+run-а нельзя прочитать. Тогда run кончается отменённым, и `land` читает это как отсутствие вердикта. Цена: вердикт macOS для commit-а
+приходит со следующим набором, который прошёл, — примерно до двух наборов job-ов macOS после его merge. Lint и job-ы Linux и Windows
+идут на каждый push. У pull request-а, у run-а, запущенного вручную, и у перезапуска упавшего job-а свои группы, и они ничего не ждут.
+
 ### Implementation
 
 | Что | Где |
 |---|---|
 | Сам run | `harness/hooks/gate.mjs` |
 | Один Gate full на набор PR, проверка экрана | `harness/bin/wave-gate` |
-| Gate перед merge, замок e2e | `harness/skills/epic-wave/SKILL.md` |
+| Gate перед merge, замок e2e | `harness/skills/epic-wave/step-4-checks-before-merge.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` |
 | Локальное завершение | `harness/skills/ship-ticket/step-11-close.md` |
 | Проход по очереди | `harness/skills/gate-queue/SKILL.md` |
 | Очередь, как её читает worfy: роль, правило ожидания, интервалы | `src/main/github/gate-queue.ts` |
@@ -304,7 +444,8 @@ CI на GitHub запускает те же виды проверок на Linux
 | Поля «Gate fast» и «Gate full» | `src/renderer/projects/ConnectProject.tsx` |
 | Замок e2e, как его читает Stage | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | Запись registry для Demo project | `src/main/getting-started/demo-template.ts` |
-| Merge готовых PR: draft-ы, `land --check` | `harness/bin/land` |
+| Merge готовых PR: draft-ы, красная основная ветка и стадия её push run-а, `land --check` | `harness/bin/land` |
+| Job-ы macOS push-а только для новейшего commit-а и `ci-ok` поверх их отмены | `.github/workflows/ci.yml`, `scripts/ci-ok.mjs` |
 | Ticket, который называет ветка, и где лежат Ticket-ы, как их читает `land` | `harness/lib/tickets-place.cjs` |
 | Merge только через `land`: раздел merge в guard-е | `harness/hooks/guard.mjs` |
 
@@ -313,6 +454,9 @@ CI на GitHub запускает те же виды проверок на Linux
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   run над набором, заблокированный экран и замок.
 - `test/contract/gate-queue.test.ts`: какой PR ждёт, и чтение очереди.
+- `harness/bin/tests/land.test.sh`: красная основная ветка.
+- `harness/bin/tests/land-stage.test.sh`: стадия идущего push run-а (`workflow.main_stage_jobs`) и основная ветка, красная на
+  другой машине (`red_elsewhere`).
 - `harness/bin/tests/land-check.test.sh`: draft-ы, CI check профиля, `land --check <N>`, PR только с документами,
   базовая ветка и tickets root так, как их читает `land` (`harness/lib/tickets-place.cjs`); `test/unit/tickets-place.test.ts`:
   Ticket, который называет ветка.
@@ -476,7 +620,7 @@ Run с пометкой `dirty` не входит ни в один класс: �
 | Замок e2e и проверка экрана при повторе | `harness/lib/e2e-lock.cjs` |
 | Reporter-ы worfy | `test/failure-records.ts`, `test/failures-reporter.ts` (в `vitest.config.ts`), `test/e2e/failures-reporter.ts` (в `playwright.config.ts`) |
 | Записи карантина из кандидатов | `scripts/quarantine-suggest.mjs`, по правилам `test/quarantine.ts` |
-| Порядок команд после red Gate full на `main` | `harness/skills/epic-wave/SKILL.md` |
+| Порядок команд после red Gate full на `main` | `harness/skills/epic-wave/step-4-checks-before-merge.md` |
 
 **Файлы.** Все — вне любого репозитория. В папке состояния Gate: файл run-а `failures/<tag>--<run>.json`, где
 `<tag>/<run>` — имя папки логов run-а и id run-а, файл повтора `failures/<tag>--<run>.rerun-<time>.json` и файлы другого
@@ -510,7 +654,7 @@ Chip-ы на Node-ах workflow. Ticket показывает их как под�
 | `CI passing`, `CI failing`, `CI running` | Ticket | Проверки PR. Если их нет, chip-а нет. |
 | `VERIFIED`, `REJECTED` | Ticket | Вердикт ревьюера на head-коммите. Если его нет, chip-а нет. |
 | `gh unavailable` | Ticket | gh не ответил. В tooltip причина. |
-| `GitHub sign-in` | Ticket | GitHub отказал gh во входе. В его карточке причина одной строкой и **Open Health check**. |
+| `GitHub sign-in` | Ticket | GitHub отказал gh во входе. В его карточке причина одной строкой и **Open Health check** или Linked machine, на которой это надо проверить. |
 | `in %TEMP%` | Ticket, Session | Worktree лежит во временной папке Windows. В tooltip предупреждение и путь. |
 | `3 open threads`, `1 open thread` | Ticket | Нити review в PR Ticket-а, которые ждут ответа пользователя, из [PR inbox](pr-inbox.md). |
 | `changes requested` | Ticket | У PR Ticket-а решение review `CHANGES_REQUESTED`, из PR inbox. |
@@ -525,9 +669,13 @@ tooltip говорит почему.
 1. Red marker worktree.
 2. Marker unverified.
 3. Файл вердикта. Он не берётся, если он о другом worktree или о другом коммите, чем нынешний HEAD worktree, поэтому новый коммит
-   отодвигает старый вердикт.
+   отодвигает старый вердикт. Green показывается, только пока `bin/verify` ответил бы `green` с `current: true`: его `run` — тот же,
+   что у стартового marker-а, а его `tree` — отпечаток worktree сейчас. После правки без commit-а, во время нового run-а или для файла
+   более старого Gate без этих полей chip — `gate: no data`. Red и `unverified` показываются без этой проверки.
 4. Последняя строка Gate в транскриптах Session-й, начатых в этом worktree. Считается только строка из вызова Bash, который запускал Gate
    для этого worktree, или из вывода hook-а. Строка, процитированная в prompt-е или напечатанная другой командой, не считается.
+   Строка green считается, только когда Gate не оставил для worktree ни файла вердикта, ни стартового marker-а, как делает Gate старше
+   этих файлов.
 
 Marker идёт первым, потому что run, который ничего не проверил, его не снимает: после red run-а «nothing ran» оставляет worktree red.
 
@@ -561,16 +709,26 @@ chip и это условие могут расходиться. Commit status-�
 **`GitHub sign-in`.** Стоит вместо `gh unavailable`, когда GitHub отказал gh во входе: в gh нет входа для `github.account`, token не
 работает (HTTP 401), у gh нет никакого token-а или организация требует SAML. Указатель на chip-е или фокус клавиатуры открывает
 карточку с одной строкой — причиной строки [GitHub access](#github-access) Project-а — и **Open Health check**, которая открывает
-Settings → Health. Сбой уходит и в Health check.
+Settings → Health. Сбой уходит и в Health check. В окне на Linked machine отказ получил gh той Machine, а Settings → Health — этой
+Machine: вместо кнопки карточка пишет «Check the gh sign-in on <имя>, in its Health check»
+(`src/renderer/settings/OpenHealthCheck.tsx`, для [PR inbox](pr-inbox.md) и его поиска тоже).
 
-**Насколько свежо.** Renderer спрашивает, когда появляется первый badge Project-а, когда меняется набор веток Ticket-ов в работе, когда
-окно получает фокус и каждые 10 секунд, пока окно в фокусе. Он прекращает, когда последний badge Project-а исчез. Каждый ответ заново
-читает файлы Gate и `git worktree list`, а main перечисляет PR через gh не чаще раза в 60 секунд на спрошенную папку, как бы часто ни
-спрашивали. После сбоя интервал удваивается, до 32 минут, а первый успех возвращает его к 60 секундам.
+**Насколько свежо.** Renderer подписывается, пока окно в фокусе и у Project-а есть badge, с ветками Ticket-ов в работе; main шлёт
+проверки сразу, а потом — только когда они изменились. Main читает их снова, когда меняется файл состояния Gate (в пределах 1 секунды),
+когда меняется транскрипт (не чаще раза в 10 секунд: агент мог сделать commit или запустить Gate), когда окно получает фокус или
+меняются ветки, и в любом случае каждые 30 секунд — так находится и worktree или ветка, изменённые вручную. Окно без фокуса не
+спрашивает ничего, кроме одного ответа, когда появляется его первый badge или меняются ветки. Linked machine с worfy, который не шлёт
+изменения сам, спрашивают каждые 10 секунд, пока окно в фокусе. Каждое чтение заново читает файлы Gate и `git worktree list`, а для
+каждого worktree, чей green вердикт называет его HEAD и последний run, запускает `git diff` и `git ls-files` ради отпечатка, не ожидая
+их в main thread. Main перечисляет PR через gh не чаще раза в 60 секунд на спрошенную папку, как бы часто ни читали: изменение на
+GitHub видно в пределах 90 секунд. После сбоя интервал удваивается, до 32 минут, а первый успех возвращает его к 60 секундам.
 
 **Старые PR и много PR.** Одно чтение перечисляет 100 последних PR в любом состоянии. Ветка Ticket-а, который в работе или был взят в
 ветке, и ветка worktree, которая называет Ticket, ищутся отдельно, если их нет в этом списке: не больше 10 таких поисков на чтение и не
-чаще раза в 5 минут на ветку. У любого другого Ticket-а есть chip-ы PR, только пока его PR среди этих 100.
+чаще раза в 5 минут на ветку. У любого другого Ticket-а есть chip-ы PR, только пока его PR среди этих 100. Неудавшийся поиск не делает
+gh недоступным: PR из списка сохраняют свои chip-ы, ветка сохраняет PR из своего последнего ответа и ждёт 10 минут, после каждого
+следующего сбоя подряд — вдвое дольше, до 32 минут, а Stage называет эту ветку. Других поисков в этом чтении нет. Когда сбой — это
+rate limit GitHub, с этого момента удваивается и интервал в 60 секунд, и до его конца не идут ни список, ни поиск.
 
 **Project над несколькими репозиториями и Silent mode.** Каждый репозиторий спрашивается отдельно
 ([ADR-0045](../../adr/0045-one-ticket-one-repository.md)), и Ticket получает chip-ы из репозитория, названного в его строке `Repo:`.
@@ -644,20 +802,23 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
 | Контракт IPC и какой worktree или PR получает Ticket | `src/shared/ipc/checks.ts` |
 | Обработчики, что принимает `checks.get`, tracker приложения | `src/main/ipc/checks.ts` |
 | Чтение Gate: ключ registry, marker-ы, файл вердикта, транскрипты, worktree | `src/main/gate/state.ts` |
+| Отпечаток worktree, посчитанный без блокировки main | `src/main/gate/fingerprint.ts` |
 | Где папка Gate | `src/main/harness/locate.ts` |
 | Чтение gh: runner, аккаунт, tracker, CI и вердикт | `src/main/github/prs.ts` |
 | GitHub-аккаунт Project-а из его Profile-а | `src/main/workflow/profile.ts` |
 | Chip-ы | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Нити review и место на карточке | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |
 | `Waits: N answers` на доске Pipeline | `src/renderer/pipeline/board.ts`, `src/renderer/pipeline/PipelineBoard.tsx` |
-| Копия в renderer-е, опрос, ветки в работе | `src/renderer/canvas/badges/use-checks.ts` |
+| Копия в renderer-е, подписка, ветки в работе | `src/renderer/canvas/badges/use-checks.ts`, `src/renderer/push.ts` |
+| Когда проверки читаются снова и отправляются | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/gate/state-watch.ts` |
 | Open PR | `src/renderer/canvas/actions/OpenPr.tsx` |
 | Временная папка Windows | `src/main/projects/temp-folder.ts`, `src/shared/temp-folder.ts` |
 
 Выбор аккаунта при подключении Project-а — в `src/main/github/accounts.ts` ([Projects](projects.md)). Deployments для Stage «Deploy» — в
 `src/main/github/deployments.ts` ([Workflow](workflow.md)).
 
-**Поток данных.** `useChecks` вызывает `checks.get` с папкой, Project-ом и ветками Ticket-ов в работе. Обработчик проверяет их и вызывает
+**Поток данных.** `useChecks` вызывает `checks.watch` с папкой, Project-ом и ветками Ticket-ов в работе (`checks.get` — без фокуса и
+к более старой Linked machine). Обработчик проверяет их и вызывает
 `readChecks`: `git worktree list`, затем `GateReader.read` для каждого worktree и `PrTracker.read` для веток, плюс ветки Ticket-ов из
 worktree. Ответ разбирается по схеме, поэтому лишние поля отслеживаемого PR, нужные Stage, до renderer-а не доходят. `ChecksBadges` выбирает
 worktree и PR Ticket-а из снимка и рисует chip-ы. Система слотов подхватывает этот файл сама, через `src/renderer/canvas/badges/index.ts`.
@@ -665,11 +826,13 @@ worktree и PR Ticket-а из снимка и рисует chip-ы. Систем
 **Главные test-ы.**
 
 - `test/e2e/checks-badges.spec.ts`: весь Feature в приложении над stub-ом gh, ничего не записано, и случай без gh.
-- `test/unit/checks-badges.test.tsx`: что показывает каждый субъект, опрос, несколько репозиториев, одна папка от двух Project-ов.
+- `test/unit/checks-badges.test.tsx`: что показывает каждый субъект, подписка и фокус, несколько репозиториев, одна папка от двух Project-ов.
 - `test/unit/review-threads-badge.test.tsx`: какие нити считаются, несколько репозиториев, click, место на карточке.
 - `test/unit/pipeline-board.test.tsx`: `Waits: N answers` только на Human review.
 - `test/unit/gate-state.test.ts`, `test/unit/gate-key-spelling.test.ts`, `test/contract/gate-key-agreement.test.ts`: чтение Gate и
   согласие ключа registry с resolver-ом Gate.
+- `test/contract/gate-verify-agreement.test.ts`: на одном worktree приложение показывает green ровно тогда, когда `bin/verify` отвечает,
+  что вердикт green и актуален.
 - `test/contract/github-prs.test.ts`: CI, вердикт, интервалы и поиски tracker-а, аккаунт и токен, что отклоняет `checks.get`.
 - `test/contract/link-access.test.ts`: `checks.get` от Linked machine.
 - `test/unit/read-checks.test.ts`: отметка `in %TEMP%`.
@@ -773,8 +936,9 @@ Profile-а, берёт token этого аккаунта так же, как PR 
 
 **Сбой фичи.** PR inbox, PR badges, gate queue, Flight recorder, проверка, можно ли предложить ревью, и Send черновиков ответов сообщают
 Health check, когда GitHub отказывает им во входе: в gh нет входа для `github.account`, HTTP 401, у gh нет никакого token-а,
-организация требует SAML. Send сообщает и тогда, когда Profile не называет `github.account`. Строка Project-а сразу становится
-`fail` — с именем фичи и первой строкой gh — ещё до любой проверки, поэтому иконка Health check краснеет без обращения к GitHub.
+организация требует SAML. Send и Submit review сообщают и тогда, когда Profile не называет `github.account` или когда его не удалось
+прочитать, каждый случай — со своей причиной. Строка Project-а сразу становится
+`fail` — с именем фичи и первой строкой причины — ещё до любой проверки, поэтому иконка Health check краснеет без обращения к GitHub.
 Затем строка проверяется снова, и её причину показывают PR inbox и PR badge. Фича сообщает об одном и том же сбое один раз; её
 первый ответ после него возвращает строку в `ok`. Нет сети, timeout, GitHub 5xx и его rate limit — не вина входа и ни одной
 строки не меняют. Toast-а и уведомления нет: только иконка и строка на месте сбоя.

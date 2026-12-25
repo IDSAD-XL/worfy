@@ -1,6 +1,6 @@
 # Epic overview
 
-> Перевод [английской версии](../epic-overview.md), commit `same-pr`.
+> Перевод [английской версии](../epic-overview.md), commit `d9627d16`.
 
 Один Feature. **Epic overview** показывает один Epic на всю основную область окна: его spec, его Ticket-ы с их
 результатами, его материалы и его работу, и позволяет править их текст по разделам там же, где вы его читаете. Термины
@@ -120,18 +120,33 @@ markdown-материала (вкладка Materials) есть **Edit**. Он �
 
 - **Full mode.** **Done** кладёт правку в папку данных worfy; ни репозиторий, ни его checkout не пишутся. Раздел
   показывает `not in main yet`, файл — `<name> has an unsaved edit`, а в шапке есть **Save** с числом несохранённых
-  правок Project-а. **Save** отдаёт их Orchestrator-у, который делает commit в ветку от main и открывает docs PR, и
-  строка говорит, что отправлено: `Sent N files to the Orchestrator for a docs PR`, `These edits were sent to the
-  Orchestrator already` или `Autopilot runs the Orchestrator: nothing was sent`. Если main изменил файл после правки,
-  различающиеся разделы показаны рядом, `Your edit, not in main yet` и `main now`, ничего не перезаписывается, и **Save**
-  этот файл не отправляет.
+  правок Project-а, которые он отправит. **Save** отдаёт их Orchestrator-у, который делает commit в ветку от main и
+  открывает docs PR, и строка говорит, что отправлено: `Sent N files to the Orchestrator for a docs PR`, `These edits
+  were sent to the Orchestrator already` или `Autopilot runs the Orchestrator: nothing was sent`. Если main изменил файл
+  после правки, различающиеся разделы показаны рядом, `Your edit, not in main yet` и `main now`, ничего не
+  перезаписывается, и **Save** этот файл не отправляет и не считает; если тем временем текст правки уже попал в main,
+  **Save** убирает эту правку. Если файла в main больше нет (Ticket переименован или удалён до **Save**), его не
+  показывает ни одна вкладка, поэтому правка стоит над вкладками обзора каждого Epic-а этого Project-а: какой это был
+  файл, **Show text**, **Copy text** и **Discard edit**. worfy сам не переносит такую правку на новое имя и не удаляет
+  её, **Save** её не отправляет и не считает, а когда остались только такие правки, **Save** неактивен. После **Discard
+  edit** на том же месте есть **Undo**, пока обзор не закрыт. Раздел, который набирали, пока файл исчез из main,
+  сохраняется так же по **Done**.
+- **Два окна, Full mode.** Если другое окно (или Linked machine) сохранило или убрало несохранённую правку того же
+  раздела после того, как это окно его прочитало, **Done** ничего не сохраняет: раздел показан как `Your text` и `The
+  unsaved edit now` (`main now`, если той правки уже нет), с **Edit again over that version** и **Discard your text**.
+  Правка другого раздела файла ложится рядом с первой: раздел заменяется, только пока его текст тот же, что прочитало
+  окно, что бы вокруг него ни правили, отменяли или отбрасывали. **Undo** правки, которую изменило другое окно, тоже
+  отклоняется, и показывается более новая правка. worfy более старой версии на Linked machine не сообщает, какую правку
+  он видел: его **Done** и **Undo** работают как раньше.
 - **Silent mode.** **Done** пишет раздел в файл в Workflow folder; пометки и **Save** нет, и ни один репозиторий не
   пишется. Если файл изменился на диске после чтения (агент, `bin/ticket`), ничего не пишется: раздел показан как `Your
   text` и `On disk now`, с **Edit again over the version on disk**, которая открывает редактор с набранным текстом
   поверх новой версии, и **Discard your text**. У такого раздела нет обычного **Edit**, пока набранный текст не
-  отброшен. Обе версии остаются, пока правится другой раздел.
+  отброшен. Обе версии остаются, пока правится другой раздел, и когда в записи отказано и ему: каждый такой раздел
+  файла, в обоих режимах, хранит свой набранный текст, пока для него не сделан выбор.
 - **Undo** возвращает версию до последней правки файла, в обоих режимах, до десяти правок назад. Отказанная запись
-  остаётся: её сторона `On disk now` показывает файл таким, каким его оставил **Undo**.
+  остаётся: её вторая сторона показывает файл таким, каким его оставил **Undo**. Раздел, открытый в это время в
+  редакторе, правится поверх этого файла, если его собственный текст не изменился.
 
 **Что только для чтения.** Нет **Edit** у:
 
@@ -180,10 +195,11 @@ commit-ом.
 
 - **Full mode.** worfy ничего не пишет в репозиторий ([ADR-0005](../../adr/0005-worfy-own-state-inventory.md)):
   несохранённая правка — его собственное состояние, она лежит в папке данных Project-а с blob-ом main, на котором
-  сделана, и новым текстом всего файла, и показывается поверх main с пометкой. **Save** отправляет все несохранённые
-  правки Project-а Orchestrator-у одним сообщением, так же, как Save в Product Session
-  ([Product Session](product-session.md)), а commit и docs PR делает Orchestrator. Правка, которая уже есть в main,
-  уходит из папки данных.
+  сделана, и новым текстом всего файла, и показывается поверх main с пометкой. Версия, которую окно возвращает вместе с
+  правкой, Undo или Discard, — это тот blob и SHA-256 несохранённой правки, которую окну показали; правка несёт ещё и
+  текст раздела, каким он был прочитан. **Save** отправляет все несохранённые правки Project-а Orchestrator-у одним
+  сообщением, так же, как Save в Product Session ([Product Session](product-session.md)), а commit и docs PR делает
+  Orchestrator. Правка, которая уже есть в main, уходит из папки данных.
 - **Silent mode.** Правка — это запись файла в Workflow folder, единственное исключение, которое ADR-0123 добавляет к
   ADR-0005 и ADR-0002. worfy пишет, только пока файл всё ещё той версии, что была прочитана, — его SHA-256 и время,
   потому что эти файлы пишут и `bin/ticket`, и агенты. Запись идёт через временный файл в той же папке и rename, как у
@@ -203,13 +219,14 @@ commit-ом.
 | `src/main/epic/pdf-viewer.ts`, `src/main/browser/attach-policy.ts` (`pdfAttachRefusal`), `src/main/schemes.ts` | Просмотрщик PDF: его partition в памяти, схема `worfy-pdf`, которая отдаёт только открытый PDF, стены его страницы |
 | `src/main/ipc/epic.ts` (`materialPrototype`), `src/main/results/prototype-viewer.ts`, `src/renderer/results/PrototypeViewer.tsx` | Прототип из материалов в prototype viewer из Results, с файлами рядом |
 | `src/shared/workflow/section-edit.ts` | Раздел, который заменяет правка, нетронутая шапка Ticket-а, окончания строк и BOM. Чистая функция |
-| `src/shared/ipc/epic-edit.ts`, `src/main/ipc/epic-edit.ts`, `src/main/storage/epic-edits.ts` | Каналы `epic.edit`, `epic.undo`, `epic.save`; несохранённые правки и прежние версии в `epic-edits.json` папки данных Project-а |
+| `src/shared/ipc/epic-edit.ts`, `src/main/ipc/epic-edit.ts`, `src/main/storage/epic-edits.ts` | Каналы `epic.edit`, `epic.undo`, `epic.discard`, `epic.save`; несохранённые правки и прежние версии в `epic-edits.json` папки данных Project-а |
 | `src/main/product/save-signal.ts` (`saveOverview`) | Сообщение, которое **Save** отправляет Orchestrator-у |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | Открытие вида, Esc и **Back**, шапка и вкладки Overview и Spec |
 | `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | Вкладка Tickets: по волнам, рисуется частями, текст раскрытого Ticket-а через `tickets.read` |
 | `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | Вкладка Materials: файлы по видам, как каждый открывается, две колонки, Ask about this, Result-ы Epic-а |
 | `src/renderer/epic-overview/WorkTab.tsx` | Вкладка Work |
 | `src/renderer/epic-overview/SectionEditor.tsx`, `src/renderer/epic-overview/MarkdownEditor.tsx`, `src/renderer/epic-overview/edits-store.ts` | **Edit** и **Done** по разделам, редактор CodeMirror, `not in main yet`, **Save**, **Undo**, обе версии, набранный текст |
+| `src/renderer/epic-overview/GoneEdits.tsx` | Правки, файла которых в main больше нет: их текст, **Copy text**, **Discard edit** и его **Undo** |
 | `src/renderer/canvas/nodes/EpicFrameNode.tsx`, `src/renderer/shell/sidebar/EpicsSection.tsx`, `src/renderer/project-panel/InWork.tsx`, `src/renderer/palette/commands.ts`, `src/renderer/markdown/epic-links.ts` | Входы: рамка, sidebar, Project panel, Command palette, имена Epic-ов в ответах Orchestrator-а |
 
 **Поток данных.** Вид спрашивает Epic у `epic.read`. main берёт факты Epic-а из модели workflow, которая уже есть у
@@ -226,14 +243,15 @@ commit-ом.
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: просмотрщик PDF отдаёт только свой
   PDF.
 - `test/unit/section-edit.test.ts`, `test/contract/epic-edit.test.ts`: канал правки: отказ при изменённом файле, **Undo**
-  из папки данных, нетронутая шапка Ticket-а, сохранённый CRLF, Full mode и Silent mode, отказ Linked machine без Full
-  access; `test/contract/epic-save.test.ts`: **Save** и его сообщение.
+  из папки данных, правка, файла которой больше нет, два окна над одним разделом, нетронутая шапка Ticket-а, сохранённый
+  CRLF, Full mode и Silent mode, отказ Linked machine без Full access; `test/contract/epic-save.test.ts`: **Save** и его
+  сообщение.
 - `test/unit/epic-overview-view.test.tsx`: вид, его шапка, вкладки и входы;
   `test/unit/markdown-epic-links.test.tsx`: имена Epic-ов в ответах Orchestrator-а;
   `test/unit/epic-overview-tickets.test.tsx`: вкладка Tickets, Epic из 210 Ticket-ов, нарисованный частями;
   `test/unit/epic-overview-materials.test.tsx`: вкладка Materials; `test/unit/epic-overview-work.test.tsx`: вкладка Work,
-  без вызова при открытии; `test/unit/epic-overview-edit.test.tsx`: **Edit**, **Done**, обе версии, **Undo**, случаи
-  только для чтения, клавиатура и axe.
+  без вызова при открытии; `test/unit/epic-overview-edit.test.tsx`: **Edit**, **Done**, обе версии, **Undo**,
+  правка, файла которой больше нет, случаи только для чтения, клавиатура и axe.
 - `test/contract/prototype-viewer.test.ts`, `test/e2e/results-prototype-viewer.spec.ts`: прототип из материалов в
   viewer с файлами рядом.
 - `test/e2e/epic-overview.spec.ts`: двойной клик по рамке и Command palette открывают его, Esc возвращает; раздел spec-а,
