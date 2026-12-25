@@ -10,13 +10,16 @@ Kind: pr · Epic: worfy-polish · Ticket: 429 · PR: - · Language: ru
 
 ## 2. Поле ушло с экрана — текст записывается
 
-Code: `src/renderer/pr-inbox/DraftThread.tsx:201-212` · key lines: 204, 206, 209
+Code: `src/renderer/pr-inbox/DraftThread.tsx:207-221` · key lines: 211, 215, 218
 
 ```tsx
     keepTyped.current = () => {
       for (const each of typed) {
         const item = holder(typedNote(each), items)
-        if (each.text === (item?.body ?? each.base)) continue
+        // Typed back to the draft it was typed over: the user changed nothing, whatever the Session wrote since.
+        if (each.text === each.base || each.text === item?.body) continue
+        // The same words typed again over the reply that took its place: that one's save keeps them.
+        if (item === undefined && typed.some((other) => other.kind === each.kind && other.threadId === each.threadId && other.text === each.text && holder(typedNote(other), items) !== undefined)) continue
         // A blur, a Send or a Discard has taken this very text to main already: its answer decides (settle).
         if ([...calls.current].flat().some((call) => carries(call, each))) left.current = [...left.current, each]
         // A draft the last read does not have (the read failed, or the Session wrote another one): main looks in the
@@ -27,7 +30,7 @@ Code: `src/renderer/pr-inbox/DraftThread.tsx:201-212` · key lines: 204, 206, 20
   })
 ```
 
-- Что делает: при уходе панели или смене PR проходит по набранным текстам. Те, что отличаются от черновика, записывает через `prInbox.saveDraft`, и toast говорит, сохранён ли текст. Те, что уже везёт идущий вызов, запоминает: решит его ответ. Если черновика в последнем чтении нет, main ищет его в файле сам.
+- Что делает: при уходе панели или смене PR проходит по набранным текстам. Те, что отличаются от черновика, записывает через `prInbox.saveDraft`, и toast говорит, сохранён ли текст. Те, что уже везёт идущий вызов, запоминает: решит его ответ. Набранное и стёртое не пишет. Если черновика в последнем чтении нет, main ищет его в файле сам.
 - Почему здесь: файл назван в ticket-е. Панель не удерживается на ушедшем PR: прежний test требует перехода к следующему.
 - Без него: слитый или закрытый PR уносил бы набранный ответ без следа.
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
@@ -35,25 +38,26 @@ Code: `src/renderer/pr-inbox/DraftThread.tsx:201-212` · key lines: 204, 206, 20
 
 ## 3. Отказ, который пришёл после ухода панели
 
-Code: `src/renderer/pr-inbox/DraftThread.tsx:256-264` · key lines: 260, 261, 263
+Code: `src/renderer/pr-inbox/DraftThread.tsx:266-275` · key lines: 270, 271, 273
 
 ```tsx
-  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): void =>
-    about.forEach((call, at) => {
+  const settle = (about: readonly { item: PrReplyItem; text: string }[], whyNot: (at: number) => string | null): number =>
+    about.filter((call, at) => {
       const mine = left.current.filter((each) => carries(call, each))
-      if (mine.length === 0) return
+      if (mine.length === 0) return false
       const reason = whyNot(at)
-      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return
+      if (reason !== null && [...calls.current].flat().some((other) => mine.some((each) => carries(other, each)))) return false
       left.current = left.current.filter((each) => !mine.includes(each))
       if (reason !== null) sayNotKept(pull, call.text, reason)
-    })
+      return reason !== null
+    }).length
 ```
 
-- Что делает: когда вызов закончился, проверяет тексты, которые он вёз при уходе панели. Сохранённый забывает; о том, которого не сохранил ни один вызов, говорит toast с «Copy the reply».
+- Что делает: когда вызов закончился, проверяет тексты, которые он вёз при уходе панели. Сохранённый забывает; о том, которого не сохранил ни один вызов, говорит toast с «Copy the reply». Отказ всему Send, текст которого в файле, сообщает другой toast.
 - Почему здесь: review нашёл, что такой отказ пропадал: ответ вызова после ухода панели не смотрели.
 - Без него: Session переписала черновик, человек правит ответ и открывает другой PR — текст пропадал бы молча.
 - Требование: [Что происходит и что делаем](../issues/429-pr-inbox-draft-and-account.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: main в test-ах — fake; Send, который не дошёл до GitHub, но сохранил текст в файле, после ухода панели не сообщается.
+- Риски и пробелы test-ов: main в test-ах — fake; отказ одному ответу, текст которого в файле, после ухода панели toast-ом не сообщается, причина стоит под ответом.
 
 ## 4. Profile не прочитался — это не «аккаунта нет»
 
@@ -138,8 +142,8 @@ PR badges после неудачного чтения пусты до след�
 
 - `node scripts/vitest-electron.mjs` на 111 файлах test-ов затронутых модулей: exit 0, 4608 test-ов.
 - Изменённые файлы test-ов с `--repeats 9`: exit 0. `test/unit/pr-inbox-view.test.tsx` — с `--repeats 3`: при девяти ему не хватает памяти и на базе.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 33 mutant-а красные.
-- После review: `test/unit/draft-thread.test.tsx` с `--repeats 9` — exit 0; на коде первого круга 7 из 48 красные.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 40 mutant-ов красные.
+- После review: `test/unit/draft-thread.test.tsx` с `--repeats 9` — exit 0; на коде первого круга 7 из 48 красные. После второго круга — 53 test-а, 5 из них красные на его коде.
 - Enter, который подтверждает IME-набор в поиске PR (пункт 5): два test-а красные без исправления, зелёные с ним.
 
 - Требование: [Готово, когда](../issues/429-pr-inbox-draft-and-account.md#готово-когда)

@@ -24,6 +24,7 @@ Test не даёт gh и git дойти до github.com.
 - [ ] Test-ы на каждый пункт, красные без исправления; для 2 также: timeout дважды подряд, Profile без поля, Project без Profile, смена аккаунта человеком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs pr-inbox.test pr-inbox-send github-prs gate-queue github-account-unread pr-inbox-notices draft-thread pr-search-view --repeats 9` exit 0; red without the fix · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/draft-thread.test.tsx --repeats 9` exit 0; 7 of 48 red on the code of round 1, 10 mutants red · mac - · 0d9563d5a1f3811f52d5ae9ae38156208ecb63e3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/draft-thread.test.tsx --repeats 9` exit 0; 5 of 52 red on the code of round 2 · mac - · 187b15900651a6e8f5ff3bced28ef37fef147d8b
 - [ ] Прежние test-ы PR inbox, уведомлений и ответов зелёные, mutant-ы красные. `docs/features` о PR inbox говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 111 test files of the touched modules exit 0; 23 mutants red · mac - · 1a3c323c931d9673cc484d71aab76ea5df63764f
 - [ ] CI PR-а зелёный.
@@ -37,7 +38,8 @@ Test не даёт gh и git дойти до github.com.
 
 - **Правка ответа.** Поле «Draft replies» ушло с экрана с несохранённым текстом — текст записывается в черновик тем же `prInbox.saveDraft`, что и по blur, и toast это говорит. Если запись не удалась,
   toast называет причину и даёт «Copy the reply». То же, когда main отказал сохранению, Send или Discard уже после ухода панели и текста нет в файле, и когда черновика, поверх которого печатали,
-  в файле больше нет. Об одном тексте говорится один раз.
+  в файле больше нет. Об одном тексте говорится один раз. Набранное и стёртое не записывается: новый текст Session остаётся. Если после ухода панели отказано всему Send, а текст в файле, toast говорит
+  «was not sent» с причиной.
 - **Аккаунт GitHub.** Profile, который не прочитался, — неудачное чтение: прежние строки остаются, причина показана, GitHub чужим аккаунтом не спрашивается. Одно чтение на всех — `accountForGh`
   в `src/main/workflow/profile.ts`. Им же пользуются PR badges, поиск PR, отметки Viewed, Changes и gate queue: дефект был во всех пяти местах дополнения.
 - **Уведомления.** Удалённый Project больше не глушит уведомление другого Project-а того же репозитория.
