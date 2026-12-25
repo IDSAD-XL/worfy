@@ -29,7 +29,7 @@ Code: `src/main/github/prs.ts:206-210` · key lines: 207, 208, 209
 
 ## 3. Строка GitHub access при timeout
 
-Code: `src/main/first-run/checks.ts:678-680` · key lines: 679, 680
+Code: `src/main/first-run/checks.ts:699-701` · key lines: 700, 701
 
 ```ts
       // Only gh's answer that it has no such login (or no token of it) is a sign-in to repair.

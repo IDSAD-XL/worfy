@@ -35,7 +35,7 @@ export const accountUnreadReason = ({ reason, unread }: GithubAccount): string |
 
 ## 3. Probe не идёт от чужого аккаунта
 
-Code: `src/main/ipc/projects.ts:195-200` · key lines: 197
+Code: `src/main/ipc/projects.ts:198-203` · key lines: 200
 
 ```ts
 async function reviewGhEnv(root: string): Promise<Record<string, string>> {
@@ -54,7 +54,7 @@ async function reviewGhEnv(root: string): Promise<Record<string, string>> {
 
 ## 4. Run history говорит, почему GitHub не прочитан
 
-Code: `src/main/flight-recorder/service.ts:583-589` · key lines: 584, 586
+Code: `src/main/flight-recorder/service.ts:580-586` · key lines: 581, 583
 
 ```ts
       const read =
@@ -74,7 +74,7 @@ Code: `src/main/flight-recorder/service.ts:583-589` · key lines: 584, 586
 
 ## 5. Открытый Run поправляется сам
 
-Code: `src/main/flight-recorder/service.ts:552-556` · key lines: 554, 555
+Code: `src/main/flight-recorder/service.ts:549-553` · key lines: 551, 552
 
 ```ts
     // An open Run keeps its Profile, but one whose account could not be read only as long as an answer of GitHub.
@@ -92,7 +92,7 @@ Code: `src/main/flight-recorder/service.ts:552-556` · key lines: 554, 555
 
 ## 6. Code story не путает «нет» и «не прочитан»
 
-Code: `src/main/stories/by-button.ts:366-369` · key lines: 368
+Code: `src/main/stories/by-button.ts:371-374` · key lines: 373
 
 ```ts
     // Unread is not the same as none: without the account the person's own PR passes for a colleague's, and its verdicts are lost.
@@ -150,8 +150,8 @@ Limits Codex по-прежнему пишутся первому аккаунт�
 
 ### 2. Что будет, если на каждом шаге живого Run записывать новое время сбоя?
 Ответ: минута не закончится никогда, и Profile не прочитается снова, пока Run идёт.
-Строки: `src/main/flight-recorder/service.ts:554-555`
+Строки: `src/main/flight-recorder/service.ts:551-552`
 
 ### 3. Почему одной замены в stories.ts было мало?
 Ответ: сборщик ловил ошибку аккаунта и превращал её в «аккаунта нет».
-Строки: `src/main/stories/by-button.ts:367-369`
+Строки: `src/main/stories/by-button.ts:372-374`

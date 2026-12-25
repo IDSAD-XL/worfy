@@ -85,7 +85,7 @@ Code: `src/main/actions/sent-waves.ts:65-75` · key lines: 67, 69, 70
 
 ## 6. Отказ до отправки
 
-Code: `src/main/actions/launch.ts:523-533` · key lines: 524, 525, 527
+Code: `src/main/actions/launch.ts:524-534` · key lines: 525, 526, 528
 
 ```ts
     const key = JSON.stringify([projectId, epic])

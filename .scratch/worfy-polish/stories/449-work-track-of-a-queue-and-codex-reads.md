@@ -72,7 +72,7 @@ Code: `src/main/work-track/wave-parents.ts:25-32` · key lines: 26, 30
 
 ## 5. Неудачное чтение Codex не хранится
 
-Code: `src/main/work-track/transcripts.ts:872-892` · key lines: 875, 880, 881, 887, 890
+Code: `src/main/work-track/transcripts.ts:893-913` · key lines: 896, 901, 902, 908, 911
 
 ```ts
   const read = async ({ id, updatedAt }: HistorySession): Promise<boolean> => {
@@ -106,7 +106,7 @@ Code: `src/main/work-track/transcripts.ts:872-892` · key lines: 875, 880, 881, 
 
 ## 6. То же для Run-а в Limits ledger
 
-Code: `src/main/usage/service.ts:465-487` · key lines: 467, 473, 477, 481, 485
+Code: `src/main/usage/service.ts:471-493` · key lines: 473, 479, 483, 487, 491
 
 ```ts
   private async askAgain(root: string, runs: readonly KeptRun[]): Promise<void> {
@@ -177,11 +177,11 @@ function busyWithNoFile(sessions: Pick<SessionRegistry, 'list' | 'find' | 'vendo
 
 ### 1. Codex молчит, в периоде 40 thread-ов, которые уже не прочитались. Сколько попыток сделает чтение периода через минуту?
 Ответ: одну: новая неудача останавливает повторы ещё на минуту. Чтение раньше минуты не сделает ни одной.
-Строки: `src/main/work-track/transcripts.ts:886-891`
+Строки: `src/main/work-track/transcripts.ts:907-912`
 
 ### 2. Почему неудавшийся thread удаляется из `unread` и тут же кладётся обратно?
 Ответ: так он становится последним в очереди попыток, и thread, который не читается никогда, не держит остальные.
-Строки: `src/main/work-track/transcripts.ts:879-881`
+Строки: `src/main/work-track/transcripts.ts:900-902`
 
 ### 3. Почему Session на Claude Code, которую запустил сам worfy, не считается дважды?
 Ответ: её вычёркивает проверка Vendor-а; считает её только файл в Claude home.

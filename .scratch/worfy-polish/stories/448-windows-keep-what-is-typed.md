@@ -106,11 +106,15 @@ Code: `src/renderer/settings/PipelineSection.tsx:317-325` · key lines: 321, 322
 
 ## 6. Save не закрывает окно над выбранным аккаунтом
 
-Code: `src/renderer/shell/ProjectSettings.tsx:306-313` · key lines: 310, 312
+Code: `src/renderer/shell/ProjectSettings.tsx:310-321` · key lines: 318, 320
 
 ```tsx
     setSaving(false)
-    if (wordsSaved?.ok === true) setLoadedWords(words)
+    if (wordsSaved?.ok === true) {
+      setLoadedWords(words)
+      setWordsLost(false)
+      setWordsFailure(undefined)
+    }
     if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
     // Only "Change account" moves the Project to another account: it may stop its Sessions, and asks first.
     else if (unappliedAccounts(accountsNow.current).length > 0) setAccountLeft(true)

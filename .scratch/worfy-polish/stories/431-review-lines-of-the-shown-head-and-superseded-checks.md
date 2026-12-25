@@ -59,7 +59,7 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:466-481` · key lines: 471, 475, 47
 
 ## 4. Какой run PR-а не считается
 
-Code: `src/main/github/prs.ts:298-304` · key lines: 299, 301, 303
+Code: `src/main/github/prs.ts:308-314` · key lines: 309, 311, 313
 
 ```ts
   const replaced = all.filter((run) => {
@@ -136,7 +136,7 @@ Code: `src/main/github/pr-review-submit.ts:349-351` · key lines: 350
 
 ### 2. В PR run на pull_request упал, а run на push того же commit-а прошёл позже. Что покажет worfy?
 Ответ: failing. Упавший run не прячет никто. Не спрячется и run, где test завис до `timeout-minutes` и отдан как CANCELLED: run на push начался раньше, чем тот остановился.
-Строки: `src/main/github/prs.ts:298-304`
+Строки: `src/main/github/prs.ts:308-314`
 
 ### 3. GitHub час отдаёт файлы старого head. Сколько раз Review mode сам спросит их снова?
 Ответ: один: head запоминается, когда повтор ушёл, и дальше спрашивает только Refresh.

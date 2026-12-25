@@ -128,7 +128,7 @@ Code: `src/renderer/session/McpChip.tsx:457-462` · key lines: 458, 461, 462
 
 ## 7. Набранный текст хранится у окна
 
-Code: `src/renderer/epic-overview/edits-store.ts:197-217` · key lines: 203, 209, 214
+Code: `src/renderer/epic-overview/edits-store.ts:202-222` · key lines: 208, 214, 219
 
 ```ts
 function store(path: string, typed = false): void {
@@ -138,7 +138,7 @@ function store(path: string, typed = false): void {
   const section = state.open[path]
   const text = drafts.get(path)
   const open = section !== undefined && text !== undefined && text !== section.base ? { ...section, text } : undefined
-  const clashes = (state.clashes[path] ?? []).map(({ heading, mine }) => ({ heading, mine }))
+  const clashes = (state.clashes[path] ?? []).map(({ heading, mine, late }) => ({ heading, mine, late }))
   const entry = open === undefined && clashes.length === 0 ? null : JSON.stringify({ open, clashes })
   try {
     const now = globalThis.localStorage.getItem(key)

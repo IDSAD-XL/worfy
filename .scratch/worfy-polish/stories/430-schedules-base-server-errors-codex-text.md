@@ -49,7 +49,7 @@ Code: `src/main/schedules/repositories.ts:106-112` · key lines: 108, 109, 112
 
 ## 4. Fetch пишет в названную ref
 
-Code: `src/main/schedules/run.ts:394-401` · key lines: 396, 397
+Code: `src/main/schedules/run.ts:396-403` · key lines: 398, 399
 
 ```ts
     let failure: unknown
@@ -70,7 +70,7 @@ Code: `src/main/schedules/run.ts:394-401` · key lines: 396, 397
 
 ## 5. Ветки на сервере нет, или он не отвечает
 
-Code: `src/main/schedules/run.ts:408-418` · key lines: 411, 415, 417
+Code: `src/main/schedules/run.ts:410-420` · key lines: 413, 417, 419
 
 ```ts
       return ask().catch((refusal: unknown) => {
@@ -181,4 +181,4 @@ export function CodexTools({ of, className = '' }: { of: Pick<ScheduleFields, 'v
 
 ### 3. Два run-а сразу делают fetch одной ветки, и git отказывает второму. Чем он кончится?
 Ответ: стартует. Он спрашивает сервер, делает fetch без записи в ref и берёт commit, который назвал сервер.
-Строки: `src/main/schedules/run.ts:395-401`
+Строки: `src/main/schedules/run.ts:397-403`

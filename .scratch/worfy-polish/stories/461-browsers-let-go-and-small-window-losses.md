@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 461 · PR: - · Language: ru
 
 ## 2. Новая Session Orchestrator-а отпускает Browser-ы прежней
 
-Code: `src/main/agent/orchestrator.ts:1300-1309` · key lines: 1303, 1304, 1305
+Code: `src/main/agent/orchestrator.ts:1302-1311` · key lines: 1305, 1306, 1307
 
 ```ts
   private letGo(entry: Entry): void {
@@ -160,7 +160,7 @@ export function canvasSize({ domNode, width, height }: Pick<ReactFlowState, 'dom
 
 ### 1. Почему `/clear` передаёт Browser-ы дальше, а «New Orchestrator Session» их отпускает?
 Ответ: после `/clear` для человека идёт та же Session. Новая Session Orchestrator-а начинается заново, и у прежнего разговора продолжения нет.
-Строки: `src/main/agent/orchestrator.ts:1300-1309`
+Строки: `src/main/agent/orchestrator.ts:1302-1311`
 
 ### 2. Почему адреса сравнивает страница, а не main при пробуждении?
 Ответ: main знает только адрес, который страница откроет. Сайт может отправить её дальше, и это видно только после загрузки.

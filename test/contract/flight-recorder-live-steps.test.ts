@@ -833,7 +833,7 @@ describe('a Wave that names no Session', () => {
     await mkdir(second, { recursive: true })
     await writeFile(join(second, `${OTHER}.jsonl`), prompt(OTHER, 30) + says(OTHER, 31, 'nearer? no'))
     const asked: TranscriptRun = { epic: 'e', root, startedAt: at(0), stoppedAt: null, waves: [{ number: 1, startedAt: at(1), finishedAt: null, tickets: ['e/01'], text: TEXT }] }
-    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: home }, homes: [home, secondHome] })
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: home }, homes: () => [home, secondHome] })
     const first = await reads.facts('journal', asked, process.platform)
     opened.files.length = 0
     const next = await reads.facts('journal', asked, process.platform)

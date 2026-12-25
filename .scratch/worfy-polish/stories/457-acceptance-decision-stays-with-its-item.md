@@ -62,23 +62,22 @@ function itemOf(ticket: Ticket, decision: SentDecision): { item: EvidenceItem; c
 
 ## 5. Слова принадлежат пункту, а не номеру
 
-Code: `src/renderer/acceptance/AcceptanceView.tsx:193-195` · key lines: 194, 195
+Code: `src/renderer/acceptance/AcceptanceView.tsx:223-224` · key lines: 223, 224
 
 ```tsx
-  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
-  const words = typed[row.item.text] ?? ''
-  const kept = Object.entries(typed).filter(([text, each]) => text !== row.item.text && each.trim() !== '')
+  const words = typedFor(store, row)?.words ?? ''
+  const kept = keptWords(store, row).filter((each) => each.words.trim() !== '')
 ```
 
 - Что делает: хранит набранное по тексту пункта. В поле стоят слова текущего пункта, слова остальных показаны под полем с текстом их пункта.
 - Почему здесь: ticket называет `AcceptanceView.tsx` и требует, чтобы слова остались видны и на новый пункт не ушли.
 - Без него: комментарий о прежнем пункте ушёл бы с решением по новому.
 - Требование: [Что происходит и что делаем](../issues/457-acceptance-decision-stays-with-its-item.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: слова живут, пока выбрана эта строка: переход на другую строку стирает их, как и раньше.
+- Риски и пробелы test-ов: слова лежат в store окна и переживают переход на другую строку (ticket 448); закрытое окно их теряет.
 
 ## 6. Отметка окна не ставится после отметки main
 
-Code: `src/renderer/acceptance/useAcceptance.ts:212-226` · key lines: 215, 225
+Code: `src/renderer/acceptance/useAcceptance.ts:297-312` · key lines: 300, 310
 
 ```ts
   let marked = false
@@ -90,12 +89,13 @@ Code: `src/renderer/acceptance/useAcceptance.ts:212-226` · key lines: 215, 225
   off()
   useAcceptanceStore.setState((store) => {
     const rest = { sending: without(store.sending, key) }
-    if (!result.ok) return { ...rest, refused: { ...store.refused, [key]: failureReason('actions.ownerCheck', result.error) } }
+    if (!result.ok) return { ...rest, refused: withKept(store.state, store.refused, row, { ...decided, reason: failureReason('actions.ownerCheck', result.error) }) }
     const rows = shownRows(store.state, store.open)
     const at = rows.findIndex((each) => rowKey(each) === key)
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
     const sentHere = !marked && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
-    return { ...rest, sentHere, selected: store.selected === key ? next : store.selected }
+    const typed = typedFor(store, row)?.words.trim() === words ? withWords(store, row, '') : store.typed
+    return { ...rest, sentHere, typed, selected: store.selected === key ? next : store.selected }
 ```
 
 - Что делает: пока main отвечает, следит, не пришла ли его отметка. Пришла: своей отметки окно не ставит, даже если отметка main уже снята.
@@ -106,7 +106,7 @@ Code: `src/renderer/acceptance/useAcceptance.ts:212-226` · key lines: 215, 225
 
 ## 7. Когда отметка окна уходит
 
-Code: `src/renderer/acceptance/useAcceptance.ts:100-102` · key lines: 101, 102
+Code: `src/renderer/acceptance/useAcceptance.ts:183-185` · key lines: 184, 185
 
 ```ts
 function stillUnmarked(before: AcceptanceRow | undefined, after: AcceptanceRow | undefined): boolean {
@@ -144,4 +144,4 @@ function stillUnmarked(before: AcceptanceRow | undefined, after: AcceptanceRow |
 
 ### 3. main прислал отметку «Sent», потом снял её, и только затем пришёл ответ на вызов. Почему Pass активен?
 Ответ: окно запомнило, что отметка main уже была, и своей не ставит. По одной только текущей строке этого не узнать: отметки в ней уже нет.
-Строки: `src/renderer/acceptance/useAcceptance.ts:212-226`
+Строки: `src/renderer/acceptance/useAcceptance.ts:297-312`

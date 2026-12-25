@@ -34,7 +34,7 @@ Code: `src/shared/masking/placeholders.ts:99-107` · key lines: 100, 101, 104
 
 ## 3. Модель по-прежнему знает значение по одному placeholder-у
 
-Code: `src/main/agent/session/masking.ts:178-181` · key lines: 180
+Code: `src/main/agent/session/masking.ts:186-189` · key lines: 188
 
 ```ts
 /** `text` with the first placeholder of its value in place of each one that `reveal` leaves closed: the model knows one value by one. */
@@ -51,7 +51,7 @@ function firstOnes(text: string, reveal: readonly string[] | undefined, table: P
 
 ## 4. Другая беседа снова получает строку
 
-Code: `src/main/agent/session/masking.ts:802-807` · key lines: 805, 806
+Code: `src/main/agent/session/masking.ts:992-997` · key lines: 995, 996
 
 ```ts
   turnBegan(id: string | null, another = false): void {
@@ -70,12 +70,12 @@ Code: `src/main/agent/session/masking.ts:802-807` · key lines: 805, 806
 
 ## 5. Настройки не читаются — текст не уходит
 
-Code: `src/main/agent/session/masking.ts:977-991` · key lines: 981, 983
+Code: `src/main/agent/session/masking.ts:1178-1196` · key lines: 1182, 1184
 
 ```ts
-  private settingsNow(override?: MaskingOverride, shown = false): MaskingSettings | null {
-    const read = (): MaskingSettings | null => this.deps.settings(this.cwd, this.memory)
-    let settings: MaskingSettings | null
+  private settingsNow(override?: MaskingOverride, { shown = false, pasted = false } = {}): ReadMaskingSettings | null {
+    const read = (): ReadMaskingSettings | null => this.deps.settings(this.cwd, this.memory)
+    let settings: ReadMaskingSettings | null
     try {
       settings = shown ? settingsToShow(this.cwd, read) : readAgain(read)
     } catch (error) {
@@ -83,9 +83,13 @@ Code: `src/main/agent/session/masking.ts:977-991` · key lines: 981, 983
       settings = null
     }
     if (override !== undefined) {
-      const { level, categories, mode } = override
-      settings = { level, mode, ...(categories === undefined ? {} : { categories }), ...(settings?.ownWords === undefined ? {} : { ownWords: settings.ownWords }) }
+      const { level, mode } = override
+      const hidesNone = settings !== null && settings.ownWordsLost !== undefined && (settings.mode === 'detect' || wordsMissing(settings) === null)
+      const categories = pasted && hidesNone ? { ...override.categories, ownWords: false } : override.categories
+      settings = { level, mode, ...(categories === undefined ? {} : { categories }), ...(settings?.ownWords === undefined ? {} : { ownWords: settings.ownWords }), ...(settings?.ownWordsLost === undefined ? {} : { ownWordsLost: settings.ownWordsLost }) }
     }
+    const missing = settings === null || settings.mode === 'detect' ? null : wordsMissing(settings)
+    if (missing !== null) throw new MaskingUnreadable(missing)
     return settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : settings
   }
 ```
@@ -98,7 +102,7 @@ Code: `src/main/agent/session/masking.ts:977-991` · key lines: 981, 983
 
 ## 6. Файл занят на мгновение — ещё не отказ
 
-Code: `src/main/storage/json-file.ts:71-81` · key lines: 76, 77
+Code: `src/main/storage/json-file.ts:76-86` · key lines: 81, 82
 
 ```ts
 export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } = {}): T {
@@ -122,38 +126,28 @@ export function readAgain<T>(read: () => T, { wait = true }: { wait?: boolean } 
 
 ## 7. Потерянный выбор не превращается в настройки по умолчанию
 
-Code: `src/main/projects/settings.ts:170-195` · key lines: 175, 177, 180, 192, 193
+Code: `src/main/projects/settings.ts:188-203` · key lines: 190, 196, 198, 200
 
 ```ts
 function lostChoice(projectDataDir: string): string | null {
-  const holdsChoice = (name: string): boolean => {
+  for (const name of setAsidesOf(settingsPath(projectDataDir))) {
+    const damaged = `settings.json was damaged and is kept as ${name}`
     const text = readFileSync(join(projectDataDir, name), 'utf8')
+    let saved: unknown
     try {
-      const saved: unknown = JSON.parse(text)
-      return typeof saved !== 'object' || saved === null || Array.isArray(saved) || 'masking' in saved
+      saved = JSON.parse(text)
     } catch {
-      return true
+      return damaged
     }
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return damaged
+    // Only its Masking could not be read: the copy writeSettings kept.
+    if ('masking' in saved) return savedProjectSettingsSchema.safeParse(saved).success ? `settings.json held a level, a category or a mode worfy did not know and is kept as ${name}` : damaged
   }
-  return setAsidesOf(settingsPath(projectDataDir)).find(holdsChoice) ?? null
-}
-
-/**
- * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
- * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03). Throws
- * when they cannot be read, a damaged settings.json included, also once it was set aside: DEFAULT_MASKING is for a
- * Project with no choice saved, not for one whose choice is lost (lostChoice). So until Masking is saved again
- * (worfy-polish ticket 427).
- */
-export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): MaskingSettings {
-  const { masking } = readProjectSettings(projectDataDir, harness)
-  const lost = masking === undefined ? lostChoice(projectDataDir) : null
-  if (lost !== null) throw new Error(`settings.json was damaged and is kept as ${lost}. Check Masking in Project settings and press Save`)
-  return { ...(masking ?? DEFAULT_MASKING), ownWords: store.words(projectId) }
+  return null
 }
 ```
 
-- Что делает: если выбора Masking в файле нет, а рядом лежит отложенный `settings.json`, где не JSON-объект или есть поле `masking`, считает выбор потерянным и называет файл.
+- Что делает: вызывается, когда выбора Masking в файле нет. Если рядом лежит отложенный `settings.json`, где не JSON-объект или есть поле `masking`, считает выбор потерянным и называет файл.
 - Почему здесь: ticket просит отличать повреждённый файл. Чтение JSON откладывает такой файл само и отвечает «ничего не сохранено», поэтому до `settingsNow` ошибка не доходила.
 - Без него: Project с уровнем «All personal» после повреждения файла молча работал бы на «Secrets».
 - Требование: [Что происходит и что делаем](../issues/427-masking-as-is-and-clear.md#что-происходит-и-что-делаем)
@@ -161,7 +155,7 @@ export function projectMaskingSettings(projectDataDir: string, projectId: string
 
 ## 8. Очередь ждёт, а не теряет сообщение
 
-Code: `src/main/agent/session.ts:1340-1347` · key lines: 1342, 1344, 1345
+Code: `src/main/agent/session.ts:1401-1408` · key lines: 1403, 1405, 1406
 
 ```ts
     // Masked when it was queued, but the settings it was masked by cannot be read now: the queue waits, and the chat says why.
@@ -182,11 +176,12 @@ Code: `src/main/agent/session.ts:1340-1347` · key lines: 1342, 1344, 1345
 
 ## 9. Autopilot узнаёт свой ход по тексту, который ушёл
 
-Code: `src/main/actions/launch.ts:598-601` · key lines: 599, 601
+Code: `src/main/actions/launch.ts:651-655` · key lines: 652, 655
 
 ```ts
     let given = text
     const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
+    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery)
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
     return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
 ```
@@ -199,11 +194,11 @@ Code: `src/main/actions/launch.ts:598-601` · key lines: 599, 601
 
 ## 10. События доходят до Linked machine и без настроек
 
-Code: `src/main/agent/session/masking.ts:642-645` · key lines: 644
+Code: `src/main/agent/session/masking.ts:808-811` · key lines: 810
 
 ```ts
   masked<T>(value: T, shape: HistoryShape): T {
-    const text = (each: string): string => this.text(each)
+    const text: MaskText = (each, name) => this.text(each, name)
     return this.settings === 'unreadable' ? shaped(value, shape, text, (_key, at) => `Not shown ${at + 1}`) : shaped(value, shape, text)
   }
 ```
@@ -216,7 +211,7 @@ Code: `src/main/agent/session/masking.ts:642-645` · key lines: 644
 
 ## 11. Worktree убирается после конца процесса
 
-Code: `src/main/schedules/run.ts:1606-1613` · key lines: 1611
+Code: `src/main/schedules/run.ts:1697-1704` · key lines: 1702
 
 ```ts
   try {
@@ -237,7 +232,7 @@ Code: `src/main/schedules/run.ts:1606-1613` · key lines: 1611
 
 ## 12. Кнопка «Send as is» рядом с отказом
 
-Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
+Code: `src/renderer/session/MessageInput.tsx:733-737` · key lines: 733, 734
 
 ```tsx
         {unmasked === key && error !== null && isNotMasked(error) ? (
@@ -269,12 +264,12 @@ Code: `src/renderer/session/MessageInput.tsx:725-729` · key lines: 725, 726
 
 ### 1. Человек вставил `Zorblax` и `ZORBLAX` и отправил, ничего не открывая. Сколько placeholder-ов увидит модель и почему?
 Ответ: один. В поле их два, но в сообщении каждый закрытый заменён первым placeholder-ом значения.
-Строки: `src/main/agent/session/masking.ts:178-181`
+Строки: `src/main/agent/session/masking.ts:186-189`
 
 ### 2. Почему одной проверки ошибки чтения в `settingsNow` не хватало для повреждённого файла?
 Ответ: чтение само откладывает такой файл и отвечает, что ничего не сохранено, — ошибки нет. Поэтому потерянный выбор виден только по отложенному файлу рядом.
-Строки: `src/main/projects/settings.ts:170-195`
+Строки: `src/main/projects/settings.ts:188-203`
 
 ### 3. Первое сообщение после `/clear` само несёт placeholder и строку. Почему прежней беседе строка не засчитывается?
 Ответ: она ушла в новую беседу. Если прежнюю продолжат, её модель строки не видела.
-Строки: `src/main/agent/session/masking.ts:802-807`
+Строки: `src/main/agent/session/masking.ts:992-997`

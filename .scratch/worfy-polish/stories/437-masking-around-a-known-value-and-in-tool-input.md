@@ -229,7 +229,7 @@ function writeSettings(projectDataDir: string, settings: ProjectSettings): void 
 
 ## 11. «Send as is» на карточке вопроса
 
-Code: `src/renderer/session/QuestionCard.tsx:384-388` · key lines: 384, 385
+Code: `src/renderer/session/QuestionCard.tsx:398-402` · key lines: 398, 399
 
 ```tsx
               {isNotMasked(problem) && windowMachine() === null ? (

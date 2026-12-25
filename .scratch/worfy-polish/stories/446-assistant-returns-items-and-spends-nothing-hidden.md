@@ -27,7 +27,7 @@ Code: `src/main/assistant/core/sources.ts:291-294` · key lines: 291, 293
 
 ## 3. Скрытое не будит
 
-Code: `src/main/assistant/duties/duties.ts:376-376` · key lines: 376
+Code: `src/main/assistant/duties/duties.ts:385-385` · key lines: 385
 
 ```ts
     return items.filter((item) => item.duty === null || (stands(item.duty, item.projectId) && !this.hides(item.duty, item)))

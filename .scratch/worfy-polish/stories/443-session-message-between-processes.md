@@ -60,7 +60,7 @@ Code: `src/main/agent/session.ts:721-735` · key lines: 727, 732, 734
 
 ## 4. Нулевая стоимость не сбивает счёт
 
-Code: `src/main/agent/orchestrator.ts:162-164` · key lines: 164
+Code: `src/main/agent/orchestrator.ts:164-166` · key lines: 166
 
 ```ts
   result(costUsd: number): number {

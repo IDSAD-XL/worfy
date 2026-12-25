@@ -30,7 +30,7 @@ Code: `src/renderer/canvas/flow-nodes.ts:78-81` · key lines: 79, 80
 
 ## 3. Просьба показать Epic ждёт, пока Canvas готов
 
-Code: `src/renderer/canvas/sources/epics.ts:808-827` · key lines: 809, 811, 815, 821, 826
+Code: `src/renderer/canvas/sources/epics.ts:808-826` · key lines: 809, 811, 815, 821, 825
 
 ```ts
   useEffect(() => {
@@ -40,17 +40,16 @@ Code: `src/renderer/canvas/sources/epics.ts:808-827` · key lines: 809, 811, 815
     let frame = 0
     let tries = 0
     const attempt = (): void => {
-      const { offsetWidth: width = 0, offsetHeight: height = 0 } = store.getState().domNode ?? {}
-      if (width === 0 || height === 0) {
+      const size = canvasSize(store.getState())
+      if (size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
       }
       carriedOut.add(focus)
-      const fit = Math.min(width / (place.w + 64), height / (place.h + 64))
+      const fit = Math.min(size.width / (place.w + 64), size.height / (place.h + 64))
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
-      // Not setCenter(), which takes React Flow's own size.
-      void flow.setViewport({ x: width / 2 - (place.x + place.w / 2) * zoom, y: height / 2 - (place.y + place.h / 2) * zoom, zoom }, { duration: 250 })
+      centreOn(flow, size, place, zoom)
       tellHidden(projectId, focus.epic)
     }
 ```
@@ -142,7 +141,7 @@ Code: `src/renderer/canvas/nodes/BrowserNode.tsx:109-113` · key lines: 109, 112
 
 ### 2. Человек кликнул Epic, посмотрел его, ушёл в другой Project и вернулся. Почему Canvas не прыгает к Epic-у снова?
 Ответ: просьба уже отмечена выполненной, и заново нарисованный Canvas её пропускает.
-Строки: `src/renderer/canvas/sources/epics.ts:808-827`
+Строки: `src/renderer/canvas/sources/epics.ts:808-826`
 
 ### 3. Что было бы, если будить Browser до записи адреса?
 Ответ: страница открыла бы прежний адрес: она берёт его из Node.
