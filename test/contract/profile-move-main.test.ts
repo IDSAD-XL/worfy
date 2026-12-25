@@ -3,7 +3,7 @@
 // Tickets of the main branch, and the move takes those of the checkout: a checkout behind main is refused, one with work
 // of its own is not. planMove writes nothing, so the refusal before any write is of profile-move.test.ts.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,6 +54,13 @@ function onMain(files: Record<string, string | null>): void {
   git(repo, 'fetch', '-q', 'origin')
 }
 
+/** Runs in `repo` the git command the refusal names, as a person would. */
+function runNamed(refusal: string): void {
+  const command = /\(git ([^)]+)\), then move again/u.exec(refusal)?.[1]
+  if (command === undefined) throw new Error(`no command in: ${refusal}`)
+  git(repo, ...command.split(' '))
+}
+
 /** The problems of the move of `repo` to Silent mode. */
 function problems(): string[] {
   expect(git(repo, 'status', '--porcelain')).toBe('')
@@ -98,7 +105,7 @@ describe('a checkout behind the main branch', () => {
     expect(rest).toEqual([])
     expect(behind).toContain("the repository's folder is behind origin/main: 3 workflow files have a version there that is not in this folder (")
     for (const file of [ONE, TWO, ADR]) expect(behind).toContain(file)
-    expect(behind).toContain('(git pull origin main), then move again')
+    expect(behind).toContain('(git pull --no-rebase origin main), then move again')
   })
 
   it.each([
@@ -177,6 +184,21 @@ describe('a checkout with work of its own', () => {
     expect(problems()).toEqual([])
   })
 
+  it('two merge bases: a version of main known from either one is no lag', () => {
+    // Each side merges the other's first commit; the branch changes both files again within its merge commit.
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    commit(repo, { [ADR]: 'theirs\n' })
+    git(repo, 'push', '-q', 'origin', 'epic-a/01')
+    onMain({ [ONE]: 'done\n' })
+    git(other, 'fetch', '-q', 'origin')
+    git(other, 'merge', '-q', '--no-ff', '--no-edit', 'origin/epic-a/01')
+    git(repo, 'merge', '-q', '--no-commit', 'origin/main')
+    commit(repo, { [ONE]: 'mine over done\n', [ADR]: 'mine over theirs\n' })
+    onMain({ 'src/a.txt': 'after\n' })
+    expect(git(repo, 'merge-base', '--all', 'HEAD', 'origin/main').trim().split('\n')).toHaveLength(2)
+    expect(problems()).toEqual([])
+  })
+
   it('a version that only a branch merged into main had, never main itself, is work of this branch', () => {
     git(other, 'checkout', '-q', '-b', 'side')
     commit(other, { [ONE]: 'tried\n' })
@@ -194,6 +216,38 @@ describe('a checkout with work of its own', () => {
     onMain({ [ONE]: 'done\n', [TWO]: 'open\n', [ADR]: null })
     onMain({ [ONE]: 'open\n', [TWO]: null, [ADR]: 'a\n' })
     expect(problems()).toEqual([expect.stringContaining('3 workflow files have')])
+  })
+})
+
+describe('the command the refusal names', () => {
+  it('works on a branch with a commit of its own too, and then the move goes', () => {
+    git(repo, 'checkout', '-q', '-b', 'epic-a/02')
+    commit(repo, { [TWO]: 'mine\n' })
+    onMain({ [ONE]: 'done\n' })
+    runNamed(problems()[0]!)
+    expect(problems()).toEqual([])
+    expect(readFileSync(join(repo, ONE), 'utf8')).toBe('done\n')
+    expect(readFileSync(join(repo, TWO), 'utf8')).toBe('mine\n')
+  })
+
+  it('with local-green it merges the local main into such a branch', () => {
+    profile.workflow.finish = 'local-green'
+    git(repo, 'checkout', '-q', '-b', 'epic-a/02')
+    commit(repo, { [TWO]: 'mine\n' })
+    onMain({ [ONE]: 'done\n' })
+    git(repo, 'branch', '-f', 'main', 'origin/main')
+    runNamed(problems()[0]!)
+    expect(problems()).toEqual([])
+  })
+
+  it('keeps the version of the branch where main took its squash back: git sees no change of main', () => {
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    commit(repo, { [ONE]: 'done\n' })
+    onMain({ [ONE]: 'done\n' })
+    onMain({ [ONE]: 'open\n' })
+    runNamed(problems()[0]!)
+    expect(problems()).toEqual([])
+    expect(readFileSync(join(repo, ONE), 'utf8')).toBe('done\n')
   })
 })
 
@@ -219,7 +273,7 @@ describe('which main branch', () => {
     expect(problems()).toEqual([])
     profile.worktree.base = 'origin/main'
     git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
-    expect(problems()).toEqual([expect.stringMatching(/behind origin\/trunk.*git pull origin trunk/u)])
+    expect(problems()).toEqual([expect.stringMatching(/behind origin\/trunk.*git pull --no-rebase origin trunk/u)])
   })
 
   it('local-green compares with the local main, not with origin', () => {

@@ -219,7 +219,7 @@ function mainBranch(repo, profile) {
         // origin/HEAD points to the branch to name.
         const points = git(repo, ["symbolic-ref", "-q", ref])
         const name = (points.status === 0 ? points.stdout.trim() : ref).replace(/^refs\/(?:heads|remotes)\//, "")
-        return { sha: commit.stdout.trim(), name, bring: local ? `git merge ${name}` : `git pull origin ${name.replace(/^origin\//, "")}` }
+        return { sha: commit.stdout.trim(), name, bring: local ? `git merge ${name}` : `git pull --no-rebase origin ${name.replace(/^origin\//, "")}` }
     }
     return null
 }

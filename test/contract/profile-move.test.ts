@@ -735,8 +735,8 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
         fresh.profileEditHandlers({ projects: () => [{ path: repo }], profileSet, layouts: layoutCache(), sessions: () => Promise.resolve([]), holdWatches: () => Promise.resolve(() => Promise.resolve()) })
       const refused = (await move(app(), 'silent')) as { status: string; reason: string }
       expect(refused.status).toBe('refused')
-      expect(refused.reason).toContain('the Epic overview has 1 edit that is not in the main branch')
-      expect(refused.reason).toMatch(/Save it .* or Discard/u)
+      expect(refused.reason).toContain('1 unsaved edit of an Epic is not in the main branch')
+      expect(refused.reason).toContain(`${TICKET_ONE}. The Epic overview shows it. Save it there and wait for the merge, or Undo it, then move the files`)
       expect(moves).toEqual([])
       expect([profileText(), count(repo)]).toEqual(before)
       expect(existsSync(workflow)).toBe(false)
@@ -766,22 +766,143 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
     try {
       const { profileEditHandlers: ofApp } = await import('../../src/main/ipc/profile-edit')
       const app = ofApp({ projects: () => [{ path: join(scratch, 'alias') }], profileSet, layouts: layoutCache(), sessions: () => Promise.resolve([]), holdWatches: () => Promise.resolve(() => Promise.resolve()) })
-      expect(((await move(app, 'silent')) as { reason: string }).reason).toContain('the Epic overview has 1 edit that is not in the main branch')
+      expect(((await move(app, 'silent')) as { reason: string }).reason).toContain('1 unsaved edit of an Epic is not in the main branch')
     } finally {
       process.env.WORFY_DATA_DIR = given
     }
   })
 
-  it('edits are counted against the folder where it is read in place of main, whatever its line ends, and not at all in Silent mode', async () => {
-    const own = join(scratch, 'own')
-    mkdirSync(own)
-    const { countEditsNotInMain } = await import('../../src/main/ipc/epic')
-    const edit = (file: string, text: string): object => ({ path: join(repo, file), repoPath: file, base: '0'.repeat(40), text, at: '2026-12-25T00:00:00.000Z' })
-    writeFileSync(join(repo, 'HANDOFF.md'), 'one\r\ntwo\r\n')
-    writeFileSync(join(own, 'epic-edits.json'), JSON.stringify({ edits: [edit('HANDOFF.md', 'one\ntwo\n'), edit(TICKET_ONE, 'mine\n'), edit('gone.md', 'mine\n')], kept: [] }))
-    expect(await countEditsNotInMain(repo, readLayout, own)).toBe(2)
-    expect(await countEditsNotInMain(repo, async (root) => ({ ...(await readLayout(root)), mode: 'silent' }), own)).toBe(0)
-    expect(await countEditsNotInMain(repo, readLayout, join(scratch, 'none'))).toBe(0)
+  describe('an unsaved edit and what main had since', () => {
+    const LOCAL = { ...PROFILE, workflow: { folder: null, finish: 'local-green' } }
+    const own = (): string => join(scratch, 'data', 'demo-00000001')
+    const deps = { layout: readLayout, model: () => Promise.resolve(null), home: '' }
+    const blob = (text: string): string => execFileSync('git', ['hash-object', '--stdin'], { cwd: repo, input: text, encoding: 'utf8' }).trim()
+    const save = (text: string): void => {
+      writeFileSync(join(repo, TICKET_ONE), text)
+      git(repo, 'commit', '-q', '-a', '-m', `ticket 01, commit ${count(repo)}`)
+      git(repo, 'push', '-q', 'origin', 'HEAD:main')
+    }
+    const keep = (...edits: { file: string; base: string; text: string }[]): void =>
+      writeFileSync(join(own(), 'epic-edits.json'), JSON.stringify({ edits: edits.map(({ file, base, text }) => ({ path: join(repo, file), repoPath: file, base: blob(base), text, at: '2026-12-25T00:00:00.000Z' })), kept: [] }))
+    const [first, second, third] = [ticket('01', 'open'), ticket('01', 'open', 'Typed.'), ticket('01', 'done', 'Typed.')]
+    let given: string | undefined
+
+    /** The move and the overview's own handlers over the data folder of the test, as the app wires them. */
+    async function app(): Promise<{ toSilent: () => Promise<{ status: string; reason: string }>; call: (name: string, extra?: object) => Promise<unknown> }> {
+      vi.resetModules()
+      const { profileEditHandlers: ofApp } = await import('../../src/main/ipc/profile-edit')
+      const { epicEditHandlers } = await import('../../src/main/ipc/epic-edit')
+      const { readMaterial } = await import('../../src/main/ipc/epic')
+      const module = ofApp({ projects: () => [{ path: repo }], profileSet, layouts: layoutCache(), sessions: () => Promise.resolve([]), holdWatches: () => Promise.resolve(() => Promise.resolve()) })
+      const path = join(repo, TICKET_ONE)
+      return {
+        toSilent: async () => (await move(module, 'silent')) as { status: string; reason: string },
+        call: async (name, extra = {}) => {
+          const { version } = await readMaterial(repo, path, deps, 'epic-a', own())
+          return epicEditHandlers(deps).find((entry) => entry.channel.name === name)!.handle({ projectId: 'demo-00000001', epic: 'epic-a', path, version, ...extra } as never, {} as never)
+        },
+      }
+    }
+    /** Runs the command the reason names in the repository, as a person would. */
+    const runNamed = (reason: string): void => {
+      const command = /Run git (.+?) in the repository/u.exec(reason)?.[1]
+      if (command === undefined) throw new Error(`no command in: ${reason}`)
+      git(repo, ...command.split(' '))
+    }
+
+    beforeEach(() => {
+      withOrigin()
+      mkdirSync(own(), { recursive: true })
+      writeFileSync(join(scratch, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: 'demo-00000001', name: 'demo', path: repo }], activeId: 'demo-00000001' }))
+      given = process.env.WORFY_DATA_DIR
+      process.env.WORFY_DATA_DIR = join(scratch, 'data')
+    })
+    afterEach(() => {
+      if (given === undefined) delete process.env.WORFY_DATA_DIR
+      else process.env.WORFY_DATA_DIR = given
+    })
+
+    it.each([['pr-green-ci', PROFILE], ['local-green, the folder read in place of main', LOCAL]])('merged and changed again in main since, it stops nothing (%s)', async (_name, profile) => {
+      writeFileSync(profileJson, `${JSON.stringify(profile, null, 2)}\n`)
+      save(second)
+      save(third)
+      keep({ file: TICKET_ONE, base: first, text: second })
+      expect(await (await app()).toSilent()).toMatchObject({ status: 'moved' })
+    })
+
+    it('back to a text main had before the version it was made on, it is not in main', async () => {
+      save(second)
+      save(third)
+      keep({ file: TICKET_ONE, base: second, text: first })
+      expect(await (await app()).toSilent()).toMatchObject({ status: 'refused', reason: expect.stringContaining(TICKET_ONE) as string })
+    })
+
+    it('local-green on main: the reason names the command after which the overview shows it; Undo there, and the files move', async () => {
+      writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
+      const { toSilent, call } = await app()
+      git(repo, 'checkout', '-q', '--detach')
+      await call('epic.edit', { heading: '## Result', text: '## Result\n\nMine.\n' })
+      git(repo, 'checkout', '-q', 'main')
+      const { status, reason } = await toSilent()
+      expect(status).toBe('refused')
+      expect(reason).toContain(`${TICKET_ONE}. Run git checkout --detach in the repository: the Epic overview then shows it.`)
+      expect(reason).toContain('or Undo it, then check your branch out again and move the files')
+      runNamed(reason)
+      await call('epic.undo')
+      git(repo, 'checkout', '-q', 'main')
+      expect(await toSilent()).toMatchObject({ status: 'moved' })
+    })
+
+    it('no main branch found: the reason names the fetch that brings it', async () => {
+      const { toSilent, call } = await app()
+      await call('epic.edit', { heading: '## Result', text: '## Result\n\nMine.\n' })
+      git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
+      const { reason } = await toSilent()
+      expect(reason).toContain('Run git fetch origin in the repository')
+      expect(reason).not.toContain('check your branch out')
+      runNamed(reason)
+      await call('epic.undo')
+      expect(await toSilent()).toMatchObject({ status: 'moved' })
+    })
+
+    it('local-green without a local main: the reason names the command that makes it', async () => {
+      writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
+      keep({ file: TICKET_ONE, base: first, text: second })
+      git(repo, 'checkout', '-q', '-b', 'mine')
+      git(repo, 'branch', '-D', 'main')
+      const { toSilent } = await app()
+      runNamed((await toSilent()).reason)
+      expect((await toSilent()).reason).toContain('The Epic overview shows it.')
+    })
+
+    it('an edit whose file left main has Discard edit; beside others both words stand', async () => {
+      keep({ file: '.scratch/epic-a/issues/09-gone.md', base: first, text: second })
+      const { toSilent } = await app()
+      expect((await toSilent()).reason).toContain('Press Discard edit there, then move the files')
+      keep({ file: '.scratch/epic-a/issues/09-gone.md', base: first, text: second }, { file: TICKET_ONE, base: first, text: second })
+      expect((await toSilent()).reason).toContain('or Undo them (Discard edit where main no longer has the file), then move the files')
+    })
+
+    it('local-green on a Ticket branch: what the branch or main carries is not counted; Silent mode and Tickets outside git count nothing', async () => {
+      writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
+      const { editsNotInMain } = await import('../../src/main/ipc/epic-edit')
+      git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+      writeFileSync(join(repo, TICKET_ONE), second)
+      git(repo, 'commit', '-q', '-a', '-m', 'on the branch')
+      git(repo, 'checkout', '-q', 'main')
+      writeFileSync(join(repo, 'HANDOFF.md'), 'in main\n')
+      writeFileSync(join(repo, 'new.md'), 'new in main\n')
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-q', '-m', 'in main')
+      git(repo, 'checkout', '-q', 'epic-a/01')
+      keep({ file: TICKET_ONE, base: first, text: second }, { file: 'HANDOFF.md', base: 'x', text: 'in main\n' })
+      expect((await editsNotInMain(repo, readLayout, own())).files).toEqual([])
+      keep({ file: TICKET_ONE, base: first, text: third }, { file: 'new.md', base: 'x', text: 'mine\n' })
+      expect((await editsNotInMain(repo, readLayout, own())).files).toEqual([TICKET_ONE, 'new.md'].map((path) => ({ path, gone: false })))
+      // Tickets outside the repository are read where they are, with no main branch over them.
+      expect((await editsNotInMain(repo, async (root) => ({ ...(await readLayout(root)), ticketsRoot: scratch, finish: 'pr-green-ci' }), own())).files).toEqual([])
+      expect((await editsNotInMain(repo, async (root) => ({ ...(await readLayout(root)), mode: 'silent' }), own())).files).toEqual([])
+    })
   })
 
   it('several unsaved edits are counted in the reason, and a move to Full mode does not ask for them', async () => {
@@ -794,10 +915,11 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
       holdWatches: () => Promise.resolve(() => Promise.resolve()),
       unsavedEdits: (root) => {
         asked.push(root)
-        return Promise.resolve(asked.length === 1 ? 2 : 0)
+        const files = Array.from({ length: asked.length === 1 ? 7 : 0 }, (_, index) => ({ path: `f${index}.md`, gone: false }))
+        return Promise.resolve({ files, showWith: null, offBranch: false })
       },
     })
-    expect(((await move(module, 'silent')) as { reason: string }).reason).toContain('the Epic overview has 2 edits that are not in the main branch, and Silent mode does not show them: Save them there')
+    expect(((await move(module, 'silent')) as { reason: string }).reason).toContain('7 unsaved edits of Epics are not in the main branch, and Silent mode does not show them: f0.md, f1.md, f2.md, f3.md, f4.md and 2 more. The Epic overview shows them. Save them there')
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
     expect(await move(module, 'full')).toMatchObject({ status: 'moved' })
     expect(asked).toEqual([repo, repo])

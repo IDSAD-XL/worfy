@@ -54,6 +54,7 @@ import { projectLayouts, type LayoutCache } from '../workflow/folder'
 import { resolveSource, runGit } from '../workflow/main-ref'
 import { DEFAULT_MCP_SERVERS, HarnessScriptStartError, MCP_ALLOWED_FIELD, scriptFailureDetail, type ProfileRun } from '../workflow/profile'
 import type { WorkflowHub } from '../workflow/watch'
+import type { EditsNotInMain } from './epic-edit'
 import { defineHandler, type HandlerModule } from './index'
 import { PROFILE_SET_BUSY, PROFILE_SET_CONFLICT, profileSetRunner, type ProfileSetRunner } from './pipeline'
 
@@ -280,8 +281,8 @@ export interface ProfileEditHandlersOptions {
   profileMove?: ProfileSetRunner
   /** The live Sessions of the app (the Session registry's list); the app's when absent. */
   sessions?: () => Promise<readonly MoveSession[]>
-  /** How many edits of the Epic overview the Project at `root` keeps that its main branch does not have; the app's when absent. */
-  unsavedEdits?: (root: string) => Promise<number>
+  /** The edits of the Epic overview the Project at `root` keeps that its main branch does not carry; the app's when absent. */
+  unsavedEdits?: (root: string) => Promise<EditsNotInMain>
   /** Closes worfy's watches of the Project at `root` for a move; the returned function watches it again. The app's when absent. */
   holdWatches?: (root: string) => Promise<() => Promise<void>>
   /** The layouts of the Projects: how many repositories one has, and the entry a move makes stale. The app's cache when absent. */
@@ -309,11 +310,26 @@ const projectIdsAt = (root: string): string[] =>
     .filter((project) => realpathOrSelf(resolve(project.path)) === realpathOrSelf(resolve(root)))
     .map((project) => project.id)
 
-/** The edits of the Epic overview kept for the Project at `root` that main does not have (src/main/ipc/epic.ts). */
-async function appUnsavedEdits(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<number> {
-  const { countEditsNotInMain } = await import('./epic')
-  const counts = await Promise.all(projectIdsAt(root).map((id) => countEditsNotInMain(root, (at) => layouts.get(at), projectStore().dataDir(id))))
-  return counts.reduce((sum, count) => sum + count, 0)
+/** The edits of the Epic overview kept for the Project at `root` that main does not carry (src/main/ipc/epic-edit.ts). */
+async function appUnsavedEdits(root: string, layouts: Pick<LayoutCache, 'get'>): Promise<EditsNotInMain> {
+  const { editsNotInMain } = await import('./epic-edit')
+  const found = await Promise.all(projectIdsAt(root).map((id) => editsNotInMain(root, (at) => layouts.get(at), projectStore().dataDir(id))))
+  // The ids are of one repository, so what shows the edits is the same for each that has some.
+  const first = found.find((each) => each.files.length > 0)
+  return { files: found.flatMap((each) => each.files), showWith: first?.showWith ?? null, offBranch: first?.offBranch ?? false }
+}
+
+/** Why unsaved edits refuse the move, with what the Epic overview offers for them and how to see them there. */
+function unsavedReason({ files, showWith, offBranch }: EditsNotInMain): string {
+  const it = files.length === 1 ? 'it' : 'them'
+  const what = files.length === 1 ? '1 unsaved edit of an Epic is' : `${files.length} unsaved edits of Epics are`
+  const names = files.slice(0, 5).map((file) => file.path).join(', ') + (files.length > 5 ? ` and ${files.length - 5} more` : '')
+  const gone = files.filter((file) => file.gone).length
+  const save = `Save ${it} there and wait for the merge, or Undo ${it}`
+  const act = gone === files.length ? 'Press Discard edit there' : gone > 0 ? `${save} (Discard edit where main no longer has the file)` : save
+  const see = showWith === null ? 'The Epic overview shows' : `Run ${showWith} in the repository: the Epic overview then shows`
+  const back = offBranch ? 'check your branch out again and ' : ''
+  return `${what} not in the main branch, and Silent mode does not show ${it}: ${names}. ${see} ${it}. ${act}, then ${back}move the files`
 }
 
 /**
@@ -447,9 +463,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       }
       if (to === 'silent') {
         const unsaved = await unsavedEdits(checked)
-        if (unsaved > 0) {
-          return { status: 'refused', reason: `the Epic overview has ${unsaved === 1 ? '1 edit that is' : `${unsaved} edits that are`} not in the main branch, and Silent mode does not show ${unsaved === 1 ? 'it' : 'them'}: Save ${unsaved === 1 ? 'it' : 'them'} there and wait for the merge, or Discard, then move the files` }
-        }
+        if (unsaved.files.length > 0) return { status: 'refused', reason: unsavedReason(unsaved) }
       }
       const watchAgain = await holdWatches(checked)
       let run: ProfileRun

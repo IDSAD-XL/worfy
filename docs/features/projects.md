@@ -66,9 +66,12 @@ The move is refused before anything is written, with the reason in the form's fo
   ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)): `origin/HEAD`, else `origin/<main>`, or the local main with
   `local-green`. The move takes the files of the folder, so a Ticket changed, added or deleted in main would come back as
   it was or drop out of the list. The reason names main, the number of such files, the first five and the command that
-  brings main into the folder. Work of the folder's own branch that is not merged yet stops nothing, and neither does a
+  brings main into the folder, also into a branch with commits of its own (`git pull --no-rebase origin <main>`, or
+  `git merge <main>`). Work of the folder's own branch that is not merged yet stops nothing, and neither does a
   branch merged by squash, continued after it or not. A file main changed and then took back does, while the folder still
-  has the version main left. Without a common commit every difference stops the move, and without such a main branch
+  has the version main left. When that version came from a commit of the folder's own branch, merged by squash, the pull
+  keeps it, since git sees no change of main there, and the next move takes it: for main's version run
+  `git checkout origin/<main> -- <file>` and commit before the move. Without a common commit every difference stops the move, and without such a main branch
   nothing is compared. The move fetches nothing: main is as the last fetch left it;
 - a file of the move already exists at its new place;
 - a PR of a Ticket's branch is open, or gh cannot tell. A Ticket's branch is its `Branch:` line or the Profile's
@@ -78,10 +81,13 @@ The move is refused before anything is written, with the reason in the form's fo
 - a Session of the Project in worfy is starting, busy or waiting for a permission, or its turn ended and a background
   task of it (a background Subagent, a command) still runs. An idle Session without one does not stop the move;
 - to Silent mode, the [Epic overview](epic-overview.md) keeps unsaved edits that main does not have, sent with **Save**
-  and not merged yet included: Silent mode shows none of them. The reason gives their number; **Save** them and wait for
-  the merge, or **Discard** them. The move never deletes them. Where the folder is read in place of main (main does not
-  resolve, or `local-green` with the folder on main or a Ticket's branch) an edit counts unless the file in the folder has
-  its text, and the overview shows it again once worfy reads main.
+  and not merged yet included: Silent mode shows none of them. An edit main had after the version it was made on and
+  changed since is merged and does not count. The reason gives their number and the first five files: **Save** them and
+  wait for the merge, or **Undo** them; an edit whose file main no longer has shows **Discard edit** instead. The move
+  never deletes them. While the folder is read in place of main the overview shows no such edit, so the reason first names
+  the command that brings them back: `git checkout --detach` with `local-green` and the folder on main or a Ticket's
+  branch (check the branch out again before the move), `git fetch origin` or `git branch <main> origin/<main>` when no
+  main branch is found. There an edit the checked-out commit has does not count either.
 
 worfy checks the last two before it calls the script, so `profile-set --move` from a terminal does not know them.
 

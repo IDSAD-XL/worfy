@@ -323,26 +323,6 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
   }
 }
 
-/**
- * How many edits of the Epic overview are kept in `dataDir` and not in the main branch of the Project at `root` yet
- * (Full mode): the ones a move to Silent mode would take out of sight (src/main/ipc/profile-edit.ts), an edit whose file
- * left the Tickets root included. Where the folder is read in place of main, an edit is compared with the file in it.
- */
-export async function countEditsNotInMain(root: string, layout: EpicDeps['layout'], dataDir: string): Promise<number> {
-  const { edits } = readEpicEdits(dataDir)
-  if (edits.length === 0) return 0
-  const { ref, layout: read } = await readingOf(root, { layout, model: () => Promise.resolve(null) })
-  if (read.mode === 'silent') return 0
-  if (ref === null) {
-    // Git may have written the file with CRLF, and an edit holds main's bytes.
-    const lines = (text: string | null): string | undefined => text?.replaceAll('\r\n', '\n')
-    const onDisk = await Promise.all(edits.map((edit) => readFile(edit.path, 'utf8').catch(() => null)))
-    return edits.filter((edit, index) => lines(edit.text) !== lines(onDisk[index]!)).length
-  }
-  const mains = await mainFiles(ref, edits.map((edit) => edit.repoPath), undefined)
-  return edits.filter((edit) => mains.get(edit.repoPath)?.text !== edit.text).length
-}
-
 export const notInMain = (path: string): string => `${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`
 
 /** A file of main: its text and its blob. */
