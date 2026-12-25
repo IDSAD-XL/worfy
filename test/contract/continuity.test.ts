@@ -1153,6 +1153,18 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(again.heldProjects()).toEqual([])
   })
 
+  it('the Orchestrator opens on another session at the lift: no message, and its queue comes back held at once, not at the next occasion (worfy-polish ticket 447)', async () => {
+    writeRecords([{ ...RECORD, nodeId: 'orch', kind: 'orchestrator', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }])
+    writeTranscript([said('go on', 3)])
+    const { state, deps } = pause()
+    const made = continuity(app('interrupt'), { ...deps, replaced: () => state.opened > 0 })
+    await made.run()
+    state.paused = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'interrupted', reason: 'the Orchestrator runs another session now' }])
+    expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+    expect(made.heldProjects()).toEqual([])
+  })
+
   it('the queue of an Orchestrator a person worked in waits while a Run owns it, and while the Orchestrator does not open; nothing of it is lost', async () => {
     writeRecords([{ ...RECORD, nodeId: 'orch', kind: 'orchestrator', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }])
     writeTranscript([said('go on', 3)])

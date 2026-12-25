@@ -76,7 +76,7 @@ afterEach(async () => {
 function harness(
   kind: StubKind | ((n: number, request: QueryRequest) => StubKind),
   exitWaitMs: number,
-  options: { script?: string; releases?: FakeReleases; modeChange?: (mode: string) => Promise<void> } = {},
+  options: { script?: string; releases?: FakeReleases; modeChange?: (mode: string) => Promise<void>; returnGraceMs?: number } = {},
 ) {
   const calls: FakeCall[] = []
   const requests: QueryRequest[] = []
@@ -102,6 +102,7 @@ function harness(
     broadcast: () => undefined,
     publish: (view) => views.push(view),
     exitWaitMs,
+    ...(options.returnGraceMs === undefined ? {} : { returnGraceMs: options.returnGraceMs }),
   })
   const view = (): OrchestratorView => {
     const last = views.at(-1)
@@ -301,7 +302,8 @@ describe('going attended while a turn runs gives the Session back as it runs, wi
     expect(h.stub.order()).toEqual(order)
     expect(h.requests.map((request) => request.unattended)).toEqual([false, true])
 
-    session.send('list the build folder')
+    // worfy's own message stays in this process; a person's goes to a new one (session-given-back.test.ts).
+    session.send('list the build folder', [], { own: true })
     await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
     const asked = events.flatMap((event) => (event.type === 'permission_request' ? [event] : []))
     expect(asked).toMatchObject([{ toolName: 'Bash', input: { command: 'ls build' } }])
@@ -332,6 +334,27 @@ describe('going attended while a turn runs gives the Session back as it runs, wi
     await vi.waitFor(() => expect(h.requests.map((request) => request.unattended)).toEqual([false, true, false]))
     await vi.waitFor(() => expect(h.orchestrators.isUnattended(PROJECT)).toBe(false))
     expect(h.registry.get(h.view().sessionId ?? '')).not.toBe(session)
+  })
+
+  it('closed while it waits for its background tasks (a change of the account): nothing starts again once the grace time is over (worfy-polish ticket 447)', async () => {
+    const lines = readFileSync(join(scratch, 'scripts', 'turn.jsonl'), 'utf8').trim().split('\n')
+    const tasks = JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'the dev server' }], session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000002003' })
+    writeFileSync(join(scratch, 'scripts', 'server.jsonl'), [...lines.slice(0, 2), tasks, ...lines.slice(2)].join('\n'))
+    const h = harness('exit-at-once', 300, { script: 'server', returnGraceMs: 20 })
+    await h.opened()
+    await h.orchestrators.setUnattended(PROJECT, true)
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    const session = h.orchestrators.liveSession(PROJECT)!
+    session.send('Wave 1')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    await h.orchestrators.setUnattended(PROJECT, false, undefined, { waitForWork: true })
+    const starts = h.requests.length
+
+    session.close()
+    await new Promise((done) => setTimeout(done, 100))
+    expect(h.requests).toHaveLength(starts)
+    expect(h.orchestrators.liveSession(PROJECT)).toBeNull()
   })
 
   it('the agent refuses the change of mode: the Session stays unattended and in bypassPermissions until the turn has ended, then starts again attended', async () => {
@@ -367,6 +390,25 @@ describe('going attended while a turn runs gives the Session back as it runs, wi
     await back
     await vi.waitFor(() => expect(h.requests.map((request) => request.unattended)).toEqual([false, true, false]))
     await vi.waitFor(() => expect(h.orchestrators.isUnattended(PROJECT)).toBe(false))
+  })
+
+  it('closed while the change of mode is tried: the refusal that comes then starts no Session (worfy-polish ticket 447)', async () => {
+    let refuse: ((error: Error) => void) | null = null
+    const { h, session } = await inTurn({
+      modeChange: () =>
+        new Promise<void>((_resolve, reject) => {
+          refuse = reject
+        }),
+    })
+    const back = h.orchestrators.setUnattended(PROJECT, false)
+    await vi.waitFor(() => expect(refuse).not.toBeNull())
+    const starts = h.requests.length
+    session.close()
+    refuse!(new Error('the Session is closed'))
+    await expect(back).resolves.toBeNull()
+    await new Promise((done) => setTimeout(done, 100))
+    expect(h.requests).toHaveLength(starts)
+    expect(h.orchestrators.liveSession(PROJECT)).toBeNull()
   })
 
   it('becomeAttended of a Session that is attended already, or closed, changes nothing', async () => {
@@ -486,7 +528,8 @@ describe('a Codex Orchestrator given back as its turn runs (worfy-autopilot-queu
 
     await session.interrupt()
     await vi.waitFor(() => expect(session.state).toBe('idle'), CODEX_WAIT)
-    session.send('go on')
+    // worfy's own message stays in this process; a person's goes to a new one (session-given-back.test.ts).
+    session.send('go on', [], { own: true })
     await vi.waitFor(() => expect(session.state).toBe('needs_permission'), CODEX_WAIT)
     // The same process and thread: no second thread/start, no thread/resume, no third process.
     expect(logs).toHaveLength(2)

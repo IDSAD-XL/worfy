@@ -19,7 +19,8 @@ of `land`. For each PR, in the order of the state file, `land`:
   that changed on a new head waits: verify the new head and write a new state file;
 - needs the `review` mark `success` on the head. A head with no `review` status at all gets the verified
   head's `success` carried over; the new status says `carried from <old sha>`. A `failure`, `error` or
-  `pending` review on the head is a reviewer's verdict and is never overwritten;
+  `pending` review on the head is a reviewer's verdict and is never overwritten. A PR that changes nothing
+  outside the tickets root has no diff to compare, so its new head needs a review of its own;
 - needs each Check mark the state file lists for the PR (`check/<name>`) `success` or `skipped` on the
   head. These marks are never carried: a new head needs its own;
 - with `F code_stories.pr` `on`, needs the Code story of a ticket's PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md`,
@@ -54,7 +55,9 @@ of `land`. For each PR, in the order of the state file, `land`:
   times 10 s apart; `CONFLICTING` or `DIRTY` — the PR waits with `conflict: rebase`, `land` does not
   rebase it (the implementer does, after the status block above); `BEHIND` without a conflict is no reason
   to wait — the PR merges as it is; reads the final check and the marks again (the lock may have taken
-  long), and the main branch; then `gh pr merge <N> --squash --match-head-commit <head>`. When the base branch's protection
+  long), and the main branch; then `gh pr merge <N> --squash --match-head-commit <head>`. A PR GitHub does not
+  show as merged after that (a merge queue) waits as for CI, its ticket still open: `--watch` passes again,
+  and a later run records the merge. When the base branch's protection
   requires an up-to-date branch, GitHub refuses a `BEHIND` merge, and the PR waits with `BEHIND: the base
   branch requires an up-to-date branch, rebase`;
 - goes on to the next PR when one waits: each PR merges on its own head's condition, not only a green
@@ -84,7 +87,9 @@ of `land`. For each PR, in the order of the state file, `land`:
   one is removed) so the fast-forward after the flush is not refused. The flush writes them before the
   done marks, merged with what the main branch has there by then, in the same documents PR. A file
   outside the tickets root (an ADR, `docs/`, the state file) is refused with exit 1 — it goes by a PR of
-  its own. **An edit the next merge or dispatch needs on the main branch** — the trail of a ticket before
+  its own. A file saved again while the command queues it is refused with exit 1 too, nothing queued and no
+  file touched: run the command again. A message that says the edit is queued all the same names what is
+  left to do. **An edit the next merge or dispatch needs on the main branch** — the trail of a ticket before
   its claim, a `ticket block` that `epic-status` must show — takes `--docs now` (with `--watch`, in the
   background as above): queued and flushed in the same run, with whatever else the queue holds. **A new
   file** (a new ticket or spec, a picture) takes `--docs now` too, and without it is refused with exit 1:

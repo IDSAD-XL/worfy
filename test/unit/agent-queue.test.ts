@@ -72,6 +72,33 @@ describe('MessageQueue', () => {
     expect(queue.take()?.text).toBe('later')
   })
 
+  it('a message that goes by itself passes the held ones, which stay held; a hold of the queue takes it in', () => {
+    const queue = new MessageQueue(() => {})
+    const goes = (text: string) => queue.add(text, [], undefined, false, undefined, true)
+    const held = queue.add('held')
+    queue.pause()
+    goes('one')
+    const two = goes('two')
+    expect(queue.heldIds()).toEqual(new Set([held.id]))
+    expect(queue.take()?.text).toBe('one')
+    expect(queue.snapshot()).toEqual({ items: [held, two], paused: true })
+    queue.pause()
+    expect(queue.first).toBeUndefined()
+    // One taken back, or over, from another queue is no such message any more, whatever it was there.
+    queue.adopt({ items: [{ id: 'back', text: 'back', attachments: [], goes: true }], paused: true }, queue.heldIds())
+    expect(queue.first).toBeUndefined()
+    expect(queue.snapshot().items.map((item) => item.text)).toEqual(['held', 'two', 'back'])
+  })
+
+  it('nothing is held once the held messages are gone, though one that goes by itself waits still', () => {
+    const queue = new MessageQueue(() => {})
+    const held = queue.add('held')
+    queue.pause()
+    queue.add('goes', [], undefined, false, undefined, true)
+    queue.remove(held.id)
+    expect(queue.snapshot()).toMatchObject({ items: [{ text: 'goes' }], paused: false })
+  })
+
   it('gives every message its own id, even for the same text', () => {
     const queue = new MessageQueue(() => {})
     expect(queue.add('same').id).not.toBe(queue.add('same').id)

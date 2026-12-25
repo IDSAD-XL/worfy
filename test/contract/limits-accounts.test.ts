@@ -80,9 +80,9 @@ function fakeQuery(messages: unknown[]): QueryHandle {
 }
 
 /** Plays `messages` through a Session started in `cwd` of the observed factory. */
-async function play(limits: LimitsByAccount, cwd: string, messages: unknown[]): Promise<void> {
+async function play(limits: LimitsByAccount, cwd: string, messages: unknown[], account?: string): Promise<void> {
   const accountOf = (folder: string): string | null => (folder.startsWith('/work/') ? WORK : null)
-  const handle = await limits.observe(async () => fakeQuery(messages), accountOf)({ cwd } as QueryRequest)
+  const handle = await limits.observe(async () => fakeQuery(messages), accountOf)({ cwd, account } as QueryRequest)
   for await (const message of handle) void message
 }
 
@@ -104,6 +104,16 @@ describe('the Limits of two Claude accounts', () => {
     const again = limitsByAccount()
     expect(again.of(WORK).snapshot().windows.five_hour?.resetsAt).toBe(RESET_WORK)
     expect(again.of(null).snapshot().windows.five_hour?.resetsAt).toBe(RESET_FIRST)
+  })
+
+  it('a Session goes on under the account it was started under: its events are of that one, whatever its Project names by then (worfy-polish ticket 447)', async () => {
+    const limits = limitsByAccount()
+    await play(limits, '/work/repo', [rejected(RESET_FIRST)], 'claude-first')
+    expect(limits.of('claude-first').snapshot().windows.five_hour?.resetsAt).toBe(RESET_FIRST)
+    expect(limits.of(WORK).snapshot().windows.five_hour).toBeUndefined()
+    await play(limits, '/personal/repo', [rejected(RESET_WORK)], WORK)
+    expect(limits.of(WORK).snapshot().windows.five_hour?.resetsAt).toBe(RESET_WORK)
+    expect(limits.of('claude-first').snapshot().windows.five_hour?.resetsAt).toBe(RESET_FIRST)
   })
 
   it('show a row per account with its label, and never an e-mail', async () => {

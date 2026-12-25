@@ -43,7 +43,7 @@ like the rest of the queue. Otherwise nobody can tell whether the agent took it,
 goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
 Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
 start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. Its queue, without
+appears only after a restart into an Update that runs now, not after one that failed to install. A Session that an Autopilot run owns is left to the run. Its queue, without
 what the run itself had put there, comes back, held, once no run owns the Orchestrator. So does the queue that **Start
 now** put aside for the time of the run, before it, as those messages are older; worfy's own messages in that one do not
 come back. In a message of any queue a value opened with "Send as is" comes back as its placeholder. A Session that a scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
@@ -100,7 +100,9 @@ Autopilot run, began another session meanwhile; with a run, once the run is over
 only logged, and gets its queue back, held. One that did not open and had no queue is tried again at the next start of
 worfy. While it cannot (it does not open, another program runs its session, an Autopilot run has it) the queue waits in
 `live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. One whose agent had not
-named its session yet gets its queue back, held, and no message.
+named its session yet gets its queue back, held, and no message. The same holds for an Orchestrator that opens on a new session because its
+Project names another Vendor or [account](projects.md) than before the restart: the message and the queue belong to the
+session before it, also when the pause of the Project is lifted.
 
 In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
 waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the
@@ -277,7 +279,8 @@ is removed or the file is there again.
 **Queue.** A message sent during a turn waits in a queue in main. The hint beside the send button says "Return to queue"
 then. Messages go one per turn, each after the `result` of the previous turn. The chip "N queued" opens the list, where ×
 removes a message; Esc or a click elsewhere closes the list. An Interrupt or a crash holds the queue: the list title changes to "Held after Interrupt", and nothing
-goes until "Send queued". When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
+goes until "Send queued". One message goes all the same: yours to a run you took over, when it waits for the report of a
+background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 

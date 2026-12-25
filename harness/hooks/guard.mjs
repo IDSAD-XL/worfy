@@ -77,7 +77,7 @@ const SILENT_CHECK = process.env.CLAUDE_SILENT_CHECK_BIN || path.join(BIN, "sile
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
 const require = createRequire(import.meta.url)
 // The protected areas of section 5: the same list as the hard-deny areas of worfy's approval policy.
-const { protectedAreas, withRealPaths, openPlaces, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
+const { protectedAreas, withRealPaths, openPlaces, projectFolders, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 
 let raw = ""
 process.stdin.setEncoding("utf8")
@@ -1990,7 +1990,9 @@ try {
 //   - a write or a removal in a protected area (lib/protected-areas.cjs: the secrets and settings of the home folder,
 //     %APPDATA%, worfy's data folder, the Harness home), as the path is named and through the links of its nearest
 //     existing folder; a removal of a folder above one too. Not a read: agents read the rules of the Harness there. Open
-//     stay the memory and the plans of Claude Code, the Cards folders and the Session's own TMPDIR (openPlaces);
+//     stay the memory and the plans of Claude Code, the Cards folders and the Session's own TMPDIR (openPlaces), and, of
+//     ~/Library alone, the Project the Session works in with its worktrees when it lies in a cloud folder
+//     (projectFolders);
 //   - a direct write into .git/hooks/ or .git/config of any repository (a git command goes as before);
 //   - os-settings: a program that changes the settings of the OS or of an app (sudo, launchctl, defaults write…);
 //   - run-download: what curl or wget downloads, run by a shell or an interpreter.
@@ -2143,13 +2145,20 @@ function protectedSection() {
     const named = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
     const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
     const open = openPlaces(areas, { env: process.env, platform, realOf: (p) => realTarget(p).real })
+    const realOf = (p) => realTarget(p).real
+    // The Project the Session works in, read once and only when a target lies in ~/Library. Claude Code names the folder its
+    // Session started in, which a `cd` of the agent does not move; Codex gives that folder as the input's cwd.
+    let ownFolders = null
+    const project = () => (ownFolders ??= projectFolders((!codex && process.env.CLAUDE_PROJECT_DIR) || cwdOf(), areas, { platform, realOf }))
     const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
     const targets = bash ? shellTargets(cmd) : callTargets()
     for (const t of targets) {
         // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
         const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
-            const area = areaOf(p, areas, open, { platform, folder: t.folder === true })
+            const at = { platform, folder: t.folder === true }
+            let area = areaOf(p, areas, open, at)
+            if (area?.id === "library") area = areaOf(p, areas, open, { ...at, project: project() })
             if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
             if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
         }

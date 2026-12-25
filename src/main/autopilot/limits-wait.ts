@@ -222,12 +222,21 @@ export class LimitsWait {
 
   /**
    * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window,
-   * whether it is far, and whether it is for a passing 429. wait() goes on with it. Its clock starts at the next refusal.
+   * whether it is far, and whether it is for a passing 429. wait() goes on with it. Its clock goes on from `since`; without
+   * it, it starts at the next refusal.
    */
-  restore(window: string | null, far: boolean, rateLimited = false): void {
+  restore(window: string | null, far: boolean, rateLimited = false, since: number | null = null): void {
     this.windowValue = window
     this.farValue = far
     this.rateLimitedValue = rateLimited
+    if (since === null) return
+    this.since = since
+    this.refusedBy = { limits: !rateLimited, api: rateLimited }
+  }
+
+  /** When the current wait began: its first refusal, in ms; null when none goes on. */
+  get began(): number | null {
+    return this.since
   }
 
   /**

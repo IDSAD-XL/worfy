@@ -572,7 +572,8 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   `~/Library`, `%APPDATA%`, worfy's data folder and the Harness home; also a direct write into `.git/hooks/` or
   `.git/config`, a command that changes the settings of the OS, and a downloaded script piped into a shell. A Session no
   person is at and every Codex Session get a refusal; a manual Claude Code Session gets a question to the person. Reads
-  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open.
+  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open; so does
+  the Session's own Project with its worktrees when it is kept in a cloud folder of `~/Library` (iCloud Drive, Dropbox).
 - **Merge only through `land`.** An agent's `gh pr merge <N>` goes on only when `land --check <N>` answers ready;
   `--admin`, `--auto`, a merge through the API, a push into the main branch, a force push without a lease and the
   commit statuses `review`, `check/*` and `deploy` are refused to every agent Session. A Subagent's `ticket mark` and

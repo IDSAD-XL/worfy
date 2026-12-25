@@ -809,6 +809,17 @@ describe('Masking time on long lines', () => {
     ['curl commands of a diff', '+curl -u a '],
     ['escaped JSON values', '\\\\\\"token\\\\\\":\\\\\\"a\\\\\\",'],
     ['passwords in inline code', '`curl -u a:hunter2` '],
+    ['lines of an .env file with marks', 'A_TOKEN=x9);|\n'],
+    ['a value of marks', 'A_TOKEN=);|'],
+    ['quotes after a value', 'A_TOKEN=x\'"'],
+    ['references after each other', 'A_TOKEN=$a%s;'],
+    ['calls cut by a space', 'A_TOKEN=a.b(c '],
+    ['names with a type', 'token: String | '],
+    ['types with no value', 'token: A<A<A'],
+    ['defines', "define('A_TOKEN', '\\'"],
+    ['private key headers', `-----BEGIN ${'PRIV'}ATE KEY-----\\n`],
+    ['private key headers with a prefixed body', `-----BEGIN ${'PRIV'}ATE KEY-----\n2-${'MIIEvQ'.repeat(8)}\n`],
+    ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]
@@ -818,6 +829,31 @@ describe('Masking time on long lines', () => {
       for (let i = 0; i < PARTS; i++) mask(part)
     })
     expect(cpuTime(() => mask(whole)) / parts).toBeLessThan(LINEAR_AT_MOST)
+  })
+
+  // One value, one key or one name goes on over the whole megabyte: the unit follows its start once.
+  it.each([
+    ['a value of an .env line', 'A_TOKEN=', 'x9);'],
+    ['a value that ends in quotes', 'A_TOKEN=x', '\'"'],
+    ['a value of marks', 'A_TOKEN=x', ';)'],
+    ['a value of references', 'A_TOKEN=', '$a/'],
+    ['a value of printf conversions', 'A_TOKEN=', '%s%'],
+    ['a value of open braces', 'a_token=', '%{'],
+    ['a value of names after commas', 'a_token=x1', ',a.a'],
+    ['a dotted value', 'A_TOKEN=a', '.a'],
+    ['a call', 'A_TOKEN=a(', 'a,'],
+    ['zeros of a printf conversion', 'A_TOKEN=%', '0'],
+    ['zeros after an option', '--token %', '0'],
+    ['a body of a private key', `-----BEGIN ${'PRIV'}ATE KEY-----\n`, `${'MIIEvQ'.repeat(10)}\n`],
+    ['pieces of a private key', `-----BEGIN ${'PRIV'}ATE KEY-----`, `\n2-${'MIIEvQ'.repeat(10)}`],
+    ['escaped slashes after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\\/'],
+    ['a body on one line', `-----BEGIN ${'PRIV'}ATE KEY-----\n`, 'MIIEvQ'],
+    ['empty lines after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\n'],
+    ['backslashes after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----`, '\\'],
+    ['words after a private key header', `-----BEGIN ${'PRIV'}ATE KEY-----\n`, 'a/'],
+  ])('masks a megabyte of %s in time', (_name, head, unit) => {
+    const text = head + unit.repeat(Math.ceil(1_000_000 / unit.length))
+    expect(cpuTime(() => maskText(text, { level: 'secrets' }, new PlaceholderTable()))).toBeLessThan(ms(3000))
   })
 
   it('keeps 200 000 finds of one text apart in linear time', () => {

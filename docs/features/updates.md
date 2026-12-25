@@ -102,7 +102,7 @@ tries again as "Restart when idle" does, and the end of the 3 hours shows "worfy
 something works again, it is the work that holds the restart, and the end names the Wave. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
 the 3 hours, without a second message. When the install of that build failed (the swap was refused and the old copy
 started again, with the toast "worfy was not updated to <version>: <reason>"), the wait ends at once: worfy does not
-try again by itself. Turning the switch off ends the wait: turned on again, it begins anew. That, the build going (installed, set aside or replaced by a newer one) and the
+try again by itself, and the Orchestrators told go on with their Epics, as below. Turning the switch off ends the wait, and the Orchestrators told go on in the same way: turned on again, it begins anew. That, the build going (installed, set aside or replaced by a newer one) and the
 end of the 3 hours drop only the "Restart when idle" the wait itself asked for. A "Restart when idle" the owner pressed,
 before the build was ready or during the wait, stays and restarts at the next quiet. "Restart now" pressed during the
 wait restarts as always, and counts as the restart at a Wave boundary: the Orchestrators told get their continue after
@@ -115,7 +115,31 @@ get their continue after its restart too, though their Waves have ended. A resta
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
 <epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
 to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session view. It gets this even when it was idle
-before the restart. It goes on by "How to resume a wave" of the skill `epic-wave` and takes the next Wave. The rules of
+before the restart. One that "Restart now" cut off in a turn gets it behind the message about that turn, and not at all when that turn
+does not go on (see [Sessions](sessions.md)). When the install failed, the message says "worfy was not updated to <version>;
+continue <epic>." and that worfy does not try this Update again by itself, and the line says "worfy: not updated to <version> at
+14:05 (Wave boundary), sent "continue <epic>""; the rest is the same. The message "Update <version> is ready" that still waited in the queue of an
+Orchestrator when worfy went down is dropped at the start after, unless worfy still waits to restart into that Update; the
+other messages of the queue stay. An Orchestrator that does not open keeps its message for the next start.
+
+The restart may also not come at all. Then each Orchestrator told gets the same "worfy was not updated to <version>; continue
+<epic>." once, at once or at the next start of worfy, and the wait is over. Only within 3 hours of the message "Update
+<version> is ready": later nothing is sent, at the next start of worfy neither, as worfy may have been closed for days meanwhile. A message
+the pause of a Project holds by then waits on for the lift. This happens when:
+
+- a newer build took the place of the one they were told of, and failed. While the newer build runs nothing is
+  sent, and once it is ready the wait begins anew for it, as above;
+- the build was set aside right before its install, as it was not ahead of the copy that runs. When it is that copy,
+  installed by hand, the message is "worfy updated to <version>; continue <epic>.";
+- the switch was turned off. Once worfy quits for a restart, the switch changes nothing for the Orchestrators told: the start after
+  tells them whether the Update was installed.
+
+In a paused Project the message waits for the lift as well. When the next Update is ready before the lift, the message is
+not sent: the Project joins the wait for that Update, and its Orchestrator goes on after that restart. When worfy starts in the old copy and the restart
+left no result (the power went, or worfy was opened by hand too early), the wait is over too, with the toast "worfy was not updated to
+<version>: <reason>".
+
+After the continue the Orchestrator goes on by "How to resume a wave" of the skill `epic-wave` and takes the next Wave. The rules of
 continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
 continuations come within the hour (see [Sessions](sessions.md)). In a [paused
 Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user

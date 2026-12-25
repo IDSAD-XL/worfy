@@ -659,18 +659,18 @@ export const productWriteDeniedMessage = (path: string): string =>
 /**
  * The guard of a Product Session in `cwd` whose folder is `productFolder` (null: unknown, every write
  * refused). A write outside the folder and outside the Project's list (`writes`, worfy-polish ticket 82)
- * is put to the person: «Allow once» lets it through, «Always allow in <folder>» adds the folder to the
- * list first, «Deny» refuses it with productWriteDeniedMessage. With no one to ask, the refusal stands
+ * is put to the person: «Allow once» lets it through, «Always allow in <folder>» (not offered for the folder
+ * of the Project or the top of a repository) adds the folder to the list first, «Deny» refuses it with productWriteDeniedMessage. With no one to ask, the refusal stands
  * and says so.
  */
 export function productGuard(productFolder: string | null, cwd: string, platform: NodeJS.Platform, writes?: ProductWrites): ToolUseGuard {
   return async (tool, input, at, call) => {
     const list = writes?.list ?? null
-    const place = { productDir: productFolder, cwd: at ?? cwd, alsoWritable: list?.read() ?? [], closed: writes?.closed ?? [] }
+    const place = { productDir: productFolder, cwd: at ?? cwd, projectDir: cwd, alsoWritable: list?.read() ?? [], closed: writes?.closed ?? [] }
     const decision = productToolDecision(tool, input, place, platform)
     if (decision.allow || decision.ask === undefined) return decision
     const target = decision.ask
-    const answer = writes?.ask === undefined ? 'unattended' : await writes.ask({ toolName: tool, toolUseId: call.toolUseId, input, target, alwaysOffered: list !== null, agent: call.agent ?? null, signal: call.signal })
+    const answer = writes?.ask === undefined ? 'unattended' : await writes.ask({ toolName: tool, toolUseId: call.toolUseId, input, target, alwaysOffered: list !== null && target.onceOnly !== true, agent: call.agent ?? null, signal: call.signal })
     switch (answer) {
       case 'always':
         // The person allowed this write whether or not the list could be saved: a list that failed asks next time.

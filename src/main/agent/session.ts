@@ -76,7 +76,14 @@
 // (SessionLaunch.approval, worfy-auto-approve ticket 04), and each decision is an `auto_approval` event.
 // A stopped run gives such a Session back to a person as it runs (becomeAttended, worfy-autopilot-queue
 // ticket 08): the same process goes on in the Node's own permission setting, its background tasks live,
-// and the driver asks the person from the next permission request on.
+// and the driver asks the person from the next permission request on. The variables of the run stay in its environment,
+// and the guard of the Harness reads there that no person is present (WORFY_UNATTENDED, WORFY_SCHEDULED_RUN). So the
+// first message of a person after the give-back goes to a new process without them, which resumes the same conversation
+// (renewed(), worfy-polish ticket 442). Live background tasks keep the old process: it answers until they end, and the
+// chat says so once. A task that has just ended has a report, with which the agent starts a turn by itself: the message
+// waits in the queue until that turn is over, or REPORT_WAIT_MS when none begins (awaitsReport()); messages held there
+// stay held, and it goes past them. The give-back alone, and a message of worfy's own, replace nothing; one a person let
+// go with "Send queued" is theirs.
 //
 // Stop in Autopilot halts the Orchestrator's Session before the Orchestrator is given back
 // (halt(), worfy-week ticket 17, ADR-0050): the queue is held, open requests are refused, and a
@@ -147,6 +154,7 @@ import {
 } from '../../shared/agent/settings'
 import type { SessionAccount } from '../../shared/vendors/account'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/vendors/capabilities'
+import type { VendorId } from '../../shared/vendors/vendor'
 import type { VendorDriver } from '../vendors/driver'
 import type { AgentProcess, RefusalDetails, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../vendors/session'
 import { isWorfyOwnServer, sameMcpRows, type McpServerAction, type McpServerRow } from '../../shared/agent/mcp-status'
@@ -266,6 +274,20 @@ const inTurn = (state: SessionState): boolean => state === 'busy' || state === '
 /** Why «Move to background» moved nothing (Session.moveToBackground, worfy-polish ticket 205). */
 export const NOTHING_TO_MOVE = 'Nothing to move: no such command runs in the foreground any more'
 export const CANNOT_MOVE = 'The agent of this Session cannot move a command to the background'
+/** What the variables of a run keep its agent from, once a person is there, by Vendor: what the guard of the Harness does with them. */
+const RUN_LIMITS: Record<VendorId, string> = {
+  claude: 'a change in a protected area is refused without asking you',
+  codex: 'a scheduled run writes nothing to GitHub, so it does not push',
+}
+/** What the chat says when a person writes to a run they took over whose old process has to stay (Session.renewed): `tasks` live, or a Subagent asks. */
+export const limitsStay = (vendor: VendorId, tasks: boolean): string =>
+  `worfy: ${tasks ? 'background tasks of the run are still working' : 'a Subagent of the run still waits for your answer'}, so its agent goes on with the limits of a run without a person: ${RUN_LIMITS[vendor]}. The limits end with your first message after that.`
+/** How long a person's message waits for the turn an ended background task's report starts: as the give-back of an Orchestrator (RETURN_GRACE_MS). */
+export const REPORT_WAIT_MS = 30_000
+/** What the chat says meanwhile (Session.awaitsReport). */
+export const REPORT_COMING = 'worfy: a background task of the run has just ended. Your message waits in the queue until the agent has answered its report, or 30 seconds when no report comes.'
+/** The same, when messages are held in the queue. */
+export const REPORT_COMING_PAST_HELD = `${REPORT_COMING} It goes by itself then; the messages held before it stay held.`
 /** The longest refusal of the agent's own shown, in characters. */
 const REFUSAL_TEXT = 200
 
@@ -390,6 +412,8 @@ export class Session {
      * Null: the agent gets no Habits.
      */
     private readonly habitsOf: SessionHabits | null = null,
+    /** Whose agent runs the Session. */
+    private readonly vendor: VendorId = 'claude',
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -578,10 +602,19 @@ export class Session {
     // Behind what already waits for a process that starts: that goes first, once the process is up.
     const behind = this.stateValue === 'starting' && this.queue.first !== undefined
     if (inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding) {
-      this.queue.add(text, attachments, masking, own, run)
+      // Written behind one that goes past the held messages, it goes after that one.
+      this.queue.add(text, attachments, masking, own, run, this.queue.paused && this.queue.first !== undefined)
       return 'queued'
     }
-    this.deliver({ text, attachments, masking, own, run }, this.queue.ids())
+    const message = { text, attachments, masking, own, run }
+    // Behind a message that waits for a report too. Its wait may be over by the clock and the timer late, as after a sleep of the computer.
+    const waits = this.queue.first !== undefined
+    if (waits || this.awaitsReport(message)) {
+      this.queue.add(text, attachments, masking, own, run, true)
+      if (waits) this.next()
+      return 'queued'
+    }
+    this.deliver(message, this.queue.heldIds())
     return 'sent'
   }
 
@@ -901,7 +934,8 @@ export class Session {
    * permission setting through setPermissionPreset: Claude Code's setPermissionMode at once, Codex from its next
    * turn/start), and for every process started later. The process, its background tasks, a running turn and the
    * queue stay; the driver asks the person each permission request from then on (SessionStart.unattended). The run's
-   * approval policy and environment are no longer given to a later process. Rejects when the handle refuses a
+   * approval policy and environment are no longer given to a later process, and a person's next message starts one
+   * (deliver, renewed). Rejects when the handle refuses a
    * change: the Session stays unattended and the caller decides. What the handle took before its refusal stays on the
    * live process (pushSettings goes model, then permission mode, then effort): a refused effort leaves it in the Node's
    * mode, still unattended, until the process is started again. Resolves at once for an attended Session.
@@ -1226,11 +1260,7 @@ export class Session {
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
-    try {
-      handle.close()
-    } catch (error) {
-      console.warn(`[agent] closing ${this.current} failed`, error)
-    }
+    this.closeHandle(handle)
     this.permissions.cancelAll()
     // Closing ends the process, and its background tasks with it.
     this.resetTasks()
@@ -1264,13 +1294,89 @@ export class Session {
   private deliver(message: MaskedOutgoing, after: ReadonlySet<string> = new Set()): void {
     const { text, attachments } = message
     this.sentAfter = after
-    if (this.stateValue === 'error' || this.run === null) void this.begin()
+    if (this.stateValue === 'error' || this.run === null || this.renewed(this.run, message)) void this.begin()
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
     this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
     this.turnBegins()
+  }
+
+  /**
+   * Whether the process of `run` has the variables of a run a person took over since (becomeAttended), and `message` is a
+   * person's: written by them, or let go by them with "Send queued".
+   */
+  private outlivesItsRun(run: Run, message: Pick<MaskedOutgoing, 'own' | 'asked'>): boolean {
+    return run.unattended && !this.launch.unattended && (message.own !== true || message.asked === true)
+  }
+
+  /** Whether the old process has to stay for what works in it: closing it would end that (ADR-0029). */
+  private workLives(): boolean {
+    return this.liveTaskList.length > 0 || this.permissions.pending > 0
+  }
+
+  /**
+   * Whether `message`, which would replace the process of a run (renewed), waits in the queue for the reports of the
+   * background tasks that ended: Claude Code keeps them in a queue of its own and starts a turn with each, which would go
+   * with the process. The end of the last of these turns sends the message (onEvent), or the end of REPORT_WAIT_MS when no
+   * turn begins, as for a task whose output the agent read in the turn it ended in. The chat says so once per wait.
+   */
+  private awaitsReport(message: Pick<MaskedOutgoing, 'own' | 'asked'>): boolean {
+    const run = this.run
+    const report = run?.report ?? null
+    if (run === null || report === null || run.handle === null || !this.outlivesItsRun(run, message) || this.workLives()) return false
+    const left = Math.min(REPORT_WAIT_MS, report.since + REPORT_WAIT_MS - Date.now())
+    if (left <= 0) {
+      this.dropReport(run)
+      return false
+    }
+    if (!report.told) this.notice(this.queue.paused ? REPORT_COMING_PAST_HELD : REPORT_COMING)
+    report.told = true
+    if (report.timer === null) {
+      report.timer = setTimeout(() => {
+        report.timer = null
+        if (this.run === run && this.stateValue === 'idle') this.next()
+      }, left)
+      // The wait never keeps the app (or a test) running.
+      report.timer.unref?.()
+    }
+    return true
+  }
+
+  private dropReport(run: Run): void {
+    if (run.report?.timer) clearTimeout(run.report.timer)
+    run.report = null
+  }
+
+  /**
+   * Before `message` goes to the process of `run`, between turns: a process of a run that a person took over is closed
+   * for it, and the caller starts the next one, which resumes the same conversation once this one has exited (begin()).
+   * Not while background tasks live or a Subagent's request is open (workLives): the
+   * message goes there, and the chat says so once. Nor while the process is still being started: consume() replaces it.
+   * shortcut: a Subagent of Codex that works on after the turn is no background task worfy knows (background-tasks.ts), so
+   * it ends with the process, as with a Restart. Redo when Codex names its live Subagents.
+   */
+  private renewed(run: Run, message: MaskedOutgoing): boolean {
+    if (run.handle === null || !this.outlivesItsRun(run, message)) return false
+    if (this.workLives()) {
+      if (!run.limitsTold) this.notice(limitsStay(this.vendor, this.liveTaskList.length > 0))
+      run.limitsTold = true
+      return false
+    }
+    this.run = null
+    this.dropReport(run)
+    this.closeHandle(run.handle)
+    this.resetTasks()
+    return true
+  }
+
+  private closeHandle(handle: SessionHandle): void {
+    try {
+      handle.close()
+    } catch (error) {
+      console.warn(`[agent] closing ${this.current} failed`, error)
+    }
   }
 
   /** Gives `message` to the process of `run`; it stays in Run.given until its turn begins. */
@@ -1298,6 +1404,7 @@ export class Session {
    */
   private takeBack(messages: readonly MaskedOutgoing[], held: boolean, after?: ReadonlySet<string>): void {
     this.queue.adopt({ items: messages.map((message) => ({ id: randomUUID(), ...message })), paused: held }, after)
+    if (held && messages.length > 0) this.queue.pause()
   }
 
   /** Puts what waits for a process still being started back into the queue, held, in the order it was sent (worfy-polish ticket 443). */
@@ -1406,8 +1513,10 @@ export class Session {
       this.notice(`worfy: ${refusal}. The queue is held`)
       return
     }
+    // Its end, or the turn's, comes back here.
+    if (first !== undefined && this.awaitsReport(first)) return
     const item = this.queue.take()
-    if (item !== undefined) this.deliver(item)
+    if (item !== undefined) this.deliver(item, this.queue.heldIds())
   }
 
   /** Starts the agent's next process; settles once it has started, or failed to. */
@@ -1416,7 +1525,7 @@ export class Session {
     // fail() emptied it when the process before this one died. The new process reports its own
     // only when they change.
     const settings = this.settings
-    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings, hadTasks: false }
+    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings, hadTasks: false, unattended: this.launch.unattended, limitsTold: false, report: null }
     this.run = run
     this.interrupted = false
     const resume = this.sdkSessionId ?? undefined
@@ -1527,6 +1636,13 @@ export class Session {
         handle.close()
         return
       }
+      // Given back to a person while it was being started: what they wrote meanwhile goes to a process of theirs.
+      if (run.waiting.some((message) => this.outlivesItsRun(run, message))) {
+        this.closeHandle(handle)
+        void this.begin()
+        this.run?.waiting.push(...run.waiting.splice(0))
+        return
+      }
       run.handle = handle
       this.lastHandle = handle
       for (let message = run.waiting.shift(); message !== undefined; message = run.waiting.shift()) this.give(run, handle, message)
@@ -1629,7 +1745,12 @@ export class Session {
   private onEvent(event: AgentEvent): void {
     this.signOfLife(event)
     // The turn of what was given has begun, or the agent answered without one: it does not come back to the queue.
-    if ((event.type === 'init' || event.type === 'result') && this.run !== null) this.run.given = []
+    if ((event.type === 'init' || event.type === 'result') && this.run !== null) {
+      // A turn no message of worfy began: the one of a report. The report of a task that ended in a turn comes after it.
+      if (event.type === 'init' && this.run.given.length === 0 && this.run.report !== null && --this.run.report.due === 0) this.dropReport(this.run)
+      if (event.type === 'result' && this.run.report !== null) this.run.report.since = Date.now()
+      this.run.given = []
+    }
     if (event.type === 'init') this.masker?.turnBegan(this.maskingId(), this.sdkSessionId !== null && this.sdkSessionId !== event.sdkSessionId)
     // Without an `init` before it the agent refused the message (Codex, turn/start), and its model never saw it.
     if (event.type === 'result') this.masker?.turnNeverBegan()
@@ -1715,7 +1836,13 @@ export class Session {
     this.taskFold = fold
     const live = liveTasks(fold)
     if (sameTasks(live, this.liveTaskList)) return
+    const ended = this.liveTaskList.filter((task) => !live.some((other) => other.taskId === task.taskId)).length
     this.liveTaskList = live
+    if (ended > 0 && this.run !== null) {
+      const report = (this.run.report ??= { due: 0, since: 0, timer: null, told: false })
+      report.due += ended
+      report.since = Date.now()
+    }
     if (live.length > 0 && this.run !== null) this.run.hadTasks = true
     this.emit({ type: 'background_tasks', tasks: live.map((task) => ({ ...task })) })
   }

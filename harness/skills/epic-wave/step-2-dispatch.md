@@ -44,7 +44,8 @@ branch. So:
   takes it (a wave takes only `open` tickets, section 1).
 - An open PR: the status commit moves the PR's head at its next push, inside the tickets root
   only. `land` takes such a head and carries the `review` mark over from the verified head (section
-  4, "Merge with land"); CI runs again on it, and `check/<name>` marks are never carried: the
+  4, "Merge with land"), except for a PR that changes ticket files alone: its new head needs a review
+  of its own. CI runs again on it, and `check/<name>` marks are never carried: the
   orchestrator sets them again on the new head (section 4, "Checks before merge").
 - Silent mode (section 0): `ticket block` and `ticket claim` from any directory are enough; the
   status goes straight into the Workflow folder, with no commit.

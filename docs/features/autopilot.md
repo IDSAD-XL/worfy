@@ -443,7 +443,8 @@ The modules of the start from a chat are listed on the
 5. `end` writes `run-stopped` and gives the Orchestrator back through `setUnattended`. With
    a turn or a task alive, a stop of the run's own gives it back as it runs (`giveBackAsItRuns`: `Session.becomeAttended`
    changes the live process to the Node's settings), writes `orchestrator-returned` at once, and `watchReturned` keeps
-   keep-awake and the status line's task count until they end. After Stop autopilot (`waitForWork`), or when that change is
+   keep-awake and the status line's task count until they end. The person's first message after them starts a new process
+   that resumes the conversation without the run's variables ([Schedules](schedules.md#what-a-run-does), "After the run"). After Stop autopilot (`waitForWork`), or when that change is
    refused, the give-back waits until they end, and `linger` follows it for the journal. A Force stop goes through
    `interruptAndGiveBack` instead.
 6. Every new state goes to every window as `autopilot.changed`. A client keeps the state with the highest revision.

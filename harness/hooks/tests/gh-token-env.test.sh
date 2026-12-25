@@ -34,7 +34,8 @@ export PROFILE_LOG
 : >"$GH_LOG"
 
 # gh stub: logs its arguments; `auth token -u <account>` (or --user) prints the marker when the
-# account is in $FAKE_GH_LOGGED_IN, otherwise fails like gh does without a login.
+# account is in $FAKE_GH_LOGGED_IN, otherwise fails like gh does without a login, or with the words of
+# $FAKE_GH_SAYS and the exit code $FAKE_GH_EXIT.
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$GH_LOG"
@@ -42,8 +43,8 @@ if [ "\${1:-}" = auth ] && [ "\${2:-}" = token ] && { [ "\${3:-}" = -u ] || [ "\
     for a in \${FAKE_GH_LOGGED_IN:-}; do
         [ "\$a" = "\${4:-}" ] && { printf '%s\n' $MARK; exit 0; }
     done
-    echo "no oauth token found for github.com account \${4:-}" >&2
-    exit 1
+    printf '%s\n' "\${FAKE_GH_SAYS:-no oauth token found for github.com account \${4:-}}" >&2
+    exit "\${FAKE_GH_EXIT:-1}"
 fi
 exit 1
 EOF
@@ -182,8 +183,8 @@ reset_env
 FAKE_GH_LOGGED_IN="someone-else" run; rc=$?
 common "account without login" "$rc"; unchanged "account without login"
 ctx="$(out_ctx)"
-[[ "$ctx" == *octo-org* && "$ctx" == *"gh auth login"* ]] \
-    && ok "account without login: additionalContext names the account and gh auth login" \
+[[ "$ctx" == *octo-org* && "$ctx" == *"no gh login under it"* && "$ctx" == *"gh auth status"*"gh auth login"* ]] \
+    && ok "account without login: additionalContext names the account, gh auth status and gh auth login" \
     || bad "account without login: stdout: $(head -c 300 "$T/out")"
 [ "$(printf '%s' "$ctx" | wc -l | tr -d ' ')" = 0 ] && ok "account without login: context is one line" \
     || bad "account without login: context has several lines"
@@ -196,8 +197,19 @@ reset_env
 (PATH="$TP/nogh"; unset GH_TOKEN_ENV_GH; run); rc=$?
 common "gh not installed" "$rc"; unchanged "gh not installed"
 ctx="$(out_ctx)"
-[[ "$ctx" == *octo-org* && "$ctx" == *gh* ]] && ok "gh not installed: context names the account and gh" \
+[[ "$ctx" == *octo-org* && "$ctx" == *"gh is not installed"* && "$ctx" != *"gh auth login"* ]] && ok "gh not installed: context names the account and gh, and no sign-in" \
     || bad "gh not installed: stdout: $(head -c 300 "$T/out")"
+
+# 3b. gh fails and does not say that the login is missing (a config it cannot read, an old gh without -u): the
+# session is told so, not that the sign-in is refused. gh's words are not repeated: the marker in them stays out.
+for says in "failed to read configuration: $MARK" "context deadline exceeded" "unknown shorthand flag: 'u' in -u"; do
+    reset_env
+    FAKE_GH_LOGGED_IN="someone-else" FAKE_GH_SAYS="$says" FAKE_GH_EXIT=4 run; rc=$?
+    common "gh fails [$says]" "$rc"; unchanged "gh fails [$says]"
+    ctx="$(out_ctx)"
+    [[ "$ctx" == *octo-org* && "$ctx" == *"gh gave no token (exit 4)"* && "$ctx" == *"gh auth status"* && "$ctx" != *"no gh login"* && "$ctx" != *"gh auth login"* && "$ctx" != *$'\n'* ]] \
+        && ok "gh fails [$says]: context says gh gave no token, and no sign-in" || bad "gh fails [$says]: stdout: $(head -c 400 "$T/out")"
+done
 
 # 4. A value that is not a GitHub login never reaches a shell line or gh.
 rm -f "$T/project/pwned" "$T/elsewhere/pwned" "$T/pwned"

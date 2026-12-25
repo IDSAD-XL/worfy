@@ -30,8 +30,8 @@
 //   3 — not verified: neither green nor red. The line «[gate] not verified: …»
 //       names the reason: the project is not registered in gate/config.json; the registry
 //       cannot be read or the resolver crashed; the list of workspaces holds an entry the
-//       resolver cannot read; node was not found (that one is said by
-//       gate.sh, see "Without node" below). The code does not block hooks
+//       resolver cannot read, or a package.json cannot be read; node was not found (that one
+//       is said by gate.sh, see "Without node" below). The code does not block hooks
 //       (only 2 blocks). The gate leaves a marker per tree and session; stop.mjs
 //       tells the model about it at most once per session per repository
 //       (through additionalContext — that costs the model an extra turn, hence only once)
@@ -227,8 +227,9 @@ const say = (text) => process.stdout.write(`${text}\n`)
 const complain = (text) => process.stderr.write(`${text}\n`)
 const lines = (text) => (text ? text.split("\n") : [])
 // The plan of gate-resolve.mjs: one JSON object per line, one line per package — its folder (`dir`),
-// its name, its scripts, the paths of its fingerprint, those outside every package and what it was added from. null when a line is
-// not such an object: a plan the gate cannot read must not pass for a short one.
+// its name ("" — the root, or a package.json without one), its scripts, the paths of its fingerprint, those outside
+// every package and what it was added from. null when a line is not such an object: a plan the gate cannot read must
+// not pass for a short one.
 const readPlan = (text) => {
     const list = (value) => value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"))
     try {
@@ -236,9 +237,7 @@ const readPlan = (text) => {
             .map((line) => line.replace(/\r$/, ""))
             .filter(Boolean)
             .map((line) => JSON.parse(line))
-        // A workspace runs as `--workspace <name>`, so only the root may have an empty name.
-        const named = (p) => typeof p.name === "string" && (p.name !== "" || p.dir === ".")
-        const valid = (p) => typeof p?.dir === "string" && named(p) && Array.isArray(p.scripts) && list(p.scripts) && list(p.fingerprint) && list(p.outside) && list(p.addedFrom)
+        const valid = (p) => typeof p?.dir === "string" && typeof p.name === "string" && Array.isArray(p.scripts) && list(p.scripts) && list(p.fingerprint) && list(p.outside) && list(p.addedFrom)
         return plan.every(valid) ? plan : null
     } catch {
         return null
@@ -722,7 +721,7 @@ function endRunning() {
 // Runs `line` — the command line for the second cmd.exe — in a hidden console of its own and
 // waits for it without blocking, so that a signal handler can run meanwhile. Resolves with
 // { result, out } as `start` returns them. `env` — variables added to those of the gate.
-function throughCmd(line, env) {
+function throughCmd(line, env, cwd) {
     return new Promise((resolve) => {
         const chunks = []
         const late = []
@@ -738,7 +737,7 @@ function throughCmd(line, env) {
         }
         try {
             child = spawn(CMD_EXE, ["/d", "/v:on", "/s", "/c", `""${CHCP}" 65001 >nul 2>&1 & "${CMD_EXE}" /d /v:off /s /c !${LINE_VARIABLE}!"`], {
-                cwd: repo,
+                cwd,
                 env: { ...process.env, ...env, [LINE_VARIABLE]: line },
                 stdio: ["ignore", "pipe", "pipe"],
                 windowsHide: true,
@@ -763,13 +762,13 @@ function throughCmd(line, env) {
     })
 }
 
-// Starts `words` (a command and its arguments) in the worktree and waits. Returns { result, out },
+// Starts `words` (a command and its arguments) in the folder `cwd` of the worktree and waits. Returns { result, out },
 // through a promise when the start goes through cmd.exe: `result` is that of spawnSync (or its
 // `status`, `signal` and `error` alone), or { refused: <why> } when Windows cannot be given these
 // words safely; `out` is what the child wrote, stdout and stderr in the order they were written.
 // `env` — variables added to those of the gate, the same on both paths.
-function start(words, env = {}) {
-    const direct = (file) => captured((stdio) => spawnSync(file, words.slice(1), { cwd: repo, stdio, env: { ...process.env, ...env }, windowsHide: true }))
+function start(words, env = {}, cwd = repo) {
+    const direct = (file) => captured((stdio) => spawnSync(file, words.slice(1), { cwd, stdio, env: { ...process.env, ...env }, windowsHide: true }))
     // An empty name is what a shell calls ": command not found"; spawnSync would throw on it.
     if (!words[0]) return { result: notFound(), out: "" }
     if (!WINDOWS) return direct(words[0])
@@ -785,7 +784,7 @@ function start(words, env = {}) {
     // /s makes cmd.exe drop the outer quotes and read the rest as it is.
     const command = `"${line.map((word) => `"${word}"`).join(" ")} 2>&1"`
     if (command.length > LINE_LIMIT) return { result: { refused: `cmd.exe cannot be given a command line of ${command.length} characters (${file} …)` }, out: "" }
-    return throughCmd(command, env)
+    return throughCmd(command, env, cwd)
 }
 
 // The output of a child process started without cmd.exe, stdout and stderr in the order they
@@ -811,19 +810,20 @@ function captured(run) {
     }
 }
 
-// Runs one script of the profile. pkg — the package name (empty = the repository root).
+// Runs one script of the profile. pkg — the package name; empty = the repository root, or a package whose
+// package.json has no name: no package manager can choose that one by a name, so it runs in its folder `dir`.
 // Returns { rc, out }; { refused } too when the script was not started on purpose. A script
 // that a signal ended has failed: `rc` is what a shell reports for it, 128 + the number of the
 // signal (SIGKILL 137, SIGTERM 143), `out` is what the script wrote up to then plus one line
 // that names the signal, and `signal` is its name. On Windows a script ends by a signal only when
 // Node itself ended it. `env` — variables added to those of the gate for this script alone.
-async function runScript(pkg, script, env) {
+async function runScript(pkg, dir, script, env) {
     let words
     if (!pkg) words = [PM, "run", script]
     else if (PM === "pnpm") words = ["pnpm", "--filter", pkg, "run", script]
     else if (PM === "yarn") words = ["yarn", "workspace", pkg, "run", script]
     else words = ["npm", "run", script, "--workspace", pkg]
-    const { result, out } = await start(words, env)
+    const { result, out } = await start(words, env, pkg ? repo : path.join(repo, dir))
     if (result.refused) return { rc: 126, out: result.refused, refused: result.refused }
     // The words a shell would say: "command not found" is one of the signs of a missing environment.
     if (result.error?.code === "ENOENT") return { rc: 127, out: `gate: ${words[0]}: command not found` }
@@ -1133,7 +1133,7 @@ async function main() {
         windowsHide: true,
     })
     await stopIfTold(outsideSignal(planned))
-    // Code 5: the list of workspaces holds an entry the resolver cannot read, and the line it wrote is the reason.
+    // Code 5: the list of workspaces or a package.json cannot be read, and the line the resolver wrote is the reason.
     const unread = planned.status === 5 ? planned.stderr.trim().replace(/^gate-resolve: /, "").replaceAll("\n", " ") : ""
     if (planned.stderr && !unread) process.stderr.write(planned.stderr)
     const plan = planned.status === 0 ? readPlan(planned.stdout) : null
@@ -1238,7 +1238,7 @@ async function main() {
             let result
             let rows
             try {
-                result = await runScript(pkgname, script, { GATE_FAILURES_FILE: failuresFile })
+                result = await runScript(pkgname, wsdir, script, { GATE_FAILURES_FILE: failuresFile })
             } finally {
                 rows = takeLines(failuresFile)
                 failuresFile = null

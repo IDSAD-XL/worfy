@@ -13,6 +13,8 @@ export interface MaskedOutgoing extends SessionMessage {
   masking?: CarriedMasking | undefined
   own?: boolean | undefined
   run?: string | undefined
+  /** A person let it go with "Send queued" (QueueEntry.asked). */
+  asked?: boolean | undefined
 }
 
 /** What Session.send takes beside the message: the Masking choice, and whose message it is. */
@@ -48,6 +50,24 @@ export interface Run {
   applied: SessionSettings
   /** A background task was seen live in this process: the end of one may start a turn at any time (Session.stopWork). */
   hadTasks: boolean
+  /** The process started with the variables of an unattended run (SessionLaunch.unattended): they stay in its environment for good. */
+  unattended: boolean
+  /** The chat was told that this process still answers a person with those variables (Session.outlivesItsRun). */
+  limitsTold: boolean
+  /** Background tasks ended and the turns the agent starts with their reports have not all begun; null: no report is due. */
+  report: DueReport | null
+}
+
+/** The reports of ended background tasks, which a person's message waits for before their process replaces this one (Session.awaitsReport). */
+export interface DueReport {
+  /** How many: one turn each. */
+  due: number
+  /** When the last task ended, or the turn after it. */
+  since: number
+  /** Looks at the queue again when the wait is over; null: nothing waits. */
+  timer: ReturnType<typeof setTimeout> | null
+  /** The chat was told that a message waits. */
+  told: boolean
 }
 
 /**

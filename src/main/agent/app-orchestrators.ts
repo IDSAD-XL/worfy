@@ -33,6 +33,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import { codexRequestWords } from '../../shared/agent/codex-request'
+import { waveBoundaryVersion } from '../../shared/agent/continue-plan'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
@@ -59,9 +60,10 @@ import { claudeHome } from '../storage/paths'
 import { claudeHomes, homesKnown } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
-import { restartFile, restartRecordSchema } from '../update/restart'
+import { keepsLimitsWaits, takeLimitsWaits, type KeptLimitsWait } from '../update/limits-waits'
+import { restartFile, restartRecordSchema, sameCommit } from '../update/restart'
 import { updateDir, updateStateFile } from '../update/state'
-import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
+import { boundaryMessageOver, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
 import { harnessScriptCommand } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
 import type { WorkflowHub } from '../workflow/watch'
@@ -70,7 +72,7 @@ import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
-import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
+import { allPreviousGone, claudeTranscript, CONTINUE_WITHIN_MS, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
 import { appNextConversation } from './next-conversation'
@@ -380,6 +382,14 @@ export function sharedOrchestratorContinue(): OrchestratorContinue {
       ...continuePauseSeam(process.env),
     })
     app.on('will-quit', () => made.stop())
+    // What a restart of worfy into an Update keeps, by the Vendor's id of the session: worfy's own ends with this run.
+    keepsLimitsWaits(() => {
+      const now = made.limitsWaits().flatMap((wait) => {
+        const sessionId = sharedRegistry().get(wait.sessionId).sdkId
+        return sessionId === null ? [] : [{ ...wait, sessionId }]
+      })
+      return [...now, ...pausedLimitsWaits.filter((wait) => !now.some(({ projectId }) => projectId === wait.projectId))]
+    })
     continuer = made
   }
   return continuer
@@ -530,6 +540,17 @@ export function heldMayGo(projectId: string): void {
   queueMicrotask(() => retryHeld(projectId))
 }
 
+let goOnWithWave: (projectId: string) => void = () => undefined
+
+/**
+ * The Update these Projects' Orchestrators finished their Wave for went without its restart (WaveBoundary.letGo): each is
+ * told so and goes on with its Epic (worfy-polish ticket 447). Before the continuation of this start began there is
+ * nothing to do: it takes what the Update state keeps for them.
+ */
+export function wavesGoOn(projectIds: readonly string[]): void {
+  for (const projectId of projectIds) goOnWithWave(projectId)
+}
+
 /**
  * The continuation of the Sessions a restart of worfy cut off (continuity.ts, worfy-continuity ticket 05), over the
  * app's parts: every Project's `live-sessions.json`, the Claude home (read only, ADR-0005) for a Claude Code
@@ -543,6 +564,8 @@ export async function continueAfterRestart(): Promise<void> {
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id
   /** The Projects whose Orchestrator got a message or began a turn since this start, whichever its Session was then. */
   const worked = new Set<string>()
+  /** The Projects of wavesGoOn whose Wave waits (a pause, a Run): the turns that finish the Wave before it are not the work that takes its place. */
+  const finishing = new Set<string>()
   const settleHeldWave = (projectId: string): void => {
     try {
       settleWave(updateStateFile(), projectId)
@@ -550,13 +573,14 @@ export async function continueAfterRestart(): Promise<void> {
       console.warn(`[continuity] the Wave held for the pause of ${projectId} could not be given up`, error)
     }
   }
-  const unobserve = sharedRegistry().observe((sessionId, event) => {
+  const observe = (): (() => void) => sharedRegistry().observe((sessionId, event) => {
     const working = event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')
     const idle = event.type === 'state' && event.state === 'idle'
     if (!working && !idle) return
     const projectId = projectOf(sessionId)
     if (projectId === undefined) return
     if (working) {
+      if (finishing.has(projectId) && (event.type !== 'prompt' || waveBoundaryVersion(event.text) !== null)) return
       if (worked.has(projectId)) return
       worked.add(projectId)
       // The Wave of a restart is not its to get any more, at a later start either.
@@ -613,7 +637,11 @@ export async function continueAfterRestart(): Promise<void> {
     updatedAt: async () => {
       const text = await textOf(restartFile(updateDir()))
       const parsed = text === null ? null : restartRecordSchema.safeParse(JSON.parse(text))
-      return parsed?.success === true ? Date.parse(parsed.data.at) : null
+      if (parsed?.success !== true) return null
+      const { action, sha, at } = parsed.data
+      const running = (await import('../ipc/update')).appRunning().commit
+      // An install that did not take effect updated nothing, and no message says it did (worfy-polish ticket 447).
+      return action === 'install' && running !== '' && !sameCommit(running, sha) ? null : Date.parse(at)
     },
     now: appNow,
     clock: clockText,
@@ -623,6 +651,7 @@ export async function continueAfterRestart(): Promise<void> {
       restart: async () => waveRestart(updateDir(), (await import('../ipc/update')).appRunning().commit),
       continued: (projectId, now) => waveContinuedOf(updateStateFile(), projectId, now),
       note: (projectId, at) => noteWaveContinued(updateStateFile(), projectId, at),
+      forget: (projectId, at) => forgetWaveContinued(updateStateFile(), projectId, at),
       held: () => heldWaves(updateStateFile()),
       hold: (held) => {
         holdWave(updateStateFile(), held)
@@ -630,6 +659,7 @@ export async function continueAfterRestart(): Promise<void> {
       },
       release: (projectId) => releaseWave(updateStateFile(), projectId),
       settle: settleHeldWave,
+      over: () => boundaryMessageOver(updateDir(), updateStateFile()),
       brief: async (projectId, epic) => {
         const harness = locateHarness(harnessHomes(claudeHome()))
         const env = scriptEnv(harness, await harnessScriptEnv())
@@ -653,20 +683,96 @@ export async function continueAfterRestart(): Promise<void> {
       .finally(settle)
   }
   retryHeld = lift
-  const unsubscribe = projects.onChange(() => {
-    for (const projectId of continuity.heldProjects()) lift(projectId)
-  })
-  /** Nothing is held any more: the registry and the list of Projects are followed no longer. */
+  const follow = (): (() => void)[] => [
+    observe(),
+    projects.onChange(() => {
+      const waits = takeLiftedLimitsWaits()
+      if (waits.length > 0) {
+        working += 1
+        void waitOnForLimits(waits, hasWorked).finally(settle)
+      }
+      for (const projectId of continuity.heldProjects()) lift(projectId)
+    }),
+  ]
+  /** The registry and the list of Projects, followed while something may be held. */
+  let followed = follow()
+  /** Nothing is held any more: they are followed no longer. */
   const settle = (): void => {
     working -= 1
-    if (working > 0 || continuity.heldProjects().length > 0) return
-    unobserve()
-    unsubscribe()
+    if (working > 0 || continuity.heldProjects().length > 0 || pausedLimitsWaits.length > 0) return
+    finishing.clear()
+    for (const unfollow of followed.splice(0)) unfollow()
+  }
+  const hasWorked = (projectId: string): boolean => worked.has(projectId)
+  const run = async (): Promise<void> => {
+    try {
+      report(await continuity.run())
+    } finally {
+      await waitOnForLimits(takeLimitsWaits(updateStateFile(), appNow() - CONTINUE_WITHIN_MS), hasWorked)
+    }
+  }
+  const ran = run()
+  goOnWithWave = (projectId) => {
+    working += 1
+    if (followed.length === 0) followed = follow()
+    void ran
+      .catch(() => undefined)
+      .then(async () => {
+        // What it did before its Wave was let go is no reason to keep it from going on; what waits here of this start keeps its own.
+        if (!continuity.heldProjects().includes(projectId)) worked.delete(projectId)
+        finishing.add(projectId)
+        report(await continuity.goOn(projectId))
+      })
+      .catch((error: unknown) => console.error(`[continuity] the Orchestrator of ${projectId} does not go on without the Update`, error))
+      .finally(settle)
   }
   try {
-    report(await continuity.run())
+    await ran
   } finally {
     settle()
+  }
+}
+
+/** The waits for the Limits of paused Projects (waitOnForLimits); a restart into an Update before the lift keeps them again. */
+let pausedLimitsWaits: readonly KeptLimitsWait[] = []
+
+/** Takes those whose Project is paused no more. */
+function takeLiftedLimitsWaits(): readonly KeptLimitsWait[] {
+  const all = pausedLimitsWaits
+  const paused = (wait: KeptLimitsWait): boolean => projectStore().find(wait.projectId) !== undefined && projectStore().paused(wait.projectId)
+  pausedLimitsWaits = all.filter(paused)
+  return all.filter((wait) => !pausedLimitsWaits.includes(wait))
+}
+
+/**
+ * The Orchestrators that waited for the Limits when worfy restarted itself into an Update wait on (worfy-polish ticket
+ * 447): each is opened, as it was before the restart, and gets its continuation at the time it waited for. Not one that
+ * `worked` since — the end of that turn decides —, whose Wave the pause holds, or that opens on another session; nor any
+ * when the restart was more than an hour ago, as for a turn cut off (takeLimitsWaits). In a paused Project nothing is
+ * opened, and the previous process of the Session neither waited for nor stopped, until the lift.
+ */
+async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projectId: string) => boolean): Promise<void> {
+  const projects = projectStore()
+  for (const wait of waits) {
+    const { projectId, sessionId, vendor } = wait
+    try {
+      const project = projects.find(projectId)
+      if (project === undefined || worked(projectId) || !autoContinueOn(projectId)) continue
+      if (heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.settled !== true)) continue
+      if (projects.paused(projectId)) {
+        pausedLimitsWaits = [...pausedLimitsWaits, wait]
+        // Made by now, so that a quit for an Update asks for them (keepsLimitsWaits).
+        sharedOrchestratorContinue()
+        continue
+      }
+      const record: LiveSession = { nodeId: ORCHESTRATOR_KIND, kind: 'orchestrator', vendor, vendorSessionId: sessionId, state: 'idle', queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }
+      const reason = await allPreviousGone(restartCheckParts(), record, { id: projectId, root: project.path, dataDir: projects.dataDir(projectId) })
+      const session = reason === null ? await sharedOrchestrators().openSession(projectId) : null
+      if (session?.sdkId === sessionId && !worked(projectId) && sharedOrchestratorContinue().restoreLimitsWait(wait)) continue
+      console.warn(`[continuity] the Orchestrator of ${projectId} does not wait on for the Limits: ${reason ?? 'it works, or runs another session, by now'}`)
+    } catch (error) {
+      console.warn(`[continuity] the Orchestrator of ${projectId} does not wait on for the Limits`, error)
+    }
   }
 }
 
