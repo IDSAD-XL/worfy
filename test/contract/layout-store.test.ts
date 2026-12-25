@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -14,6 +14,8 @@ import type { LayoutChange, LayoutStore } from '../../src/main/layout/store'
 import { freePlace, freeShift } from '../../src/shared/layout/free-place'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
+import { findScriptNode } from '../script-node'
+import { assertTemporaryStableCopy } from '../update-stub'
 
 const PROJECT = 'demo-0a1b2c3d'
 
@@ -1038,6 +1040,25 @@ describe('layout store: a Layout that cannot be written', () => {
       }
     })
 
+    it('saveAll before a quit has waits of its own: Cancel leaves the quit after it its whole second (worfy-polish ticket 472)', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const ids = ['a', 'b', 'c']
+      const busy = new Map(ids.map((id) => [file(id), Infinity]))
+      const { local, waits, putBack } = await storeOnWindows(busy)
+      const waited = () => waits.reduce((sum, ms) => sum + ms, 0)
+      try {
+        for (const id of ids) local.apply(id, note('n1'))
+        expect(local.saveAll().map(({ projectId }) => projectId)).toEqual(ids)
+        expect(waited()).toBe(QUIT_WAIT_MS)
+        local.flushAll()
+        expect(waited()).toBe(2 * QUIT_WAIT_MS)
+        busy.clear()
+        expect(local.saveAll()).toEqual([])
+      } finally {
+        putBack()
+      }
+    })
+
     it('a save waits once for a file held for a moment, so nothing is said; while it lasts, the tries do not wait', async () => {
       vi.useFakeTimers()
       const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
@@ -1090,6 +1111,107 @@ describe('layout store: a Layout that cannot be written', () => {
       expect(nodeOf(onDisk(), 'n1')).toBeDefined()
       expect(savings().at(-1)).toEqual({ projectId: PROJECT, state: 'saved', name: 'demo' })
       expect(await call('layout.unsaved')).toEqual({ ok: true, value: [] })
+    })
+
+    it('a quit writes the change that still waits, asks with the name of the Project when that fails, and asks nothing once it is written (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { QuitGrace } = await import('../../src/main/quit-grace')
+      const steps: string[] = []
+      const grace = new QuitGrace({
+        depart: () => void steps.push('depart'),
+        halt: () => Promise.resolve(),
+        record: () => Promise.resolve(),
+        calls: { open: () => [], observe: () => () => undefined },
+        unsaved: saveCanvases,
+        show: () => undefined,
+        quit: () => void steps.push('quit'),
+      })
+      await applied(note('n1'))
+      block()
+      // Not tried yet, so nothing is known to have failed.
+      expect(unsavedCanvases()).toEqual([])
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: [{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }] })
+      expect(JSON.stringify(grace.view)).not.toContain('layout.json')
+      expect(unsavedCanvases()).toHaveLength(1)
+      grace.answer(false)
+      expect(steps).toEqual([])
+
+      removeTestTree(layoutFile())
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.asking).toBe(false)
+      expect(steps).toEqual(['depart'])
+      expect(nodeOf(onDisk(), 'n1')).toBeDefined()
+    })
+
+    it('a version that cannot write a Canvas is rolled back once the person agrees to the loss (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { QuitGrace } = await import('../../src/main/quit-grace')
+      const { IdleWatch } = await import('../../src/main/update/idle')
+      const { helperScript, previousPaths, Restarts } = await import('../../src/main/update/restart')
+      const dir = join(scratch, 'update')
+      const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
+      assertTemporaryStableCopy(target)
+      const previous = previousPaths(process.platform, target)
+      mkdirSync(previous.copy, { recursive: true })
+      writeFileSync(previous.metadata, JSON.stringify({ commit: 'c'.repeat(40) }))
+      mkdirSync(dirname(helperScript(dir)), { recursive: true })
+      writeFileSync(helperScript(dir), '// stands in for scripts/install-stable.mjs; never run by this test\n')
+      const grace = new QuitGrace({
+        depart: () => undefined,
+        halt: () => Promise.resolve(),
+        record: () => Promise.resolve(),
+        calls: { open: () => [], observe: () => () => undefined },
+        unsaved: saveCanvases,
+        show: () => undefined,
+        quit: () => undefined,
+      })
+      const spawned: string[][] = []
+      const restarts = new Restarts({
+        dir,
+        stateFile: () => join(dir, 'state.json'),
+        target: () => target,
+        pid: 4242,
+        env: () => Promise.resolve({ PATH: dirname(findScriptNode(process.env)), PATHEXT: '.COM;.EXE;.BAT;.CMD' }),
+        running: () => ({ commit: 'a'.repeat(40), version: '0.5.0+aaaaaaa' }),
+        idle: new IdleWatch({
+          sources: { sessions: () => [], autopilot: () => [], unsaved: unsavedCanvases, saveCanvases: () => void saveCanvases(), asking: () => grace.asking },
+          observe: () => () => undefined,
+        }),
+        client: { compare: () => Promise.reject(new Error('a roll back asks GitHub nothing')) },
+        mayLose: (action) => grace.mayLeave(action),
+        quit: () => undefined,
+        spawn: (_file, args) => {
+          spawned.push([...args])
+          return { pid: 777, on: () => undefined, unref: () => undefined }
+        },
+      })
+      await applied(note('n1'))
+      block()
+      const answered = restarts.rollback(() => Promise.resolve(true))
+      await vi.waitFor(() => expect(grace.view).toEqual({ stage: 'asking', action: 'rollback', canvases: [{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }] }))
+      expect(spawned).toEqual([])
+      grace.answer(true)
+      expect(await answered).toEqual({ outcome: 'quitting' })
+      expect(spawned).toHaveLength(1)
+      expect(spawned[0]).toContain('--rollback')
+    })
+
+    it('a Project that left the list is not named among the Canvases that are not saved (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { projectStore } = await import('../../src/main/projects/store')
+      await applied(note('n1'))
+      block()
+      expect(saveCanvases()).toEqual([{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }])
+      const find = vi.spyOn(projectStore(), 'find').mockReturnValue(undefined)
+      try {
+        // The store still holds the failed write; only the list has no name for it any more.
+        expect(store.unsaved()).toHaveLength(1)
+        expect(unsavedCanvases()).toEqual([])
+        expect(saveCanvases()).toEqual([])
+      } finally {
+        find.mockRestore()
+      }
     })
 
     it('projects.remove is refused with the reason while the Layout cannot be written; the Project and its Canvas stay', async () => {

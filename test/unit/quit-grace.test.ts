@@ -15,7 +15,7 @@ import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
-import type { QuitGraceView } from '../../src/shared/ipc/quit-grace'
+import type { QuitGraceView, QuitQuestion } from '../../src/shared/ipc/quit-grace'
 import { removeTestTree } from '../remove'
 
 /** The test's clock: time moves and timers fire only when the test says so. */
@@ -62,7 +62,7 @@ const flush = async (): Promise<void> => {
 }
 
 /** A coordinator over steps that log what they do, the open calls of `calls`, and the test's clock. */
-function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]> } = {}) {
+function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases'] } = {}) {
   const clock = new TestClock()
   const calls = new OpenCalls()
   const log: string[] = []
@@ -80,6 +80,7 @@ function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () =
     quit: () => void log.push('quit'),
     clock,
     ...(options.subagentCalls === undefined ? {} : { subagentCalls: options.subagentCalls }),
+    ...(options.unsaved === undefined ? {} : { unsaved: options.unsaved }),
   }
   const grace = new QuitGrace(deps)
   return { grace, clock, calls, log, views }
@@ -177,6 +178,156 @@ describe('the quit coordinator', () => {
     await flush()
     await grace.shutdown()
     expect(log).toEqual(['depart', 'record shutdown', 'quit'])
+  })
+})
+
+describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
+  const FULL: QuitQuestion['canvases'] = [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }]
+  const STEPS = ['depart', 'halt', 'halted', 'record quit', 'quit']
+  const quitEvent = () => ({ preventDefault: vi.fn() })
+
+  it('a quit asks before anything departs; Cancel leaves worfy as it was, and the next quit asks again', async () => {
+    const { grace, log, views } = coordinator({ unsaved: () => FULL })
+    const event = quitEvent()
+    grace.beforeQuit(event)
+    await flush()
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(log).toEqual([])
+    expect(grace.asking).toBe(true)
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
+
+    grace.answer(false)
+    await flush()
+    expect(log).toEqual([])
+    expect(grace.asking).toBe(false)
+    expect(views.at(-1)).toBeNull()
+    grace.beforeQuit(quitEvent())
+    expect(grace.asking).toBe(true)
+  })
+
+  it('a yes quits anew, and that quit asks no more and goes through every step', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    grace.beforeQuit(quitEvent())
+    grace.answer(true)
+    await flush()
+    // app.quit(): `before-quit` comes again, to every listener.
+    expect(log).toEqual(['quit'])
+    const again = quitEvent()
+    grace.beforeQuit(again)
+    expect(again.preventDefault).toHaveBeenCalledTimes(1)
+    expect(grace.asking).toBe(false)
+    await flush()
+    expect(log).toEqual(['quit', ...STEPS])
+  })
+
+  it('every Canvas saved: neither "Restart now" nor the quit asks, and no restart may go once the quit is under way', async () => {
+    const { grace, log, views } = coordinator({ unsaved: () => [] })
+    expect(await grace.mayLeave('restart')).toBe(true)
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(STEPS)
+    expect(views).toEqual([])
+    expect(await grace.mayLeave('restart')).toBe(false)
+  })
+
+  it('a quit while the question stands shows it again and does not ask twice', async () => {
+    const unsaved = vi.fn(() => FULL)
+    const { grace, log, views } = coordinator({ unsaved })
+    grace.beforeQuit(quitEvent())
+    grace.beforeQuit(quitEvent())
+    expect(unsaved).toHaveBeenCalledTimes(1)
+    expect(views).toHaveLength(2)
+    grace.answer(true)
+    await flush()
+    expect(log).toEqual(['quit'])
+  })
+
+  it('"Restart now" asks with its own words and departs nothing: the restart itself quits once it may', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    const refused = grace.mayLeave('restart')
+    expect(grace.view).toEqual({ stage: 'asking', action: 'restart', canvases: FULL })
+    grace.answer(false)
+    expect(await refused).toBe(false)
+    const agreed = grace.mayLeave('rollback')
+    expect(grace.view).toEqual({ stage: 'asking', action: 'rollback', canvases: FULL })
+    grace.answer(true)
+    expect(await agreed).toBe(true)
+    expect(log).toEqual([])
+    // The restart's own quit asks nothing.
+    await grace.leave('update')
+    expect(log).toEqual(['depart', 'halt', 'halted', 'record update', 'quit'])
+  })
+
+  it('a quit pressed while the question of "Restart now" stands asks for itself, and a yes quits without a restart', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    const restart = grace.mayLeave('restart')
+    grace.beforeQuit(quitEvent())
+    expect(await restart).toBe(false)
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
+    grace.answer(true)
+    await flush()
+    expect(log).toEqual(['quit'])
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(['quit', ...STEPS])
+  })
+
+  it('a quit pressed while the question of "Restart now" stands goes at once when the Canvas is saved by then', async () => {
+    let canvases = FULL
+    const { grace, log } = coordinator({ unsaved: () => canvases })
+    const restart = grace.mayLeave('restart')
+    canvases = []
+    grace.beforeQuit(quitEvent())
+    expect(await restart).toBe(false)
+    expect(grace.asking).toBe(false)
+    await flush()
+    expect(log).toEqual(STEPS)
+  })
+
+  it('a restart that comes to its question while the quit asks is not made; the question stays the quit’s', async () => {
+    const { grace, log } = coordinator({ unsaved: () => FULL })
+    grace.beforeQuit(quitEvent())
+    expect(await grace.mayLeave('restart')).toBe(false)
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: FULL })
+    grace.answer(false)
+    await flush()
+    expect(log).toEqual([])
+  })
+
+  it('a quit during the steps of the restart the person agreed to asks nothing', async () => {
+    const { grace, calls, clock, log } = coordinator({ unsaved: () => FULL })
+    calls.sink('s1', use('t1', 'git push origin demo/01'))
+    void grace.leave('update')
+    await flush()
+    grace.beforeQuit(quitEvent())
+    expect(grace.asking).toBe(false)
+    expect(grace.view?.stage).toBe('waiting')
+    clock.advance(GRACE_MS)
+    await flush()
+    expect(log).toEqual(['depart', 'halt', 'halted', 'record update', 'quit'])
+  })
+
+  it('a shutdown of the system does not wait for the answer; an answer after it changes nothing', async () => {
+    const { grace, log, views } = coordinator({ unsaved: () => FULL })
+    const restart = grace.mayLeave('restart')
+    await grace.shutdown()
+    expect(await restart).toBe(false)
+    expect(views.at(-1)).toBeNull()
+    grace.answer(true)
+    await flush()
+    expect(log).toEqual(['depart', 'record shutdown', 'quit'])
+  })
+
+  it('a look at the Canvases that fails holds no quit', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { grace, log } = coordinator({
+      unsaved: () => {
+        throw new Error('no store')
+      },
+    })
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(STEPS)
   })
 })
 

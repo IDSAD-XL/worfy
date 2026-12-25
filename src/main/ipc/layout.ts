@@ -9,6 +9,7 @@ import { clientOf } from '../clients'
 import { onArchiveBatch, recentBatches, restoreBatch, runningArchiver, type AutoArchiver } from '../layout/archive'
 import { LinkedLayouts } from '../layout/linked'
 import { layoutStore } from '../layout/store'
+import { unsavedCanvases } from '../layout/unsaved'
 import { isRemoteCall, localProjectIn } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -89,12 +90,7 @@ export default [
     const applied = asked.op === 'create' ? { ...asked, node: nodePutBack(store.get(projectId).layout, asked.node) } : asked
     return shownTo(event, store.apply(projectId, applied, screen ?? null))
   }),
-  defineHandler(layoutUnsaved, () =>
-    store.unsaved().flatMap(({ projectId, reason }) => {
-      const name = nameOf(projectId)
-      return name === undefined ? [] : [{ projectId, name, reason }]
-    }),
-  ),
+  defineHandler(layoutUnsaved, () => unsavedCanvases()),
   // The candidates of «Archive finished sessions now», read by the app's archiver (src/main/index.ts).
   defineHandler(layoutArchiveCandidates, ({ projectId }) => appArchiver().candidatesNow(projectId)),
   // The Undo of a batch's toast: that batch alone, without a screen (src/main/layout/archive.ts).

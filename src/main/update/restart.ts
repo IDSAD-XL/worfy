@@ -17,7 +17,9 @@
 // the consent to the quit's grace and to the suspension of the Runs (src/main/quit-grace.ts, cause
 // `update`). "Restart when idle" keeps the wish (RestartIntent) and restarts once nothing works
 // (spec R6, src/main/update/idle.ts); "Restart now", or a cancel, drops it, and so does a quit of
-// worfy. A roll back is still refused while something works.
+// worfy. A roll back is still refused while something works. A Canvas that could not be written holds the wish and
+// refuses the roll back as work does; "Restart now" asks the person before its changes are lost (`mayLose`, worfy-polish
+// ticket 472).
 //
 // A quiet may meet a refusal of the moment (`temporary`: GitHub's comparison failed, the next Update
 // builds): the wish stays and tries again after a pause (worfy-polish ticket 335). Any other refusal
@@ -264,6 +266,11 @@ export interface RestartsOptions {
   client: Pick<UpdateGitHub, 'compare'>
   /** Quits worfy (app.quit). */
   quit: () => void
+  /**
+   * "Restart now" and the roll back, right before the helper starts: asks the person whether the changes of a Canvas that
+   * cannot be written may be lost (QuitGrace.mayLeave); true at once when there are none. Without it nothing is asked.
+   */
+  mayLose?: (action: 'restart' | 'rollback') => Promise<boolean>
   spawn?: SpawnDetached
   platform?: NodeJS.Platform
   /** Hears a change of `pending` and of `refused`. */
@@ -294,7 +301,7 @@ interface Flight {
   untilIdle: boolean
 }
 
-/** Whether a plan looks at the work: as last seen, afresh, or not at all ("Restart now"). */
+/** Whether a plan looks at the work: as last seen, afresh (a roll back always), or not at all ("Restart now"). */
 type IdleLook = 'last' | 'fresh' | 'none'
 
 /**
@@ -306,7 +313,7 @@ export class Restarts {
   private inFlight: Flight | null = null
   /** worfy quits: the helper started, or the user quit. */
   private quittingNow = false
-  /** Raised by each cancel: an install asked for before it does not start the helper. */
+  /** Raised by a cancel: an install asked for before it does not start the helper (restart). */
   private generation = 0
   private told: UpdateSnapshot['restartRefused']
 
@@ -360,7 +367,9 @@ export class Restarts {
   /** `by`: a press, whose window shows the answer, or worfy itself (the Wave boundary), whose refusal goes to `refused`. */
   restart(when: 'now' | 'idle' | 'cancel', by: 'press' | 'worfy' = 'press'): Promise<RestartAnswer> {
     if (when === 'cancel') {
-      this.generation += 1
+      // The end of the wait at a Wave boundary drops that wait's wish, not the "Restart now" a person pressed, whose
+      // question about a Canvas may stand: launch() says why when the build is another one by the answer.
+      if (by === 'press' || this.inFlight?.untilIdle !== false) this.generation += 1
       this.intent.cancel()
       return Promise.resolve(this.quittingNow ? QUITTING : { outcome: 'cancelled' })
     }
@@ -376,7 +385,7 @@ export class Restarts {
     return this.now(false)
   }
 
-  /** The roll back to the previous copy, after `confirm` (the native dialog of spec R8) said yes. */
+  /** The roll back to the previous copy, after `confirm` (the native dialog of spec R8) said yes, and the question about a Canvas. */
   rollback(confirm: (version: string) => Promise<boolean>): Promise<RestartAnswer> {
     if (this.quittingNow) return Promise.resolve(QUITTING)
     if (this.inFlight !== null) return Promise.resolve({ outcome: 'refused', reason: 'a restart is under way' })
@@ -417,6 +426,10 @@ export class Restarts {
     const ahead = await this.aheadOfRunning(first.record)
     if (ahead !== null) return ahead
     if (generation !== this.generation) return { outcome: 'cancelled' }
+    // The restart that waits for nothing to work asks nobody: launch() looks at the Canvases with the work.
+    if (!flight.untilIdle && this.options.mayLose !== undefined) {
+      if (!(await this.options.mayLose('restart')) || generation !== this.generation) return { outcome: 'cancelled' }
+    }
     return this.launch(env, flight, first.record.sha)
   }
 
@@ -466,10 +479,15 @@ export class Restarts {
   }
 
   private async rollbackAfter(confirm: (version: string) => Promise<boolean>): Promise<RestartAnswer> {
-    const first = this.plan('rollback', 'last')
+    const first = this.plan('rollback', 'fresh')
     if ('outcome' in first) return first
     if (!(await confirm(numberedVersion(first.record.version, first.number)))) return { outcome: 'cancelled' }
     const env = await this.options.env()
+    // The world may have changed under the dialog: a roll back that is refused by now asks nothing.
+    if (this.quittingNow) return QUITTING
+    const again = this.plan('rollback', 'fresh')
+    if ('outcome' in again) return again
+    if (this.options.mayLose !== undefined && !(await this.options.mayLose('rollback'))) return { outcome: 'cancelled' }
     return this.launch(env, { kind: 'rollback', untilIdle: true })
   }
 
@@ -560,10 +578,12 @@ export class Restarts {
   /**
    * What `action` would do now, or the refusal. `look`: whether something at work refuses it — as last
    * seen, or `fresh`: the Sessions, the scheduled runs and Autopilot looked at now (Autopilot is looked at only every 2 s);
-   * `none` for "Restart now", which the quit's grace lets the work end for.
+   * `none` for "Restart now", which the quit's grace lets the work end for. A Canvas that is not saved, with nothing at
+   * work, does not refuse a roll back: a version that cannot write it must be left all the same, and the person is asked.
    */
   private plan(action: 'install' | 'rollback', look: IdleLook): Plan | RestartAnswer {
-    if (look !== 'none' && !(look === 'fresh' ? this.options.idle.recheck() : this.options.idle.idle)) return BUSY
+    const { idle } = this.options
+    if (look !== 'none' && !(look === 'fresh' ? idle.recheck() : idle.idle) && (action === 'install' || idle.held() === null)) return BUSY
     const { dir } = this.options
     const state = readUpdateState(this.options.stateFile())
     // Before the look at the clone, which the build may be making anew.

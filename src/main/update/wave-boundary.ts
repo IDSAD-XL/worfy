@@ -86,6 +86,8 @@ export interface WaveBoundaryOptions {
   quiet?: () => boolean
   /** Why the last quiet did not restart worfy (RestartIntent.refusal); null when there was none, or work holds the restart since. */
   refusal?: () => string | null
+  /** Why no quiet comes though nothing works (IdleWatch.held): a Canvas that is not saved; null otherwise. */
+  held?: () => string | null
   /** Tells the owner that worfy does not restart by itself any more, and why, unless a reason is told already (Restarts.tellRefused). */
   tell?: (reason: string) => void
   /** The Waves of these Projects, kept in the state's `waveHeld`, go on now: no restart comes for them (wavesGoOn of app-orchestrators.ts). */
@@ -302,12 +304,14 @@ export class WaveBoundary {
 
   /**
    * The limit passed: the wait's own wish goes, and the owner is told (`expired`). A Wave that ended is not blamed
-   * (`failed`): nothing works now, or the last quiet met a refusal. The reason is told then, unless a "Restart when
+   * (`failed`): nothing works now, a Canvas that is not saved alone held the restart, or the last quiet met a refusal. The reason is told then, unless a "Restart when
    * idle" of the owner still waits: that one restarts, or tells its own end.
    */
   private expire(sha: string): void {
-    const refusal = this.refused ?? this.options.refusal?.() ?? null
-    const waveEnded = refusal !== null || this.options.quiet?.() === true
+    const met = this.refused ?? this.options.refusal?.() ?? null
+    const quiet = met === null && this.options.quiet?.() === true
+    const refusal = met ?? (quiet ? null : (this.options.held?.() ?? null))
+    const waveEnded = refusal !== null || quiet
     this.cancelOurs()
     const end = waveEnded ? { expired: true, failed: true } : { expired: true }
     changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, ...end } } : state), this.options.stateFile())

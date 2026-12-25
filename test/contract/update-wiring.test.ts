@@ -22,11 +22,21 @@ const seen = vi.hoisted(() => ({
   /** The runs of the fake Autopilot, by Project id; none: Autopilot has stopped. */
   runs: new Map<string, unknown>(),
   projects: ['alpha', 'beta'],
+  /** The Canvases that cannot be written, and those a write found so. */
+  full: [] as { projectId: string; name: string; reason: string }[],
+  unsaved: [] as { projectId: string; name: string; reason: string }[],
+  /** The listeners of Electron's `before-quit`. */
+  beforeQuit: [] as (() => void)[],
+}))
+
+vi.mock('../../src/main/layout/unsaved', () => ({
+  unsavedCanvases: () => seen.unsaved,
+  saveCanvases: () => (seen.unsaved = seen.full),
 }))
 
 vi.mock('electron', () => ({
   app: {
-    on: vi.fn(),
+    on: (event: string, listener: () => void) => void (event === 'before-quit' && seen.beforeQuit.push(listener)),
     quit: () => void (seen.quits += 1),
     isPackaged: false,
     getPath: () => '/nowhere',
@@ -99,7 +109,7 @@ vi.mock('../../src/main/workflow/reader', () => ({
   readWorkflow: () => Promise.resolve({ model: { tickets: [{ epic: 'epic-a', state: 'work' }] } }),
 }))
 
-const { appUpdate } = await import('../../src/main/ipc/update')
+const { appUpdate, startUpdateChecks } = await import('../../src/main/ipc/update')
 const { setAppQuitGrace } = await import('../../src/main/quit-grace')
 
 const WAVE: IdleRun = { status: 'running', stopping: false }
@@ -146,6 +156,58 @@ describe('appUpdate()', { shuffle: false }, () => {
       expect(idle.recheck()).toBe(false)
       seen.runs.clear()
       expect(idle.recheck()).toBe(true)
+    })
+
+    it('a Canvas that cannot be written holds the restart, and the wait for a Wave boundary knows it by name (worfy-polish ticket 472)', async () => {
+      const { idle } = restartsOptions()
+      await vi.waitFor(() => expect(idle.recheck()).toBe(true))
+      try {
+        seen.full = [{ projectId: 'alpha', name: 'Alpha', reason: 'the disk is full' }]
+        expect(idle.recheck()).toBe(false)
+        expect(waveBoundaryOptions().held?.()).toBe('the Canvas of Alpha could not be saved: the disk is full')
+      } finally {
+        seen.full = []
+        seen.unsaved = []
+      }
+      expect(idle.recheck()).toBe(true)
+    })
+
+    it('"Restart now" and the roll back ask through the quit coordinator, each as itself (worfy-polish ticket 472)', async () => {
+      const { mayLose } = restartsOptions()
+      const mayLeave = vi.fn(() => Promise.resolve(false))
+      setAppQuitGrace({ mayLeave } as unknown as QuitGrace)
+      expect(await mayLose?.('restart')).toBe(false)
+      expect(await mayLose?.('rollback')).toBe(false)
+      expect(mayLeave.mock.calls).toEqual([['restart'], ['rollback']])
+    })
+
+    it('a question of the quit coordinator that stands holds the restart that comes by itself (worfy-polish ticket 472)', async () => {
+      const { idle } = restartsOptions()
+      const grace = { asking: false }
+      setAppQuitGrace(grace as unknown as QuitGrace)
+      await vi.waitFor(() => expect(idle.recheck()).toBe(true))
+      grace.asking = true
+      expect(idle.recheck()).toBe(false)
+      grace.asking = false
+      expect(idle.recheck()).toBe(true)
+    })
+
+    it('a quit that asks about a Canvas first ends no wish: only the quit after the answer does (worfy-polish ticket 472)', () => {
+      const quitting = vi.spyOn(appUpdate(), 'quitting').mockImplementation(() => undefined)
+      seen.beforeQuit.length = 0
+      const stop = startUpdateChecks()
+      try {
+        const grace = { asking: true }
+        setAppQuitGrace(grace as unknown as QuitGrace)
+        for (const listener of seen.beforeQuit) listener()
+        expect(quitting).not.toHaveBeenCalled()
+        grace.asking = false
+        for (const listener of seen.beforeQuit) listener()
+        expect(quitting).toHaveBeenCalledTimes(1)
+      } finally {
+        stop()
+        quitting.mockRestore()
+      }
     })
 
     it('quits for the restart helper through the quit coordinator with the cause update, not app.quit()', () => {

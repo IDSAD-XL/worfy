@@ -143,7 +143,8 @@ ms each, half a second at most for the whole removal. A move into the trash and 
 image, waits in the same steps when it meets `EBUSY`, `EPERM` or `EACCES`, and so does the write of `layout.json` by a
 Restore, by the first save that meets a busy file, and before the Project leaves the list. While the file stays busy,
 the later tries are one call each. When the app quits, the write of each `layout.json` waits too, 1 second at most for all
-Projects together. Any other rename of a state file, such as the atomic write, is one call. On macOS the move of the
+Projects together, and so does the write before a quit or a restart asks whether changes may be lost ([Canvas](canvas.md)), with a
+second of its own. Any other rename of a state file, such as the atomic write, is one call. On macOS the move of the
 trash is one call too.
 
 ### Implementation

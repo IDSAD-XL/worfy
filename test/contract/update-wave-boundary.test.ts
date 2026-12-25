@@ -61,6 +61,7 @@ function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void
       return value
     },
     recheck: () => value,
+    held: () => null,
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -73,7 +74,7 @@ function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void
 }
 
 /** The Update side with a ready build, Restarts over `idle`, the wait for a Wave boundary over them, and the service the buttons call. */
-function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?: 'behind'; running?: string } = { offline: false }, projects: () => readonly WaveBoundaryProject[] = () => TOLD) {
+function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?: 'behind'; running?: string } = { offline: false }, projects: () => readonly WaveBoundaryProject[] = () => TOLD, mayLose?: () => Promise<boolean>) {
   const dir = join(scratch, 'update')
   const stateFile = join(dir, 'state.json')
   const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
@@ -108,6 +109,7 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?:
       return () => undefined
     },
     quit: () => quits.push(1),
+    ...(mayLose === undefined ? {} : { mayLose }),
     spawn,
     platform: process.platform === 'win32' ? 'win32' : 'darwin',
   })
@@ -271,6 +273,71 @@ describe('the restart at a Wave boundary', () => {
     expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toEqual(TOLD)
     // One message to the Orchestrator, not a second one.
     expect(update.sent).toHaveLength(1)
+  })
+
+  it('"Restart now" that the person took back over a Canvas that is not saved: the wait asks for its restart again, and nobody is asked then (worfy-polish ticket 472)', async () => {
+    const idle = quietSignal(false)
+    let asked = 0
+    const update = updateAtBoundary(idle, { offline: false }, () => TOLD, () => {
+      asked += 1
+      return Promise.resolve(false)
+    })
+    await update.boundary.check()
+    expect(await update.service.restart('now')).toEqual({ outcome: 'cancelled' })
+    await settle()
+    expect(update.restarts.pending).toBe(true)
+    expect(update.spawned).toEqual([])
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+    expect(asked).toBe(1)
+  })
+
+  it('the 3 h run out while the wait’s own restart is being asked for: it does not come (worfy-polish ticket 472)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    idle.set(true)
+    update.timers[0]?.run()
+    await settle()
+    expect(update.spawned).toEqual([])
+    expect(update.restarts.pending).toBe(false)
+  })
+
+  describe('the question of "Restart now" about a Canvas stands (worfy-polish ticket 472)', () => {
+    /** The wait's own wish, then the press, whose question waits for `answer`. */
+    async function asked() {
+      let answer: (lose: boolean) => void = () => undefined
+      const question = new Promise<boolean>((done) => (answer = done))
+      let asks = 0
+      const update = updateAtBoundary(quietSignal(false), { offline: false }, () => TOLD, () => {
+        asks += 1
+        return question
+      })
+      await update.boundary.check()
+      const pressed = update.service.restart('now')
+      await settle()
+      expect(asks).toBe(1)
+      expect(update.spawned).toEqual([])
+      return { update, answer, pressed }
+    }
+
+    it('the 3 h run out: a yes after it still restarts into the same build', async () => {
+      const { update, answer, pressed } = await asked()
+      update.timers[0]?.run()
+      expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true })
+      answer(true)
+      expect(await pressed).toEqual({ outcome: 'quitting' })
+      expect(update.quits).toEqual([1])
+    })
+
+    it('a newer build becomes ready: a yes after it restarts nothing and says why', async () => {
+      const { update, answer, pressed } = await asked()
+      await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
+      answer(true)
+      expect(await pressed).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('another Update became ready') as unknown as string })
+      expect(update.spawned).toEqual([])
+    })
   })
 
   it('a refused "Restart now", and GitHub out of reach for the 3 h: the end tells that reason (worfy-polish ticket 335)', async () => {
