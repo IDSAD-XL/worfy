@@ -11,6 +11,8 @@ import type { MaskedSession } from '../../src/main/masking/store'
 import { toolUse } from '../../src/main/vendors/codex/items'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { enabledCategories } from '../../src/shared/masking/categories'
+import { findValues } from '../../src/shared/masking/detectors'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 
@@ -565,8 +567,53 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
     ['digits before a card number', 'Order 2024', 'Order 2024 4111 1111 1111 1111', '‹WORD_1› ‹CARD_1›'],
     ['digits after a phone number', '1234', 'call +44 20 7946 0958 1234', 'call ‹PHONE_1› ‹WORD_1›'],
     ['a comma in a row of a table', 'Kestrel, Ltd', 'client,password\nKestrel, Ltd,Zx81Qm4wTr7b\n', 'client,password\n‹WORD_1›,‹PASSWORD_1›\n'],
+    ['the name of a column', 'ON Semiconductor', 'client,password\nON Semiconductor,Zx81Qm4wTr7b\nKestrel,Yw72Pn5vSq8c', 'client,password\n‹WORD_1›,‹PASSWORD_1›\nKestrel,‹PASSWORD_2›'],
+    ['a mark that ends a command', 'Smith & Co', `mysqldump --where="company='Smith & Co'" -pZx81Qm4wTr7b crm`, `mysqldump --where="company='‹WORD_1›'" -p‹PASSWORD_1› crm`],
+    ['such a mark inside a word', 'R&D', `mysqldump --where="team='R&D'" -pZx81Qm4wTr7b crm`, `mysqldump --where="team='‹WORD_1›'" -p‹PASSWORD_1› crm`],
   ])('still hides what a detector finds only once a value with %s is out of the way', (_name, word, text, seen) => {
     expect(known('secretsContacts', (table) => void table.placeholderFor('WORD', word)).text(text)).toBe(seen)
+  })
+
+  // What a value of the table changes for the detectors around it is not to be guessed from its characters.
+  it('leaves nothing open that the detectors find once the known values are out of the way, whatever the values are', () => {
+    const words = ['Kestrel', 'Smith & Co', 'R&D', 'ON Semiconductor', 'Kestrel, Ltd', "O'Neil", 'a "q" b', 'x|y', '#ops', '(beta)', 'k=v', '1234', 'and;or', 'C:\\', '$HOME', '-- old', '<b>', 'password']
+    const secret = 'Zx81Qm4wTr7b'
+    const texts = [
+      (word: string) => `mysqldump --where="company='${word}'" -p${secret} crm`,
+      (word: string) => `mysql -u ${word} -p${secret} crm`,
+      (word: string) => `sshpass -p ${secret} ssh ${word}`,
+      (word: string) => `echo ${word} && curl -H "X-Team: ${word}" -u app:${secret} https://example.com`,
+      (word: string) => `client,password\n${word},${secret}\nMerlin,Yw72Pn5vSq8c`,
+      (word: string) => `client\tpassword\n${word}\t${secret}\n`,
+      (word: string) => `| client | password |\n|---|---|\n| ${word} | ${secret} |`,
+      (word: string) => `INSERT INTO users (client, password) VALUES ('${word}', '${secret}');`,
+      (word: string) => `{"client": "${word}", "password": "${secret}"}`,
+      (word: string) => `${word}: password: ${secret}`,
+      (word: string) => `DB_CLIENT=${word} DB_PASSWORD=${secret}`,
+      (word: string) => `postgres://${word}:${secret}@db.example.com/x`,
+      (word: string) => `${word}${KEY} ${KEY}${word}`,
+      (word: string) => `${word} 4111 1111 1111 1111 ${word}`,
+    ]
+    const open: string[] = []
+    let finds = 0
+    for (const level of ['secrets', 'allPersonal'] as const) {
+      for (const word of words) {
+        const seed = (table: PlaceholderTable): void => void table.placeholderFor('WORD', word)
+        for (const text of texts.map((make) => make(word))) {
+          const replaced = byTable(seed)(text)
+          // A short word glued to a key is no word of its own.
+          if (!replaced.includes('‹WORD_1›')) continue
+          const seen = known(level, seed).text(text)
+          for (const { start, end } of findValues(replaced, enabledCategories(level), [])) {
+            finds += 1
+            if (seen.includes(replaced.slice(start, end))) open.push(`${text} -> ${seen}`)
+          }
+        }
+      }
+    }
+    expect(open).toEqual([])
+    // The comparison has something to compare.
+    expect(finds).toBeGreaterThan(words.length * texts.length)
   })
 
   it('finds a short known value beside a longer one it is glued to, as before', () => {
@@ -622,6 +669,19 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
   it('leaves what is no secret: another name, a reference, an empty or a plain value, a number under another name', () => {
     const input = { url: 'https://example.com', key: 'created_at', primary_key: 'id-1', password: '$DB_PASSWORD', apiKey: '<your key>', token: '', secret: 'none', clientSecret: null, maxTokens: 4096, port: 48151623, pwd: CWD, dryRun: true }
     expect(inputOf(secrets, input)).toEqual({ input, values: {} })
+  })
+
+  it('leaves the Project’s path alone under a name of a secret, and hides a longer value that begins with it', () => {
+    const { input, values } = inputOf(secrets, { password: CWD, clientSecret: [CWD, `${CWD}/made-up-1`] })
+    expect(input).toEqual({ password: CWD, clientSecret: [CWD, '‹SECRET_1›'] })
+    expect(values).toEqual({ '‹SECRET_1›': `${CWD}/made-up-1` })
+  })
+
+  it.each(['"', "'", '`', '\\', '\n', ' '])('hides a value whole whose first character is %j, which in a text would end it', (mark) => {
+    const value = `${mark}x7${mark}kestrel-mews-9`
+    const { input, values } = inputOf(secrets, { password: value })
+    expect(input).toEqual({ password: '‹PASSWORD_1›' })
+    expect(values).toEqual({ '‹PASSWORD_1›': value })
   })
 
   it('with a value of the table inside, a key inside, or as the table has it', () => {

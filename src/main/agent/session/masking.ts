@@ -604,26 +604,6 @@ function piecesOf(text: string): Piece[] {
   return text.split(PLACEHOLDER_PART).map((part, at) => ({ text: part, start, end: (start += part.length), is: at % 2 === 1 ? 'placeholder' : 'open' }))
 }
 
-/** What glued to a value of the table changes for a detector: its own value begins, or ends, at the edge of a word or of a name. */
-const GLUED_AFTER = /^(?:[\p{L}\p{N}_+(]|[.-][\p{L}\p{N}+(-])/u
-const GLUED_BEFORE = /(?:[\p{L}\p{N}_]|[\p{L}\p{N}][.+-])$/u
-/** What a value may hold that changes how the text around it reads: quotes, the marks of a table, a line's end. */
-const STRUCTURE = /["'`,;|\t\r\n]/
-
-/**
- * Whether the detectors may find something in `text` once the values hidden in `pieces` are out of the way that they do
- * not find in the text as it is: a key glued to such a value, a number in one row with it, or a text whose quotes or
- * columns the value upsets.
- */
-function hidesFinds(text: string, pieces: readonly Piece[]): boolean {
-  return pieces.some(({ is, start, end }) => {
-    if (is !== 'value') return false
-    const [before, value, after] = [text.slice(Math.max(0, start - 2), start), text.slice(start, end), text.slice(end, end + 2)]
-    if (GLUED_AFTER.test(after) || GLUED_BEFORE.test(before) || STRUCTURE.test(value)) return true
-    return (/\d$/.test(value) && /^ [\d+(]/.test(after)) || (/^[\d+(]/.test(value) && /\d $/.test(before))
-  })
-}
-
 /** `finds` in the text the pieces make, where each stands in the text they were cut from. None overlaps a placeholder, so each is in one piece. */
 function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] {
   const moved: Hidden[] = []
@@ -696,7 +676,9 @@ export class HistoryMasker {
   /**
    * `text` with each value of the table as its placeholder, and what the detectors find masked. They read the text as it
    * is: a value they find around one of the table (`DB_PASSWORD=Acme-2024` and the word `Acme`) is hidden whole, and one
-   * that only overlaps it together with it. `name`: the key the text stands under in an object (typeUnder).
+   * that only overlaps it together with it. A text with a value of the table they read once more with its placeholder in
+   * place: any character of a value may hide another find from them, as the `&` of `Smith & Co` ends a command.
+   * `name`: the key the text stands under in an object (typeUnder).
    */
   text(text: string, name?: string): string {
     if (this.settings === 'unreadable') return text.trim() === '' ? text : NOT_SHOWN
@@ -707,7 +689,7 @@ export class HistoryMasker {
     const hidden: Hidden[] = this.found(text)
     if (name !== undefined) hidden.push(...this.foundUnder(name, text))
     if (known) {
-      if (hidesFinds(text, pieces)) hidden.push(...inPieces(this.found(masked), pieces))
+      hidden.push(...inPieces(this.found(masked), pieces))
       if (hidden.length === 0) return masked
       for (const { is, start, end, text: placeholder } of pieces) if (is === 'value') hidden.push({ start, end, placeholder })
     }

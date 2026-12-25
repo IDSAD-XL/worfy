@@ -428,6 +428,9 @@ describe('a notification', () => {
     expect(tell(result('say one\n  two'))).toEqual(['say one two', 'say ‹SECRET_2›'])
     // The JSON of a call escapes the line break: the value is found before.
     expect(tell(permission({ text: 'one\n  two' }, 'mcp__x'))[1]).toBe('Needs permission: mcp__x {"text":"‹SECRET_2›"}')
+    // A piece hidden by hand in the line itself stands in two texts of the call: it is found in the JSON only.
+    live.get(ID)!.masker.maskPiece('"kestrel","to":"mews"', ID)
+    expect(tell(permission({ from: 'kestrel', to: 'mews' }, 'mcp__x'))[1]).toBe('Needs permission: mcp__x {"from":‹SECRET_3›}')
   })
 
   describe('of a file change that waits', () => {
