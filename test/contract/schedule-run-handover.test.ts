@@ -110,9 +110,10 @@ const NO_TASKS = JSON.stringify({ type: 'system', subtype: 'background_tasks_cha
 
 /**
  * A run of `vendor` on `script` under way; `lines` in place of a script of the fixtures. `continued`: a run a restart of
- * worfy cut off, on the Node it had, going on. `startAfter`: the agent's process starts once it settles.
+ * worfy cut off, on the Node it had, going on. `startAfter`: the agent's process starts once it settles. `resumed`: the
+ * script of a Codex process after the first, which resumes the thread.
  */
-async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs, continued = false, startAfter }: { lines?: readonly string[]; tasksGraceMs?: number; continued?: boolean; startAfter?: Promise<void> } = {}) {
+async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs, continued = false, startAfter, resumed = script }: { lines?: readonly string[]; tasksGraceMs?: number; continued?: boolean; startAfter?: Promise<void>; resumed?: string } = {}) {
   const scriptsDir = lines === undefined ? (vendor === 'claude' ? AGENT_SCRIPTS : CODEX_SCRIPTS) : join(scratch, 'agent-scripts')
   if (lines !== undefined) {
     mkdirSync(scriptsDir)
@@ -140,7 +141,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: script, WORFY_CODEX_SCRIPTS: scriptsDir, WORFY_CODEX_LOG: log },
+      env: { ...process.env, WORFY_CODEX_SCRIPT: children.length === 0 ? script : resumed, WORFY_CODEX_SCRIPTS: scriptsDir, WORFY_CODEX_LOG: log },
       spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
         const child = spawn(scriptNode(), args, options)
         children.push(child)
@@ -217,14 +218,14 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
     return sessions.get(view.sessionId)
   }
   const results = (): Extract<AgentEvent, { type: 'result' }>[] => events.filter((event): event is Extract<AgentEvent, { type: 'result' }> => event.type === 'result')
-  const codexTurns = (): { input: { text?: string }[]; approvalPolicy?: string; sandboxPolicy?: { type: string } }[] =>
+  const codexCalls = (method: string): { input: { text?: string }[]; threadId?: string; approvalPolicy?: string; sandbox?: string }[] =>
     readFileSync(log, 'utf8')
       .split('\n')
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as { method?: string; params?: never })
-      .filter((message) => message.method === 'turn/start')
+      .filter((message) => message.method === method)
       .map((message) => message.params as never)
-  return { runs, ended: started.ended, session, events, results, calls, releases, removed, codexTurns, pickAsk, pushOfSubagent, policyClosed: () => policyClosed }
+  return { runs, ended: started.ended, session, events, results, calls, releases, removed, codexCalls, pickAsk, pushOfSubagent, policyClosed: () => policyClosed }
 }
 
 type World = Awaited<ReturnType<typeof startRun>>
@@ -408,16 +409,23 @@ describe('a scheduled run a person wrote to during its turn', () => {
   })
 
   it('codex: the turn of the message has the approvals of an attended Session, never the Full access of the run', async () => {
-    const world = await startRun('codex', 'masking-three-turns')
+    const world = await startRun('codex', 'masking-three-turns', { resumed: 'masking-resume' })
     world.pickAsk()
     expect(world.session().send(WORDS)).toBe('queued')
     await expectHandedOver(world, 'you wrote in its Session')
     await resultsCome(world, 2)
-    const [, second] = world.codexTurns()
+    expect(world.codexCalls('thread/start')).toMatchObject([{ approvalPolicy: 'never', sandbox: 'danger-full-access' }])
+    // The message goes to a new process, which resumes the thread in the person's own setting (worfy-polish ticket 442).
+    const [resumed, ...more] = world.codexCalls('thread/resume')
+    expect(more).toEqual([])
+    expect(resumed?.threadId).toBe('thr_fake_1')
+    expect(resumed?.approvalPolicy).toBeTypeOf('string')
+    expect(resumed?.approvalPolicy).not.toBe('never')
+    expect(resumed?.sandbox).toBeTypeOf('string')
+    expect(resumed?.sandbox).not.toBe('danger-full-access')
+    const [, second] = world.codexCalls('turn/start')
     expect(second?.input).toEqual(expect.arrayContaining([expect.objectContaining({ text: WORDS })]))
     expect(second?.approvalPolicy).not.toBe('never')
-    expect(second?.approvalPolicy).toBeTypeOf('string')
-    expect(second?.sandboxPolicy?.type).not.toBe('dangerFullAccess')
   })
 })
 
